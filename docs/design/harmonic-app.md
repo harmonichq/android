@@ -128,6 +128,7 @@ Amended 2026-12-17 (#59). Each move says where he went.
 - 2026-12-20 (#124) Connor, relayed by the coordinator, on importing the G7 keys: "I want the same legal distancing, but without the shitty user experience". The keys are added to the app when it is built on a developer's Mac and are never committed (issue 124, "The G7 keys are added at build time, not committed"); nothing is imported. A build made without them (every CI build and published APK) has no direct link: Glucose's Sensor row reads grey "No keys" and Pair sensor and Forget sensor are not offered (the design worker's choice, put to the coordinator, over an amber line under a Pair sensor that cannot work). This replaces the key import in the structure entry above ("PASTE ONLY"): Keys, Paste, Remove keys, Imported, Not imported and "Not an xDrip G7 code" are gone, and a refused key folds into "Couldn't pair". With the import gone the Sensor page held only what Glucose's Sensor row already says plus Pair sensor and Forget sensor, so it folds into Glucose (the design worker's choice under the deletion test, put to the coordinator): Pair sensor is three taps from any tab. Pictures: `mockups/now/gs2-*.png`.
 
 - 2026-12-20 (#124) the coordinator, on the cold critique of the composed glucose sources screens: a failed or stopped pairing leaves the earlier sensor as it was, and "Code didn't work" and "Couldn't pair" are Pair sensor's words only, never Glucose's Sensor row; every amber end on Pair sensor keeps the typed code with Try again (an old sensor nearby can refuse a correct code); "Code didn't work" means the search ended, a sensor was found, and none accepted the code; Glucose's Pump row opens Pump; Current source reads amber "No reading", and "None" is dropped; the lone step loses its number. A paired sensor that later refuses the sign-on reads amber "Couldn't connect", Pair pump's word (the design worker's choice, put to the coordinator). This replaces the direction entry's amber "None" for Current source. Pictures: `mockups/now/gs2-*.png`.
+- 2026-12-20 (#124) the coordinator, on the confirming critique: "Couldn't connect" means the paired sensor answered and refused sign-on (a refused key cannot be told apart, per piece 4a, and shows as a pairing that never completes); the Bluetooth ends keep Turn on or Open settings as their one button and pairing resumes by itself with the kept code; Glucose's Pump row does exactly what Now's "Pump not connected" does; the kept code outlines its last box. Then: "locked", for every screen in Glucose sources (Settings' Glucose row, Now's reading, Glucose, Pair sensor, Dexcom Share), given by the coordinator under Connor's delegation ("you have design decision and merge authority") and his "I don't care actually" on direction, not by Connor himself.
 ## Suggested boluses (issue #53), locked 2026-12-17
 oref0 (`docs/oref0.md`) suggests small boluses beside Control-IQ. The pump takes no temp basal from Harmonic, and nothing doses without his tap. Pictures: `mockups/now/sg4-final.png`, drawn by `mockups/suggest.py`; every value in them is made up.
 - When: oref0 runs on each new reading. A suggestion starts when it suggests 0.05 U or more. Back-to-back readings with a suggestion are one suggestion whose amount updates in place; it ends when oref0 suggests nothing.
@@ -192,8 +193,8 @@ Built the way the Dexcom page (dx1) is: the same top bar, sign-in boxes, card ro
 - A refused sign-in, on the page or during an hourly upload, reads "Wrong password" over the boxes, keeps the email, and empties and highlights the password; nothing is uploaded until he signs in again. Any other answer to a sign-in reads "Sign-in refused"; no answer reads "Can't reach Tandem Source".
 - Settings' Tandem Source row, as s1 locked it: grey "Synced 2:05 PM" (only the day for an older one), amber "Not synced" while the newest upload failed. Also "Off", "No upload yet" and "Not signed in" in grey, and a refusal's words in amber.
 
-## Glucose sources (issue #124), draft
-Status: draft. Structure approved 2026-12-20 by the coordinator; direction A (rows) chosen 2026-12-20; no screen locked yet (Amendments).
+## Glucose sources (issue #124), locked 2026-12-20
+Status: locked 2026-12-20 by the coordinator under Connor's delegation, every screen in this section (Approved screens, Amendments). Structure approved and direction A (rows) chosen 2026-12-20.
 Embodiment: shipped (revise). Settings, the Dexcom page and Now ship; Glucose and Pair sensor are added in the running app from its own components, as the Tandem Source page was. Built in #124 piece 6.
 Stack: Kotlin and Jetpack Compose in `harmonic-ui`, Material 3 in Harmonic's colours and Inter, from `harmonic-ui/.../components` (BackTopBar, HarmonicCard, CardRow, HarmonicButton, SignInForm) and Pair pump's code boxes and step row (`pump/PairPages.kt`).
 Frames: 360x780
@@ -356,7 +357,12 @@ Inventory for direction A. Shipped components are reused unchanged, their presse
 - Pump's Sensor row, unchanged — m1.
 
 ### Approved screens
-None yet.
+Locked 2026-12-20 by the coordinator under Connor's delegation of design decision authority ("you have design decision and merge authority"), with his "I don't care actually" on direction; not Connor's own "locked".
+- Settings' Glucose row — gs2-way-in.
+- Now's reading — gs2-now, gs2-way-in.
+- Glucose — gs2-glucose-1 to gs2-glucose-4.
+- Pair sensor — gs2-pair-1 to gs2-pair-3.
+- Dexcom Share — gs2-share, dx1.
 
 ## Review findings, 2026-12-16 (cold critique, one pass; 12 findings)
 Fixed in the pictures: the old-reading dot now sits at its number; Pump's 7:30 AM carb ratio matches the Bolus recap; the Open buttons are 48 dp.
