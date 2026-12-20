@@ -32,16 +32,30 @@ object PreBolusRecord {
 
     fun file(context: Context) = File(context.filesDir, "harmonic-prebolus/runs.jsonl")
 
+    /**
+     * The file's lines, read once and kept until the next write: the watch looks for a pending
+     * pre-bolus every second, and every write is this object's, in this process.
+     */
+    @Synchronized
     fun read(context: Context): List<Line> {
         val f = file(context)
-        if (!f.exists()) return emptyList()
-        return f.readLines().mapNotNull { runCatching { parse(JSONObject(it)) }.getOrNull() }
+        kept?.takeIf { it.first == f }?.let { return it.second }
+        val lines = if (!f.exists()) emptyList() else f.readLines().mapNotNull { runCatching { parse(JSONObject(it)) }.getOrNull() }
+        kept = f to lines
+        return lines
     }
 
+    private var kept: Pair<File, List<Line>>? = null
+
+    @Synchronized
     private fun append(context: Context, line: Line) {
-        val f = file(context)
-        f.parentFile?.mkdirs()
-        f.appendText(json(line).toString() + "\n")
+        try {
+            val f = file(context)
+            f.parentFile?.mkdirs()
+            f.appendText(json(line).toString() + "\n")
+        } finally {
+            kept = null
+        }
     }
 
     /** The pump took a pre-bolus at [t]. */

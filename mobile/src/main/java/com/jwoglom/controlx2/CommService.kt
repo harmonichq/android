@@ -41,7 +41,6 @@ import com.jwoglom.controlx2.sync.nightscout.NightscoutSyncWorker
 import com.jwoglom.controlx2.sync.tandemsource.TandemSourceUploadRuntime
 import com.jwoglom.controlx2.sync.tandemsource.TandemSourceUploadWorker
 import com.jwoglom.controlx2.sync.xdrip.XdripMessageDispatcher
-import com.jwoglom.controlx2.util.DataClientState
 import com.jwoglom.controlx2.util.HistoryLogFetcher
 import com.jwoglom.controlx2.util.HistoryLogSyncWorker
 import com.jwoglom.pumpx2.pump.TandemError
@@ -122,18 +121,20 @@ class CommService : Service(), CommServiceCallbacks {
     }
 
     private var serviceStatusAcknowledged = false
+    // Harmonic: with no screen open (after a reboot or an update) nothing acknowledges, so the
+    // sends stop after about 30 s; a screen opened later asks for the status from onResume.
+    private var serviceStatusSendsLeft = 15
+    private var serviceStatusHandler: Handler? = null
     private val serviceStatusTask = object : Runnable {
         override fun run() {
-            if (!serviceStatusAcknowledged) {
+            if (!serviceStatusAcknowledged && serviceStatusSendsLeft-- > 0) {
                 Timber.i("Periodically sending service status (not yet acknowledged)")
                 if (Prefs(applicationContext).pumpFinderServiceEnabled()) {
                     sendWearCommMessage(MessagePaths.TO_SERVER_PUMP_FINDER_STARTED, "".toByteArray())
                 } else {
                     sendWearCommMessage(MessagePaths.TO_SERVER_COMM_STARTED, "".toByteArray())
                 }
-                serviceLooper?.let { looper ->
-                    Handler(looper).postDelayed(this, 2000)
-                }
+                serviceStatusHandler?.postDelayed(this, 2000)
             }
         }
     }
@@ -149,7 +150,10 @@ class CommService : Service(), CommServiceCallbacks {
     // PumpFinderCommHandler extracted to pump/PumpFinderCommHandler.kt
 
     override fun sendWearCommMessage(path: String, message: ByteArray) {
-        Timber.i("service sendMessage: $path ${String(message)}")
+        // Harmonic: pump messages are already logged under L:Messages; logging each payload again costs battery.
+        if (!path.startsWith(MessagePaths.PREFIX_FROM_PUMP)) {
+            Timber.i("service sendMessage: $path ${String(message)}")
+        }
         messageBus.sendMessage(path, message, MessageBusSender.COMM_SERVICE)
     }
 
@@ -239,7 +243,7 @@ class CommService : Service(), CommServiceCallbacks {
         com.harmonichq.glucose.Glucose.start(this) // Harmonic: Dexcom Share, kept alive by this service
         // Harmonic (#71): the standing notification shows each new reading, and comes back when notifications are allowed again.
         scope.launch { com.harmonichq.glucose.Glucose.feed(this@CommService).changes.collect { updateNotification() } }
-        stopStatusReposts = statusNotification.onAllowed { updateNotification() }
+        stopStatusReposts = statusNotification.onAllowed { repostNotification() }
         com.harmonichq.android.InsulinActionsOn.apply(applicationContext) // Harmonic: bolus on before the pump session starts
 
         // Start up the thread running the service. Note that we create a
@@ -296,9 +300,7 @@ class CommService : Service(), CommServiceCallbacks {
 
 
         // Start periodic status sender (will stop when acknowledged)
-        serviceLooper?.let { looper ->
-            Handler(looper).postDelayed(serviceStatusTask, 500)
-        }
+        serviceStatusHandler = Handler(serviceLooper!!).apply { postDelayed(serviceStatusTask, 500) }
     }
 
     override fun onBind(intent: Intent?) = null
@@ -514,18 +516,6 @@ class CommService : Service(), CommServiceCallbacks {
         xdripMessageDispatcher.onReceiveMessage(message)
     }
 
-    override fun updateComplicationData(key: String, value: String, timestamp: Instant) {
-        val state = DataClientState(applicationContext)
-        val pair = Pair(value, timestamp)
-        when (key) {
-            "pumpBattery" -> state.pumpBattery = pair
-            "pumpIOB" -> state.pumpIOB = pair
-            "pumpCartridgeUnits" -> state.pumpCartridgeUnits = pair
-            "pumpCurrentBasal" -> state.pumpCurrentBasal = pair
-            "cgmReading" -> state.cgmReading = pair
-        }
-    }
-
     // --- Debug API callbacks ---
     override fun onPumpMessageReceived(message: com.jwoglom.pumpx2.pump.messages.Message, source: SendType) {
         httpDebugApiService?.onPumpMessageReceived(message, source = source)
@@ -659,12 +649,25 @@ class CommService : Service(), CommServiceCallbacks {
     }
 
 
+    // Harmonic: what the standing notification last showed, so an update that changes nothing is not posted again.
+    private var postedNotification: String? = null
+
+    @Synchronized
     override fun updateNotification(statusText: String?) {
         if (statusText != null) {
             currentPumpData.statusText = statusText
         }
         var notification = createNotification()
-        startForegroundWrapped(1, notification)
+        val shown = "${notification.extras.getCharSequence(Notification.EXTRA_TITLE)}\n${notification.extras.getCharSequence(Notification.EXTRA_TEXT)}"
+        if (shown == postedNotification) return
+        if (startForegroundWrapped(1, notification)) postedNotification = shown
+    }
+
+    /** Posts the notification even if it shows what it last showed, as when notifications are allowed again. */
+    @Synchronized
+    private fun repostNotification() {
+        postedNotification = null
+        updateNotification()
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -860,6 +863,7 @@ class CommService : Service(), CommServiceCallbacks {
     override fun onDestroy() {
         super.onDestroy()
         unregisterAppReloadShutdownHook(appReloadShutdownHook)
+        serviceStatusHandler?.removeCallbacks(serviceStatusTask)
         stopStatusReposts()
         pumpCommHandler?.stopHistoryLogSyncWorker()
         scope.cancel()

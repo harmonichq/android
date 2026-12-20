@@ -3,15 +3,13 @@ package com.jwoglom.controlx2.messaging
 import android.content.Context
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
-import com.jwoglom.controlx2.Prefs
-import com.jwoglom.controlx2.shared.enums.DeviceRole
 import com.jwoglom.controlx2.shared.messaging.MessageBus
 import com.jwoglom.controlx2.shared.messaging.StateSyncBus
 import timber.log.Timber
 
 /**
- * Factory for creating MessageBus and StateSyncBus implementations with runtime detection.
- * Automatically chooses between Local (phone-only) and Wear (phone-watch) implementations
+ * Factory for the MessageBus (always the phone-only broadcast bus) and for StateSyncBus
+ * implementations, where it chooses between Local (phone-only) and Wear (phone-watch)
  * based on:
  * - Availability of Wear OS libraries
  * - Google Play Services availability
@@ -19,42 +17,21 @@ import timber.log.Timber
  */
 object MessageBusFactory {
 
-    /**
-     * Create a MessageBus instance with automatic implementation detection.
-     * @param context Android context
-     * @return MessageBus implementation (HybridMessageBus or BroadcastMessageBus)
-     */
     @Volatile
     private var messageBusInstance: MessageBus? = null
 
+    /**
+     * Create the MessageBus the app's screen and its background service share.
+     *
+     * Harmonic: always [BroadcastMessageBus]. No Wear OS app ships under Harmonic's
+     * application ID, so no watch could answer on the Wear OS Data Layer, and each
+     * message sent there cost a Play Services lookup of connected watches.
+     * @param context Android context
+     */
     fun createMessageBus(context: Context): MessageBus {
         return messageBusInstance ?: synchronized(this) {
-            messageBusInstance ?: createMessageBusInternal(context).also {
+            messageBusInstance ?: BroadcastMessageBus(context).also {
                 messageBusInstance = it
-            }
-        }
-    }
-
-    private fun createMessageBusInternal(context: Context): MessageBus {
-        return when {
-            shouldUseWearOs(context) -> {
-                Timber.i("MessageBusFactory: Using HybridMessageBus (Wear OS + Broadcast for cross-process)")
-                try {
-                    // Create both transports
-                    val broadcastBus = BroadcastMessageBus(context)
-                    val wearBus = WearMessageBus(context)
-                    val deviceRole = Prefs(context).deviceRole()
-
-                    // Wrap them in a hybrid bus with the device's role
-                    HybridMessageBus(broadcastBus, wearBus, deviceRole)
-                } catch (e: Exception) {
-                    Timber.w(e, "Failed to create HybridMessageBus, falling back to BroadcastMessageBus")
-                    BroadcastMessageBus(context)
-                }
-            }
-            else -> {
-                Timber.i("MessageBusFactory: Using BroadcastMessageBus (phone-only mode, cross-process capable)")
-                BroadcastMessageBus(context)
             }
         }
     }

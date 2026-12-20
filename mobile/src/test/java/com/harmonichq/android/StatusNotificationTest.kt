@@ -12,6 +12,7 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,6 +48,14 @@ class StatusNotificationTest {
         manager.createNotificationChannel(NotificationChannel("ControlX2 Background Notification", "Endless Service notifications channel", NotificationManager.IMPORTANCE_NONE))
         built()
         assertNull(manager.getNotificationChannel("ControlX2 Background Notification"))
+    }
+
+    // Each channel call is a trip to the system, so the removal and the set-up happen on the first build only.
+    @Test fun `ControlX2's channel is removed on the first build only`() {
+        built()
+        manager.createNotificationChannel(NotificationChannel("ControlX2 Background Notification", "Endless Service notifications channel", NotificationManager.IMPORTANCE_NONE))
+        built()
+        assertNotNull(manager.getNotificationChannel("ControlX2 Background Notification"))
     }
 
     @Test fun `it alerts once, stays on this phone, and never takes the screen`() {

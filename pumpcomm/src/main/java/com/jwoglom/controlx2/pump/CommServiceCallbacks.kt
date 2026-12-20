@@ -6,13 +6,12 @@ import com.jwoglom.controlx2.shared.enums.GlucoseUnit
 import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.TandemError
 import kotlinx.coroutines.Job
-import java.time.Instant
 
 /**
  * Interface defining callbacks that extracted pump components use to communicate
  * with CommService. Replaces the `this@CommService` inner-class back-reference pattern.
  *
- * All mobile-app-specific types (Prefs, HttpDebugApiService, HistoryLogRepo, DataClientState,
+ * All mobile-app-specific types (Prefs, HttpDebugApiService, HistoryLogRepo,
  * NightscoutSyncWorker, XdripMessageDispatcher) are abstracted behind these methods so that
  * PumpCommHandler has no imports from the mobile app outside of pump/ and shared/.
  */
@@ -43,10 +42,9 @@ interface CommServiceCallbacks {
     fun prefUnbondOnNextCommInitMac(): String?
     fun prefSetUnbondOnNextCommInitMac(mac: String?)
 
-    // --- Sync/dispatch callbacks (replaces NightscoutSyncWorker, XdripMessageDispatcher, DataClientState) ---
+    // --- Sync/dispatch callbacks (replaces NightscoutSyncWorker, XdripMessageDispatcher) ---
     fun onPumpConnectedSync(pumpSid: Int)
     fun dispatchExternalMessage(message: com.jwoglom.pumpx2.pump.messages.Message)
-    fun updateComplicationData(key: String, value: String, timestamp: Instant)
 
     // --- Debug API callbacks (replaces HttpDebugApiService direct access) ---
     fun onPumpMessageReceived(message: com.jwoglom.pumpx2.pump.messages.Message, source: SendType)
