@@ -100,14 +100,24 @@ class PumpGlucoseTest {
     }
 
     @Test
-    fun aValueOfZeroOrBelowIsDroppedWhateverItsStatusAsSharesAre() {
-        for (status in listOf(EGVStatus.VALID, EGVStatus.LOW, EGVStatus.HIGH)) {
-            assertEquals("$status", emptyList<GlucoseReading>(), current(pumpNow, 0, status))
-        }
-        for (status in 0..2) {
-            assertEquals("G7 status $status", emptyList<GlucoseReading>(), g7(pumpNow, status, 0))
-            assertEquals("G6 status $status", emptyList<GlucoseReading>(), g6(pumpNow, status, 0))
-        }
+    fun aNumberOfZeroOrBelowIsDroppedAsSharesAre() {
+        assertEquals(emptyList<GlucoseReading>(), current(pumpNow, 0, EGVStatus.VALID))
+        assertEquals(emptyList<GlucoseReading>(), current(pumpNow, -5, EGVStatus.VALID))
+        assertEquals(emptyList<GlucoseReading>(), g7(pumpNow, 0, 0))
+        assertEquals(emptyList<GlucoseReading>(), g6(pumpNow, 0, 0))
+    }
+
+    @Test
+    fun lowAndHighAreKeptWhateverTheValueBesideThem() {
+        // Dropping a real low is worse than any oddity in the number the pump sends with it.
+        val low = GlucoseReading(at(pumpNow), null, Trend.FLAT, Bound.BELOW, now.toEpochMilli())
+        val high = low.copy(bound = Bound.ABOVE)
+        assertEquals(listOf(low), current(pumpNow, 0, EGVStatus.LOW, rate = 0))
+        assertEquals(listOf(high), current(pumpNow, 0, EGVStatus.HIGH, rate = 0))
+        assertEquals(listOf(high), g7(pumpNow, 1, 0, rate = 0))
+        assertEquals(listOf(low), g7(pumpNow, 2, 0, rate = 0))
+        assertEquals(listOf(high), g6(pumpNow, 1, 0, rate = 0))
+        assertEquals(listOf(low), g6(pumpNow, 2, 0, rate = 0))
     }
 
     @Test

@@ -82,7 +82,7 @@ This is not yet checked on Connor's pump. After merge he compares Now's arrow wi
 
 - A pump reading's time is moved onto the phone's clock through the one `PumpClock` (ADR 86, `docs/adr/adr-86-pump-clock.md`).
 - **No pump reading is taken that the pump dated before its clock was first measured** (`PumpClock.covers`). ADR 86 takes such times as the pump gave them, uncorrected, so a reading could be minutes off from Share's and pair with the wrong one. This holds for the current reading and the history alike. On a fresh install, the first history fetch would otherwise bring up to a day of uncorrected readings. The phone measures the clock at its first refresh, so readings from then on are taken.
-- **No value of 0 or below is taken**, whatever its status, as Share's are not.
+- **A number of 0 or below is not taken**, as Share's are not. A reading the pump marks LOW or HIGH is kept as LOW or HIGH, with no number, whatever value comes with it: dropping a real low is worse than any oddity in that value.
 - **No history reading more than 24 hours old is taken.** The history fetch can bring months of records after a move.
 
 ## Consequences

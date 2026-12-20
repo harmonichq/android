@@ -20,8 +20,8 @@ import java.time.Instant
  * the readings in its history, each moved onto the phone's clock (ADR 86), with the arrow from the
  * rate the sensor sends. A reading the pump dated before its clock was first measured is not
  * taken: its time was never corrected, and could pair it with the wrong copy from Share. Nor is a
- * history reading more than a day old: the history fetch can bring months after a move. A value of
- * 0 or below is no reading, as Share's are not.
+ * history reading more than a day old: the history fetch can bring months after a move. A number
+ * of 0 or below is no reading, as Share's are not; LOW and HIGH are kept whatever value comes with them.
  */
 object PumpGlucose {
     /** The reading in a reply fresh from the pump; none for any other reply. */
@@ -71,7 +71,7 @@ object PumpGlucose {
      * it is a number; a number out of the sensor's range is LOW or HIGH, as Share's are.
      */
     private fun reading(clock: PumpClock, now: Instant, timeSec: Long, value: Int, bound: Bound, rate: Int): GlucoseReading? {
-        if (timeSec == 0L || value <= 0 || !clock.covers(timeSec)) return null
+        if (timeSec == 0L || (bound == Bound.NONE && value <= 0) || !clock.covers(timeSec)) return null
         val shown = if (bound == Bound.NONE) Bound.of(value) else bound
         return GlucoseReading(
             timeMs = clock.instant(timeSec).toEpochMilli(),

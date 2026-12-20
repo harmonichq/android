@@ -59,7 +59,7 @@ The account id is kept, so later sign-ins need only request 2.
 
 ## How the app uses it
 - Module `harmonic-glucose`, package `com.harmonichq.glucose`. `Glucose.feed(context)` returns the one `GlucoseFeed`: `latest()`, `since(time)` and `changes`. It holds the pump's readings and Share's in one store. `Glucose.share(context)` is Share's account: its state, username, sign-in and sign-out.
-- The pump's readings come in through `Glucose.fromPump`: its current reading and the G6/G7 readings in its history, moved onto the phone's clock (`PumpGlucose`, in `:mobile`). A reading the pump dated before its clock was first measured is not taken, nor a history reading more than a day old, nor a value of 0 or below.
+- The pump's readings come in through `Glucose.fromPump`: its current reading and the G6/G7 readings in its history, moved onto the phone's clock (`PumpGlucose`, in `:mobile`). A reading the pump dated before its clock was first measured is not taken, nor a history reading more than a day old, nor a number of 0 or below; LOW and HIGH are kept whatever value comes with them.
 - Each reading keeps its time and trend, LOW or HIGH with no number, the time the phone received it, and its source.
 - Two readings less than 150 seconds apart are one sensor reading, whatever their sources: a reading sent twice is kept once, and the pump's copy replaces Share's. Each such copy is logged with the seconds between them and which was kept, never the value.
 - A reading timed after the phone's clock is neither stored nor served. When the clock is set right, the next ask brings it in.
