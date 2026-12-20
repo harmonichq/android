@@ -20,6 +20,7 @@ import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
+import com.harmonichq.ui.now.Oref0Answer
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
 import com.harmonichq.ui.now.inRange
@@ -96,16 +97,17 @@ class NowPictureTests {
     @Test fun bolus_carbs() = now(high(), pumpHigh) { bolus() }
     @Test fun bolus_recap() = now(high(), pumpHigh) {
         bolus()
-        rule.onNodeWithText("Next").performClick()
+        toRecap()
     }
     /** 130 at 1 U per 34 over 110 is 0.58 U, which the 0.80 U on board covers: On board takes off 0.58 U. */
     @Test fun bolus_recapOnBoardCovers() = now(high().copy(readings = day(130)), pumpHigh) {
         bolus()
-        rule.onNodeWithText("Next").performClick()
+        toRecap()
     }
     /** The design's bolus with 7.50 U typed over its 6.70 U: Adjusted adds 0.80 U. */
     @Test fun bolus_recapAdjusted() = now(high(), pumpHigh) {
         bolus()
+        next()
         field("Bolus").performTextClearance()
         field("Bolus").performTextInput("7.5")
         rule.onNodeWithText("Next").performClick()
@@ -116,7 +118,42 @@ class NowPictureTests {
     @Test fun bolus_dexcomLow() = now(dexcomLow(), pumpHigh) { bolus() }
     @Test fun bolus_noBloodSugarRecap() = now(high().copy(readings = day(212, lastAgoMin = 52)), pumpHigh) {
         bolus()
-        rule.onNodeWithText("Next").performClick()
+        toRecap()
+    }
+
+    // The compare step (#123), as in bc4-final: the pump beside oref0, then the dose.
+    @Test fun compare_answered() = now(high(), pumpHigh) {
+        bolus()
+        next()
+    }
+    @Test fun compare_typed() = now(high(), pumpHigh) {
+        bolus()
+        next()
+        field("Bolus").performTextClearance()
+        field("Bolus").performTextInput("5.50")
+    }
+    @Test fun compare_waiting() = now(high(), pumpHigh) { link ->
+        link.oref0Hold = CompletableDeferred()
+        bolus()
+        next()
+    }
+    @Test fun compare_error() = now(high(), pumpHigh) { link ->
+        link.oref0 = { Oref0Answer("o1", error = "Could not read the pump's basal") }
+        bolus()
+        next()
+    }
+    @Test fun compare_preBolus() = now(high(), pumpHigh) { link ->
+        link.oref0 = { Oref0Answer("o1", bg = 212, headingTo = 176, onBoard = 112, carbsOnBoard = 12, required = 210) }
+        preBolus()
+        next()
+    }
+    @Test fun compare_finish() = now(pendingNow(), pumpPending) { link ->
+        link.onBoard = 3.40
+        link.oref0 = { Oref0Answer("o1", bg = 142, headingTo = 128, onBoard = 365, carbsOnBoard = 0, required = 40) }
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput("45")
+        rule.mainClock.advanceTimeBy(300)
+        next()
     }
 
     // Log carbs.
@@ -142,7 +179,7 @@ class NowPictureTests {
     @Test fun prebolus_start() = now(high(), pumpHigh) { preBolus() }
     @Test fun prebolus_startRecap() = now(high(), pumpHigh) {
         preBolus()
-        rule.onNodeWithText("Next").performClick()
+        toRecap()
     }
     @Test fun prebolus_pending() = now(pendingNow(), pumpPending)
     @Test fun prebolus_ended() = now(pendingNow(), pumpPending) { rule.onNodeWithContentDescription("End pre-bolus").performClick() }
@@ -151,7 +188,7 @@ class NowPictureTests {
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         rule.mainClock.advanceTimeBy(300)
-        rule.onNodeWithText("Next").performClick()
+        toRecap()
     }
 
     /** 142 at the meal, the pre-bolus sent 15 minutes ago and Now's chart marking it. */
@@ -176,12 +213,24 @@ class NowPictureTests {
         rule.mainClock.advanceTimeBy(300)
     }
 
+    /** Next on the first step: the compare step, oref0 answered unless a test holds it. */
+    private fun next() {
+        rule.onNodeWithText("Next").performClick()
+        rule.mainClock.advanceTimeBy(300)
+    }
+
+    /** Through the compare step to the recap, the dose untouched. */
+    private fun toRecap() {
+        next()
+        rule.onNodeWithText("Next").performClick()
+    }
+
     /** Delivers the design's bolus; with no [outcome], the pump has not answered yet. */
     private fun deliver(outcome: Outcome?) = now(high(), pumpHigh) { link ->
         link.hold = if (outcome == null) CompletableDeferred() else null
         link.answer = { _, id -> Answer(id, outcome ?: Outcome.SENT, carbs = 45) }
         bolus()
-        rule.onNodeWithText("Next").performClick()
+        toRecap()
         rule.onNodeWithText("Deliver").performClick()
     }
 
@@ -207,7 +256,7 @@ class NowPictureTests {
         rule.setContent { HarmonicApp(pump = FakePump(pump), now = link) }
         act(link)
         // A request still with the pump: move on until its ring shows an arc.
-        if (link.hold != null) rule.mainClock.advanceTimeBy(600)
+        if (link.hold != null || link.oref0Hold != null) rule.mainClock.advanceTimeBy(600)
         rule.waitForIdle()
         val name = Throwable().stackTrace.first { it.className == javaClass.name && (it.methodName.contains('_') || it.methodName == "logCarbs") }.methodName
         val path = "src/test/snapshots/roborazzi/NowPictureTests/$name.png"

@@ -53,6 +53,19 @@ class FakeNow(state: NowState) : NowLink {
     var onBoard = 0.8
     private var ids = 0
 
+    /** What each bolus, pre-bolus and Finish was sent with, in order. */
+    val compared = mutableListOf<Compared>()
+    /** oref0's answer for the compare step; it answers once [oref0Hold] lets it. Made up, as in bc4-final. */
+    var oref0: () -> Oref0Answer = { answered() }
+    var oref0Hold: CompletableDeferred<Unit>? = null
+    var asks = 0
+
+    override suspend fun askOref0(): Oref0Answer {
+        asks++
+        oref0Hold?.await()
+        return oref0()
+    }
+
     override fun refresh() {
         refreshes++
     }
@@ -73,7 +86,12 @@ class FakeNow(state: NowState) : NowLink {
         return answer(kind, id)
     }
 
-    override suspend fun bolus(hundredths: Int, carbs: Int): Answer {
+    override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared): Answer {
+        this.compared += compared
+        return sendBolus(hundredths, carbs)
+    }
+
+    private suspend fun sendBolus(hundredths: Int, carbs: Int): Answer {
         val id = "b${++ids}"
         return ask("bolus $hundredths $carbs", id).also {
             if (it.outcome == Outcome.SENT && it.running || it.outcome == Outcome.NO_ANSWER) {
@@ -91,7 +109,7 @@ class FakeNow(state: NowState) : NowLink {
 
     override suspend fun deliver(suggestion: Suggestion): Answer? {
         changedTo?.let { state = state.copy(suggestion = it); return null }
-        return bolus(suggestion.hundredths, 0).also { if (it.outcome == Outcome.SENT) state = state.copy(suggestion = null) }
+        return sendBolus(suggestion.hundredths, 0).also { if (it.outcome == Outcome.SENT) state = state.copy(suggestion = null) }
     }
 
     override fun dismiss(suggestion: Suggestion) {
@@ -104,7 +122,8 @@ class FakeNow(state: NowState) : NowLink {
         state = state.copy(carbsNeeded = null)
     }
 
-    override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int): Answer {
+    override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared): Answer {
+        this.compared += compared
         val id = "b${++ids}"
         return ask("pre-bolus $hundredths $target $belowTarget", id).also {
             if (it.outcome == Outcome.SENT) {
@@ -116,7 +135,8 @@ class FakeNow(state: NowState) : NowLink {
         }
     }
 
-    override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int): Answer {
+    override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer {
+        this.compared += compared
         val id = "b${++ids}"
         return ask("finish $hundredths $carbs $preBolusLine", id).also {
             if (it.outcome == Outcome.SENT) state = state.copy(bolus = CurrentBolus(id, hundredths, carbs, it.outcome, it.running), preBolus = null)
@@ -133,6 +153,9 @@ class FakeNow(state: NowState) : NowLink {
         state = state.copy(preBolus = preBolus)
     }
 }
+
+/** oref0's answer in bc4-final, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
+fun answered(id: String = "o1") = Oref0Answer(id, bg = 212, headingTo = 168, onBoard = 112, carbsOnBoard = 12, required = 210)
 
 /** The design's pre-bolus: 3.08 U at 2:15, down to 80, 0.88 U of it below the pump's target. */
 fun pending(sentMinAgo: Int = 15) = PreBolus("p1", NOW_MS - sentMinAgo * 60_000L, 308, 80, 88)

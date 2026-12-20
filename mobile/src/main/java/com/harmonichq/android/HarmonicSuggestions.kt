@@ -35,6 +35,7 @@ import com.harmonichq.oref.Moment
 import com.harmonichq.oref.Oref0
 import com.harmonichq.oref.Oref0History
 import com.harmonichq.oref.Oref0Settings
+import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.oref.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
@@ -207,9 +208,7 @@ object HarmonicSuggestions {
         val asked = System.currentTimeMillis()
         if (settings.on) askPump(app, asked)
         val now = Instant.now()
-        val last = lastBolus?.takeIf { it.second >= asked }
-        // The pump's clock as CommService last measured it (#86); with none recent, oref0 is not asked.
-        val clock = HarmonicData.pumpClock(app).takeIf { at -> at.measuredAt?.let { Duration.between(it, now) <= CLOCK_GOOD_FOR } == true }
+        val clock = clock(app, now)
         val moment = Moment(
             now = now,
             on = settings.on,
@@ -217,11 +216,7 @@ object HarmonicSuggestions {
             pumpConnected = BolusPump.connected,
             // Requested through delivered, from any source; or one started while the pump was asked.
             bolusBusy = busy(app) || pumpBolusing?.takeIf { it.second >= asked }?.first != false || bolusStarts != startsBefore,
-            lastBolus = when {
-                last == null || clock == null -> LastBolus.Unknown
-                last.first == null -> LastBolus.None
-                else -> last.first!!.let { LastBolus.Delivered(Bolus(clock.instant(it.pumpTimeSec), it.units)) }
-            },
+            lastBolus = lastBolusSince(asked, clock),
             inputs = null,
             preBolus = withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, now.toEpochMilli()) }.getOrNull() } != null,
         ).let { m ->
@@ -235,6 +230,43 @@ object HarmonicSuggestions {
             is Change.Updated -> { record(app, "offered", change.live); show(app, change.live, alert = notifiedRun != change.live.runId) }
             is Change.Ended -> { record(app, "lapsed", change.live); show(app, null) }
             Change.Nothing -> {}
+        }
+    }
+
+    /**
+     * oref0's answer now, for the Bolus panel's compare step (#123): the pump asked first, as at a
+     * reading, whatever the Suggestions switch says and also while a pre-bolus is pending, with the
+     * pump's last bolus counted. It shows nothing and records nothing. A failure says, in its
+     * message, what could not be read; oref0's own error comes back in its answer.
+     */
+    suspend fun compare(context: Context): Result<Oref0Suggestion> {
+        val app = context.applicationContext
+        val settings = Settings.of(app).settings
+        val asked = System.currentTimeMillis()
+        askPump(app, asked)
+        val now = Instant.now()
+        val clock = clock(app, now) ?: return cannot("Could not read the pump's clock")
+        val last = lastBolusSince(asked, clock)
+        if (last == LastBolus.Unknown) return cannot("Could not read the pump's last bolus")
+        val inputs = withContext(Dispatchers.IO) { inputs(app, now, settings, clock) } ?: return cannot("Could not read the pump's history")
+        val moment = Moment(now, settings.on, sleep = false, pumpConnected = BolusPump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
+        val answer = lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment) } }
+        return answer?.let { Result.success(it) } ?: cannot("Could not read the pump's history")
+    }
+
+    private fun cannot(why: String) = Result.failure<Oref0Suggestion>(IllegalStateException(why))
+
+    /** The pump's clock as CommService last measured it (#86); with none recent, oref0 is not asked. */
+    private fun clock(app: Context, now: Instant) =
+        HarmonicData.pumpClock(app).takeIf { at -> at.measuredAt?.let { Duration.between(it, now) <= CLOCK_GOOD_FOR } == true }
+
+    /** The pump's last bolus, as it answered since [asked], on the phone's clock; Unknown without an answer or a clock. */
+    private fun lastBolusSince(asked: Long, clock: PumpClock?): LastBolus {
+        val last = lastBolus?.takeIf { it.second >= asked }
+        return when {
+            last == null || clock == null -> LastBolus.Unknown
+            last.first == null -> LastBolus.None
+            else -> last.first!!.let { LastBolus.Delivered(Bolus(clock.instant(it.pumpTimeSec), it.units)) }
         }
     }
 

@@ -63,6 +63,12 @@ class NowPageTest {
         rule.waitForIdle()
     }
 
+    /** Next on the first step: the compare step (#123), where the dose is. */
+    private fun compare() {
+        rule.onNodeWithText("Next").performClick()
+        settle()
+    }
+
     // --- The reading ---
 
     @Test
@@ -224,6 +230,7 @@ class NowPageTest {
         field("Carbs").performTextInput("45")
         settle()
         assertEquals(45 to 212, link.quotes.last())
+        compare()
         field("Bolus").assert(hasText("6.70"))
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("45 g, 1 U per 10 g").assertIsDisplayed()
@@ -250,6 +257,7 @@ class NowPageTest {
         val link = open(inRange().copy(readings = day(100)))
         rule.onNodeWithText("Bolus").performClick()
         settle()
+        compare()
         field("Bolus").assert(hasText("0.00"))
         rule.onNodeWithText("Next").assertIsNotEnabled()
         field("Bolus").performTextClearance()
@@ -270,6 +278,7 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         field("Bolus").assert(hasText("6.70"))
         field("Bolus").performTextClearance()
         field("Bolus").performTextInput("6")
@@ -292,11 +301,14 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         field("Bolus").performTextClearance()
         field("Bolus").performTextInput("7.25")
+        rule.onNodeWithContentDescription("Back").performClick()
         field("Carbs").performTextInput("0")
         settle()
         assertEquals(450 to 212, link.quotes.last())
+        compare()
         field("Bolus").assert(hasText("7.25"))
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("Deliver").performClick()
@@ -309,6 +321,7 @@ class NowPageTest {
         open(inRange().copy(readings = day(212)))
         rule.onNodeWithText("Bolus").performClick()
         settle()
+        compare()
         field("Bolus").performTextClearance()
         field("Bolus").performTextInput("0.04")
         rule.onNodeWithText("Next").assertIsNotEnabled()
@@ -324,6 +337,7 @@ class NowPageTest {
         open(inRange().copy(readings = day(212)))
         rule.onNodeWithText("Bolus").performClick()
         settle()
+        compare()
         field("Bolus").performTextClearance()
         field("Bolus").performTextInput("1.234")
         field("Bolus").assert(hasText("1.23"))
@@ -335,6 +349,7 @@ class NowPageTest {
         open(inRange().copy(readings = day(138)))
         rule.onNodeWithText("Bolus").performClick()
         settle()
+        compare()
         field("Bolus").assert(hasText("0.02"))
         rule.onNodeWithText("Next").assertIsNotEnabled()
     }
@@ -346,6 +361,7 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("30")
         settle()
+        compare()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("Deliver").performClick()
         rule.onNodeWithText("Sending").assertIsDisplayed()
@@ -363,6 +379,7 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         rule.onNodeWithText("Next").performClick()
         val deliver = rule.onNodeWithText("Deliver").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         // Both taps land before the panel redraws.
@@ -387,6 +404,7 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("Deliver").performClick()
         rule.onNodeWithText("Sending").assertIsDisplayed()
@@ -413,7 +431,9 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         rule.onNodeWithText("Next").performClick()
+        rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithContentDescription("Back").performClick()
         field("Carbs").assert(hasText("45"))
     }
@@ -434,13 +454,17 @@ class NowPageTest {
         field("Carbs").performTextInput("45")
         settle()
         assertEquals(45 to null, link.quotes.last())
+        compare()
         field("Bolus").assert(hasText("4.50"))
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("Blood sugar").assertDoesNotExist()
         rule.onNodeWithContentDescription("Back").performClick()
+        settle()
+        rule.onNodeWithContentDescription("Back").performClick()
         field("Blood sugar").performTextInput("212")
         settle()
         assertEquals(45 to 212, link.quotes.last())
+        compare()
         field("Bolus").assert(hasText("6.70"))
     }
 
@@ -472,6 +496,7 @@ class NowPageTest {
 
         assertEquals(45 to null, link.quotes.last())
         rule.onAllNodesWithText("No reading").assertCountEquals(2)
+        compare()
         field("Bolus").assert(hasText("4.50"))
     }
 
@@ -483,6 +508,7 @@ class NowPageTest {
         field("Carbs").performTextInput("45")
         settle()
         assertEquals(45 to 40, link.quotes.last())
+        compare()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("<40, target 110, 1 U per 34").assertIsDisplayed()
     }
@@ -504,6 +530,7 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("Deliver").performClick()
         rule.waitForIdle()
@@ -522,6 +549,7 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("Deliver").performClick()
         rule.waitForIdle()
@@ -537,14 +565,12 @@ class NowPageTest {
         rule.onNodeWithText("Bolus").performClick()
         field("Carbs").performTextInput("4")
         settle()
-        field("Bolus").assert(hasText("0.54"))
 
         rule.mainClock.autoAdvance = false
         field("Carbs").performTextInput("5")
         rule.mainClock.advanceTimeByFrame()
-        // The quote for 45 g is still to come: the last dose stays and Next does not darken.
+        // The quote for 45 g is still to come: Next does not darken.
         assertEquals(4 to 142, link.quotes.last())
-        field("Bolus").assert(hasText("0.54"))
         rule.onNodeWithText("Next").assertIsEnabled()
 
         // Next tapped now goes on once the quote for 45 g comes, never with the one for 4 g.
@@ -552,6 +578,8 @@ class NowPageTest {
         rule.mainClock.autoAdvance = true
         settle()
         assertEquals(45 to 142, link.quotes.last())
+        field("Bolus").assert(hasText("4.64"))
+        rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("45 g, 1 U per 10 g").assertIsDisplayed()
         rule.onNodeWithText("4.64 U").assertIsDisplayed()
     }
@@ -560,12 +588,16 @@ class NowPageTest {
     fun nothingToDoseOffersNoNext() {
         open(inRange().copy(readings = day(100)))
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNodeWithText("Next").assertIsNotEnabled()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         rule.onNodeWithText("Next").assertIsEnabled()
+        rule.onNodeWithContentDescription("Back").performClick()
         field("Carbs").performTextClearance()
         settle()
+        // Nothing to dose: the first step's Next still goes on (#123); the compare step's does not.
+        rule.onNodeWithText("Next").assertIsEnabled()
+        compare()
         rule.onNodeWithText("Next").assertIsNotEnabled()
     }
 

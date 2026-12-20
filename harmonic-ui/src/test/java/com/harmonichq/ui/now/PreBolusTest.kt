@@ -48,6 +48,12 @@ class PreBolusTest {
         rule.waitForIdle()
     }
 
+    /** Next on the first step: the compare step (#123), where the dose is. */
+    private fun compare() {
+        rule.onNodeWithText("Next").performClick()
+        settle()
+    }
+
     // --- Start ---
 
     @Test
@@ -61,6 +67,7 @@ class PreBolusTest {
         settle()
         assertEquals(0 to 212, link.quotes.last())
         // 3.00 for 212 over 110, 0.88 for 110 down to 80, less 0.80 on board.
+        compare()
         field("Pre-bolus").assert(hasText("3.08"))
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("212, target 110, 1 U per 34").assertIsDisplayed()
@@ -83,9 +90,12 @@ class PreBolusTest {
         field("Target").performTextInput("90")
         settle()
         // 110 down to 90 is 0.58: 2.20 + 0.58.
+        compare()
         field("Pre-bolus").assert(hasText("2.78"))
-        rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
+        repeat(2) {
+            rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+        }
         rule.onNodeWithText("Bolus").performClick()
         rule.onNode(isToggleable()).performClick()
         rule.onNodeWithText("80").assertIsDisplayed()
@@ -100,6 +110,7 @@ class PreBolusTest {
         field("Target").performTextClearance()
         field("Target").performTextInput("99")
         settle()
+        compare()
         field("Pre-bolus").assert(hasText("0.02"))
         rule.onNodeWithText("Next").assertIsNotEnabled()
     }
@@ -143,6 +154,7 @@ class PreBolusTest {
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         field("Finish").assert(hasText("3.99"))
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("4.50 U").assertIsDisplayed()
@@ -163,6 +175,7 @@ class PreBolusTest {
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("+ 4.11 U").assertIsDisplayed()
         rule.onNodeWithText("− 0.80 U").assertIsDisplayed()
@@ -181,6 +194,7 @@ class PreBolusTest {
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("− 0.88 U").assertIsDisplayed()
     }
@@ -191,6 +205,7 @@ class PreBolusTest {
         rule.onNodeWithText("Bolus").performClick()
         rule.onNode(isToggleable()).performClick()
         settle()
+        compare()
         field("Pre-bolus").assert(hasText("3.08"))
         field("Pre-bolus").performTextClearance()
         field("Pre-bolus").performTextInput("3.5")
@@ -210,6 +225,7 @@ class PreBolusTest {
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         settle()
+        compare()
         field("Finish").assert(hasText("3.99"))
         field("Finish").performTextClearance()
         field("Finish").performTextInput("4.5")

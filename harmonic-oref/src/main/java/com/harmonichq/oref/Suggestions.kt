@@ -135,6 +135,18 @@ class Suggestions(
         }
     }
 
+    /**
+     * The Bolus panel's compare step (#123): oref0's answer now, whatever the switch, Sleep, a bolus
+     * busy or a pre-bolus pending say, with the pump's last bolus counted as [read] counts it. Null,
+     * with oref0 not asked, without inputs or an answer from the pump about its last bolus. It
+     * changes neither the live suggestion nor Carbs needed.
+     */
+    suspend fun compare(moment: Moment): Oref0Suggestion? {
+        val inputs = moment.inputs ?: return null
+        if (moment.lastBolus == LastBolus.Unknown) return null
+        return ask(inputs.counting(moment.lastBolus))
+    }
+
     private fun settleCarbs(answer: Oref0Suggestion?): CarbsChange {
         val req = answer?.takeIf { it.error == null }?.carbsReq?.takeIf { it.grams >= 1 }
         val was = carbs

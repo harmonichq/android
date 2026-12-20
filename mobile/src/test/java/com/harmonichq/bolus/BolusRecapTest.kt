@@ -55,15 +55,16 @@ class BolusRecapTest {
         val now = object : NowLink, BolusQuotes by quotes {
             override val state = NowState(nowMs = nowMs, zone = ZoneOffset.UTC, readings = readings, bolusAllowed = true)
             override fun refresh() {}
-            override suspend fun bolus(hundredths: Int, carbs: Int) = error("not sent")
+            override suspend fun bolus(hundredths: Int, carbs: Int, compared: com.harmonichq.ui.now.Compared) = error("not sent")
             override suspend fun check(bolusId: String) = error("not sent")
             override suspend fun cancel(bolusId: String) = error("not sent")
             override suspend fun logCarbs(grams: Int) = error("not sent")
+            override suspend fun askOref0() = com.harmonichq.ui.now.Oref0Answer("o1", error = "not asked")
             override suspend fun deliver(suggestion: com.harmonichq.ui.now.Suggestion) = error("not sent")
             override fun dismiss(suggestion: com.harmonichq.ui.now.Suggestion) {}
             override fun dismiss(carbs: com.harmonichq.ui.now.CarbsNeeded) {}
-            override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int) = error("not sent")
-            override suspend fun finish(preBolus: com.harmonichq.ui.now.PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int) = error("not sent")
+            override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: com.harmonichq.ui.now.Compared) = error("not sent")
+            override suspend fun finish(preBolus: com.harmonichq.ui.now.PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: com.harmonichq.ui.now.Compared) = error("not sent")
             override fun endPreBolus(preBolus: com.harmonichq.ui.now.PreBolus) {}
             override fun undoEndPreBolus(preBolus: com.harmonichq.ui.now.PreBolus) {}
         }
@@ -74,11 +75,13 @@ class BolusRecapTest {
         rule.setContent { HarmonicApp(pump = pump, now = now) }
     }
 
-    /** Types [carbs] grams, sees the Bolus step's dose [units], and opens the recap. */
+    /** Types [carbs] grams, sees the compare step's dose [units] (#123), and opens the recap. */
     private fun next(carbs: Int, units: String) {
         rule.onNodeWithText("Bolus").performClick()
         rule.onNode(hasSetTextAction() and hasText("Carbs", substring = true)).performTextInput("$carbs")
         rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+        rule.onNodeWithText("Next").performClick()
         rule.waitForIdle()
         rule.onNode(hasSetTextAction() and hasText("Bolus", substring = true)).assert(hasText(units.removeSuffix(" U")))
         rule.onNodeWithText("Next").performClick()
