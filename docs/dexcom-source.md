@@ -1,6 +1,6 @@
 # Reading Dexcom on the phone
 
-2026-12-16, for issue 4 (A2). Connor chose Dexcom Share as the only source of glucose: "Share only. In theory, this app could become my one diabetes app on my phone." Share needs internet. With no signal on the phone, no new readings come in and the watch stops updating. Connor accepted that.
+2026-12-16, for issue 4 (A2). Connor chose Dexcom Share as the only source of glucose: "Share only. In theory, this app could become my one diabetes app on my phone." Share needs internet. With no signal on the phone, no new readings come in and the watch stops updating. Connor accepted that. On 2026-12-20 this decision was replaced by `docs/adr/adr-124-glucose-sources.md` (issue 124): the pump's readings come first, and Share is the last fallback, asked when the pump's reading is late.
 
 Each fact below is marked **confirmed**, with the page that says it, or **guess**. No request was ever sent to Dexcom while building this; every test talks to a fake server.
 
@@ -58,27 +58,30 @@ The account id is kept, so later sign-ins need only request 2.
 - How long a session lasts is not documented. Guess: about a day. The app renews it whenever Dexcom says it expired.
 
 ## How the app uses it
-- Module `harmonic-glucose`, package `com.harmonichq.glucose`. `Glucose.feed(context)` returns the one `GlucoseFeed`: `latest()`, `since(time)`, `changes` and `state`.
-- Each reading keeps Dexcom's time and trend, LOW or HIGH with no number, and the time the phone received it.
-- Readings are keyed by Dexcom's time, so a reading sent twice is kept once.
+- Module `harmonic-glucose`, package `com.harmonichq.glucose`. `Glucose.feed(context)` returns the one `GlucoseFeed`: `latest()`, `since(time)` and `changes`. It holds the pump's readings and Share's in one store. `Glucose.share(context)` is Share's account: its state, username, sign-in and sign-out.
+- The pump's readings come in through `Glucose.fromPump`: its current reading and the G6/G7 readings in its history, moved onto the phone's clock (`PumpGlucose`, in `:mobile`).
+- Each reading keeps its time and trend, LOW or HIGH with no number, the time the phone received it, and its source.
+- Two readings less than 150 seconds apart are one sensor reading, whatever their sources: a reading sent twice is kept once, and the pump's copy replaces Share's. Each such copy is logged with the seconds between them and which was kept, never the value.
 - A reading timed after the phone's clock is neither stored nor served. When the clock is set right, the next ask brings it in.
 - Share counts the minutes asked for back from its own clock. The app reads Dexcom's clock from each answer's Date header and widens the next ask by however much the phone runs slow (15 minutes before the first answer), so a slow phone clock loses no readings.
 - An entry that is not a usable reading (no time, or no number) is skipped and counted, and the rest of the answer is kept. The test screen shows the count.
 - After a gap, the app asks for everything since its newest reading, up to a day, so nothing Share kept is lost.
 - The app asks 20 seconds after the next reading is due, five minutes after the last. While no new reading comes, it asks after 30 seconds, then every minute, then every two minutes, then every five.
+- With a pump registered, that ask goes to the pump. Share is asked only once the pump's reading is 2 minutes late, or at once when no pump is connected, and then keeps the schedule above.
 - With no internet or with Dexcom erring, it backs off from 30 seconds to five minutes.
 - States for the screens: Signed out, Working, No internet, Dexcom not answering, Wrong username or password, Account locked, Dexcom refused the sign-in, No readings. No readings means signed in but nothing in the last 15 minutes: Share off, or the sensor not sending.
 - The sign-in is encrypted with an AES key held in the Android Keystore. It is stored in the app's no-backup folder; a restored copy could not be decrypted anyway.
 - Both apps' backup and device-transfer rules leave out the sign-in file and the glucose database. The rest of ControlX2's data is backed up as before.
 - The password is never logged. The sign-in's printed form shows only the server.
-- Signing out deletes the sign-in and the readings. It takes effect at once, even while an ask is waiting on Dexcom: that ask's answer is dropped and no more asks are planned.
+- Signing out deletes the sign-in and Share's readings, never the pump's; signing in to another account does the same. It takes effect at once, even while an ask is waiting on Dexcom: that ask's answer is dropped and, with no pump registered, no more asks are planned.
 - The screens read the username the feed keeps in memory, so showing it never decrypts the stored sign-in.
 
 ## Staying alive with the screen off
-- A wake-up alarm (`setExactAndAllowWhileIdle`) runs each ask. A wake lock is held while it runs, long enough for every request in the ask to time out (about three minutes).
+- A wake-up alarm (`setExactAndAllowWhileIdle`) runs each ask. A wake lock is held while it runs, long enough for every request in the ask to time out (about three minutes). After asking the pump, one is held at most 10 seconds for its answer.
+- The alarm asks the pump first, while `CommService` has registered it. It keeps running when Share is signed out.
 - Starting the feed again (the service restarting) keeps the ask already planned rather than moving it.
 - A foreground service keeps the process alive. Apps with a running foreground service have network access in Doze. Confirmed: [power details](https://developer.android.com/topic/performance/power/power-details).
-- In the main app, that service is ControlX2's own pump service, `CommService`. It gains one line that starts the feed, and no second service is added.
+- In the main app, that service is ControlX2's own pump service, `CommService`. It gains a line that starts the feed and one that registers the pump's ask, and no second service is added.
   - Limit: when ControlX2's service is off, or the phone is set as a client of the watch, nothing keeps the feed running.
 - In the test app, a small service of its own (type `specialUse`) does the same. It starts again after a restart. Guess: a sideloaded app may use `specialUse` without review.
 - Exact alarms need "Alarms & reminders" permission. Android 14 leaves it off for a new install unless the app's battery setting is Unrestricted. Confirmed: [Android 14 exact alarms](https://developer.android.com/about/versions/14/changes/schedule-exact-alarms). The test screen shows it, with a button to the page that allows it. Without it, Android may delay asks by many minutes.
