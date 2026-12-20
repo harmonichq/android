@@ -190,8 +190,6 @@ object HarmonicData {
         val move = python(context).getModule("harmonic_data.move")
         report(move.callAttr("move_history", storeFile(context).path, export.path)).also { report ->
             wrote()
-            // The move can replace readings the sync wrote: the next sync writes them again.
-            glucose.forget()
             // ControlX2's fetcher reaches back to the export's newest record ([historyWantedFrom]).
             move.callAttr("newest_seq", export.path)?.toLong()
                 ?.takeIf { report.ok && it > prefs(context).getLong(MOVED_THROUGH_SEQ, -1) }
@@ -265,15 +263,13 @@ object HarmonicData {
         val prefs = prefs(context)
         if (!prefs.getBoolean(DEXCOM_APART, false)) forgetDexcomReadings(context)
         val through = prefs.getLong("glucoseSyncedThroughMs", 0)
-        val next = glucose.pass(through, Glucose.feed(context)::since, ::wallClock) { json ->
-            feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json)
-            wrote()
-        }
-        if (next != through) prefs.edit().putLong("glucoseSyncedThroughMs", next).apply()
+        val readings = Glucose.feed(context).since((through - 30 * 60 * 1000L).coerceAtLeast(0))
+        if (readings.isEmpty()) return
+        val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL) })
+        feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString())
+        wrote()
+        prefs.edit().putLong("glucoseSyncedThroughMs", maxOf(through, readings.maxOf { it.timeMs })).apply()
     }
-
-    /** Runs on the writer, as every write does. */
-    private val glucose = GlucoseSync()
 
     /**
      * Once (#57): Dexcom's readings went in beside the pump's, as the pump's own kind, and the two
