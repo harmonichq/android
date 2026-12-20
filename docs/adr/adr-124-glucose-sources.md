@@ -51,7 +51,7 @@ Evidence for 150 seconds:
 - oref0 already takes two readings within 150 seconds as one (`Oref0History.SAME_READING`).
 - 150 seconds is half the 5-minute interval. Two readings 5 minutes apart, timed on the same corrected clock, are never merged.
 
-The rule pairs a copy with the nearest reading held. If one source's times are 150 seconds or more off the other's, a copy is nearer the neighbouring reading's copy than its own, since readings are 300 seconds apart. Then it pairs with the wrong reading: one reading is lost and another is kept twice. That needs a clock off by 150 seconds or more. The pump's readings are timed only from a measured drift on (below), which closes it for them. An offset that large after the correction has not been seen and is not measured; the duplicate log line shows the seconds between paired copies, so it would show.
+The rule pairs a copy with the nearest reading held. If one source's times are 150 seconds or more off the other's, a copy is nearer the neighbouring reading's copy than its own, since readings are 300 seconds apart. Then it pairs with the wrong reading: one reading is lost and another is kept twice. That needs a clock off by 150 seconds or more. The pump's readings are timed only from a measured drift on (below), which closes it for them. An offset that large after the correction has not been seen and is not measured. The duplicate log line would not show it: it gives the seconds between paired copies without saying which came first, and a wrong pairing looks like a right one with a smaller offset.
 
 ### The trend arrow
 
