@@ -177,7 +177,7 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     val target = if (panels.recapKind == Kind.PreBolus) panels.recapTarget else q.target
     CompareRow("Blood sugar", Figure(panels.recapBloodSugar.orEmpty(), null, "target $target"), waiting,
         answered?.let { a -> Figure(a.bg?.toString().orEmpty(), null, a.headingTo?.let { "heading to $it" }) })
-    CompareRow("On board", Figure(panels.model.pump.onBoard?.let { NowModel.decimal(it, 2) }.orEmpty(), "U"), waiting,
+    CompareRow("On board", Figure(panels.recapOnBoard?.let { NowModel.decimal(it, 2) }.orEmpty(), "U"), waiting,
         answered?.let { a -> Figure(a.onBoard?.let(NowModel::hundredths).orEmpty(), "U") })
     CompareRow("Carbs", Figure(q.carbs.toString(), "g"), waiting,
         answered?.let { a -> Figure(a.carbsOnBoard?.toString().orEmpty(), "g", "on board") })
@@ -230,7 +230,7 @@ private fun FigureCell(f: Figure) {
             style = HarmonicType.Body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
         )
-        if (f.under != null) Text(f.under, style = HarmonicType.Label.copy(fontSize = 11.sp), maxLines = 1)
+        if (f.under != null) Text(f.under, style = HarmonicType.Label, maxLines = 1)
     }
 }
 

@@ -192,10 +192,14 @@ class BolusCompareTest {
 
     @Test
     fun aNewReadingOnTheCompareStepLeavesThePumpColumnTheDoseAndTheRecap() {
-        val link = open()
+        val link = FakeNow(inRange().copy(readings = day(212)))
+        val pump = FakePump(connected(onBoard = 0.80))
+        rule.setContent { HarmonicApp(pump = pump, now = link) }
         compare()
         link.state = link.state.copy(readings = day(250))
+        pump.status = connected(onBoard = 1.25)
         settle()
+        rule.onNodeWithText("0.80", substring = true).assertIsDisplayed()
         field("Bolus").assert(hasText("6.70"))
         rule.onNodeWithText("Next").assertIsEnabled().performClick()
         settle()
