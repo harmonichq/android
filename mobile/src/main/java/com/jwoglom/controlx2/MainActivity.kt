@@ -470,7 +470,10 @@ class MainActivity : ComponentActivity() {
 
     // Message received from Wear or CommService via MessageBus
     private fun handleMessageReceived(path: String, data: ByteArray, sourceNodeId: String) {
-        Timber.i("phone messageReceived: $path: ${String(data)} from $sourceNodeId")
+        // Harmonic: pump messages are already logged under L:Messages; logging each payload again costs battery.
+        if (!path.startsWith(MessagePaths.PREFIX_FROM_PUMP)) {
+            Timber.i("phone messageReceived: $path: ${String(data)} from $sourceNodeId")
+        }
         val inInitialSetupFlow = !Prefs(applicationContext).pumpSetupComplete() || !Prefs(applicationContext).appSetupComplete()
         when (path) {
             MessagePaths.TO_SERVER_START_COMM -> {

@@ -320,6 +320,67 @@ class CommServiceIntegrationTest {
         )
     }
 
+    // Harmonic: started with no screen (after a reboot or an update), nothing acknowledges;
+    // the service stops announcing itself after about 30 s instead of every 2 s for ever.
+    @Test
+    fun routing_serviceStatusUnacknowledged_stopsAfterFifteenSends() {
+        prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
+        serviceController.create()
+        service = serviceController.get()
+        // 80 s in 2 s steps. The service's own thread runs as the clock moves, but can miss a
+        // step and wait 2 s of real time, so each step leaves it a quarter second.
+        repeat(40) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+            Thread.sleep(250)
+        }
+        assertEquals(15, messageBus.messagesForPath(MessagePaths.TO_SERVER_COMM_STARTED).size)
+    }
+
+    // Harmonic: posting the standing notification again when nothing on it changed only costs battery.
+    @Test
+    fun notification_unchanged_isNotPostedAgain() {
+        startServiceNormal()
+        service.updateNotification("Connected to pump")
+        val posted = shadowOf(service).lastForegroundNotification
+        service.updateNotification("Connected to pump")
+        assertSame("Reposted with nothing changed", posted, shadowOf(service).lastForegroundNotification)
+        service.updateNotification("Disconnected from pump")
+        assertNotSame("Not posted when it changed", posted, shadowOf(service).lastForegroundNotification)
+    }
+
+    @Test
+    fun notification_unchanged_isPostedAgainWhenNotificationsAreAllowedAgain() {
+        startServiceNormal()
+        service.updateNotification("Connected to pump")
+        val posted = shadowOf(service).lastForegroundNotification
+        context.sendBroadcast(
+            android.content.Intent(android.app.NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED)
+                .putExtra(android.app.NotificationManager.EXTRA_BLOCKED_STATE, false)
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotSame("Not posted again when allowed", posted, shadowOf(service).lastForegroundNotification)
+    }
+
+    // Harmonic: pump messages are logged under L:Messages already; the service does not log each payload again.
+    @Test
+    fun sendWearCommMessage_doesNotLogPumpPayloads() {
+        startServiceNormal()
+        val logged = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { logged.add(message) }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            service.sendWearCommMessage(MessagePaths.FROM_PUMP_RECEIVE_MESSAGE, "pump-payload".toByteArray())
+            service.sendWearCommMessage(MessagePaths.TO_SERVER_COMM_STARTED, "".toByteArray())
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+        assertTrue(messageBus.hasMessage(MessagePaths.FROM_PUMP_RECEIVE_MESSAGE))
+        assertFalse(logged.toString(), logged.any { it.contains("pump-payload") })
+        assertTrue(logged.toString(), logged.any { it.contains(MessagePaths.TO_SERVER_COMM_STARTED) })
+    }
+
 
     // =========================================================================
     // Bolus Security
