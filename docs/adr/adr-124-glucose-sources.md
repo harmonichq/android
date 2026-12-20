@@ -49,9 +49,9 @@ Evidence for 150 seconds:
 - ADR 11's amendment (#57, 2026-12-16) found Dexcom's time about three minutes after the pump's for one reading.
 - That was before ADR 86 (2026-12-17) found the pump's clock 2.5 minutes slow and corrected it. The offset left after the correction has not been measured.
 - oref0 already takes two readings within 150 seconds as one (`Oref0History.SAME_READING`).
-- 150 seconds is half the 5-minute interval, so two real readings are never merged.
+- 150 seconds is half the 5-minute interval. Two readings 5 minutes apart, timed on the same corrected clock, are never merged.
 
-If the remaining offset is 150 seconds or more, both copies are kept 2.5 minutes or more apart. oref0's own rule already has that failure. The duplicate log line shows it.
+The rule pairs a copy with the nearest reading held. If one source's times are 150 seconds or more off the other's, a copy is nearer the neighbouring reading's copy than its own, since readings are 300 seconds apart. Then it pairs with the wrong reading: one reading is lost and another is kept twice. That needs a clock off by 150 seconds or more. The pump's readings are timed only from a measured drift on (below), which closes it for them. An offset that large after the correction has not been seen and is not measured; the duplicate log line shows the seconds between paired copies, so it would show.
 
 ### The trend arrow
 
@@ -81,7 +81,8 @@ This is not yet checked on Connor's pump. After merge he compares Now's arrow wi
 ### The pump's clock and old history
 
 - A pump reading's time is moved onto the phone's clock through the one `PumpClock` (ADR 86, `docs/adr/adr-86-pump-clock.md`).
-- **No pump reading is taken while the pump's clock has never been measured.** Its time could be minutes off from Share's, and the 150-second rule would keep both copies.
+- **No pump reading is taken that the pump dated before its clock was first measured** (`PumpClock.covers`). ADR 86 takes such times as the pump gave them, uncorrected, so a reading could be minutes off from Share's and pair with the wrong one. This holds for the current reading and the history alike. On a fresh install, the first history fetch would otherwise bring up to a day of uncorrected readings. The phone measures the clock at its first refresh, so readings from then on are taken.
+- **No value of 0 or below is taken**, whatever its status, as Share's are not.
 - **No history reading more than 24 hours old is taken.** The history fetch can bring months of records after a move.
 
 ## Consequences

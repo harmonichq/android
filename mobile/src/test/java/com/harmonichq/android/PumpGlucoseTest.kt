@@ -49,9 +49,9 @@ class PumpGlucoseTest {
     @Test
     fun lowAndHighCurrentReadingsHaveNoNumberButKeepTheirArrow() {
         assertEquals(listOf(GlucoseReading(at(pumpNow), null, Trend.DOUBLE_DOWN, Bound.BELOW, now.toEpochMilli())),
-            current(pumpNow, 0, EGVStatus.LOW, rate = -40))
+            current(pumpNow, 39, EGVStatus.LOW, rate = -40))
         assertEquals(listOf(GlucoseReading(at(pumpNow), null, Trend.SINGLE_UP, Bound.ABOVE, now.toEpochMilli())),
-            current(pumpNow, 0, EGVStatus.HIGH, rate = 30))
+            current(pumpNow, 401, EGVStatus.HIGH, rate = 30))
     }
 
     @Test
@@ -74,8 +74,8 @@ class PumpGlucoseTest {
     fun aG7HistoryReadingByItsStatus() {
         assertEquals(listOf(GlucoseReading(at(pumpNow - 300), 142, Trend.SINGLE_UP, Bound.NONE, now.toEpochMilli())),
             g7(pumpNow - 300, 0, 142, rate = 25))
-        assertEquals(Bound.ABOVE, g7(pumpNow, 1, 0).single().bound)
-        assertEquals(Bound.BELOW, g7(pumpNow, 2, 0).single().bound)
+        assertEquals(Bound.ABOVE, g7(pumpNow, 1, 401).single().bound)
+        assertEquals(Bound.BELOW, g7(pumpNow, 2, 39).single().bound)
         for (status in listOf(3, 6, 7)) assertEquals("status $status", emptyList<GlucoseReading>(), g7(pumpNow, status, 142))
         assertEquals(emptyList<GlucoseReading>(), g7(0, 0, 142))
     }
@@ -84,8 +84,8 @@ class PumpGlucoseTest {
     fun aG6HistoryReadingByItsStatus() {
         assertEquals(listOf(GlucoseReading(at(pumpNow - 300), 97, Trend.SINGLE_DOWN, Bound.NONE, now.toEpochMilli())),
             g6(pumpNow - 300, 0, 97, rate = -25))
-        assertEquals(Bound.ABOVE, g6(pumpNow, 1, 0).single().bound)
-        assertEquals(Bound.BELOW, g6(pumpNow, 2, 0).single().bound)
+        assertEquals(Bound.ABOVE, g6(pumpNow, 1, 401).single().bound)
+        assertEquals(Bound.BELOW, g6(pumpNow, 2, 39).single().bound)
         for (status in listOf(3, 6, 7)) assertEquals("status $status", emptyList<GlucoseReading>(), g6(pumpNow, status, 97))
         assertEquals(emptyList<GlucoseReading>(), g6(0, 0, 97))
     }
@@ -97,6 +97,30 @@ class PumpGlucoseTest {
             PumpGlucose.readings(CurrentEGVGuiDataResponse(pumpNow, 123, EGVStatus.VALID.id(), 0), unmeasured, now))
         assertEquals(emptyList<GlucoseReading>(),
             PumpGlucose.readings(DexcomG7CGMHistoryLog(pumpNow, 1L, 0, 0, 0, 0, -60, 123, pumpNow.toInt(), 0, 1), unmeasured, now))
+    }
+
+    @Test
+    fun aValueOfZeroOrBelowIsDroppedWhateverItsStatusAsSharesAre() {
+        for (status in listOf(EGVStatus.VALID, EGVStatus.LOW, EGVStatus.HIGH)) {
+            assertEquals("$status", emptyList<GlucoseReading>(), current(pumpNow, 0, status))
+        }
+        for (status in 0..2) {
+            assertEquals("G7 status $status", emptyList<GlucoseReading>(), g7(pumpNow, status, 0))
+            assertEquals("G6 status $status", emptyList<GlucoseReading>(), g6(pumpNow, status, 0))
+        }
+    }
+
+    @Test
+    fun aReadingTimedBeforeTheFirstMeasuredDriftIsNotTaken() {
+        // Measured for the first time an hour ago: what the pump dated before then was never corrected.
+        val from = pumpNow - 3600
+        val first = PumpClock.unmeasured(zone).measured(from, asGiven(from) + slow)
+        val history = { t: Long -> PumpGlucose.readings(DexcomG7CGMHistoryLog(t, 1L, 0, 0, 0, 0, -60, 142, t.toInt(), 0, 1), first, now) }
+        assertEquals(emptyList<GlucoseReading>(), history(from - 1))
+        assertEquals(listOf(at(from)), history(from).map { it.timeMs })
+        assertEquals(listOf(at(from + 300)), history(from + 300).map { it.timeMs })
+        assertEquals(emptyList<GlucoseReading>(),
+            PumpGlucose.readings(CurrentEGVGuiDataResponse(from - 60, 123, EGVStatus.VALID.id(), 0), first, now))
     }
 
     @Test

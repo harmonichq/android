@@ -78,8 +78,10 @@ class ShareFeed internal constructor(
     fun firstArrivedMs(): Long? = store.firstArrivedMs()
 
     /**
-     * Signs in and reads the last day. A different account's readings are
-     * cleared first, and the pump's are kept. Returns the new state.
+     * Signs in and reads what Share holds since the newest reading kept, from
+     * either source, up to a day; the whole day when none is kept. A different
+     * account's readings are cleared first, and the pump's are kept, so Share
+     * then fills only what is newer than the pump's newest. Returns the new state.
      */
     @Synchronized
     fun signIn(server: ShareServer, username: String, password: String): FeedState {
@@ -242,16 +244,22 @@ class ShareFeed internal constructor(
          */
         internal fun nextAsk(newestMs: Long?, now: Long): Long {
             if (newestMs == null) return SLOWEST_MS
-            val due = newestMs + READING_INTERVAL_MS + SHARE_DELAY_MS
+            val due = dueAt(newestMs)
             if (now < due) return (due - now).coerceAtLeast(MIN_WAIT_MS)
             val late = now - due
             return when {
-                late < 2 * 60_000 -> 30_000L
+                late < FIRST_LATE_STEP_MS -> 30_000L
                 late < 10 * 60_000 -> 60_000L
                 late < 30 * 60_000 -> 2 * 60_000L
                 else -> SLOWEST_MS
             }
         }
+
+        /** When the reading after the newest, from [newestMs], is due: the sensor's interval and Share's delay after it. */
+        internal fun dueAt(newestMs: Long) = newestMs + READING_INTERVAL_MS + SHARE_DELAY_MS
+
+        /** How late a reading is when [nextAsk] first slows down; the pump's reading this late is when Share is asked (ADR 124). */
+        const val FIRST_LATE_STEP_MS = 2 * 60_000L
 
         const val READING_INTERVAL_MS = 5 * 60_000L
         /** How long after its time a reading usually shows up in Share. */

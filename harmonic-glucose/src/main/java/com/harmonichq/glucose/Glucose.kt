@@ -24,8 +24,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * screen is off, and a wake-up alarm asks just after each reading is due.
  *
  * With a pump registered ([usePump]) the pump is asked first, and Share only
- * once the pump's reading is [PUMP_LATE_FOR_SHARE_MS] late, or at once when no
- * pump is connected (ADR 124). With none, only Share is asked, as before.
+ * once the pump's reading is [ShareFeed.FIRST_LATE_STEP_MS] late, or at once when
+ * no pump is connected (ADR 124). With none, only Share is asked, as before.
  */
 object Glucose {
     @Volatile private var store: ReadingStore? = null
@@ -99,15 +99,21 @@ object Glucose {
 
     /**
      * Keeps readings the pump sent, its current one or ones from its history. A new newest reading
-     * moves the next ask to just after the one after it is due.
+     * moves the next ask to just after the one after it is due. Never throws: it runs inside the
+     * pump's message handling and its history fetch.
      */
     fun fromPump(context: Context, readings: List<GlucoseReading>) {
         if (readings.isEmpty()) return
-        val app = context.applicationContext
-        val store = readings(app)
-        val before = store.latest()
-        store.addAll(readings, ReadingStore.Source.PUMP)
-        if (pump != null && store.latest() != before) worker.execute { if (pump != null) reschedule(app, pumpFirstPlan(app)) }
+        try {
+            val app = context.applicationContext
+            val store = readings(app)
+            val before = store.latest()
+            store.addAll(readings, ReadingStore.Source.PUMP)
+            if (pump != null && store.latest() != before) worker.execute { if (pump != null) reschedule(app, pumpFirstPlan(app)) }
+        } catch (e: Exception) {
+            // A failed write to the phone's store. Never the readings themselves: only how many.
+            Timber.e("Glucose: the pump's readings were not kept (%d, %s)", readings.size, e.javaClass.simpleName)
+        }
     }
 
     /**
@@ -244,20 +250,20 @@ object Glucose {
         var next = pumpWait?.takeIf { it.until > at && it.newestMs == newest?.timeMs }?.until
             ?: (at + ShareFeed.nextAsk(newest?.timeMs, now))
         if (!share(app).state.value.stopped) {
-            val lateAt = newest?.takeIf { pumpConnected }?.let { at + due(it) + PUMP_LATE_FOR_SHARE_MS - now }
+            val lateAt = newest?.takeIf { pumpConnected }?.let { at + ShareFeed.dueAt(it.timeMs) + ShareFeed.FIRST_LATE_STEP_MS - now }
             next = minOf(next, maxOf(shareNotBefore ?: at, lateAt ?: at))
         }
         return (next - at).coerceAtLeast(ShareFeed.MIN_WAIT_MS)
     }
 
-    /** When the reading after [newest] is due, by the phone's clock: as Share's schedule has it. */
-    private fun due(newest: GlucoseReading) = newest.timeMs + ShareFeed.READING_INTERVAL_MS + ShareFeed.SHARE_DELAY_MS
+    private fun isDue(newest: GlucoseReading?) = newest == null || clock() >= ShareFeed.dueAt(newest.timeMs)
 
-    private fun isDue(newest: GlucoseReading?) = newest == null || clock() >= due(newest)
-
-    /** Share is asked once the pump's reading is late, or at once with no pump connected or no reading kept. */
+    /**
+     * Share is asked once the pump's reading is late by the first step of Share's late schedule, or at
+     * once with no pump connected or no reading kept.
+     */
     private fun shareWanted(newest: GlucoseReading?) =
-        newest == null || !pumpConnected || clock() >= due(newest) + PUMP_LATE_FOR_SHARE_MS
+        newest == null || !pumpConnected || clock() >= ShareFeed.dueAt(newest.timeMs) + ShareFeed.FIRST_LATE_STEP_MS
 
     /** Keeps the phone awake a little, so the pump's answer arrives and is kept. */
     private fun holdForPumpReply(app: Context) =
@@ -296,9 +302,6 @@ object Glucose {
         app, 0, Intent(app, PollReceiver::class.java),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-
-    /** How late the pump's reading may be before Share is asked: the first step of Share's late schedule. */
-    const val PUMP_LATE_FOR_SHARE_MS = 2 * 60_000L
 
     /** How long the phone stays awake after asking the pump, for its answer. */
     internal const val PUMP_REPLY_WAKE_LOCK_MS = 10_000L

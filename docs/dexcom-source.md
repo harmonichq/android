@@ -59,13 +59,13 @@ The account id is kept, so later sign-ins need only request 2.
 
 ## How the app uses it
 - Module `harmonic-glucose`, package `com.harmonichq.glucose`. `Glucose.feed(context)` returns the one `GlucoseFeed`: `latest()`, `since(time)` and `changes`. It holds the pump's readings and Share's in one store. `Glucose.share(context)` is Share's account: its state, username, sign-in and sign-out.
-- The pump's readings come in through `Glucose.fromPump`: its current reading and the G6/G7 readings in its history, moved onto the phone's clock (`PumpGlucose`, in `:mobile`).
+- The pump's readings come in through `Glucose.fromPump`: its current reading and the G6/G7 readings in its history, moved onto the phone's clock (`PumpGlucose`, in `:mobile`). A reading the pump dated before its clock was first measured is not taken, nor a history reading more than a day old, nor a value of 0 or below.
 - Each reading keeps its time and trend, LOW or HIGH with no number, the time the phone received it, and its source.
 - Two readings less than 150 seconds apart are one sensor reading, whatever their sources: a reading sent twice is kept once, and the pump's copy replaces Share's. Each such copy is logged with the seconds between them and which was kept, never the value.
 - A reading timed after the phone's clock is neither stored nor served. When the clock is set right, the next ask brings it in.
 - Share counts the minutes asked for back from its own clock. The app reads Dexcom's clock from each answer's Date header and widens the next ask by however much the phone runs slow (15 minutes before the first answer), so a slow phone clock loses no readings.
 - An entry that is not a usable reading (no time, or no number) is skipped and counted, and the rest of the answer is kept. The test screen shows the count.
-- After a gap, the app asks for everything since its newest reading, up to a day, so nothing Share kept is lost.
+- After a gap, the app asks Share for everything since the newest reading kept, from either source, up to a day; at sign-in with none kept, the whole day. So nothing Share kept after the newest reading is lost. A gap before the pump's newest reading is not filled from Share: the pump's history fills it.
 - The app asks 20 seconds after the next reading is due, five minutes after the last. While no new reading comes, it asks after 30 seconds, then every minute, then every two minutes, then every five.
 - With a pump registered, that ask goes to the pump. Share is asked only once the pump's reading is 2 minutes late, or at once when no pump is connected, and then keeps the schedule above.
 - With no internet or with Dexcom erring, it backs off from 30 seconds to five minutes.

@@ -144,6 +144,25 @@ class PumpFirstTest {
         assertEquals(listOf(152), feed.since(0).map { it.mgdl })
     }
 
+    @Test fun `a pump reading that cannot be stored is logged without its value and never thrown to the pump's handling`() {
+        usePump()
+        android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath(DB).path, null, 0).use {
+            it.execSQL("DROP TABLE readings") // storing now fails
+        }
+        val lines = mutableListOf<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { lines += message }
+        }
+        timber.log.Timber.plant(tree)
+        try {
+            Glucose.fromPump(context, listOf(reading(t0 - 1 * min, 187)))
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+        assertTrue(lines.toString(), lines.any { it.startsWith("Glucose: the pump's readings were not kept") })
+        assertTrue(lines.toString(), lines.none { "187" in it })
+    }
+
     // Share's sign-out and account switch
 
     /** Two pump readings, then three newer from Share. */

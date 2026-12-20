@@ -18,8 +18,10 @@ import java.time.Instant
 /**
  * The pump's G6 and G7 readings as Harmonic's glucose readings (#124): its current reading and
  * the readings in its history, each moved onto the phone's clock (ADR 86), with the arrow from the
- * rate the sensor sends. Nothing is taken while the pump's clock has never been measured, nor a
- * history reading more than a day old: the history fetch can bring months after a move.
+ * rate the sensor sends. A reading the pump dated before its clock was first measured is not
+ * taken: its time was never corrected, and could pair it with the wrong copy from Share. Nor is a
+ * history reading more than a day old: the history fetch can bring months after a move. A value of
+ * 0 or below is no reading, as Share's are not.
  */
 object PumpGlucose {
     /** The reading in a reply fresh from the pump; none for any other reply. */
@@ -32,13 +34,12 @@ object PumpGlucose {
 
     /** What [pumpMessage], a reply or a history record, holds, read by [clock] when the phone's clock reads [now]. */
     internal fun readings(pumpMessage: Any, clock: PumpClock, now: Instant): List<GlucoseReading> {
-        if (clock.measuredAt == null) return emptyList()
         val reading = when (pumpMessage) {
             is CurrentEGVGuiDataResponse -> pumpMessage.run {
                 when (egvStatus) {
                     EGVStatus.VALID -> reading(clock, now, bgReadingTimestampSeconds, cgmReading, Bound.NONE, trendRate)
-                    EGVStatus.LOW -> reading(clock, now, bgReadingTimestampSeconds, null, Bound.BELOW, trendRate)
-                    EGVStatus.HIGH -> reading(clock, now, bgReadingTimestampSeconds, null, Bound.ABOVE, trendRate)
+                    EGVStatus.LOW -> reading(clock, now, bgReadingTimestampSeconds, cgmReading, Bound.BELOW, trendRate)
+                    EGVStatus.HIGH -> reading(clock, now, bgReadingTimestampSeconds, cgmReading, Bound.ABOVE, trendRate)
                     else -> null
                 }
             }
@@ -61,14 +62,17 @@ object PumpGlucose {
             2 -> Bound.BELOW
             else -> return null
         }
-        return reading(clock, now, timeSec, value.takeIf { bound == Bound.NONE }, bound, rate)
+        return reading(clock, now, timeSec, value, bound, rate)
             ?.takeIf { it.timeMs >= (now - HISTORY_KEPT).toEpochMilli() }
     }
 
-    /** [value] is the number, or null with [bound] LOW or HIGH; a number out of the sensor's range is LOW or HIGH, as Share's are. */
-    private fun reading(clock: PumpClock, now: Instant, timeSec: Long, value: Int?, bound: Bound, rate: Int): GlucoseReading? {
-        if (timeSec == 0L) return null
-        val shown = value?.let(Bound::of) ?: bound
+    /**
+     * The reading the pump gave [value] for, with [bound] LOW or HIGH as its status says, or NONE when
+     * it is a number; a number out of the sensor's range is LOW or HIGH, as Share's are.
+     */
+    private fun reading(clock: PumpClock, now: Instant, timeSec: Long, value: Int, bound: Bound, rate: Int): GlucoseReading? {
+        if (timeSec == 0L || value <= 0 || !clock.covers(timeSec)) return null
+        val shown = if (bound == Bound.NONE) Bound.of(value) else bound
         return GlucoseReading(
             timeMs = clock.instant(timeSec).toEpochMilli(),
             mgdl = value.takeIf { shown == Bound.NONE },
