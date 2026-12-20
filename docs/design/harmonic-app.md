@@ -126,6 +126,7 @@ Amended 2026-12-17 (#59). Each move says where he went.
 - 2026-12-20 (#124) the coordinator, on the direction for the glucose sources screens, after Connor saw the three and the critique and left the choice to the coordinator ("I don't care actually"): A, rows, sibling-exact with Dexcom Share and Tandem Source. B and C are dropped. The critique's fixes to every direction were confirmed: Current source reads amber "None" with no reading, never a source that the order does not use; Try again is drawn; the keypad is digits only; the bans name a real code.
 - 2026-12-20 (#124) Connor, relayed by the coordinator, on importing the G7 keys: "I want the same legal distancing, but without the shitty user experience". The keys are added to the app when it is built on a developer's Mac and are never committed (issue 124, "The G7 keys are added at build time, not committed"); nothing is imported. A build made without them (every CI build and published APK) has no direct link: Glucose's Sensor row reads grey "No keys" and Pair sensor and Forget sensor are not offered (the design worker's choice, put to the coordinator, over an amber line under a Pair sensor that cannot work). This replaces the key import in the structure entry above ("PASTE ONLY"): Keys, Paste, Remove keys, Imported, Not imported and "Not an xDrip G7 code" are gone, and a refused key folds into "Couldn't pair". With the import gone the Sensor page held only what Glucose's Sensor row already says plus Pair sensor and Forget sensor, so it folds into Glucose (the design worker's choice under the deletion test, put to the coordinator): Pair sensor is three taps from any tab. Pictures: `mockups/now/gs2-*.png`.
 
+- 2026-12-20 (#124) the coordinator, on the cold critique of the composed glucose sources screens: a failed or stopped pairing leaves the earlier sensor as it was, and "Code didn't work" and "Couldn't pair" are Pair sensor's words only, never Glucose's Sensor row; every amber end on Pair sensor keeps the typed code with Try again (an old sensor nearby can refuse a correct code); "Code didn't work" means the search ended, a sensor was found, and none accepted the code; Glucose's Pump row opens Pump; Current source reads amber "No reading", and "None" is dropped; the lone step loses its number. A paired sensor that later refuses the sign-on reads amber "Couldn't connect", Pair pump's word (the design worker's choice, put to the coordinator). This replaces the direction entry's amber "None" for Current source. Pictures: `mockups/now/gs2-*.png`.
 ## Suggested boluses (issue #53), locked 2026-12-17
 oref0 (`docs/oref0.md`) suggests small boluses beside Control-IQ. The pump takes no temp basal from Harmonic, and nothing doses without his tap. Pictures: `mockups/now/sg4-final.png`, drawn by `mockups/suggest.py`; every value in them is made up.
 - When: oref0 runs on each new reading. A suggestion starts when it suggests 0.05 U or more. Back-to-back readings with a suggestion are one suggestion whose amount updates in place; it ends when oref0 suggests nothing.
@@ -203,38 +204,40 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 ### Navigation
 - Settings → Glucose → Pair sensor. Three taps from any tab.
 - Settings → Glucose → Dexcom Share.
+- Settings → Glucose → Pump (the Pump tab's page).
 - Now's reading → Glucose.
 
 ### Screens
 - Settings — the Dexcom row becomes Glucose, in the same first place in the services card. Its value: the current source ("Pump", "Sensor", "Dexcom Share") in grey; amber "No reading" while Now shows No reading. Every other row and the order stay.
 - Glucose — owns: where the reading Now shows came from, each source's newest reading, the sensor link's condition, pairing a sensor and forgetting it. One card, then the buttons:
-  - Current source: the source of the reading Now shows, "Pump", "Sensor" or "Dexcom Share", while Now shows a reading (old ones included); amber "None" while Now shows No reading. Not tappable.
-  - Pump: its newest reading's age ("3 min ago"), "None yet", or amber "Not connected". Not tappable; pump pairing lives on Pump.
-  - Sensor: grey "No keys" in a build made without the G7 keys, with Pair sensor and Forget sensor not offered (it costs nothing in a build with keys); "Off" while no sensor is paired; otherwise its newest reading's age, or "None yet"; grey "Warming up"; amber "Sensor not found", "Code didn't work", "Couldn't pair", "Sensor ended", "Bluetooth off" or "Bluetooth not allowed" while the link is stopped, in place of the age. Not tappable.
+  - Current source: the source of the reading Now shows, "Pump", "Sensor" or "Dexcom Share", while Now shows a reading (old ones included); amber "No reading" while Now shows No reading. Not tappable.
+  - Pump: its newest reading's age ("3 min ago"), "None yet", or amber "Not connected". Opens Pump in every state, as Now's "Pump not connected" does; pump pairing lives there.
+  - Sensor: grey "No keys" in a build made without the G7 keys, with Pair sensor and Forget sensor not offered (a build with the keys never shows "No keys", so the row reads as below and the screen is unchanged); "Off" while no sensor is paired; otherwise the paired sensor's newest reading's age, or "None yet"; grey "Warming up"; amber "Sensor not found", "Sensor ended", "Couldn't connect", "Bluetooth off" or "Bluetooth not allowed" while the paired sensor's link is stopped, in place of the age. "Couldn't connect" (Pair pump's word) is a paired sensor that now refuses the sign-on, its pairing lost; Pair sensor under it is the fix. The row never shows a pairing's result: "Code didn't work" and "Couldn't pair" are Pair sensor's words only. Not tappable.
   - Dexcom Share: Share's own newest reading's age, "None yet", "Not signed in", or Share's amber words (Wrong password, Account locked, Sign-in refused), as Settings' Dexcom row read them. Opens Dexcom Share.
   - Pair sensor (primary, the screen's one filled button), in a build with the keys; with a sensor paired, Forget sensor under it (secondary). Forget sensor asks in a dialog titled "Forget sensor" with Cancel and Forget.
   Not here: the Dexcom sign-in (Dexcom Share); the pump's sensor session (Pump).
 - Pair sensor — opened from Glucose; Pair pump's sibling: back bar, title, steps card, label over code boxes, the boxes' place for progress.
-  - While the Dexcom G7 app is installed: "On your phone", step 1 "Stop the Dexcom app", "Tap Force stop", Open (its App info page). Gone when it is not installed.
-  - "Applicator code" over four boxes and Android's digits-only keypad, no autofill. The fourth digit starts pairing, which replaces any earlier sensor.
+  - While the Dexcom G7 app is installed: "On your phone", the step "Stop the Dexcom app" with no number (it is the only one), "Tap Force stop", Open (its App info page). Gone when it is not installed.
+  - "Applicator code" over four boxes and Android's digits-only keypad, no autofill. The fourth digit starts pairing. The earlier sensor stays paired, and keeps being read, until the new one is paired; a pairing that fails or is stopped leaves it as it was.
   - Then, in the boxes' place and with the keypad down, a ring and the stage: "Looking for sensor", "Waiting for approval" (Android's pairing prompt), "Checking code"; the minutes since pairing began in grey beside it ("2 min").
   - Paired: the page closes to Glucose.
-  - Pairing ends at about 11 minutes (two of the sensor's five-minute wakes) without success: "Code didn't work" if any sensor refused the code, otherwise "Sensor not found". A refusal does not end the search early: another sensor nearby may be the one that refused.
+  - Pairing ends at about 11 minutes (two of the sensor's five-minute wakes) without success: "Code didn't work" if at least one sensor was found and none accepted the code, otherwise "Sensor not found". A refusal does not end the search early: another sensor nearby may be the one that refused.
   - "Couldn't pair" when Android's pairing is declined or fails, or the sensor refuses the app's keys.
   - "Bluetooth off" with Turn on (Android's own dialog). "Bluetooth not allowed" with Open settings, after Android's permission prompt is refused or no longer shown.
-  - Each of these ends shows its words in amber in the label's place and clears the boxes, with the keypad up, for a code. One 56 dp primary button sits under the boxes: Try again (the last code) after "Sensor not found" and "Couldn't pair"; Turn on after "Bluetooth off"; Open settings after "Bluetooth not allowed". "Code didn't work" has none: the same code would be refused again, and Pair pump's "Code didn't work" also only clears the boxes.
-  - Pairing goes on with the screen off or the app in the background; coming back shows the stage it reached. Back stops it. No Cancel button.
+  - Each of these ends shows its words in amber in the label's place and keeps the typed code in the boxes, with the keypad up; typing a digit edits the code, and the fourth digit pairs with it. One 56 dp primary button sits under the boxes: Try again, which pairs again with the code shown, after "Code didn't work", "Sensor not found" and "Couldn't pair" ("Code didn't work" can come from an old sensor nearby refusing a correct code, so the same code may work); Turn on after "Bluetooth off" and Open settings after "Bluetooth not allowed", each giving way to Try again once Bluetooth is on or allowed.
+  - Pairing goes on with the screen off or the app in the background; coming back shows the stage it reached. Back stops it and leaves the earlier sensor paired. No Cancel button.
 - Dexcom Share — the Dexcom page renamed, opened from Glucose. Its states and words do not change; "Last reading" is Share's own newest reading.
 - Now — the reading (number, arrow, age, or the amber dashes and No reading) opens Glucose when tapped, in every state, with a 48 dp target at least and a screen-reader action "Glucose". Nothing else on Now changes: no source label.
 
 ### States
 - Settings' Glucose row: a source — grey; no reading — amber "No reading".
-- Glucose: usual (pump feeding, sensor paired); first run (Sensor "Off", Pair sensor alone); pump late, sensor feeding; pump late, Share feeding, no sensor paired; no reading (Current source amber "None"); Sensor "Warming up"; each amber Sensor word; a build without the keys (Sensor "No keys", no buttons); the Forget sensor dialog. No loading state: it reads the phone's store.
-- Pair sensor: entry with and without the Dexcom app step; Looking for sensor; Waiting for approval; Checking code; Code didn't work; Sensor not found; Couldn't pair; Bluetooth off; Bluetooth not allowed.
+- Glucose: usual (pump feeding, sensor paired); first run (Sensor "Off", Pair sensor alone); pump late, sensor feeding; pump late, Share feeding, no sensor paired; no reading (Current source amber "No reading"); a "None yet" value (a sensor paired, no reading from it yet); Sensor "Warming up"; each amber Sensor word ("Sensor not found", "Sensor ended", "Couldn't connect", "Bluetooth off", "Bluetooth not allowed"); Dexcom Share amber ("Wrong password" drawn; its other refusals are the same row); a build without the keys (Sensor "No keys", no buttons); the Forget sensor dialog. No loading state: it reads the phone's store.
+- Pair sensor: entry with and without the Dexcom app step; Looking for sensor; Waiting for approval; Checking code; Code didn't work; Sensor not found; Couldn't pair; Bluetooth off; Bluetooth not allowed — each amber end with the code kept.
+- Now's reading: default, pressed, focused; No reading (amber dashes) as a way in.
 - Dexcom Share: signed out, signed in, and the three refusals, as dx1.
 
 ### Interaction map
-- Tap a row that opens a page (Glucose's Dexcom Share; Settings' Glucose) — desktop: click, or Enter on focus.
+- Tap a row that opens a page (Glucose's Pump and Dexcom Share; Settings' Glucose) — desktop: click, or Enter on focus.
 - Tap the reading on Now — screen reader: the action "Glucose".
 - Back or predictive back on Pair sensor stops pairing. Back or Cancel closes the dialog. No swipes or long presses.
 
@@ -244,7 +247,7 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 - Pump — readings the pump passes on from the sensor.
 - Sensor — the G7 read by the phone itself.
 - Dexcom Share — readings from Dexcom's servers, with the Dexcom sign-in; also its page.
-- Pair sensor — finds a new sensor by its applicator code and signs on; replaces any earlier sensor. Also the page.
+- Pair sensor — finds a new sensor by its applicator code and signs on; once it is paired, it replaces any earlier sensor. Also the page.
 - Forget sensor — drops the paired sensor; the phone stops reading it.
 - Forget — the dialog's button for Forget sensor.
 - Cancel — closes the dialog without acting.
@@ -253,23 +256,26 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 - Looking for sensor — pairing is searching for a sensor.
 - Waiting for approval — Android's pairing prompt is up.
 - Checking code — the sensor is checking the applicator code.
-- Code didn't work — every sensor found refused the code.
+- Code didn't work — pairing's search ended, at least one sensor was found, and none accepted the code. Pair sensor only.
 - Sensor not found — no sensor answered in time.
-- Couldn't pair — Android's pairing was declined or failed, or the sensor refused the sign-on.
+- Couldn't pair — Android's pairing was declined or failed, or the new sensor refused the sign-on. Pair sensor only.
+- Couldn't connect — the paired sensor refuses the sign-on (its pairing is lost); pair it again. Pair pump's word, reused.
 - Sensor ended — the sensor's session is over.
 - Bluetooth off — the phone's Bluetooth is off.
 - Bluetooth not allowed — Harmonic lacks Android's Bluetooth permission.
-- None — no reading Now can show.
 - None yet — no reading from that source so far.
 - Off — no sensor paired.
 - No keys — this build of the app was made without the G7 keys, so the phone cannot read the sensor itself.
 - Not connected — the pump is not connected.
 - Not signed in — no Dexcom account signed in.
+- Wrong password — a Dexcom refusal, shipped (dx1), shown on Glucose's Dexcom Share row.
+- Account locked — a Dexcom refusal, shipped (dx1), shown on Glucose's Dexcom Share row.
+- Sign-in refused — a Dexcom refusal, shipped (dx1), shown on Glucose's Dexcom Share row.
 - No reading — no reading for 30 minutes, as on Now.
 - Turn on — opens Android's dialog to turn Bluetooth on.
 - Open settings — opens Harmonic's Android app settings.
 - Open — opens the Android page for a step.
-- Try again — pairs again with the last code.
+- Try again — pairs again with the code in the boxes.
 
 ### Served vocabulary
 - Current source — the source of the reading Now shows: PUMP, SENSOR or SHARE (the store's source column, piece 3; SENSOR from piece 4b).
@@ -278,7 +284,8 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 - Not signed in, Wrong password, Account locked, Sign-in refused — DexcomAccount (shipped).
 - Off — SensorDirect: no sensor paired (4b).
 - No keys — SensorDirect: this build has no G7 keys (4b, from the build-time key file).
-- Warming up, Sensor ended, Sensor not found, Code didn't work, Couldn't pair, Bluetooth off, Bluetooth not allowed — SensorDirect.state: warming up; sensor ended; not found; wrong code; bond declined or failed, or keys refused; Bluetooth off; no permission (4b). Idle, searching, signing on and reading show the age.
+- Glucose's Sensor row: Warming up, Sensor ended, Sensor not found, Couldn't connect, Bluetooth off, Bluetooth not allowed — the paired sensor's SensorDirect.state: warming up; sensor ended; not found; sign-on refused (bond lost or keys refused); Bluetooth off; no permission (4b). Idle, searching, signing on and reading show the age.
+- Pair sensor's ends: Code didn't work, Sensor not found, Couldn't pair, Bluetooth off, Bluetooth not allowed — pair(code)'s result: wrong code (search ended, a sensor found, none accepted the code); not found; bond declined or failed, or the new sensor refused the keys; Bluetooth off; no permission (4b). A failed or stopped pair() leaves the earlier sensor paired and read; it is replaced only on success.
 - Looking for sensor, Waiting for approval, Checking code — SensorDirect's pairing stage (4b).
 - Minutes since pairing began — SensorDirect's pairing start time (4b).
 - Stop the Dexcom app — whether the Dexcom G7 app (package `com.dexcom.g7`, to confirm on Connor's phone) is installed; needs a `<queries>` entry in mobile's manifest (piece 6).
@@ -321,12 +328,12 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 - Sizes: screen button 56 dp, 16 dp corners; step Open and dialog buttons 48 dp; card 16 dp corners; card row 60 dp; code box 60 dp tall, 12 dp corners; side margin 20 dp.
 
 ### Components
-Inventory for direction A. Shipped components are reused unchanged; two are new.
+Inventory for direction A. Shipped components are reused unchanged, their pressed and focused states included (not redrawn here); two are new.
 - Card row (CardRow, shipped) — states: default, pressed and focused when it opens a page; value grey or amber, never colour alone (the words differ); chevron only when it opens a page; fields: the row names and values above; size: 60 dp, Body 17 name, Secondary 15 value.
 - Screen button (HarmonicButton, shipped) — states: default, pressed, focused; primary (Pair sensor, Try again, Turn on, Open settings, Sign in) or secondary (Forget sensor, Sign out); size: 56 dp, Button 17, 16 dp corners.
 - Step row with Open (Pair pump's, shipped) — states: default, pressed; size: Open 48 dp, Inter 15 semibold.
 - Amber line (shipped) — Secondary 15 medium, Amber; in the code label's place on Pair sensor, as on Pair pump.
-- Code field, four boxes (new: Pair pump's six-box CodeField with its length as a parameter) — states: empty, typing (the next box outlined in Primary), cleared after an amber end; size: 60 dp boxes, 12 dp corners, 8 dp apart; Android's number-password keyboard.
+- Code field, four boxes (new: Pair pump's six-box CodeField with its length as a parameter) — states: empty, typing (the next box outlined in Primary), full with the code kept after an amber end, editable; size: 60 dp boxes, 12 dp corners, 8 dp apart; Android's number-password keyboard.
 - Progress row (Pair pump's "Connecting", shipped) — ring 24 dp, stage Body 17, minutes Secondary 15; 60 dp, in the boxes' place.
 - Confirm dialog (new; none ships yet) — Material 3 AlertDialog in Rail with 28 dp corners over a scrim; title 22 semibold; Cancel and the act's button, text buttons in Primary, 48 dp; Back or Cancel closes it.
 - Now's reading as a button (revised) — states: default, pressed (a light tint over the number and age), focused (Primary outline); target at least 48 dp (it is far larger); screen-reader action "Glucose".
@@ -339,11 +346,13 @@ Inventory for direction A. Shipped components are reused unchanged; two are new.
 
 ### Must survive
 - Settings: Watch, Tandem Source, Suggested boluses, Pre-bolus target, Glossary, Send a problem report, in that order — s1, ts1, gs2-way-in.
-- Dexcom Share's sign-in, signed in, and the three refusals, with their words — dx1, gs2-share.
+- Dexcom Share's sign-in and signed in — dx1, gs2-share.
+- Dexcom Share's three refusals, with their words — dx1.
 - The Dexcom refusal words, moved from Settings' row to Glucose's Dexcom Share row — dx1.
-- Now's reading: number and arrow; low in red; old in grey with an amber age; amber dashes over No reading — p12, p14, gs2-way-in.
+- Now's reading: number and arrow; low in red; old in grey with an amber age; amber dashes over No reading — p12, p14, gs2-way-in, gs2-now.
 - "Pump not connected" opening Pump — p10.
 - Pair pump and Before you pair, unchanged — m2, m3.
+- "Pump not connected" and Glucose's Pump row both opening Pump — p10, gs2-glucose-1.
 - Pump's Sensor row, unchanged — m1.
 
 ### Approved screens
