@@ -69,7 +69,7 @@ def progress(stage, mins):
             f'<div style="font-size:17px">{stage}</div><div style="font-size:15px;color:{META}" data-value>{mins} min</div></div>')
 def pair(sc, label="Applicator code", amber=False, typed="", stage=None, action=None, dexapp=True):
     lab = f'<div class="{"amb" if amber else "grp"}" style="padding:{20 if dexapp else 2}px 0 8px">{label}</div>'
-    mid = progress(*stage) if stage else boxes(typed, len(typed) if len(typed) < 4 else -1) + (btn(action, True, 12) if action else "")
+    mid = progress(*stage) if stage else boxes(typed, min(len(typed), 3)) + (btn(action, True, 12) if action else "")
     return phone("Pair sensor", (DEXAPP if dexapp else "") + lab + mid, sc, under="" if stage else PAD)
 
 # Dexcom Share: the Dexcom page renamed, unchanged otherwise.
