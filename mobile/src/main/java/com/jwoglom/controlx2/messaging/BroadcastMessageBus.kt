@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
+import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.messaging.ConnectionState
 import com.jwoglom.controlx2.shared.messaging.MessageBus
 import com.jwoglom.controlx2.shared.messaging.MessageBusSender
@@ -75,6 +76,10 @@ class BroadcastMessageBus(private val context: Context) : MessageBus {
     override fun sendMessage(path: String, data: ByteArray, sender: MessageBusSender) {
         // Trace-level: intentionally disabled to reduce per-message log spam.
         // Timber.v("BroadcastMessageBus.sendMessage: $path (sender: $sender)")
+
+        // Harmonic: /to-client/ is for a Wear OS watch client, and none ships; nothing on
+        // this phone handles it, so it is not broadcast, as when it went to Wear OS alone.
+        if (path.startsWith(MessagePaths.PREFIX_TO_CLIENT)) return
 
         try {
             val intent = Intent(ACTION_MESSAGE).apply {

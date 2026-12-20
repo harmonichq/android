@@ -19,6 +19,8 @@ class DebugTree(
     private val trimReserveBytes = 256L * 1024L
     private val fileLock = Any()
     private val fileSizeCache = mutableMapOf<String, Long>()
+    // Held open across lines; FileOutputStream is unbuffered, so each line reaches the OS as it is logged.
+    private val openStreams = mutableMapOf<String, FileOutputStream>()
     private var logFile: File? = null
     private var pumpx2LogFile: File? = null
 
@@ -66,15 +68,17 @@ class DebugTree(
         val file = targetFile ?: return
         val lineBytes = line.toByteArray(Charsets.UTF_8)
 
-        try {
-            synchronized(fileLock) {
+        synchronized(fileLock) {
+            try {
                 if (!file.exists()) {
+                    closeStream(file)
                     file.createNewFile()
                     setCachedFileSize(file, 0L)
                 }
 
                 var currentSize = getCachedFileSize(file)
                 if (currentSize + lineBytes.size > maxDebugLogFileBytes) {
+                    closeStream(file)
                     if (lineBytes.size >= maxDebugLogFileBytes.toInt()) {
                         FileOutputStream(file, false).use { output ->
                             output.write(
@@ -96,13 +100,19 @@ class DebugTree(
                     setCachedFileSize(file, currentSize)
                 }
 
-                FileOutputStream(file, true).use { output ->
-                    output.write(lineBytes)
-                }
+                openStreams.getOrPut(file.absolutePath) { FileOutputStream(file, true) }.write(lineBytes)
                 setCachedFileSize(file, currentSize + lineBytes.size)
+            } catch (_: Exception) {
+                // Avoid crashing the app if log file writes fail; reopen on the next line.
+                closeStream(file)
             }
+        }
+    }
+
+    private fun closeStream(file: File) {
+        try {
+            openStreams.remove(file.absolutePath)?.close()
         } catch (_: Exception) {
-            // Avoid crashing the app if log file writes fail.
         }
     }
 

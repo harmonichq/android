@@ -148,7 +148,11 @@ class ConnectIqWatch(
 
     private suspend fun sendState() {
         stateMs = clockMs()
-        link.sendState()
+        if (ready) return link.sendState()
+        // Garmin Connect would drop it, so a day of readings and boluses is not read for it.
+        // Once ready, the state goes out ([connect]).
+        Timber.w("ConnectIqWatch: state not sent: Garmin Connect not ready")
+        link.skipState()
     }
 
     /** One message; a refusal is logged, so what is sent after it still goes. */

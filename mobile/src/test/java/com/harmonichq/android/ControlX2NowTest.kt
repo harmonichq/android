@@ -157,6 +157,18 @@ class ControlX2NowTest {
         assertEquals(PreBolusRecord.LAPSED, PreBolusRecord.read(context).last().kind)
     }
 
+    @Test
+    fun theRecordIsReadOnceUntilItIsWritten() {
+        PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)
+        assertEquals("p1", PreBolusRecord.pending(context, clockMs)?.id)
+
+        // The watch asks every second; the file is not read again until the record writes.
+        PreBolusRecord.file(context).writeText("")
+        assertEquals("p1", PreBolusRecord.pending(context, clockMs + 60_000L)?.id)
+        assertNull("it still lapses at thirty minutes", PreBolusRecord.pending(context, clockMs + 25 * 60_000L))
+        assertEquals(listOf(PreBolusRecord.LAPSED), PreBolusRecord.read(context).map { it.kind })
+    }
+
     private fun bolusLog(pumpTimeSec: Long, delivered: Int) = HistoryLogItem(
         BolusDeliveryHistoryLog(
             pumpTimeSec, pumpTimeSec, 7, 0, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2),

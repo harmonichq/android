@@ -5,10 +5,12 @@ import android.util.Log
 import com.jwoglom.controlx2.Prefs
 
 fun ShouldLogToFile(context: Context): (Int, String) -> Boolean {
+    // SharedPreferences keeps its values in memory, so a held Prefs still sees a change at once.
+    val prefs = Prefs(context)
     return {level, tag ->
-        if (Prefs(context).verboseFileLoggingEnabled()) {
+        if (prefs.verboseFileLoggingEnabled()) {
             true
-        } else if (Prefs(context).onlySnoopBluetoothEnabled()) {
+        } else if (prefs.onlySnoopBluetoothEnabled()) {
             level >= Log.INFO && (
                 tag.startsWith("L:BTResponseParser") ||
                 tag.startsWith("L:Messages") ||

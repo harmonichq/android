@@ -120,6 +120,14 @@ class WatchLink(
     private fun known(): List<Any?> = listOf(pump.connected, pump.onBoardMilliunits, pump.lastBolus, requests()?.current(), preBoluses?.waiting())
     @Volatile private var sentKnown: List<Any?>? = null
 
+    /**
+     * In place of [sendState] when the state could not go anyway: it is not built, and what it
+     * would show counts as sent, as it did for a state built and dropped.
+     */
+    fun skipState() {
+        sentKnown = known()
+    }
+
     /** Sends the watch the phone's state. */
     suspend fun sendState() {
         sentKnown = known()

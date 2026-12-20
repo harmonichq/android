@@ -222,9 +222,12 @@ object HarmonicSuggestions {
                 last.first == null -> LastBolus.None
                 else -> last.first!!.let { LastBolus.Delivered(Bolus(clock.instant(it.pumpTimeSec), it.units)) }
             },
-            inputs = if (settings.on && clock != null) withContext(Dispatchers.IO) { inputs(app, now, settings, clock) } else null,
+            inputs = null,
             preBolus = withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, now.toEpochMilli()) }.getOrNull() } != null,
-        )
+        ).let { m ->
+            // The store is read only when its inputs would be used.
+            if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { inputs(app, now, settings, clock) }) else m
+        }
         val reading = lock.withLock { withContext(Dispatchers.Default) { suggestions.read(moment) } }
         carbs(app, reading.carbs)
         when (val change = reading.bolus) {

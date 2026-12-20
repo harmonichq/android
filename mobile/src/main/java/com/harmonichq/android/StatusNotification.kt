@@ -65,7 +65,11 @@ class StatusNotification(private val context: Context) {
         return { context.unregisterReceiver(receiver) }
     }
 
+    // Set up on the first build only: each call is a trip to the system, and the service builds often.
+    private var channelMade = false
+
     private fun channel() {
+        if (channelMade) return
         manager.deleteNotificationChannel(CONTROLX2_CHANNEL)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Harmonic", NotificationManager.IMPORTANCE_LOW).apply {
@@ -75,6 +79,7 @@ class StatusNotification(private val context: Context) {
                 setShowBadge(false)
             },
         )
+        channelMade = true
     }
 
     private fun reading(r: GlucoseReading?): String {
