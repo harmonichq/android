@@ -302,6 +302,7 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 ### Allowed strings
 - On your phone
 - Tap Force stop
+- Order — direction B's heading over the numbered sources; drops if B is not chosen
 - min ago
 - min
 
