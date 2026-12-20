@@ -1,0 +1,36 @@
+// Harmonic: the G7's sign-on and messages, from xDrip+ (issue #124). See docs/g7-direct.md.
+// A plain Kotlin/JVM module, so its tests run on a laptop with no Android and no sensor.
+plugins {
+    id 'java-library'
+    id 'java-test-fixtures'
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+    }
+}
+
+dependencies {
+    implementation 'org.bouncycastle:bcprov-jdk14:1.77'
+
+    // The fake sensor does its half of the sign-on with the ported Calc's curve points.
+    testFixturesImplementation 'org.bouncycastle:bcprov-jdk14:1.77'
+
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// The G7 keys, from the git-ignored g7-keys.txt that get-g7-keys.swift writes. Packaged only
+// when the file is there; a build without it (every CI build) has no keys.
+tasks.named('processResources') {
+    from(layout.projectDirectory.file('g7-keys.txt')) { into 'com/harmonichq/g7' }
+}
+
+// CI runs `testDebugUnitTest` across modules; a plain JVM module has only `test`.
+tasks.register('testDebugUnitTest') { dependsOn 'test' }

@@ -28,6 +28,8 @@ buildSrc/.kotlin
 buildSrc/build
 .android-sdk/
 .gradle-home/
+# The G7 sign-on keys, written by harmonic-g7/get-g7-keys.swift. Never committed.
+/harmonic-g7/g7-keys.txt
 
 # Roborazzi generated reports/diffs (baselines under src/test/snapshots stay tracked)
 **/src/test/snapshots/**/*.compare.png
