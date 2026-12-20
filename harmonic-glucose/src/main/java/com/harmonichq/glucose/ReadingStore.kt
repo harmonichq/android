@@ -8,12 +8,15 @@ import android.database.sqlite.SQLiteOpenHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import timber.log.Timber
+import kotlin.math.abs
 
 /**
  * Glucose readings kept on the phone, one row per sensor reading, from the pump or Dexcom Share,
- * keyed by the reading's own time. A reading sent again is the same row and is kept once. A
- * reading timed after the phone's clock is neither stored nor served; once the clock is right, the
- * next fetch brings it in.
+ * keyed by the reading's own time. Two readings less than [SAME_READING_MS] apart are one sensor
+ * reading, whichever sources sent them: the pump's copy replaces Share's, and any other second
+ * copy is dropped (ADR 124). A reading timed after the phone's clock is neither stored nor served;
+ * once the clock is right, the next fetch brings it in.
  */
 internal class ReadingStore(
     context: Context,
@@ -28,22 +31,49 @@ internal class ReadingStore(
     private val newest = MutableStateFlow(latest())
     override val changes: StateFlow<GlucoseReading?> = newest.asStateFlow()
 
-    /** Stores the readings from [source] not already held. Returns those that were new. */
+    /** Stores the readings from [source] not already held. Returns those stored, new or replacing Share's. */
     @Synchronized
     fun addAll(readings: List<GlucoseReading>, source: Source): List<GlucoseReading> {
         val latestAllowed = clock() + FUTURE_SLACK_MS
-        val added = readings.filter { r ->
-            r.timeMs <= latestAllowed && db.insertWithOnConflict(TABLE, null, ContentValues().apply {
-                put("time_ms", r.timeMs)
-                put("mgdl", r.mgdl)
-                put("trend", r.trend?.name)
-                put("bound", r.bound.name)
-                put("arrived_ms", r.arrivedMs)
-                put("source", source.name)
-            }, SQLiteDatabase.CONFLICT_IGNORE) != -1L
+        db.beginTransaction()
+        val added = try {
+            readings.filter { r -> r.timeMs <= latestAllowed && add(r, source) }.also { db.setTransactionSuccessful() }
+        } finally {
+            db.endTransaction()
         }
         if (added.isNotEmpty()) newest.value = latest()
         return added
+    }
+
+    /** Stores [r] unless it is a reading already held; the pump's copy replaces Share's. */
+    private fun add(r: GlucoseReading, source: Source): Boolean {
+        val held = db.query(
+            TABLE, arrayOf("time_ms", "arrived_ms", "source"), "time_ms > ? AND time_ms < ?",
+            arrayOf((r.timeMs - SAME_READING_MS).toString(), (r.timeMs + SAME_READING_MS).toString()),
+            null, null, "ABS(time_ms - ${r.timeMs})", "1",
+        ).use { c -> if (c.moveToFirst()) Triple(c.getLong(0), c.getLong(1), Source.valueOf(c.getString(2))) else null }
+        var arrivedMs = r.arrivedMs
+        if (held != null) {
+            val (heldMs, heldArrivedMs, heldSource) = held
+            val replace = source == Source.PUMP && heldSource == Source.SHARE
+            // Never the reading itself: only how far apart the copies are, and which was kept.
+            Timber.i(
+                "Glucose: the same reading from %s and %s, %d s apart; kept %s's",
+                heldSource, source, abs(r.timeMs - heldMs) / 1000, if (replace) source else heldSource,
+            )
+            if (!replace) return false
+            db.delete(TABLE, "time_ms = ?", arrayOf(heldMs.toString()))
+            arrivedMs = minOf(arrivedMs, heldArrivedMs)
+        }
+        db.insertOrThrow(TABLE, null, ContentValues().apply {
+            put("time_ms", r.timeMs)
+            put("mgdl", r.mgdl)
+            put("trend", r.trend?.name)
+            put("bound", r.bound.name)
+            put("arrived_ms", arrivedMs)
+            put("source", source.name)
+        })
+        return true
     }
 
     override fun latest(): GlucoseReading? =
@@ -97,5 +127,11 @@ internal class ReadingStore(
 
         /** Dexcom's clock and the phone's may differ by a little. */
         const val FUTURE_SLACK_MS = 60_000L
+
+        /**
+         * Copies of one sensor reading closer than this, either side, are that one reading: half
+         * the 5-minute interval, oref0's own rule (Oref0History.SAME_READING).
+         */
+        const val SAME_READING_MS = 150_000L
     }
 }

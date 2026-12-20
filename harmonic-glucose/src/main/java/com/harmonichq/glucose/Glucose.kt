@@ -21,7 +21,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * The phone's one glucose feed. Call [start] from a running foreground
  * service: the service keeps the process and its network alive while the
- * screen is off, and a wake-up alarm asks Share just after each reading is due.
+ * screen is off, and a wake-up alarm asks just after each reading is due.
+ *
+ * With a pump registered ([usePump]) the pump is asked first, and Share only
+ * once the pump's reading is [PUMP_LATE_FOR_SHARE_MS] late, or at once when no
+ * pump is connected (ADR 124). With none, only Share is asked, as before.
  */
 object Glucose {
     @Volatile private var store: ReadingStore? = null
@@ -30,11 +34,25 @@ object Glucose {
     /** Asks the pump for its current reading; false when no pump is connected. Null when none is registered. */
     @Volatile private var pump: (() -> Boolean)? = null
 
+    /** What the pump's last ask answered: false when no pump was connected. */
+    @Volatile private var pumpConnected = true
+
+    /** The pump is not asked again before [until], on the elapsed-time clock, while the newest reading is from [newestMs]. */
+    private class PumpWait(val until: Long, val newestMs: Long?)
+
+    @Volatile private var pumpWait: PumpWait? = null
+
+    /** With a pump registered, Share is not asked again before this, on the elapsed-time clock; null when it may be. */
+    @Volatile private var shareNotBefore: Long? = null
+
     /** Runs every ask, sign-in and sign-out, one at a time. Tests run them in place. */
     internal var worker: Executor = Executors.newSingleThreadExecutor { r -> Thread(r, "harmonic-glucose") }
 
     /** Deletes a signed-out sign-in and its readings, apart from [worker] so it never waits behind an ask. */
     internal var forgetter: Executor = Executors.newSingleThreadExecutor { r -> Thread(r, "harmonic-glucose-sign-out") }
+
+    /** The phone's clock, which readings are timed by. */
+    private var clock: () -> Long = System::currentTimeMillis
 
     /** When the next ask is set for, on the elapsed-time clock, or null when none is. */
     @Volatile private var plannedAt: Long? = null
@@ -69,25 +87,42 @@ object Glucose {
      * Tests put in a store and a Share feed that talks to a fake server, and forget any planned ask
      * and any pump, as after the app restarts.
      */
-    internal fun useForTesting(share: ShareFeed?, store: ReadingStore?) {
+    internal fun useForTesting(share: ShareFeed?, store: ReadingStore?, clock: () -> Long = System::currentTimeMillis) {
         this.share = share
         this.store = store
+        this.clock = clock
         pump = null
+        pumpWait = null
+        shareNotBefore = null
         plannedAt = null
     }
 
-    /** Keeps readings the pump sent, its current one or ones from its history. */
+    /**
+     * Keeps readings the pump sent, its current one or ones from its history. A new newest reading
+     * moves the next ask to just after the one after it is due.
+     */
     fun fromPump(context: Context, readings: List<GlucoseReading>) {
         if (readings.isEmpty()) return
-        readings(context).addAll(readings, ReadingStore.Source.PUMP)
+        val app = context.applicationContext
+        val store = readings(app)
+        val before = store.latest()
+        store.addAll(readings, ReadingStore.Source.PUMP)
+        if (pump != null && store.latest() != before) worker.execute { if (pump != null) reschedule(app, pumpFirstPlan(app)) }
     }
 
     /**
      * Registers [ask], which asks the pump for its current reading and returns false when no pump
-     * is connected; null unregisters it.
+     * is connected; null unregisters it. With no reading kept, the pump is asked at once; otherwise
+     * a planned ask keeps its time.
      */
     fun usePump(context: Context, ask: (() -> Boolean)?) {
         pump = ask
+        pumpConnected = true
+        pumpWait = null
+        if (ask != null) {
+            val app = context.applicationContext
+            ask(app, keepPlan = readings(app).latest() != null)
+        }
     }
 
     /**
@@ -111,7 +146,12 @@ object Glucose {
             val feed = share(app)
             try {
                 feed.signIn(server, username, password)
-                reschedule(app, feed.nextAskMs)
+                if (pump == null) {
+                    reschedule(app, feed.nextAskMs)
+                } else {
+                    shareNotBefore = feed.nextAskMs?.let { SystemClock.elapsedRealtime() + it }
+                    reschedule(app, pumpFirstPlan(app))
+                }
             } catch (e: Exception) {
                 Timber.e(e, "Glucose sign-in failed")
                 reschedule(app, ShareFeed.SLOWEST_MS)
@@ -123,15 +163,16 @@ object Glucose {
     }
 
     /**
-     * Signs out at once, even while an ask is waiting on Dexcom: the feed reads signed out and no
-     * more asks are planned before this returns, and that ask's answer is dropped. The sign-in and
-     * the readings are deleted on [forgetter], which waits for no ask.
+     * Signs out at once, even while an ask is waiting on Dexcom: Share reads signed out and, with no
+     * pump registered, no more asks are planned before this returns; that ask's answer is dropped.
+     * The sign-in and Share's readings are deleted on [forgetter], which waits for no ask. With a
+     * pump registered, its asks keep their plan.
      */
     fun signOut(context: Context) {
         val app = context.applicationContext
         val feed = share(app)
         val signedOut = feed.markSignedOut()
-        reschedule(app, null)
+        if (pump == null) reschedule(app, null)
         forgetter.execute { feed.forget(signedOut) }
     }
 
@@ -144,8 +185,11 @@ object Glucose {
         worker.execute {
             try {
                 val planned = plannedAt
+                val pump = pump
                 if (keepPlan && planned != null && planned > SystemClock.elapsedRealtime()) {
                     setAlarm(app, planned)
+                } else if (pump != null) {
+                    reschedule(app, askPumpFirst(app, pump))
                 } else {
                     val feed = share(app)
                     val next = feed.poll()
@@ -164,6 +208,62 @@ object Glucose {
             }
         }
     }
+
+    /**
+     * One ask with a pump registered: the pump once its reading is due, then on Share's late schedule
+     * ([ShareFeed.nextAsk]); Share once [shareWanted], then on its own schedule and backoff. Returns
+     * how long until the next ask.
+     */
+    private fun askPumpFirst(app: Context, pump: () -> Boolean): Long {
+        val store = readings(app)
+        val share = share(app)
+        val at = SystemClock.elapsedRealtime()
+        val newest = store.latest()
+        val wait = pumpWait
+        if (isDue(newest) && (wait == null || wait.newestMs != newest?.timeMs || at >= wait.until)) {
+            pumpConnected = pump()
+            pumpWait = PumpWait(at + ShareFeed.nextAsk(newest?.timeMs, clock()), newest?.timeMs)
+            if (pumpConnected) holdForPumpReply(app)
+            Timber.i("Glucose: asked the pump, %s", if (pumpConnected) "connected" else "not connected")
+        }
+        val shareAt = shareNotBefore
+        if (!share.state.value.stopped && shareWanted(store.latest()) && (shareAt == null || at >= shareAt)) {
+            shareNotBefore = share.poll()?.let { at + it }
+            // Never the reading itself: only the state and how old the newest one is.
+            val age = share.newestAgeMs()?.let { "${it / 60_000} min old" } ?: "none"
+            Timber.i("Glucose ask: %s, newest reading %s", share.state.value, age)
+        }
+        return pumpFirstPlan(app)
+    }
+
+    /** How long until the next ask with a pump registered: the pump's or Share's, whichever is first. */
+    private fun pumpFirstPlan(app: Context): Long {
+        val at = SystemClock.elapsedRealtime()
+        val now = clock()
+        val newest = readings(app).latest()
+        var next = pumpWait?.takeIf { it.until > at && it.newestMs == newest?.timeMs }?.until
+            ?: (at + ShareFeed.nextAsk(newest?.timeMs, now))
+        if (!share(app).state.value.stopped) {
+            val lateAt = newest?.takeIf { pumpConnected }?.let { at + due(it) + PUMP_LATE_FOR_SHARE_MS - now }
+            next = minOf(next, maxOf(shareNotBefore ?: at, lateAt ?: at))
+        }
+        return (next - at).coerceAtLeast(ShareFeed.MIN_WAIT_MS)
+    }
+
+    /** When the reading after [newest] is due, by the phone's clock: as Share's schedule has it. */
+    private fun due(newest: GlucoseReading) = newest.timeMs + ShareFeed.READING_INTERVAL_MS + ShareFeed.SHARE_DELAY_MS
+
+    private fun isDue(newest: GlucoseReading?) = newest == null || clock() >= due(newest)
+
+    /** Share is asked once the pump's reading is late, or at once with no pump connected or no reading kept. */
+    private fun shareWanted(newest: GlucoseReading?) =
+        newest == null || !pumpConnected || clock() >= due(newest) + PUMP_LATE_FOR_SHARE_MS
+
+    /** Keeps the phone awake a little, so the pump's answer arrives and is kept. */
+    private fun holdForPumpReply(app: Context) =
+        app.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:glucose-pump")
+            .acquire(PUMP_REPLY_WAKE_LOCK_MS)
 
     /** Whether exact wake-up alarms are allowed; without them Android may delay asks by many minutes. */
     fun exactAlarmsAllowed(context: Context): Boolean =
@@ -197,12 +297,18 @@ object Glucose {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
+    /** How late the pump's reading may be before Share is asked: the first step of Share's late schedule. */
+    const val PUMP_LATE_FOR_SHARE_MS = 2 * 60_000L
+
+    /** How long the phone stays awake after asking the pump, for its answer. */
+    internal const val PUMP_REPLY_WAKE_LOCK_MS = 10_000L
+
     /** Outlasts the longest ask: every request in it timing out, plus a minute to spare. */
     internal const val WAKE_LOCK_TIMEOUT_MS =
         ShareFeed.MAX_REQUESTS_PER_POLL * (ShareClient.CONNECT_TIMEOUT_MS + ShareClient.READ_TIMEOUT_MS) + 60_000L
 }
 
-/** The wake-up alarm: asks Share now. */
+/** The wake-up alarm: asks now. */
 class PollReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         Timber.i("Glucose: wake-up alarm fired")
