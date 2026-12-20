@@ -24,7 +24,10 @@ data class Moment(
     val inputs: Oref0Inputs?,
     /** A pre-bolus is pending: sent, and not yet finished, ended or lapsed (#54). */
     val preBolus: Boolean = false,
-)
+) {
+    /** Nothing but [inputs] stops a suggestion: oref0 is asked when they are there, so they are read only then. */
+    val clear: Boolean get() = on && pumpConnected && !bolusBusy && !preBolus && lastBolus != LastBolus.Unknown
+}
 
 /** The pump's answer, at this reading, about its last bolus. */
 sealed interface LastBolus {
@@ -125,9 +128,8 @@ class Suggestions(
     /** A new reading: the suggestion's change and Carbs needed's, from one answer. */
     suspend fun read(moment: Moment): Reading {
         val inputs = moment.inputs
-        val clear = moment.on && moment.pumpConnected && !moment.bolusBusy && !moment.preBolus && moment.lastBolus != LastBolus.Unknown
         val started = bolusStarts.get()
-        val answer = if (clear && inputs != null) ask(inputs.counting(moment.lastBolus)) else null
+        val answer = if (moment.clear && inputs != null) ask(inputs.counting(moment.lastBolus)) else null
         return synchronized(this) {
             if (bolusStarts.get() != started) Reading(Change.Nothing, CarbsChange.Nothing) else Reading(settle(answer, moment.sleep), settleCarbs(answer))
         }

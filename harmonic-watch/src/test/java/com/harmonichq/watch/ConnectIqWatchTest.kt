@@ -66,9 +66,11 @@ class ConnectIqWatchTest {
     private val pump = FakePump()
     /** What the feed holds; the link reads them into each state. */
     private val readings = mutableListOf<GlucoseReading>()
+    /** How many times a state read the day's readings. */
+    private var reads = 0
     private val feed = object : GlucoseFeed {
         override fun latest(): GlucoseReading? = readings.lastOrNull()
-        override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
+        override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }.also { reads++ }
         override val changes = MutableStateFlow<GlucoseReading?>(null)
         override val state = MutableStateFlow(FeedState.WORKING)
     }
@@ -376,6 +378,20 @@ class ConnectIqWatchTest {
         }
         assertTrue(garmin.sent.isEmpty())
         assertTrue(lines.toString(), lines.any { it.startsWith("ConnectIqWatch: state") && "not sent: Garmin Connect not ready" in it })
+    }
+
+    @Test fun `a state Garmin Connect is not ready for is not built, and goes once it is ready`() = runTest {
+        running {
+            feed.changes.value = GlucoseReading(System.currentTimeMillis(), 120, Trend.FLAT)
+            runCurrent()
+            advanceTimeBy(ConnectIqWatch.STATE_EVERY_MS)
+            assertEquals(0, reads)
+
+            garmin.ready()
+            runCurrent()
+            assertEquals(1, states().size)
+            assertEquals(1, reads)
+        }
     }
 
     @Test fun `each message from the watch and each listen are logged`() = runTest {

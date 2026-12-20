@@ -2,6 +2,7 @@ package com.harmonichq.oref
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,6 +63,19 @@ class SuggestionsTest {
         val before = asked
         assertEquals(Change.Nothing, at(moment(preBolus = true)))
         assertEquals(before, asked)
+    }
+
+    /** The phone reads oref0's inputs only when [Moment.clear]: whatever else stops a suggestion leaves them unread. */
+    @Test fun aMomentIsClearWhenOnlyItsInputsAreLeft() {
+        assertTrue(moment(inputs = null).clear)
+        val stopped = listOf(
+            moment(on = false), moment(connected = false), moment(busy = true), moment(preBolus = true), moment(lastBolus = LastBolus.Unknown),
+        )
+        for (m in stopped) {
+            assertFalse(m.clear)
+            assertEquals(Change.Nothing, at(m))
+        }
+        assertEquals(0, asked)
     }
 
     @Test fun nothingIsAskedWhileSomethingStopsASuggestion() {
