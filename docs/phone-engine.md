@@ -16,7 +16,7 @@ Connor's own history may cost more than synthetic history of the same length, be
 - **The engine needs nothing else.** Harmonic's core is standard-library only (`pyproject.toml` lists no runtime dependencies), and Chaquopy ships the whole standard library, `sqlite3` included. FastAPI, `tconnectsync` and `cryptography` are not needed to compute results.
 - **No engine source is copied into this repo.** The build fetches one pinned commit of `harmonichq/harmonic` from GitHub and extracts `ciq_autotune/` and the synthetic database from it with `git archive`. The pin is `6d97b68852aef284efffec4dcfa3c2b0a3b6f1c2` (harmonic `main`, 2026-12-18). `-Pharmonic.engineRef=<commit>` moves the pin. `-Pharmonic.engineDir=<path>` reads the same commit from a local clone instead of GitHub; the clone's working tree is never read. The fetch lives in `gradle/harmonic-engine.gradle`, shared with `:harmonic-data` (issue #11), so both carry the same pin.
 - **No zone database on Android.** Python there cannot load a zone with `zoneinfo`: the engine's `pump_zone()` is `None` (its clock falls back to the phone's), and `normalize_time` fails on a time tagged with a zone. `:harmonic-data` hands the engine wall-clock times only; see `docs/adr/adr-11-phone-data.md`.
-- **Licence of the engine:** Harmonic is PolyForm Noncommercial 1.0.0. Bundling it in Connor's own app is his call as its owner. This repo is public, so a published APK would carry the engine under that licence.
+- **Licence of the engine:** Harmonic's own repository is PolyForm Noncommercial 1.0.0. The copy the app carries is also offered under GPLv3; see [`docs/adr/adr-124-gplv3.md`](adr/adr-124-gplv3.md).
 
 ### What it adds to the app
 
