@@ -29,10 +29,11 @@ class ShareFeedTest {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val loginFile = File(context.noBackupFilesDir, "test-login.bin")
     private lateinit var server: FakeShareServer
+    private lateinit var store: ReadingStore
     private lateinit var feed: ShareFeed
 
-    private fun newFeed() = ShareFeed(
-        store = ReadingStore(context, "test-readings.db") { now },
+    private fun newFeed(store: ReadingStore = ReadingStore(context, "test-readings.db") { now }) = ShareFeed(
+        store = store,
         logins = LoginStore(loginFile) { key },
         client = ShareClient(server.baseUrl, readTimeoutMs = 1_000),
         clock = { now },
@@ -42,7 +43,8 @@ class ShareFeedTest {
         context.deleteDatabase("test-readings.db")
         loginFile.delete()
         server = FakeShareServer(clock = { now }).start()
-        feed = newFeed()
+        store = ReadingStore(context, "test-readings.db") { now }
+        feed = newFeed(store)
     }
 
     @After fun tearDown() = server.stop()
@@ -56,9 +58,9 @@ class ShareFeedTest {
     @Test fun `sign-in reads the last day`() {
         server.entries += day(t0)
         assertEquals(FeedState.WORKING, signIn())
-        assertEquals(288, feed.since(t0 - FeedStats.DAY_MS).size)
-        assertEquals(t0, feed.latest()!!.timeMs)
-        assertEquals(t0, feed.changes.value!!.timeMs)
+        assertEquals(288, store.since(t0 - FeedStats.DAY_MS).size)
+        assertEquals(t0, store.latest()!!.timeMs)
+        assertEquals(t0, store.changes.value!!.timeMs)
         assertEquals(listOf(1440), server.readMinutes)
         assertEquals(server.username, feed.username.value)
     }
@@ -92,7 +94,7 @@ class ShareFeedTest {
         server.entries += FakeShareServer.Entry(now, 130)
         assertNotNull(feed.poll())
         assertEquals(FeedState.WORKING, feed.state.value)
-        assertEquals(130, feed.latest()!!.mgdl)
+        assertEquals(130, store.latest()!!.mgdl)
         assertEquals(1, server.authenticateCalls)
         assertEquals(2, server.loginByIdCalls)
     }
@@ -104,8 +106,8 @@ class ShareFeedTest {
         server.entries += (1..12).map { FakeShareServer.Entry(t0 + it * 5 * min, 150) }
         feed.poll()
         assertEquals(65, server.readMinutes.last())
-        assertEquals(24, feed.since(t0 - 2 * 60 * min).size)
-        val stats = FeedStats.of(feed.since(now - FeedStats.DAY_MS), now, feed.firstArrivedMs())
+        assertEquals(24, store.since(t0 - 2 * 60 * min).size)
+        val stats = FeedStats.of(store.since(now - FeedStats.DAY_MS), now, feed.firstArrivedMs())
         assertEquals(9, stats.filledLate)
     }
 
@@ -115,14 +117,14 @@ class ShareFeedTest {
         now += 2 * min
         feed.poll()
         feed.poll()
-        assertEquals(24, feed.since(0).size)
+        assertEquals(24, store.since(0).size)
     }
 
     @Test fun `LOW and HIGH are stored without a number`() {
         server.entries += FakeShareServer.Entry(t0 - 5 * min, 39, "DoubleDown")
         server.entries += FakeShareServer.Entry(t0, 401, "DoubleUp")
         signIn()
-        val (low, high) = feed.since(0)
+        val (low, high) = store.since(0)
         assertNull(low.mgdl)
         assertEquals(Bound.BELOW, low.bound)
         assertNull(high.mgdl)
@@ -138,7 +140,7 @@ class ShareFeedTest {
         (0..9).forEach { n -> server.entries += FakeShareServer.Entry(t0 - (20 - n) * 5 * min, 120, n) }
         server.entries += FakeShareServer.Entry(t0, 120, null)
         signIn()
-        val trends = feed.since(0).map { it.trend }
+        val trends = store.since(0).map { it.trend }
         assertEquals(expected + expected + listOf(null), trends)
     }
 
@@ -146,19 +148,19 @@ class ShareFeedTest {
         server.entries += day(t0, hours = 1)
         now = t0 - 30 * min // the phone's clock was set back
         signIn()
-        assertTrue(feed.since(0).all { it.timeMs <= now })
-        assertEquals(t0 - 30 * min, feed.latest()!!.timeMs)
+        assertTrue(store.since(0).all { it.timeMs <= now })
+        assertEquals(t0 - 30 * min, store.latest()!!.timeMs)
         now = t0 + 1 * min // and set right again
         feed.poll()
-        assertEquals(t0, feed.latest()!!.timeMs)
-        assertEquals(12, feed.since(0).size)
+        assertEquals(t0, store.latest()!!.timeMs)
+        assertEquals(12, store.since(0).size)
     }
 
     @Test fun `a phone clock running ahead still stores every reading`() {
         server.entries += day(t0, hours = 1)
         now = t0 + 3 * 60 * min
         signIn()
-        assertEquals(12, feed.since(0).size)
+        assertEquals(12, store.since(0).size)
         assertEquals(FeedState.NO_READINGS, feed.state.value)
     }
 
@@ -178,7 +180,7 @@ class ShareFeedTest {
         server.sessions.clear()
         feed.poll()
         assertEquals(FeedState.WORKING, feed.state.value)
-        assertEquals(t0 + 5 * min, feed.latest()!!.timeMs)
+        assertEquals(t0 + 5 * min, store.latest()!!.timeMs)
     }
 
     @Test fun `server errors say Dexcom is not answering`() {
@@ -242,7 +244,7 @@ class ShareFeedTest {
         signIn()
         feed.signOut()
         assertFalse(loginFile.exists())
-        assertNull(feed.latest())
+        assertNull(store.latest())
         assertEquals(FeedState.SIGNED_OUT, feed.state.value)
         assertNull(feed.poll())
     }
@@ -261,18 +263,18 @@ class ShareFeedTest {
             feed.signOut()
             assertTrue("sign-out waited behind the ask", System.nanoTime() - started < 500_000_000L)
             assertEquals(FeedState.SIGNED_OUT, feed.state.value)
-            assertNull(feed.changes.value)
+            assertNull(store.changes.value)
             assertNull(feed.username.value)
             assertFalse(loginFile.exists())
-            assertNull(feed.latest())
+            assertNull(store.latest())
         } finally {
             held.countDown()
             asking.join()
         }
         // The ask's answer came after the sign-out and changed nothing.
         assertEquals(FeedState.SIGNED_OUT, feed.state.value)
-        assertNull(feed.latest())
-        assertNull(feed.changes.value)
+        assertNull(store.latest())
+        assertNull(store.changes.value)
         assertFalse(loginFile.exists())
         assertNull(feed.nextAskMs)
     }
@@ -339,9 +341,9 @@ class ShareFeedTest {
     @Test fun `switching accounts drops the old account's reading`() {
         server.entries += day(t0, hours = 1)
         signIn()
-        assertNotNull(feed.changes.value)
+        assertNotNull(store.changes.value)
         feed.signIn(ShareServer.US, "someone-else", "made-up-other-password")
-        assertNull(feed.changes.value)
+        assertNull(store.changes.value)
     }
 
     /** Polls as the app does, for [hours], while Share gets a reading every five minutes by its own clock. */
@@ -363,7 +365,7 @@ class ShareFeedTest {
         server.entries += day(t0 + 10 * min, hours = 1)
         signIn()
         runFor(hours = 3, serverAhead = 10 * min)
-        val held = feed.since(0).map { it.timeMs }
+        val held = store.since(0).map { it.timeMs }
         // The store takes readings up to a minute past the phone's clock; later ones come once it catches up.
         val expected = server.entries.map { it.timeMs }.filter { it <= now + min }.sorted()
         assertEquals(expected, held)
@@ -375,7 +377,7 @@ class ShareFeedTest {
         server.entries += day(t0 - 10 * min, hours = 1)
         signIn()
         runFor(hours = 3, serverAhead = -10 * min)
-        assertEquals(server.entries.map { it.timeMs }.sorted(), feed.since(0).map { it.timeMs })
+        assertEquals(server.entries.map { it.timeMs }.sorted(), store.since(0).map { it.timeMs })
     }
 
     @Test fun `a malformed reading is skipped and the rest are kept`() {
@@ -384,7 +386,7 @@ class ShareFeedTest {
         server.malformed += org.json.JSONObject().put("WT", "Date(${t0 - 2 * min})").put("Value", "abc")
         server.malformed += "not a reading"
         assertEquals(FeedState.WORKING, signIn())
-        assertEquals(12, feed.since(0).size)
+        assertEquals(12, store.since(0).size)
         assertEquals(3, feed.skippedReadings)
     }
 

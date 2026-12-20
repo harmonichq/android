@@ -24,7 +24,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * screen is off, and a wake-up alarm asks Share just after each reading is due.
  */
 object Glucose {
-    @Volatile private var feed: ShareFeed? = null
+    @Volatile private var store: ReadingStore? = null
+    @Volatile private var share: ShareFeed? = null
+
+    /** Asks the pump for its current reading; false when no pump is connected. Null when none is registered. */
+    @Volatile private var pump: (() -> Boolean)? = null
 
     /** Runs every ask, sign-in and sign-out, one at a time. Tests run them in place. */
     internal var worker: Executor = Executors.newSingleThreadExecutor { r -> Thread(r, "harmonic-glucose") }
@@ -41,23 +45,50 @@ object Glucose {
      */
     @Volatile var serverOverrideForTesting: String? = null
 
-    /** The current reading, the ones before it, and the feed's state. */
-    fun feed(context: Context): ShareFeed =
-        feed ?: synchronized(this) {
-            feed ?: make(context.applicationContext).also { feed = it }
+    /** The current reading and the ones before it, from the pump and from Share, each kept once. */
+    fun feed(context: Context): GlucoseFeed = readings(context)
+
+    /** Dexcom Share's account: its state, username, sign-in and sign-out. */
+    fun share(context: Context): ShareFeed =
+        share ?: synchronized(this) {
+            share ?: context.applicationContext.let { app ->
+                ShareFeed(
+                    store = readings(app),
+                    logins = LoginStore(File(app.noBackupFilesDir, LoginStore.FILE_NAME), LoginStore::keystoreKey),
+                    client = ShareClient(serverOverrideForTesting),
+                )
+            }.also { share = it }
         }
 
-    /** Tests put in a feed that talks to a fake server, and forget any planned ask. */
-    internal fun useForTesting(feed: ShareFeed?) {
-        this.feed = feed
+    private fun readings(context: Context): ReadingStore =
+        store ?: synchronized(this) {
+            store ?: ReadingStore(context.applicationContext).also { store = it }
+        }
+
+    /**
+     * Tests put in a store and a Share feed that talks to a fake server, and forget any planned ask
+     * and any pump, as after the app restarts.
+     */
+    internal fun useForTesting(share: ShareFeed?, store: ReadingStore?) {
+        this.share = share
+        this.store = store
+        pump = null
         plannedAt = null
     }
 
-    private fun make(app: Context) = ShareFeed(
-        store = ReadingStore(app),
-        logins = LoginStore(File(app.noBackupFilesDir, LoginStore.FILE_NAME), LoginStore::keystoreKey),
-        client = ShareClient(serverOverrideForTesting),
-    )
+    /** Keeps readings the pump sent, its current one or ones from its history. */
+    fun fromPump(context: Context, readings: List<GlucoseReading>) {
+        if (readings.isEmpty()) return
+        readings(context).addAll(readings, ReadingStore.Source.PUMP)
+    }
+
+    /**
+     * Registers [ask], which asks the pump for its current reading and returns false when no pump
+     * is connected; null unregisters it.
+     */
+    fun usePump(context: Context, ask: (() -> Boolean)?) {
+        pump = ask
+    }
 
     /**
      * Starts asking Share for readings, if signed in. Safe to call more than
@@ -77,7 +108,7 @@ object Glucose {
         val app = context.applicationContext
         if (!signingIn.compareAndSet(false, true)) return
         worker.execute {
-            val feed = feed(app)
+            val feed = share(app)
             try {
                 feed.signIn(server, username, password)
                 reschedule(app, feed.nextAskMs)
@@ -98,7 +129,7 @@ object Glucose {
      */
     fun signOut(context: Context) {
         val app = context.applicationContext
-        val feed = feed(app)
+        val feed = share(app)
         val signedOut = feed.markSignedOut()
         reschedule(app, null)
         forgetter.execute { feed.forget(signedOut) }
@@ -116,7 +147,7 @@ object Glucose {
                 if (keepPlan && planned != null && planned > SystemClock.elapsedRealtime()) {
                     setAlarm(app, planned)
                 } else {
-                    val feed = feed(app)
+                    val feed = share(app)
                     val next = feed.poll()
                     // Never the reading itself: only the state and how old the newest one is.
                     val age = feed.newestAgeMs()?.let { "${it / 60_000} min old" } ?: "none"
@@ -148,7 +179,7 @@ object Glucose {
         }
         setAlarm(app, SystemClock.elapsedRealtime() + delayMs)
         val late = if (exactAlarmsAllowed(app)) "" else "; exact alarms not allowed, so Android may run it late"
-        Timber.i("Next glucose ask in %d s, state %s%s", delayMs / 1000, feed(app).state.value, late)
+        Timber.i("Next glucose ask in %d s, state %s%s", delayMs / 1000, share(app).state.value, late)
     }
 
     private fun setAlarm(app: Context, at: Long) {

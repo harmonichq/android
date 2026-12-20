@@ -5,7 +5,6 @@ import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.Quote
 import com.harmonichq.glucose.Bound
-import com.harmonichq.glucose.FeedState
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -45,7 +44,6 @@ class WatchLinkTest {
         override fun latest() = readings.last()
         override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
         override val changes = MutableStateFlow<GlucoseReading?>(readings.last())
-        override val state = MutableStateFlow(FeedState.WORKING)
     }
     private val quotes = BolusQuotes { carbs, bloodSugar ->
         asked += carbs to bloodSugar

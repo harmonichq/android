@@ -1,30 +1,29 @@
 package com.harmonichq.glucose.share
 
 import com.harmonichq.glucose.FeedState
-import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.ReadingStore
+import com.harmonichq.glucose.ReadingStore.Source
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * Glucose from Dexcom Share. [signIn] and [poll] make network requests, so
+ * Glucose from Dexcom Share, written into the phone's one store of readings,
+ * and the Share account's state. [signIn] and [poll] make network requests, so
  * call them off the main thread; the caller runs [poll] again after the delay
  * it returns. [signOut] never waits behind a request: an ask under way when it
- * comes writes nothing.
+ * comes writes nothing. Share deletes only its own readings, never the pump's.
  */
 class ShareFeed internal constructor(
     private val store: ReadingStore,
     private val logins: LoginStore,
     private val client: ShareClient,
     private val clock: () -> Long = System::currentTimeMillis,
-) : GlucoseFeed {
-
-    private val latestFlow = MutableStateFlow(store.latest())
-    override val changes: StateFlow<GlucoseReading?> = latestFlow
-
+) {
     private val stateFlow: MutableStateFlow<FeedState>
-    override val state: StateFlow<FeedState>
+
+    /** Whether Share's readings are coming in, and if not, why. */
+    val state: StateFlow<FeedState>
 
     private val usernameFlow: MutableStateFlow<String?>
 
@@ -72,10 +71,6 @@ class ShareFeed internal constructor(
     @Volatile var skippedReadings: Int = 0
         private set
 
-    override fun latest(): GlucoseReading? = store.latest()
-
-    override fun since(sinceMs: Long): List<GlucoseReading> = store.since(sinceMs)
-
     /** How old the newest reading held is, by this feed's clock, or null with none. */
     fun newestAgeMs(): Long? = store.latest()?.let { clock() - it.timeMs }
 
@@ -84,7 +79,7 @@ class ShareFeed internal constructor(
 
     /**
      * Signs in and reads the last day. A different account's readings are
-     * cleared first. Returns the new state.
+     * cleared first, and the pump's are kept. Returns the new state.
      */
     @Synchronized
     fun signIn(server: ShareServer, username: String, password: String): FeedState {
@@ -92,8 +87,7 @@ class ShareFeed internal constructor(
             epoch++
             val previous = logins.load()
             if (previous == null || previous.username != username || previous.server != server) {
-                store.clear()
-                latestFlow.value = null
+                store.clear(Source.SHARE)
             }
             logins.save(Login(server, username, password))
             usernameFlow.value = username
@@ -104,7 +98,7 @@ class ShareFeed internal constructor(
         return stateFlow.value
     }
 
-    /** Forgets the sign-in and the readings, at once, even while an ask is under way. */
+    /** Forgets the sign-in and Share's readings, at once, even while an ask is under way. */
     fun signOut() = forget(markSignedOut())
 
     /**
@@ -115,17 +109,16 @@ class ShareFeed internal constructor(
         epoch++
         refusal = null
         failures = 0
-        latestFlow.value = null
         usernameFlow.value = null
         stateFlow.value = FeedState.SIGNED_OUT
         epoch
     }
 
-    /** Deletes the sign-in and the readings, unless a sign-in has come since [markSignedOut]. */
+    /** Deletes the sign-in and Share's readings, unless a sign-in has come since [markSignedOut]. */
     internal fun forget(signedOut: Long) = synchronized(writes) {
         if (epoch != signedOut) return@synchronized
         logins.clear()
-        store.clear()
+        store.clear(Source.SHARE)
     }
 
     /**
@@ -162,8 +155,7 @@ class ShareFeed internal constructor(
                 fetch(login)
             }
             write(asked) {
-                val added = store.addAll(fetched)
-                if (added.isNotEmpty()) latestFlow.value = store.latest()
+                store.addAll(fetched, Source.SHARE)
                 failures = 0
                 val latest = store.latest()
                 stateFlow.value = if (latest == null || clock() - latest.timeMs > NO_READINGS_AFTER_MS) {
@@ -171,7 +163,7 @@ class ShareFeed internal constructor(
                 } else {
                     FeedState.WORKING
                 }
-                nextAsk(latest)
+                nextAsk(latest?.timeMs, clock())
             }
         } catch (e: ShareError.WrongPassword) {
             refuse(asked, login, Refusal.WRONG_PASSWORD)
@@ -231,24 +223,6 @@ class ShareFeed internal constructor(
         return read.readings
     }
 
-    /**
-     * Just after the next reading is due; when it is late, more and more
-     * slowly, up to every [SLOWEST_MS].
-     */
-    private fun nextAsk(latest: GlucoseReading?): Long {
-        val now = clock()
-        if (latest == null) return SLOWEST_MS
-        val due = latest.timeMs + READING_INTERVAL_MS + SHARE_DELAY_MS
-        if (now < due) return (due - now).coerceAtLeast(MIN_WAIT_MS)
-        val late = now - due
-        return when {
-            late < 2 * 60_000 -> 30_000L
-            late < 10 * 60_000 -> 60_000L
-            late < 30 * 60_000 -> 2 * 60_000L
-            else -> SLOWEST_MS
-        }
-    }
-
     private fun fail(asked: Long, state: FeedState): Long = write(asked) {
         stateFlow.value = state
         failures++
@@ -261,6 +235,24 @@ class ShareFeed internal constructor(
     }
 
     companion object {
+        /**
+         * How long to wait at [now] when the newest reading is from [newestMs]: just after the next
+         * reading is due; when it is late, more and more slowly, up to every [SLOWEST_MS]. The
+         * pump is asked on this schedule too (ADR 124).
+         */
+        internal fun nextAsk(newestMs: Long?, now: Long): Long {
+            if (newestMs == null) return SLOWEST_MS
+            val due = newestMs + READING_INTERVAL_MS + SHARE_DELAY_MS
+            if (now < due) return (due - now).coerceAtLeast(MIN_WAIT_MS)
+            val late = now - due
+            return when {
+                late < 2 * 60_000 -> 30_000L
+                late < 10 * 60_000 -> 60_000L
+                late < 30 * 60_000 -> 2 * 60_000L
+                else -> SLOWEST_MS
+            }
+        }
+
         const val READING_INTERVAL_MS = 5 * 60_000L
         /** How long after its time a reading usually shows up in Share. */
         const val SHARE_DELAY_MS = 20_000L

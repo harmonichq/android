@@ -3,7 +3,6 @@ package com.harmonichq.watch
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.Quote
-import com.harmonichq.glucose.FeedState
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -70,7 +69,6 @@ class ConnectIqWatchTest {
         override fun latest(): GlucoseReading? = readings.lastOrNull()
         override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
         override val changes = MutableStateFlow<GlucoseReading?>(null)
-        override val state = MutableStateFlow(FeedState.WORKING)
     }
     private val quotes = BolusQuotes { carbs, bloodSugar ->
         Quote.of(carbs, bloodSugar, total = carbs / 10.0, fromCarbs = carbs / 10.0, fromBloodSugar = 0.0, carbRatio = 10_000, target = 110, correctionFactor = 50)
