@@ -66,6 +66,18 @@ import java.util.function.Supplier
 
 const val CacheSeconds = 30
 
+private const val FirstReconnectDelayMs = 2_000L
+private const val MaxReconnectDelayMs = 60_000L
+
+/** Failed connections that need the user, to pair again: trying again by itself cannot fix them. */
+private val PairingFailures = setOf(
+    HciStatus.AUTHENTICATION_FAILURE,
+    HciStatus.PIN_OR_KEY_MISSING,
+    HciStatus.PAIRING_NOT_ALLOWED,
+    HciStatus.INSUFFICIENT_SECURITY,
+    HciStatus.CONNECTION_REJECTED_SECURITY_REASONS,
+)
+
 /**
  * Handler for pump communication. Manages the TandemPump connection lifecycle,
  * message routing, response caching, and bolus command handling.
@@ -129,6 +141,42 @@ class PumpCommHandler(
         } finally {
             pump.shutdownLatch = null
         }
+    }
+
+    // PumpX2 reconnects by itself after a disconnect, but after a failed connection it only reports
+    // BT_CONNECTION_FAILED, so the next attempt starts here. These run on this handler's thread.
+    private var reconnectDelayMs = FirstReconnectDelayMs
+    private var pumpCommStopped = false
+    private val reconnectTask = Runnable {
+        Timber.i("pumpCommHandler: trying the pump again")
+        // The same TandemBluetoothHandler: it is one per process and keeps its first Pump. It
+        // ignores this if a connection is already pending or up.
+        tandemBTHandler.startScan()
+    }
+
+    private fun reconnectAfterFailure() {
+        if (pumpCommStopped) return
+        Timber.i("pumpCommHandler: connection failed, trying again in $reconnectDelayMs ms")
+        removeCallbacks(reconnectTask)
+        postDelayed(reconnectTask, reconnectDelayMs)
+        reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(MaxReconnectDelayMs)
+    }
+
+    private fun reconnectNowIfDisconnected() {
+        if (pumpCommStopped || !this::pump.isInitialized || pump.lastPeripheral != null) return
+        removeCallbacks(reconnectTask)
+        reconnectTask.run()
+    }
+
+    private fun resetReconnect() {
+        removeCallbacks(reconnectTask)
+        reconnectDelayMs = FirstReconnectDelayMs
+    }
+
+    /** Ends the attempts to reconnect, as when the service ends. Call it on this handler's thread. */
+    fun stopReconnecting() {
+        pumpCommStopped = true
+        resetReconnect()
     }
 
     @VisibleForTesting
@@ -440,6 +488,7 @@ class PumpCommHandler(
             this@PumpCommHandler.currentSession = session
 
             isConnected = true
+            post { resetReconnect() }
             Timber.i("service initializeConnection: $this")
             callbacks.sendWearCommMessage(MessagePaths.FROM_PUMP_PUMP_CONNECTED,
                 peripheral.name!!.toByteArray()
@@ -548,6 +597,9 @@ class PumpCommHandler(
                 }
             } ?: com.jwoglom.controlx2.shared.util.SendType.STANDARD
             reason?.let { callbacks.onPumpCriticalError(it, source = source) }
+            if (reason == TandemError.BT_CONNECTION_FAILED && PairingFailures.none { reason.extra.orEmpty().contains(it.name) }) {
+                post { reconnectAfterFailure() }
+            }
             // No toast: pump-critical-errors are surfaced inline by the setup screen, classified
             // into TRANSIENT/ACTIONABLE/FATAL tiers — see PumpCriticalErrorClassifier.
             reason?.let { err ->
@@ -670,6 +722,7 @@ class PumpCommHandler(
                         .withPairingCodeType(pairingCodeType)
 
                     pump = Pump(cfg)
+                    pumpCommStopped = false
                     tandemBTHandler =
                         TandemBluetoothHandler.getInstance(callbacks.getApplicationContext(), pump, null)
                 } catch (e: SecurityException) {
@@ -687,6 +740,7 @@ class PumpCommHandler(
                 }
             }
             CommServiceCodes.STOP_PUMP_COMM.ordinal -> {
+                stopReconnecting()
                 tandemBTHandler.stop()
             }
             CommServiceCodes.CHECK_PUMP_CONNECTED.ordinal -> {
@@ -694,6 +748,8 @@ class PumpCommHandler(
                     callbacks.sendWearCommMessage(MessagePaths.FROM_PUMP_PUMP_CONNECTED,
                         pump.lastPeripheral?.name!!.toByteArray()
                     )
+                } else {
+                    reconnectNowIfDisconnected() // asked each time the app opens
                 }
             }
             CommServiceCodes.SEND_PUMP_PAIRING_MESSAGE.ordinal -> {

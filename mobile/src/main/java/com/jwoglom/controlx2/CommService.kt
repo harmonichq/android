@@ -902,6 +902,7 @@ class CommService : Service(), CommServiceCallbacks {
         stopScreenOn()
         stopDismissedReposts()
         pumpCommHandler?.stopHistoryLogSyncWorker()
+        pumpCommHandler?.apply { post { stopReconnecting() } }
         scope.cancel()
         messageBus.close()
         httpDebugApiService?.stop()
