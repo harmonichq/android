@@ -6,7 +6,6 @@ import com.harmonichq.bolus.PreBolusBook
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.Quote
 import com.harmonichq.bolus.WaitingPreBolus
-import com.harmonichq.glucose.FeedState
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -41,7 +40,6 @@ class WatchPreBolusTest {
         override fun latest() = reading
         override fun since(sinceMs: Long) = listOf(reading)
         override val changes = MutableStateFlow<GlucoseReading?>(reading)
-        override val state = MutableStateFlow(FeedState.WORKING)
     }
 
     /** 1 U per 8 g, and 1 U per 50 mg/dL over 110: 142 is 0.64 U. */

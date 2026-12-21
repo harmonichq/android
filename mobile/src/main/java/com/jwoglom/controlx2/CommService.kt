@@ -240,6 +240,7 @@ class CommService : Service(), CommServiceCallbacks {
             return
         }
 
+        com.harmonichq.glucose.Glucose.usePump(this) { isPumpReadyForHistoryFetch().also { if (it) sendPumpCommMessages(PumpMessageSerializer.toBulkBytes(listOf(com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentEGVGuiDataRequest()))) } } // Harmonic (#124): glucose asked of the pump first
         com.harmonichq.glucose.Glucose.start(this) // Harmonic: Dexcom Share, kept alive by this service
         // Harmonic (#71): the standing notification shows each new reading, and comes back when notifications are allowed again.
         scope.launch { com.harmonichq.glucose.Glucose.feed(this@CommService).changes.collect { updateNotification() } }
@@ -527,6 +528,7 @@ class CommService : Service(), CommServiceCallbacks {
         HarmonicBolus.onPumpMessage(applicationContext, message) // Harmonic (#7)
         com.harmonichq.watch.HarmonicWatch.onPumpMessage(message) // Harmonic (#8)
         com.harmonichq.android.HarmonicSuggestions.onPumpMessage(message) // Harmonic (#53)
+        com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, message)) // Harmonic (#124)
     }
 
     override fun isHarmonicReply(message: com.jwoglom.pumpx2.pump.messages.Message) = HarmonicBolus.isMarkedReply(message) // Harmonic (#7)
@@ -564,7 +566,7 @@ class CommService : Service(), CommServiceCallbacks {
             pumpSid = pumpSid,
             pumpSession = pumpSession,
             autoFetchEnabled = autoFetchEnabled,
-            broadcastCallback = { item -> httpDebugApiService?.onHistoryLogInsertedCallback?.invoke(item) },
+            broadcastCallback = { item -> httpDebugApiService?.onHistoryLogInsertedCallback?.invoke(item); com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, item.parse())) }, // Harmonic (#124): the pump's history readings too
             fetchFrom = { com.harmonichq.data.HarmonicData.historyWantedFrom(applicationContext) },
         )
     }
@@ -876,6 +878,7 @@ class CommService : Service(), CommServiceCallbacks {
         com.harmonichq.android.HarmonicSuggestions.stop() // Harmonic (#53)
         com.harmonichq.data.HarmonicData.stop() // Harmonic (#11)
         ControlX2PumpLink.detach() // Harmonic (#7)
+        com.harmonichq.glucose.Glucose.usePump(this, null) // Harmonic (#124)
         Toast.makeText(this, "ControlX2 service destroyed", Toast.LENGTH_SHORT).show()
     }
 

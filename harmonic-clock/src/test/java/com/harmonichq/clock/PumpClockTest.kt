@@ -1,7 +1,9 @@
 package com.harmonichq.clock
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDateTime
@@ -22,6 +24,15 @@ class PumpClockTest {
     fun anUnmeasuredClockTakesThePumpsTimesAsGiven() {
         assertEquals(phone("2026-12-01T08:00:00"), unmeasured.instant(pump("2026-12-01T08:00:00")))
         assertNull(unmeasured.measuredAt)
+    }
+
+    @Test
+    fun aTimeIsCoveredFromTheFirstMeasurementOn() {
+        val clock = unmeasured.measured(pump("2026-12-17T17:10:00"), phone("2026-12-17T17:12:30"))
+        assertFalse(unmeasured.covers(pump("2026-12-17T17:10:00")))
+        assertFalse(clock.covers(pump("2026-12-17T17:09:59")))
+        assertTrue(clock.covers(pump("2026-12-17T17:10:00")))
+        assertTrue(clock.covers(pump("2026-12-18T09:00:00")))
     }
 
     @Test

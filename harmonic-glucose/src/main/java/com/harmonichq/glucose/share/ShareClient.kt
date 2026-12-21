@@ -95,11 +95,7 @@ internal class ShareClient(
         val time = DATE.find(o.optString("WT"))?.groupValues?.get(1)?.toLongOrNull() ?: return null
         val value = (o.opt("Value") as? Number)?.toInt() ?: return null
         if (value <= 0) return null
-        val bound = when {
-            value < LOW_LIMIT -> Bound.BELOW
-            value > HIGH_LIMIT -> Bound.ABOVE
-            else -> Bound.NONE
-        }
+        val bound = Bound.of(value)
         return GlucoseReading(
             timeMs = time,
             mgdl = if (bound == Bound.NONE) value else null,
@@ -187,13 +183,6 @@ internal class ShareClient(
     companion object {
         const val CONNECT_TIMEOUT_MS = 10_000
         const val READ_TIMEOUT_MS = 15_000
-
-        /**
-         * Dexcom's sensor range. Dexcom's official API sends 39 for LOW and 401
-         * for HIGH; that Share does the same is not documented.
-         */
-        const val LOW_LIMIT = 40
-        const val HIGH_LIMIT = 400
 
         const val NULL_ID = "00000000-0000-0000-0000-000000000000"
         private val UUID = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")

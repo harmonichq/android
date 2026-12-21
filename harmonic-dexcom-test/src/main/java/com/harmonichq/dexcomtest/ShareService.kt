@@ -46,7 +46,7 @@ class ShareService : Service() {
 
         /** Starts the service unless the feed is stopped: signed out, or refused until the next sign-in. */
         fun startIfSignedIn(context: Context) {
-            if (Glucose.feed(context).state.value.stopped) return
+            if (Glucose.share(context).state.value.stopped) return
             context.startForegroundService(Intent(context, ShareService::class.java))
         }
 
