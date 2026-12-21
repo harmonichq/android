@@ -357,6 +357,24 @@ class CommServiceIntegrationTest {
         assertNotSame("Not posted when the pump connected", posted, shadowOf(service).lastForegroundNotification)
     }
 
+    // Harmonic (#137): the notification cannot be dismissed, so a swiped card is posted again at once.
+    @Test
+    fun notification_swipedAway_isPostedAgainAtOnce_eachTime() {
+        keepReading(3)
+        startServiceNormal()
+        val posted = shadowOf(service).lastForegroundNotification
+        assertNotNull(posted)
+        posted.deleteIntent.send()
+        shadowOf(Looper.getMainLooper()).idle()
+        val again = shadowOf(service).lastForegroundNotification
+        assertNotSame("Not posted again after a swipe", posted, again)
+        assertEquals(posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString(), again.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString())
+        assertEquals(posted.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString(), again.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString())
+        again.deleteIntent.send()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotSame("Not posted again after a second swipe", again, shadowOf(service).lastForegroundNotification)
+    }
+
     // Harmonic (#137): made-up readings, kept as the pump's, [agoMin] minutes before the phone's clock.
     private fun keepReading(agoMin: Int, mgdl: Int = 140) {
         val t = System.currentTimeMillis() - agoMin * 60_000L

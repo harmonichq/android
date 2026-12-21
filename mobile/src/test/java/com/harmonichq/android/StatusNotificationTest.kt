@@ -185,6 +185,20 @@ class StatusNotificationTest {
         assertEquals(1, looks)
     }
 
+    @Test fun `swiped away, it calls back, until stopped`() {
+        var reposts = 0
+        val stop = status.onDismissed { reposts++ }
+        val dismissed = built().deleteIntent
+        assertNotNull("No delete intent", dismissed)
+        dismissed.send()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, reposts)
+        stop()
+        dismissed.send()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, reposts)
+    }
+
     @Test fun `it is posted again as soon as Harmonic's notifications are allowed again`() {
         var reposts = 0
         val stop = status.onAllowed { reposts++ }

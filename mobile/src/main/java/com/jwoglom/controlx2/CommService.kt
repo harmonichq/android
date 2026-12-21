@@ -260,6 +260,7 @@ class CommService : Service(), CommServiceCallbacks {
         scope.launch { com.harmonichq.glucose.Glucose.feed(this@CommService).changes.collect { updateNotification() } }
         stopStatusReposts = statusNotification.onAllowed { repostNotification() }
         stopScreenOn = statusNotification.onScreenOn { updateNotification() } // Harmonic (#137): an old reading shows when the screen turns on
+        stopDismissedReposts = statusNotification.onDismissed { repostNotification() } // Harmonic (#137): swiped away, it comes back at once
         com.harmonichq.android.InsulinActionsOn.apply(applicationContext) // Harmonic: bolus on before the pump session starts
 
         // Start up the thread running the service. Note that we create a
@@ -683,7 +684,7 @@ class CommService : Service(), CommServiceCallbacks {
         }
     }
 
-    /** Posts the notification even if it shows what it last showed, as when notifications are allowed again. */
+    /** Posts the notification even if it shows what it last showed, as when notifications are allowed again or it was swiped away. */
     @Synchronized
     private fun repostNotification() {
         postedNotification = null
@@ -886,6 +887,7 @@ class CommService : Service(), CommServiceCallbacks {
         serviceStatusHandler?.removeCallbacks(serviceStatusTask)
         stopStatusReposts()
         stopScreenOn()
+        stopDismissedReposts()
         pumpCommHandler?.stopHistoryLogSyncWorker()
         scope.cancel()
         messageBus.close()
@@ -905,6 +907,7 @@ class CommService : Service(), CommServiceCallbacks {
     private val statusNotification by lazy { com.harmonichq.android.StatusNotification(this) }
     private var stopStatusReposts: () -> Unit = {}
     private var stopScreenOn: () -> Unit = {}
+    private var stopDismissedReposts: () -> Unit = {}
 
     /** Opens the app from the standing notification. */
     private fun createNotification(): PendingIntent {

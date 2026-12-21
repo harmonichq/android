@@ -214,11 +214,20 @@ class StatusNotificationDeviceTest {
     private fun swipeAway() {
         openShade()
         val card = card() ?: throw AssertionError("no Harmonic card in the shade")
+        val before = manager.activeNotifications.first { it.id == StatusNotification.ID }
+        val swiped = SystemClock.elapsedRealtime()
         sh("input swipe 100 ${card.centerY()} ${card.width() - 40} ${card.centerY()} 200")
-        Thread.sleep(2_000)
+        // It cannot be dismissed: swiped away, it is posted again at once.
+        var back: StatusBarNotification? = null
+        while (back == null && SystemClock.elapsedRealtime() - swiped < 2_000) {
+            back = manager.activeNotifications.firstOrNull { it.id == StatusNotification.ID && it.postTime != before.postTime }
+            if (back == null) Thread.sleep(50)
+        }
+        Log.i(TAG, "after a sideways swipe, posted again: ${back != null}" + (back?.let { ", ${SystemClock.elapsedRealtime() - swiped} ms after the swipe began" } ?: ""))
+        Thread.sleep(1_000)
         screencap("usual-swiped")
-        Log.i(TAG, "after a sideways swipe, still active: ${manager.activeNotifications.any { it.id == StatusNotification.ID }}")
         sh("cmd statusbar collapse")
+        assertNotNull("not posted again within 2 s of a swipe", back)
     }
 
     private var darkCard: Rect? = null

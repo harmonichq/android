@@ -59,6 +59,7 @@ class StatusNotification(
             .apply { if (whenMs != null) setWhen(whenMs).setShowWhen(true) else setShowWhen(false) }
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
+            .setDeleteIntent(dismissed)
             .setSmallIcon(IconCompat.createWithResource(context, R.drawable.pump_notif_1d))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(Notification.CATEGORY_SERVICE)
@@ -100,6 +101,24 @@ class StatusNotification(
     }
 
     /**
+     * Calls [repost] each time he swipes the notification away (or clears all), so it comes back at
+     * once: Android sends its delete intent only for a dismissal, not for the app's own updates or
+     * cancel. The returned function stops it.
+     */
+    fun onDismissed(repost: () -> Unit): () -> Unit {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = repost()
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(DISMISSED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        return { context.unregisterReceiver(receiver) }
+    }
+
+    // Sent only to this app, and no one can change it.
+    private val dismissed by lazy {
+        PendingIntent.getBroadcast(context, 0, Intent(DISMISSED).setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    /**
      * Calls [update] each time the screen turns on, so a reading that turned old or missing while it
      * was off shows as soon as it is on; the returned function stops it.
      */
@@ -137,5 +156,6 @@ class StatusNotification(
         private const val CONTROLX2_CHANNEL = "ControlX2 Background Notification"
         /** The low-importance channel it was on before the chart (#137). */
         private const val LOW_CHANNEL = "harmonic-status"
+        private const val DISMISSED = "com.harmonichq.android.STANDING_NOTIFICATION_DISMISSED"
     }
 }
