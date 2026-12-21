@@ -42,11 +42,17 @@ def _raise(thread: int, exception) -> None:
 
 
 def _end() -> None:
+    """The calculation is over: one asked to stop as it ended is not left waiting for this thread."""
     global _running
-    with _lock:
-        if _running == threading.get_ident():
-            _running = None
-            _raise(threading.get_ident(), None)  # one asked for as it ended is not left waiting
+    while True:
+        try:
+            with _lock:
+                if _running == threading.get_ident():
+                    _running = None
+                    _raise(threading.get_ident(), None)
+            return
+        except Stopped:
+            pass  # it arrived here, after the calculation: end again
 
 
 def stoppable(calculate, *args):
@@ -58,12 +64,6 @@ def stoppable(calculate, *args):
             if not _allowed:
                 raise Stopped
             _running = threading.get_ident()
-        value = calculate(*args)
-    except BaseException:
+        return calculate(*args)
+    finally:
         _end()
-        raise
-    try:
-        _end()
-    except Stopped:  # it was finished already: keep the answer
-        _end()
-    return value

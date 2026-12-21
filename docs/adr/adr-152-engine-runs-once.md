@@ -6,7 +6,7 @@ Status: accepted, 2026-12-21. Amends `adr-11-engine-answers.md` points 3, 4, 6 a
 
 1. **A sync writes only rows that differ from the stored ones** (`harmonic_data/feed.py`). Each sync hands over what it overlaps with the last one. The engine's upserts advance the store's revision for those too, so they are left out before the upsert. A sync that brings nothing new leaves the store and `HarmonicData.writes` alone.
 2. **Nothing is calculated off screen.** `Turns` starts no piece while Harmonic is off screen. `harmonic_data/stopping.py` stops the running one by raising `Stopped` in its thread. Its piece goes back to its turn and the caller sees only a later answer. A calculation reads, and saves its answer in one transaction at the end, so a stopped one leaves nothing behind. Insights' read and the fill go on from the part they were in.
-3. **A finished day is worked out once.** A day is finished when the store holds data for a later one. Its record, and a past month's, is kept by a digest of the finished rows it read (`harmonic_data/kept.py`): new readings leave it current, a change to a row it read does not. `answers.Fill` works out every one that is missing, newest first, after everything else.
+3. **A finished day is worked out ahead and kept.** A day is finished when the store holds data for a later one. Its record, and a past month's, is kept by a digest of the finished rows it read (`harmonic_data/kept.py`): today's readings leave it current, a change to a row it read does not. It reads three days either side, so it is also worked out again as each of the next three days finishes, and then stays. `answers.Fill` works out every one that is missing, newest first, after everything else, on one shared read of the history. The days either side of the open one are held ahead of a swipe.
 4. **Insights and the basal analyses are worked out once a day**, and again when a finished day, a pump setting or a prompt's answer changes. Insights is also read again after a follow-up write. They are kept by a digest of all the finished days.
 5. **What reads today is calculated for the tab that shows it.** Overview's light pieces, today's day and the current month are older after every reading. They are computed only while their tab is open, or when nothing is held. Day's frame follows every write, because every tab shows whether Day has a question.
 6. **The digests come from one digest per date**, kept in the same file and tied to the store's revision. A write names the dates it changed. After a write that did not (or a crash between the two files), the revisions differ and every date is read again.
@@ -24,6 +24,9 @@ The engine's answer for a finished day was compared at 16 later moments for 24 d
 ## Costs and limits
 
 * The basal analyses and Insights do not count today's readings until the day is finished, unless they are worked out during it.
+* A Snooze or Done on a card whose suggestion today's readings have since changed is refused, as the engine requires. Insights is then read again and shows the present suggestion. With a read a day this happens more often than with a read every five minutes.
+* The hourly capture of the pump's settings is a new row, so Overview's light pieces and today are calculated again after it while their tab is open. Finished days, Insights and the basal analyses are not.
+* Last month's picker entries reach nine days into this month, so they follow new readings until the tenth day.
 * Overview's light pieces are still calculated after each new reading while Overview is open.
 * The digests' windows mirror the pinned engine's reads, as in ADR 104. An engine update that widens a read needs them widened.
 * `Stopped` arrives between two Python steps. One long SQLite read ends first.

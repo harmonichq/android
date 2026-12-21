@@ -64,6 +64,14 @@ class EngineOverviewTest {
         assertFalse(overview.updating)
     }
 
+    @Test fun aPieceTheEngineNowCallsOlderIsComputedAgainThoughTheStoreHadNoWrite() {
+        val engine = Fake("light", *basals)
+        val overview = EngineOverview(engine, scope)
+        engine.current -= "basal 14"
+        overview.refresh()
+        assertEquals(listOf("basal 14"), engine.computed)
+    }
+
     @Test fun everyPieceIsComputedWhenNothingIsKept() {
         val engine = Fake(nothingKept = true)
         EngineOverview(engine, scope)

@@ -79,6 +79,12 @@ def forget(store_path: str) -> None:
         conn.execute("UPDATE records SET digest = ''")
 
 
+def outdate(store_path: str, key: str) -> None:
+    """The record for ``key`` stays to be shown, as older, until it is worked out again."""
+    with _file(store_path) as conn:
+        conn.execute("UPDATE records SET digest = '' WHERE key = ?", (key,))
+
+
 def changed(store_path: str, before: int, after: int, dates) -> None:
     """A write took the store from revision ``before`` to ``after`` and changed rows on ``dates`` alone."""
     with _file(store_path) as conn:

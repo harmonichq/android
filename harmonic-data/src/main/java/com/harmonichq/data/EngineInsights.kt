@@ -12,6 +12,24 @@ import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.LocalDateTime
 
+/** What Insights reads from the engine and writes to it ([PhoneInsightsEngine] on the phone; a fake in tests). */
+internal interface InsightsEngine {
+    /** The last whole read, and whether it is for the finished days and follow-up state as they are now. */
+    suspend fun saved(): Engine.Answer
+    /** Everything Insights draws, in its turn. */
+    suspend fun read(): String?
+    /** One follow-up write; it throws when the engine refuses it. */
+    suspend fun write(name: String, vararg args: String)
+}
+
+internal class PhoneInsightsEngine(private val context: Context) : InsightsEngine {
+    override suspend fun saved() = HarmonicData.savedInsights(context)
+    override suspend fun read() = Turns.take(Turns.INSIGHTS) {
+        HarmonicData.insights(context) { Turns.handOver(Turns.INSIGHTS) }
+    }
+    override suspend fun write(name: String, vararg args: String) = HarmonicData.followUp(context, name, *args)
+}
+
 /**
  * Insights from the harmonic server's own routes on the phone (`harmonic_data/server.py`). It
  * opens on the answers it last read, saved beside the store. It reads again in the background
@@ -28,24 +46,23 @@ import java.time.LocalDateTime
  * after it draws what the engine serves. One per process ([of]).
  */
 class EngineInsights internal constructor(
-    context: Context,
+    private val engine: InsightsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : InsightsLink {
-    private val app = context.applicationContext
     private val read = Held<InsightsJson.Read>()
     private var writesMade = 0
+    private var writesUnderWay = 0
 
     private val asks = Asks(scope) {
         val since = HarmonicData.writes.value
         // A read a write crossed is from before it: the read the write asks for lands instead.
+        if (writesUnderWay > 0) return@Asks
         val made = writesMade
-        val saved = HarmonicData.savedInsights(app)
+        val saved = engine.saved()
         if (writesMade != made) return@Asks
         read.land(saved, since) { json -> json.takeIf { it != "null" }?.let { runCatching { InsightsJson.read(it) }.getOrNull() } }
         if (read.current) return@Asks
-        val json = Turns.take(Turns.INSIGHTS) {
-            HarmonicData.insights(app) { Turns.handOver(Turns.INSIGHTS) }
-        } ?: return@Asks
+        val json = engine.read() ?: return@Asks
         if (writesMade != made) return@Asks
         read.land(Engine.Answer(json, current = true), since) { InsightsJson.read(it) }
     }
@@ -93,13 +110,15 @@ class EngineInsights internal constructor(
 
     private fun send(name: String, vararg args: String) {
         writesMade++
+        writesUnderWay++
         scope.launch {
             try {
-                HarmonicData.followUp(app, name, *args)
+                engine.write(name, *args)
             } catch (e: Exception) {
                 // The engine refused it (its card changed since it was drawn), or could not load.
                 Timber.w(e, "Harmonic engine: %s was not recorded", name)
             }
+            writesUnderWay--
             asks.ask()
         }
     }
@@ -108,6 +127,6 @@ class EngineInsights internal constructor(
         private var instance: EngineInsights? = null
 
         /** The process's one Insights: an activity created again gets the same answers. Call on the main thread. */
-        fun of(context: Context): EngineInsights = instance ?: EngineInsights(context).also { instance = it }
+        fun of(context: Context): EngineInsights = instance ?: EngineInsights(PhoneInsightsEngine(context.applicationContext)).also { instance = it }
     }
 }

@@ -91,6 +91,7 @@ class EngineAnswersDeviceTest {
 
     @Test
     fun dayOpensOnTheLatestDayAndFollowsWrites() = runBlocking {
+        HarmonicData.open(Tab.Day)
         val day = onMain { EngineDay(PhoneDayEngine(context), today = { LocalDate.of(2024, 7, 2) }) }
         val latest = waitFor("latest day") { day.state.latest }
         assertEquals(june30, latest)
@@ -155,7 +156,7 @@ class EngineAnswersDeviceTest {
 
     @Test
     fun insightsSnoozeAndRestoreGoThroughTheEngine() {
-        val insights = onMain { EngineInsights(context) }
+        val insights = onMain { EngineInsights(PhoneInsightsEngine(context)) }
         val basal = "setting:basal_rate"
         fun candidate() = insights.answers?.guidance?.candidates?.first { it.subject == basal }
         assertEquals(true, waitFor("Insights") { candidate() }.queued)
@@ -175,7 +176,7 @@ class EngineAnswersDeviceTest {
         assertEquals(false to true, onMain { candidate()!!.setAside to candidate()!!.queued })
 
         // The app starts again: it opens on the answers last read.
-        val again = onMain { EngineInsights(context) }
+        val again = onMain { EngineInsights(PhoneInsightsEngine(context)) }
         assertEquals(false, waitFor("saved Insights") { again.answers }.guidance.candidates.first { it.subject == basal }.setAside)
     }
 }

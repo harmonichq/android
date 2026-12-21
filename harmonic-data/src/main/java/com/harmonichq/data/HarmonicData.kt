@@ -109,9 +109,12 @@ object HarmonicData {
     /** The engine's pieces run while Harmonic is on screen, as it is at this moment. */
     private fun admit() = synchronized(gate) { Turns.shown = shown.value }
 
-    private fun allow(python: Python) {
+    /** One at a time, each with the value of its moment, so the last one says what is true. */
+    private fun allow(python: Python) = synchronized(allowing) {
         python.getModule("harmonic_data.stopping").callAttr("allow", shown.value)
     }
+
+    private val allowing = Any()
 
     private var tab: Tab? = null
 

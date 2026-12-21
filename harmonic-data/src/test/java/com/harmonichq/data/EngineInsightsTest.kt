@@ -1,0 +1,67 @@
+package com.harmonichq.data
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/** Insights reads again only when its kept read is older, and never takes back a write he made. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class EngineInsightsTest {
+    private val json = File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"), "insights.json").readText()
+    private val scope = CoroutineScope(UnconfinedTestDispatcher())
+    private val basal = "setting:basal_rate"
+
+    @After fun stop() = scope.cancel()
+
+    /** The engine; a write waits for [writing], and [refuses] leaves the kept read older, as server.py does. */
+    private inner class Fake(var current: Boolean, val refuses: Boolean = false) : InsightsEngine {
+        val writing = CompletableDeferred<Unit>()
+        var reads = 0
+        override suspend fun saved() = Engine.Answer(json, current)
+        override suspend fun read(): String { reads++; current = true; return json }
+        override suspend fun write(name: String, vararg args: String) {
+            writing.await()
+            current = false
+            if (refuses) error("412: superseded_suggestion")
+        }
+    }
+
+    private fun EngineInsights.queued() = answers!!.guidance.candidates.first { it.subject == basal }.queued
+
+    @Test fun aKeptReadThatIsCurrentIsNotReadAgain() {
+        val engine = Fake(current = true)
+        val insights = EngineInsights(engine, scope)
+        insights.refresh()
+        assertEquals(0, engine.reads)
+        assertFalse(insights.updating)
+        assertTrue(insights.queued())
+    }
+
+    @Test fun aSnoozeStaysWhileItIsBeingRecorded() {
+        val engine = Fake(current = true)
+        val insights = EngineInsights(engine, scope)
+        insights.snooze(basal)
+        // A reading lands before the snooze does, and Insights asks again: the kept read is from before it.
+        insights.refresh()
+        assertFalse(insights.queued())
+        engine.writing.complete(Unit)
+        assertEquals(1, engine.reads)
+    }
+
+    @Test fun aRefusedSnoozeReadsAgainAndShowsTheCardTheEngineServes() {
+        val engine = Fake(current = true, refuses = true)
+        val insights = EngineInsights(engine, scope)
+        insights.snooze(basal)
+        engine.writing.complete(Unit)
+        assertEquals(1, engine.reads)
+        assertTrue(insights.queued())
+    }
+}

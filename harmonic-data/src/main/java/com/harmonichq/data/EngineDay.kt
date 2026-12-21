@@ -59,9 +59,10 @@ internal class PhoneDayEngine(private val context: Context) : DayEngine {
 /**
  * Day from the engine on the phone. A day or month Day asks for shows what is kept for it at
  * once, whatever the engine is computing, and is computed in its turn ([Turns]) only when what
- * is kept is not for the store as it is now. A finished day is worked out once: it is kept by the
- * rows it read, so new readings leave it current, and every one that is not kept is worked out
- * ahead, after everything else ([DayEngine.fill]). Every answer stays on screen until its new
+ * is kept is not for the store as it is now. A finished day is kept by the
+ * rows near it, so a new reading leaves it current, and every one that is not kept is worked out
+ * ahead, after everything else ([DayEngine.fill]). The days either side of the open one are
+ * held too, so a swipe finds them ready. Every answer stays on screen until its new
  * one lands.
  *
  * The frame (the first and latest days, the prompts) follows each write to the store while
@@ -119,6 +120,23 @@ class EngineDay internal constructor(
             if (monthCurrent[it] != true) showMonth(it, engine.navigator(it.toString(), saved = false))
             monthAt[it] = at
         }
+        if (Turns.open == Tab.Day) opened?.let { neighbours(it) }
+    }
+
+    /** The days either side of [date] that are not held yet. */
+    private fun missingBeside(date: LocalDate): List<LocalDate> {
+        val span = (state.first ?: return emptyList()).atDay(1)..(state.latest ?: return emptyList())
+        return listOf(date.minusDays(1), date.plusDays(1)).filter { it in span && it !in state.days }
+    }
+
+    /** Readies the days either side of [date] for a swipe: what is kept, else worked out. */
+    private suspend fun neighbours(date: LocalDate) {
+        val missing = missingBeside(date)
+        missing.forEach { kept(it) }
+        for (day in missing) {
+            if (opened != date) return // Day has moved on, and asks for the day it shows
+            if (day !in state.days) showDay(day, engine.day(day.toString(), saved = false))
+        }
     }
 
     init {
@@ -132,13 +150,16 @@ class EngineDay internal constructor(
     override fun open(date: LocalDate) {
         opened = date
         if (date !in state.days) scope.launch { kept(date) }
-        if (dayAt[date] != writes) asks.ask()
+        if (dayAt[date] != writes || missingBeside(date).isNotEmpty()) asks.ask()
     }
 
     /** Shows what is kept for [date] at once, unless an answer lands first. */
     private suspend fun kept(date: LocalDate) {
+        val at = writes
         val answer = runCatching { engine.day(date.toString(), saved = true) }.getOrNull() ?: return
-        if (date !in state.days) showDay(date, answer)
+        if (date in state.days) return
+        showDay(date, answer)
+        if (at != writes) dayCurrent -= date // read before a write that has been noticed since
     }
 
     override fun month(month: YearMonth) {

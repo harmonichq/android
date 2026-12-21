@@ -25,7 +25,7 @@ import json
 import logging
 import os
 import uuid
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 
 from fastapi import BackgroundTasks, HTTPException, Request
 
@@ -335,13 +335,26 @@ def _parts(routes, made: dict):
 # --- Writes -----------------------------------------------------------------------------
 
 
+@contextmanager
+def _of_the_card(store_path: str):
+    """A write on a card Insights drew. Insights is read once a day, so today's readings may have
+    changed the card's suggestion since; the engine then refuses the write, and Insights is read
+    again to show what it suggests now."""
+    try:
+        yield
+    except Refused:
+        kept.outdate(store_path, "insights")
+        raise
+
+
 def snooze(store_path: str, subject: str, state_token: str) -> None:
     """``PUT /api/guidance/preferences/{subject}``: set the card aside. The engine
     refuses it when the card drawn as ``state_token`` is no longer served."""
     routes = _routes(store_path)
     guided = _call(routes[("GET", "/api/guidance")])
-    _call(routes[("PUT", "/api/guidance/preferences/{subject:path}")], subject,
-          {"generation": guided["analysis_generation"], "state_token": state_token, "reason": None})
+    with _of_the_card(store_path):
+        _call(routes[("PUT", "/api/guidance/preferences/{subject:path}")], subject,
+              {"generation": guided["analysis_generation"], "state_token": state_token, "reason": None})
 
 
 def restore(store_path: str, subject: str) -> None:
@@ -353,9 +366,10 @@ def done(store_path: str, subject: str, state_token: str, request_id: str | None
     """``POST /api/plan/apply``: the card's suggestion was programmed into the pump."""
     routes = _routes(store_path)
     guided = _call(routes[("GET", "/api/guidance")])
-    _call(routes[("POST", "/api/plan/apply")], {
-        "subject": subject, "request_id": request_id or uuid.uuid4().hex, "input_revision": guided["input_revision"],
-        "analysis_generation": guided["analysis_generation"], "state_token": state_token})
+    with _of_the_card(store_path):
+        _call(routes[("POST", "/api/plan/apply")], {
+            "subject": subject, "request_id": request_id or uuid.uuid4().hex, "input_revision": guided["input_revision"],
+            "analysis_generation": guided["analysis_generation"], "state_token": state_token})
 
 
 def end_trial(store_path: str, trial_id: str, request_id: str | None = None) -> None:

@@ -31,7 +31,7 @@ class EngineDayTest {
 
     @After fun stop() {
         scope.cancel()
-        Turns.open = null
+        HarmonicData.open(null)
         HarmonicData.onScreen(false)
     }
 
@@ -93,7 +93,22 @@ class EngineDayTest {
         HarmonicData.open(Tab.Day)
         assertEquals(setOf("status", "day 2024-06-30", "month 2024-06"), engine.computed.toSet())
         assertFalse(day.updating)
-        HarmonicData.open(null)
+    }
+
+    @Test fun theDaysEitherSideOfTheOpenOneAreReadyBeforeASwipe() {
+        // Kept ones are read; ones not kept are worked out once the open day has landed.
+        for (nothingKept in listOf(false, true)) {
+            val engine = Fake(keptCurrent = !nothingKept, nothingKept = nothingKept)
+            engine.computing.complete(Unit)
+            HarmonicData.onScreen(true)
+            HarmonicData.open(Tab.Day)
+            val day = EngineDay(engine, { latest }, scope)
+            val open = latest.minusDays(4)
+            day.open(open)
+            assertTrue(day.state.days.keys.containsAll(listOf(open, open.minusDays(1), open.plusDays(1))))
+            val days = engine.computed.filter { it.startsWith("day") }
+            assertEquals(if (nothingKept) listOf("day 2024-06-26", "day 2024-06-25", "day 2024-06-27") else emptyList<String>(), days.takeLast(3))
+        }
     }
 
     @Test fun theFinishedDaysAreWorkedOutAhead() {

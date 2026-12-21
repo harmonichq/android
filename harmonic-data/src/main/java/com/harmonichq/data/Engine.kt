@@ -333,7 +333,10 @@ internal class Held<T : Any> {
      */
     fun land(answer: Engine.Answer, writes: Long, read: (String) -> T?) {
         asked(writes)
-        if (!answer.current && value != null) return
+        if (!answer.current && value != null) {
+            currentAt = null
+            return
+        }
         val landed = read(answer.json) ?: return
         value = landed
         currentAt = if (answer.current) writes else null

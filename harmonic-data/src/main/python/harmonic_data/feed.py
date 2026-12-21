@@ -150,7 +150,7 @@ def _pump_reach(store: Store):
 
 def _delete_dexcom(store: Store, where: str, args: tuple) -> int:
     # The engine has no write that removes readings; this one goes through its own write
-    # transaction and revision, as its upserts do, so every saved answer is computed again.
+    # transaction and revision, as its upserts do, so the answers that read them are computed again.
     with store._write_transaction():
         store.touched.update(t[:10] for (t,) in store.conn.execute(f"SELECT t FROM cgm_readings WHERE {where}", args))
         n = store.conn.execute(f"DELETE FROM cgm_readings WHERE {where}", args).rowcount

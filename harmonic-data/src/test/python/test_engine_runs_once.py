@@ -220,6 +220,12 @@ class Once(MadeUp):
             store.pin_focus("basal", "2025-03-20 08:00:00")
         self.assertEqual([day(1), day(9)], self.is_current("insights", day(1), day(9)))
 
+    def test_a_refused_snooze_makes_insights_older_so_it_draws_what_the_engine_suggests_now(self):
+        server.read(self.path)
+        self.assertRaises(server.Refused, server.snooze, self.path, "setting:basal_rate", "of another suggestion")
+        self.assertEqual([], self.is_current("insights"))
+        self.assertIsNotNone(load(server.saved(self.path))["answer"])
+
     def test_a_write_the_phone_did_not_note_is_still_found(self):
         # As after a crash between the store's write and the kept file's.
         self.fill()
