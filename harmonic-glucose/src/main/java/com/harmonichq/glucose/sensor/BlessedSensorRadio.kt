@@ -81,7 +81,12 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
 
     private fun closed(peripheral: BluetoothPeripheral) {
         val link = links.remove(peripheral.address) ?: return
-        if (!link.closed) link.listener.disconnected()
+        if (link.closed) return
+        // The report may be an earlier link's, reaching a newer one connected in between; that one is
+        // forgotten as dropped, so its connection is cancelled too (a no-op on a closed connection).
+        // The entry is already removed, so a report this cancel causes finds nothing here.
+        link.disconnect()
+        link.listener.disconnected()
     }
 
     private val central: BluetoothCentralManager = BluetoothCentralManager(context, callback, handler)
