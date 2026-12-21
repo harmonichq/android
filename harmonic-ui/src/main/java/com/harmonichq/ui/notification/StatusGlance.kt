@@ -22,6 +22,7 @@ import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.chartDescription
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.theme.CardPalette
+import kotlin.math.roundToInt
 import java.time.ZoneId
 
 /**
@@ -130,20 +131,36 @@ class StatusGlance(
         setViewVisibility(R.id.status_none, if (none) View.VISIBLE else View.GONE)
         if (!none && latest != null) {
             setTextViewText(R.id.status_number, NowModel.numberOf(latest))
-            color(R.id.status_number, "setTextColor") { model.numberColor(it) }
             setViewVisibility(R.id.status_arrow, if (arrow == null) View.GONE else View.VISIBLE)
             setTextViewText(R.id.status_arrow, " ${arrow.orEmpty()}")
-            color(R.id.status_arrow, "setTextColor") { model.arrowColor(it) }
+            // As Dexcom draws them: high and low on a filled chip, the same in both themes; in range
+            // plain ink and Old grey, each the card's theme's.
+            val chip = when (model.level) {
+                Level.High -> R.drawable.status_chip_high to CardPalette.OnHighChip
+                Level.Low -> R.drawable.status_chip_low to CardPalette.OnLowChip
+                else -> null
+            }
+            setInt(R.id.status_reading, "setBackgroundResource", chip?.first ?: 0)
+            val dp = context.resources.displayMetrics.density
+            if (chip != null) {
+                setViewPadding(R.id.status_reading, (8 * dp).roundToInt(), (2 * dp).roundToInt(), (8 * dp).roundToInt(), (2 * dp).roundToInt())
+                setTextColor(R.id.status_number, chip.second.toArgb())
+                setTextColor(R.id.status_arrow, chip.second.toArgb())
+            } else {
+                setViewPadding(R.id.status_reading, 0, 0, 0, 0)
+                color(R.id.status_number, "setTextColor") { if (model.level == Level.InRange) it.ink else it.meta }
+                color(R.id.status_arrow, "setTextColor") { if (model.level == Level.InRange) it.ink else it.meta }
+            }
         } else {
-            color(R.id.status_dash_1, "setColorFilter") { it.amber }
-            color(R.id.status_dash_2, "setColorFilter") { it.amber }
+            color(R.id.status_dash_1, "setColorFilter") { it.ink }
+            color(R.id.status_dash_2, "setColorFilter") { it.ink }
             setTextViewText(R.id.status_no_reading, model.ageText)
-            color(R.id.status_no_reading, "setTextColor") { it.amber }
+            color(R.id.status_no_reading, "setTextColor") { it.ink }
         }
 
-        setViewVisibility(R.id.status_not_connected, if (pumpConnected) View.GONE else View.VISIBLE)
+        setViewVisibility(R.id.status_not_connected_row, if (pumpConnected) View.GONE else View.VISIBLE)
         setTextViewText(R.id.status_not_connected, PUMP_NOT_CONNECTED)
-        color(R.id.status_not_connected, "setTextColor") { it.amber }
+        color(R.id.status_not_connected, "setTextColor") { it.ink }
     }
 
     companion object {

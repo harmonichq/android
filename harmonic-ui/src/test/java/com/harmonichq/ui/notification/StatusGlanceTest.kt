@@ -79,60 +79,64 @@ class StatusGlanceTest {
 
     private fun View.color(id: Int) = findViewById<TextView>(id).currentTextColor
 
-    @Test fun `in range, the number is plain and the arrow green in each theme, with On board`() {
+    /** The colour of the chip behind the number and arrow, or null with none. */
+    private fun View.chip(): Int? =
+        (findViewById<View>(R.id.status_reading).background as? android.graphics.drawable.GradientDrawable)?.color?.defaultColor
+
+    /** The number and arrow in [text], on a chip of [chip] or on none. */
+    private fun assertNumber(v: View, chip: Color?, text: Color) {
+        assertEquals(chip?.toArgb(), v.chip())
+        assertColor(text, v.color(R.id.status_number))
+        assertColor(text, v.color(R.id.status_arrow))
+    }
+
+    @Test fun `in range, the number and arrow are plain ink in each theme, with On board`() {
         val g = glance(day(140, Trend.FORTY_FIVE_UP))
         assertEquals("140 ↗", g.title.toString())
         assertEquals("On board 2.45 U", g.text.toString())
         assertEquals(NOW_MS - 3 * 60_000L, g.whenMs)
         for ((night, p) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
             val v = applied(g, night)
-            assertColor(p.ink, v.color(R.id.status_number))
-            assertColor(p.inRangeLine, v.color(R.id.status_arrow))
+            assertNumber(v, chip = null, text = p.ink)
             assertColor(p.meta, v.color(R.id.status_on_board_label))
             assertColor(p.ink, v.color(R.id.status_on_board_value))
             assertColor(p.meta, v.color(R.id.status_on_board_units))
         }
     }
 
-    @Test fun `a low reading's number and arrow are in each theme's low`() {
-        for ((night, p) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
-            val v = applied(glance(one(62)), night)
-            assertColor(p.glucoseLow, v.color(R.id.status_number))
-            assertColor(p.glucoseLow, v.color(R.id.status_arrow))
+    @Test fun `a low reading's number and arrow are white on Dexcom's red chip in each theme`() {
+        for (night in listOf(false, true)) {
+            assertNumber(applied(glance(one(62)), night), chip = CardPalette.LowChip, text = CardPalette.OnLowChip)
         }
     }
 
-    @Test fun `a high reading's number and arrow are in each theme's high`() {
-        for ((night, p) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
-            val v = applied(glance(one(250)), night)
-            assertColor(p.glucoseHigh, v.color(R.id.status_number))
-            assertColor(p.glucoseHigh, v.color(R.id.status_arrow))
+    @Test fun `a high reading's number and arrow are black on Dexcom's yellow chip in each theme`() {
+        for (night in listOf(false, true)) {
+            assertNumber(applied(glance(one(250)), night), chip = CardPalette.HighChip, text = CardPalette.OnHighChip)
         }
     }
 
-    @Test fun `Dexcom's LOW reads under 40 in low, and HIGH over 400 in high`() {
+    @Test fun `Dexcom's LOW reads under 40 on the low chip, and HIGH over 400 on the high chip`() {
         assertEquals("<40 →", glance(one(null, bound = Bound.BELOW)).title.toString())
         assertEquals(">400 →", glance(one(null, bound = Bound.ABOVE)).title.toString())
-        assertColor(CardPalette.Light.glucoseLow, applied(glance(one(null, bound = Bound.BELOW)), night = false).color(R.id.status_number))
-        assertColor(CardPalette.Light.glucoseHigh, applied(glance(one(null, bound = Bound.ABOVE)), night = false).color(R.id.status_number))
+        assertNumber(applied(glance(one(null, bound = Bound.BELOW)), night = false), chip = CardPalette.LowChip, text = CardPalette.OnLowChip)
+        assertNumber(applied(glance(one(null, bound = Bound.ABOVE)), night = false), chip = CardPalette.HighChip, text = CardPalette.OnHighChip)
     }
 
     @Test fun `a reading 20 minutes old is in each theme's Meta, with its time for the age`() {
         val g = glance(one(140, agoMs = 20 * 60_000L))
         assertEquals(NOW_MS - 20 * 60_000L, g.whenMs)
         for ((night, p) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
-            val v = applied(g, night)
-            assertColor(p.meta, v.color(R.id.status_number))
-            assertColor(p.meta, v.color(R.id.status_arrow))
+            assertNumber(applied(g, night), chip = null, text = p.meta)
         }
     }
 
-    @Test fun `a reading 40 minutes old is No reading in each theme's amber, with no age`() {
+    @Test fun `a reading 40 minutes old is No reading in each theme's ink, with no age`() {
         val g = glance(one(140, agoMs = 40 * 60_000L))
         assertEquals("No reading", g.title.toString())
         assertNull(g.whenMs)
         for ((night, p) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
-            assertColor(p.amber, applied(g, night).color(R.id.status_no_reading))
+            assertColor(p.ink, applied(g, night).color(R.id.status_no_reading))
         }
     }
 
@@ -148,12 +152,12 @@ class StatusGlanceTest {
         assertEquals(View.GONE, applied(g).findViewById<View>(R.id.status_arrow).visibility)
     }
 
-    @Test fun `with the pump not connected it says so in each theme's amber, and the reading still shows`() {
+    @Test fun `with the pump not connected it says so in each theme's ink, and the reading still shows`() {
         val g = glance(day(140, Trend.FORTY_FIVE_UP), connected = false)
         assertEquals("Pump not connected", g.text.toString())
         assertEquals(glance(day(140, Trend.FORTY_FIVE_UP)).title.toString(), g.title.toString())
         for ((night, p) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
-            assertColor(p.amber, applied(g, night).color(R.id.status_not_connected))
+            assertColor(p.ink, applied(g, night).color(R.id.status_not_connected))
         }
     }
 
@@ -299,21 +303,20 @@ class StatusGlanceTest {
         assertTrue("the two sparklines differ", !charts.smallLight.sameAs(charts.smallDark))
     }
 
-    @Test fun `collapsed, in range, shows the number and arrow in each theme's colours, and no On board`() {
+    @Test fun `collapsed, in range, shows the number and arrow in each theme's ink, and no On board`() {
         val g = glance(day(140, Trend.FORTY_FIVE_UP))
         for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
             val v = collapsed(g, night)
             assertEquals(listOf("140", " ↗"), v.shownWords())
-            assertColor(palette.ink, v.color(R.id.status_number))
-            assertColor(palette.inRangeLine, v.color(R.id.status_arrow))
+            assertNumber(v, chip = null, text = palette.ink)
             assertEquals("Glucose, 3 hours", v.findViewById<ImageView>(R.id.status_chart).contentDescription)
         }
     }
 
-    @Test fun `collapsed, a high reading is in each theme's high and a low one in its low`() {
-        for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
-            assertColor(palette.glucoseHigh, collapsed(glance(one(250)), night).color(R.id.status_number))
-            assertColor(palette.glucoseLow, collapsed(glance(one(60)), night).color(R.id.status_number))
+    @Test fun `collapsed, a high reading is on the yellow chip and a low one on the red, in each theme`() {
+        for (night in listOf(false, true)) {
+            assertNumber(collapsed(glance(one(250)), night), chip = CardPalette.HighChip, text = CardPalette.OnHighChip)
+            assertNumber(collapsed(glance(one(60)), night), chip = CardPalette.LowChip, text = CardPalette.OnLowChip)
         }
     }
 
@@ -321,30 +324,30 @@ class StatusGlanceTest {
         for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
             val v = collapsed(glance(one(140, agoMs = 20 * 60_000L)), night)
             assertEquals("140", v.shownWords().first())
-            assertColor(palette.meta, v.color(R.id.status_number))
+            assertNumber(v, chip = null, text = palette.meta)
         }
     }
 
-    @Test fun `collapsed, with no reading, shows dashes over No reading in each theme's amber`() {
+    @Test fun `collapsed, with no reading, shows dashes over No reading in each theme's ink`() {
         for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
             val v = collapsed(glance(one(140, agoMs = 40 * 60_000L)), night)
             assertEquals(listOf("No reading"), v.shownWords())
             assertEquals(View.VISIBLE, v.findViewById<View>(R.id.status_dash_1).visibility)
-            assertColor(palette.amber, v.color(R.id.status_no_reading))
+            assertColor(palette.ink, v.color(R.id.status_no_reading))
         }
     }
 
-    @Test fun `collapsed, with the pump not connected, says so under the number in each theme's amber`() {
+    @Test fun `collapsed, with the pump not connected, says so under the number in each theme's ink`() {
         for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
             val v = collapsed(glance(connected = false), night)
             assertEquals(listOf("140", " ↗", "Pump not connected"), v.shownWords())
-            assertColor(palette.amber, v.color(R.id.status_not_connected))
+            assertColor(palette.ink, v.color(R.id.status_not_connected))
         }
     }
 
     @Test fun `collapsed, nothing is cut off in Android's 48 dp, even with no reading and the pump not connected`() {
         val dp = context.resources.displayMetrics.density
-        for (g in listOf(glance(), glance(connected = false), glance(one(140, agoMs = 40 * 60_000L), connected = false))) {
+        for (g in listOf(glance(), glance(connected = false), glance(one(250), connected = false), glance(one(140, agoMs = 40 * 60_000L), connected = false))) {
             val v = collapsed(g) as android.view.ViewGroup
             assertTrue("${v.measuredHeight / dp} dp", v.measuredHeight <= (48 * dp).roundToInt())
             for (i in 0 until v.childCount) {
