@@ -2,6 +2,7 @@ package com.harmonichq.ui.now
 
 import com.harmonichq.ui.assertNoAutofillFields
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,6 +34,7 @@ import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
+import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.LastBolus
 import com.harmonichq.ui.pump.PumpStatus
@@ -103,6 +105,65 @@ class NowPageTest {
         rule.waitForIdle()
         assertTrue(link.refreshes > asked.first)
         assertTrue(pump.refreshes > asked.second)
+    }
+
+    /** How many times the screen is built again while [act] runs. */
+    private fun built(act: () -> Unit): Long {
+        fun builds() = Recomposer.runningRecomposers.value.sumOf { it.changeCount }
+        rule.waitForIdle()
+        val before = builds()
+        act()
+        rule.waitForIdle()
+        return builds() - before
+    }
+
+    private fun FakeNow.at(ms: Long) {
+        state = state.copy(nowMs = ms)
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun nowIsNotBuiltAgainWhileOnlySecondsPass() {
+        val link = open(inRange().copy(preBolus = pending()))
+        assertEquals(0L, built { for (s in 1..59) link.at(NOW_MS + s * 1_000L) })
+        assertTrue(built { link.at(NOW_MS + 60_000L) } > 0)
+        rule.onNodeWithText("4 min ago").assertIsDisplayed()
+        rule.onNodeWithText("16 min").assertIsDisplayed()
+        rule.onNodeWithText("Bolus 41m ago").assertIsDisplayed()
+    }
+
+    @Test
+    fun anAgeTurnsOverAtItsOwnSecondNotTheClocks() {
+        val readings = day(142).map { it.copy(timeMs = it.timeMs - 20_000L) }
+        val link = open(inRange().copy(readings = readings))
+        rule.onNodeWithText("3 min ago").assertIsDisplayed()
+        link.at(NOW_MS + 40_000L)
+        rule.onNodeWithText("4 min ago").assertIsDisplayed()
+    }
+
+    @Test
+    fun aReadingShowsTheSecondItComes() {
+        val link = open()
+        link.at(NOW_MS + 30_000L)
+        val builds = built { link.state = link.state.copy(readings = link.state.readings + GlucoseReading(NOW_MS + 30_000L, 150, Trend.FLAT)) }
+        assertTrue(builds > 0)
+        rule.onNodeWithText("150").assertIsDisplayed()
+        rule.onNodeWithText("0 min ago").assertIsDisplayed()
+    }
+
+    @Test
+    fun aReadingStampedAheadOfTheClockJoinsTheChartWhenItsTimeComes() {
+        val link = open(inRange().copy(readings = day(142) + GlucoseReading(NOW_MS + 10_000L, 150, Trend.FLAT)))
+        link.at(NOW_MS + 9_000L)
+        assertTrue(built { link.at(NOW_MS + 10_000L) } > 0)
+    }
+
+    @Test
+    fun aReadingStampedFarAheadShowsFromAMinuteBeforeItsTime() {
+        val link = open(inRange().copy(readings = day(142, lastAgoMin = 0) + GlucoseReading(NOW_MS + 70_000L, 150, Trend.FLAT)))
+        rule.onNodeWithText("142").assertIsDisplayed()
+        link.at(NOW_MS + 10_000L)
+        rule.onNodeWithText("150").assertIsDisplayed()
     }
 
     @Test
