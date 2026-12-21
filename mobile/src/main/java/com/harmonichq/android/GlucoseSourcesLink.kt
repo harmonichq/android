@@ -49,7 +49,8 @@ class GlucoseSourcesLink internal constructor(
     private val io: CoroutineDispatcher,
 ) : GlucoseLink {
     private val readNewest = newest
-    @Volatile private var handle: SensorHandle? = null
+    /** Set and read on [scope]'s thread, the main thread in the app. */
+    private var handle: SensorHandle? = null
 
     override var newest by mutableStateOf(NewestReadings(null, null, null))
         private set

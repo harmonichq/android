@@ -75,12 +75,12 @@ class NowPictureTests {
     @Test fun now_dexcomLow() = now(dexcomLow())
     @Test fun now_hours24() = now(inRange()) { rule.onNodeWithText("24h").performClick() }
     // The reading as Glucose's button (gs2-now): pressed, and focused from a keyboard.
-    @Test fun now_readingPressed() = now(inRange(), glucose = FakeGlucose()) {
+    @Test fun now_readingPressed() = now(inRange()) {
         rule.mainClock.autoAdvance = false
         rule.onNode(opensGlucose).performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(200)
     }
-    @Test fun now_readingFocused() = now(inRange(), glucose = FakeGlucose()) {
+    @Test fun now_readingFocused() = now(inRange()) {
         // Compose draws focus only in keyboard input mode, which under Robolectric neither a test key
         // event nor Instrumentation.setInTouchMode reaches: leave touch mode as a hardware key would.
         rule.runOnUiThread {
@@ -227,9 +227,9 @@ class NowPictureTests {
 
     /**
      * Now over [pump], connected unless it says otherwise, so the Pump tab's "!" shows only when it is
-     * not; with [glucose], its reading is Glucose's button.
+     * not. Its reading is Glucose's button, as in the app.
      */
-    private fun now(state: NowState, pump: PumpStatus = connected(), glucose: FakeGlucose? = null, act: (FakeNow) -> Unit = {}) {
+    private fun now(state: NowState, pump: PumpStatus = connected(), glucose: FakeGlucose = FakeGlucose(), act: (FakeNow) -> Unit = {}) {
         val link = FakeNow(state)
         rule.setContent { HarmonicApp(pump = FakePump(pump), now = link, glucose = glucose) }
         act(link)

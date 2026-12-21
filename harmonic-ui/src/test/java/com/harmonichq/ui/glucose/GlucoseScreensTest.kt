@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -194,6 +195,18 @@ class GlucoseScreensTest {
     }
 
     @Test
+    fun thePumpRowFromNowsReadingOpensPumpAndTheNowTabShowsNow() {
+        open(pumpFeeding())
+        rule.onNode(opensGlucose).performClick()
+        rule.onNode(hasText("Pump") and hasClickAction()).performClick()
+        rule.onNode(hasContentDescription("Pump") and isSelected()).assertExists()
+        rule.onNodeWithContentDescription("Now").performClick()
+        rule.onNode(hasContentDescription("Now") and isSelected()).assertExists()
+        rule.onNodeWithText("Current source").assertDoesNotExist()
+        rule.onNode(opensGlucose).assertExists()
+    }
+
+    @Test
     fun theDexcomShareRowOpensDexcomShare() {
         openGlucose(pumpFeeding())
         rule.onNode(hasText("Dexcom Share") and hasClickAction()).performClick()
@@ -375,6 +388,25 @@ class GlucoseScreensTest {
         assertEquals(emptyList<String>(), glucose.pairs)
         rule.onNodeWithContentDescription("Applicator code").performTextInput("2")
         assertEquals(listOf(code), glucose.pairs)
+    }
+
+    /** Robolectric draws no keyboard: the field holding focus stands in for the frames that show it. */
+    @Test
+    fun theCodeFieldHasFocusOnEntry() {
+        openPairSensor(pumpFeeding())
+        rule.onNodeWithContentDescription("Applicator code").assertIsFocused()
+    }
+
+    @Test
+    fun theCodeFieldHasFocusAgainWhenAPairingEnds() {
+        val glucose = pumpFeeding()
+        openPairSensor(glucose)
+        rule.onNodeWithContentDescription("Applicator code").performTextInput(code)
+        glucose.pairing = Pairing(NOW_MS - min, PairingStage.CHECKING_CODE, null)
+        rule.onNodeWithContentDescription("Applicator code").assertDoesNotExist()
+        glucose.pairing = ended(PairResult.WRONG_CODE)
+        rule.onNodeWithText("Code didn't work").assertExists()
+        rule.onNodeWithContentDescription("Applicator code").assertIsFocused()
     }
 
     @Test
