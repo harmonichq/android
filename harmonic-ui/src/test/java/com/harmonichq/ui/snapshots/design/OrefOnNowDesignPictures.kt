@@ -57,8 +57,12 @@ class OrefOnNowDesignPictures {
     @Test fun now_carbsNeeded() = now(carbs, low)
     @Test fun now_carbsNeededDismissed() = now(Under.Answer("oref0", "15", "g carbs", 62, 0), low)
 
+    /** Boluses off in Settings: oref0 would suggest 0.30 U, and the row says so with no button. */
+    @Test fun now_bolusesOff() = now(Under.Answer("oref0", "0.30", "U", 172, 12))
+    /** Carbs off in Settings, the same way. */
+    @Test fun now_carbsOff() = now(Under.Answer("oref0", "15", "g carbs", 62, 0), low)
+
     // Unchanged by #166, so drawn by the app itself.
-    @Test fun now_suggestionsOff() = app(inRange())
     @Test fun now_preBolusPending() = app(inRange().copy(preBolus = pending()))
 
     // The forecast lines, with Forecast on chart turned on.
@@ -98,10 +102,10 @@ class OrefOnNowDesignPictures {
         ),
     )
 
-    // Settings → Suggested boluses, with the chart's switch.
-    @Test fun settings_forecastOff() = save { SuggestedBolusesDrawing(on = true, forecast = false) }
-    @Test fun settings_forecastOn() = save { SuggestedBolusesDrawing(on = true, forecast = true) }
-    @Test fun settings_suggestionsOff() = save { SuggestedBolusesDrawing(on = false, forecast = false) }
+    // Settings → Suggestions.
+    @Test fun settings_bothOn() = save { SuggestionsDrawing(boluses = true, carbs = true) }
+    @Test fun settings_carbsOnly_forecastOn() = save { SuggestionsDrawing(boluses = false, carbs = true, forecast = true) }
+    @Test fun settings_bothOff() = save { SuggestionsDrawing(boluses = false, carbs = false) }
 
     private fun answer(sleep: Boolean = false) = PageDrawing(
         "No bolus", why = "Nothing needed", ran = RAN, figures = figures("128", "0.00"), used = used(), sleep = sleep,

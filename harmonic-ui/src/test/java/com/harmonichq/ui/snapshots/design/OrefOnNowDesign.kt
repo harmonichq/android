@@ -25,7 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -78,7 +77,7 @@ import com.harmonichq.ui.theme.Inter
 
 /** What stands under On board, Bolus and Basal. */
 internal sealed interface Under {
-    /** oref0's answer: "oref0 No bolus", or after Dismiss "oref0 0.30 U". */
+    /** oref0's answer: "oref0 No bolus", or, dismissed or with its switch off, "oref0 0.30 U". */
     data class Answer(val label: String, val value: String, val unit: String?, val headingTo: Int, val carbs: Int) : Under
     data object Working : Under
     data object Paused : Under
@@ -276,20 +275,25 @@ internal fun OrefPageDrawing(p: PageDrawing) {
     }
 }
 
-/** Settings' Suggested boluses page, copied from SuggestedBolusesPage.kt, with Forecast on chart added. */
+/**
+ * Settings → Suggestions, copied from SuggestedBolusesPage.kt: a switch each for boluses and carbs,
+ * and Forecast on chart. Nothing dims: oref0's row uses the two limits whatever the switches say.
+ */
 @Composable
-internal fun SuggestedBolusesDrawing(on: Boolean, forecast: Boolean) {
+internal fun SuggestionsDrawing(boluses: Boolean, carbs: Boolean, forecast: Boolean = false) {
     Column(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
-        BackTopBar("Suggested boluses", onBack = {})
+        BackTopBar("Suggestions", onBack = {})
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            val dimmed = Modifier.alpha(if (on) 1f else 0.45f)
-            HarmonicCard { CardSwitchRow("Suggestions", on, {}) }
-            HarmonicCard(dimmed) {
+            HarmonicCard {
+                CardSwitchRow("Boluses", boluses, {})
+                CardSwitchRow("Carbs", carbs, {}, divider = true)
+            }
+            HarmonicCard {
                 SettingCopy("Max on board", "10.00", "U")
                 HorizontalDivider(Modifier.padding(start = 16.dp, end = 14.dp), thickness = 1.dp, color = HarmonicColors.Rule)
                 SettingCopy("Largest", "30", "min of basal")
             }
-            HarmonicCard(dimmed) { CardSwitchRow("Forecast on chart", forecast, {}) }
+            HarmonicCard { CardSwitchRow("Forecast on chart", forecast, {}) }
         }
     }
 }
