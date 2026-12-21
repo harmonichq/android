@@ -19,7 +19,7 @@ Before this change nothing asked the pump for its current reading in the backgro
 ### Where readings come from
 
 1. **The pump first.** The phone asks the pump for its current reading just after each one is due, and keeps the G6/G7 readings from the pump's history.
-2. **When the pump's reading is late: the sensor directly**, if a sensor is paired. That link is built in a later piece of #124. It is off in a build made without the G7 keys, which are added when the app is built and never committed (issue 124 decision, https://github.com/harmonichq/android/issues/124#issuecomment-7893768324), and until a sensor is paired.
+2. **When the pump's reading is late: the sensor directly**, if a sensor is paired. It is off in a build made without the G7 keys, which are added when the app is built and never committed (issue 124 decision, https://github.com/harmonichq/android/issues/124#issuecomment-7893768324), and until a sensor is paired. The phone reads the sensor only when asked: it holds no link to it between asks, and never asks on a timer of its own (piece 6 asks when the pump's reading is late). Each ask searches for the paired sensor by its address alone, for up to 11 minutes, around the sensor's next five-minute wake when its last reading time is known; it then takes the current reading and any missing from the last 24 hours, and hangs up (`docs/g7-direct.md`, "Reading the paired sensor"). Another sensor is kept out by the paired address and Android's bond. On a reconnect the phone does not verify the sensor's key, as in xDrip.
 3. **Otherwise, Dexcom Share**, if Connor is signed in.
 
 Share stays. Removing it is a later ticket. Holding the sensor directly all the time is not built.
@@ -39,8 +39,10 @@ No glucose alarms are added. Once the Dexcom app is uninstalled, the pump's own 
 
 ### One sensor reading, kept once
 
-- Two readings less than **150 seconds** apart, either side, are one sensor reading, whatever their sources. This applies to a pump copy and a Share copy, two copies from the pump, and two from Share.
-- **The pump's copy replaces Share's**, so its time and values win. Any other second copy is dropped.
+- Two readings less than **150 seconds** apart, either side, are one sensor reading, whatever their sources: the pump, the sensor read directly, or Share. This applies to copies from two sources and to two copies from one.
+- **A copy from a higher-ranked source replaces the one held**, so its time and values win: the pump's replaces the sensor's and Share's, and the sensor's replaces Share's. Any other second copy is dropped.
+  - Pump over sensor: the pump's copy is the one the pump and Control-IQ acted on, timed on the corrected pump clock (ADR 86), and this decision puts the pump first.
+  - Sensor over Share: the sensor's copy comes straight from the sensor, timed on the phone's clock from its own age to the second. Share's is relayed through Dexcom's servers and timed by Dexcom's clock.
 - Each duplicate is logged with the seconds between the two copies and which copy was kept, never the value.
 - Signing out of Share, or signing in to another account, deletes only Share's readings. The pump's are never deleted by Share. After either, the feed's newest reading is the newest one left.
 

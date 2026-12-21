@@ -4,7 +4,7 @@ import android.os.Handler
 import com.harmonichq.g7.G7Characteristic
 
 /**
- * The phone's Bluetooth, as [SensorDirect] uses it to find and pair a G7. Blessed in the app
+ * The phone's Bluetooth, as [SensorDirect] uses it to find, pair and read a G7. Blessed in the app
  * ([BlessedSensorRadio]); a fake in the tests.
  */
 internal interface SensorRadio {
@@ -26,7 +26,13 @@ internal interface SensorRadio {
      */
     fun scanForG7(found: (address: String, name: String?) -> Unit, failed: () -> Unit)
 
+    /** Scans for the device at [address] only, until [stopScan], as [scanForG7] scans. Only while [allowed]. */
+    fun scanFor(address: String, found: () -> Unit, failed: () -> Unit)
+
     fun stopScan()
+
+    /** Whether Android holds a bond with the device at [address]. Only while [allowed]. */
+    fun bonded(address: String): Boolean
 
     /** Connects to the sensor at [address]. Only while [allowed]. */
     fun connect(address: String, listener: Listener): SensorLink
@@ -44,6 +50,9 @@ internal interface SensorRadio {
         fun bonded()
 
         fun bondFailed()
+
+        /** Android's bond with this device was removed. */
+        fun bondLost()
 
         /** The link is closed, whoever closed it. */
         fun disconnected()

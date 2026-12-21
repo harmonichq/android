@@ -16,6 +16,7 @@ import com.welie.blessed.BluetoothCentralManager
 import com.welie.blessed.BluetoothCentralManagerCallback
 import com.welie.blessed.BluetoothPeripheral
 import com.welie.blessed.BluetoothPeripheralCallback
+import com.welie.blessed.BondState
 import com.welie.blessed.GattStatus
 import com.welie.blessed.HciStatus
 import com.welie.blessed.ScanFailure
@@ -37,7 +38,7 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
     private var found: ((String, String?) -> Unit)? = null
     private var failed: (() -> Unit)? = null
 
-    /** Set by [scanForG7], cleared by [stopScan]: a scan blessed restarts by itself after a stop is stopped again. */
+    /** Set by [scanForG7] and [scanFor], cleared by [stopScan]: a scan blessed restarts by itself after a stop is stopped again. */
     @Volatile private var scanWanted = false
 
     /** Per address, the last link connected to it. */
@@ -117,12 +118,24 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
         )
     }
 
+    // xDrip's scan with a known address: filtered by it, in low latency unless "minimize scanning" is
+    // set, which defaults off (Ob1G5CollectionService 585–588, 610–612, 1235). A fetch's scans are short.
+    override fun scanFor(address: String, found: () -> Unit, failed: () -> Unit) {
+        this.found = { _, _ -> found() }
+        this.failed = failed
+        scanWanted = true
+        central.setScanMode(ScanMode.LOW_LATENCY)
+        central.scanForPeripheralsWithAddresses(arrayOf(address))
+    }
+
     // blessed restarts a scan 1000 ms after its own 180 s timeout, even one stopped in that second; the recheck stops it again.
     override fun stopScan() {
         scanWanted = false
         central.stopScan()
         handler.postDelayed({ if (!scanWanted && central.isScanning) central.stopScan() }, SCAN_RECHECK_MS)
     }
+
+    override fun bonded(address: String) = central.getPeripheral(address).bondState == BondState.BONDED
 
     override fun connect(address: String, listener: SensorRadio.Listener): SensorLink {
         val peripheral = central.getPeripheral(address)
@@ -190,6 +203,10 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
 
         override fun onBondingFailed(peripheral: BluetoothPeripheral) {
             if (!closed) listener.bondFailed()
+        }
+
+        override fun onBondLost(peripheral: BluetoothPeripheral) {
+            if (!closed) listener.bondLost()
         }
 
         override fun write(characteristic: G7Characteristic, bytes: ByteArray, withResponse: Boolean) {

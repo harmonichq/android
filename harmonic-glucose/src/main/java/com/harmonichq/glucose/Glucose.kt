@@ -70,7 +70,7 @@ object Glucose {
      */
     @Volatile var serverOverrideForTesting: String? = null
 
-    /** The current reading and the ones before it, from the pump and from Share, each kept once. */
+    /** The current reading and the ones before it, from the pump, the paired sensor and Share, each kept once. */
     fun feed(context: Context): GlucoseFeed = readings(context)
 
     /** Dexcom Share's account: its state, username, sign-in and sign-out. */
@@ -86,8 +86,8 @@ object Glucose {
         }
 
     /**
-     * The phone's own link to a G7: pairing it, forgetting it, and its state. Off in a build made
-     * without the G7 keys.
+     * The phone's own link to a G7: pairing it, reading it when asked, forgetting it, and its state.
+     * Off in a build made without the G7 keys.
      */
     fun sensor(context: Context): SensorDirect =
         sensor ?: synchronized(this) {
@@ -99,6 +99,8 @@ object Glucose {
                     radio = BlessedSensorRadio(app),
                     wakeLock = app.getSystemService(PowerManager::class.java)
                         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:g7"),
+                    keep = { fromSensor(app, it) },
+                    readingsSince = feed(app)::since,
                 )
             }.also { sensor = it }
         }
@@ -133,17 +135,22 @@ object Glucose {
      * moves the next ask to just after the one after it is due. Never throws: it runs inside the
      * pump's message handling and its history fetch.
      */
-    fun fromPump(context: Context, readings: List<GlucoseReading>) {
+    fun fromPump(context: Context, readings: List<GlucoseReading>) = keep(context, readings, ReadingStore.Source.PUMP)
+
+    /** Keeps readings the paired sensor sent, as [fromPump] keeps the pump's. */
+    internal fun fromSensor(context: Context, readings: List<GlucoseReading>) = keep(context, readings, ReadingStore.Source.SENSOR)
+
+    private fun keep(context: Context, readings: List<GlucoseReading>, source: ReadingStore.Source) {
         if (readings.isEmpty()) return
         try {
             val app = context.applicationContext
             val store = readings(app)
             val before = store.latest()
-            store.addAll(readings, ReadingStore.Source.PUMP)
+            store.addAll(readings, source)
             if (pump != null && store.latest() != before) worker.execute { if (pump != null) reschedule(app, pumpFirstPlan(app)) }
         } catch (e: Exception) {
             // A failed write to the phone's store. Never the readings themselves: only how many.
-            Timber.e("Glucose: the pump's readings were not kept (%d, %s)", readings.size, e.javaClass.simpleName)
+            Timber.e("Glucose: the %s's readings were not kept (%d, %s)", source.name.lowercase(), readings.size, e.javaClass.simpleName)
         }
     }
 

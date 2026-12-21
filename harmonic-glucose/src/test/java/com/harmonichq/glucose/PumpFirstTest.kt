@@ -125,6 +125,38 @@ class PumpFirstTest {
         assertEquals(listOf(152, 151), feed.since(0).map { it.mgdl })
     }
 
+    @Test fun `a sensor copy after a pump copy is dropped`() {
+        Glucose.fromPump(context, listOf(reading(t0 - 5 * min, 152)))
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min + 100 * sec, 150)))
+        assertEquals(listOf(t0 - 5 * min to 152), feed.since(0).map { it.timeMs to it.mgdl })
+    }
+
+    @Test fun `a pump copy after a sensor copy replaces it`() {
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min, 150)))
+        Glucose.fromPump(context, listOf(reading(t0 - 5 * min + 100 * sec, 152)))
+        assertEquals(listOf(t0 - 5 * min + 100 * sec to 152), feed.since(0).map { it.timeMs to it.mgdl })
+    }
+
+    @Test fun `a sensor copy after a Share copy replaces it`() {
+        server.entries += FakeShareServer.Entry(t0 - 5 * min, 150)
+        signIn()
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min + 100 * sec, 152)))
+        assertEquals(listOf(t0 - 5 * min + 100 * sec to 152), feed.since(0).map { it.timeMs to it.mgdl })
+    }
+
+    @Test fun `a Share copy after a sensor copy is dropped`() {
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min, 152)))
+        server.entries += FakeShareServer.Entry(t0 - 5 * min - 100 * sec, 150)
+        signIn()
+        assertEquals(listOf(t0 - 5 * min to 152), feed.since(0).map { it.timeMs to it.mgdl })
+    }
+
+    @Test fun `two copies from the sensor are kept once`() {
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min, 152)))
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min + 30 * sec, 153)))
+        assertEquals(listOf(t0 - 5 * min to 152), feed.since(0).map { it.timeMs to it.mgdl })
+    }
+
     @Test fun `readings kept before the pump came are Share's`() {
         Glucose.useForTesting(null, null)
         context.deleteDatabase(DB)
