@@ -39,8 +39,8 @@ const val DexcomAppPackage = "com.dexcom.g7"
 private const val CodeLength = 4
 
 /**
- * Pair sensor, opened from Glucose: with the Dexcom app installed, the step to stop it; then four boxes
- * for the applicator code. The fourth digit pairs, and the stage and the minutes since pairing began
+ * Pair sensor, opened from Devices, the Sensor section's Connection: with the Dexcom app installed,
+ * the step to stop it; then four boxes for the applicator code. The fourth digit pairs, and the stage and the minutes since pairing began
  * take the boxes' place until it ends. An end other than Paired puts its words in amber over the boxes,
  * keeps the code, and offers one button: Try again, Turn on (Bluetooth) or Open settings (Harmonic's
  * App info). Pairing held for Bluetooth resumes by itself. The page asks for no permission: a

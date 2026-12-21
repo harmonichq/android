@@ -15,7 +15,7 @@ interface PumpLink {
     val pairing: Pairing
 
     /**
-     * Asks the pump for what the Pump tab shows: when the tab opens or the app returns to the front
+     * Asks the pump for what the Devices tab shows: when the tab opens or the app returns to the front
      * with [profile] true, and each minute after with it false. The profile is read only with it true.
      */
     fun refresh(profile: Boolean)
@@ -82,7 +82,7 @@ data class PumpStatus(
     val basal: Double? = null,
     val lastBolus: LastBolus? = null,
 ) {
-    /** The Pump tab's "!" badge: an alert is up, or the pump is not connected. */
+    /** The Devices tab's "!" badge: an alert is up, or the pump is not connected. */
     val needsAttention get() = alerts.isNotEmpty() || !connected
 }
 

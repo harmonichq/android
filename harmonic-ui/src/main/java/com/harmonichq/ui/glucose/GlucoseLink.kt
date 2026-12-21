@@ -41,10 +41,26 @@ interface GlucoseLink {
 
     /** Drops the paired sensor: the phone stops reading it. */
     fun forgetSensor()
+
+    /**
+     * No glucose wired up, for a screen drawn without one: no readings, the sensor link not loaded,
+     * no pairing and no Dexcom app; every call does nothing. Devices always draws its Sensor section.
+     */
+    object None : GlucoseLink {
+        override val newest = NewestReadings(pump = null, share = null, current = null)
+        override val sensor: SensorState? = null
+        override val sensorLastReadingAtMs: Long? = null
+        override val pairing: Pairing? = null
+        override val dexcomAppInstalled = false
+        override fun refresh() {}
+        override fun pair(code: String) {}
+        override fun stopPairing() {}
+        override fun forgetSensor() {}
+    }
 }
 
 /**
- * Current source, as Glucose's row and Settings' Glucose row say it: the source of the newest reading
+ * Current source, as Devices says it: the source of the newest reading
  * in grey, or amber "No reading" while Now shows No reading (none, or none for [NowModel.NONE_AFTER_MS]
  * at Now's clock, [nowMs]).
  */

@@ -41,7 +41,7 @@ class HarmonicAppTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun open() = rule.setContent {
-        HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1), Tab.Pump to Badge.Alert))
+        HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1), Tab.Devices to Badge.Alert))
     }
 
     private fun back() = rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
@@ -53,7 +53,7 @@ class HarmonicAppTest {
         rule.onNodeWithContentDescription("Day, 1 waiting").assertExists()
         rule.onNodeWithContentDescription("Insights").assertExists()
         rule.onNodeWithContentDescription("Overview").assertExists()
-        rule.onNodeWithContentDescription("Pump, needs attention").assertExists()
+        rule.onNodeWithContentDescription("Devices, needs attention").assertExists()
     }
 
     @Test
@@ -61,11 +61,11 @@ class HarmonicAppTest {
     fun aWideWindowPutsTheTabsOnARail() {
         open()
         rule.onNodeWithContentDescription("Now").assertIsSelected()
-        rule.onNodeWithContentDescription("Pump, needs attention").performClick()
-        rule.onNodeWithContentDescription("Pump, needs attention").assertIsSelected()
+        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
+        rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithContentDescription("Pump, needs attention").assertIsSelected()
+        rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
     }
 
     @Test

@@ -45,7 +45,7 @@ class FakeGlucose(
 
         /**
          * The newest readings with Share's the Dexcom account's own last reading (none unless it is signed
-         * in with one), so the Dexcom Share row and Current source never disagree; [current] is the newest of
+         * in with one), so Settings' Dexcom Share row and Devices' Current source never disagree; [current] is the newest of
          * [pump], [sensor] and Share's.
          */
         fun newest(dexcom: DexcomAccount, pump: GlucoseReading? = null, sensor: GlucoseReading? = null): NewestReadings {

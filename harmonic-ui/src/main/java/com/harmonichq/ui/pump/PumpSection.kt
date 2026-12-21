@@ -1,22 +1,18 @@
 package com.harmonichq.ui.pump
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -24,14 +20,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.HarmonicCard
-import com.harmonichq.ui.components.TopBar
+import com.harmonichq.ui.settings.Service
+import com.harmonichq.ui.settings.ServiceState
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
@@ -52,19 +48,15 @@ import java.util.Locale
 private const val CartridgeUnits = 300
 
 /**
- * The Pump tab, read only: alerts, insulin left, battery, Control-IQ, site and cartridge,
- * sensor, the active profile and the connection. Alerts are cleared on the pump.
+ * Devices' Pump section, read only: Connection, then the pump's alerts, then insulin left, battery,
+ * Control-IQ, site and cartridge and the active profile. Alerts are cleared on the pump.
  *
- * Not connected, an amber row on top opens pairing and the last values stay, grey, under
- * "As of" the time the pump last answered. [onPair] opens Before you pair.
+ * Connection reads grey "Connected" or amber "Not connected" and opens [onPair], Before you pair.
+ * Not connected, the last values stay, grey, under "As of" the time the pump last answered. Ages are
+ * told from [now].
  */
 @Composable
-fun PumpPage(
-    pump: PumpLink,
-    onSettings: () -> Unit,
-    onPair: () -> Unit,
-    now: Instant = Instant.now(),
-) {
+internal fun PumpSection(pump: PumpLink, now: Instant, onPair: () -> Unit) {
     // Each minute while the app is in front, as ControlX2's Dashboard reads; not in the background.
     // The profile is read on opening and on each return to the front only.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -79,77 +71,44 @@ fun PumpPage(
     }
     val s = pump.status
     val live = s.connected
-    Column(Modifier.fillMaxSize()) {
-        TopBar("Pump", onSettings)
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (!live) {
-                StateCard(HarmonicIcons.Unlink, "Not connected", HarmonicColors.Amber, onClick = onPair)
-                if (s.asOf != null) {
-                    Text("As of ${clock(s.asOf)}", style = HarmonicType.Secondary, modifier = Modifier.padding(top = 8.dp))
-                }
-            }
-            if (s.alerts.isNotEmpty()) Alerts(s.alerts, live)
-            if (s.insulinLeft != null || s.battery != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Meter(
-                        HarmonicIcons.Vial, "Insulin left", s.insulinLeft, "U",
-                        fraction = (s.insulinLeft ?: 0) / CartridgeUnits.toFloat(),
-                        low = s.insulinLow, live = live, modifier = Modifier.weight(1f),
-                    )
-                    Meter(
-                        HarmonicIcons.Battery, "Battery", s.battery, "%",
-                        fraction = (s.battery ?: 0) / 100f,
-                        low = s.batteryLow, live = live, modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            val rows = listOfNotNull(
-                s.controlIQ?.let { "Control-IQ" to if (it) "On" else "Off" },
-                s.cartridgeFilled?.let { "Site and cartridge" to ago(Duration.between(it, LocalDateTime.ofInstant(now, ZoneId.systemDefault()))) },
-                s.sensorEnds?.let { "Sensor" to left(Duration.between(now, it)) },
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        HarmonicCard {
+            Service(
+                "Connection",
+                if (live) ServiceState.Working("Connected") else ServiceState.Stopped("Not connected"),
+                onClick = onPair,
+                divider = false,
+                spokenName = "Pump connection",
             )
-            if (rows.isNotEmpty()) {
-                HarmonicCard {
-                    rows.forEachIndexed { i, (name, value) -> InfoRow(name, value, live, divider = i > 0) }
-                }
-            }
-            s.profile?.let { Profile(it, live) }
-            if (live) {
-                HarmonicCard {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(onClick = onPair).height(50.dp).padding(start = 16.dp, end = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("Connection", style = HarmonicType.Body, modifier = Modifier.weight(1f))
-                        Text("Connected", style = HarmonicType.Secondary)
-                        Spacer(Modifier.width(8.dp))
-                        Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
-                    }
-                }
+        }
+        if (s.alerts.isNotEmpty()) Alerts(s.alerts, live)
+        if (!live && s.asOf != null) {
+            Text("As of ${clock(s.asOf)}", style = HarmonicType.Secondary, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (s.insulinLeft != null || s.battery != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Meter(
+                    HarmonicIcons.Vial, "Insulin left", s.insulinLeft, "U",
+                    fraction = (s.insulinLeft ?: 0) / CartridgeUnits.toFloat(),
+                    low = s.insulinLow, live = live, modifier = Modifier.weight(1f),
+                )
+                Meter(
+                    HarmonicIcons.Battery, "Battery", s.battery, "%",
+                    fraction = (s.battery ?: 0) / 100f,
+                    low = s.batteryLow, live = live, modifier = Modifier.weight(1f),
+                )
             }
         }
-    }
-}
-
-/** A 60 dp card holding one state: an icon and words in one colour, and a chevron when it opens something. */
-@Composable
-private fun StateCard(icon: ImageVector, text: String, color: Color, onClick: (() -> Unit)? = null) {
-    HarmonicCard(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier) {
-        Row(
-            Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(24.dp))
-            Text(text, style = HarmonicType.Body.copy(color = color, fontWeight = FontWeight.Medium), modifier = Modifier.weight(1f))
-            if (onClick != null) Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
+        val rows = listOfNotNull(
+            s.controlIQ?.let { "Control-IQ" to if (it) "On" else "Off" },
+            s.cartridgeFilled?.let { "Site and cartridge" to ago(Duration.between(it, LocalDateTime.ofInstant(now, ZoneId.systemDefault()))) },
+        )
+        if (rows.isNotEmpty()) {
+            HarmonicCard {
+                rows.forEachIndexed { i, (name, value) -> InfoRow(name, value, live, divider = i > 0) }
+            }
         }
+        s.profile?.let { Profile(it, live) }
     }
 }
 
@@ -293,7 +252,7 @@ private fun carbRatio(thousandths: Long) = BigDecimal.valueOf(thousandths, 3).st
 
 internal fun ago(d: Duration) = "${span(d)} ago"
 
-private fun left(d: Duration) = if (d.isNegative) "Ended" else "${span(d)} left"
+internal fun left(d: Duration) = if (d.isNegative) "Ended" else "${span(d)} left"
 
 private fun span(d: Duration) = when {
     d.toDays() >= 1 -> plural(d.toDays(), "day")

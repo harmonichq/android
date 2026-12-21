@@ -50,11 +50,11 @@ import com.harmonichq.ui.day.DayPage
 import com.harmonichq.ui.day.DayScreen
 import com.harmonichq.ui.dexcom.DexcomLink
 import com.harmonichq.ui.dexcom.DexcomPage
+import com.harmonichq.ui.dexcom.settingsState
+import com.harmonichq.ui.devices.DevicesPage
 import com.harmonichq.glucose.sensor.PairResult
 import com.harmonichq.ui.glucose.GlucoseLink
-import com.harmonichq.ui.glucose.GlucosePage
 import com.harmonichq.ui.glucose.PairSensorPage
-import com.harmonichq.ui.glucose.currentSource
 import com.harmonichq.ui.insights.InsightsLink
 import com.harmonichq.ui.insights.InsightsPage
 import com.harmonichq.ui.insights.PreviousPage
@@ -71,7 +71,6 @@ import com.harmonichq.ui.pump.BeforeYouPairPage
 import com.harmonichq.ui.pump.PairPumpPage
 import com.harmonichq.ui.pump.Pairing
 import com.harmonichq.ui.pump.PumpLink
-import com.harmonichq.ui.pump.PumpPage
 import com.harmonichq.ui.settings.GlossaryPage
 import com.harmonichq.ui.settings.SettingsPage
 import com.harmonichq.ui.settings.PreBolusTargetLink
@@ -91,7 +90,6 @@ private const val BEFORE_YOU_PAIR = "before-you-pair"
 private const val PAIR_PUMP = "pair-pump"
 private const val GLOSSARY = "glossary"
 private const val DEXCOM = "dexcom"
-private const val GLUCOSE = "glucose"
 private const val PAIR_SENSOR = "pair-sensor"
 private const val DAY_CHART = "day-chart"
 private const val WATCHED = "watched-change"
@@ -108,13 +106,15 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * when he switches away and back. Back from another tab returns to Now, and Back from Now
  * leaves the app. Settings opens over any tab and Back returns to that tab.
  *
- * [pump] feeds the Pump tab and pairing; the Pump tab's "!" badge follows it. Pump's
- * Connection opens Before you pair, then Pair pump, which returns to Pump once paired.
- * Leaving Pair pump, by Back or by pairing, tells [pump] so. [openPairing] opens Pair pump
- * directly, for a pairing that restarted the app part way.
+ * [pump] and [glucose] feed the Devices tab; its "!" badge follows [pump] only (an alert, or not
+ * connected), never the sensor. The Pump section's Connection opens Before you pair, then Pair pump,
+ * which returns to Devices once paired. Leaving Pair pump, by Back or by pairing, tells [pump] so.
+ * [openPairing] opens Pair pump directly, for a pairing that restarted the app part way. The Sensor
+ * section's Connection opens Pair sensor, which returns to Devices once paired and stops the pairing
+ * when left by Back. Devices tells every age by Now's clock.
  *
  * [now] feeds Now with [pump], and its Bolus and Log carbs panels, which slide up over the tabs too.
- * With [glucose], Now's reading opens Glucose.
+ * Now's reading and its "Pump not connected" each switch to the Devices tab, so Back returns to Now.
  *
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
@@ -122,11 +122,9 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  *
  * [overview] feeds Overview with the engine's answers for each window.
  *
- * Settings reads [settings] when it opens and each time the app comes back to it. Its Glucose row
- * follows [glucose] and opens Glucose; with no [glucose] the row is hidden. Glucose's Pump row switches to
- * the Pump tab as "Pump not connected" does, leaving nothing of Settings or Glucose to come back to; its
- * Dexcom Share row, shown with [dexcom], opens the Dexcom Share page; Pair sensor opens Pair sensor,
- * which returns to Glucose once paired and stops the pairing when left by Back. Its Tandem Source
+ * Settings reads [settings] when it opens and each time the app comes back to it. Its Dexcom Share
+ * row, first and shown with [dexcom], reads Share's newest reading's age or the account's state and
+ * opens the Dexcom Share page. Its Tandem Source
  * row follows [tandemSource] the same way, its Suggested boluses row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
  * [onProblemReport]. [onTab] hears which tab is on screen (the Day chart counts as Day; a page of
  * no tab, such as Settings, is null).
@@ -144,7 +142,7 @@ fun HarmonicApp(
     overview: OverviewLink = OverviewLink.None,
     insights: InsightsLink = InsightsLink.None,
     dexcom: DexcomLink? = null,
-    glucose: GlucoseLink? = null,
+    glucose: GlucoseLink = GlucoseLink.None,
     tandemSource: TandemSourceLink? = null,
     suggestions: SuggestionsLink? = null,
     preBolusTarget: PreBolusTargetLink? = null,
@@ -161,7 +159,7 @@ fun HarmonicApp(
     }
     LaunchedEffect(openPairing) {
         if (openPairing && navController.currentDestination?.route != PAIR_PUMP) {
-            navController.selectTab(Tab.Pump)
+            navController.selectTab(Tab.Devices)
             navController.navigate(PAIR_PUMP)
         }
     }
@@ -176,7 +174,7 @@ fun HarmonicApp(
         LaunchedEffect(shownTab) { onTab(shownTab) }
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         val onSelect: (Tab) -> Unit = { navController.selectTab(it) }
-        val pumpShown = if (pump.status.needsAttention) badges + (Tab.Pump to Badge.Alert) else badges - Tab.Pump
+        val pumpShown = if (pump.status.needsAttention) badges + (Tab.Devices to Badge.Alert) else badges - Tab.Devices
         val questions = day.state.prompts.count { it.answer == null }
         val shown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
         val dayScreen = remember(day) { DayScreen() }
@@ -200,12 +198,18 @@ fun HarmonicApp(
                                 page(t.name) {
                                     when (t) {
                                         Tab.Now -> NowPage(
-                                            now, pump, panels, onSettings, onPump = { navController.selectTab(Tab.Pump) },
-                                            onGlucose = glucose?.let { { navController.navigate(GLUCOSE) } },
+                                            now, pump, panels, onSettings, onDevices = { navController.selectTab(Tab.Devices) },
                                         )
                                         Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
                                         Tab.Overview -> OverviewPage(overview, onSettings)
-                                        Tab.Pump -> PumpPage(pump, onSettings, onPair = { navController.navigate(BEFORE_YOU_PAIR) })
+                                        Tab.Devices -> {
+                                            KeepNowCurrent(now)
+                                            DevicesPage(
+                                                pump, glucose, Instant.ofEpochMilli(now.state.nowMs), onSettings,
+                                                onPairPump = { navController.navigate(BEFORE_YOU_PAIR) },
+                                                onPairSensor = { navController.navigate(PAIR_SENSOR) },
+                                            )
+                                        }
                                         Tab.Insights -> InsightsPage(
                                             insights, onSettings, onWatched = { navController.navigate(WATCHED) },
                                             onPrevious = { navController.navigate(PREVIOUS) }, onSnoozed = { navController.navigate(SNOOZED) },
@@ -221,13 +225,13 @@ fun HarmonicApp(
                                 val pairing = pump.pairing
                                 val leave = { pump.leave(); navController.popBackStack() }
                                 BackHandler { leave() }
-                                // Return to Pump when pairing succeeds while this page is open, not when it opens on an
+                                // Return to Devices when pairing succeeds while this page is open, not when it opens on an
                                 // earlier success.
                                 var was by remember { mutableStateOf(pairing) }
                                 LaunchedEffect(pairing) {
                                     if (pairing == Pairing.Paired && was != Pairing.Paired) {
                                         pump.leave()
-                                        navController.popBackStack(Tab.Pump.name, inclusive = false)
+                                        navController.popBackStack(Tab.Devices.name, inclusive = false)
                                     }
                                     was = pairing
                                 }
@@ -248,8 +252,8 @@ fun HarmonicApp(
                                 SettingsPage(
                                     status = status,
                                     onBack = { navController.popBackStack() },
-                                    glucose = glucose?.newest?.currentSource(now.state.nowMs),
-                                    onGlucose = { navController.navigate(GLUCOSE) },
+                                    dexcomShare = dexcom?.account?.settingsState(Instant.ofEpochMilli(now.state.nowMs)),
+                                    onDexcomShare = { navController.navigate(DEXCOM) },
                                     tandemSource = tandemSource?.account?.tandemSourceState(Instant.ofEpochMilli(now.state.nowMs)),
                                     onTandemSource = { navController.navigate(TANDEM_SOURCE) },
                                     suggestions = suggestions?.settings,
@@ -260,35 +264,19 @@ fun HarmonicApp(
                                     onProblemReport = onProblemReport,
                                 )
                             }
-                            if (glucose != null) {
-                                page(GLUCOSE) {
-                                    KeepNowCurrent(now)
-                                    GlucosePage(
-                                        glucose, dexcom, pump, Instant.ofEpochMilli(now.state.nowMs),
-                                        onBack = { navController.popBackStack() },
-                                        onPump = {
-                                            // As "Pump not connected" on Now: nothing of Settings or Glucose is kept to come back to.
-                                            if (!navController.popBackStack(SETTINGS, inclusive = true)) navController.popBackStack(GLUCOSE, inclusive = true)
-                                            navController.selectTab(Tab.Pump)
-                                        },
-                                        onDexcomShare = { navController.navigate(DEXCOM) },
-                                        onPairSensor = { navController.navigate(PAIR_SENSOR) },
-                                    )
+                            page(PAIR_SENSOR) {
+                                val leave = { glucose.stopPairing(); navController.popBackStack() }
+                                BackHandler { leave() }
+                                // Return to Devices when pairing succeeds while this page is open, not when it opens on an
+                                // earlier success.
+                                val result = glucose.pairing?.result
+                                var was by remember { mutableStateOf(result) }
+                                LaunchedEffect(result) {
+                                    if (result == PairResult.PAIRED && was != PairResult.PAIRED) navController.popBackStack(Tab.Devices.name, inclusive = false)
+                                    was = result
                                 }
-                                page(PAIR_SENSOR) {
-                                    val leave = { glucose.stopPairing(); navController.popBackStack() }
-                                    BackHandler { leave() }
-                                    // Return to Glucose when pairing succeeds while this page is open, not when it opens on an
-                                    // earlier success.
-                                    val result = glucose.pairing?.result
-                                    var was by remember { mutableStateOf(result) }
-                                    LaunchedEffect(result) {
-                                        if (result == PairResult.PAIRED && was != PairResult.PAIRED) navController.popBackStack(GLUCOSE, inclusive = false)
-                                        was = result
-                                    }
-                                    KeepNowCurrent(now)
-                                    PairSensorPage(glucose, now.state.nowMs, onBack = { leave() })
-                                }
+                                KeepNowCurrent(now)
+                                PairSensorPage(glucose, now.state.nowMs, onBack = { leave() })
                             }
                             if (dexcom != null) {
                                 page(DEXCOM) {
@@ -354,11 +342,11 @@ private class Place(val tab: Tab?, val depth: Int)
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
     WATCHED, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
     DAY_CHART -> Place(Tab.Day, 1)
-    BEFORE_YOU_PAIR -> Place(Tab.Pump, 1)
-    PAIR_PUMP -> Place(Tab.Pump, 2)
+    BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)
+    PAIR_PUMP -> Place(Tab.Devices, 2)
+    PAIR_SENSOR -> Place(Tab.Devices, 1)
     SETTINGS -> Place(null, 1)
-    DEXCOM, PAIR_SENSOR -> Place(null, 3) // Glucose's own pages
-    else -> Place(null, 2) // Settings' own pages, Glucose among them
+    else -> Place(null, 2) // Settings' own pages, Dexcom Share among them
 }
 
 private enum class Move { Sibling, Deeper, Back }

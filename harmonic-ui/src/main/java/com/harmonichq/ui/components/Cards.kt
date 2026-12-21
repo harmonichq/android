@@ -24,6 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
@@ -45,6 +51,12 @@ fun HarmonicCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
  * One row of a card: its name, an optional state on the right and, when it opens something,
  * a chevron. A row with no [onClick] opens nothing and has no chevron.
  * Rows after the first in a card take `divider = true`.
+ *
+ * [nameColor] is the name's colour: Meta for a last-known value the pump no longer confirms.
+ * With [act], the row acts on its card rather than opening a page: its name in Body semibold
+ * Primary, with no value and no chevron, pressed and focused as any row (Forget sensor).
+ * [spokenName], when set, is what a screen reader says in place of the name, and the row is read
+ * as one stop, whether or not it is tappable ("Sensor connection, 18 min ago").
  */
 @Composable
 fun CardRow(
@@ -53,10 +65,25 @@ fun CardRow(
     value: String? = null,
     valueColor: Color = HarmonicColors.Meta,
     divider: Boolean = false,
+    nameColor: Color = HarmonicColors.Ink,
+    act: Boolean = false,
+    spokenName: String? = null,
 ) {
-    RowFrame(name, if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier, divider) {
-        if (value != null) Text(value, style = HarmonicType.Secondary.copy(color = valueColor))
-        if (onClick != null) {
+    val tap = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
+    val nameStyle = if (act) {
+        HarmonicType.Body.copy(color = HarmonicColors.Primary, fontWeight = FontWeight.SemiBold)
+    } else {
+        HarmonicType.Body.copy(color = nameColor)
+    }
+    RowFrame(
+        name,
+        if (spokenName != null) Modifier.semantics(mergeDescendants = true) {}.then(tap) else tap,
+        divider,
+        nameStyle,
+        if (spokenName != null) Modifier.clearAndSetSemantics { text = AnnotatedString(spokenName) } else Modifier,
+    ) {
+        if (!act && value != null) Text(value, style = HarmonicType.Secondary.copy(color = valueColor))
+        if (!act && onClick != null) {
             if (value != null) Spacer(Modifier.size(8.dp))
             Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
         }
@@ -88,9 +115,16 @@ fun HarmonicSwitch(checked: Boolean) {
     )
 }
 
-/** A row's divider, its 60 dp line and its name; [end] sits on the right. */
+/** A row's divider, its 60 dp line and its name, in [nameStyle] with [nameModifier]; [end] sits on the right. */
 @Composable
-private fun RowFrame(name: String, modifier: Modifier, divider: Boolean, end: @Composable RowScope.() -> Unit) {
+private fun RowFrame(
+    name: String,
+    modifier: Modifier,
+    divider: Boolean,
+    nameStyle: TextStyle = HarmonicType.Body,
+    nameModifier: Modifier = Modifier,
+    end: @Composable RowScope.() -> Unit,
+) {
     Column(modifier) {
         if (divider) HorizontalDivider(Modifier.padding(start = 16.dp, end = 14.dp), thickness = 1.dp, color = HarmonicColors.Rule)
         Row(
@@ -100,7 +134,7 @@ private fun RowFrame(name: String, modifier: Modifier, divider: Boolean, end: @C
                 .padding(start = 16.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f))
+            Text(name, style = nameStyle, modifier = nameModifier.weight(1f))
             end()
         }
     }
