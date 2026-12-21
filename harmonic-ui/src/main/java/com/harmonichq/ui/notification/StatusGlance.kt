@@ -1,11 +1,13 @@
 package com.harmonichq.ui.notification
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.View
 import android.widget.RemoteViews
@@ -19,14 +21,16 @@ import com.harmonichq.ui.now.NowModel
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.chartDescription
 import com.harmonichq.ui.pump.PumpStatus
-import com.harmonichq.ui.theme.HarmonicColors
+import com.harmonichq.ui.theme.CardPalette
 import java.time.ZoneId
 
 /**
- * What the standing notification shows, by Now's rules: the reading's number and arrow in Now's
- * colours, On board or "Pump not connected", the reading's time for Android's age, and, expanded,
- * the last [HOURS] hours as dots between the 70 and 180 lines. [readings] are the feed's since
- * [since]; [onBoard] is in units, null before the pump has given one.
+ * What the standing notification shows, by Now's rules: the reading's number and arrow, On board or
+ * "Pump not connected", the reading's time for Android's age, and, expanded, the last [HOURS] hours
+ * as dots between the 70 and 180 lines. The card is Android's own, light or dark with the phone's
+ * theme; the expanded view's words and chart take [CardPalette.Light] or [CardPalette.Dark] to
+ * match. [readings] are the feed's since [since]; [onBoard] is in units, null before the pump has
+ * given one.
  */
 class StatusGlance(
     readings: List<GlucoseReading>,
@@ -41,19 +45,14 @@ class StatusGlance(
     private val onBoardText = onBoard?.let { NowModel.decimal(it, 2) }
     private val arrow = arrowGlyph(NowModel.arrowDegrees(latest?.trend))
 
-    /** The number and arrow in Now's colours, or with no reading, Now's amber "No reading". */
-    val title: CharSequence = if (none || latest == null) {
-        colored(model.ageText, HarmonicColors.Amber)
-    } else {
-        SpannableStringBuilder().apply {
-            append(colored(NowModel.numberOf(latest), model.numberColor))
-            if (arrow != null) append(" ").append(colored(arrow, model.arrowColor))
-        }
-    }
+    // Android draws a standard template's title and text in its own colours (on Android 17 it drops
+    // every span), so the collapsed line carries no colour of its own.
+    /** The number and arrow, or with no reading, "No reading". */
+    val title: CharSequence = if (none || latest == null) model.ageText else NowModel.numberOf(latest) + (arrow?.let { " $it" } ?: "")
 
-    /** "On board 2.45 U", amber "Pump not connected", or nothing before the pump has given On board. */
+    /** "On board 2.45 U", "Pump not connected", or nothing before the pump has given On board. */
     val text: CharSequence? = when {
-        !pumpConnected -> colored(PUMP_NOT_CONNECTED, HarmonicColors.Amber)
+        !pumpConnected -> PUMP_NOT_CONNECTED
         onBoardText == null -> null
         else -> SpannableStringBuilder("$ON_BOARD ").apply {
             val from = length
@@ -65,45 +64,60 @@ class StatusGlance(
     /** The newest reading's time, for Android's age; null with no reading. */
     val whenMs: Long? = if (none) null else latest?.timeMs
 
-    /** The card's colour, Now's Surface, as ARGB. */
-    val color: Int = HarmonicColors.Surface.toArgb()
-
     /** What the chart's picture depends on: when it changes, the chart is drawn again. */
     val chartKey: ChartKey = ChartKey(latest?.timeMs, model.level.name)
 
     /** What the notification shows: when it changes, the notification is posted again. */
     val key: StatusKey = StatusKey(latest?.timeMs, model.level.name, onBoardText, pumpConnected)
 
-    /** The chart, at the context's density, ending now. */
-    fun chart(context: Context): Bitmap = StatusChart(model, HOURS).draw(context)
+    /** The chart in both themes' colours, at the context's density, ending now. */
+    fun charts(context: Context): StatusCharts = StatusCharts(
+        light = StatusChart(model, HOURS, CardPalette.Light).draw(context),
+        dark = StatusChart(model, HOURS, CardPalette.Dark).draw(context),
+    )
 
-    /** The expanded view: the number row over [chart]. */
-    fun expanded(context: Context, chart: Bitmap): RemoteViews = RemoteViews(context.packageName, R.layout.status_expanded).apply {
-        setInt(R.id.status_root, "setBackgroundColor", color)
-        setViewVisibility(R.id.status_number, if (none) View.GONE else View.VISIBLE)
+    /**
+     * The expanded view: the number row over the chart, on Android's card. From Android 12 each
+     * colour and the chart carry both themes, and Android picks by the theme the card is drawn in;
+     * before that they are picked by [context]'s theme now, so a theme change needs a new post.
+     */
+    fun expanded(context: Context, charts: StatusCharts): RemoteViews = RemoteViews(context.packageName, R.layout.status_expanded).apply {
+        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+        fun color(id: Int, method: String, of: (CardPalette) -> Color) =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setColorInt(id, method, of(CardPalette.Light).toArgb(), of(CardPalette.Dark).toArgb())
+            else setInt(id, method, of(if (night) CardPalette.Dark else CardPalette.Light).toArgb())
+
+        setViewVisibility(R.id.status_reading, if (none) View.GONE else View.VISIBLE)
         setViewVisibility(R.id.status_none, if (none) View.VISIBLE else View.GONE)
-        if (!none) {
-            setTextViewText(R.id.status_number, title)
-            setTextColor(R.id.status_number, model.numberColor.toArgb())
+        if (!none && latest != null) {
+            setTextViewText(R.id.status_number, NowModel.numberOf(latest))
+            color(R.id.status_number, "setTextColor") { model.numberColor(it) }
+            setViewVisibility(R.id.status_arrow, if (arrow == null) View.GONE else View.VISIBLE)
+            setTextViewText(R.id.status_arrow, " ${arrow.orEmpty()}")
+            color(R.id.status_arrow, "setTextColor") { model.arrowColor(it) }
         } else {
-            setInt(R.id.status_dash_1, "setColorFilter", HarmonicColors.Amber.toArgb())
-            setInt(R.id.status_dash_2, "setColorFilter", HarmonicColors.Amber.toArgb())
+            color(R.id.status_dash_1, "setColorFilter") { it.amber }
+            color(R.id.status_dash_2, "setColorFilter") { it.amber }
             setTextViewText(R.id.status_no_reading, model.ageText)
-            setTextColor(R.id.status_no_reading, HarmonicColors.Amber.toArgb())
+            color(R.id.status_no_reading, "setTextColor") { it.amber }
         }
 
         setViewVisibility(R.id.status_not_connected, if (pumpConnected) View.GONE else View.VISIBLE)
         setViewVisibility(R.id.status_on_board, if (pumpConnected && onBoardText != null) View.VISIBLE else View.GONE)
         setTextViewText(R.id.status_not_connected, PUMP_NOT_CONNECTED)
-        setTextColor(R.id.status_not_connected, HarmonicColors.Amber.toArgb())
+        color(R.id.status_not_connected, "setTextColor") { it.amber }
         setTextViewText(R.id.status_on_board_label, ON_BOARD)
-        setTextColor(R.id.status_on_board_label, HarmonicColors.Meta.toArgb())
+        color(R.id.status_on_board_label, "setTextColor") { it.meta }
         setTextViewText(R.id.status_on_board_value, onBoardText.orEmpty())
-        setTextColor(R.id.status_on_board_value, HarmonicColors.Ink.toArgb())
+        color(R.id.status_on_board_value, "setTextColor") { it.ink }
         setTextViewText(R.id.status_on_board_units, " $UNITS")
-        setTextColor(R.id.status_on_board_units, HarmonicColors.Meta.toArgb())
+        color(R.id.status_on_board_units, "setTextColor") { it.meta }
 
-        setImageViewBitmap(R.id.status_chart, chart)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setIcon(R.id.status_chart, "setImageIcon", Icon.createWithBitmap(charts.light), Icon.createWithBitmap(charts.dark))
+        } else {
+            setImageViewBitmap(R.id.status_chart, if (night) charts.dark else charts.light)
+        }
         setContentDescription(R.id.status_chart, chartDescription(HOURS))
     }
 
@@ -127,13 +141,13 @@ class StatusGlance(
             90f -> "↓"
             else -> null
         }
-
-        private fun colored(s: String, c: Color): CharSequence =
-            SpannableStringBuilder(s).apply { setSpan(ForegroundColorSpan(c.toArgb()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
     }
 }
 
-/** What [StatusGlance.chart] draws from: the newest reading's time and its level. */
+/** The chart drawn for a light card and for a dark one. */
+class StatusCharts(val light: Bitmap, val dark: Bitmap)
+
+/** What [StatusGlance.charts] draws from: the newest reading's time and its level. */
 data class ChartKey(val newestMs: Long?, val level: String)
 
 /** What the notification shows: the newest reading's time and level, On board as shown, and the pump's connection. */

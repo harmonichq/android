@@ -7,14 +7,17 @@ import android.app.PendingIntent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.os.Looper
-import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
-import com.harmonichq.ui.theme.HarmonicColors
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -25,8 +28,10 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import timber.log.Timber
 import java.time.Duration
 
@@ -116,10 +121,36 @@ class StatusNotificationTest {
         assertSame(open, status.build(status.glance(2.45, true), open).contentIntent)
     }
 
-    @Test fun `it is coloured in Now's Surface`() {
+    @Test fun `its card is Android's own, not coloured by the app`() {
         val n = built()
-        assertTrue(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
-        assertEquals(HarmonicColors.Surface.toArgb(), n.color)
+        assertFalse(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
+        assertEquals(Notification.COLOR_DEFAULT, n.color)
+    }
+
+    /** [n] expanded on a card drawn in the light theme, or the dark one with [night]. */
+    private fun expandedChart(n: Notification, night: Boolean): Bitmap {
+        val config = Configuration(app.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+        }
+        val shade = app.createConfigurationContext(config)
+        val v = n.bigContentView.apply(shade, FrameLayout(shade))
+        return (v.findViewById<ImageView>(com.harmonichq.ui.R.id.status_chart).drawable as BitmapDrawable).bitmap
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // so the charts are really drawn and can differ
+    @Test fun `when the phone's theme changes with nothing else new, each card shows its own theme's chart`() {
+        feed.readings = listOf(reading(8), reading(3))
+        val glance = status.glance(2.45, true)
+        val charts = glance.charts(app)
+        RuntimeEnvironment.setQualifiers("+notnight")
+        val inLight = built()
+        RuntimeEnvironment.setQualifiers("+night")
+        val inDark = built()
+        assertFalse("the two charts differ", charts.light.sameAs(charts.dark))
+        for (n in listOf(inLight, inDark)) {
+            assertTrue("light card", expandedChart(n, night = false).sameAs(charts.light))
+            assertTrue("dark card", expandedChart(n, night = true).sameAs(charts.dark))
+        }
     }
 
     @Test fun `collapsed is Android's own template and expanded is the chart`() {

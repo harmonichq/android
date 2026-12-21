@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -17,6 +16,7 @@ import androidx.core.graphics.drawable.IconCompat
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.ui.notification.ChartKey
+import com.harmonichq.ui.notification.StatusCharts
 import com.harmonichq.ui.notification.StatusGlance
 import com.jwoglom.controlx2.R
 import timber.log.Timber
@@ -24,7 +24,8 @@ import timber.log.Timber
 /**
  * Harmonic's standing notification, the one its background service runs under: the reading as
  * Now shows it, On board or "Pump not connected", and, expanded, the last 3 hours as a chart.
- * Android's own header shows the reading's age.
+ * Android's own header shows the reading's age. The card is Android's, light or dark with the
+ * phone's theme, and the expanded view's colours and chart follow it.
  *
  * It must never buzz the phone or a watch. It has its own channel, named Harmonic, of default
  * importance so it sits near the top and shows on the lock screen, with no sound, vibration,
@@ -53,9 +54,7 @@ class StatusNotification(
             .setContentTitle(glance.title)
             .setContentText(glance.text)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
-            .setCustomBigContentView(glance.expanded(context, chart(glance)))
-            .setColorized(true)
-            .setColor(glance.color)
+            .setCustomBigContentView(glance.expanded(context, charts(glance)))
             .apply { if (whenMs != null) setWhen(whenMs).setShowWhen(true) else setShowWhen(false) }
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
@@ -70,19 +69,22 @@ class StatusNotification(
             .build()
     }
 
-    // The last chart drawn and what it shows: reused while that is unchanged, so an On board
-    // or connection change posts without drawing.
-    private var chart: Bitmap? = null
+    // The last charts drawn, both themes', and what they show: reused while that is unchanged, so
+    // an On board or connection change, or the theme changing, posts without drawing.
+    private var charts: StatusCharts? = null
     private var chartKey: ChartKey? = null
 
-    private fun chart(glance: StatusGlance): Bitmap {
-        chart?.takeIf { glance.chartKey == chartKey }?.let { return it }
+    private fun charts(glance: StatusGlance): StatusCharts {
+        charts?.takeIf { glance.chartKey == chartKey }?.let { return it }
         val started = SystemClock.elapsedRealtime()
-        val drawn = glance.chart(context)
-        Timber.i("Standing notification chart drawn: %d ms, %d bytes", SystemClock.elapsedRealtime() - started, drawn.allocationByteCount)
-        // Shared once, so each post that reuses it does not copy its pixels again.
-        val kept = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) drawn.asShared() else drawn
-        chart = kept
+        val drawn = glance.charts(context)
+        Timber.i(
+            "Standing notification chart drawn: %d ms, %d bytes",
+            SystemClock.elapsedRealtime() - started, drawn.light.allocationByteCount + drawn.dark.allocationByteCount,
+        )
+        // Shared once, so each post that reuses them does not copy their pixels again.
+        val kept = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) StatusCharts(drawn.light.asShared(), drawn.dark.asShared()) else drawn
+        charts = kept
         chartKey = glance.chartKey
         return kept
     }

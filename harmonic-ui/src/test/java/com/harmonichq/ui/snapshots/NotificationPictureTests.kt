@@ -1,5 +1,6 @@
 package com.harmonichq.ui.snapshots
 
+import android.content.res.Configuration
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.width
@@ -25,7 +26,9 @@ import kotlin.math.roundToInt
 
 /**
  * The standing notification's expanded content in each state the design lists, 304 dp wide at the
- * Samsung S22's density, each beside its frame in `mockups/now/nc1-*.png`. The readings are the
+ * Samsung S22's density, each beside its frame in `mockups/now/nc1-*.png`, in the dark theme and
+ * (`_light`) the light one. Each is drawn on the card colour Android 17's shade gives a notification
+ * in that theme, as sampled on the emulator, since the card is Android's own. The readings are the
  * frames' own made-up series (mockups/notification.py): 37 readings 5 minutes apart.
  */
 @RunWith(AndroidJUnit4::class)
@@ -47,12 +50,29 @@ class NotificationPictureTests {
     @Test fun notification_few() = picture(series(List(N) { i -> listOf(131, 128, 126).getOrNull(i - 34) }, Trend.FORTY_FIVE_DOWN))
     @Test fun notification_never() = picture(emptyList())
 
+
+    @Test @Config(qualifiers = "+notnight") fun notification_usual_light() = picture(series(USUAL, Trend.FORTY_FIVE_UP))
+    @Test @Config(qualifiers = "+notnight") fun notification_low_light() = picture(series(LOWS, Trend.FORTY_FIVE_DOWN), onBoard = 0.62)
+    @Test @Config(qualifiers = "+notnight") fun notification_high_light() = picture(series(HIGHS, Trend.FORTY_FIVE_UP), onBoard = 3.10)
+    @Test @Config(qualifiers = "+notnight") fun notification_under40_light() = picture(series(UNDER, Trend.SINGLE_DOWN), onBoard = 0.40)
+    @Test @Config(qualifiers = "+notnight") fun notification_over400_light() = picture(series(OVER, Trend.SINGLE_UP), onBoard = 4.85)
+    @Test @Config(qualifiers = "+notnight") fun notification_old_light() = picture(series(USUAL, Trend.FORTY_FIVE_UP, agoMin = 20))
+    @Test @Config(qualifiers = "+notnight") fun notification_none_light() = picture(series(USUAL, Trend.FORTY_FIVE_UP, agoMin = 40))
+    @Test @Config(qualifiers = "+notnight") fun notification_pumpNotConnected_light() = picture(series(USUAL, Trend.FORTY_FIVE_UP), connected = false)
+    @Test @Config(qualifiers = "+notnight") fun notification_gap_light() = picture(series(USUAL.mapIndexed { i, v -> if (i in 10..18) null else v }, Trend.FLAT))
+    @Test @Config(qualifiers = "+notnight") fun notification_few_light() = picture(series(List(N) { i -> listOf(131, 128, 126).getOrNull(i - 34) }, Trend.FORTY_FIVE_DOWN))
+    @Test @Config(qualifiers = "+notnight") fun notification_never_light() = picture(emptyList())
+
     private fun picture(readings: List<GlucoseReading>, onBoard: Double? = 2.45, connected: Boolean = true) {
         val glance = StatusGlance(readings.filter { it.timeMs >= StatusGlance.since(NOW_MS) }, onBoard, connected, NOW_MS, ZoneId.of("UTC"))
         rule.setContent {
             AndroidView(
                 factory = { context ->
-                    FrameLayout(context).apply { addView(glance.expanded(context, glance.chart(context)).apply(context, this)) }
+                    val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+                    FrameLayout(context).apply {
+                        setBackgroundColor(if (night) DARK_CARD else LIGHT_CARD)
+                        addView(glance.expanded(context, glance.charts(context)).apply(context, this))
+                    }
                 },
                 modifier = Modifier.width(304.dp),
             )
@@ -66,6 +86,10 @@ class NotificationPictureTests {
 
     private companion object {
         const val N = 37
+
+        /** A notification's card in Android 17's dark and light shade, sampled on the emulator. */
+        const val DARK_CARD = 0xFF151721.toInt()
+        const val LIGHT_CARD = 0xFFDADBE5.toInt()
         fun shape(f: (Double) -> Double) = List(N) { i -> f(i.toDouble()).roundToInt() }
         fun sig(x: Double) = 1 / (1 + exp(-x))
         val USUAL = shape { i -> 118 + 70 * exp(-((i - 12) / 6).let { it * it }) - 14 * exp(-((i - 27) / 5).let { it * it }) + 26 * sig((i - 33) / 1.6) }

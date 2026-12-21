@@ -684,6 +684,13 @@ class CommService : Service(), CommServiceCallbacks {
         }
     }
 
+    // Harmonic (#137): from Android 12 the notification carries both themes' colours and Android
+    // picks; before that they are picked when it is posted, so a theme change posts it again.
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) repostNotification()
+    }
+
     /** Posts the notification even if it shows what it last showed, as when notifications are allowed again or it was swiped away. */
     @Synchronized
     private fun repostNotification() {
