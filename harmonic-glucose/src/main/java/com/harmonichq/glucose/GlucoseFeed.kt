@@ -34,6 +34,13 @@ data class GlucoseReading(
     }
 }
 
+/**
+ * The newest reading from the pump and from Dexcom Share, and the newest of any source ([current]),
+ * none after the phone's clock. [current] is the pump's when its time is [pump]'s, Share's when it is
+ * [share]'s, and otherwise the paired sensor's: no two readings share a time.
+ */
+data class NewestReadings(val pump: GlucoseReading?, val share: GlucoseReading?, val current: GlucoseReading?)
+
 /** Dexcom's seven trend arrows. */
 enum class Trend(val arrow: String) {
     DOUBLE_UP("⇈"),

@@ -157,6 +157,47 @@ class PumpFirstTest {
         assertEquals(listOf(t0 - 5 * min to 152), feed.since(0).map { it.timeMs to it.mgdl })
     }
 
+    // The newest reading per source, which Glucose's screen shows
+
+    @Test fun `newest gives the pump's and Share's newest readings after readings from each`() {
+        server.entries += FakeShareServer.Entry(t0 - 20 * min, 140)
+        server.entries += FakeShareServer.Entry(t0 - 15 * min, 141)
+        signIn()
+        Glucose.fromPump(context, listOf(reading(t0 - 10 * min, 150), reading(t0 - 5 * min, 151)))
+        val newest = Glucose.newest(context)
+        assertEquals(t0 - 5 * min to 151, newest.pump!!.timeMs to newest.pump!!.mgdl)
+        assertEquals(t0 - 15 * min to 141, newest.share!!.timeMs to newest.share!!.mgdl)
+        assertEquals(t0 - 5 * min, newest.current!!.timeMs)
+    }
+
+    @Test fun `newest's current is the newest of any source, a sensor reading included`() {
+        Glucose.fromPump(context, listOf(reading(t0 - 12 * min, 150)))
+        Glucose.fromSensor(context, listOf(reading(t0 - 2 * min, 155)))
+        val newest = Glucose.newest(context)
+        assertEquals(t0 - 12 * min, newest.pump!!.timeMs)
+        assertNull(newest.share)
+        assertEquals(t0 - 2 * min to 155, newest.current!!.timeMs to newest.current!!.mgdl)
+    }
+
+    @Test fun `a pump copy that replaced a Share copy leaves Share's newest at its earlier reading`() {
+        server.entries += FakeShareServer.Entry(t0 - 10 * min, 140)
+        server.entries += FakeShareServer.Entry(t0 - 5 * min, 141)
+        signIn()
+        Glucose.fromPump(context, listOf(reading(t0 - 5 * min + 30 * sec, 142)))
+        val newest = Glucose.newest(context)
+        assertEquals(t0 - 10 * min, newest.share!!.timeMs)
+        assertEquals(t0 - 5 * min + 30 * sec, newest.pump!!.timeMs)
+        assertEquals(newest.pump, newest.current)
+    }
+
+    @Test fun `a reading after the phone's clock is not newest`() {
+        Glucose.fromPump(context, listOf(reading(t0 - 5 * min, 150), reading(t0 + 30 * sec, 151)))
+        val newest = Glucose.newest(context)
+        assertEquals(t0 - 5 * min, newest.pump!!.timeMs)
+        assertEquals(t0 - 5 * min, newest.current!!.timeMs)
+        assertNull(Glucose.newest(context).share)
+    }
+
     @Test fun `readings kept before the pump came are Share's`() {
         Glucose.useForTesting(null, null)
         context.deleteDatabase(DB)

@@ -656,6 +656,13 @@ class SensorFallbackTest {
         assertEquals(emptyList<String>(), leaks)
     }
 
+    @Test fun aPumpCopyReplacingTheSensorsReadingLeavesItsTimeAtThatReading() {
+        pair()
+        store.addAll(listOf(reading(T)), ReadingStore.Source.PUMP)
+        assertNull(store.latest(ReadingStore.Source.SENSOR))
+        assertEquals(T, direct.lastReadingAtMs.value)
+    }
+
     private companion object {
         const val DB = "sensor-fallback-test.db"
         const val OTHER_DB = "sensor-fallback-test-2.db"

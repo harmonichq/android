@@ -238,6 +238,7 @@ class ReadSensorTest {
         assertEquals(Trend.FORTY_FIVE_DOWN, held.trend)
         assertEquals(arrival, held.arrivedMs)
         assertEquals(r, stored()!!.lastReadingAtMs)
+        assertEquals(stored()!!.lastReadingAtMs, direct.lastReadingAtMs.value)
         assertEquals(SensorState.PAIRED, direct.state.value)
 
         // Hung up: the sensor was told, the link closed, nothing left running.
@@ -282,6 +283,7 @@ class ReadSensorTest {
         idleFor(min)
         assertTrue(feed.since(0).isEmpty())
         assertEquals(r, stored()!!.lastReadingAtMs)
+        assertEquals(stored()!!.lastReadingAtMs, direct.lastReadingAtMs.value)
     }
 
     @Test fun `while a fetch searches the state reads PAIRED, even after one ended NOT_FOUND, and the condition is set at the end`() {
@@ -945,6 +947,8 @@ class ReadSensorTest {
             held,
         )
         assertEquals(e.arrival - 1_200 * sec, held[0].timeMs)
+        // The sensor's last reading time is the current reading's, never a backfill record's.
+        assertEquals(e.r, direct.lastReadingAtMs.value)
         assertSensorCopy(held[0].timeMs)
     }
 
@@ -1006,6 +1010,7 @@ class ReadSensorTest {
         assertEquals(176, heldAt(r)?.mgdl)
         assertEquals(Trend.FORTY_FIVE_DOWN, heldAt(r)?.trend)
         assertEquals(r, stored()!!.lastReadingAtMs)
+        assertEquals(r, direct.lastReadingAtMs.value)
         assertNull(stored()!!.condition)
         assertNull(sensor.g7.backfillRequested)
         assertFalse(radio.turnedOn.contains(a to G7Characteristic.Backfill))
