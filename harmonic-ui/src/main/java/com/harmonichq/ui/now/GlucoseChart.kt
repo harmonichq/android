@@ -29,11 +29,11 @@ import com.harmonichq.ui.theme.Inter
 private val LineHigh = HarmonicColors.GlucoseHigh
 private val LineInRange = HarmonicColors.InRangeLine
 private val LineLow = HarmonicColors.GlucoseLow
-private val Target = Color(0xFF7EC476).copy(alpha = 0.6f)
+internal val TargetLine = Color(0xFF7EC476).copy(alpha = 0.6f)
 private val Fill = Color(0xFF7F9BBF)
 
 /** A break in the line: readings further apart than this are not joined. */
-private const val GAP_MS = 15 * 60_000L
+internal const val GAP_MS = 15 * 60_000L
 
 /**
  * Glucose over the last [hours] to [NowState.nowMs]: the target lines at 70 and 180, the line
@@ -48,22 +48,20 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
     val state = model.state
     val end = state.nowMs
     val start = end - hours * 3_600_000L
-    Canvas(modifier.semantics { contentDescription = "Glucose, $hours hours" }) {
+    Canvas(modifier.semantics { contentDescription = chartDescription(hours) }) {
         val dp = density
         val x1 = size.width - 34 * dp
         val y0 = 14 * dp
         val y1 = size.height - 44 * dp
         val shown = state.readings.filter { it.timeMs in (start - GAP_MS)..end }
-        val values = shown.map { value(it) }
-        val lo = minOf(50, (values.minOrNull() ?: 50) - 10).toFloat()
-        val hi = maxOf(220, (values.maxOrNull() ?: 220) + 10).toFloat()
+        val (lo, hi) = chartRange(state.readings, start, end)
         fun x(t: Long) = x1 * (t - start) / (end - start).toFloat()
         fun y(g: Number) = y1 - (g.toFloat() - lo) / (hi - lo) * (y1 - y0)
 
         // Target lines and their numbers.
         for (g in listOf(180, 70)) {
             drawLine(
-                Target, Offset(0f, y(g)), Offset(x1 + 6 * dp, y(g)), strokeWidth = 1.5f * dp,
+                TargetLine, Offset(0f, y(g)), Offset(x1 + 6 * dp, y(g)), strokeWidth = 1.5f * dp,
                 cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(0.01f, 6 * dp)),
             )
             val m = text.measure(g.toString(), label)
@@ -75,7 +73,7 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
         var last: GlucoseReading? = null
         for (r in shown) {
             if (last == null || r.timeMs - last.timeMs > GAP_MS) runs.add(mutableListOf())
-            runs.last().add(Offset(x(r.timeMs), y(value(r))))
+            runs.last().add(Offset(x(r.timeMs), y(chartValue(r))))
             last = r
         }
         clipRect(right = x1 + 1) {
@@ -96,12 +94,8 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
         // The end of the line: the latest reading, and with an old one, the trail to now.
         val latest = model.latest
         if (latest != null && latest.timeMs >= start) {
-            val p = Offset(x(latest.timeMs), y(value(latest)))
-            val c = when (NowModel.rangeOf(latest)) {
-                Level.Low -> LineLow
-                Level.High -> LineHigh
-                else -> LineInRange
-            }
+            val p = Offset(x(latest.timeMs), y(chartValue(latest)))
+            val c = rangeColor(latest)
             if (model.level == Level.Old || model.level == Level.None) {
                 drawCircle(c, 5.5f * dp, p)
                 if (p.x + 12 * dp < x1 - 10 * dp) {
@@ -148,7 +142,28 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
 }
 
 /** Where a reading sits on the chart; Dexcom's bounds sit at 40 and 400. */
-private fun value(r: GlucoseReading) = r.mgdl ?: if (r.bound == Bound.BELOW) 40 else 400
+internal fun chartValue(r: GlucoseReading) = r.mgdl ?: if (r.bound == Bound.BELOW) 40 else 400
+
+/**
+ * The chart's y range for the hours [startMs] to [endMs]: 50 to 220, widened to the lowest reading
+ * −10 and the highest +10 over [readings] from a gap before [startMs].
+ */
+internal fun chartRange(readings: List<GlucoseReading>, startMs: Long, endMs: Long): Pair<Float, Float> {
+    val values = readings.filter { it.timeMs in (startMs - GAP_MS)..endMs }.map { chartValue(it) }
+    val lo = minOf(50, (values.minOrNull() ?: 50) - 10).toFloat()
+    val hi = maxOf(220, (values.maxOrNull() ?: 220) + 10).toFloat()
+    return lo to hi
+}
+
+/** A reading's colour on the chart, by its range. */
+internal fun rangeColor(r: GlucoseReading): Color = when (NowModel.rangeOf(r)) {
+    Level.Low -> LineLow
+    Level.High -> LineHigh
+    else -> LineInRange
+}
+
+/** What a screen reader says for the chart. */
+internal fun chartDescription(hours: Int) = "Glucose, $hours hours"
 
 /** The line through [p], smoothed as the pictures smooth it; appended to [path] with a line to its start when [join]. */
 internal fun smooth(p: List<Offset>, path: Path = Path(), join: Boolean = false) = path.apply {

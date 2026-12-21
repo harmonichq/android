@@ -8,38 +8,56 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.os.Build
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
-import com.harmonichq.glucose.Bound
-import com.harmonichq.glucose.GlucoseReading
+import com.harmonichq.glucose.Glucose
+import com.harmonichq.glucose.GlucoseFeed
+import com.harmonichq.ui.notification.ChartKey
+import com.harmonichq.ui.notification.StatusGlance
 import com.jwoglom.controlx2.R
-import com.jwoglom.controlx2.shared.util.shortTime
-import java.time.Instant
+import timber.log.Timber
 
 /**
- * Harmonic's standing notification, the one its background service runs under:
- * the pump's status and the newest reading.
+ * Harmonic's standing notification, the one its background service runs under: the reading as
+ * Now shows it, On board or "Pump not connected", and, expanded, the last 3 hours as a chart.
+ * Android's own header shows the reading's age.
  *
- * It must never buzz the phone or a watch. It has its own channel, named Harmonic,
- * with no sound, vibration or badge. It is set to alert once, so posting it again
- * under the same id updates it in place, and to stay on this phone. Alerts meant
- * for the watch belong on channels of their own.
+ * It must never buzz the phone or a watch. It has its own channel, named Harmonic, of default
+ * importance so it sits near the top and shows on the lock screen, with no sound, vibration,
+ * lights or badge. It is set to alert once, so posting it again under the same id updates it in
+ * place, and to stay on this phone. Alerts meant for the watch belong on channels of their own.
+ * The chart is drawn again only when what it shows changes; readings come from [feed].
  */
-class StatusNotification(private val context: Context) {
+class StatusNotification(
+    private val context: Context,
+    private val feed: GlucoseFeed = Glucose.feed(context),
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private val manager = context.getSystemService(NotificationManager::class.java)
 
-    /**
-     * The notification: [pump] as its title, then the newest [reading] and the
-     * pump's [details]. Opening it runs [open].
-     */
-    fun build(pump: String, details: String, reading: GlucoseReading?, open: PendingIntent?): Notification {
+    /** What the notification would show now, with [onBoard] in units and the pump's connection. */
+    fun glance(onBoard: Double?, pumpConnected: Boolean): StatusGlance {
+        val now = clock()
+        return StatusGlance(feed.since(StatusGlance.since(now)), onBoard, pumpConnected, now)
+    }
+
+    /** The notification for [glance]. Opening it runs [open]. */
+    fun build(glance: StatusGlance, open: PendingIntent?): Notification {
         channel()
-        val text = listOf(reading(reading), details).filter { it.isNotBlank() }.joinToString("\n")
+        val whenMs = glance.whenMs
         return NotificationCompat.Builder(context, CHANNEL)
-            .setContentTitle(pump)
-            .setContentText(text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentTitle(glance.title)
+            .setContentText(glance.text)
+            .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomBigContentView(glance.expanded(context, chart(glance)))
+            .setColorized(true)
+            .setColor(glance.color)
+            .apply { if (whenMs != null) setWhen(whenMs).setShowWhen(true) else setShowWhen(false) }
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setSmallIcon(IconCompat.createWithResource(context, R.drawable.pump_notif_1d))
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -47,9 +65,25 @@ class StatusNotification(private val context: Context) {
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setLocalOnly(true)
-            .setShowWhen(false)
             .setOngoing(true)
             .build()
+    }
+
+    // The last chart drawn and what it shows: reused while that is unchanged, so an On board
+    // or connection change posts without drawing.
+    private var chart: Bitmap? = null
+    private var chartKey: ChartKey? = null
+
+    private fun chart(glance: StatusGlance): Bitmap {
+        chart?.takeIf { glance.chartKey == chartKey }?.let { return it }
+        val started = SystemClock.elapsedRealtime()
+        val drawn = glance.chart(context)
+        Timber.i("Standing notification chart drawn: %d ms, %d bytes", SystemClock.elapsedRealtime() - started, drawn.allocationByteCount)
+        // Shared once, so each post that reuses it does not copy its pixels again.
+        val kept = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) drawn.asShared() else drawn
+        chart = kept
+        chartKey = glance.chartKey
+        return kept
     }
 
     /** Calls [repost] each time Harmonic's notifications are allowed again; the returned function stops it. */
@@ -65,33 +99,43 @@ class StatusNotification(private val context: Context) {
         return { context.unregisterReceiver(receiver) }
     }
 
+    /**
+     * Calls [update] each time the screen turns on, so a reading that turned old or missing while it
+     * was off shows as soon as it is on; the returned function stops it.
+     */
+    fun onScreenOn(update: () -> Unit): () -> Unit {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = update()
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+        return { context.unregisterReceiver(receiver) }
+    }
+
     // Set up on the first build only: each call is a trip to the system, and the service builds often.
     private var channelMade = false
 
     private fun channel() {
         if (channelMade) return
         manager.deleteNotificationChannel(CONTROLX2_CHANNEL)
+        manager.deleteNotificationChannel(LOW_CHANNEL)
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Harmonic", NotificationManager.IMPORTANCE_LOW).apply {
+            NotificationChannel(CHANNEL, "Harmonic", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 setSound(null, null)
                 enableVibration(false)
                 enableLights(false)
                 setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
         channelMade = true
     }
 
-    private fun reading(r: GlucoseReading?): String {
-        r ?: return "No reading"
-        val value = r.mgdl?.let { "$it mg/dL" } ?: if (r.bound == Bound.BELOW) "LOW" else "HIGH"
-        return "$value at ${shortTime(Instant.ofEpochMilli(r.timeMs))}"
-    }
-
     companion object {
         /** The id the service posts it under, so each post replaces the last. */
         const val ID = 1
-        const val CHANNEL = "harmonic-status"
+        const val CHANNEL = "harmonic-standing"
         private const val CONTROLX2_CHANNEL = "ControlX2 Background Notification"
+        /** The low-importance channel it was on before the chart (#137). */
+        private const val LOW_CHANNEL = "harmonic-status"
     }
 }

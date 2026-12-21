@@ -55,7 +55,6 @@ import com.jwoglom.controlx2.shared.messaging.MessageListener
 import com.jwoglom.controlx2.shared.util.registerAppReloadShutdownHook
 import com.jwoglom.controlx2.shared.util.setupTimber
 import com.jwoglom.controlx2.shared.util.triggerAppReload
-import com.jwoglom.controlx2.shared.util.shortTime
 import com.jwoglom.controlx2.shared.util.unregisterAppReloadShutdownHook
 import com.jwoglom.controlx2.util.AppVersionCheck
 import com.jwoglom.pumpx2.pump.PumpState
@@ -155,7 +154,20 @@ class CommService : Service(), CommServiceCallbacks {
             Timber.i("service sendMessage: $path ${String(message)}")
         }
         messageBus.sendMessage(path, message, MessageBusSender.COMM_SERVICE)
+        // Harmonic (#137): the standing notification follows the pump's connection as Now does, from these messages.
+        val connected = when (path) {
+            MessagePaths.FROM_PUMP_PUMP_CONNECTED -> true
+            MessagePaths.FROM_PUMP_PUMP_DISCONNECTED, MessagePaths.FROM_PUMP_PUMP_NOT_CONNECTED -> false
+            else -> null
+        }
+        if (connected != null && connected != pumpConnected) {
+            pumpConnected = connected
+            updateNotification()
+        }
     }
+
+    // Harmonic (#137): the pump's connection, as the standing notification shows it.
+    @Volatile private var pumpConnected = false
 
     // BleChangeReceiver and BondState extracted to pump/BleChangeReceiver.kt
     private var bleChangeReceiver = BleChangeReceiver()
@@ -183,6 +195,8 @@ class CommService : Service(), CommServiceCallbacks {
                 // Harmonic (#86): the pump's clock, measured against the phone's at every refresh.
                 com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest(),
             )))
+            // Harmonic (#137): a reading that turned old or missing shows by the next refresh.
+            updateNotification()
         }
     }
 
@@ -245,6 +259,7 @@ class CommService : Service(), CommServiceCallbacks {
         // Harmonic (#71): the standing notification shows each new reading, and comes back when notifications are allowed again.
         scope.launch { com.harmonichq.glucose.Glucose.feed(this@CommService).changes.collect { updateNotification() } }
         stopStatusReposts = statusNotification.onAllowed { repostNotification() }
+        stopScreenOn = statusNotification.onScreenOn { updateNotification() } // Harmonic (#137): an old reading shows when the screen turns on
         com.harmonichq.android.InsulinActionsOn.apply(applicationContext) // Harmonic: bolus on before the pump session starts
 
         // Start up the thread running the service. Note that we create a
@@ -652,17 +667,20 @@ class CommService : Service(), CommServiceCallbacks {
 
 
     // Harmonic: what the standing notification last showed, so an update that changes nothing is not posted again.
-    private var postedNotification: String? = null
+    private var postedNotification: com.harmonichq.ui.notification.StatusKey? = null
 
     @Synchronized
     override fun updateNotification(statusText: String?) {
         if (statusText != null) {
             currentPumpData.statusText = statusText
         }
-        var notification = createNotification()
-        val shown = "${notification.extras.getCharSequence(Notification.EXTRA_TITLE)}\n${notification.extras.getCharSequence(Notification.EXTRA_TEXT)}"
-        if (shown == postedNotification) return
-        if (startForegroundWrapped(1, notification)) postedNotification = shown
+        // Harmonic (#137): the reading as Now shows it, On board and the chart.
+        val glance = statusNotification.glance(currentPumpData.iobUnits, pumpConnected)
+        if (glance.key == postedNotification) return
+        if (startForegroundWrapped(1, statusNotification.build(glance, createNotification()))) {
+            postedNotification = glance.key
+            Timber.i("Standing notification posted")
+        }
     }
 
     /** Posts the notification even if it shows what it last showed, as when notifications are allowed again. */
@@ -867,6 +885,7 @@ class CommService : Service(), CommServiceCallbacks {
         unregisterAppReloadShutdownHook(appReloadShutdownHook)
         serviceStatusHandler?.removeCallbacks(serviceStatusTask)
         stopStatusReposts()
+        stopScreenOn()
         pumpCommHandler?.stopHistoryLogSyncWorker()
         scope.cancel()
         messageBus.close()
@@ -882,39 +901,19 @@ class CommService : Service(), CommServiceCallbacks {
         Toast.makeText(this, "ControlX2 service destroyed", Toast.LENGTH_SHORT).show()
     }
 
-    // Harmonic (#71): ControlX2's notification, on Harmonic's silent channel.
+    // Harmonic (#71, #137): the standing notification, on Harmonic's silent channel.
     private val statusNotification by lazy { com.harmonichq.android.StatusNotification(this) }
     private var stopStatusReposts: () -> Unit = {}
+    private var stopScreenOn: () -> Unit = {}
 
-    private fun createNotification(): Notification {
+    /** Opens the app from the standing notification. */
+    private fun createNotification(): PendingIntent {
         val pendingIntent: PendingIntent =
             Intent(this, MainActivity::class.java).let { notificationIntent ->
                 PendingIntent.getActivity(this, 0, notificationIntent,
                     PendingIntent.FLAG_IMMUTABLE)
             }
-
-        var title = "${currentPumpData.statusText}"
-        var atTime = currentPumpData.lastMessageTime
-        currentPumpData.connectionTime?.let {
-            if (atTime == null || it.isAfter(atTime)) atTime = it
-        }
-        atTime?.let {
-            title += " at ${shortTime(it)}"
-        }
-
-        var contentText = ""
-        if (currentPumpData.batteryPercent != null) {
-            contentText += "Battery: ${currentPumpData.batteryPercent}%\u00A0\u00A0\u00A0"
-        }
-        if (currentPumpData.iobUnits != null) {
-            contentText += "IOB: ${currentPumpData.iobUnits}u\u00A0\u00A0\u00A0"
-        }
-        if (currentPumpData.cartridgeRemainingUnits != null) {
-            contentText += "Cartridge: ${currentPumpData.cartridgeRemainingUnits}u"
-        }
-
-        val reading = com.harmonichq.glucose.Glucose.feed(this).latest()
-        return statusNotification.build(title, contentText, reading, pendingIntent)
+        return pendingIntent
     }
 
     private fun prefs(context: Context): SharedPreferences? {

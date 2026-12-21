@@ -1,15 +1,21 @@
 package com.harmonichq.android
 
+import android.app.AlarmManager
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
+import android.os.Looper
+import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.harmonichq.glucose.Bound
+import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
+import com.harmonichq.ui.theme.HarmonicColors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,43 +25,68 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import timber.log.Timber
+import java.time.Duration
 
 /**
- * Harmonic's standing notification: on its own silent channel, alerting once, and
- * showing the pump's status and the newest reading. Every reading here is made up.
+ * Harmonic's standing notification: on its own silent channel, alerting once, and showing the
+ * reading as Now does with On board and a chart. Every reading here is made up.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
 class StatusNotificationTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val manager = app.getSystemService(NotificationManager::class.java)
-    private val status = StatusNotification(app)
+    private val now = 1_800_000_000_000L
+    private val feed = FakeFeed()
+    private val status = StatusNotification(app, feed) { now }
 
-    private fun built(reading: GlucoseReading? = null) = status.build("Connected to pump", "", reading, null)
+    /** Made-up readings, kept in memory. */
+    private class FakeFeed : GlucoseFeed {
+        var readings: List<GlucoseReading> = emptyList()
+        override fun latest() = readings.lastOrNull()
+        override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
+        override val changes: StateFlow<GlucoseReading?> = MutableStateFlow(null)
+    }
 
-    @Test fun `it is on its own channel, named Harmonic, with no sound, vibration or badge`() {
+    private fun reading(agoMin: Int, mgdl: Int = 140) = GlucoseReading(now - agoMin * 60_000L, mgdl, Trend.FLAT)
+
+    private fun built(onBoard: Double? = 2.45, connected: Boolean = true) = status.build(status.glance(onBoard, connected), null)
+
+    private val logged = mutableListOf<String>()
+    private val tree = object : Timber.Tree() {
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { logged.add(message) }
+    }
+
+    @Test fun `it is on its own channel, named Harmonic, of default importance with no sound, vibration, lights or badge, shown on the lock screen`() {
         val n = built()
-        assertEquals(StatusNotification.CHANNEL, n.channelId)
-        val channel = manager.getNotificationChannel(StatusNotification.CHANNEL)
+        assertEquals("harmonic-standing", n.channelId)
+        val channel = manager.getNotificationChannel("harmonic-standing")
         assertEquals("Harmonic", channel.name)
-        assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        assertEquals(NotificationManager.IMPORTANCE_DEFAULT, channel.importance)
         assertNull(channel.sound)
         assertFalse(channel.shouldVibrate())
+        assertFalse(channel.shouldShowLights())
         assertFalse(channel.canShowBadge())
+        assertEquals(Notification.VISIBILITY_PUBLIC, channel.lockscreenVisibility)
     }
 
-    @Test fun `ControlX2's channel is removed`() {
+    @Test fun `ControlX2's channel and the old low channel are removed`() {
         manager.createNotificationChannel(NotificationChannel("ControlX2 Background Notification", "Endless Service notifications channel", NotificationManager.IMPORTANCE_NONE))
+        manager.createNotificationChannel(NotificationChannel("harmonic-status", "Harmonic", NotificationManager.IMPORTANCE_LOW))
         built()
         assertNull(manager.getNotificationChannel("ControlX2 Background Notification"))
+        assertNull(manager.getNotificationChannel("harmonic-status"))
     }
 
-    // Each channel call is a trip to the system, so the removal and the set-up happen on the first build only.
-    @Test fun `ControlX2's channel is removed on the first build only`() {
+    // Each channel call is a trip to the system, so the removals and the set-up happen on the first build only.
+    @Test fun `the old channels are removed on the first build only`() {
         built()
         manager.createNotificationChannel(NotificationChannel("ControlX2 Background Notification", "Endless Service notifications channel", NotificationManager.IMPORTANCE_NONE))
+        manager.createNotificationChannel(NotificationChannel("harmonic-status", "Harmonic", NotificationManager.IMPORTANCE_LOW))
         built()
         assertNotNull(manager.getNotificationChannel("ControlX2 Background Notification"))
+        assertNotNull(manager.getNotificationChannel("harmonic-status"))
     }
 
     @Test fun `it alerts once, stays on this phone, and never takes the screen`() {
@@ -75,29 +106,86 @@ class StatusNotificationTest {
         assertTrue(built().priority < Notification.PRIORITY_HIGH)
     }
 
-    @Test fun `it shows the pump's status and the newest reading`() {
-        val n = built(GlucoseReading(1_800_000_000_000L, 123, Trend.FLAT))
-        assertEquals("Connected to pump", n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
-        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TEXT).toString().startsWith("123 mg/dL at "))
+    @Test fun `it shows on the lock screen`() {
+        assertEquals(Notification.VISIBILITY_PUBLIC, built().visibility)
     }
 
-    @Test fun `a reading with no number shows Dexcom's LOW or HIGH`() {
-        val n = built(GlucoseReading(1_800_000_000_000L, null, null, Bound.BELOW))
-        assertTrue(n.extras.getCharSequence(Notification.EXTRA_TEXT).toString().startsWith("LOW at "))
+    @Test fun `it is coloured in Now's Surface`() {
+        val n = built()
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
+        assertEquals(HarmonicColors.Surface.toArgb(), n.color)
     }
 
-    @Test fun `with no reading it says so`() {
-        assertTrue(built().extras.getCharSequence(Notification.EXTRA_TEXT).toString().startsWith("No reading"))
+    @Test fun `collapsed is Android's own template and expanded is the chart`() {
+        feed.readings = listOf(reading(3))
+        val n = built()
+        assertEquals("android.app.Notification\$DecoratedCustomViewStyle", n.extras.getString(Notification.EXTRA_TEMPLATE))
+        assertNotNull(n.bigContentView)
+        assertNull(n.contentView)
+    }
+
+    @Test fun `Android's age counts from the reading's time`() {
+        feed.readings = listOf(reading(3))
+        val n = built()
+        assertEquals(now - 3 * 60_000L, n.`when`)
+        assertTrue(n.extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+    }
+
+    @Test fun `with no reading there is no age`() {
+        assertFalse(built().extras.getBoolean(Notification.EXTRA_SHOW_WHEN))
+    }
+
+    @Test fun `its title and text are its glance's`() {
+        feed.readings = listOf(reading(3))
+        val glance = status.glance(2.45, true)
+        val n = status.build(glance, null)
+        assertEquals(glance.title.toString(), n.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals(glance.text.toString(), n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+    }
+
+    @Test fun `the chart is drawn again only for a new reading, not for On board`() {
+        Timber.plant(tree)
+        try {
+            feed.readings = listOf(reading(8))
+            built(onBoard = 2.45)
+            built(onBoard = 2.40)
+            assertEquals(logged.toString(), 1, logged.count { it.startsWith("Standing notification chart drawn: ") })
+            feed.readings = listOf(reading(8), reading(3))
+            built(onBoard = 2.40)
+            assertEquals(logged.toString(), 2, logged.count { it.startsWith("Standing notification chart drawn: ") })
+        } finally {
+            Timber.uproot(tree)
+        }
+    }
+
+    @Test fun `it sets no alarm or timer of its own`() {
+        feed.readings = listOf(reading(3))
+        built()
+        built(onBoard = 1.0)
+        assertTrue(shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
+        assertEquals(Duration.ZERO, shadowOf(Looper.getMainLooper()).nextScheduledTaskTime)
+    }
+
+    @Test fun `it looks again each time the screen turns on, until stopped`() {
+        var looks = 0
+        val stop = status.onScreenOn { looks++ }
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, looks)
+        stop()
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_ON))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, looks)
     }
 
     @Test fun `it is posted again as soon as Harmonic's notifications are allowed again`() {
         var reposts = 0
         val stop = status.onAllowed { reposts++ }
         app.sendBroadcast(Intent(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED).putExtra(NotificationManager.EXTRA_BLOCKED_STATE, true))
-        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals("not when blocked", 0, reposts)
         app.sendBroadcast(Intent(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED).putExtra(NotificationManager.EXTRA_BLOCKED_STATE, false))
-        shadowOf(android.os.Looper.getMainLooper()).idle()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, reposts)
         stop()
     }

@@ -16,6 +16,7 @@ import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ApiVersionRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.shared.Hex
+import androidx.compose.ui.graphics.toArgb
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -104,6 +105,11 @@ class CommServiceIntegrationTest {
 
         // Build the service via Robolectric
         serviceController = Robolectric.buildService(CommService::class.java)
+
+        // Harmonic (#137): Glucose keeps its reading store for the process, which Robolectric keeps across
+        // tests, so one test's made-up readings would show in the next. Forget it, as a new app start does;
+        // its test hook is internal to harmonic-glucose.
+        com.harmonichq.glucose.Glucose::class.java.getDeclaredField("store").apply { isAccessible = true }.set(null, null)
     }
 
     @After
@@ -342,10 +348,117 @@ class CommServiceIntegrationTest {
         startServiceNormal()
         service.updateNotification("Connected to pump")
         val posted = shadowOf(service).lastForegroundNotification
-        service.updateNotification("Connected to pump")
+        assertNotNull(posted)
+        service.updateNotification()
         assertSame("Reposted with nothing changed", posted, shadowOf(service).lastForegroundNotification)
         service.updateNotification("Disconnected from pump")
-        assertNotSame("Not posted when it changed", posted, shadowOf(service).lastForegroundNotification)
+        assertSame("The pump's status text is no longer shown", posted, shadowOf(service).lastForegroundNotification)
+        service.sendWearCommMessage(MessagePaths.FROM_PUMP_PUMP_CONNECTED, "made-up pump".toByteArray())
+        assertNotSame("Not posted when the pump connected", posted, shadowOf(service).lastForegroundNotification)
+    }
+
+    // Harmonic (#137): made-up readings, kept as the pump's, [agoMin] minutes before the phone's clock.
+    private fun keepReading(agoMin: Int, mgdl: Int = 140) {
+        val t = System.currentTimeMillis() - agoMin * 60_000L
+        com.harmonichq.glucose.Glucose.fromPump(context, listOf(com.harmonichq.glucose.GlucoseReading(t, mgdl, com.harmonichq.glucose.Trend.FLAT)))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun postedTitle(): CharSequence =
+        shadowOf(service).lastForegroundNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)!!
+
+    private fun numberColor(title: CharSequence): Int =
+        (title as android.text.Spanned).getSpans(0, 1, android.text.style.ForegroundColorSpan::class.java).single().foregroundColor
+
+    @Test
+    fun notification_newReadingWithTheSameNumber_isPostedAgain() {
+        keepReading(5)
+        startServiceNormal()
+        val posted = shadowOf(service).lastForegroundNotification
+        assertNotNull(posted)
+        keepReading(0)
+        assertNotSame("Not posted for a new reading", posted, shadowOf(service).lastForegroundNotification)
+    }
+
+    @Test
+    fun notification_onBoardHundredths_isPostedAgain_battery_isNot() {
+        startServiceNormal()
+        service.updateNotificationWithPumpData(ControlIQIOBResponse(1450, 0, 0, 0, 0))
+        val posted = shadowOf(service).lastForegroundNotification
+        service.updateNotificationWithPumpData(ControlIQIOBResponse(1460, 0, 0, 0, 0))
+        val onBoardChanged = shadowOf(service).lastForegroundNotification
+        assertNotSame("Not posted when On board changed", posted, onBoardChanged)
+        service.updateNotificationWithPumpData(CurrentBatteryV2Response(0, 66, 0, 0, 0, 0, 0))
+        assertSame("Posted when only the battery changed", onBoardChanged, shadowOf(service).lastForegroundNotification)
+    }
+
+    @Test
+    fun notification_pumpNotConnectedAfterConnected_saysSo() {
+        startServiceNormal()
+        service.sendWearCommMessage(MessagePaths.FROM_PUMP_PUMP_CONNECTED, "made-up pump".toByteArray())
+        service.sendWearCommMessage(MessagePaths.FROM_PUMP_PUMP_NOT_CONNECTED, "not_connected".toByteArray())
+        assertEquals(
+            "Pump not connected",
+            shadowOf(service).lastForegroundNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT).toString(),
+        )
+    }
+
+    /**
+     * Keeps a made-up reading a few seconds short of turning old, and returns when it does by the
+     * phone's clock. Robolectric's looper clock does not move the phone's clock (System.currentTimeMillis),
+     * so the reading ages in real time; the looper clock then stands for the time with the screen off.
+     */
+    private fun keepReadingAboutToTurnOld(): Long {
+        val t = System.currentTimeMillis() - OLD_AFTER_MS + 8_000L
+        com.harmonichq.glucose.Glucose.fromPump(context, listOf(com.harmonichq.glucose.GlucoseReading(t, 140, com.harmonichq.glucose.Trend.FLAT)))
+        shadowOf(Looper.getMainLooper()).idle()
+        return t + OLD_AFTER_MS + 1_000L
+    }
+
+    // A reading turns old after 10 minutes, as on Now.
+    private val OLD_AFTER_MS = 10 * 60_000L
+
+    private fun waitUntil(ms: Long) = Thread.sleep(maxOf(0L, ms - System.currentTimeMillis()))
+
+    @Test
+    fun notification_readingTurnsOld_showsByTheNextRefresh() {
+        prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
+        val old = keepReadingAboutToTurnOld()
+        startServiceNormal()
+        val inRange = shadowOf(service).lastForegroundNotification
+        assertEquals(com.harmonichq.ui.theme.HarmonicColors.Ink.toArgb(), numberColor(postedTitle()))
+        waitUntil(old)
+        // The 5-minute refresh, in 10 s steps. The service's own thread runs as the clock moves, but
+        // can miss a step, so each step leaves it a little real time.
+        repeat(24) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+            Thread.sleep(50)
+        }
+        assertSame("Posted before the refresh", inRange, shadowOf(service).lastForegroundNotification)
+        repeat(12) {
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
+            Thread.sleep(50)
+        }
+        assertEquals(com.harmonichq.ui.theme.HarmonicColors.Meta.toArgb(), numberColor(postedTitle()))
+    }
+
+    @Test
+    fun notification_readingTurnsOld_showsWhenTheScreenTurnsOn() {
+        val old = keepReadingAboutToTurnOld()
+        startServiceNormal()
+        val inRange = shadowOf(service).lastForegroundNotification
+        assertEquals(com.harmonichq.ui.theme.HarmonicColors.Ink.toArgb(), numberColor(postedTitle()))
+        waitUntil(old)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(2))
+        assertSame("Posted with no event to look again", inRange, shadowOf(service).lastForegroundNotification)
+        context.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_SCREEN_ON))
+        shadowOf(Looper.getMainLooper()).idle()
+        val oldPosted = shadowOf(service).lastForegroundNotification
+        assertNotSame("Not posted when the screen turned on", inRange, oldPosted)
+        assertEquals(com.harmonichq.ui.theme.HarmonicColors.Meta.toArgb(), numberColor(postedTitle()))
+        context.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_SCREEN_ON))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame("Posted again with nothing changed", oldPosted, shadowOf(service).lastForegroundNotification)
     }
 
     @Test
