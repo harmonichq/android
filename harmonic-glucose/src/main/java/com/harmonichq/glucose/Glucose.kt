@@ -68,7 +68,7 @@ object Glucose {
         /** Its outcome is counted: a success, a miss, or no miss. */
         var settled = false
 
-        /** It was stopped with the sensor no longer askable, as Bluetooth turning off ends a read: no miss, and the next may come at once. */
+        /** It was stopped with the sensor no longer askable, as Bluetooth turning off ends a read: neither a miss nor a success. */
         var stopped = false
     }
 
@@ -327,11 +327,9 @@ object Glucose {
         val sensor = askableSensor(app)
         val call = sensorCall
         if (sensor == null && call != null && sensorOutstanding(at)) {
-            // A read the sensor can no longer finish, such as one Bluetooth turning off ended, is no miss.
+            // A read the sensor can no longer finish, such as one Bluetooth turning off ended, is neither a miss nor a success.
             call.settled = true
             call.stopped = true
-            sensorMisses = 0
-            shareCovers = false
         }
         if (sensor != null) {
             settleSensor(at, sensor.state.value)
@@ -475,7 +473,7 @@ object Glucose {
     private fun succeeded(call: SensorCall) = sensorKeptAt?.let { it >= call.at } == true
 
     /**
-     * When the spacing allows the next call, on the elapsed-time clock: at once after a success or a stopped call, otherwise
+     * When the spacing allows the next call, on the elapsed-time clock: at once after a success, or a stopped call with no miss counted; otherwise
      * [SENSOR_FETCH_MAX_MS] and the rest for the misses after the last call, or the rest after a restart's miss.
      */
     private fun sensorAllowedAt(): Long {
@@ -483,7 +481,7 @@ object Glucose {
         val rest = SENSOR_REST_MS[minOf(sensorMisses, SENSOR_REST_MS.size - 1)]
         return when {
             call == null -> restartMissAt?.let { it + rest } ?: Long.MIN_VALUE
-            succeeded(call) || call.stopped -> Long.MIN_VALUE
+            succeeded(call) || (call.stopped && sensorMisses == 0) -> Long.MIN_VALUE
             else -> call.at + SENSOR_FETCH_MAX_MS + rest
         }
     }

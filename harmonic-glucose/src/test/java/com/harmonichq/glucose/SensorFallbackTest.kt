@@ -469,6 +469,28 @@ class SensorFallbackTest {
         assertEquals(listOf(at(7, 20), at(9, 20)), calls())
     }
 
+    @Test fun bluetoothOffDuringAReadAfterAMiss_keepsTheBackOffAndShare() {
+        pair()
+        signIn()
+        advanceTo(at(1))
+        usePump()
+        runUntil(at(36))
+        // Settled 5: the T + 7 min 20 s call missed (NOT_FOUND at T + 18 min 20 s), so Share covers from T + 19 min 20 s
+        // and the second call is 13 + 15 min after the first.
+        assertEquals(listOf(at(7, 20), at(35, 20)), calls())
+        assertEquals(at(19, 20), shareAsks.first())
+        radio.setAdapter(false) // the second read ends, storing nothing; the ask at T + 40 min 20 s sees it off
+        runUntil(at(41))
+        radio.setAdapter(true)
+        runUntil(at(70))
+        // A read cut short is neither a miss nor a success: one miss still counted, so the next call is
+        // T + 35 min 20 s + 13 min + 15 min, and Share stays on its own schedule throughout.
+        assertEquals(listOf(at(7, 20), at(35, 20), at(63, 20)), calls())
+        assertEquals("Glucose: asked the sensor (misses 1)", lines.single { it.first == at(63, 20) && it.second.startsWith("Glucose: asked the sensor") }.second)
+        assertTrue(shareAsks.zipWithNext().all { (a, b) -> b - a <= ShareFeed.SLOWEST_MS })
+        assertTrue(shareAsks.last() >= at(65))
+    }
+
     // The spacing after misses
 
     /** Asserts the scanning limits of settled 6 from the first call [first] to 4 h after it. */
