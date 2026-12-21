@@ -153,12 +153,31 @@ class StatusNotificationTest {
         }
     }
 
-    @Test fun `collapsed is Android's own template and expanded is the chart`() {
+    @Test fun `collapsed and expanded are both its own views, in Android's decorated card`() {
         feed.readings = listOf(reading(3))
         val n = built()
         assertEquals("android.app.Notification\$DecoratedCustomViewStyle", n.extras.getString(Notification.EXTRA_TEMPLATE))
         assertNotNull(n.bigContentView)
-        assertNull(n.contentView)
+        assertNotNull(n.contentView)
+    }
+
+    /** [n] collapsed on a card drawn in the light theme, or the dark one with [night]. */
+    private fun collapsedChart(n: Notification, night: Boolean): Bitmap {
+        val config = Configuration(app.resources.configuration).apply {
+            uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+        }
+        val shade = app.createConfigurationContext(config)
+        val v = n.contentView.apply(shade, FrameLayout(shade))
+        return (v.findViewById<ImageView>(com.harmonichq.ui.R.id.status_chart).drawable as BitmapDrawable).bitmap
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // so the sparklines are really drawn and can differ
+    @Test fun `collapsed, each card shows its own theme's sparkline`() {
+        feed.readings = listOf(reading(8), reading(3))
+        val charts = status.glance(2.45, true).charts(app)
+        val n = built()
+        assertTrue("light card", collapsedChart(n, night = false).sameAs(charts.smallLight))
+        assertTrue("dark card", collapsedChart(n, night = true).sameAs(charts.smallDark))
     }
 
     @Test fun `Android's age counts from the reading's time`() {
@@ -180,16 +199,20 @@ class StatusNotificationTest {
         assertEquals(glance.text.toString(), n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
     }
 
-    @Test fun `the chart is drawn again only for a new reading, not for On board`() {
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // so a new reading's sparkline really differs
+    @Test fun `the chart and sparkline are drawn again only for a new reading, not for On board`() {
         Timber.plant(tree)
         try {
             feed.readings = listOf(reading(8))
-            built(onBoard = 2.45)
-            built(onBoard = 2.40)
+            val first = built(onBoard = 2.45)
+            val second = built(onBoard = 2.40)
             assertEquals(logged.toString(), 1, logged.count { it.startsWith("Standing notification chart drawn: ") })
+            // The sparkline is the one drawn with the chart, not drawn again.
+            assertTrue(collapsedChart(second, night = true).sameAs(collapsedChart(first, night = true)))
             feed.readings = listOf(reading(8), reading(3))
-            built(onBoard = 2.40)
+            val third = built(onBoard = 2.40)
             assertEquals(logged.toString(), 2, logged.count { it.startsWith("Standing notification chart drawn: ") })
+            assertTrue(collapsedChart(third, night = true).sameAs(status.glance(2.40, true).charts(app).smallDark))
         } finally {
             Timber.uproot(tree)
         }

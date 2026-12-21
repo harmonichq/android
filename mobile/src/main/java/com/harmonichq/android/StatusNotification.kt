@@ -23,15 +23,15 @@ import timber.log.Timber
 
 /**
  * Harmonic's standing notification, the one its background service runs under: the reading as
- * Now shows it, On board or "Pump not connected", and, expanded, the last 3 hours as a chart.
- * Android's own header shows the reading's age. The card is Android's, light or dark with the
- * phone's theme, and the expanded view's colours and chart follow it.
+ * Now shows it beside a sparkline of the last 3 hours, and, expanded, On board or "Pump not
+ * connected" over the 3 hours as a chart. Android's own header shows the reading's age. The card
+ * is Android's, light or dark with the phone's theme, and both views' colours and charts follow it.
  *
  * It must never buzz the phone or a watch. It has its own channel, named Harmonic, of default
  * importance so it sits near the top and shows on the lock screen, with no sound, vibration,
  * lights or badge. It is set to alert once, so posting it again under the same id updates it in
  * place, and to stay on this phone. Alerts meant for the watch belong on channels of their own.
- * The chart is drawn again only when what it shows changes; readings come from [feed].
+ * The chart and sparkline are drawn again only when what they show changes; readings come from [feed].
  */
 class StatusNotification(
     private val context: Context,
@@ -54,6 +54,7 @@ class StatusNotification(
             .setContentTitle(glance.title)
             .setContentText(glance.text)
             .setStyle(NotificationCompat.DecoratedCustomViewStyle())
+            .setCustomContentView(glance.collapsed(context, charts(glance)))
             .setCustomBigContentView(glance.expanded(context, charts(glance)))
             .apply { if (whenMs != null) setWhen(whenMs).setShowWhen(true) else setShowWhen(false) }
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -69,7 +70,7 @@ class StatusNotification(
             .build()
     }
 
-    // The last charts drawn, both themes', and what they show: reused while that is unchanged, so
+    // The last charts and sparklines drawn, both themes', and what they show: reused while that is unchanged, so
     // an On board or connection change, or the theme changing, posts without drawing.
     private var charts: StatusCharts? = null
     private var chartKey: ChartKey? = null
@@ -80,10 +81,14 @@ class StatusNotification(
         val drawn = glance.charts(context)
         Timber.i(
             "Standing notification chart drawn: %d ms, %d bytes",
-            SystemClock.elapsedRealtime() - started, drawn.light.allocationByteCount + drawn.dark.allocationByteCount,
+            SystemClock.elapsedRealtime() - started, drawn.all.sumOf { it.allocationByteCount },
         )
         // Shared once, so each post that reuses them does not copy their pixels again.
-        val kept = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) StatusCharts(drawn.light.asShared(), drawn.dark.asShared()) else drawn
+        val kept = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            StatusCharts(drawn.light.asShared(), drawn.dark.asShared(), drawn.smallLight.asShared(), drawn.smallDark.asShared())
+        } else {
+            drawn
+        }
         charts = kept
         chartKey = glance.chartKey
         return kept

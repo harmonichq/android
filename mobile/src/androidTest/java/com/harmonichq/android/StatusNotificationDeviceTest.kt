@@ -238,8 +238,9 @@ class StatusNotificationDeviceTest {
             val bitmap = charts.dark
             Log.i(
                 TAG,
-                "charts at $name (${at.resources.displayMetrics.density}x): ${bitmap.width} x ${bitmap.height} px each, " +
-                    "${charts.light.allocationByteCount + charts.dark.allocationByteCount} bytes for both, median draw of both %.2f ms".format((times[9] + times[10]) / 2),
+                "charts at $name (${at.resources.displayMetrics.density}x): ${bitmap.width} x ${bitmap.height} px each, sparklines " +
+                    "${charts.smallDark.width} x ${charts.smallDark.height} px each, ${charts.all.sumOf { it.allocationByteCount }} bytes for all four, " +
+                    "median draw of all four %.2f ms".format((times[9] + times[10]) / 2),
             )
             if (name == "device") {
                 for (dimen in listOf("notification_custom_view_max_image_width", "notification_expanded_custom_view_max_image_height", "notification_custom_view_max_image_height")) {

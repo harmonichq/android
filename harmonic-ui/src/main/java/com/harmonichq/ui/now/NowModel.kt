@@ -46,8 +46,8 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     fun arrowColor(palette: CardPalette): Color = if (level == Level.InRange) palette.inRangeLine else numberColor(palette)
 
     /** The number and arrow's colour on Now's dark screens. */
-    val numberColor: Color = numberColor(CardPalette.Dark)
-    val arrowColor: Color = arrowColor(CardPalette.Dark)
+    val numberColor: Color = numberColor(CardPalette.Now)
+    val arrowColor: Color = arrowColor(CardPalette.Now)
 
     /** "3 min ago", or with no reading for 30 minutes, "No reading". */
     val ageText: String = if (level == Level.None) "No reading" else "$ageMinutes min ago"

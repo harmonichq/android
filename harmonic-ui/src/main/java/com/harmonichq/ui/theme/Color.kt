@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.Color
 /**
  * Harmonic's colours, from the website's `material.css` and `tokens.css` as the phone
  * pictures (`mockups/now.py`) use them. Dark only: the app has no light theme. The standing
- * notification, which follows the phone's theme, takes [CardPalette.Light] on a light card.
+ * notification, which follows the phone's theme, takes [CardPalette.Dark] or [CardPalette.Light].
  */
 object HarmonicColors {
     /** The screen behind everything. */
@@ -52,10 +52,12 @@ object HarmonicColors {
 }
 
 /**
- * The colours words and glucose take on a card: Now's own, on its dark screens, and their partners
- * for a light card, where the standing notification follows the phone's light theme. Each light
- * colour keeps its dark partner's hue; words are at least 4.5:1 and chart marks at least 3:1
- * against white and Android 17's light notification cards (#E4E4ED to #DADBE5).
+ * The colours words and glucose take: [Now]'s, on its dark screens, and the standing notification's
+ * on a dark card ([Dark]) and a light one ([Light]), as it follows the phone's theme. The
+ * notification's high is orange, not Now's yellow, with a lighter orange for the small warning
+ * words on a dark card and a deeper one on a light card (Connor, 2026-12-21). On a light card the
+ * big number and chart marks are at least 3:1 and the small words at least 4.5:1 against white and
+ * Android 17's light notification cards (#E4E4ED to #DADBE5).
  */
 class CardPalette(
     val ink: Color,
@@ -69,7 +71,8 @@ class CardPalette(
     val targetLine: Color,
 ) {
     companion object {
-        val Dark = CardPalette(
+        /** Now's own colours. */
+        val Now = CardPalette(
             ink = HarmonicColors.Ink,
             meta = HarmonicColors.Meta,
             amber = HarmonicColors.Amber,
@@ -78,13 +81,26 @@ class CardPalette(
             inRangeLine = HarmonicColors.InRangeLine,
             targetLine = HarmonicColors.GlucoseInRange.copy(alpha = 0.6f),
         )
+
+        /** The notification on a dark card: Now's, with high and the warning words in orange. */
+        val Dark = CardPalette(
+            ink = HarmonicColors.Ink,
+            meta = HarmonicColors.Meta,
+            amber = Color(0xFFFFB26B),
+            glucoseLow = HarmonicColors.GlucoseLow,
+            glucoseHigh = Color(0xFFFFA24C),
+            inRangeLine = HarmonicColors.InRangeLine,
+            targetLine = HarmonicColors.GlucoseInRange.copy(alpha = 0.6f),
+        )
+
+        /** The notification on a light card. */
         val Light = CardPalette(
             ink = Color(0xFF1F1B17),
             meta = Color(0xFF625B50),
-            amber = Color(0xFF7A561D),
-            glucoseLow = Color(0xFFB3261A),
-            glucoseHigh = Color(0xFF6E5A09),
-            inRangeLine = Color(0xFF2F6A24),
+            amber = Color(0xFFA34100),
+            glucoseLow = Color(0xFFD32F2F),
+            glucoseHigh = Color(0xFFC75D00),
+            inRangeLine = Color(0xFF2E7D32),
             targetLine = Color(0xFF3F7F38),
         )
     }
