@@ -48,6 +48,7 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogStreamResp
 import com.jwoglom.pumpx2.pump.messages.response.qualifyingEvent.QualifyingEvent
 import com.jwoglom.pumpx2.shared.Hex
 import com.welie.blessed.BluetoothPeripheral
+import com.welie.blessed.ConnectionState
 import com.welie.blessed.HciStatus
 import com.welie.blessed.WriteType
 import kotlinx.coroutines.CoroutineScope
@@ -143,8 +144,8 @@ class PumpCommHandler(
         }
     }
 
-    // PumpX2 reconnects by itself after a disconnect, but after a failed connection it only reports
-    // BT_CONNECTION_FAILED, so the next attempt starts here. These run on this handler's thread.
+    // PumpX2 reconnects by itself after most disconnects, but in the cases of needsReconnect it only
+    // reports the error, so the next attempt starts here. These run on this handler's thread.
     private var reconnectDelayMs = FirstReconnectDelayMs
     private var pumpCommStopped = false
     private val reconnectTask = Runnable {
@@ -152,6 +153,16 @@ class PumpCommHandler(
         // The same TandemBluetoothHandler: it is one per process and keeps its first Pump. It
         // ignores this if a connection is already pending or up.
         tandemBTHandler.startScan()
+    }
+
+    private fun needsReconnect(error: TandemError): Boolean {
+        val extra = error.extra.orEmpty()
+        return when (error) {
+            TandemError.BT_CONNECTION_FAILED -> PairingFailures.none { extra.contains(it.name) }
+            // PumpX2 also reports this when a paired pump keeps dropping before it answers sign-on.
+            TandemError.PAIRING_PROMPT_NOT_ACCEPTED_YET -> extra.contains("bondState=BONDED")
+            else -> false
+        }
     }
 
     private fun reconnectAfterFailure() {
@@ -163,7 +174,10 @@ class PumpCommHandler(
     }
 
     private fun reconnectNowIfDisconnected() {
-        if (pumpCommStopped || !this::pump.isInitialized || pump.lastPeripheral != null) return
+        if (pumpCommStopped || !this::pump.isInitialized) return
+        // Not whether it is saved: PumpX2 does not report every disconnect, and the old one stays.
+        val state = pump.lastPeripheral?.state ?: ConnectionState.DISCONNECTED
+        if (state != ConnectionState.DISCONNECTED) return
         removeCallbacks(reconnectTask)
         reconnectTask.run()
     }
@@ -597,9 +611,7 @@ class PumpCommHandler(
                 }
             } ?: com.jwoglom.controlx2.shared.util.SendType.STANDARD
             reason?.let { callbacks.onPumpCriticalError(it, source = source) }
-            if (reason == TandemError.BT_CONNECTION_FAILED && PairingFailures.none { reason.extra.orEmpty().contains(it.name) }) {
-                post { reconnectAfterFailure() }
-            }
+            if (reason != null && needsReconnect(reason)) post { reconnectAfterFailure() }
             // No toast: pump-critical-errors are surfaced inline by the setup screen, classified
             // into TRANSIENT/ACTIONABLE/FATAL tiers — see PumpCriticalErrorClassifier.
             reason?.let { err ->
