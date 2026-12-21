@@ -63,7 +63,22 @@ class NotificationPictureTests {
     @Test @Config(qualifiers = "+notnight") fun notification_few_light() = picture(series(List(N) { i -> listOf(131, 128, 126).getOrNull(i - 34) }, Trend.FORTY_FIVE_DOWN))
     @Test @Config(qualifiers = "+notnight") fun notification_never_light() = picture(emptyList())
 
-    private fun picture(readings: List<GlucoseReading>, onBoard: Double? = 2.45, connected: Boolean = true) {
+    // Collapsed, in each theme.
+    @Test fun notification_collapsed_usual() = picture(series(USUAL, Trend.FORTY_FIVE_UP), collapsed = true)
+    @Test fun notification_collapsed_low() = picture(series(LOWS, Trend.FORTY_FIVE_DOWN), onBoard = 0.62, collapsed = true)
+    @Test fun notification_collapsed_high() = picture(series(HIGHS, Trend.FORTY_FIVE_UP), onBoard = 3.10, collapsed = true)
+    @Test fun notification_collapsed_old() = picture(series(USUAL, Trend.FORTY_FIVE_UP, agoMin = 20), collapsed = true)
+    @Test fun notification_collapsed_none() = picture(series(USUAL, Trend.FORTY_FIVE_UP, agoMin = 40), collapsed = true)
+    @Test fun notification_collapsed_pumpNotConnected() = picture(series(USUAL, Trend.FORTY_FIVE_UP), connected = false, collapsed = true)
+    @Test @Config(qualifiers = "+notnight") fun notification_collapsed_usual_light() = picture(series(USUAL, Trend.FORTY_FIVE_UP), collapsed = true)
+    @Test @Config(qualifiers = "+notnight") fun notification_collapsed_low_light() = picture(series(LOWS, Trend.FORTY_FIVE_DOWN), onBoard = 0.62, collapsed = true)
+    @Test @Config(qualifiers = "+notnight") fun notification_collapsed_high_light() = picture(series(HIGHS, Trend.FORTY_FIVE_UP), onBoard = 3.10, collapsed = true)
+    @Test @Config(qualifiers = "+notnight") fun notification_collapsed_old_light() = picture(series(USUAL, Trend.FORTY_FIVE_UP, agoMin = 20), collapsed = true)
+    @Test @Config(qualifiers = "+notnight") fun notification_collapsed_none_light() = picture(series(USUAL, Trend.FORTY_FIVE_UP, agoMin = 40), collapsed = true)
+    @Test @Config(qualifiers = "+notnight") fun notification_collapsed_pumpNotConnected_light() = picture(series(USUAL, Trend.FORTY_FIVE_UP), connected = false, collapsed = true)
+
+    /** Expanded in 304 dp, or [collapsed] in the 212 dp a collapsed custom view gets on a 360 dp phone. */
+    private fun picture(readings: List<GlucoseReading>, onBoard: Double? = 2.45, connected: Boolean = true, collapsed: Boolean = false) {
         val glance = StatusGlance(readings.filter { it.timeMs >= StatusGlance.since(NOW_MS) }, onBoard, connected, NOW_MS, ZoneId.of("UTC"))
         rule.setContent {
             AndroidView(
@@ -71,10 +86,11 @@ class NotificationPictureTests {
                     val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
                     FrameLayout(context).apply {
                         setBackgroundColor(if (night) DARK_CARD else LIGHT_CARD)
-                        addView(glance.expanded(context, glance.charts(context)).apply(context, this))
+                        val views = if (collapsed) glance.collapsed(context, glance.charts(context)) else glance.expanded(context, glance.charts(context))
+                        addView(views.apply(context, this))
                     }
                 },
-                modifier = Modifier.width(304.dp),
+                modifier = Modifier.width(if (collapsed) 212.dp else 304.dp),
             )
         }
         rule.waitForIdle()

@@ -50,18 +50,28 @@ class StatusGlanceTest {
     private fun assertColor(expected: Color, actual: Int) = assertEquals(expected.toArgb(), actual)
 
     /** The expanded view as Android shows it on a light card, or on a dark one with [night]. */
-    private fun applied(g: StatusGlance, night: Boolean = true): View {
+    private fun applied(g: StatusGlance, night: Boolean = true): View = shown(g.expanded(context, g.charts(context)), night, widthDp = 304)
+
+    /**
+     * The collapsed view as Android shows it, [night] as [applied]: in 212 dp, the content width a
+     * decorated custom view gets collapsed on a 360 dp phone (the card less Android's 72 dp start
+     * and its expander), and the 48 dp Android gives it.
+     */
+    private fun collapsed(g: StatusGlance, night: Boolean = true): View = shown(g.collapsed(context, g.charts(context)), night, widthDp = 212, heightDp = 48)
+
+    private fun shown(views: android.widget.RemoteViews, night: Boolean, widthDp: Int, heightDp: Int? = null): View {
         val config = Configuration(context.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
         }
         val shade = context.createConfigurationContext(config)
         val parent = FrameLayout(shade)
-        val v = g.expanded(context, g.charts(context)).apply(shade, parent)
+        val v = views.apply(shade, parent)
         parent.addView(v)
         val dp = context.resources.displayMetrics.density
         parent.measure(
-            View.MeasureSpec.makeMeasureSpec((304 * dp).roundToInt(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            View.MeasureSpec.makeMeasureSpec((widthDp * dp).roundToInt(), View.MeasureSpec.EXACTLY),
+            heightDp?.let { View.MeasureSpec.makeMeasureSpec((it * dp).roundToInt(), View.MeasureSpec.AT_MOST) }
+                ?: View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
         )
         parent.layout(0, 0, parent.measuredWidth, parent.measuredHeight)
         return v
@@ -270,5 +280,78 @@ class StatusGlanceTest {
         val v = applied(glance())
         val dp = context.resources.displayMetrics.density
         assertTrue("${v.measuredHeight / dp} dp", v.measuredHeight / dp <= 256)
+    }
+
+    @Test fun `the collapsed sparklines are 140 by 40 dp at the phone's density`() {
+        val charts = glance().charts(context)
+        for (chart in listOf(charts.smallLight, charts.smallDark)) {
+            assertEquals((140 * 2.625).roundToInt(), chart.width)
+            assertEquals((40 * 2.625).roundToInt(), chart.height)
+        }
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // so the sparklines are really drawn and can differ
+    @Test fun `collapsed, a light card shows the light sparkline and a dark card the dark one`() {
+        val g = glance(day(140, Trend.FORTY_FIVE_UP))
+        val charts = g.charts(context)
+        assertTrue("light card", collapsed(g, night = false).chart().sameAs(charts.smallLight))
+        assertTrue("dark card", collapsed(g, night = true).chart().sameAs(charts.smallDark))
+        assertTrue("the two sparklines differ", !charts.smallLight.sameAs(charts.smallDark))
+    }
+
+    @Test fun `collapsed, in range, shows the number and arrow in each theme's colours, and no On board`() {
+        val g = glance(day(140, Trend.FORTY_FIVE_UP))
+        for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
+            val v = collapsed(g, night)
+            assertEquals(listOf("140", " ↗"), v.shownWords())
+            assertColor(palette.ink, v.color(R.id.status_number))
+            assertColor(palette.inRangeLine, v.color(R.id.status_arrow))
+            assertEquals("Glucose, 3 hours", v.findViewById<ImageView>(R.id.status_chart).contentDescription)
+        }
+    }
+
+    @Test fun `collapsed, a high reading is in each theme's high and a low one in its low`() {
+        for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
+            assertColor(palette.glucoseHigh, collapsed(glance(one(250)), night).color(R.id.status_number))
+            assertColor(palette.glucoseLow, collapsed(glance(one(60)), night).color(R.id.status_number))
+        }
+    }
+
+    @Test fun `collapsed, a reading 20 minutes old is in each theme's Meta`() {
+        for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
+            val v = collapsed(glance(one(140, agoMs = 20 * 60_000L)), night)
+            assertEquals("140", v.shownWords().first())
+            assertColor(palette.meta, v.color(R.id.status_number))
+        }
+    }
+
+    @Test fun `collapsed, with no reading, shows dashes over No reading in each theme's amber`() {
+        for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
+            val v = collapsed(glance(one(140, agoMs = 40 * 60_000L)), night)
+            assertEquals(listOf("No reading"), v.shownWords())
+            assertEquals(View.VISIBLE, v.findViewById<View>(R.id.status_dash_1).visibility)
+            assertColor(palette.amber, v.color(R.id.status_no_reading))
+        }
+    }
+
+    @Test fun `collapsed, with the pump not connected, says so under the number in each theme's amber`() {
+        for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
+            val v = collapsed(glance(connected = false), night)
+            assertEquals(listOf("140", " ↗", "Pump not connected"), v.shownWords())
+            assertColor(palette.amber, v.color(R.id.status_not_connected))
+        }
+    }
+
+    @Test fun `collapsed, nothing is cut off in Android's 48 dp, even with no reading and the pump not connected`() {
+        val dp = context.resources.displayMetrics.density
+        for (g in listOf(glance(), glance(connected = false), glance(one(140, agoMs = 40 * 60_000L), connected = false))) {
+            val v = collapsed(g) as android.view.ViewGroup
+            assertTrue("${v.measuredHeight / dp} dp", v.measuredHeight <= (48 * dp).roundToInt())
+            for (i in 0 until v.childCount) {
+                val child = v.getChildAt(i)
+                child.measure(View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                assertTrue("child $i wants ${child.measuredHeight / dp} dp", child.measuredHeight <= (48 * dp).roundToInt())
+            }
+        }
     }
 }

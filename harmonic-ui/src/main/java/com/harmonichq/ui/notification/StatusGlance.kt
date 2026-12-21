@@ -26,9 +26,9 @@ import java.time.ZoneId
 
 /**
  * What the standing notification shows, by Now's rules: the reading's number and arrow, On board or
- * "Pump not connected", the reading's time for Android's age, and, expanded, the last [HOURS] hours
- * as dots between the 70 and 180 lines. The card is Android's own, light or dark with the phone's
- * theme; the expanded view's words and chart take [CardPalette.Light] or [CardPalette.Dark] to
+ * "Pump not connected", the reading's time for Android's age, and the last [HOURS] hours as dots
+ * between the 70 and 180 lines: a sparkline collapsed, the chart expanded. The card is Android's own, light or dark with the phone's
+ * theme; both views' words and charts take [CardPalette.Light] or [CardPalette.Dark] to
  * match. [readings] are the feed's since [since]; [onBoard] is in units, null before the pump has
  * given one.
  */
@@ -70,11 +70,23 @@ class StatusGlance(
     /** What the notification shows: when it changes, the notification is posted again. */
     val key: StatusKey = StatusKey(latest?.timeMs, model.level.name, onBoardText, pumpConnected)
 
-    /** The chart in both themes' colours, at the context's density, ending now. */
+    /** The chart and the collapsed card's sparkline, each in both themes' colours, at the context's density, ending now. */
     fun charts(context: Context): StatusCharts = StatusCharts(
         light = StatusChart(model, HOURS, CardPalette.Light).draw(context),
         dark = StatusChart(model, HOURS, CardPalette.Dark).draw(context),
+        smallLight = StatusChart(model, HOURS, CardPalette.Light, StatusChart.Shape.Small).draw(context),
+        smallDark = StatusChart(model, HOURS, CardPalette.Dark, StatusChart.Shape.Small).draw(context),
     )
+
+    /**
+     * The collapsed card: the number and arrow, or dashes over "No reading", with "Pump not
+     * connected" under them when it is, beside the sparkline. Its colours follow the theme as
+     * [expanded]'s do.
+     */
+    fun collapsed(context: Context, charts: StatusCharts): RemoteViews = RemoteViews(context.packageName, R.layout.status_collapsed).apply {
+        reading(context)
+        chart(context, charts.smallLight, charts.smallDark)
+    }
 
     /**
      * The expanded view: the number row over the chart, on Android's card. From Android 12 each
@@ -82,11 +94,38 @@ class StatusGlance(
      * before that they are picked by [context]'s theme now, so a theme change needs a new post.
      */
     fun expanded(context: Context, charts: StatusCharts): RemoteViews = RemoteViews(context.packageName, R.layout.status_expanded).apply {
-        val night = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        fun color(id: Int, method: String, of: (CardPalette) -> Color) =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setColorInt(id, method, of(CardPalette.Light).toArgb(), of(CardPalette.Dark).toArgb())
-            else setInt(id, method, of(if (night) CardPalette.Dark else CardPalette.Light).toArgb())
+        reading(context)
+        setViewVisibility(R.id.status_on_board, if (pumpConnected && onBoardText != null) View.VISIBLE else View.GONE)
+        setTextViewText(R.id.status_on_board_label, ON_BOARD)
+        color(context, R.id.status_on_board_label, "setTextColor") { it.meta }
+        setTextViewText(R.id.status_on_board_value, onBoardText.orEmpty())
+        color(context, R.id.status_on_board_value, "setTextColor") { it.ink }
+        setTextViewText(R.id.status_on_board_units, " $UNITS")
+        color(context, R.id.status_on_board_units, "setTextColor") { it.meta }
+        chart(context, charts.light, charts.dark)
+    }
 
+    private fun night(context: Context) =
+        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+
+    /** Sets [id]'s colour by [method]: both themes' from Android 12, before that [context]'s theme's. */
+    private fun RemoteViews.color(context: Context, id: Int, method: String, of: (CardPalette) -> Color) =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setColorInt(id, method, of(CardPalette.Light).toArgb(), of(CardPalette.Dark).toArgb())
+        else setInt(id, method, of(if (night(context)) CardPalette.Dark else CardPalette.Light).toArgb())
+
+    /** The chart, [light] or [dark] by the card's theme as [color] picks. */
+    private fun RemoteViews.chart(context: Context, light: Bitmap, dark: Bitmap) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            setIcon(R.id.status_chart, "setImageIcon", Icon.createWithBitmap(light), Icon.createWithBitmap(dark))
+        } else {
+            setImageViewBitmap(R.id.status_chart, if (night(context)) dark else light)
+        }
+        setContentDescription(R.id.status_chart, chartDescription(HOURS))
+    }
+
+    /** What both views show alike: the number and arrow or No reading, and "Pump not connected". */
+    private fun RemoteViews.reading(context: Context) {
+        fun color(id: Int, method: String, of: (CardPalette) -> Color) = color(context, id, method, of)
         setViewVisibility(R.id.status_reading, if (none) View.GONE else View.VISIBLE)
         setViewVisibility(R.id.status_none, if (none) View.VISIBLE else View.GONE)
         if (!none && latest != null) {
@@ -103,22 +142,8 @@ class StatusGlance(
         }
 
         setViewVisibility(R.id.status_not_connected, if (pumpConnected) View.GONE else View.VISIBLE)
-        setViewVisibility(R.id.status_on_board, if (pumpConnected && onBoardText != null) View.VISIBLE else View.GONE)
         setTextViewText(R.id.status_not_connected, PUMP_NOT_CONNECTED)
         color(R.id.status_not_connected, "setTextColor") { it.amber }
-        setTextViewText(R.id.status_on_board_label, ON_BOARD)
-        color(R.id.status_on_board_label, "setTextColor") { it.meta }
-        setTextViewText(R.id.status_on_board_value, onBoardText.orEmpty())
-        color(R.id.status_on_board_value, "setTextColor") { it.ink }
-        setTextViewText(R.id.status_on_board_units, " $UNITS")
-        color(R.id.status_on_board_units, "setTextColor") { it.meta }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            setIcon(R.id.status_chart, "setImageIcon", Icon.createWithBitmap(charts.light), Icon.createWithBitmap(charts.dark))
-        } else {
-            setImageViewBitmap(R.id.status_chart, if (night) charts.dark else charts.light)
-        }
-        setContentDescription(R.id.status_chart, chartDescription(HOURS))
     }
 
     companion object {
@@ -144,8 +169,11 @@ class StatusGlance(
     }
 }
 
-/** The chart drawn for a light card and for a dark one. */
-class StatusCharts(val light: Bitmap, val dark: Bitmap)
+/** The expanded chart and the collapsed sparkline, each drawn for a light card and for a dark one. */
+class StatusCharts(val light: Bitmap, val dark: Bitmap, val smallLight: Bitmap, val smallDark: Bitmap) {
+    /** Every bitmap, for their bytes. */
+    val all: List<Bitmap> get() = listOf(light, dark, smallLight, smallDark)
+}
 
 /** What [StatusGlance.charts] draws from: the newest reading's time and its level. */
 data class ChartKey(val newestMs: Long?, val level: String)
