@@ -61,7 +61,7 @@ class PairSensorTest {
     private val a = "F0:0D:00:00:00:0A"
     private val b = "F0:0D:00:00:00:0B"
 
-    private fun direct(keys: G7Keys? = this.keys) = SensorDirect(keys, store(), radio, wakeLock, ::now)
+    private fun direct(keys: G7Keys? = this.keys) = SensorDirect(keys, store(), radio, wakeLock, {}, { emptyList() }, ::now)
     private fun store() = SensorStore(file) { key }
     private fun stored() = store().load()
 

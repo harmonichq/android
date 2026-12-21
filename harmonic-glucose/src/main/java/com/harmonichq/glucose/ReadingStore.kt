@@ -12,11 +12,12 @@ import timber.log.Timber
 import kotlin.math.abs
 
 /**
- * Glucose readings kept on the phone, one row per sensor reading, from the pump or Dexcom Share,
- * keyed by the reading's own time. Two readings less than [SAME_READING_MS] apart are one sensor
- * reading, whichever sources sent them: the pump's copy replaces Share's, and any other second
- * copy is dropped (ADR 124). A reading timed after the phone's clock is neither stored nor served;
- * once the clock is right, the next fetch brings it in.
+ * Glucose readings kept on the phone, one row per sensor reading, from the pump, the paired sensor
+ * or Dexcom Share, keyed by the reading's own time. Two readings less than [SAME_READING_MS] apart
+ * are one sensor reading, whichever sources sent them: a copy from a higher-ranked source replaces
+ * the one held (the pump's replaces the sensor's and Share's, the sensor's replaces Share's), and
+ * any other second copy is dropped (ADR 124). A reading timed after the phone's clock is neither
+ * stored nor served; once the clock is right, the next fetch brings it in.
  */
 internal class ReadingStore(
     context: Context,
@@ -24,14 +25,14 @@ internal class ReadingStore(
     private val clock: () -> Long = System::currentTimeMillis,
 ) : GlucoseFeed {
     /** Where a reading came from. */
-    enum class Source { PUMP, SHARE }
+    enum class Source(val rank: Int) { SHARE(0), SENSOR(1), PUMP(2) }
 
     private val db = Helper(context, name).writableDatabase
 
     private val newest = MutableStateFlow(latest())
     override val changes: StateFlow<GlucoseReading?> = newest.asStateFlow()
 
-    /** Stores the readings from [source] not already held. Returns those stored, new or replacing Share's. */
+    /** Stores the readings from [source] not already held. Returns those stored, new or replacing a lower-ranked copy. */
     @Synchronized
     fun addAll(readings: List<GlucoseReading>, source: Source): List<GlucoseReading> {
         val latestAllowed = clock() + FUTURE_SLACK_MS
@@ -45,7 +46,7 @@ internal class ReadingStore(
         return added
     }
 
-    /** Stores [r] unless it is a reading already held; the pump's copy replaces Share's. */
+    /** Stores [r] unless it is a reading already held; a copy from a higher-ranked source replaces the held one. */
     private fun add(r: GlucoseReading, source: Source): Boolean {
         val held = db.query(
             TABLE, arrayOf("time_ms", "arrived_ms", "source"), "time_ms > ? AND time_ms < ?",
@@ -55,7 +56,7 @@ internal class ReadingStore(
         var arrivedMs = r.arrivedMs
         if (held != null) {
             val (heldMs, heldArrivedMs, heldSource) = held
-            val replace = source == Source.PUMP && heldSource == Source.SHARE
+            val replace = source.rank > heldSource.rank
             // Never the reading itself: only how far apart the copies are, and which was kept.
             Timber.i(
                 "Glucose: the same reading from %s and %s, %d s apart; kept %s's",
