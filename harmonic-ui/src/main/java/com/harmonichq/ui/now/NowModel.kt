@@ -1,5 +1,6 @@
 package com.harmonichq.ui.now
 
+import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.ui.graphics.Color
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
@@ -87,7 +88,23 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
             ?.let { Cell("Bolus ${ago(state.nowMs - it.timeMs)} ago", thousandths(it.milliunits), "U") }
     }
 
+    /**
+     * What Now draws by: everything but the clock, and what the clock changes. The chart moves
+     * along by the minute; a reading or bolus stamped ahead of the clock joins it at its time.
+     */
+    private val drawn: List<Any?>
+        get() = listOf(
+            state.copy(nowMs = 0), pump, state.nowMs / 60_000,
+            latest, level, ageMinutes, preBolusMinutes, bolusCell,
+            state.readings.count { it.timeMs <= state.nowMs }, state.bolusTimesMs.count { it <= state.nowMs },
+        )
+
     companion object {
+        /** Two models are the same when Now would draw them the same. */
+        val Drawn = object : SnapshotMutationPolicy<NowModel> {
+            override fun equivalent(a: NowModel, b: NowModel) = a.drawn == b.drawn
+        }
+
         /** A reading turns old after 10 minutes and counts as no reading after 30, as on the watch. */
         const val OLD_AFTER_MS = 10 * 60_000L
         const val NONE_AFTER_MS = 30 * 60_000L

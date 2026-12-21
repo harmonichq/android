@@ -29,7 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -97,7 +99,8 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
             }
         }
     }
-    val model = NowModel(link.state, pump.status)
+    // The clock moves each second; the page is built again only when something it draws changes.
+    val model by remember(link, pump) { derivedStateOf(NowModel.Drawn) { NowModel(link.state, pump.status) } }
     var hours by rememberSaveable { mutableIntStateOf(3) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Now", onSettings)
