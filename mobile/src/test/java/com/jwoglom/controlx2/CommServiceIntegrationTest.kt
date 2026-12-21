@@ -39,6 +39,7 @@ import com.jwoglom.pumpx2.pump.TandemError
 import com.jwoglom.pumpx2.pump.bluetooth.TandemBluetoothHandler
 import com.jwoglom.pumpx2.pump.bluetooth.TandemPump
 import com.jwoglom.pumpx2.pump.bluetooth.TandemPumpFinder
+import com.jwoglom.pumpx2.pump.messages.Packetize
 import com.jwoglom.pumpx2.pump.messages.bluetooth.Characteristic
 import com.jwoglom.pumpx2.pump.messages.helpers.Bytes
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ApiVersionResponse
@@ -46,6 +47,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBRespo
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBatteryV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse
 import com.welie.blessed.BluetoothPeripheral
+import com.welie.blessed.ConnectionState
 import com.welie.blessed.HciStatus
 import java.time.Instant
 
@@ -103,6 +105,7 @@ class CommServiceIntegrationTest {
 
         // Mock peripheral name for extractPumpSid()
         every { mockPeripheral.name } returns "tslim X2 ***12345"
+        every { mockPeripheral.state } returns ConnectionState.CONNECTED
 
         // Mock TandemPumpFinder constructor to prevent BT scanning
         mockkConstructor(TandemPumpFinder::class)
@@ -728,8 +731,9 @@ class CommServiceIntegrationTest {
         )
     }
 
-    // PumpX2 reconnects by itself after a disconnect, but after a failed connection it only reports
-    // the error (#127), so the service has to start the next attempt.
+    // PumpX2 reconnects by itself after most disconnects, but after a failed connection, or a third
+    // drop before the pump answers its sign-on, it only reports an error (#127), so the service has
+    // to start the next attempt.
 
     private fun startServiceAndLosePump() {
         prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
@@ -740,6 +744,22 @@ class CommServiceIntegrationTest {
 
     private fun failConnection(status: HciStatus = HciStatus.UNKNOWN_STATUS_CODE) {
         capturedPump!!.onPumpCriticalError(mockPeripheral, TandemError.BT_CONNECTION_FAILED.withExtra("status: $status"))
+        Thread.sleep(50)
+    }
+
+    /**
+     * The pump links again but drops before it signs on, and PumpX2 pauses without reporting the
+     * disconnect, so the service still holds the old link.
+     */
+    private fun pauseBeforeSignOn(bondState: String) {
+        Packetize.txId.increment() // so the service leaves signing on to another app, and sends the mock nothing
+        try {
+            capturedPump!!.onInitialPumpConnection(mockPeripheral)
+        } finally {
+            Packetize.txId.reset()
+        }
+        every { mockPeripheral.state } returns ConnectionState.DISCONNECTED
+        capturedPump!!.onPumpCriticalError(mockPeripheral, TandemError.PAIRING_PROMPT_NOT_ACCEPTED_YET.withExtra("retryAttempt=3, bondState=$bondState"))
         Thread.sleep(50)
     }
 
@@ -788,6 +808,25 @@ class CommServiceIntegrationTest {
         failConnection(HciStatus.AUTHENTICATION_FAILURE)
         pass(70)
         assertAttempts(0)
+    }
+
+    @Test
+    fun reconnect_whenAPairedPumpStopsAnsweringSignOn_triesAgain() {
+        startServiceAndLosePump()
+        pauseBeforeSignOn("BONDED")
+        pass(3)
+        assertAttempts(1)
+    }
+
+    @Test
+    fun reconnect_whenThePairingPromptWasMissed_waitsForTheUser_thenTriesWhenTheAppOpens() {
+        startServiceAndLosePump()
+        pauseBeforeSignOn("NONE")
+        pass(70)
+        assertAttempts(0)
+        sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume")
+        Thread.sleep(100)
+        assertAttempts(1)
     }
 
     @Test
