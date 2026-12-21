@@ -39,7 +39,7 @@ class PumpScreensTest {
 
     private fun openPairPump(pump: FakePump) {
         open(pump)
-        rule.onNodeWithContentDescription("Pump, needs attention").performClick()
+        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
         rule.onNodeWithText("Not connected").performClick()
         rule.onNodeWithText("Next").performClick()
     }
@@ -50,12 +50,12 @@ class PumpScreensTest {
     fun thePumpBadgeFollowsTheAlert() {
         val pump = FakePump(Made.connected)
         open(pump)
-        rule.onNodeWithContentDescription("Pump").assertExists()
+        rule.onNodeWithContentDescription("Devices").assertExists()
         pump.status = Made.lowInsulin
-        rule.onNodeWithContentDescription("Pump, needs attention").performClick()
+        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
         rule.onNodeWithText("Low insulin").assertExists()
         pump.status = Made.connected
-        rule.onNodeWithContentDescription("Pump").assertIsSelected()
+        rule.onNodeWithContentDescription("Devices").assertIsSelected()
         rule.onNodeWithText("Low insulin").assertDoesNotExist()
     }
 
@@ -65,7 +65,7 @@ class PumpScreensTest {
         open(pump)
         // Now, the first tab, asks the pump for its values too; only the Pump tab reads the profile.
         assertEquals(0, pump.profileReads)
-        rule.onNodeWithContentDescription("Pump").performClick()
+        rule.onNodeWithContentDescription("Devices").performClick()
         rule.waitForIdle()
         assertTrue(pump.profileReads >= 1)
     }
@@ -74,7 +74,7 @@ class PumpScreensTest {
     fun notConnectedKeepsTheLastValuesAndOpensPairing() {
         val pump = FakePump(Made.notConnected)
         open(pump)
-        rule.onNodeWithContentDescription("Pump, needs attention").performClick()
+        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
         rule.onNodeWithText("As of 2:10 PM").assertExists()
         rule.onNodeWithText("142").assertExists()
         rule.onNodeWithText("Connection").assertDoesNotExist()
@@ -87,7 +87,7 @@ class PumpScreensTest {
     @Test
     fun theConnectionRowOpensPairingToo() {
         open(FakePump(Made.connected))
-        rule.onNodeWithContentDescription("Pump").performClick()
+        rule.onNodeWithContentDescription("Devices").performClick()
         rule.onNodeWithText("Connected").performClick()
         rule.onNodeWithText("Before you pair").assertExists()
     }
@@ -151,7 +151,7 @@ class PumpScreensTest {
         rule.onNodeWithContentDescription("Code").performTextInput("417256")
         pump.status = Made.connected
         pump.pairing = Pairing.Paired
-        rule.onNodeWithContentDescription("Pump").assertIsSelected()
+        rule.onNodeWithContentDescription("Devices").assertIsSelected()
         rule.onNodeWithText("Connected").assertExists()
     }
 
@@ -162,14 +162,14 @@ class PumpScreensTest {
         }
         rule.onNodeWithText("Connecting").assertExists()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithContentDescription("Pump, needs attention").assertIsSelected()
+        rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
     }
 
     @Test
     fun theMinuteReadStopsInTheBackground() {
         val pump = FakePump(Made.connected)
         open(pump)
-        rule.onNodeWithContentDescription("Pump").performClick()
+        rule.onNodeWithContentDescription("Devices").performClick()
         rule.waitForIdle()
         val opened = pump.refreshes
         rule.mainClock.advanceTimeBy(60_000)
@@ -188,7 +188,7 @@ class PumpScreensTest {
     fun theProfileIsReadOnOpenAndReturnNotEachMinute() {
         val pump = FakePump(Made.connected)
         open(pump)
-        rule.onNodeWithContentDescription("Pump").performClick()
+        rule.onNodeWithContentDescription("Devices").performClick()
         rule.waitForIdle()
         assertEquals(1, pump.profileReads)
         rule.mainClock.advanceTimeBy(120_000)

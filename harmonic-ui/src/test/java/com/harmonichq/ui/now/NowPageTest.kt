@@ -154,7 +154,7 @@ class NowPageTest {
     fun tappingPumpNotConnectedOpensThePumpTab() {
         open(pumpStatus = connected().copy(connected = false))
         rule.onNodeWithText("Pump not connected").performClick()
-        rule.onNodeWithContentDescription("Pump, needs attention").assertIsSelected()
+        rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
     }
 
     @Test

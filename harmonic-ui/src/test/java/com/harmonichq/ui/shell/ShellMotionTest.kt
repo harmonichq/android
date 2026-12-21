@@ -57,7 +57,7 @@ class ShellMotionTest {
         rule.setContent { HarmonicApp() }
         rule.onNodeWithContentDescription("Overview").performClick()
         rule.waitForIdle()
-        val switching = midway("Pump") { rule.onNodeWithContentDescription("Pump, needs attention").performClick() }
+        val switching = midway("Pump") { rule.onNodeWithContentDescription("Devices, needs attention").performClick() }
         assertGrowsInPlace(switching, titleLeft("Pump"))
     }
 

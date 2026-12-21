@@ -176,7 +176,7 @@ class GlucoseScreensTest {
     fun thePumpRowOpensPumpAndBackShowsNow() {
         openGlucose(pumpFeeding())
         rule.onNode(hasText("Pump") and hasClickAction()).performClick()
-        rule.onNode(hasContentDescription("Pump") and isSelected()).assertExists()
+        rule.onNode(hasContentDescription("Devices") and isSelected()).assertExists()
         back()
         rule.onNode(hasContentDescription("Now") and isSelected()).assertExists()
         rule.onNodeWithText("Current source").assertDoesNotExist()
@@ -199,7 +199,7 @@ class GlucoseScreensTest {
         open(pumpFeeding())
         rule.onNode(opensGlucose).performClick()
         rule.onNode(hasText("Pump") and hasClickAction()).performClick()
-        rule.onNode(hasContentDescription("Pump") and isSelected()).assertExists()
+        rule.onNode(hasContentDescription("Devices") and isSelected()).assertExists()
         rule.onNodeWithContentDescription("Now").performClick()
         rule.onNode(hasContentDescription("Now") and isSelected()).assertExists()
         rule.onNodeWithText("Current source").assertDoesNotExist()

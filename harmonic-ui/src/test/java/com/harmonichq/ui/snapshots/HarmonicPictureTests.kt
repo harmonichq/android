@@ -96,14 +96,14 @@ class HarmonicPictureTests {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val badges = mapOf(Tab.Day to Badge.Count(1), Tab.Pump to Badge.Alert)
+    private val badges = mapOf(Tab.Day to Badge.Count(1), Tab.Devices to Badge.Alert)
 
     // The shell: each tab, and Settings.
     @Test fun shell_now() = shell()
     @Test fun shell_day() = shell("Day, 1 waiting")
     @Test fun shell_insights() = shell("Insights")
     @Test fun shell_overview() = shell("Overview")
-    @Test fun shell_pump() = shell("Pump, needs attention")
+    @Test fun shell_devices() = shell("Devices, needs attention")
     @Test fun shell_settings() = shell("Settings")
     /** A wide window, such as the phone turned sideways: the tabs move to a rail. */
     @Config(qualifiers = "w800dp-h360dp-land-night-xhdpi")
@@ -113,11 +113,11 @@ class HarmonicPictureTests {
     }
 
     // Pump, as m1-pump.png draws it, and when not connected.
-    @Test fun pump_connected() = pump(Made.connected, "Pump")
-    @Test fun pump_alert() = pump(Made.lowInsulin, "Pump, needs attention")
-    @Test fun pump_notConnected() = pump(Made.notConnected, "Pump, needs attention")
+    @Test fun pump_connected() = pump(Made.connected, "Devices")
+    @Test fun pump_alert() = pump(Made.lowInsulin, "Devices, needs attention")
+    @Test fun pump_notConnected() = pump(Made.notConnected, "Devices, needs attention")
     /** Never paired: nothing reported yet. */
-    @Test fun pump_neverPaired() = pump(PumpStatus(), "Pump, needs attention")
+    @Test fun pump_neverPaired() = pump(PumpStatus(), "Devices, needs attention")
 
     // Before you pair and Pair pump, as m3-before.png and m2-pair.png draw them, and the settled states.
     @Test fun pair_before() = page { BeforeYouPairPage(onBack = {}, onNext = {}) }
@@ -216,9 +216,9 @@ class HarmonicPictureTests {
         Spacer(Modifier.weight(1f))
         BottomBar(selected = Tab.Now, onSelect = {})
         Spacer(Modifier.height(24.dp))
-        BottomBar(selected = Tab.Day, onSelect = {}, badges = mapOf(Tab.Day to Badge.Count(1), Tab.Pump to Badge.Alert))
+        BottomBar(selected = Tab.Day, onSelect = {}, badges = mapOf(Tab.Day to Badge.Count(1), Tab.Devices to Badge.Alert))
         Spacer(Modifier.height(24.dp))
-        BottomBar(selected = Tab.Pump, onSelect = {}, badges = mapOf(Tab.Insights to Badge.Count(12), Tab.Pump to Badge.Alert))
+        BottomBar(selected = Tab.Devices, onSelect = {}, badges = mapOf(Tab.Insights to Badge.Count(12), Tab.Devices to Badge.Alert))
     }
 
     @Test fun part_buttons() = part {

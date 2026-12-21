@@ -161,7 +161,7 @@ fun HarmonicApp(
     }
     LaunchedEffect(openPairing) {
         if (openPairing && navController.currentDestination?.route != PAIR_PUMP) {
-            navController.selectTab(Tab.Pump)
+            navController.selectTab(Tab.Devices)
             navController.navigate(PAIR_PUMP)
         }
     }
@@ -176,7 +176,7 @@ fun HarmonicApp(
         LaunchedEffect(shownTab) { onTab(shownTab) }
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         val onSelect: (Tab) -> Unit = { navController.selectTab(it) }
-        val pumpShown = if (pump.status.needsAttention) badges + (Tab.Pump to Badge.Alert) else badges - Tab.Pump
+        val pumpShown = if (pump.status.needsAttention) badges + (Tab.Devices to Badge.Alert) else badges - Tab.Devices
         val questions = day.state.prompts.count { it.answer == null }
         val shown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
         val dayScreen = remember(day) { DayScreen() }
@@ -200,12 +200,12 @@ fun HarmonicApp(
                                 page(t.name) {
                                     when (t) {
                                         Tab.Now -> NowPage(
-                                            now, pump, panels, onSettings, onPump = { navController.selectTab(Tab.Pump) },
+                                            now, pump, panels, onSettings, onPump = { navController.selectTab(Tab.Devices) },
                                             onGlucose = glucose?.let { { navController.navigate(GLUCOSE) } },
                                         )
                                         Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
                                         Tab.Overview -> OverviewPage(overview, onSettings)
-                                        Tab.Pump -> PumpPage(pump, onSettings, onPair = { navController.navigate(BEFORE_YOU_PAIR) })
+                                        Tab.Devices -> PumpPage(pump, onSettings, onPair = { navController.navigate(BEFORE_YOU_PAIR) })
                                         Tab.Insights -> InsightsPage(
                                             insights, onSettings, onWatched = { navController.navigate(WATCHED) },
                                             onPrevious = { navController.navigate(PREVIOUS) }, onSnoozed = { navController.navigate(SNOOZED) },
@@ -227,7 +227,7 @@ fun HarmonicApp(
                                 LaunchedEffect(pairing) {
                                     if (pairing == Pairing.Paired && was != Pairing.Paired) {
                                         pump.leave()
-                                        navController.popBackStack(Tab.Pump.name, inclusive = false)
+                                        navController.popBackStack(Tab.Devices.name, inclusive = false)
                                     }
                                     was = pairing
                                 }
@@ -269,7 +269,7 @@ fun HarmonicApp(
                                         onPump = {
                                             // As "Pump not connected" on Now: nothing of Settings or Glucose is kept to come back to.
                                             if (!navController.popBackStack(SETTINGS, inclusive = true)) navController.popBackStack(GLUCOSE, inclusive = true)
-                                            navController.selectTab(Tab.Pump)
+                                            navController.selectTab(Tab.Devices)
                                         },
                                         onDexcomShare = { navController.navigate(DEXCOM) },
                                         onPairSensor = { navController.navigate(PAIR_SENSOR) },
@@ -354,8 +354,8 @@ private class Place(val tab: Tab?, val depth: Int)
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
     WATCHED, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
     DAY_CHART -> Place(Tab.Day, 1)
-    BEFORE_YOU_PAIR -> Place(Tab.Pump, 1)
-    PAIR_PUMP -> Place(Tab.Pump, 2)
+    BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)
+    PAIR_PUMP -> Place(Tab.Devices, 2)
     SETTINGS -> Place(null, 1)
     DEXCOM, PAIR_SENSOR -> Place(null, 3) // Glucose's own pages
     else -> Place(null, 2) // Settings' own pages, Glucose among them
