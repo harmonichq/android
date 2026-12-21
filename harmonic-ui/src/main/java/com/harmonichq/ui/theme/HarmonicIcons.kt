@@ -38,8 +38,6 @@ object HarmonicIcons {
     val Battery = line("M4.5 7h12A2.5 2.5 0 0 1 19 9.5v5a2.5 2.5 0 0 1-2.5 2.5h-12A2.5 2.5 0 0 1 2 14.5v-5A2.5 2.5 0 0 1 4.5 7zM22 11v2")
     /** A pump alert. */
     val Warn = line("M12 4L2.5 20h19zM12 10v4M12 17v.1")
-    /** Pump not connected. */
-    val Unlink = line("M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 4 8M8 12h3M4 3l16 18")
 
     internal fun line(d: String, width: Float = 1.7f, filled: Boolean = false): ImageVector =
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)

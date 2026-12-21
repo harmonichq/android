@@ -6,6 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assert
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.assertIsDisplayed
@@ -151,11 +156,24 @@ class NowPageTest {
     }
 
     @Test
-    fun tappingPumpNotConnectedOpensThePumpTab() {
+    fun tappingPumpNotConnectedOpensTheDevicesTab() {
         open(pumpStatus = connected().copy(connected = false))
         rule.onNodeWithText("Pump not connected").performClick()
         rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
     }
+
+    /** The reading is one 48 dp target or larger, with a reading and with No reading (the lock's must-survive target). */
+    @Test
+    fun theReadingIsAtLeast48dpTallAndWide() {
+        val link = open()
+        for (state in listOf(inRange(), inRange().copy(readings = day(142, lastAgoMin = 52)))) {
+            link.state = state
+            rule.onNode(opensDevices).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        }
+        rule.onNodeWithText("No reading").assertExists()
+    }
+
+    private val opensDevices = SemanticsMatcher("opens Devices") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Devices" }
 
     @Test
     fun withInsulinDeliveryActionsOffBolusIsDarkAndCannotBeTapped() {

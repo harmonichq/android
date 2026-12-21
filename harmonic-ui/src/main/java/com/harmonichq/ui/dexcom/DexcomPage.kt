@@ -22,7 +22,7 @@ import java.time.Duration
 import java.time.Instant
 
 /**
- * Dexcom Share, opened from Glucose. Signed out: Username and Password, then Sign in. Signed in: the
+ * Dexcom Share, opened from Settings. Signed out: Username and Password, then Sign in. Signed in: the
  * account and the last reading's age, then Sign out. A refused sign-in puts its amber words over
  * the boxes ("Wrong password", "Account locked", "Sign-in refused"), keeps the username, and
  * empties and highlights the password. A reading's age is told from [now].
@@ -66,13 +66,18 @@ private fun lastReading(account: DexcomAccount.SignedIn, now: Instant) = account
     ?: Shown("No reading", HarmonicColors.Amber)
 
 /**
- * What Glucose's Dexcom Share row says: the last reading's age, or "Not signed in"; amber, with the
- * page's words, when Dexcom refused the sign-in or readings have stopped coming.
+ * What Settings' Dexcom Share row says: the last reading's age, "None yet" while signed in with no
+ * reading yet and readings not stopped, or "Not signed in"; amber, with the page's words, when Dexcom
+ * refused the sign-in or readings have stopped coming.
  */
 internal fun DexcomAccount.settingsState(now: Instant): ServiceState = when (this) {
     is DexcomAccount.SignedOut -> ServiceState.Working("Not signed in")
     is DexcomAccount.Refused -> ServiceState.Stopped(words)
-    is DexcomAccount.SignedIn -> lastReading(this, now).let {
-        if (lastReading == null || readingsStopped) ServiceState.Stopped(it.text) else ServiceState.Working(it.text)
+    is DexcomAccount.SignedIn -> if (lastReading == null && !readingsStopped) {
+        ServiceState.Working("None yet")
+    } else {
+        lastReading(this, now).let {
+            if (lastReading == null || readingsStopped) ServiceState.Stopped(it.text) else ServiceState.Working(it.text)
+        }
     }
 }

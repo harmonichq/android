@@ -22,7 +22,6 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
-import com.harmonichq.ui.glucose.FakeGlucose
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
@@ -75,10 +74,10 @@ class NowPictureTests {
     /** Dexcom's LOW, under 40: no number. Not in the design. */
     @Test fun now_dexcomLow() = now(dexcomLow())
     @Test fun now_hours24() = now(inRange()) { rule.onNodeWithText("24h").performClick() }
-    // The reading as Glucose's button (gs2-now): pressed, and focused from a keyboard.
+    // The reading as the button to Devices (gs2-now, dv2-path): pressed, and focused from a keyboard.
     @Test fun now_readingPressed() = now(inRange()) {
         rule.mainClock.autoAdvance = false
-        rule.onNode(opensGlucose).performTouchInput { down(center) }
+        rule.onNode(opensDevices).performTouchInput { down(center) }
         rule.mainClock.advanceTimeBy(200)
     }
     @Test fun now_readingFocused() = now(inRange()) {
@@ -89,7 +88,7 @@ class NowPictureTests {
             val root = decor.javaClass.getMethod("getViewRootImpl").invoke(decor)
             root.javaClass.getDeclaredMethod("ensureTouchMode", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(root, false)
         }
-        rule.onNode(opensGlucose).performSemanticsAction(SemanticsActions.RequestFocus)
+        rule.onNode(opensDevices).performSemanticsAction(SemanticsActions.RequestFocus)
     }
 
     // A suggestion, as in sg4-final.
@@ -272,15 +271,15 @@ class NowPictureTests {
         rule.onNodeWithText("Log").performClick()
     }
 
-    private val opensGlucose = SemanticsMatcher("opens Glucose") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Glucose" }
+    private val opensDevices = SemanticsMatcher("opens Devices") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Devices" }
 
     /**
-     * Now over [pump], connected unless it says otherwise, so the Pump tab's "!" shows only when it is
-     * not. Its reading is Glucose's button, as in the app.
+     * Now over [pump], connected unless it says otherwise, so the Devices tab's "!" shows only when it is
+     * not. Its reading is the button to Devices, as in the app.
      */
-    private fun now(state: NowState, pump: PumpStatus = connected(), glucose: FakeGlucose = FakeGlucose(), act: (FakeNow) -> Unit = {}) {
+    private fun now(state: NowState, pump: PumpStatus = connected(), act: (FakeNow) -> Unit = {}) {
         val link = FakeNow(state)
-        rule.setContent { HarmonicApp(pump = FakePump(pump), now = link, glucose = glucose) }
+        rule.setContent { HarmonicApp(pump = FakePump(pump), now = link) }
         act(link)
         // A request still with the pump: move on until its ring shows an arc.
         if (link.hold != null || link.oref0Hold != null) rule.mainClock.advanceTimeBy(600)

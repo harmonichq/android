@@ -16,10 +16,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,7 +80,6 @@ import com.harmonichq.glucose.sensor.Pairing as SensorPairing
 import com.harmonichq.glucose.sensor.PairingStage
 import com.harmonichq.glucose.sensor.SensorState
 import com.harmonichq.ui.glucose.FakeGlucose
-import com.harmonichq.ui.glucose.GlucosePage
 import com.harmonichq.ui.glucose.PairSensorPage
 import com.harmonichq.ui.now.NOW_MS
 
@@ -112,12 +115,34 @@ class HarmonicPictureTests {
         HarmonicApp(pump = FakePump(Made.connected))
     }
 
-    // Pump, as m1-pump.png draws it, and when not connected.
-    @Test fun pump_connected() = pump(Made.connected, "Devices")
-    @Test fun pump_alert() = pump(Made.lowInsulin, "Devices, needs attention")
-    @Test fun pump_notConnected() = pump(Made.notConnected, "Devices, needs attention")
-    /** Never paired: nothing reported yet. */
-    @Test fun pump_neverPaired() = pump(PumpStatus(), "Devices, needs attention")
+    // Devices, as dv2-sensor-first, dv2-states and dv2-more draw it, at Now's made-up 2:30.
+    @Test fun devices_usual() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.PAIRED, lastAgo = 18))
+    @Test fun devices_scrolledToEnd() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.PAIRED, lastAgo = 18)) {
+        rule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+    }
+    @Test fun devices_pumpNotConnected() =
+        devices(Made.at(NOW_MS).notConnected, FakeGlucose(NewestReadings(ago(12), null, ago(2)), SensorState.PAIRED, ago(2).timeMs))
+    /** Never paired, neither device: nothing reported yet. */
+    @Test fun devices_firstRun() = devices(PumpStatus(), FakeGlucose(sensor = SensorState.OFF))
+    @Test fun devices_alert() = devices(Made.at(NOW_MS).lowInsulin, pumpFeeding(SensorState.PAIRED, lastAgo = 18))
+    @Test fun devices_sensorEnded() = devices(
+        Made.at(NOW_MS).connected.copy(sensorEnds = Instant.ofEpochMilli(NOW_MS - 2 * 60 * MIN)),
+        pumpFeeding(SensorState.ENDED),
+    )
+    @Test fun devices_couldNotConnectShareFeeding() = minuteAgoShare().let { share ->
+        devices(Made.at(NOW_MS).notConnected, FakeGlucose(FakeGlucose.newest(share), SensorState.COULD_NOT_CONNECT))
+    }
+    @Test fun devices_noSensor() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.OFF))
+    @Test fun devices_noKeys() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.NO_KEYS))
+    @Test fun devices_forgetDialog() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.PAIRED, lastAgo = 18), screen = true) {
+        rule.onNodeWithText("Forget sensor").performClick()
+    }
+    // No frame: the lock's Connection words; the nearest frames are dv2-states' Sensor ended and dv2-sensor-first's Usual.
+    @Test fun devices_sensorNotFound() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.NOT_FOUND))
+    @Test fun devices_bluetoothOff() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.BLUETOOTH_OFF))
+    @Test fun devices_bluetoothNotAllowed() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.NO_PERMISSION))
+    @Test fun devices_warmingUp() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.WARMING_UP))
+    @Test fun devices_noneYet() = devices(Made.at(NOW_MS).connected, pumpFeeding(SensorState.PAIRED, lastAgo = null))
 
     // Before you pair and Pair pump, as m3-before.png and m2-pair.png draw them, and the settled states.
     @Test fun pair_before() = page { BeforeYouPairPage(onBack = {}, onNext = {}) }
@@ -127,44 +152,21 @@ class HarmonicPictureTests {
     @Test fun pair_couldNotConnect() = pair(Pairing.CouldNotConnect)
     @Test fun pair_longCode() = pair(Pairing.Ready, "A1B2C3D4E5", long = true)
 
-    // Settings, as s1-settings.png draws it with Glucose for Dexcom (gs2-way-in), when one stops, and as
+    // Settings, as s1-settings.png and dv2-settings draw it with Dexcom Share first, when one stops, and as
     // the app shows it today: Watch hidden until A6 wires it up.
     @Test fun settings_working() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced())
     @Test fun settings_stopped() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(UploadFailure.CantReach))
     @Test fun settings_today() = settings(SettingsStatus(), DexcomAccount.SignedOut())
-    // gs2-way-in: the Glucose row with the current source, and amber "No reading".
-    @Test fun settings_glucose() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(on = true)))
-    @Test fun settings_glucoseNoReading() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 52), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(on = true)), pumpAgo = 40)
-
-    // Glucose, as gs2-glucose-1 to -4 draw it. Its own clock is Now's made-up 2:30.
-    @Test fun glucose_usual() = glucose(pumpFeeding(SensorState.PAIRED, lastAgo = 18))
-    @Test fun glucose_firstRun() = glucose(pumpFeeding(SensorState.OFF))
-    @Test fun glucose_sensorFeeding() = glucose(FakeGlucose(NewestReadings(ago(12), null, ago(2)), SensorState.PAIRED, ago(2).timeMs))
-    @Test fun glucose_shareFeeding() = minuteAgoShare().let { share ->
-        glucose(FakeGlucose(FakeGlucose.newest(share)), share, Made.notConnected)
-    }
-    @Test fun glucose_noReading() = glucose(FakeGlucose(sensor = SensorState.NOT_FOUND, sensorLastReadingAtMs = ago(45).timeMs), pump = Made.notConnected)
-    @Test fun glucose_warmingUp() = glucose(pumpFeeding(SensorState.WARMING_UP))
-    @Test fun glucose_sensorEnded() = glucose(pumpFeeding(SensorState.ENDED))
-    @Test fun glucose_noneYet() = glucose(pumpFeeding(SensorState.PAIRED, lastAgo = null))
-    /** No frame: the lock's Dexcom Share row lists "None yet"; the nearest frame is the Sensor row's in gs2-glucose-2. */
-    @Test fun glucose_shareNoneYet() = glucose(pumpFeeding(SensorState.PAIRED, lastAgo = 18), DexcomAccount.SignedIn(FakeDexcom.USERNAME, lastReading = null))
-    /** No frame: the lock's Pump row lists "None yet"; the nearest frame is the Sensor row's in gs2-glucose-2. */
-    @Test fun glucose_pumpNoneYet() = glucose(FakeGlucose(NewestReadings(null, null, ago(2)), SensorState.PAIRED, ago(2).timeMs))
-    @Test fun glucose_couldNotConnect() = glucose(pumpFeeding(SensorState.COULD_NOT_CONNECT))
-    @Test fun glucose_bluetoothOff() = glucose(pumpFeeding(SensorState.BLUETOOTH_OFF))
-    @Test fun glucose_bluetoothNotAllowed() = glucose(pumpFeeding(SensorState.NO_PERMISSION))
-    @Test fun glucose_forgetDialog() = glucose(pumpFeeding(SensorState.PAIRED, lastAgo = 18), screen = true) {
-        rule.onNodeWithText("Forget sensor").performClick()
-    }
-    @Test fun glucose_noKeys() = glucose(pumpFeeding(SensorState.NO_KEYS))
-    @Test fun glucose_shareWrongPassword() = glucose(pumpFeeding(SensorState.OFF), DexcomAccount.WrongPassword(FakeDexcom.USERNAME))
-    // dx1's other refusals and stopped readings, moved from Settings' Dexcom row to Glucose's Dexcom Share row.
-    @Test fun glucose_shareAccountLocked() = glucose(pumpFeeding(SensorState.OFF), DexcomAccount.AccountLocked(FakeDexcom.USERNAME))
-    @Test fun glucose_shareSignInRefused() = glucose(pumpFeeding(SensorState.OFF), DexcomAccount.SignInRefused(FakeDexcom.USERNAME))
-    @Test fun glucose_shareReadingsStopped() = DexcomAccount.SignedIn(FakeDexcom.USERNAME, Instant.ofEpochMilli(ago(20).timeMs), readingsStopped = true).let { share ->
-        glucose(FakeGlucose(FakeGlucose.newest(share, pump = ago(3)), SensorState.OFF), share)
-    }
+    // dv2-settings: Settings afterwards, and Dexcom Share refused.
+    @Test fun settings_dexcomShare() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(on = true)))
+    @Test fun settings_dexcomShareWrongPassword() = settings(SettingsStatus(ServiceState.Working("Connected")), DexcomAccount.WrongPassword(FakeDexcom.USERNAME), FakeTandemSource.synced())
+    // No frame: the lock's row words; the nearest is dv2-settings' Dexcom Share refused.
+    @Test fun settings_dexcomShareAccountLocked() = settings(SettingsStatus(ServiceState.Working("Connected")), DexcomAccount.AccountLocked(FakeDexcom.USERNAME), FakeTandemSource.synced())
+    @Test fun settings_dexcomShareSignInRefused() = settings(SettingsStatus(ServiceState.Working("Connected")), DexcomAccount.SignInRefused(FakeDexcom.USERNAME), FakeTandemSource.synced())
+    @Test fun settings_dexcomShareReadingsStopped() =
+        settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 20).copy(readingsStopped = true), FakeTandemSource.synced())
+    @Test fun settings_dexcomShareNoneYet() =
+        settings(SettingsStatus(ServiceState.Working("Connected")), DexcomAccount.SignedIn(FakeDexcom.USERNAME, lastReading = null), FakeTandemSource.synced())
 
     // Pair sensor, as gs2-pair-1 to -3 draw it, with the made-up code 4172.
     @Test fun pairSensor_entry() = pairSensor(FakeGlucose(), typed = "41")
@@ -283,12 +285,6 @@ class HarmonicPictureTests {
         }
     }
 
-    private fun pump(status: PumpStatus, tab: String) {
-        rule.setContent { HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), pump = FakePump(status)) }
-        rule.onNodeWithContentDescription(tab).performClick()
-        save()
-    }
-
     private fun pair(pairing: Pairing, typed: String = "", long: Boolean = false) {
         rule.setContent {
             HarmonicTheme {
@@ -310,16 +306,14 @@ class HarmonicPictureTests {
     /** Off, as it starts: Max on board and Largest dimmed. */
     @Test fun settings_suggestedBolusesOff() = page { SuggestedBolusesPage(FakeSuggestions(SuggestionSettings()), onBack = {}) }
 
-    /** Settings; Glucose's current source is the pump's reading [pumpAgo] minutes old, newer than Share's. */
-    private fun settings(status: SettingsStatus, dexcom: DexcomAccount, tandemSource: TandemSourceAccount? = null, suggestions: SuggestionsLink? = null, pumpAgo: Long = 3) {
+    /** Settings, with Dexcom Share's account [dexcom] at Now's clock. */
+    private fun settings(status: SettingsStatus, dexcom: DexcomAccount, tandemSource: TandemSourceAccount? = null, suggestions: SuggestionsLink? = null) {
         val nowMs = Instant.now().toEpochMilli()
-        val glucose = FakeGlucose(FakeGlucose.newest(dexcom, pump = FakeGlucose.reading(nowMs, pumpAgo)))
         rule.setContent {
             HarmonicApp(
                 pump = FakePump(Made.connected),
                 now = FakeNow(NowState(nowMs = nowMs)),
                 dexcom = FakeDexcom(dexcom),
-                glucose = glucose,
                 tandemSource = tandemSource?.let { FakeTandemSource(it) },
                 suggestions = suggestions,
                 preBolusTarget = FakePreBolusTarget(),
@@ -343,21 +337,20 @@ class HarmonicPictureTests {
 
     private fun ended(result: PairResult) = FakeGlucose(pairing = SensorPairing(NOW_MS - 11 * MIN, null, result))
 
-    /** Glucose at Now's made-up 2:30, Dexcom Share's account [dexcom]; [then] acts before the picture. */
-    private fun glucose(
-        glucose: FakeGlucose,
-        dexcom: DexcomAccount = DexcomAccount.SignedOut(),
-        pump: PumpStatus = Made.connected,
-        screen: Boolean = false,
-        then: () -> Unit = {},
-    ) {
+    /**
+     * The shell at Now's made-up 2:30 with a Day badge, the pump reporting [status] and glucose from
+     * [glucose], on the Devices tab; [then] acts before the picture.
+     */
+    private fun devices(status: PumpStatus, glucose: FakeGlucose, screen: Boolean = false, then: () -> Unit = {}) {
         rule.setContent {
-            HarmonicTheme {
-                Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
-                    GlucosePage(glucose, FakeDexcom(dexcom), FakePump(pump), Instant.ofEpochMilli(NOW_MS), onBack = {}, onPump = {}, onDexcomShare = {}, onPairSensor = {})
-                }
-            }
+            HarmonicApp(
+                badges = mapOf(Tab.Day to Badge.Count(1)),
+                pump = FakePump(status),
+                glucose = glucose,
+                now = FakeNow(NowState(nowMs = NOW_MS)),
+            )
         }
+        rule.onNode(hasContentDescription("Devices") or hasContentDescription("Devices, needs attention")).performClick()
         then()
         save(screen)
     }
@@ -421,7 +414,7 @@ class HarmonicPictureTests {
         save()
     }
 
-    private val Prefixes = listOf("shell_", "part_", "pump_", "pair_", "settings_", "dexcom_", "tandemSource_", "glucose_", "pairSensor_")
+    private val Prefixes = listOf("shell_", "part_", "devices_", "pair_", "settings_", "dexcom_", "tandemSource_", "pairSensor_")
 
     private fun save(screen: Boolean = false) {
         rule.waitForIdle()

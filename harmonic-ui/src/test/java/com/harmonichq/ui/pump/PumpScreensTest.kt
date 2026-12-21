@@ -22,7 +22,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** The Pump tab, pairing and Settings, driven through the shell as he would use them. */
+/** The Devices tab's Pump section, pairing and Settings, driven through the shell as he would use them. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
 class PumpScreensTest {
@@ -40,14 +40,14 @@ class PumpScreensTest {
     private fun openPairPump(pump: FakePump) {
         open(pump)
         rule.onNodeWithContentDescription("Devices, needs attention").performClick()
-        rule.onNodeWithText("Not connected").performClick()
+        rule.onNodeWithText("Pump connection").performClick()
         rule.onNodeWithText("Next").performClick()
     }
 
     private fun typed() = rule.onNodeWithContentDescription("Code").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     @Test
-    fun thePumpBadgeFollowsTheAlert() {
+    fun theDevicesBadgeFollowsTheAlert() {
         val pump = FakePump(Made.connected)
         open(pump)
         rule.onNodeWithContentDescription("Devices").assertExists()
@@ -60,10 +60,10 @@ class PumpScreensTest {
     }
 
     @Test
-    fun thePumpTabAsksThePumpWhenItOpens() {
+    fun theDevicesTabAsksThePumpWhenItOpens() {
         val pump = FakePump(Made.connected)
         open(pump)
-        // Now, the first tab, asks the pump for its values too; only the Pump tab reads the profile.
+        // Now, the first tab, asks the pump for its values too; only the Devices tab reads the profile.
         assertEquals(0, pump.profileReads)
         rule.onNodeWithContentDescription("Devices").performClick()
         rule.waitForIdle()
@@ -77,8 +77,7 @@ class PumpScreensTest {
         rule.onNodeWithContentDescription("Devices, needs attention").performClick()
         rule.onNodeWithText("As of 2:10 PM").assertExists()
         rule.onNodeWithText("142").assertExists()
-        rule.onNodeWithText("Connection").assertDoesNotExist()
-        rule.onNodeWithText("Not connected").performClick()
+        rule.onNodeWithText("Pump connection").performClick()
         rule.onNodeWithText("Before you pair").assertExists()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("Pair pump").assertExists()
@@ -88,7 +87,7 @@ class PumpScreensTest {
     fun theConnectionRowOpensPairingToo() {
         open(FakePump(Made.connected))
         rule.onNodeWithContentDescription("Devices").performClick()
-        rule.onNodeWithText("Connected").performClick()
+        rule.onNodeWithText("Pump connection").performClick()
         rule.onNodeWithText("Before you pair").assertExists()
     }
 
@@ -145,7 +144,7 @@ class PumpScreensTest {
     }
 
     @Test
-    fun pairingReturnsToPump() {
+    fun pairingReturnsToDevices() {
         val pump = FakePump(Made.notConnected)
         openPairPump(pump)
         rule.onNodeWithContentDescription("Code").performTextInput("417256")
@@ -237,8 +236,7 @@ class PumpScreensTest {
         open(FakePump(), settings = { SettingsStatus(watch = watch) })
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.onNodeWithText("Off").assertExists()
-        rule.onNodeWithText("Glucose").assertDoesNotExist()
-        rule.onNodeWithText("Dexcom").assertDoesNotExist()
+        rule.onNodeWithText("Dexcom Share").assertDoesNotExist()
         rule.onNodeWithText("Tandem Source").assertDoesNotExist()
         rule.onNodeWithText("Not built yet").assertDoesNotExist()
 
@@ -252,7 +250,7 @@ class PumpScreensTest {
     fun aStoppedServiceShowsItsState() {
         open(FakePump(), settings = { SettingsStatus(watch = ServiceState.Stopped("Not connected")) })
         rule.onNodeWithContentDescription("Settings").performClick()
-        // A row with a chevron, as s1-settings.png draws Watch alongside Glucose and Tandem Source.
+        // A row with a chevron, as s1-settings.png draws Watch alongside Dexcom Share and Tandem Source.
         rule.onNodeWithText("Watch").assertHasClickAction()
         rule.onNodeWithText("Not connected").assertExists()
     }
