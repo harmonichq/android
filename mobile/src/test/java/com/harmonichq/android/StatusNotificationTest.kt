@@ -3,6 +3,7 @@ package com.harmonichq.android
 import android.app.AlarmManager
 import android.app.Application
 import android.app.Notification
+import android.app.PendingIntent
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
@@ -20,6 +21,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,6 +110,11 @@ class StatusNotificationTest {
 
     @Test fun `it shows on the lock screen`() {
         assertEquals(Notification.VISIBILITY_PUBLIC, built().visibility)
+    }
+
+    @Test fun `tapping it opens what it was given`() {
+        val open = PendingIntent.getActivity(app, 0, Intent(Intent.ACTION_MAIN), PendingIntent.FLAG_IMMUTABLE)
+        assertSame(open, status.build(status.glance(2.45, true), open).contentIntent)
     }
 
     @Test fun `it is coloured in Now's Surface`() {
