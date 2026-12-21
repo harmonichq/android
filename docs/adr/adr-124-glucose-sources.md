@@ -94,7 +94,7 @@ This is not yet checked on Connor's pump. After merge he compares Now's arrow wi
 
 ## Consequences
 
-- The Dexcom page's "Last reading", and Settings' Dexcom row, show the newest reading from either source. That lasts until the screens that say which source is feeding exist (pieces 5 and 6 of #124). Until then "Last reading" can look fresh while Share itself is unasked or broken.
+- The Dexcom Share page's Last reading is Share's own newest reading; Glucose says which source gave the reading Now shows.
 - Pump readings enter harmonic-data's store under the "Dexcom" kind, as Share's do, until the pump's history replaces them (ADR 11 amendment's existing rule).
 - A reading the pump missed, while Share is signed out and no sensor is paired, is a gap until the pump's history fills it.
 - Not covered: Libre through the pump, any sensor other than G6 and G7, mmol/L, and glucose alarms.

@@ -31,6 +31,8 @@ class GlucoseDexcomLinkTest {
     private val signIns = mutableListOf<Pair<String, String>>()
     private var answer: (() -> Unit)? = null
     private var signOuts = 0
+    /** Share's own newest reading, as the store would give it. */
+    private var shareNewest: GlucoseReading? = null
 
     private fun link() = GlucoseDexcomLink(
         feed = feed,
@@ -38,7 +40,9 @@ class GlucoseDexcomLinkTest {
         username = stored,
         signInWith = { u, p, answered -> signIns += u to p; answer = answered },
         signOutWith = { signOuts++ },
+        shareNewest = { shareNewest },
         scope = CoroutineScope(Dispatchers.Unconfined),
+        io = Dispatchers.Unconfined,
     )
 
     /** Made up. */
@@ -55,6 +59,7 @@ class GlucoseDexcomLinkTest {
         state.value = FeedState.WORKING
         val link = link()
         assertEquals(DexcomAccount.SignedIn("pat.example", null), link.account)
+        shareNewest = reading
         feed.changes.value = reading
         assertEquals(DexcomAccount.SignedIn("pat.example", Instant.ofEpochMilli(reading.timeMs)), link.account)
     }
@@ -62,6 +67,7 @@ class GlucoseDexcomLinkTest {
     @Test
     fun aFeedThatStoppedKeepsTheOldReadingAndSaysSo() {
         stored.value = "pat.example"
+        shareNewest = reading
         feed.changes.value = reading
         state.value = FeedState.WORKING
         val link = link()
@@ -72,6 +78,17 @@ class GlucoseDexcomLinkTest {
         }
         state.value = FeedState.WORKING
         assertEquals(DexcomAccount.SignedIn("pat.example", at), link.account)
+    }
+
+    @Test
+    fun lastReadingIsSharesNewestNotANewerPumpReading() {
+        stored.value = "pat.example"
+        state.value = FeedState.WORKING
+        shareNewest = reading
+        val link = link()
+        // Made up: the pump's reading, five minutes after Share's.
+        feed.changes.value = reading.copy(timeMs = reading.timeMs + 300_000L)
+        assertEquals(DexcomAccount.SignedIn("pat.example", Instant.ofEpochMilli(reading.timeMs)), link.account)
     }
 
     @Test
