@@ -135,6 +135,8 @@ Amended 2026-12-17 (#59). Each move says where he went.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6a order: Dexcom Share is asked when the pump is late and no sensor can be asked (none paired, a pairing running, Bluetooth off or not allowed), and also after the paired sensor's last read missed, until a sensor read succeeds. Replaces "when the pump is late and no sensor is paired" in Glucose sources.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority: added the date to each line under Glucose sources' Approved screens (" — locked 2026-12-20" at the line's end), so each screen's line carries its lock. The lock is the coordinator's, as the paragraph above those lines says, not Connor's own "locked".
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6a code review: a wording correction, nothing visual. Glucose sources' first paragraph now says the sensor is read when the pump's reading is late or no pump is connected, as built; it said only "when the pump's reading is late".
+- 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6b order: until the phone's sensor link has loaded, just after the app starts, Glucose's Sensor row shows no value and neither Pair sensor nor Forget sensor; when loading fails (a phone with no Bluetooth) that lasts for the whole process. Adds to "No loading state" on Glucose.
+- 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6b plan review: the Sensor row's age is the time of the last reading the paired sensor gave the phone, whether or not the store still holds it as the sensor's (the pump's copy of a reading replaces the sensor's); "None yet" there means a paired sensor that has given the phone no reading yet. No new word on screen. Replaces "the store's newest reading per source" for Sensor in Served vocabulary.
 ## Suggested boluses (issue #53), locked 2026-12-17
 oref0 (`docs/oref0.md`) suggests small boluses beside Control-IQ. The pump takes no temp basal from Harmonic, and nothing doses without his tap. Pictures: `mockups/now/sg4-final.png`, drawn by `mockups/suggest.py`; every value in them is made up.
 - When: oref0 runs on each new reading. A suggestion starts when it suggests 0.05 U or more. Back-to-back readings with a suggestion are one suggestion whose amount updates in place; it ends when oref0 suggests nothing.
@@ -287,7 +289,7 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 
 ### Served vocabulary
 - Current source — the source of the reading Now shows: PUMP, SENSOR or SHARE (the store's source column, piece 3; SENSOR from piece 4c).
-- Pump, Sensor, Dexcom Share ages and None yet — the store's newest reading per source (piece 6 reads it).
+- Pump and Dexcom Share ages and None yet — the store's newest reading per source (piece 6 reads it). Sensor's age and None yet — SensorDirect's last reading time for the paired sensor, kept in the store or not (piece 6 reads it).
 - Not connected — PumpLink's connection (shipped).
 - Not signed in, Wrong password, Account locked, Sign-in refused — DexcomAccount (shipped).
 - Off — SensorDirect: no sensor paired (4b).
@@ -296,7 +298,7 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 - Pair sensor's ends: Code didn't work, Sensor not found, Couldn't pair, Bluetooth off, Bluetooth not allowed — pair(code)'s result: wrong code (search ended, a sensor found, none accepted the code); not found; bond declined, failed or never completed (a refused key shows only this way, per 4a), sign-on stalled, scan could not start, or pairing not saved; Bluetooth off; no permission (4b). A failed or stopped pair() leaves the earlier sensor paired, and it is read again once pairing ends; it is replaced only on success.
 - Looking for sensor, Waiting for approval, Checking code — SensorDirect's pairing stage (4b).
 - Minutes since pairing began — SensorDirect's pairing start time (4b).
-- Stop the Dexcom app — whether the Dexcom G7 app (package `com.dexcom.g7`, to confirm on Connor's phone) is installed; needs a `<queries>` entry in mobile's manifest (piece 6).
+- Stop the Dexcom app — whether the Dexcom G7 app (package `com.dexcom.g7`, still to confirm on Connor's phone; mobile's manifest queries it) is installed; needs a `<queries>` entry in mobile's manifest (piece 6).
 
 ### Allowed strings
 - On your phone

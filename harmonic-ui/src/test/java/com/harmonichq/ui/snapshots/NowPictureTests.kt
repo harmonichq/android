@@ -1,7 +1,12 @@
 package com.harmonichq.ui.snapshots
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,6 +22,7 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
+import com.harmonichq.ui.glucose.FakeGlucose
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
@@ -68,6 +74,22 @@ class NowPictureTests {
     /** Dexcom's LOW, under 40: no number. Not in the design. */
     @Test fun now_dexcomLow() = now(dexcomLow())
     @Test fun now_hours24() = now(inRange()) { rule.onNodeWithText("24h").performClick() }
+    // The reading as Glucose's button (gs2-now): pressed, and focused from a keyboard.
+    @Test fun now_readingPressed() = now(inRange()) {
+        rule.mainClock.autoAdvance = false
+        rule.onNode(opensGlucose).performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(200)
+    }
+    @Test fun now_readingFocused() = now(inRange()) {
+        // Compose draws focus only in keyboard input mode, which under Robolectric neither a test key
+        // event nor Instrumentation.setInTouchMode reaches: leave touch mode as a hardware key would.
+        rule.runOnUiThread {
+            val decor = rule.activity.window.decorView
+            val root = decor.javaClass.getMethod("getViewRootImpl").invoke(decor)
+            root.javaClass.getDeclaredMethod("ensureTouchMode", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(root, false)
+        }
+        rule.onNode(opensGlucose).performSemanticsAction(SemanticsActions.RequestFocus)
+    }
 
     // A suggestion, as in sg4-final.
     @Test fun now_suggested() = now(inRange().copy(suggestion = suggested()))
@@ -201,10 +223,15 @@ class NowPictureTests {
         rule.onNodeWithText("Log").performClick()
     }
 
-    /** Now over [pump], connected unless it says otherwise, so the Pump tab's "!" shows only when it is not. */
-    private fun now(state: NowState, pump: PumpStatus = connected(), act: (FakeNow) -> Unit = {}) {
+    private val opensGlucose = SemanticsMatcher("opens Glucose") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Glucose" }
+
+    /**
+     * Now over [pump], connected unless it says otherwise, so the Pump tab's "!" shows only when it is
+     * not. Its reading is Glucose's button, as in the app.
+     */
+    private fun now(state: NowState, pump: PumpStatus = connected(), glucose: FakeGlucose = FakeGlucose(), act: (FakeNow) -> Unit = {}) {
         val link = FakeNow(state)
-        rule.setContent { HarmonicApp(pump = FakePump(pump), now = link) }
+        rule.setContent { HarmonicApp(pump = FakePump(pump), now = link, glucose = glucose) }
         act(link)
         // A request still with the pump: move on until its ring shows an arc.
         if (link.hold != null) rule.mainClock.advanceTimeBy(600)

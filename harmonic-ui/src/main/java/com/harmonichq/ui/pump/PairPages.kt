@@ -117,20 +117,15 @@ fun PairPumpPage(
                 Step(2, "Turn on Mobile Connection", divider = true)
                 Step(3, "Tap Pair Device", divider = true)
             }
-            val (label, amber) = when (pairing) {
-                Pairing.CodeDidNotWork -> "Code didn't work" to true
-                Pairing.CouldNotConnect -> "Couldn't connect" to true
-                else -> "Code" to false
-            }
-            Text(
-                label,
-                style = if (amber) HarmonicType.Secondary.copy(color = HarmonicColors.Amber, fontWeight = FontWeight.Medium) else HarmonicType.Secondary,
-                modifier = Modifier.padding(top = 20.dp, bottom = 8.dp),
-            )
             when (pairing) {
-                Pairing.Connecting -> Connecting()
+                Pairing.CodeDidNotWork -> CodeLabel("Code didn't work", amber = true)
+                Pairing.CouldNotConnect -> CodeLabel("Couldn't connect", amber = true)
+                else -> CodeLabel("Code")
+            }
+            when (pairing) {
+                Pairing.Connecting -> Progress("Connecting")
                 else -> {
-                    CodeField(code, long, onChange = {
+                    CodeField(code, long, boxes = ShortCode, onChange = {
                         code = it
                         if (it.length == if (long) LongCode else ShortCode) onCode(it, long)
                     })
@@ -152,25 +147,33 @@ fun PairPumpPage(
     }
 }
 
-/** "Connecting", with a spinner, in the boxes' place. No button: success returns to Pump by itself. */
+/**
+ * [text], such as "Connecting", with a spinner, in the boxes' place, and the [minutes] it has taken
+ * in grey when given. No button: success moves on by itself.
+ */
 @Composable
-private fun Connecting() {
+internal fun Progress(text: String, minutes: String? = null) {
     Row(
         Modifier.fillMaxWidth().height(60.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         CircularProgressIndicator(color = HarmonicColors.Primary, trackColor = HarmonicColors.Rule, strokeWidth = 3.dp, modifier = Modifier.size(24.dp))
-        Text("Connecting", style = HarmonicType.Body)
+        Text(text, style = HarmonicType.Body)
+        if (minutes != null) Text(minutes, style = HarmonicType.Secondary)
     }
 }
 
-/** The code: six boxes for digits, or one wide field for the 16-character code. */
+/**
+ * The code: [boxes] boxes for digits, or one wide field for the 16-character code. The box the next
+ * digit goes in is outlined in Primary; with every box filled, the last one is. [description] names
+ * the field to a screen reader.
+ */
 @Composable
-private fun CodeField(code: String, long: Boolean, onChange: (String) -> Unit) {
+internal fun CodeField(code: String, long: Boolean, boxes: Int, description: String = "Code", onChange: (String) -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(long) { runCatching { focus.requestFocus() } }
-    val max = if (long) LongCode else ShortCode
+    val max = if (long) LongCode else boxes
     BasicTextField(
         value = code,
         onValueChange = { typed ->
@@ -184,7 +187,7 @@ private fun CodeField(code: String, long: Boolean, onChange: (String) -> Unit) {
         } else {
             KeyboardOptions(keyboardType = KeyboardType.NumberPassword)
         },
-        modifier = Modifier.fillMaxWidth().focusRequester(focus).noAutofill().semantics { contentDescription = "Code" },
+        modifier = Modifier.fillMaxWidth().focusRequester(focus).noAutofill().semantics { contentDescription = description },
         decorationBox = {
             if (long) {
                 Box(
@@ -201,8 +204,8 @@ private fun CodeField(code: String, long: Boolean, onChange: (String) -> Unit) {
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    repeat(ShortCode) { i ->
-                        val active = i == code.length
+                    repeat(boxes) { i ->
+                        val active = i == code.length || (code.length == boxes && i == boxes - 1)
                         Box(
                             Modifier.weight(1f).height(60.dp)
                                 .background(HarmonicColors.Rail, RoundedCornerShape(12.dp))
@@ -211,7 +214,7 @@ private fun CodeField(code: String, long: Boolean, onChange: (String) -> Unit) {
                         ) {
                             when {
                                 i < code.length -> Text(code[i].toString(), style = HarmonicType.Title.copy(fontSize = 28.sp))
-                                active -> Caret()
+                                i == code.length -> Caret()
                             }
                         }
                     }
@@ -224,26 +227,41 @@ private fun CodeField(code: String, long: Boolean, onChange: (String) -> Unit) {
 @Composable
 private fun Caret() = Box(Modifier.padding(start = 2.dp).width(2.dp).height(28.dp).background(HarmonicColors.Primary))
 
+/** The code's grey label, or in its place why the last try ended, in amber. */
+@Composable
+internal fun CodeLabel(text: String, amber: Boolean = false, top: Dp = 20.dp) {
+    Text(
+        text,
+        style = if (amber) HarmonicType.Secondary.copy(color = HarmonicColors.Amber, fontWeight = FontWeight.Medium) else HarmonicType.Secondary,
+        modifier = Modifier.padding(top = top, bottom = 8.dp),
+    )
+}
+
 /** A grey heading over a card of steps. */
 @Composable
-private fun Group(text: String, top: Dp) {
+internal fun Group(text: String, top: Dp) {
     Text(text, style = HarmonicType.Secondary, modifier = Modifier.padding(top = top, bottom = 8.dp))
 }
 
-/** One numbered step: what to do, where, and an Open button when the phone can take him there. */
+/**
+ * One step: its number, what to do, where, and an Open button when the phone can take him there. A
+ * step with no [n] is the only one and draws no number.
+ */
 @Composable
-private fun Step(n: Int, title: String, where: String? = null, onOpen: (() -> Unit)? = null, divider: Boolean = false) {
+internal fun Step(n: Int?, title: String, where: String? = null, onOpen: (() -> Unit)? = null, divider: Boolean = false) {
     if (divider) HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = 1.dp, color = HarmonicColors.Rule)
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = if (where != null) 14.dp else 13.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(
-            n.toString(),
-            style = HarmonicType.Body.copy(fontSize = 16.sp, lineHeight = 22.sp, color = HarmonicColors.Primary, fontWeight = FontWeight.SemiBold),
-            modifier = Modifier.width(10.dp).align(Alignment.Top),
-        )
+        if (n != null) {
+            Text(
+                n.toString(),
+                style = HarmonicType.Body.copy(fontSize = 16.sp, lineHeight = 22.sp, color = HarmonicColors.Primary, fontWeight = FontWeight.SemiBold),
+                modifier = Modifier.width(10.dp).align(Alignment.Top),
+            )
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = HarmonicType.Body.copy(fontSize = 16.sp, lineHeight = 22.sp, fontWeight = if (where != null) FontWeight.Medium else FontWeight.Normal))
             if (where != null) {
@@ -280,7 +298,7 @@ private fun openTslimApp(context: Context) {
     )
 }
 
-private fun open(context: Context, intent: Intent) {
+internal fun open(context: Context, intent: Intent) {
     try {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {

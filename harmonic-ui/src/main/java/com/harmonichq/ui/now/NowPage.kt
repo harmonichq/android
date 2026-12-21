@@ -36,7 +36,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.FocusInteraction
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.invalidateDraw
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
@@ -67,10 +80,11 @@ private val HOURS = listOf(3, 6, 12, 24)
  * Now: the reading with its arrow and age, the chart, insulin on board, the last bolus and
  * the basal rate, then Bolus and Log carbs side by side. On board, the last bolus, the basal
  * rate and the connection are [pump]'s, as the Pump tab reads them. [panels] opens Bolus and
- * Log carbs over it, and over the tabs. "Pump not connected" opens the Pump tab, [onPump].
+ * Log carbs over it, and over the tabs. "Pump not connected" opens the Pump tab, [onPump]. With
+ * [onGlucose], the reading is a button that opens Glucose.
  */
 @Composable
-internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onPump: () -> Unit) {
+internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onPump: () -> Unit, onGlucose: (() -> Unit)? = null) {
     // While the app is in front, as the Pump tab reads; not in the background. The clock and the
     // bolus in progress each second, the pump's values each minute.
     KeepNowCurrent(link)
@@ -89,7 +103,7 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
         TopBar("Now", onSettings)
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                Reading(model)
+                Reading(model, onGlucose)
                 GlucoseChart(model, hours, Modifier.padding(top = 8.dp).fillMaxWidth().weight(1f))
                 HoursPicker(hours) { hours = it }
                 if (model.pump.connected) InsulinRow(model) else NotConnected(onPump)
@@ -164,9 +178,22 @@ private fun Ended(p: PreBolus, panels: NowPanels, modifier: Modifier) {
 /** The "Pre-bolus ended" bar, as `mockups/prebolus.py` draws it. */
 private val EndedBar = Color(0xFF3A3430)
 
-/** The number and its arrow, or two amber dashes; then its age, or "No reading". */
+/**
+ * The number and its arrow, or two amber dashes; then its age, or "No reading". With [onGlucose] the
+ * whole of it is one button, its screen-reader action "Glucose", drawn as before until pressed or focused.
+ */
 @Composable
-private fun Reading(model: NowModel) {
+private fun Reading(model: NowModel, onGlucose: (() -> Unit)?) {
+    val button = if (onGlucose == null) {
+        Modifier
+    } else {
+        Modifier.clickable(interactionSource = null, indication = ReadingIndication, onClickLabel = "Glucose", role = Role.Button, onClick = onGlucose)
+    }
+    Column(button) { ReadingContent(model) }
+}
+
+@Composable
+private fun ReadingContent(model: NowModel) {
     Row(Modifier.height(76.dp), verticalAlignment = Alignment.CenterVertically) {
         if (model.level == Level.None || model.number == null) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -195,6 +222,50 @@ private fun Reading(model: NowModel) {
         style = HarmonicType.Secondary.copy(color = if (late) HarmonicColors.Amber else HarmonicColors.Meta),
         modifier = Modifier.padding(top = 4.dp),
     )
+}
+
+/**
+ * Now's reading as a button (gs2-now): a light tint behind it while pressed and a Primary outline while
+ * focused, each drawn just outside it, so the reading itself never moves.
+ */
+private object ReadingIndication : IndicationNodeFactory {
+    override fun create(interactionSource: InteractionSource): DelegatableNode = Node(interactionSource)
+    override fun equals(other: Any?) = other === this
+    override fun hashCode() = javaClass.hashCode()
+
+    private val Pressed = HarmonicColors.Ink.copy(alpha = 0.08f)
+
+    private class Node(private val source: InteractionSource) : Modifier.Node(), DrawModifierNode {
+        private var pressed = false
+        private var focused = false
+
+        override fun onAttach() {
+            coroutineScope.launch {
+                var presses = 0
+                var focuses = 0
+                source.interactions.collect { i ->
+                    when (i) {
+                        is PressInteraction.Press -> presses++
+                        is PressInteraction.Release, is PressInteraction.Cancel -> presses--
+                        is FocusInteraction.Focus -> focuses++
+                        is FocusInteraction.Unfocus -> focuses--
+                    }
+                    pressed = presses > 0
+                    focused = focuses > 0
+                    invalidateDraw()
+                }
+            }
+        }
+
+        override fun ContentDrawScope.draw() {
+            val out = Offset(10.dp.toPx(), 6.dp.toPx())
+            val box = Size(size.width + 2 * out.x, size.height + 2 * out.y)
+            val corner = CornerRadius(12.dp.toPx())
+            if (pressed) drawRoundRect(Pressed, -out, box, corner)
+            drawContent()
+            if (focused) drawRoundRect(HarmonicColors.Primary, -out, box, corner, style = Stroke(2.dp.toPx()))
+        }
+    }
 }
 
 /** 3h, 6h, 12h and 24h. */
