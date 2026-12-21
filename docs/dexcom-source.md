@@ -1,6 +1,6 @@
 # Reading Dexcom on the phone
 
-2026-12-16, for issue 4 (A2). Connor chose Dexcom Share as the only source of glucose: "Share only. In theory, this app could become my one diabetes app on my phone." Share needs internet. With no signal on the phone, no new readings come in and the watch stops updating. Connor accepted that. On 2026-12-20 this decision was replaced by `docs/adr/adr-124-glucose-sources.md` (issue 124): the pump's readings come first, and Share is the last fallback, asked when the pump's reading is late.
+2026-12-16, for issue 4 (A2). Connor chose Dexcom Share as the only source of glucose: "Share only. In theory, this app could become my one diabetes app on my phone." Share needs internet. With no signal on the phone, no new readings come in and the watch stops updating. Connor accepted that. On 2026-12-20 this decision was replaced by `docs/adr/adr-124-glucose-sources.md` (issue 124): the pump's readings come first, and Share is the last fallback, asked when the pump's reading is late or no pump is connected, and only while no sensor can be asked or its last read missed.
 
 Each fact below is marked **confirmed**, with the page that says it, or **guess**. No request was ever sent to Dexcom while building this; every test talks to a fake server.
 

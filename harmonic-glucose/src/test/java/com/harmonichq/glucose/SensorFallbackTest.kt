@@ -452,6 +452,23 @@ class SensorFallbackTest {
         )
     }
 
+    @Test fun bluetoothOffDuringARead_sharesMeanwhile_thenAsksTheSensorAgain() {
+        pair()
+        signIn()
+        advanceTo(at(1))
+        usePump()
+        runUntil(at(8))
+        assertEquals(listOf(at(7, 20)), calls())
+        radio.setAdapter(false) // the read ends, storing nothing
+        runUntil(at(9))
+        // Settled 4: no sensor can be asked, so Share is, at the next planned ask.
+        assertEquals(listOf(at(8, 20)), shareAsks)
+        radio.setAdapter(true)
+        runUntil(at(10))
+        // The stopped read counts as no miss: the first decision after Bluetooth is back, T + 9 min 20 s, asks the sensor.
+        assertEquals(listOf(at(7, 20), at(9, 20)), calls())
+    }
+
     // The spacing after misses
 
     /** Asserts the scanning limits of settled 6 from the first call [first] to 4 h after it. */

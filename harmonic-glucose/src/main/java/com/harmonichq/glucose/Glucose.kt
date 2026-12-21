@@ -67,6 +67,9 @@ object Glucose {
 
         /** Its outcome is counted: a success, a miss, or no miss. */
         var settled = false
+
+        /** It was stopped with the sensor no longer askable, as Bluetooth turning off ends a read: no miss, and the next may come at once. */
+        var stopped = false
     }
 
     // When the sensor may be called again and whether Share covers for it (ADR 124): in memory only,
@@ -322,6 +325,14 @@ object Glucose {
         val pumpAsked = isDue(newest) && (wait == null || wait.newestMs != newest?.timeMs || at >= wait.until)
         if (pumpAsked) askPump(app, pump, at, newest)
         val sensor = askableSensor(app)
+        val call = sensorCall
+        if (sensor == null && call != null && sensorOutstanding(at)) {
+            // A read the sensor can no longer finish, such as one Bluetooth turning off ended, is no miss.
+            call.settled = true
+            call.stopped = true
+            sensorMisses = 0
+            shareCovers = false
+        }
         if (sensor != null) {
             settleSensor(at, sensor.state.value)
             if (!sensorOutstanding(at) && at >= maxOf(sensorCallAt(store, at), sensorAllowedAt())) {
@@ -464,7 +475,7 @@ object Glucose {
     private fun succeeded(call: SensorCall) = sensorKeptAt?.let { it >= call.at } == true
 
     /**
-     * When the spacing allows the next call, on the elapsed-time clock: at once after a success, otherwise
+     * When the spacing allows the next call, on the elapsed-time clock: at once after a success or a stopped call, otherwise
      * [SENSOR_FETCH_MAX_MS] and the rest for the misses after the last call, or the rest after a restart's miss.
      */
     private fun sensorAllowedAt(): Long {
@@ -472,7 +483,7 @@ object Glucose {
         val rest = SENSOR_REST_MS[minOf(sensorMisses, SENSOR_REST_MS.size - 1)]
         return when {
             call == null -> restartMissAt?.let { it + rest } ?: Long.MIN_VALUE
-            succeeded(call) -> Long.MIN_VALUE
+            succeeded(call) || call.stopped -> Long.MIN_VALUE
             else -> call.at + SENSOR_FETCH_MAX_MS + rest
         }
     }
@@ -526,8 +537,8 @@ object Glucose {
     /** The coordinator's ruling of 2026-12-20: a read starts this long before the sensor's expected reading. */
     private const val SENSOR_LEAD_MS = 30_000L
 
-    /** A window stays open this long after an expected reading: SensorDirect's SCAN_TAIL_MS (piece 4c). */
-    private const val SENSOR_WINDOW_TAIL_MS = 45_000L
+    /** A window stays open this long after an expected reading: the read's own scan tail (piece 4c). */
+    private const val SENSOR_WINDOW_TAIL_MS = SensorDirect.SCAN_TAIL_MS
 
     /** A fetch has ended by then: its wake lock, the 11-min search and 2 min for an open link (SensorDirect). */
     private const val SENSOR_FETCH_MAX_MS = SensorDirect.FETCH_WAKE_LOCK_MS
