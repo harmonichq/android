@@ -7,6 +7,7 @@
     <cloud-backup>
         <!-- Harmonic: never back up or transfer the Dexcom or Tandem Source sign-in or the glucose readings. -->
         <exclude domain="root" path="no_backup/dexcom-share-login.bin"/>
+        <exclude domain="root" path="no_backup/g7-sensor.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-account.json"/>
         <exclude domain="database" path="harmonic-glucose.db"/>
@@ -17,6 +18,7 @@
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="no_backup/dexcom-share-login.bin"/>
+        <exclude domain="root" path="no_backup/g7-sensor.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-account.json"/>
         <exclude domain="database" path="harmonic-glucose.db"/>

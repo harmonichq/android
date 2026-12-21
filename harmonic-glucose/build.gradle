@@ -19,6 +19,8 @@ android {
         unitTests {
             includeAndroidResources = true
             all {
+                // As in mobile/build.gradle: bcprov-jdk14 clashes with Robolectric's own BouncyCastle; bcprov-jdk18on stands in.
+                classpath = classpath.filter { !it.name.startsWith('bcprov-jdk14') }
                 if (System.getenv('CI') == 'true') {
                     systemProperty 'robolectric.offline', 'true'
                     systemProperty 'robolectric.dependency.dir', "${System.getProperty('user.home')}/.robolectric"
@@ -30,6 +32,8 @@ android {
 
 dependencies {
     implementation project(path: ':harmonic-secrets')
+    implementation project(path: ':harmonic-g7')
+    implementation 'com.github.weliem:blessed-android:2.4.0'
     implementation 'androidx.core:core-ktx:1.15.0'
     implementation 'com.jakewharton.timber:timber:5.0.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
@@ -40,4 +44,7 @@ dependencies {
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
     // NanoHTTPD: the fake Dexcom Share server the tests talk to (also used by :db's tests).
     testImplementation 'org.nanohttpd:nanohttpd:2.3.1'
+    // The fake G7 with made-up keys, and the BouncyCastle its sign-on needs under Robolectric.
+    testImplementation testFixtures(project(':harmonic-g7'))
+    testImplementation 'org.bouncycastle:bcprov-jdk18on:1.77'
 }

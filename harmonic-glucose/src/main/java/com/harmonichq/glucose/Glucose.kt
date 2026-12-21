@@ -8,6 +8,11 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import com.harmonichq.g7.G7Keys
+import com.harmonichq.g7.keks.util.Log
+import com.harmonichq.glucose.sensor.BlessedSensorRadio
+import com.harmonichq.glucose.sensor.SensorDirect
+import com.harmonichq.glucose.sensor.SensorStore
 import com.harmonichq.glucose.share.LoginStore
 import com.harmonichq.glucose.share.ShareClient
 import com.harmonichq.glucose.share.ShareFeed
@@ -17,6 +22,7 @@ import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.function.BiConsumer
 
 /**
  * The phone's one glucose feed. Call [start] from a running foreground
@@ -30,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 object Glucose {
     @Volatile private var store: ReadingStore? = null
     @Volatile private var share: ShareFeed? = null
+    @Volatile private var sensor: SensorDirect? = null
 
     /** Asks the pump for its current reading; false when no pump is connected. Null when none is registered. */
     @Volatile private var pump: (() -> Boolean)? = null
@@ -78,19 +85,43 @@ object Glucose {
             }.also { share = it }
         }
 
+    /**
+     * The phone's own link to a G7: pairing it, forgetting it, and its state. Off in a build made
+     * without the G7 keys.
+     */
+    fun sensor(context: Context): SensorDirect =
+        sensor ?: synchronized(this) {
+            sensor ?: context.applicationContext.let { app ->
+                useTimberForG7Log()
+                SensorDirect(
+                    keys = G7Keys.bundled(),
+                    store = SensorStore(File(app.noBackupFilesDir, SensorStore.FILE_NAME), SensorStore::keystoreKey),
+                    radio = BlessedSensorRadio(app),
+                    wakeLock = app.getSystemService(PowerManager::class.java)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:g7"),
+                )
+            }.also { sensor = it }
+        }
+
+    /** Sends harmonic-g7's log lines to Timber, under their own tag. They name steps and failure kinds, never a key or the code. */
+    internal fun useTimberForG7Log() {
+        Log.sink = BiConsumer { tag, message -> Timber.tag(tag).d("%s", message) }
+    }
+
     private fun readings(context: Context): ReadingStore =
         store ?: synchronized(this) {
             store ?: ReadingStore(context.applicationContext).also { store = it }
         }
 
     /**
-     * Tests put in a store and a Share feed that talks to a fake server, and forget any planned ask
-     * and any pump, as after the app restarts.
+     * Tests put in a store and a Share feed that talks to a fake server, and forget any planned ask,
+     * any pump and the sensor link, as after the app restarts.
      */
     internal fun useForTesting(share: ShareFeed?, store: ReadingStore?, clock: () -> Long = System::currentTimeMillis) {
         this.share = share
         this.store = store
         this.clock = clock
+        sensor = null
         pump = null
         pumpWait = null
         shareNotBefore = null

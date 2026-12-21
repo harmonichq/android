@@ -19,7 +19,7 @@ Before this change nothing asked the pump for its current reading in the backgro
 ### Where readings come from
 
 1. **The pump first.** The phone asks the pump for its current reading just after each one is due, and keeps the G6/G7 readings from the pump's history.
-2. **When the pump's reading is late: the sensor directly**, if a sensor is paired. That link is built in a later piece of #124. It is off until keys are imported and a sensor is paired.
+2. **When the pump's reading is late: the sensor directly**, if a sensor is paired. That link is built in a later piece of #124. It is off in a build made without the G7 keys, which are added when the app is built and never committed (issue 124 decision, https://github.com/harmonichq/android/issues/124#issuecomment-7893768324), and until a sensor is paired.
 3. **Otherwise, Dexcom Share**, if Connor is signed in.
 
 Share stays. Removing it is a later ticket. Holding the sensor directly all the time is not built.
