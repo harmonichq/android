@@ -39,7 +39,8 @@ import kotlin.random.Random
  * this phone, (1, 1) one already bonded, (0, 1) bonded but not authenticated, (0, 0) neither, (1, 3) asking
  * for a refresh. [code] is the sensor's own code. [refuseCertificate] 1 or 2 refuses that certificate;
  * [refuseSigning] refuses the request to sign. [sharedKey] is the key an already-bonded sensor shares with
- * the phone. [reading] and [backfill] are what it serves after sign-on.
+ * the phone. [reading] and [backfill] are what it serves after sign-on; its `59` answer to a backfill
+ * request comes after the first [backfillAnswerAt] backfill readings.
  */
 class FakeG7(
     code: String,
@@ -50,6 +51,7 @@ class FakeG7(
     sharedKey: ByteArray? = null,
     private val reading: Served = Served(secondsSinceStart = 86_400, ageSeconds = 4, mgdl = 112, rate = -12, state = G7SensorState.Ok),
     private val backfill: List<Served> = emptyList(),
+    private val backfillAnswerAt: Int = backfill.size,
 ) {
     /** A reading the fake serves, in the sensor's own units. */
     data class Served(val secondsSinceStart: Long, val ageSeconds: Int = 0, val mgdl: Int, val rate: Int, val state: G7SensorState)
@@ -207,8 +209,8 @@ class FakeG7(
         0x59 -> {
             val range = ByteBuffer.wrap(bytes, 1, 8).order(ByteOrder.LITTLE_ENDIAN)
             backfillRequested = (range.int.toLong() and 0xffffffffL) to (range.int.toLong() and 0xffffffffL)
-            backfill.map { G7Characteristic.Backfill to backfillRecord(it) } +
-                (G7Characteristic.Control to byteArrayOf(0x59, 0x00))
+            val records = backfill.map { G7Characteristic.Backfill to backfillRecord(it) }
+            records.take(backfillAnswerAt) + (G7Characteristic.Control to byteArrayOf(0x59, 0x00)) + records.drop(backfillAnswerAt)
         }
         else -> emptyList()
     }

@@ -10,7 +10,7 @@ The sign-on needs three key values. They are never committed (docs/HARMONIC.md, 
 
 1. On a Mac, from the repository root, run `swift harmonic-g7/get-g7-keys.swift`. It downloads that QR, checks it, and writes its text to `harmonic-g7/g7-keys.txt`, which Git ignores. It prints the three values' lengths, the file's SHA-256 and its path, never a value.
 2. If the download fails, save the QR image by hand and pass its path: `swift harmonic-g7/get-g7-keys.swift ~/Downloads/G7_keks_QR.png`.
-3. If no image can be had, paste xDrip's `xdp2:` text into `harmonic-g7/g7-keys.txt` by hand. The app checks it when it starts.
+3. If no image can be had, paste xDrip's `xdp2:` text into `harmonic-g7/g7-keys.txt` by hand. The app checks it the first time the direct link is used; a file that fails a check leaves the build with no keys.
 
 The next build carries the keys. **A build with the keys must not be published.** CI has no key file, so every CI build, and every published APK, has none, and its direct link stays off.
 
@@ -47,7 +47,8 @@ The plugin accepts any answer to the signed challenge and goes on to the bond. A
 - The phone writes `4e` to Control and reads the current reading back (EGlucoseRxMessage2, 19 bytes or more). Confirmed: g5model/Ob1G5StateMachine.java 703; g5model/EGlucoseTxMessage.java; g5model/EGlucoseRxMessage2.java.
 - A reading carries the sensor's seconds since start, its age in seconds, glucose in mg/dL (12 bits), the state byte and the rate in tenths of mg/dL per minute (127: none). Confirmed: g5model/EGlucoseRxMessage2.java, BaseGlucoseRxMessage.java `getTrend`. The glucose is used only in states Ok and NeedsCalibration. Confirmed: g5model/CalibrationState.java `usableGlucose`.
 - A backfill is asked for with `59`, then the start and end in the sensor's seconds since start (little-endian 32-bit each). Confirmed: g5model/BackFillTxMessage2.java. The readings arrive on the Backfill characteristic, 9 bytes each: time (32-bit), glucose (12 bits of 16), state, one more byte, rate. Confirmed: g5model/BackFillStream.java (`pushNew` stream type 1, `decode`); Ob1G5StateMachine.java 1971–1990.
-- xDrip hangs up once the backfill stream has been quiet for half a second; it reads the sensor's `59` on Control only as its request answered. Confirmed: Ob1G5StateMachine.java 928–935, 1980–1983. The session has no clock, so it takes that `59` as the end of the stream. Guess: a real G7 sends it after the readings.
+- xDrip hangs up once the backfill stream has been quiet for half a second, and reads the sensor's `59` on Control only as its request answered. Confirmed: Ob1G5StateMachine.java 928–935, 1041–1046, 1980–1983. Whether that `59` comes before or after the readings, xDrip's code cannot tell, so the session does not act on it. The session has no clock: it collects the readings until the caller, whose timer sees the stream go quiet, calls `finish()`; then it gives the readings collected and hangs up.
+- The collected stream stops at 2800 bytes, as xDrip's BackFillStream does. Confirmed: g5model/BackFillStream.java 26, 38–42.
 - Hanging up is `09` on Control. Confirmed: g5model/DisconnectTxMessage.java; Ob1G5StateMachine.java 1050–1076.
 
 ## What the tests prove, and what only a sensor can show
@@ -60,4 +61,4 @@ The tests (`./gradlew :harmonic-g7:test`) prove, against `FakeG7` with made-up k
 - The decoders read xDrip's layouts and refuse short and wrong-opcode packets.
 - No log line, exception message or text form carries a key value, the shared key or the code.
 
-Only a real G7 can show that it accepts what the port sends, that the readings decode as a sensor means them, which bond answer it sends, and whether its `59` comes after the backfill. Connor's check on the phone after piece 4b settles that.
+Only a real G7 can show that it accepts what the port sends, that the readings decode as a sensor means them, which bond answer it sends, and how quiet its backfill stream goes before it is done. Connor's check on the phone after piece 4b settles that.

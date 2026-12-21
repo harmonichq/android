@@ -170,26 +170,76 @@ class G7SessionTest {
     }
 
     @Test
-    fun aReadingThenRequestBackfill_asksForTheRange_givesTheBackfill_thenHangsUpAtTheEndOfTheStream() {
+    fun aReadingThenRequestBackfill_asksForTheRange_collectsTheStream_andFinishGivesTheBackfillThenHangsUp() {
         val served = listOf(
             FakeG7.Served(85_800, mgdl = 120, rate = 5, state = G7SensorState.Ok),
             FakeG7.Served(86_100, mgdl = 118, rate = -3, state = G7SensorState.Ok),
         )
-        val fake = FakeG7(CODE, bonded = 1, sharedKey = Random.nextBytes(16), backfill = served)
+        // The sensor's 59 answer before, between or after the readings changes nothing.
+        for (answerAt in 0..served.size) {
+            val fake = FakeG7(CODE, bonded = 1, sharedKey = Random.nextBytes(16), backfill = served, backfillAnswerAt = answerAt)
+            val session = G7Session(CODE, keys, fake.sharedKey)
+            fake.exchange(session, session.connected())
+
+            val streamed = fake.exchange(session, session.requestBackfill(85_500, 86_400))
+            val out = fake.exchange(session, session.finish())
+
+            assertEquals(85_500L to 86_400L, fake.backfillRequested)
+            assertTrue(streamed.notWrites().isEmpty())
+            assertEquals(
+                listOf(
+                    G7Output.Backfill(listOf(G7BackfillReading(85_800, 120, 5, G7SensorState.Ok), G7BackfillReading(86_100, 118, -3, G7SensorState.Ok))),
+                    G7Output.Disconnect,
+                ),
+                out.notWrites(),
+            )
+            assertEquals("control 09", wire(fake).last())
+        }
+    }
+
+    @Test
+    fun finishAfterABackfillThatSentNothing_givesAnEmptyBackfill() {
+        val fake = FakeG7(CODE, bonded = 1, sharedKey = Random.nextBytes(16))
         val session = G7Session(CODE, keys, fake.sharedKey)
         fake.exchange(session, session.connected())
+        fake.exchange(session, session.requestBackfill(85_500, 86_400))
 
-        val out = fake.exchange(session, session.requestBackfill(85_500, 86_400))
+        val out = session.finish()
 
-        assertEquals(85_500L to 86_400L, fake.backfillRequested)
-        assertEquals(
-            listOf(
-                G7Output.Backfill(listOf(G7BackfillReading(85_800, 120, 5, G7SensorState.Ok), G7BackfillReading(86_100, 118, -3, G7SensorState.Ok))),
-                G7Output.Disconnect,
-            ),
-            out.notWrites(),
-        )
-        assertEquals("control 09", wire(fake).last())
+        assertEquals(listOf(G7Output.Backfill(emptyList()), G7Output.Disconnect), out.notWrites())
+    }
+
+    @Test
+    fun theCollectedBackfill_stopsAt2800Bytes() {
+        val fake = FakeG7(CODE, bonded = 1, sharedKey = Random.nextBytes(16))
+        val session = G7Session(CODE, keys, fake.sharedKey)
+        fake.exchange(session, session.connected())
+        session.requestBackfill(1, 400 * 300)
+        for (i in 1..400) {
+            session.received(G7Characteristic.Backfill, FakeG7.backfillRecord(FakeG7.Served(i * 300L, mgdl = 100, rate = 0, state = G7SensorState.Ok)))
+        }
+
+        val backfill = session.finish().filterIsInstance<G7Output.Backfill>().single()
+
+        // 2800 bytes hold 311 whole 9-byte readings; the 312th is cut short and dropped.
+        assertEquals(311, backfill.readings.size)
+        assertEquals(311 * 300L, backfill.readings.last().secondsSinceStart)
+    }
+
+    @Test
+    fun aSecondConnected_isIgnored() {
+        val fake = FakeG7(CODE)
+        val session = G7Session(CODE, keys, null)
+        val first = session.connected()
+
+        val second = session.connected()
+        val noKeys = G7Session(CODE, null, null).run { connected(); connected() }
+
+        assertEquals(1, first.size)
+        assertTrue(second.isEmpty())
+        assertTrue(noKeys.isEmpty())
+        fake.exchange(session, first)
+        assertEquals(true, fake.certificate2Matches)
     }
 
     @Test

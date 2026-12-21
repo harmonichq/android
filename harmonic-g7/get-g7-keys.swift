@@ -45,16 +45,21 @@ var b64 = String(text.dropFirst(5))
 while b64.count % 4 != 0 { b64 += "=" }
 guard let gz = Data(base64Encoded: b64) else { fail("the QR text is not Base64") }
 
-let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".gz")
-guard (try? gz.write(to: tmp)) != nil else { fail("cannot write a temporary file") }
-defer { try? FileManager.default.removeItem(at: tmp) }
+// gunzip reads the payload from a pipe, so nothing decoded is ever written to disk before the checks pass.
 let gunzip = Process()
 gunzip.executableURL = URL(fileURLWithPath: "/usr/bin/gunzip")
-gunzip.arguments = ["-c", tmp.path]
+gunzip.arguments = ["-c"]
+let input = Pipe()
 let pipe = Pipe()
+gunzip.standardInput = input
 gunzip.standardOutput = pipe
 gunzip.standardError = FileHandle.nullDevice
 guard (try? gunzip.run()) != nil else { fail("cannot run /usr/bin/gunzip") }
+let feeder = Thread {
+    input.fileHandleForWriting.write(gz)
+    try? input.fileHandleForWriting.close()
+}
+feeder.start()
 let raw = pipe.fileHandleForReading.readDataToEndOfFile()
 gunzip.waitUntilExit()
 guard gunzip.terminationStatus == 0 else { fail("the QR payload is not gzip") }

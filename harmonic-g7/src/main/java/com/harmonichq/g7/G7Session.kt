@@ -76,7 +76,7 @@ enum class G7Failure {
  * was found come out. [code] is the sensor's 4-digit pairing code; [keys] the build's keys, null when it
  * has none; [savedSharedKey] the key an earlier session's [G7Output.SaveSharedKey] carried, or null.
  */
-class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArray?) {
+class G7Session(code: String, keys: G7Keys?, savedSharedKey: ByteArray?) {
     init {
         require(code.length == 4 && code.all { it in '0'..'9' }) { "The pairing code must be four digits" }
     }
@@ -100,6 +100,7 @@ class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArr
     private var firstSignOn = FirstSignOn.None
     private var data = Data.None
     private var awaitingStatus = false
+    private var connected = false
     private var signedOn = false
     private var over = false
     private var backfill = ByteArray(0)
@@ -107,10 +108,11 @@ class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArr
     /** The CGM service is found and Authentication indications and ExtraData notifications are on. */
     fun connected(): List<G7Output> {
         val out = ArrayList<G7Output>()
-        if (over) return out
+        if (over || connected) return out
+        connected = true
         val plugin = plugin ?: return fail(out, G7Failure.NoKeys)
         plugin.amConnected()
-        guarded(out) { next(out, plugin.aNext(), null) }
+        guarded(out) { next(out, plugin, plugin.aNext(), null) }
         return out
     }
 
@@ -128,11 +130,11 @@ class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArr
                 val status = if (awaitingStatus) AuthStatusRxMessage(bytes) else null
                 awaitingStatus = false
                 if (status != null && status.needsRefresh()) out += G7Output.ForgetSharedKey
-                guarded(out) { if (plugin.receivedResponse(bytes)) next(out, plugin.aNext(), status) }
+                guarded(out) { if (plugin.receivedResponse(bytes)) next(out, plugin, plugin.aNext(), status) }
             }
-            G7Characteristic.ExtraData -> guarded(out) { if (plugin.receivedData(bytes)) next(out, plugin.aNext(), null) }
+            G7Characteristic.ExtraData -> guarded(out) { if (plugin.receivedData(bytes)) next(out, plugin, plugin.aNext(), null) }
             G7Characteristic.Control -> control(out, bytes)
-            G7Characteristic.Backfill -> if (data == Data.AwaitingBackfill) backfill += bytes
+            G7Characteristic.Backfill -> if (data == Data.AwaitingBackfill) collect(bytes)
         }
         return out
     }
@@ -151,18 +153,29 @@ class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArr
         return listOf(G7Output.Write(G7Characteristic.Control, G7Messages.backfillRequest(start, end), true))
     }
 
-    /** After the Reading: no backfill is wanted, so hang up. */
+    /**
+     * After the Reading: hang up. After [requestBackfill], the caller calls this once the Backfill stream
+     * has been quiet (xDrip hangs up after about half a second of quiet: Ob1G5StateMachine 1041–1046,
+     * 1980–1983); the session gives the readings collected so far, then hangs up.
+     */
     fun finish(): List<G7Output> {
         val out = ArrayList<G7Output>()
-        if (over || data != Data.Read) return out
-        hangUp(out)
+        if (over) return out
+        when (data) {
+            Data.Read -> hangUp(out)
+            Data.AwaitingBackfill -> {
+                out += G7Output.Backfill(G7Messages.decodeBackfill(backfill))
+                hangUp(out)
+            }
+            else -> Unit
+        }
         return out
     }
 
     override fun toString() = "G7Session(firstSignOn=$firstSignOn, data=$data, signedOn=$signedOn, over=$over)"
 
     // doNext: two elements are writes, one is signed on, three is a bond failure, none is not authenticated.
-    private fun next(out: MutableList<G7Output>, p: Array<ByteArray?>?, status: AuthStatusRxMessage?) {
+    private fun next(out: MutableList<G7Output>, plugin: Plugin, p: Array<ByteArray?>?, status: AuthStatusRxMessage?) {
         when {
             p == null -> if (status != null) fail(out, G7Failure.NotAuthenticated)
             p.size == 1 -> if (status != null && status.isAuthenticated && status.isBonded) signOn(out)
@@ -173,7 +186,7 @@ class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArr
             }
             p.size == 2 -> {
                 val (command, payload) = p
-                track(status, command, payload)
+                track(plugin, status, command, payload)
                 if (payload != null) {
                     for (i in payload.indices step 20) {
                         out += G7Output.Write(G7Characteristic.ExtraData, payload.copyOfRange(i, minOf(i + 20, payload.size)), false)
@@ -188,13 +201,13 @@ class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArr
         }
     }
 
-    private fun track(status: AuthStatusRxMessage?, command: ByteArray?, payload: ByteArray?) {
-        val keys = keys ?: return
+    private fun track(plugin: Plugin, status: AuthStatusRxMessage?, command: ByteArray?, payload: ByteArray?) {
+        val context = plugin.context
         firstSignOn = when {
             status != null && status.isAuthenticated -> FirstSignOn.Authenticated
-            firstSignOn == FirstSignOn.Authenticated && command == null && payload.contentEquals(keys.certificate1) ->
+            firstSignOn == FirstSignOn.Authenticated && command == null && payload.contentEquals(context.partA) ->
                 FirstSignOn.Certificate1
-            firstSignOn == FirstSignOn.Certificate1 && command == null && payload.contentEquals(keys.certificate2) ->
+            firstSignOn == FirstSignOn.Certificate1 && command == null && payload.contentEquals(context.partB) ->
                 FirstSignOn.Certificate2
             firstSignOn == FirstSignOn.Certificate2 && command.contentEquals(Config.Get.CHALLENGE_OUT.bytes) && payload != null ->
                 FirstSignOn.ChallengeSigned
@@ -219,12 +232,18 @@ class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArr
                 data = Data.Read
                 out += G7Output.Reading(it)
             }
-            Data.AwaitingBackfill -> if (G7Messages.isBackfillAnswer(bytes)) {
-                out += G7Output.Backfill(G7Messages.decodeBackfill(backfill))
-                hangUp(out)
-            }
+            // xDrip reads 0x59 only as its request answered (Ob1G5StateMachine 928–935); whether it comes
+            // before or after the readings is not known, so it ends nothing.
+            Data.AwaitingBackfill -> if (G7Messages.isBackfillAnswer(bytes)) Log.d(TAG, "Backfill request answered")
             else -> Unit
         }
+    }
+
+    // BackFillStream holds at most 2800 bytes (g5model/BackFillStream.java 26) and drops what comes past
+    // that (38–42); the session keeps the same cap.
+    private fun collect(bytes: ByteArray) {
+        val room = BACKFILL_CAP - backfill.size
+        if (room > 0) backfill += bytes.copyOf(minOf(room, bytes.size))
     }
 
     private fun hangUp(out: MutableList<G7Output>) {
@@ -259,5 +278,6 @@ class G7Session(code: String, private val keys: G7Keys?, savedSharedKey: ByteArr
     private companion object {
         const val TAG = "G7Session"
         const val AUTH_CHALLENGE: Byte = 0x04
+        const val BACKFILL_CAP = 2800
     }
 }
