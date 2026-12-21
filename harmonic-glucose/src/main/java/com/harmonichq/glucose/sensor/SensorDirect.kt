@@ -6,6 +6,7 @@ import com.harmonichq.g7.G7BackfillReading
 import com.harmonichq.g7.G7Characteristic
 import com.harmonichq.g7.G7Failure
 import com.harmonichq.g7.G7Keys
+import com.harmonichq.g7.G7Messages
 import com.harmonichq.g7.G7Output
 import com.harmonichq.g7.G7Reading
 import com.harmonichq.g7.G7SensorState
@@ -75,7 +76,8 @@ data class Pairing(val startedAtMs: Long, val stage: PairingStage?, val result: 
 /**
  * Pairs a G7 from the phone: finds a new sensor by its applicator code, gets Android's pairing
  * approval, signs on with the build's keys, and keeps that sensor as the paired one. The earlier
- * sensor stays paired until the new one is; a failed or stopped pairing changes nothing. Reads the
+ * sensor stays paired until the new one is; a failed or stopped pairing never changes its record, and
+ * removes its bond only when the sensor reports a bond this app did not make. Reads the
  * paired sensor when asked ([fetch]), never on a timer of its own. Every call returns at once; the
  * work runs on the radio's thread. See docs/g7-direct.md, "Pairing on the phone" and "Reading the
  * paired sensor".
@@ -126,6 +128,12 @@ class SensorDirect internal constructor(
     private var startedAtMs = 0L
     private var pastDeadline = false
     private val refused = HashSet<String>()
+
+    /** Sensors whose bond this pairing removed because it was not this app's: at most once each. */
+    private val unbonded = HashSet<String>()
+
+    /** Sensors this pairing asked Android to bond: a later sign-on resting on that bond is this app's. */
+    private val bondsAsked = HashSet<String>()
 
     private var scanning = false
     private var scanPending = false
@@ -224,6 +232,8 @@ class SensorDirect internal constructor(
         startedAtMs = clock()
         pastDeadline = false
         refused.clear()
+        unbonded.clear()
+        bondsAsked.clear()
         lastScanFailed = false
         when {
             !radio.allowed -> end(PairResult.NO_PERMISSION)
@@ -357,6 +367,42 @@ class SensorDirect internal constructor(
     private val readingWait = Runnable {
         Timber.i("G7 pairing: no reading after sign-on")
         closeLink()
+        readOnceAfterPairing()
+    }
+
+    /**
+     * The pairing's reading window closed with no reading, by its wait or the sensor's drop (a reading
+     * hangs up and closes the window first; pair(), stopPairing(), forgetSensor() and Bluetooth off close
+     * it without coming here): the sensor is read once, as a [fetch] call now would.
+     */
+    private fun readOnceAfterPairing() {
+        Timber.i("G7 pairing: no reading in the window, reading the sensor once")
+        fetch()
+    }
+
+    /** The session's [outputs] up to its sign-on, and the writes after it, which wait for [requestAfterSignOn]. */
+    private fun splitAtSignOn(outputs: List<G7Output>): Pair<List<G7Output>, List<G7Output.Write>> {
+        val at = outputs.indexOf(G7Output.SignedOn)
+        if (at < 0) return outputs to emptyList()
+        return outputs.filterIndexed { i, o -> i <= at || o !is G7Output.Write } to
+            outputs.drop(at + 1).filterIsInstance<G7Output.Write>()
+    }
+
+    /**
+     * xDrip's data step comes DATA_STEP_DELAY_MS after the auth status: Control on, then the reading
+     * request. Skipped if the link is no longer the open one by then.
+     */
+    private fun requestAfterSignOn(stillOpen: () -> Boolean, link: SensorLink?, writes: List<G7Output.Write>, readyAtMs: Long) {
+        handler.postDelayed({
+            if (!stillOpen()) return@postDelayed
+            link?.turnOn(G7Characteristic.Control)
+            for (w in writes) {
+                link?.write(w.characteristic, w.bytes, w.withResponse)
+                if (w.characteristic == G7Characteristic.Control && w.bytes.contentEquals(G7Messages.glucoseRequest())) {
+                    Timber.i("G7 sign-on: reading request written %d ms after the link was ready", SystemClock.uptimeMillis() - readyAtMs)
+                }
+            }
+        }, DATA_STEP_DELAY_MS)
     }
 
     /** Closes the open link, if any, as SensorDirect's own close: its later report of the close is ignored. */
@@ -396,13 +442,17 @@ class SensorDirect internal constructor(
         /** Signed on and paired: the link stays open for the sensor's reading. */
         var inWindow = false
 
+        private var readyAtMs = 0L
+
         private val current get() = connection === this
 
         override fun ready() {
             if (!current) return
             handler.removeCallbacks(connectWait)
             stage(PairingStage.CHECKING_CODE)
+            readyAtMs = SystemClock.uptimeMillis()
             // Always a first sign-on, so the code is checked even when re-pairing the paired sensor.
+            Timber.i("G7 sign-on: with no saved key")
             val session = G7Session(code!!, keys, null)
             this.session = session
             handler.postDelayed(signOnWait, SIGN_ON_WAIT_MS)
@@ -433,6 +483,7 @@ class SensorDirect internal constructor(
             handler.removeCallbacks(bondWait)
             if (inWindow) {
                 endWindow()
+                readOnceAfterPairing()
                 return
             }
             Timber.i("G7 pairing: the sensor dropped the link")
@@ -441,27 +492,27 @@ class SensorDirect internal constructor(
         }
 
         /** Carries out the session's [outputs] in order, all of them, then acts on what they held. */
-        private fun carry(outputs: List<G7Output>) {
+        private fun carry(all: List<G7Output>) {
+            val (outputs, request) = splitAtSignOn(all)
             var signedOn = false
             var failure: G7Failure? = null
             var reading: G7Output.Reading? = null
             for (output in outputs) when (output) {
                 is G7Output.Write -> link?.write(output.characteristic, output.bytes, output.withResponse)
                 G7Output.CreateBond -> {
+                    bondsAsked += address
                     handler.removeCallbacks(signOnWait)
                     stage(PairingStage.WAITING_FOR_APPROVAL)
                     link?.createBond()
                     handler.postDelayed(bondWait, BOND_WAIT_MS)
                 }
-                // A failed pairing never touches the earlier sensor's bond.
+                // This output never removes the paired sensor's bond.
                 G7Output.RemoveBond -> if (address != paired?.address) radio.removeBond(address)
                 is G7Output.SaveSharedKey -> sharedKey = output.key
                 G7Output.ForgetSharedKey -> sharedKey = null
                 G7Output.SignedOn -> {
                     handler.removeCallbacks(signOnWait)
                     handler.removeCallbacks(bondWait)
-                    // Before the reading request that follows in this list: the link runs calls in order.
-                    link?.turnOn(G7Characteristic.Control)
                     signedOn = true
                 }
                 G7Output.Disconnect -> if (current) closeLink()
@@ -481,9 +532,37 @@ class SensorDirect internal constructor(
                     Timber.i("G7 pairing: sign-on failed, %s", failure)
                     end(PairResult.COULD_NOT_PAIR)
                 }
-                signedOn -> keep()
+                // A first sign-on that skipped the bond, on a sensor this pairing never asked to bond: the
+                // sensor reported authenticated and bonded, a bond made by another app, and on the first real
+                // runs it then sent this phone no data.
+                signedOn && address !in bondsAsked -> notOurBond()
+                signedOn -> {
+                    keep()
+                    requestAfterSignOn({ current }, link, request, readyAtMs)
+                }
             }
             reading?.let { if (inWindow) took(it) }
+        }
+
+        /**
+         * Removes the bond of this sensor, the one this pairing just authenticated with the typed code, and
+         * looks again: at its next appearance it answers not bonded, and the certificates and Android's bond
+         * follow. Once per sensor per pairing; a second time, or a removal that fails, ends Couldn't pair.
+         */
+        private fun notOurBond() {
+            if (address in unbonded) {
+                Timber.i("G7 pairing: the sensor reports a bond again after its removal")
+                return end(PairResult.COULD_NOT_PAIR)
+            }
+            Timber.i("G7 pairing: the sensor reports a bond this app did not make; removing it and pairing fresh")
+            closeLink()
+            if (!radio.allowed || !radio.enabled || !radio.removeBond(address)) {
+                Timber.i("G7 pairing: the bond could not be removed")
+                return end(PairResult.COULD_NOT_PAIR)
+            }
+            unbonded += address
+            stage(PairingStage.LOOKING)
+            lookAgain()
         }
 
         /** Signed on by this pairing's own first sign-on: the one way a sensor becomes the paired one. */
@@ -703,6 +782,7 @@ class SensorDirect internal constructor(
         /** Set by the Reading: the session's start on the phone's clock, and the condition the reading gives. */
         private var sessionStart: Long? = null
         private var condition: SensorState? = null
+        private var readyAtMs = 0L
 
         private val current get() = reader === this
 
@@ -734,7 +814,9 @@ class SensorDirect internal constructor(
             if (!current) return
             fetch!!.reachedReady = true
             stall(SIGN_ON_WAIT_MS)
+            readyAtMs = SystemClock.uptimeMillis()
             // A reconnect: the saved key, so no code rounds.
+            Timber.i("G7 sign-on: with the saved key")
             val session = G7Session(sensor.code, keys, sensor.sharedKey)
             this.session = session
             carry(session.connected())
@@ -772,7 +854,8 @@ class SensorDirect internal constructor(
         }
 
         /** Carries out the session's [outputs] in order, all of them, then acts on what they held. */
-        private fun carry(outputs: List<G7Output>) {
+        private fun carry(all: List<G7Output>) {
+            val (outputs, request) = splitAtSignOn(all)
             var failure: G7Failure? = null
             var bondAsked = false
             var reading: G7Reading? = null
@@ -787,9 +870,8 @@ class SensorDirect internal constructor(
                 is G7Output.SaveSharedKey -> Unit
                 G7Output.ForgetSharedKey -> update { it.copy(sharedKey = null) }
                 G7Output.SignedOn -> {
-                    // Before the reading request that follows in this list: the link runs calls in order.
-                    link?.turnOn(G7Characteristic.Control)
                     stall(READING_WAIT_MS)
+                    requestAfterSignOn({ current }, link, request, readyAtMs)
                 }
                 G7Output.Disconnect -> hungUp = true
                 is G7Output.Reading -> reading = output.reading
@@ -860,6 +942,9 @@ class SensorDirect internal constructor(
         const val SIGN_ON_WAIT_MS = 15_000L
         const val BOND_WAIT_MS = 60_000L
         const val READING_WAIT_MS = 10_000L
+
+        /** xDrip's pause between the auth status and its data step (Ob1G5CollectionService 177 DEFAULT_AUTOMATA_DELAY, 516–534; Ob1G5StateMachine 693–703). */
+        const val DATA_STEP_DELAY_MS = 100L
         const val WAKE_LOCK_TIMEOUT_MS = PAIR_SEARCH_MS + BOND_WAIT_MS + READING_WAIT_MS + 60_000L
 
         /** A fetch's search, as a pairing's: about two of the sensor's wakes. */

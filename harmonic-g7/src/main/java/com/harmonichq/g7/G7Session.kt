@@ -228,9 +228,15 @@ class G7Session(code: String, keys: G7Keys?, savedSharedKey: ByteArray?) {
 
     private fun control(out: MutableList<G7Output>, bytes: ByteArray) {
         when (data) {
-            Data.AwaitingReading -> G7Messages.decodeReading(bytes)?.let {
-                data = Data.Read
-                out += G7Output.Reading(it)
+            Data.AwaitingReading -> {
+                val reading = G7Messages.decodeReading(bytes)
+                if (reading == null) {
+                    // The opcode and status bytes only: the rest of a reading-sized packet holds the glucose value.
+                    Log.d(TAG, "Control packet not a reading: ${bytes.size} bytes, starts ${bytes.take(2).joinToString("") { "%02x".format(it) }}")
+                } else {
+                    data = Data.Read
+                    out += G7Output.Reading(reading)
+                }
             }
             // xDrip reads 0x59 only as its request answered (Ob1G5StateMachine 928–935); whether it comes
             // before or after the readings is not known, so it ends nothing.

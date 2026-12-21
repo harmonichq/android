@@ -53,6 +53,16 @@ Amended 2026-12-17 (#59). Each move says where he went.
 
 ## Not confirmed
 - m3.material.io could not be read. Still to check there: when to use a bottom sheet, a dialog or a full screen, and navigation label rules.
+- (#137) The notification chart's Android and One UI facts, none checked on a phone; the build checks each on the S22 (One UI, Android 16) or an emulator and records what it found:
+  - a channel of default importance with no sound, vibration or lights does not buzz, peek (heads-up) or light the screen on its first post or on updates, and Garmin Connect does not forward it to the watch (priority stays below HIGH, local only);
+  - where One UI places it in the shade, whether it shows expanded there, and whether it shows on the lock screen by default and can be expanded there;
+  - One UI honours `setColorized` for a foreground service's notification (if not, the fallback look in `nc1-fallback.png` applies);
+  - the header's age is shown, in collapsed and expanded, and in what words ("3m" on AOSP; One UI may differ);
+  - the content width One UI gives an expanded custom view (304 dp assumed) and that the 256 dp limit holds;
+  - colour spans in the collapsed title (the number and arrow in Now's colours) survive, or how the system adjusts them;
+  - an Inter `@font` in the RemoteViews layout is honoured, or the system font is used;
+  - a chart bitmap of about 1 MB per post is accepted without being scaled or refused, and how long drawing and posting take;
+  - whether Android 14+ lets him swipe this ongoing foreground-service notification away.
 - (#124) Whether a person still has the applicator code for a sensor already worn when its pairing is lost ("Couldn't connect"), since Pair sensor asks for it. To check before the build (piece 6).
 
 ## Amendments
@@ -137,6 +147,8 @@ Amended 2026-12-17 (#59). Each move says where he went.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6a code review: a wording correction, nothing visual. Glucose sources' first paragraph now says the sensor is read when the pump's reading is late or no pump is connected, as built; it said only "when the pump's reading is late".
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6b order: until the phone's sensor link has loaded, just after the app starts, Glucose's Sensor row shows no value and neither Pair sensor nor Forget sensor; when loading fails (a phone with no Bluetooth) that lasts for the whole process. Adds to "No loading state" on Glucose.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6b plan review: the Sensor row's age is the time of the last reading the paired sensor gave the phone, whether or not the store still holds it as the sensor's (the pump's copy of a reading replaces the sensor's); "None yet" there means a paired sensor that has given the phone no reading yet. No new word on screen. Replaces "the store's newest reading per source" for Sensor in Served vocabulary.
+- 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the fourth real pairing run: a sensor that answers a pairing's first sign-on as already bonded holds a bond another app made (on the real runs the sensor was in session with Dexcom's app on the phone, Connor said), and on those runs sent no data. Pairing removes that bond and goes back to "Looking for sensor" until the sensor's next appearance, under the same 11 minutes; once per sensor per pairing. "Couldn't pair" now also covers that bond not being removable, or the sensor reporting one again after its removal. No new stage, word or picture. Adds to "Couldn't pair" on Pair sensor, in the Glossary and in Served vocabulary. Re-pairing the paired sensor goes the same way, so a re-pairing that then fails or is stopped leaves it paired without its bond, and its next read ends "Couldn't connect". Amends "a pairing that fails or is stopped leaves it as it was" on Pair sensor.
+- 2026-12-20 (#137) Connor, after he stopped using Dexcom's app: "I need a dexcom-style glucose chart in the perma-notification now." Then, to the coordinator: "the notification thing is all your calls". The structure, frames and lock below were drawn by the design worker. The coordinator ruled under that delegation on the two open questions and locked it; this is not Connor's own "locked". The two rulings: the standing notification moves to a new channel, silent (no sound, vibration, lights or badge) and of default importance, so it sits near the top and may show on the lock screen, with the old channel deleted; and the age is Android's own header time ("3m"), set to the reading's time. This amends the Connection notification line under Details settled (2026-12-16) for the age only: the other words still match Now. The shipped notification's pump title, "LOW"/"HIGH" and Battery, IOB and Cartridge text are replaced by Now's words. See Notification chart below. Pictures: `mockups/now/nc1-*.png`, drawn by `mockups/notification.py`.
 - 2026-12-20 (#139) Connor, after pairing a G7 from the phone: "I feel like with pump and cgm now we've kind of lost the plot of the setting screen vs the 'pump' screen", then, to a Devices tab holding the pump and the sensor with Settings keeping preferences and accounts: "Yes, Devices tab". The Pump tab becomes Devices, in the same fifth place, with a pump-and-sensor icon. This replaces "Pump" in Navigation and Screens and every "Pump tab" or "Pump page" in the amendments above: the badge of p3 and p10; "opens the Pump tab" (2026-12-17); "Now and Pump read the pump" (2026-12-17, the working mark), which now reads Now and Devices; and "Success returns to Pump" (2026-12-16 details), which now returns to Devices.
 - 2026-12-20 (#139) Connor, on round one (one card of Current source, Pump and Sensor over the pump's details, `mockups/now/dv1-devices.png`): "needs a better CGM/pump split". Replaced by two titled sections, Sensor and Pump, with every row in exactly one of them; Current source is a card of its own above both. The pump's "Sensor 6 days left" row moves to the Sensor section as Session (the coordinator's ruling), so "Pump's Sensor row, unchanged" in Glucose sources' Must survive no longer holds. Each section starts with a Connection row that opens that device's pairing. The Pump page's "Not connected" card and its Connection row (m1; the 2026-12-16 detail "Pump when not connected") become the Pump section's Connection. There is no Sensor page: Forget sensor is a text row in the Sensor section. The Glucose page is deleted, and the pump's reading age is no longer shown. Dexcom Share returns to Settings as its first row, reading what Glucose's Dexcom Share row read; this replaces the #124 move of the s1 and dx1 Dexcom row. Now's reading opens the Devices tab. Pair sensor closes to Devices. The pump's alerts sit at the top of the Pump section rather than the top of the page; this replaces "An alert sits at the top" in the m1 entry. Pictures: `mockups/now/dv2-sensor-first.png` and `dv2-pump-first.png`.
 - 2026-12-20 (#139) Connor, choosing between the two orders: "Sensor first, locked". Sensor section first, then Pump. That also settles the tab's badge as drawn: a stopped sensor link shows in amber on Devices and puts no "!" on the tab. Locked as the Devices section below, with the states the build is checked against drawn after the lock (`dv2-states`, `dv2-more`, `dv2-settings`, `dv2-path`), and with the cold critique's fixes: each Connection row's spoken name carries its section. `dv2-pump-first.png` stays as the record of the choice and is not approved.
@@ -343,11 +355,11 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
   Not here: the Dexcom sign-in (Dexcom Share); the pump's sensor session (Pump).
 - Pair sensor — opened from Glucose (from Devices since #139); Pair pump's sibling: back bar, title, steps card, label over code boxes, the boxes' place for progress.
   - While the Dexcom G7 app is installed: "On your phone", the step "Stop the Dexcom app" with no number (it is the only one), "Tap Force stop", Open (its App info page). Gone when it is not installed.
-  - "Applicator code" over four boxes and Android's digits-only keypad, no autofill. The fourth digit starts pairing. The earlier sensor stays paired until the new one is paired, and is not read while pairing runs (the pump and Dexcom Share still feed); a pairing that fails or is stopped leaves it as it was.
+  - "Applicator code" over four boxes and Android's digits-only keypad, no autofill. The fourth digit starts pairing. The earlier sensor stays paired until the new one is paired, and is not read while pairing runs (the pump and Dexcom Share still feed); a pairing that fails or is stopped leaves it paired; if that pairing found the paired sensor itself already bonded and removed the bond, its next read ends "Couldn't connect" until it is paired again.
   - Then, in the boxes' place and with the keypad down, a ring and the stage: "Looking for sensor", "Waiting for approval" (Android's pairing prompt), "Checking code"; the minutes since pairing began in grey beside it ("2 min").
   - Paired: the page closes to Glucose. (Superseded by Devices, #139.)
   - Pairing ends at about 11 minutes (two of the sensor's five-minute wakes) without success: "Code didn't work" if at least one sensor was found and none accepted the code, otherwise "Sensor not found". A refusal does not end the search early: another sensor nearby may be the one that refused.
-  - "Couldn't pair" when the pairing cannot be completed for a reason other than the code or no sensor found: the bond is declined, fails or never completes (a refused key shows only this way), the sign-on stalls, the scan cannot start, or the pairing cannot be saved.
+  - "Couldn't pair" when the pairing cannot be completed for a reason other than the code or no sensor found: the bond is declined, fails or never completes (a refused key shows only this way), a bond another app made cannot be removed or the sensor reports one again after its removal, the sign-on stalls, the scan cannot start, or the pairing cannot be saved.
   - "Bluetooth off" with Turn on (Android's own dialog). "Bluetooth not allowed" with Open settings, after Android's permission prompt is refused or no longer shown.
   - Each of these ends shows its words in amber in the label's place and keeps the typed code in the boxes, with the keypad up and the last box outlined in Primary; backspace clears that box, and typing the fourth digit again pairs. One 56 dp primary button sits under the boxes: Try again, which pairs again with the code shown, after "Code didn't work", "Sensor not found" and "Couldn't pair" ("Code didn't work" can come from an old sensor nearby refusing a correct code, so the same code may work); Turn on after "Bluetooth off" and Open settings after "Bluetooth not allowed", with no Try again: once Bluetooth is on or allowed, pairing resumes by itself with the kept code and the page shows "Looking for sensor", as drawn in the Looking for sensor frame (no frame of its own).
   - Pairing goes on with the screen off or the app in the background; coming back shows the stage it reached. Back stops it and leaves the earlier sensor paired. No Cancel button.
@@ -383,7 +395,7 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 - Checking code — the sensor is checking the applicator code.
 - Code didn't work — pairing's search ended, at least one sensor was found, and none accepted the code. Pair sensor only.
 - Sensor not found — no sensor answered in time.
-- Couldn't pair — the pairing could not be completed for a reason other than the code or no sensor found: the bond was declined, failed or never completed, the sign-on stalled, the scan could not start, or the pairing could not be saved. Pair sensor only.
+- Couldn't pair — the pairing could not be completed for a reason other than the code or no sensor found: the bond was declined, failed or never completed, a bond another app made could not be removed or the sensor reported one again after its removal, the sign-on stalled, the scan could not start, or the pairing could not be saved. Pair sensor only.
 - Couldn't connect — the paired sensor was reached but could not be signed on to or gave no reading (pairing lost, sign-on refused, no reading before the search ended), or its saved key is gone. Pair pump's word, reused.
 - Sensor ended — the sensor's session is over.
 - Bluetooth off — the phone's Bluetooth is off.
@@ -410,7 +422,7 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 - Off — SensorDirect: no sensor paired (4b).
 - No keys — SensorDirect: this build has no G7 keys (4b, from the build-time key file).
 - Glucose's Sensor row (the Sensor section's Connection on Devices since #139): Warming up, Sensor ended, Sensor not found, Couldn't connect, Bluetooth off, Bluetooth not allowed — the paired sensor's SensorDirect.state: warming up; sensor ended; not found; the sensor was reached but could not be signed on to or gave no reading, or its saved key is gone; Bluetooth off; no permission (Bluetooth off and Bluetooth not allowed 4b; the rest 4c). Idle, searching, signing on and reading show the age.
-- Pair sensor's ends: Code didn't work, Sensor not found, Couldn't pair, Bluetooth off, Bluetooth not allowed — pair(code)'s result: wrong code (search ended, a sensor found, none accepted the code); not found; bond declined, failed or never completed (a refused key shows only this way, per 4a), sign-on stalled, scan could not start, or pairing not saved; Bluetooth off; no permission (4b). A failed or stopped pair() leaves the earlier sensor paired, and it is read again once pairing ends; it is replaced only on success.
+- Pair sensor's ends: Code didn't work, Sensor not found, Couldn't pair, Bluetooth off, Bluetooth not allowed — pair(code)'s result: wrong code (search ended, a sensor found, none accepted the code); not found; bond declined, failed or never completed (a refused key shows only this way, per 4a), another app's bond not removable or reported again, sign-on stalled, scan could not start, or pairing not saved; Bluetooth off; no permission (4b). A failed or stopped pair() leaves the earlier sensor paired, and it is read again once pairing ends; it is replaced only on success.
 - Looking for sensor, Waiting for approval, Checking code — SensorDirect's pairing stage (4b).
 - Minutes since pairing began — SensorDirect's pairing start time (4b).
 - Stop the Dexcom app — whether the Dexcom G7 app (package `com.dexcom.g7`, still to confirm on Connor's phone; mobile's manifest queries it) is installed; needs a `<queries>` entry in mobile's manifest (piece 6).
@@ -487,6 +499,69 @@ Locked 2026-12-20 by the coordinator under Connor's delegation of design decisio
 - Pair sensor — gs2-pair-1 to gs2-pair-3 — locked 2026-12-20
 - Dexcom Share — gs2-share, dx1 — locked 2026-12-20
 
+## Notification chart (issue #137), locked 2026-12-20
+Status: locked 2026-12-20 by the coordinator under Connor's delegation ("the notification thing is all your calls"), not Connor's own "locked".
+Embodiment: shipped (revise). `StatusNotification` gains the chart. Everything the Must survive list names keeps working.
+Stack: an Android notification. Collapsed is the standard template; expanded is a `DecoratedCustomViewStyle` RemoteViews layout of TextViews and one ImageView holding a bitmap drawn with `android.graphics.Canvas`. No new dependency.
+Frames: 360 dp wide (Samsung S22); dark shade, light shade, lock screen.
+Pictures: `mockups/now/nc1-*.png`, drawn by `mockups/notification.py`; every value is made up. Structure, rulings and critique: `mockups/notification-chart-structure.md`.
+
+The standing notification shows the reading as Now does and, expanded, the last 3 hours as dots between the 70 and 180 lines. It stays silent, stays on this phone and never reaches the watch.
+
+### Screens
+- Collapsed: the app icon; title, the number and Now's arrow in Now's colours, then Android's age ("· 3m"); one line, "On board 2.45 U", or amber "Pump not connected" in its place; Android's expander.
+- Expanded: Android's header ("Harmonic · 3m"); a row with the number and arrow (34 sp) on the left and On board (12 sp label over 17 sp value) or amber "Pump not connected" on the right; then the chart, the content width (about 304 dp) and 116 dp tall.
+- Chart: 3 hours, ending at the time it was drawn. The 70 and 180 lines dotted in target green with their numbers on the right, and four times along the bottom, all 12 sp in Meta. One dot per stored reading, 2.6 dp in radius, in InRangeLine, GlucoseHigh or GlucoseLow by range, never shifted. The newest is Now's ring (a white 4 dp dot with a 2.4 dp ring in its range colour and a 7.5 dp halo). The y range is Now's (`GlucoseChart`): 50 to 220, widened to the lowest reading −10 and the highest +10, with `<40` plotted at 40 and `>400` at 400. The picture's description for screen readers is Now's, "Glucose, 3 hours"; the number and On board are text.
+- The card is colorized in Surface #221E1B in both shades, so the glucose colours stay as they are. If One UI does not colorize, the expanded content sits on its own Surface tile inside the system's card and the collapsed line takes the system's colours (`nc1-fallback.png`); this is the accepted look then.
+- Not here: insulin left, battery and cartridge (Devices, #139; was Pump), buttons, the pump status title, an urgent level (Now has none), a setting for the span.
+
+### States, and the frames the build is checked against
+- In range — nc1-usual (collapsed and expanded, both shades), nc1-lock.
+- Low (under 70), High (over 180) — nc1-low-high, nc1-lock.
+- `<40`, `>400` (Dexcom's LOW and HIGH, as Now prints them) — nc1-bounds.
+- Old (10 to 30 minutes): the number and arrow in Meta; the last dot solid, then a dotted trail to a hollow ring at the right edge, as on Now — nc1-old-none.
+- No reading (over 30 minutes, or none): amber dashes over amber "No reading"; collapsed, amber "No reading"; no age; earlier dots and the trail stay — nc1-old-none, nc1-few-never.
+- Pump not connected: amber "Pump not connected" in On board's place; the reading still shows from the sensor or Share — nc1-pump-gap.
+- Gap (readings more than 15 minutes apart): nothing is drawn there — nc1-pump-gap.
+- Few readings: only the dots there are — nc1-few-never.
+- Sensor warming up: no state of its own; it reads as No reading, as on Now — nc1-few-never.
+- One UI without colorize — nc1-fallback.
+
+### Behaviour the build is checked against
+- Channel: a new channel, named Harmonic, of default importance with no sound, vibration, lights or badge. The current `harmonic-status` channel is deleted on the first build, as ControlX2's is. It alerts once, is local only, ongoing, category service, priority below HIGH, and has public visibility on the lock screen.
+- Redraw: the chart picture is drawn only when a reading is kept (the feed's `changes`, which already reposts), and when the reading turns old (10 minutes) or becomes No reading (30 minutes). Those two are noticed at wakes the app already makes: the feed's own late asks and the 5-minute pump refresh. The notification sets no timer or alarm of its own.
+- Age: Android's header time, `setWhen` set to the newest reading's time and shown; Android keeps it current without a post. Hidden with No reading.
+- Nothing new: a post is skipped unless something it shows changed. The key is the newest reading's time, its level (in range, low, high, old, none), On board and the pump's connection, not the title and text alone.
+- Cost, to measure and report in the build's pull request: the bitmap's size in bytes (304 × 116 dp at the S22's density, estimated 1 MB at 2.625×; drawing at 2× is allowed if it measures better and still looks sharp), the time to draw it, and posts per day over a normal day (expected about 288, one per reading, plus the old and No reading changes).
+- Tap opens the app. Expand and collapse are Android's.
+
+### Words
+On board, No reading, Pump not connected, U; the reading as Now prints it (`<40`, `>400`); 70, 180 and the chart's times; Android's age. Nothing new for the Glossary.
+
+### Served vocabulary
+- Number, arrow and level — `Glucose.feed().latest()` under NowModel's rules (`numberOf`, `rangeOf`, `OLD_AFTER_MS`, `NONE_AFTER_MS`, `arrowDegrees`).
+- Dots — `GlucoseFeed.since(now − 3 h)`.
+- Age — the newest reading's `timeMs`, rendered by Android.
+- On board — the pump's `ControlIQIOBResponse`, in hundredths, as Now prints it.
+- Pump not connected — PumpLink's connection.
+
+### Must survive
+- No sound, vibration, lights or badge; alert once; local only; ongoing; category service; priority below HIGH, so Garmin Connect forwards nothing — `StatusNotificationTest` (its channel assertions change to the new channel and importance).
+- Posted again when Harmonic's notifications are allowed again — `StatusNotificationTest`.
+- No post when nothing shown changed — `CommService.updateNotification`.
+- Tapping it opens the app.
+
+### Bans
+- Every ban in this page's Bans section and design-rules.md.
+- No sound, vibration, heads-up or watch forwarding, in any state.
+- No timer or alarm of the notification's own.
+- No real readings in a picture or test.
+
+### Approved screens
+Locked 2026-12-20 by the coordinator under Connor's delegation ("the notification thing is all your calls"); not Connor's own "locked".
+- Collapsed — nc1-usual, nc1-bounds, nc1-old-none, nc1-pump-gap, nc1-few-never, nc1-fallback — locked 2026-12-20
+- Expanded — nc1-usual, nc1-low-high, nc1-bounds, nc1-old-none, nc1-pump-gap, nc1-few-never, nc1-lock, nc1-fallback — locked 2026-12-20
+
 ## Review findings, 2026-12-16 (cold critique, one pass; 12 findings)
 Fixed in the pictures: the old-reading dot now sits at its number; Pump's 7:30 AM carb ratio matches the Bolus recap; the Open buttons are 48 dp.
 Open, to take to Connor one at a time:
@@ -512,7 +587,7 @@ Open, to take to Connor one at a time:
 - Meal (Day) and Food (Bolus review) both stay: the glossary defines them as different amounts. An overridden bolus for carbs is a Meal on Day.
 - Pairing: after the last digit, "Connecting" in the same place as the boxes, no button. Success returns to Pump (to Devices since #139). "Couldn't connect" in amber, with Try again. The 16-character code is one wide field with the letter keyboard, split in fours as it is typed.
 - Pump when not connected: an amber "Not connected" row on top that opens Before you pair; the last known values stay, grey, under "As of 2:10 PM". (Superseded by Devices, #139.)
-- Connection notification (silent, cannot be dismissed): the reading, its arrow and age, then On board. The words match Now for old, missing and not connected.
+- Connection notification (silent, cannot be dismissed): the reading, its arrow and age, then On board. The words match Now for old, missing and not connected. (Replaced 2026-12-20 by Notification chart, #137: the age is Android's own header time, and the notification gains a 3-hour chart.)
 - Bolus notification while one is delivering: "Bolus 6.70 U", "Sent to pump", and Cancel bolus. It follows the panel's words for canceling, canceled, no answer (Check again) and a cancel with no answer (Try again).
 - Today on Day ends at the current time: the line stops there and the rest of the chart is empty.
 - On board on Now always prints what the pump reports. Nothing is added to it while a bolus runs; the cell beside it says the bolus was sent. (The Bolus recap's On board is what the calculator took off: 2026-12-17.)
