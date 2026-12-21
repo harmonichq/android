@@ -92,6 +92,19 @@ class SensorDirect internal constructor(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private var paired: PairedSensor? = store.load()
+        set(value) {
+            field = value
+            _lastReadingAtMs.value = value?.lastReadingAtMs
+        }
+
+    private val _lastReadingAtMs = MutableStateFlow(paired?.lastReadingAtMs)
+
+    /**
+     * When the paired sensor's last reading was taken, by the phone's clock (its arrival less its age):
+     * a fetch's or the pairing's, kept in the store or not, never a backfill record's. Null with no
+     * sensor paired and while the paired sensor has given no reading.
+     */
+    val lastReadingAtMs: StateFlow<Long?> = _lastReadingAtMs
 
     /** The running fetch, or null. */
     private var fetch: Fetch? = null

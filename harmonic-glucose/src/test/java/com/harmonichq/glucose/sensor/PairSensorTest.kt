@@ -16,6 +16,7 @@ import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -80,6 +81,13 @@ class PairSensorTest {
         return seen
     }
 
+    /** [SensorDirect.lastReadingAtMs] as each PAIRED result is published. */
+    private fun SensorDirect.lastReadingAtPaired(): List<Long?> {
+        val seen = ArrayList<Long?>()
+        scope.launch { pairing.collect { if (it?.result == PairResult.PAIRED) seen += lastReadingAtMs.value } }
+        return seen
+    }
+
     /** The stored record is [expected], field by field. */
     private fun assertStored(expected: PairedSensor) {
         val now = stored()!!
@@ -136,6 +144,7 @@ class PairSensorTest {
         val sensor = Sensor(a, "DXCMAA", g7())
         radio.sensors += sensor
         val seen = direct.record()
+        val atPaired = direct.lastReadingAtPaired()
         var openAtReading: List<String>? = null
         var heldAtReading: Boolean? = null
         radio.afterReading = { openAtReading = radio.openLinks; heldAtReading = wakeLock.isHeld }
@@ -164,6 +173,8 @@ class PairSensorTest {
         assertEquals(false, heldAtReading)
         val arrived = radio.readingDeliveredAt!!
         assertEquals(1_800_000_000_000L + arrived - 4_000L, stored.lastReadingAtMs)
+        assertEquals(listOf<Long?>(null), atPaired)
+        assertEquals(stored.lastReadingAtMs, direct.lastReadingAtMs.value)
         assertEquals(listOf(a), radio.disconnects)
         assertTrue(radio.openLinks.isEmpty())
 
@@ -186,6 +197,7 @@ class PairSensorTest {
         assertTrue(radio.openLinks.isEmpty())
         assertFalse(wakeLock.isHeld)
         assertNull(stored()!!.lastReadingAtMs)
+        assertNull(direct.lastReadingAtMs.value)
     }
 
     @Test fun `a sensor advertising no name is paired`() {
@@ -500,7 +512,13 @@ class PairSensorTest {
     @Test fun `pairing a second sensor replaces the first and removes its bond`() {
         val direct = direct()
         pairOne(direct, a, code)
+        val first = direct.lastReadingAtMs.value!!
+        idleFor(60_000)
+        val atPaired = direct.lastReadingAtPaired()
         pairOne(direct, b, otherCode)
+        assertEquals(listOf<Long?>(null), atPaired.drop(1))
+        assertNotEquals(first, direct.lastReadingAtMs.value)
+        assertEquals(stored()!!.lastReadingAtMs, direct.lastReadingAtMs.value)
         assertEquals(b, stored()!!.address)
         assertEquals(otherCode, stored()!!.code)
         assertEquals(listOf(a), radio.removedBonds)
@@ -526,6 +544,7 @@ class PairSensorTest {
         idle()
         assertEquals(listOf(a), radio.removedBonds)
         assertNull(stored())
+        assertNull(direct.lastReadingAtMs.value)
         assertEquals(SensorState.OFF, direct.state.value)
     }
 
@@ -544,6 +563,7 @@ class PairSensorTest {
     @Test fun `a new SensorDirect over the same store reads PAIRED and no pairing`() {
         pairOne(direct())
         val restarted = direct()
+        assertEquals(stored()!!.lastReadingAtMs!!, restarted.lastReadingAtMs.value)
         assertEquals(SensorState.PAIRED, restarted.state.value)
         assertNull(restarted.pairing.value)
     }

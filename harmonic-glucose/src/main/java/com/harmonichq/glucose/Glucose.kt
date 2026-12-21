@@ -108,6 +108,21 @@ object Glucose {
     /** The current reading and the ones before it, from the pump, the paired sensor and Share, each kept once. */
     fun feed(context: Context): GlucoseFeed = readings(context)
 
+    /**
+     * The newest pump and Share readings and the newest of any source. A database read: call it off
+     * the main thread. Read under the store's lock, so no reading kept between the three reads splits them.
+     */
+    fun newest(context: Context): NewestReadings {
+        val store = readings(context)
+        return synchronized(store) {
+            NewestReadings(
+                pump = store.latest(ReadingStore.Source.PUMP),
+                share = store.latest(ReadingStore.Source.SHARE),
+                current = store.latest(),
+            )
+        }
+    }
+
     /** Dexcom Share's account: its state, username, sign-in and sign-out. */
     fun share(context: Context): ShareFeed =
         share ?: synchronized(this) {

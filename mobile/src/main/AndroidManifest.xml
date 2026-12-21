@@ -30,6 +30,8 @@
     -->
     <queries>
         <package android:name="com.eveningoutpost.dexdrip" />
+        <!-- The Dexcom G7 app, for Pair sensor's "Stop the Dexcom app" step. -->
+        <package android:name="com.dexcom.g7" />
     </queries>
 
     <application

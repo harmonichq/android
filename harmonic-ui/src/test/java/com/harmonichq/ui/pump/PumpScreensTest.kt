@@ -237,6 +237,7 @@ class PumpScreensTest {
         open(FakePump(), settings = { SettingsStatus(watch = watch) })
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.onNodeWithText("Off").assertExists()
+        rule.onNodeWithText("Glucose").assertDoesNotExist()
         rule.onNodeWithText("Dexcom").assertDoesNotExist()
         rule.onNodeWithText("Tandem Source").assertDoesNotExist()
         rule.onNodeWithText("Not built yet").assertDoesNotExist()
@@ -251,7 +252,7 @@ class PumpScreensTest {
     fun aStoppedServiceShowsItsState() {
         open(FakePump(), settings = { SettingsStatus(watch = ServiceState.Stopped("Not connected")) })
         rule.onNodeWithContentDescription("Settings").performClick()
-        // A row with a chevron, as s1-settings.png draws Watch alongside Dexcom and Tandem Source.
+        // A row with a chevron, as s1-settings.png draws Watch alongside Glucose and Tandem Source.
         rule.onNodeWithText("Watch").assertHasClickAction()
         rule.onNodeWithText("Not connected").assertExists()
     }

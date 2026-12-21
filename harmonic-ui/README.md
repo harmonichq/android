@@ -14,10 +14,12 @@ through ControlX2's own code; the tests use `FakePump`. Now reads that same `Pum
 board, the last bolus, the basal rate and the connection, and a `NowLink` (`now/NowLink.kt`) for
 glucose and the bolus requests: the app's is `com.harmonichq.android.ControlX2Now`, also one per
 process, and the tests use `FakeNow`. The Bolus and Log carbs panels are one per process too, so
-turning the phone keeps a request under way on screen. The Dexcom page and Settings' Dexcom row
-read a `DexcomLink` (`dexcom/DexcomLink.kt`); the app's one is
+turning the phone keeps a request under way on screen. The Dexcom Share page and Glucose's Dexcom
+Share row read a `DexcomLink` (`dexcom/DexcomLink.kt`); the app's one is
 `com.harmonichq.android.GlucoseDexcomLink`, which signs in through `harmonic-glucose`, and the
-tests use `FakeDexcom`. Day reads a `DayLink` (`day/DayLink.kt`): the engine's answers for a day, its navigator and its
+tests use `FakeDexcom`. Glucose, Pair sensor and Settings' Glucose row read a `GlucoseLink`
+(`glucose/GlucoseLink.kt`): each source's newest reading, the phone's sensor link and its pairing;
+the app's one is `com.harmonichq.android.GlucoseSourcesLink`, and the tests use `FakeGlucose`. Day reads a `DayLink` (`day/DayLink.kt`): the engine's answers for a day, its navigator and its
 questions, in the shapes the engine serves them. Nothing in `:mobile` supplies one yet (A9 will), so
 Day is the bare tab until then; the tests use `FakeDay`. Settings takes its services' states as a
 function it calls again whenever the app comes back to it, and Send a problem report as a callback
