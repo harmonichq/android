@@ -109,8 +109,17 @@ class ReadSensorTest {
         radio.sensors.clear()
         radio.sensors += sensor
         direct.pair(code)
-        idleFor(30 * sec)
-        assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
+        if (reading == null) {
+            // A window closed with no reading starts a fetch; these tests start their own, so the window is
+            // closed by stopPairing, which starts none, while it is open.
+            idleFor(5 * sec)
+            assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
+            direct.stopPairing()
+            idleFor(25 * sec)
+        } else {
+            idleFor(30 * sec)
+            assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
+        }
         assertTrue(radio.openLinks.isEmpty())
         radio.sensors.clear()
         return sensor
@@ -140,7 +149,7 @@ class ReadSensorTest {
     private fun pairedNoWake(): SensorDirect = direct().also { pair(it) }
 
     /** When a fetch called now, with no wake known and the sensor nearby, gets its reading: the phone's time. */
-    private fun arrivalOfFetchNow() = now() + FakeSensorRadio.ADVERTISES_AFTER_MS + FakeSensorRadio.READY_AFTER_MS
+    private fun arrivalOfFetchNow() = now() + FakeSensorRadio.ADVERTISES_AFTER_MS + FakeSensorRadio.READY_AFTER_MS + SensorDirect.DATA_STEP_DELAY_MS
 
     /** The reading held at [timeMs], or null. */
     private fun heldAt(timeMs: Long) = feed.since(0).firstOrNull { it.timeMs == timeMs }
@@ -643,7 +652,7 @@ class ReadSensorTest {
         direct.fetch()
         idleFor(3 * min + 10 * sec)
         assertTrue(radio.scanning)
-        val arrival = now() + FakeSensorRadio.READY_AFTER_MS
+        val arrival = now() + FakeSensorRadio.READY_AFTER_MS + SensorDirect.DATA_STEP_DELAY_MS
         radio.advertise(nearby())
         idleFor(11 * min)
 

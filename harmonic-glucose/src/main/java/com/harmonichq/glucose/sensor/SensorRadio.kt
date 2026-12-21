@@ -37,8 +37,8 @@ internal interface SensorRadio {
     /** Connects to the sensor at [address]. Only while [allowed]. */
     fun connect(address: String, listener: Listener): SensorLink
 
-    /** Removes Android's bond with the device at [address], if there is one. Only while [allowed]. */
-    fun removeBond(address: String)
+    /** Removes Android's bond with the device at [address], if there is one; false when Android refused. Only while [allowed]. */
+    fun removeBond(address: String): Boolean
 
     /** What one link reports. */
     interface Listener {
