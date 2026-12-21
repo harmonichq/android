@@ -264,6 +264,41 @@ class G7SessionTest {
     }
 
     @Test
+    fun aControlPacketThatIsNotAReading_isLoggedByLengthAndItsFirstTwoBytesOnly_andTheReadingIsStillAwaited() {
+        val fake = FakeG7(CODE, bonded = 1, sharedKey = Random.nextBytes(16))
+        val session = G7Session(CODE, keys, fake.sharedKey)
+        drive(fake, session, session.connected()) { c, _ -> c == G7Characteristic.Control }
+        val packet = FakeG7.readingPacket(FakeG7.Served(86_400, 4, 187, -12, G7SensorState.Ok))
+        val short = packet.copyOf(18)
+        val otherOpcode = packet.copyOf().also { it[0] = 0x31 }
+
+        val dropped = session.received(G7Characteristic.Control, short) + session.received(G7Characteristic.Control, otherOpcode)
+        val reading = session.received(G7Characteristic.Control, packet)
+
+        assertTrue(dropped.isEmpty())
+        assertEquals(187, reading.filterIsInstance<G7Output.Reading>().single().reading.mgdl)
+        val lines = synchronized(logs) { logs.filter { "Control packet not a reading" in it } }
+        assertEquals(
+            listOf("G7Session :: Control packet not a reading: 18 bytes, starts 4e00", "G7Session :: Control packet not a reading: 19 bytes, starts 3100"),
+            lines,
+        )
+        for (line in lines) {
+            assertFalse(line, line.contains(packet.copyOfRange(2, 18).joinToString("") { "%02x".format(it) }))
+            assertFalse(line, line.contains("187") || line.contains("bb00"))
+        }
+    }
+
+    @Test
+    fun theSignOnLogsTheSensorsThreeByteAuthStatus() {
+        val fake = FakeG7(CODE, bonded = 1, sharedKey = Random.nextBytes(16))
+        val session = G7Session(CODE, keys, fake.sharedKey)
+
+        fake.exchange(session, session.connected())
+
+        assertTrue(logs.toString(), synchronized(logs) { logs.contains("KEKS-Plugin :: Auth status: 050101") })
+    }
+
+    @Test
     fun noLogLineExceptionMessageOrToString_carriesAKeyValueTheSharedKeyOrTheCode() {
         val fake = FakeG7(CODE, backfill = listOf(FakeG7.Served(86_100, mgdl = 118, rate = -3, state = G7SensorState.Ok)))
         val session = G7Session(CODE, keys, null)
