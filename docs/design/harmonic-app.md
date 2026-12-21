@@ -53,6 +53,16 @@ Amended 2026-12-17 (#59). Each move says where he went.
 
 ## Not confirmed
 - m3.material.io could not be read. Still to check there: when to use a bottom sheet, a dialog or a full screen, and navigation label rules.
+- (#137) The notification chart's Android and One UI facts, none checked on a phone; the build checks each on the S22 (One UI, Android 16) or an emulator and records what it found:
+  - a channel of default importance with no sound, vibration or lights does not buzz, peek (heads-up) or light the screen on its first post or on updates, and Garmin Connect does not forward it to the watch (priority stays below HIGH, local only);
+  - where One UI places it in the shade, whether it shows expanded there, and whether it shows on the lock screen by default and can be expanded there;
+  - One UI honours `setColorized` for a foreground service's notification (if not, the fallback look in `nc1-fallback.png` applies);
+  - the header's age is shown, in collapsed and expanded, and in what words ("3m" on AOSP; One UI may differ);
+  - the content width One UI gives an expanded custom view (304 dp assumed) and that the 256 dp limit holds;
+  - colour spans in the collapsed title (the number and arrow in Now's colours) survive, or how the system adjusts them;
+  - an Inter `@font` in the RemoteViews layout is honoured, or the system font is used;
+  - a chart bitmap of about 1 MB per post is accepted without being scaled or refused, and how long drawing and posting take;
+  - whether Android 14+ lets him swipe this ongoing foreground-service notification away.
 - (#124) Whether a person still has the applicator code for a sensor already worn when its pairing is lost ("Couldn't connect"), since Pair sensor asks for it. To check before the build (piece 6).
 
 ## Amendments
@@ -138,6 +148,7 @@ Amended 2026-12-17 (#59). Each move says where he went.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6b order: until the phone's sensor link has loaded, just after the app starts, Glucose's Sensor row shows no value and neither Pair sensor nor Forget sensor; when loading fails (a phone with no Bluetooth) that lasts for the whole process. Adds to "No loading state" on Glucose.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6b plan review: the Sensor row's age is the time of the last reading the paired sensor gave the phone, whether or not the store still holds it as the sensor's (the pump's copy of a reading replaces the sensor's); "None yet" there means a paired sensor that has given the phone no reading yet. No new word on screen. Replaces "the store's newest reading per source" for Sensor in Served vocabulary.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the fourth real pairing run: a sensor that answers a pairing's first sign-on as already bonded holds a bond another app made (on the real runs the sensor was in session with Dexcom's app on the phone, Connor said), and on those runs sent no data. Pairing removes that bond and goes back to "Looking for sensor" until the sensor's next appearance, under the same 11 minutes; once per sensor per pairing. "Couldn't pair" now also covers that bond not being removable, or the sensor reporting one again after its removal. No new stage, word or picture. Adds to "Couldn't pair" on Pair sensor, in the Glossary and in Served vocabulary. Re-pairing the paired sensor goes the same way, so a re-pairing that then fails or is stopped leaves it paired without its bond, and its next read ends "Couldn't connect". Amends "a pairing that fails or is stopped leaves it as it was" on Pair sensor.
+- 2026-12-20 (#137) Connor, after he stopped using Dexcom's app: "I need a dexcom-style glucose chart in the perma-notification now." Then, to the coordinator: "the notification thing is all your calls". The structure, frames and lock below were drawn by the design worker. The coordinator ruled under that delegation on the two open questions and locked it; this is not Connor's own "locked". The two rulings: the standing notification moves to a new channel, silent (no sound, vibration, lights or badge) and of default importance, so it sits near the top and may show on the lock screen, with the old channel deleted; and the age is Android's own header time ("3m"), set to the reading's time. This amends the Connection notification line under Details settled (2026-12-16) for the age only: the other words still match Now. The shipped notification's pump title, "LOW"/"HIGH" and Battery, IOB and Cartridge text are replaced by Now's words. See Notification chart below. Pictures: `mockups/now/nc1-*.png`, drawn by `mockups/notification.py`.
 - 2026-12-20 Connor, on the compare step's oref0 column showing 0.00 U required beside the pump's 6.83 U for 45 g: oref0 should be given the carbs, "of course it should", and "it needs to be a hypothetical though, if I back out of that screen oref0 needs to drop those carbs". oref0 is asked with the entry step's carbs as a meal eaten now (0 g for a pre-bolus), in that ask's inputs only; the carb log, the pump and Suggested boluses never see them.
 
 ## Suggested boluses (issue #53), locked 2026-12-17
@@ -375,6 +386,69 @@ Locked 2026-12-20 by the coordinator under Connor's delegation of design decisio
 - Pair sensor — gs2-pair-1 to gs2-pair-3 — locked 2026-12-20
 - Dexcom Share — gs2-share, dx1 — locked 2026-12-20
 
+## Notification chart (issue #137), locked 2026-12-20
+Status: locked 2026-12-20 by the coordinator under Connor's delegation ("the notification thing is all your calls"), not Connor's own "locked".
+Embodiment: shipped (revise). `StatusNotification` gains the chart. Everything the Must survive list names keeps working.
+Stack: an Android notification. Collapsed is the standard template; expanded is a `DecoratedCustomViewStyle` RemoteViews layout of TextViews and one ImageView holding a bitmap drawn with `android.graphics.Canvas`. No new dependency.
+Frames: 360 dp wide (Samsung S22); dark shade, light shade, lock screen.
+Pictures: `mockups/now/nc1-*.png`, drawn by `mockups/notification.py`; every value is made up. Structure, rulings and critique: `mockups/notification-chart-structure.md`.
+
+The standing notification shows the reading as Now does and, expanded, the last 3 hours as dots between the 70 and 180 lines. It stays silent, stays on this phone and never reaches the watch.
+
+### Screens
+- Collapsed: the app icon; title, the number and Now's arrow in Now's colours, then Android's age ("· 3m"); one line, "On board 2.45 U", or amber "Pump not connected" in its place; Android's expander.
+- Expanded: Android's header ("Harmonic · 3m"); a row with the number and arrow (34 sp) on the left and On board (12 sp label over 17 sp value) or amber "Pump not connected" on the right; then the chart, the content width (about 304 dp) and 116 dp tall.
+- Chart: 3 hours, ending at the time it was drawn. The 70 and 180 lines dotted in target green with their numbers on the right, and four times along the bottom, all 12 sp in Meta. One dot per stored reading, 2.6 dp in radius, in InRangeLine, GlucoseHigh or GlucoseLow by range, never shifted. The newest is Now's ring (a white 4 dp dot with a 2.4 dp ring in its range colour and a 7.5 dp halo). The y range is Now's (`GlucoseChart`): 50 to 220, widened to the lowest reading −10 and the highest +10, with `<40` plotted at 40 and `>400` at 400. The picture's description for screen readers is Now's, "Glucose, 3 hours"; the number and On board are text.
+- The card is colorized in Surface #221E1B in both shades, so the glucose colours stay as they are. If One UI does not colorize, the expanded content sits on its own Surface tile inside the system's card and the collapsed line takes the system's colours (`nc1-fallback.png`); this is the accepted look then.
+- Not here: insulin left, battery and cartridge (Pump), buttons, the pump status title, an urgent level (Now has none), a setting for the span.
+
+### States, and the frames the build is checked against
+- In range — nc1-usual (collapsed and expanded, both shades), nc1-lock.
+- Low (under 70), High (over 180) — nc1-low-high, nc1-lock.
+- `<40`, `>400` (Dexcom's LOW and HIGH, as Now prints them) — nc1-bounds.
+- Old (10 to 30 minutes): the number and arrow in Meta; the last dot solid, then a dotted trail to a hollow ring at the right edge, as on Now — nc1-old-none.
+- No reading (over 30 minutes, or none): amber dashes over amber "No reading"; collapsed, amber "No reading"; no age; earlier dots and the trail stay — nc1-old-none, nc1-few-never.
+- Pump not connected: amber "Pump not connected" in On board's place; the reading still shows from the sensor or Share — nc1-pump-gap.
+- Gap (readings more than 15 minutes apart): nothing is drawn there — nc1-pump-gap.
+- Few readings: only the dots there are — nc1-few-never.
+- Sensor warming up: no state of its own; it reads as No reading, as on Now — nc1-few-never.
+- One UI without colorize — nc1-fallback.
+
+### Behaviour the build is checked against
+- Channel: a new channel, named Harmonic, of default importance with no sound, vibration, lights or badge. The current `harmonic-status` channel is deleted on the first build, as ControlX2's is. It alerts once, is local only, ongoing, category service, priority below HIGH, and has public visibility on the lock screen.
+- Redraw: the chart picture is drawn only when a reading is kept (the feed's `changes`, which already reposts), and when the reading turns old (10 minutes) or becomes No reading (30 minutes). Those two are noticed at wakes the app already makes: the feed's own late asks and the 5-minute pump refresh. The notification sets no timer or alarm of its own.
+- Age: Android's header time, `setWhen` set to the newest reading's time and shown; Android keeps it current without a post. Hidden with No reading.
+- Nothing new: a post is skipped unless something it shows changed. The key is the newest reading's time, its level (in range, low, high, old, none), On board and the pump's connection, not the title and text alone.
+- Cost, to measure and report in the build's pull request: the bitmap's size in bytes (304 × 116 dp at the S22's density, estimated 1 MB at 2.625×; drawing at 2× is allowed if it measures better and still looks sharp), the time to draw it, and posts per day over a normal day (expected about 288, one per reading, plus the old and No reading changes).
+- Tap opens the app. Expand and collapse are Android's.
+
+### Words
+On board, No reading, Pump not connected, U; the reading as Now prints it (`<40`, `>400`); 70, 180 and the chart's times; Android's age. Nothing new for the Glossary.
+
+### Served vocabulary
+- Number, arrow and level — `Glucose.feed().latest()` under NowModel's rules (`numberOf`, `rangeOf`, `OLD_AFTER_MS`, `NONE_AFTER_MS`, `arrowDegrees`).
+- Dots — `GlucoseFeed.since(now − 3 h)`.
+- Age — the newest reading's `timeMs`, rendered by Android.
+- On board — the pump's `ControlIQIOBResponse`, in hundredths, as Now prints it.
+- Pump not connected — PumpLink's connection.
+
+### Must survive
+- No sound, vibration, lights or badge; alert once; local only; ongoing; category service; priority below HIGH, so Garmin Connect forwards nothing — `StatusNotificationTest` (its channel assertions change to the new channel and importance).
+- Posted again when Harmonic's notifications are allowed again — `StatusNotificationTest`.
+- No post when nothing shown changed — `CommService.updateNotification`.
+- Tapping it opens the app.
+
+### Bans
+- Every ban in this page's Bans section and design-rules.md.
+- No sound, vibration, heads-up or watch forwarding, in any state.
+- No timer or alarm of the notification's own.
+- No real readings in a picture or test.
+
+### Approved screens
+Locked 2026-12-20 by the coordinator under Connor's delegation ("the notification thing is all your calls"); not Connor's own "locked".
+- Collapsed — nc1-usual, nc1-bounds, nc1-old-none, nc1-pump-gap, nc1-few-never, nc1-fallback — locked 2026-12-20
+- Expanded — nc1-usual, nc1-low-high, nc1-bounds, nc1-old-none, nc1-pump-gap, nc1-few-never, nc1-lock, nc1-fallback — locked 2026-12-20
+
 ## Review findings, 2026-12-16 (cold critique, one pass; 12 findings)
 Fixed in the pictures: the old-reading dot now sits at its number; Pump's 7:30 AM carb ratio matches the Bolus recap; the Open buttons are 48 dp.
 Open, to take to Connor one at a time:
@@ -400,7 +474,7 @@ Open, to take to Connor one at a time:
 - Meal (Day) and Food (Bolus review) both stay: the glossary defines them as different amounts. An overridden bolus for carbs is a Meal on Day.
 - Pairing: after the last digit, "Connecting" in the same place as the boxes, no button. Success returns to Pump. "Couldn't connect" in amber, with Try again. The 16-character code is one wide field with the letter keyboard, split in fours as it is typed.
 - Pump when not connected: an amber "Not connected" row on top that opens Before you pair; the last known values stay, grey, under "As of 2:10 PM".
-- Connection notification (silent, cannot be dismissed): the reading, its arrow and age, then On board. The words match Now for old, missing and not connected.
+- Connection notification (silent, cannot be dismissed): the reading, its arrow and age, then On board. The words match Now for old, missing and not connected. (Replaced 2026-12-20 by Notification chart, #137: the age is Android's own header time, and the notification gains a 3-hour chart.)
 - Bolus notification while one is delivering: "Bolus 6.70 U", "Sent to pump", and Cancel bolus. It follows the panel's words for canceling, canceled, no answer (Check again) and a cancel with no answer (Try again).
 - Today on Day ends at the current time: the line stops there and the rest of the chart is empty.
 - On board on Now always prints what the pump reports. Nothing is added to it while a bolus runs; the cell beside it says the bolus was sent. (The Bolus recap's On board is what the calculator took off: 2026-12-17.)
