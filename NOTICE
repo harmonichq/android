@@ -38,3 +38,16 @@ Harmonic's engine
   https://github.com/harmonichq/harmonic
   PolyForm Noncommercial License 1.0.0, Copyright Connor Griffin
   The copy in this app is also offered under the GNU General Public License, version 3; see docs/adr/adr-124-gplv3.md
+
+xDrip+ (NightscoutFoundation/xDrip) at commit 0c90cd245fbea51f5a61313c91be7c70ca6fddcf
+  https://github.com/NightscoutFoundation/xDrip
+  GNU General Public License, version 3, Copyright JamOrHam and xDrip contributors; modified
+  harmonic-g7/src/main/java/com/harmonichq/g7/keks/** and harmonic-g7/src/main/java/com/harmonichq/g7/libkeks/Digest.java (from libkeks/src/main/java/jamorham/**)
+  harmonic-g7/src/test/java/com/harmonichq/g7/keks/KeksCryptoTest.java (from libkeks/src/test, by Asbjørn Aarrestad)
+  harmonic-g7/src/main/java/com/harmonichq/g7/G7Messages.kt and G7Session.kt (derived from app/src/main/java/com/eveningoutpost/dexdrip/g5model and services/Ob1G5CollectionService.java)
+  harmonic-g7/src/main/java/com/harmonichq/g7/G7Keys.kt and harmonic-g7/get-g7-keys.swift's decoding (derived from utils/QRcodeUtils.java and utils/DisplayQRCode.java)
+
+SHA256.java
+  harmonic-g7/src/main/java/com/harmonichq/g7/libkeks/SHA256.java
+  MIT License, Copyright (c) 2017 Fabian Meyer
+  The license text is in that file's header
