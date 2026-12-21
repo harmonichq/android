@@ -48,7 +48,9 @@ import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.FeedState
 import com.harmonichq.glucose.FeedStats
 import com.harmonichq.glucose.Glucose
+import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
+import com.harmonichq.glucose.share.ShareFeed
 import com.harmonichq.glucose.share.ShareServer
 import kotlinx.coroutines.delay
 import java.text.DateFormat
@@ -72,7 +74,8 @@ class DexcomTestActivity : ComponentActivity() {
 private fun TestScreen() {
     val context = LocalContext.current
     val feed = remember { Glucose.feed(context) }
-    val state by feed.state.collectAsState()
+    val share = remember { Glucose.share(context) }
+    val state by share.state.collectAsState()
     val latest by feed.changes.collectAsState()
 
     // Ticks every 15 seconds while showing, so ages and the alarm setting stay current.
@@ -95,7 +98,7 @@ private fun TestScreen() {
     ) {
         Text("Dexcom Share", style = MaterialTheme.typography.headlineSmall)
         Line("State", stateText(state))
-        if (state.stopped) SignIn() else Readings(feed, latest, now, tick)
+        if (state.stopped) SignIn() else Readings(feed, share, latest, now, tick)
     }
 }
 
@@ -134,9 +137,9 @@ private fun SignIn() {
 }
 
 @Composable
-private fun Readings(feed: com.harmonichq.glucose.share.ShareFeed, latest: GlucoseReading?, now: Long, tick: Int) {
+private fun Readings(feed: GlucoseFeed, share: ShareFeed, latest: GlucoseReading?, now: Long, tick: Int) {
     val context = LocalContext.current
-    val stats = remember(latest, now) { FeedStats.of(feed.since(now - FeedStats.DAY_MS), now, feed.firstArrivedMs()) }
+    val stats = remember(latest, now) { FeedStats.of(feed.since(now - FeedStats.DAY_MS), now, share.firstArrivedMs()) }
     val exact = remember(tick) { Glucose.exactAlarmsAllowed(context) }
     val time = DateFormat.getTimeInstance(DateFormat.SHORT)
 
@@ -148,7 +151,7 @@ private fun Readings(feed: com.harmonichq.glucose.share.ShareFeed, latest: Gluco
     Line("Longest gap", minutes(stats.longestGapMs))
     Line("Usual delay after reading time", stats.medianDelayMs?.let { "${it / 1000} s" } ?: "—")
     Line("Fetched late, after a gap", stats.filledLate.toString())
-    Line("Bad readings skipped", feed.skippedReadings.toString())
+    Line("Bad readings skipped", share.skippedReadings.toString())
 
     HorizontalDivider()
     Row(verticalAlignment = Alignment.CenterVertically) {

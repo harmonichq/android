@@ -32,6 +32,7 @@ class GlucoseTest {
     private val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val loginFile = File(context.noBackupFilesDir, "glucose-test-login.bin")
     private lateinit var server: FakeShareServer
+    private lateinit var store: ReadingStore
     private lateinit var feed: ShareFeed
 
     @Before fun setUp() {
@@ -39,17 +40,17 @@ class GlucoseTest {
         loginFile.delete()
         server = FakeShareServer(clock = { now }).start()
         server.entries += (0 until 12).map { FakeShareServer.Entry(now - it * 5 * min, 110) }
-        feed = ShareFeed(ReadingStore(context, "glucose-test.db") { now }, LoginStore(loginFile) { key },
-            ShareClient(server.baseUrl), { now })
+        store = ReadingStore(context, "glucose-test.db") { now }
+        feed = ShareFeed(store, LoginStore(loginFile) { key }, ShareClient(server.baseUrl), { now })
         Glucose.worker = java.util.concurrent.Executor { it.run() }
         Glucose.forgetter = java.util.concurrent.Executor { it.run() }
-        Glucose.useForTesting(feed)
+        Glucose.useForTesting(feed, store)
     }
 
     @After fun tearDown() {
         server.stop()
         File(loginFile.path + ".tmp").delete()
-        Glucose.useForTesting(null)
+        Glucose.useForTesting(null, null)
     }
 
     private fun nextAlarmAt(): Long? = alarms.peekNextScheduledAlarm()?.triggerAtMs
@@ -83,7 +84,7 @@ class GlucoseTest {
         assertEquals(FeedState.SIGNED_OUT, feed.state.value)
         assertNull(nextAlarmAt())
         assertTrue(!loginFile.exists())
-        assertNull(feed.latest())
+        assertNull(Glucose.feed(context).latest())
     }
 
     @Test fun `each ask is logged with its state and the newest reading's age, never a glucose value`() {
@@ -117,7 +118,7 @@ class GlucoseTest {
 
     @Test fun `start asks now when no ask is planned`() {
         signIn()
-        Glucose.useForTesting(feed) // as after the app restarts
+        Glucose.useForTesting(feed, store) // as after the app restarts
         val reads = server.readCalls
         Glucose.start(context)
         assertEquals(reads + 1, server.readCalls)

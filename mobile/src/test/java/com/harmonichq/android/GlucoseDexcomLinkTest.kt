@@ -21,12 +21,12 @@ import java.time.Instant
 class GlucoseDexcomLinkTest {
     private class FakeFeed : GlucoseFeed {
         override val changes = MutableStateFlow<GlucoseReading?>(null)
-        override val state = MutableStateFlow(FeedState.SIGNED_OUT)
         override fun latest() = changes.value
         override fun since(sinceMs: Long) = listOfNotNull(changes.value)
     }
 
     private val feed = FakeFeed()
+    private val state = MutableStateFlow(FeedState.SIGNED_OUT)
     private val stored = MutableStateFlow<String?>(null)
     private val signIns = mutableListOf<Pair<String, String>>()
     private var answer: (() -> Unit)? = null
@@ -34,6 +34,7 @@ class GlucoseDexcomLinkTest {
 
     private fun link() = GlucoseDexcomLink(
         feed = feed,
+        state = state,
         username = stored,
         signInWith = { u, p, answered -> signIns += u to p; answer = answered },
         signOutWith = { signOuts++ },
@@ -51,7 +52,7 @@ class GlucoseDexcomLinkTest {
     @Test
     fun signedInShowsTheStoredUsernameAndTheNewestReading() {
         stored.value = "pat.example"
-        feed.state.value = FeedState.WORKING
+        state.value = FeedState.WORKING
         val link = link()
         assertEquals(DexcomAccount.SignedIn("pat.example", null), link.account)
         feed.changes.value = reading
@@ -62,21 +63,21 @@ class GlucoseDexcomLinkTest {
     fun aFeedThatStoppedKeepsTheOldReadingAndSaysSo() {
         stored.value = "pat.example"
         feed.changes.value = reading
-        feed.state.value = FeedState.WORKING
+        state.value = FeedState.WORKING
         val link = link()
         val at = Instant.ofEpochMilli(reading.timeMs)
         for (stopped in listOf(FeedState.NO_READINGS, FeedState.NO_INTERNET, FeedState.DEXCOM_NOT_ANSWERING)) {
-            feed.state.value = stopped
+            state.value = stopped
             assertEquals(stopped.name, DexcomAccount.SignedIn("pat.example", at, readingsStopped = true), link.account)
         }
-        feed.state.value = FeedState.WORKING
+        state.value = FeedState.WORKING
         assertEquals(DexcomAccount.SignedIn("pat.example", at), link.account)
     }
 
     @Test
     fun anotherAccountRefusedTheSameWayShowsItsOwnUsername() {
         stored.value = "pat.example"
-        feed.state.value = FeedState.WRONG_PASSWORD
+        state.value = FeedState.WRONG_PASSWORD
         val link = link()
         stored.value = "sam.example"
         assertEquals(DexcomAccount.WrongPassword("sam.example"), link.account)
@@ -92,7 +93,7 @@ class GlucoseDexcomLinkTest {
         assertEquals(listOf("pat.example" to "made-up-1"), signIns)
 
         stored.value = "pat.example"
-        feed.state.value = FeedState.WRONG_PASSWORD
+        state.value = FeedState.WRONG_PASSWORD
         answer!!()
         assertFalse(link.signingIn)
         assertEquals(DexcomAccount.WrongPassword("pat.example"), link.account)
@@ -101,29 +102,29 @@ class GlucoseDexcomLinkTest {
     @Test
     fun aLockedAccountAndAnotherRefusalKeepTheUsername() {
         stored.value = "pat.example"
-        feed.state.value = FeedState.ACCOUNT_LOCKED
+        state.value = FeedState.ACCOUNT_LOCKED
         val link = link()
         assertEquals(DexcomAccount.AccountLocked("pat.example"), link.account)
-        feed.state.value = FeedState.SIGN_IN_REFUSED
+        state.value = FeedState.SIGN_IN_REFUSED
         assertEquals(DexcomAccount.SignInRefused("pat.example"), link.account)
     }
 
     @Test
     fun noInternetAtSignInIsStillSignedIn() {
         stored.value = "pat.example"
-        feed.state.value = FeedState.NO_INTERNET
+        state.value = FeedState.NO_INTERNET
         assertEquals(DexcomAccount.SignedIn("pat.example", null, readingsStopped = true), link().account)
     }
 
     @Test
     fun signOutFollowsTheFeed() {
         stored.value = "pat.example"
-        feed.state.value = FeedState.WORKING
+        state.value = FeedState.WORKING
         val link = link()
         link.signOut()
         assertEquals(1, signOuts)
         stored.value = null
-        feed.state.value = FeedState.SIGNED_OUT
+        state.value = FeedState.SIGNED_OUT
         assertEquals(DexcomAccount.SignedOut(), link.account)
     }
 }

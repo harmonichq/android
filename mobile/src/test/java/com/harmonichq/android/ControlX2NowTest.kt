@@ -7,7 +7,6 @@ import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.PreBolusRecord
-import com.harmonichq.glucose.FeedState
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -194,6 +193,5 @@ class ControlX2NowTest {
         override fun latest() = readings.lastOrNull()
         override fun since(sinceMs: Long) = readings.also { askedSince = sinceMs }
         override val changes = MutableStateFlow<GlucoseReading?>(null)
-        override val state = MutableStateFlow(FeedState.WORKING)
     }
 }

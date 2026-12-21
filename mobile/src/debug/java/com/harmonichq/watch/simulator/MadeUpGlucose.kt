@@ -1,6 +1,5 @@
 package com.harmonichq.watch.simulator
 
-import com.harmonichq.glucose.FeedState
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -21,7 +20,6 @@ import kotlin.math.sin
 class MadeUpGlucose(scope: CoroutineScope) : GlucoseFeed {
     private val _changes = MutableStateFlow(latest())
     override val changes: StateFlow<GlucoseReading?> = _changes
-    override val state: StateFlow<FeedState> = MutableStateFlow(FeedState.WORKING)
 
     init {
         scope.launch {
