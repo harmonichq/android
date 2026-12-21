@@ -73,7 +73,7 @@ class OrefOnNowDesignPictures {
     @Test fun page_noBolus() = page(answer())
     @Test fun page_suggested() = page(
         PageDrawing(
-            "Suggested 0.30", "U", "Heading above target", RAN, figures = figures("172", "0.62"), used = used(), forecast = true,
+            "Suggested 0.30", "U", "Heading above target", RAN, figures = figures("172", "0.62"), used = used(),
             words = "COB: 12, Dev: 21, BGI: -1.8, ISF: 34, CR: 10, minPredBG 131, minGuardBG 124, IOBpredBG 128, COBpredBG 172, UAMpredBG 154; " +
                 "Eventual BG 172 >= 110, insulinReq 0.62. Microbolusing 0.3U. ",
         ),
@@ -97,6 +97,11 @@ class OrefOnNowDesignPictures {
                 "maxDelta 31 > 20% of BG 142: SMB disabled; Eventual BG 168 >= 110, insulinReq 0.34. ",
         ),
     )
+
+    // Settings → Suggested boluses, with the chart's switch.
+    @Test fun settings_forecastOff() = save { SuggestedBolusesDrawing(on = true, forecast = false) }
+    @Test fun settings_forecastOn() = save { SuggestedBolusesDrawing(on = true, forecast = true) }
+    @Test fun settings_suggestionsOff() = save { SuggestedBolusesDrawing(on = false, forecast = false) }
 
     private fun answer(sleep: Boolean = false) = PageDrawing(
         "No bolus", why = "Nothing needed", ran = RAN, figures = figures("128", "0.00"), used = used(), sleep = sleep,

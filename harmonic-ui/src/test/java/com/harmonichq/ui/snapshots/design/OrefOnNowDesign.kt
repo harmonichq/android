@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -229,10 +230,9 @@ internal class PageDrawing(
     val used: List<Triple<String, String, String?>> = emptyList(),
     val words: String? = null,
     val sleep: Boolean = false,
-    val forecast: Boolean = false,
 )
 
-/** oref0's page, opened from its row: read only but for the chart's switch. */
+/** oref0's page, opened from its row: read only. */
 @Composable
 internal fun OrefPageDrawing(p: PageDrawing) {
     Column(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
@@ -254,10 +254,7 @@ internal fun OrefPageDrawing(p: PageDrawing) {
                     }
                 }
             }
-            HarmonicCard {
-                CardSwitchRow("Forecast on chart", p.forecast, {})
-                if (p.sleep) CardRow("Notifications", onClick = null, value = "Off for Sleep", divider = true)
-            }
+            if (p.sleep) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
             if (p.used.isNotEmpty()) HarmonicCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text("Used by oref0", style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
@@ -276,6 +273,32 @@ internal fun OrefPageDrawing(p: PageDrawing) {
                 }
             }
         }
+    }
+}
+
+/** Settings' Suggested boluses page, copied from SuggestedBolusesPage.kt, with Forecast on chart added. */
+@Composable
+internal fun SuggestedBolusesDrawing(on: Boolean, forecast: Boolean) {
+    Column(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
+        BackTopBar("Suggested boluses", onBack = {})
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val dimmed = Modifier.alpha(if (on) 1f else 0.45f)
+            HarmonicCard { CardSwitchRow("Suggestions", on, {}) }
+            HarmonicCard(dimmed) {
+                SettingCopy("Max on board", "10.00", "U")
+                HorizontalDivider(Modifier.padding(start = 16.dp, end = 14.dp), thickness = 1.dp, color = HarmonicColors.Rule)
+                SettingCopy("Largest", "30", "min of basal")
+            }
+            HarmonicCard(dimmed) { CardSwitchRow("Forecast on chart", forecast, {}) }
+        }
+    }
+}
+
+@Composable
+private fun SettingCopy(name: String, value: String, unit: String) {
+    Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f))
+        Text(amount(value, unit, 15), style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold))
     }
 }
 

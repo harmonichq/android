@@ -21,16 +21,16 @@ Under On board, Bolus and Basal: "oref0" over **No bolus**, **Heading to** (its 
 An answer is dropped when its reading turns old (10 minutes), or when a state above replaces it.
 
 ## The oref0 page
-Opened from the row or a card's figures; Back returns to Now. Read only, except the chart's switch. From the top:
-- **The answer:** when it ran ("2:27 PM, 3 min ago"); No bolus, Suggested 0.30 U or Carbs needed 15 g; a short reason; Heading to with Still needed (never under 0.00) or, for carbs, Low in. Paused and No answer give their cause instead, and nothing follows but the switch; while the first answer is worked out, a turning ring stands there.
+Opened from the row or a card's figures; Back returns to Now. Read only. From the top:
+- **The answer:** when it ran ("2:27 PM, 3 min ago"); No bolus, Suggested 0.30 U or Carbs needed 15 g; a short reason; Heading to with Still needed (never under 0.00) or, for carbs, Low in. Paused and No answer give their cause instead, and nothing follows; while the first answer is worked out, a turning ring stands there.
   - Causes of Paused: Pump not connected · Old reading · No reading · Bolus running · Bolus not answered. No answer gives oref0's error, or what could not be read.
 - **Short reasons, first that fits:** Heading low (it asks for carbs) · Heading below target · Heading above target (it suggests a dose) · Max on board reached · Bolus just given · Nothing needed (Still needed is 0.00). If none fits, there is no short reason.
-- **Forecast on chart:** a switch, off until he turns it on, then remembered. In Sleep, a row under it: Notifications, Off for Sleep.
+- **In Sleep:** a row, Notifications, Off for Sleep.
 - **Used by oref0:** Blood sugar, On board, Carbs on board, Target, Carb ratio, Correction factor. Its On board counts basal too, so it can differ from Now's.
 - **"oref0's own text, advice only",** then its text word for word. The heading is needed: oref0 writes "Microbolusing 0.3U" and "setting 60m zero temp" as if done, and neither is. It is the one place its sentences and its basal wording show.
 
 ## Forecast on Now's chart
-On, the 3h and 6h charts run two hours past now, whose time label turns bright. Up to three lines start at the reading, each with its own colour and dash, named above the plot: **Insulin only**, **With carbs** (the carbs on board) and **On trend** (the present unexplained rise or fall, fading; oref0's unannounced-meal line). A line oref0 does not give is left out. 12h and 24h never change. With no current answer the chart is today's.
+**Forecast on chart** is a switch on Settings → Suggested boluses, last on the page: off until he turns it on, then remembered, and dimmed with the rest while Suggestions is off. On, the 3h and 6h charts run two hours past now, whose time label turns bright. Up to three lines start at the reading, each with its own colour and dash, named above the plot: **Insulin only**, **With carbs** (the carbs on board) and **On trend** (the present unexplained rise or fall, fading; oref0's unannounced-meal line). A line oref0 does not give is left out. 12h and 24h never change. With no current answer the chart is today's.
 Left out: oref0's zero-basal line, because Harmonic cannot cut the basal; and any mark for Heading to, which matched no forecast's end in 399 of 625 suggestions (2026-12-17).
 
 ## Must survive
@@ -47,12 +47,10 @@ Left out: oref0's zero-basal line, because Harmonic cannot cut the basal; and an
 - Bans: "No sentence explains it" gains one exception, oref0's own text.
 
 ## For Connor to confirm
-1. With Suggestions off there is no oref0 row, so seeing oref0 also means getting its cards and notifications. Do you want a separate "Show oref0" setting instead?
-2. Is a chart about 73 dp shorter a fair price for the row?
-3. Do you want the forecast lines at all, given what you said on 17 December? They will often not end at the Heading to number.
-4. Should the oref0 page show its raw text under the short reason?
-5. After you dismiss a suggestion, should the row still show its amount?
+1. With Suggestions off there is no oref0 row, so seeing oref0 also means getting its cards and notifications. Is one switch for both right?
+2. After you dismiss a suggestion, should the row still show its amount?
 
 ## Amendments
 - 2026-12-21 Connor, relayed by the coordinator: the decisions that kept oref0's detail off Now are reopened.
 - 2026-12-21 The coordinator approved the structure, standing in for Connor: "No bolus" for "no change", and no zero-basal line. After a cold critique the third line's name changed from "Rise", because it can fall, and the dismissed row names oref0 rather than reading "Suggested".
+- 2026-12-21 Connor, shown the row, a suggestion, the page and the forecast on Now: "Looks good. Forecast off by default is definitely good." On its switch standing on the oref0 page: "Seems kind of silly to have it on this screen. Like, but we have a setting screen." It moves to Settings → Suggested boluses.
