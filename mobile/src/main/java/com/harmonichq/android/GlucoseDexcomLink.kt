@@ -22,11 +22,13 @@ import java.time.Instant
 /**
  * Harmonic's Dexcom page over `harmonic-glucose`, one per process ([of]). Signing in and out goes
  * through [Glucose], which keeps the sign-in encrypted and out of backups; this object never holds
- * the password. [account] follows the feed's state, its newest reading and the username it keeps
- * in memory, so it reads no file and decrypts nothing.
+ * the password. [account] follows Share's state, the feed's newest reading from either source, and
+ * the username Share keeps in memory, so it reads no file and decrypts nothing.
  */
 class GlucoseDexcomLink internal constructor(
     private val feed: GlucoseFeed,
+    /** Dexcom Share's state. */
+    private val state: StateFlow<FeedState>,
     /** The username signed in, or null. */
     private val username: StateFlow<String?>,
     /** Signs in off the main thread and calls back on the main thread when Dexcom has answered. */
@@ -40,7 +42,7 @@ class GlucoseDexcomLink internal constructor(
         private set
 
     init {
-        scope.launch { combine(feed.state, feed.changes, username) { _, _, _ -> }.collect { account = read() } }
+        scope.launch { combine(state, feed.changes, username) { _, _, _ -> }.collect { account = read() } }
     }
 
     override fun signIn(username: String, password: String) {
@@ -56,7 +58,7 @@ class GlucoseDexcomLink internal constructor(
 
     private fun read(): DexcomAccount {
         val username = username.value ?: ""
-        return when (feed.state.value) {
+        return when (state.value) {
             FeedState.SIGNED_OUT -> DexcomAccount.SignedOut()
             FeedState.WRONG_PASSWORD -> DexcomAccount.WrongPassword(username)
             FeedState.ACCOUNT_LOCKED -> DexcomAccount.AccountLocked(username)
@@ -77,11 +79,12 @@ class GlucoseDexcomLink internal constructor(
         }
 
         private fun make(app: Context): GlucoseDexcomLink {
-            val feed = Glucose.feed(app)
+            val share = Glucose.share(app)
             val main = Handler(Looper.getMainLooper())
             return GlucoseDexcomLink(
-                feed = feed,
-                username = feed.username,
+                feed = Glucose.feed(app),
+                state = share.state,
+                username = share.username,
                 // The design offers no choice of server; Share's US server is the one in use.
                 signInWith = { username, password, answered -> Glucose.signIn(app, ShareServer.US, username, password) { main.post(answered) } },
                 signOutWith = { Glucose.signOut(app) },

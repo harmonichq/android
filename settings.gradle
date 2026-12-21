@@ -44,3 +44,5 @@ include ':harmonic-data'
 include ':harmonic-oref'
 // Harmonic: the pump's clock against the phone's, read by every part of the app (#86).
 include ':harmonic-clock'
+// Harmonic: the G7's sign-on and messages, ported from xDrip+ (#124).
+include ':harmonic-g7'

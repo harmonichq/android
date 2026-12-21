@@ -37,6 +37,9 @@ class PumpClock private constructor(
      */
     fun instant(pumpTimeSec: Long): Instant = asGiven(pumpTimeSec) + behindAt(pumpTimeSec)
 
+    /** Whether a measured drift moves [pumpTimeSec]: false for a time before the first measurement, which is taken as given. */
+    fun covers(pumpTimeSec: Long): Boolean = drifts.any { it.from <= pumpTimeSec }
+
     /** A pump time moved onto the phone's clock, still in seconds since 2008 on the wall clock: what the pump would have said had it kept the phone's time. */
     fun onPhoneClock(pumpTimeSec: Long): Long =
         LocalDateTime.ofInstant(instant(pumpTimeSec), zone).toEpochSecond(ZoneOffset.UTC) - EPOCH_2008

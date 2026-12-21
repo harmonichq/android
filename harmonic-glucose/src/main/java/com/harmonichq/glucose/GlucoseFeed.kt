@@ -3,8 +3,9 @@ package com.harmonichq.glucose
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * The current glucose reading and the ones before it, read from Dexcom Share,
- * and whether the feed is working.
+ * The current glucose reading and the ones before it, from the pump first, then the paired
+ * sensor when the pump's reading is late, and Dexcom Share when no sensor can be asked or it
+ * missed (ADR 124).
  */
 interface GlucoseFeed {
     /** The newest reading not after the phone's clock, or null when there is none. */
@@ -13,15 +14,12 @@ interface GlucoseFeed {
     /** Readings from [sinceMs] (epoch milliseconds) up to the phone's clock, oldest first. */
     fun since(sinceMs: Long): List<GlucoseReading>
 
-    /** The newest reading, updated as readings arrive. */
+    /** The newest reading, updated as readings arrive from either source. */
     val changes: StateFlow<GlucoseReading?>
-
-    /** Whether readings are coming in, and if not, why. */
-    val state: StateFlow<FeedState>
 }
 
 data class GlucoseReading(
-    /** When the sensor took the reading, by Dexcom's clock, epoch milliseconds. */
+    /** When the sensor took the reading, by Dexcom's clock or the pump's moved onto the phone's, epoch milliseconds. */
     val timeMs: Long,
     /** mg/dL, or null when Dexcom reports LOW or HIGH ([bound]) and has no number. */
     val mgdl: Int?,
@@ -44,15 +42,50 @@ enum class Trend(val arrow: String) {
     FLAT("→"),
     FORTY_FIVE_DOWN("↘"),
     SINGLE_DOWN("↓"),
-    DOUBLE_DOWN("⇊"),
+    DOUBLE_DOWN("⇊");
+
+    companion object {
+        /**
+         * The arrow for the rate the sensor sends, in tenths of mg/dL per minute, 127 meaning none,
+         * on xDrip's thresholds (Dex_Constants.TREND_ARROW_VALUES).
+         */
+        fun fromRate(tenthsPerMinute: Int): Trend? = when {
+            tenthsPerMinute == 127 -> null
+            tenthsPerMinute > 35 -> DOUBLE_UP
+            tenthsPerMinute > 20 -> SINGLE_UP
+            tenthsPerMinute > 10 -> FORTY_FIVE_UP
+            tenthsPerMinute > -10 -> FLAT
+            tenthsPerMinute > -20 -> FORTY_FIVE_DOWN
+            tenthsPerMinute > -35 -> SINGLE_DOWN
+            else -> DOUBLE_DOWN
+        }
+    }
 }
 
 /** Dexcom shows LOW under 40 mg/dL and HIGH over 400. */
-enum class Bound { NONE, BELOW, ABOVE }
+enum class Bound {
+    NONE, BELOW, ABOVE;
+
+    companion object {
+        /**
+         * Dexcom's sensor range. Dexcom's official API sends 39 for LOW and 401
+         * for HIGH; that Share does the same is not documented.
+         */
+        const val LOW_LIMIT = 40
+        const val HIGH_LIMIT = 400
+
+        /** Where a sensor's value falls: LOW under [LOW_LIMIT], HIGH over [HIGH_LIMIT]. */
+        fun of(mgdl: Int): Bound = when {
+            mgdl < LOW_LIMIT -> BELOW
+            mgdl > HIGH_LIMIT -> ABOVE
+            else -> NONE
+        }
+    }
+}
 
 /**
- * What the screens say about the feed. A [stopped] state asks Dexcom nothing
- * until the next sign-in, so nothing needs to keep running for it.
+ * Dexcom Share's state, which the Dexcom page shows. A [stopped] state asks
+ * Dexcom nothing until the next sign-in, so nothing needs to keep running for it.
  */
 enum class FeedState(val stopped: Boolean = false) {
     /** No Dexcom account is signed in. */

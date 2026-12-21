@@ -14,7 +14,7 @@ The system spec is [`docs/system-spec.md` in harmonichq/garmin](https://github.c
 
 ## Never in this repo
 
-Real glucose, insulin, carb or account data; passwords or tokens; pump serial numbers; signing keys other than the shared `debug.keystore`. Tandem's app or its decompiled code. Every reading in a test or picture is made up.
+Real glucose, insulin, carb or account data; passwords or tokens; the G7 sign-on key values (the three values from xDrip's key QR, which a build takes from the git-ignored `harmonic-g7/g7-keys.txt`) and the key a G7 sign-on derives; pump serial numbers; signing keys other than the shared `debug.keystore`. Tandem's app or its decompiled code. Every reading in a test or picture is made up.
 
 ## Working rules
 

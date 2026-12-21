@@ -44,7 +44,7 @@ reading, goes through the same clock.
 
 | oref0 input | Harmonic's data | Mapping |
 | --- | --- | --- |
-| Glucose | `cgm_readings` (the pump's CGM), plus Dexcom Share's readings passed in | A reading with no value is a gap and is left out, as is Dexcom's LOW or HIGH with no number. Two readings within 150 s are one reading seen by both sources; the earlier is kept. |
+| Glucose | `cgm_readings` (the pump's CGM), plus the glucose feed's readings passed in (the pump's and Dexcom Share's) | A reading with no value is a gap and is left out, as is Dexcom's LOW or HIGH with no number. Two readings within 150 s are one reading seen by both sources; the earlier is kept. |
 | Pump history: boluses | `bolus_events.insulin > 0` | Every bolus that delivered insulin, Control-IQ's automatic corrections included. `insulin` is what was delivered, so a stopped bolus counts what it gave. Given to oref0 as its `Bolus` record. |
 | Pump history: basal | every `basal_events` row with a duration | Each row (`delivery_type`: Control-IQ's `algorithmDelivery`, its suspensions, `profileDelivery`, a manual `tempDelivery`) becomes a Nightscout-style `Temp Basal` at the rate the pump ran (`basal_rate`, the commanded rate) for `duration_mins`. oref0 subtracts the profile's rate at that time, so each row counts as `basal_rate − profile rate`, which is `commandedRate − profileBasalRate` while the pump's profile matches. A user suspension shows as rows at 0, so oref0 needs no suspend records. Gaps in the rows count as profile basal, as oref0 assumes. |
 | Pump profile | `profile_settings` where `idp = active_idp` | The latest capture at or before the moment. `segments_json` gives each segment's start, basal rate, ISF, carb ratio and target; `dia_min` / 60 is oref0's `dia`. oref0 reads the segment of a time of day on the process's clock, so the advisor must run in the pump's zone (`HarmonicData.pumpZone()`). |
@@ -74,7 +74,7 @@ The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses").
 `Suggestions` (in `:harmonic-oref`) holds the rules; `HarmonicSuggestions` (in `:mobile`)
 runs them while CommService runs.
 
-- At each new Dexcom reading the phone asks the pump for Control-IQ's mode, its last bolus,
+- At each new reading the phone asks the pump for Control-IQ's mode, its last bolus,
   its clock and whether a bolus is running, waits up to 5 seconds, then asks oref0. The
   pump's last bolus, moved onto the phone's clock, is added when the store's history (synced
   every 5 minutes) does not have it yet, so oref0's insulin on board always counts it.

@@ -13,7 +13,6 @@ import com.harmonichq.oref.Predictions
 import com.harmonichq.oref.TempBasal
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.Oref0Answer
-import com.harmonichq.glucose.FeedState
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -281,6 +280,5 @@ class ControlX2NowTest {
         override fun latest() = readings.lastOrNull()
         override fun since(sinceMs: Long) = readings.also { askedSince = sinceMs }
         override val changes = MutableStateFlow<GlucoseReading?>(null)
-        override val state = MutableStateFlow(FeedState.WORKING)
     }
 }
