@@ -18,73 +18,94 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <!-- The number and its arrow, each in its own colour. -->
+        <!-- The number and arrow, or No reading, in the space On board leaves. -->
         <LinearLayout
-            android:id="@+id/status_reading"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:orientation="horizontal">
 
-            <TextView
-                android:id="@+id/status_number"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter_semibold"
-                android:includeFontPadding="false"
-                android:letterSpacing="-0.02"
-                android:maxLines="1"
-                android:textSize="34sp" />
-
-            <TextView
-                android:id="@+id/status_arrow"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter_semibold"
-                android:importantForAccessibility="no"
-                android:includeFontPadding="false"
-                android:letterSpacing="-0.02"
-                android:maxLines="1"
-                android:textSize="34sp" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/status_none"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical"
-            android:visibility="gone">
-
+            <!-- The number and its arrow; high and low sit on a chip, set from code. -->
             <LinearLayout
+                android:id="@+id/status_reading"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:layout_marginBottom="10dp"
                 android:orientation="horizontal">
 
-                <ImageView
-                    android:id="@+id/status_dash_1"
-                    android:layout_width="20dp"
-                    android:layout_height="4dp"
-                    android:importantForAccessibility="no"
-                    android:src="@drawable/status_dash" />
+                <TextView
+                    android:id="@+id/status_number"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/inter_semibold"
+                    android:includeFontPadding="false"
+                    android:letterSpacing="-0.02"
+                    android:maxLines="1"
+                    android:textSize="34sp" />
 
-                <ImageView
-                    android:id="@+id/status_dash_2"
-                    android:layout_width="20dp"
-                    android:layout_height="4dp"
-                    android:layout_marginStart="6dp"
+                <TextView
+                    android:id="@+id/status_arrow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="@font/inter_semibold"
                     android:importantForAccessibility="no"
-                    android:src="@drawable/status_dash" />
+                    android:includeFontPadding="false"
+                    android:letterSpacing="-0.02"
+                    android:maxLines="1"
+                    android:textSize="34sp" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/status_no_reading"
+            <LinearLayout
+                android:id="@+id/status_none"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/inter_medium"
-                android:textSize="14sp" />
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:layout_marginBottom="10dp"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:id="@+id/status_dash_1"
+                        android:layout_width="20dp"
+                        android:layout_height="4dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/status_dash" />
+
+                    <ImageView
+                        android:id="@+id/status_dash_2"
+                        android:layout_width="20dp"
+                        android:layout_height="4dp"
+                        android:layout_marginStart="6dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/status_dash" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="6dp"
+                        android:layout_height="6dp"
+                        android:layout_marginEnd="6dp"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/status_warning_dot" />
+
+                    <TextView
+                        android:id="@+id/status_no_reading"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:fontFamily="@font/inter_medium"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+
         </LinearLayout>
 
         <LinearLayout
@@ -123,14 +144,28 @@
             </LinearLayout>
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/status_not_connected"
+        <LinearLayout
+            android:id="@+id/status_not_connected_row"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/inter_medium"
-            android:gravity="end"
-            android:textSize="14sp"
-            android:visibility="gone" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="6dp"
+                android:layout_height="6dp"
+                android:layout_marginEnd="6dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/status_warning_dot" />
+
+            <TextView
+                android:id="@+id/status_not_connected"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter_medium"
+                android:textSize="14sp" />
+        </LinearLayout>
     </LinearLayout>
 
     <ImageView

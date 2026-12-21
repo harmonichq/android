@@ -89,6 +89,11 @@ internal class StatusChart(
             if (r === latest || r.timeMs !in start..end) continue
             fill.color = rangeColor(r, palette).toArgb()
             canvas.drawCircle(x(r.timeMs), y(chartValue(r)), shape.dot * dp, fill)
+            if (palette.highOutline != null && NowModel.rangeOf(r) == Level.High) {
+                ring.color = palette.highOutline.toArgb()
+                ring.strokeWidth = 0.5f * dp
+                canvas.drawCircle(x(r.timeMs), y(chartValue(r)), shape.dot * dp, ring)
+            }
         }
 
         // The newest reading, and with an old one, the trail to now.

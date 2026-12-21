@@ -54,54 +54,64 @@ object HarmonicColors {
 /**
  * The colours words and glucose take: [Now]'s, on its dark screens, and the standing notification's
  * on a dark card ([Dark]) and a light one ([Light]), as it follows the phone's theme. The
- * notification's high is orange, not Now's yellow, with a lighter orange for the small warning
- * words on a dark card and a deeper one on a light card (Connor, 2026-12-21). On a light card the
- * big number and chart marks are at least 3:1 and the small words at least 4.5:1 against white and
- * Android 17's light notification cards (#E4E4ED to #DADBE5).
+ * notification takes Dexcom's G7 colours (Connor, 2026-12-21): yellow for high, red for low and
+ * green for in range in the chart; a high or low number sits on a filled chip ([HighChip],
+ * [LowChip]) as Dexcom draws it, and an in-range number is plain [ink]; warning words are [ink]
+ * after a yellow [Warning] dot. Yellow is never text on a light card.
  */
 class CardPalette(
     val ink: Color,
     val meta: Color,
-    val amber: Color,
     val glucoseLow: Color,
     val glucoseHigh: Color,
     /** The trend arrow and the chart's in-range readings. */
     val inRangeLine: Color,
     /** The chart's 70 and 180 lines. */
     val targetLine: Color,
+    /** A thin ring round each high dot, where yellow alone is faint on the card; none on a dark card. */
+    val highOutline: Color? = null,
 ) {
     companion object {
         /** Now's own colours. */
         val Now = CardPalette(
             ink = HarmonicColors.Ink,
             meta = HarmonicColors.Meta,
-            amber = HarmonicColors.Amber,
             glucoseLow = HarmonicColors.GlucoseLow,
             glucoseHigh = HarmonicColors.GlucoseHigh,
             inRangeLine = HarmonicColors.InRangeLine,
             targetLine = HarmonicColors.GlucoseInRange.copy(alpha = 0.6f),
         )
 
-        /** The notification on a dark card: Now's, with high and the warning words in orange. */
+        /** The notification on a dark card: Dexcom's yellow, bright red and bright green. */
         val Dark = CardPalette(
             ink = HarmonicColors.Ink,
             meta = HarmonicColors.Meta,
-            amber = Color(0xFFFFB26B),
-            glucoseLow = HarmonicColors.GlucoseLow,
-            glucoseHigh = Color(0xFFFFA24C),
-            inRangeLine = HarmonicColors.InRangeLine,
+            glucoseLow = Color(0xFFF73D45),
+            glucoseHigh = Color(0xFFFFCC3D),
+            inRangeLine = Color(0xFF65DD46),
             targetLine = HarmonicColors.GlucoseInRange.copy(alpha = 0.6f),
         )
 
-        /** The notification on a light card. */
+        /** The notification on a light card: Dexcom's yellow, red and green. */
         val Light = CardPalette(
             ink = Color(0xFF1F1B17),
             meta = Color(0xFF625B50),
-            amber = Color(0xFFA34100),
-            glucoseLow = Color(0xFFD32F2F),
-            glucoseHigh = Color(0xFFC75D00),
-            inRangeLine = Color(0xFF2E7D32),
+            glucoseLow = Color(0xFFD5272F),
+            glucoseHigh = Color(0xFFFFCC3D),
+            inRangeLine = Color(0xFF32AD10),
             targetLine = Color(0xFF3F7F38),
+            highOutline = Color(0xFFC79A00),
         )
+
+        /** A high number's chip, with [OnHighChip] text, in both themes (`status_chip_high`). */
+        val HighChip = Color(0xFFFFCC3D)
+        val OnHighChip = Color(0xFF000000)
+
+        /** A low number's chip, with [OnLowChip] text, in both themes (`status_chip_low`). */
+        val LowChip = Color(0xFFD5272F)
+        val OnLowChip = Color(0xFFFFFFFF)
+
+        /** The dot before warning words, in both themes (`status_warning_dot`). */
+        val Warning = Color(0xFFFFCC3D)
     }
 }
