@@ -90,16 +90,17 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink) {
     HarmonicPanel(
         visible = step != null,
         title = when (shown) {
-            Step.Enter -> panels.kind.word
+            Step.Enter, Step.Compare -> panels.kind.word
             Step.Recap -> panels.recapKind.word
             Step.Log -> "Log carbs"
             else -> null
         },
         onClose = panels::close,
-        onBack = if (shown == Step.Recap) panels::back else null,
+        onBack = if (shown == Step.Recap || shown == Step.Compare) panels::back else null,
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)
+            Step.Compare -> Compare(panels)
             Step.Recap -> Recap(panels)
             Step.Log -> LogCarbs(panels)
             is Step.Working -> Working(s)
@@ -111,7 +112,7 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink) {
 
 /**
  * Bolus, first step: the Pre-bolus switch, unless one is pending; Carbs and Blood sugar side by
- * side, or for a pre-bolus Blood sugar and Target; then the dose, which he can type over, and Next.
+ * side, or for a pre-bolus Blood sugar and Target; then Next.
  */
 @Composable
 private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
@@ -152,9 +153,84 @@ private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
         )
         if (pre) NumberBox("Target", panels.target, { panels.target = it }, null, HarmonicColors.Primary, Modifier.weight(1f).focusRequester(focus))
     }
-    Row(Modifier.padding(top = 12.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        NumberBox(panels.kind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f), insulin = true)
-        HarmonicButton("Next", onClick = panels::next, enabled = panels.offersNext, modifier = Modifier.weight(1f).fillMaxHeight())
+    HarmonicButton("Next", onClick = panels::next, enabled = panels.offersNext, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp).fillMaxWidth())
+}
+
+/**
+ * Bolus, second step (#123): the pump beside oref0, four rows, as the first step's Next left them;
+ * oref0's cells turn while it works, and its error goes under the table. Then the dose, which he
+ * can type over, and Next. Nothing of oref0's is ever the dose.
+ */
+@Composable
+private fun ColumnScope.Compare(panels: NowPanels) {
+    val q = panels.recap ?: return
+    val o = panels.oref0
+    val waiting = o == null
+    val answered = o?.takeIf { it.error == null }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp)) {
+        Spacer(Modifier.weight(1f))
+        Text("Pump", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(CompareColumn))
+        Text("oref0", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(CompareColumn))
+    }
+    val target = if (panels.recapKind == Kind.PreBolus) panels.recapTarget else q.target
+    CompareRow("Blood sugar", Figure(panels.recapBloodSugar.orEmpty(), null, "target $target"), waiting,
+        answered?.let { a -> Figure(a.bg?.toString().orEmpty(), null, a.headingTo?.let { "heading to $it" }) })
+    CompareRow("On board", Figure(panels.recapOnBoard?.let { NowModel.decimal(it, 2) }.orEmpty(), "U"), waiting,
+        answered?.let { a -> Figure(a.onBoard?.let(NowModel::hundredths).orEmpty(), "U") })
+    CompareRow("Carbs", Figure(q.carbs.toString(), "g"), waiting,
+        answered?.let { a -> Figure(a.carbsOnBoard?.toString().orEmpty(), "g", "on board") })
+    CompareRow("Insulin", Figure(NowModel.hundredths(panels.calculated), "U"), waiting,
+        answered?.let { a -> Figure(a.required?.let(NowModel::hundredths).orEmpty(), "U", "required") }, rule = false)
+    o?.error?.let { e ->
+        Text(
+            e,
+            style = HarmonicType.Secondary.copy(fontSize = 14.sp, color = HarmonicColors.Amber),
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
+    }
+    Row(Modifier.padding(top = 12.dp, bottom = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        NumberBox(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f).focusRequester(focus), insulin = true)
+        HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f).fillMaxHeight())
+    }
+}
+
+/** The compare table's two value columns. */
+private val CompareColumn = 104.dp
+
+/** One value in the compare table: its number, its unit quieter, and a word under it. */
+private class Figure(val number: String, val unit: String?, val under: String? = null)
+
+/** One row of the compare table: what, the pump's figure, and oref0's, or a turning ring while it works. */
+@Composable
+private fun CompareRow(name: String, pump: Figure, waiting: Boolean, oref0: Figure?, rule: Boolean = true) {
+    Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f), maxLines = 1)
+        FigureCell(pump)
+        if (waiting) {
+            Box(Modifier.width(CompareColumn), contentAlignment = Alignment.CenterEnd) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = HarmonicColors.Meta, trackColor = HarmonicColors.Rule, strokeWidth = 2.dp)
+            }
+        } else if (oref0 != null) {
+            FigureCell(oref0)
+        } else {
+            Spacer(Modifier.width(CompareColumn))
+        }
+    }
+    if (rule) HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+}
+
+@Composable
+private fun FigureCell(f: Figure) {
+    Column(Modifier.width(CompareColumn), horizontalAlignment = Alignment.End) {
+        Text(
+            if (f.unit == null || f.number.isEmpty()) buildAnnotatedString { append(f.number) } else units(f.number, f.unit, 18.sp),
+            style = HarmonicType.Body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+        )
+        if (f.under != null) Text(f.under, style = HarmonicType.Label, maxLines = 1)
     }
 }
 

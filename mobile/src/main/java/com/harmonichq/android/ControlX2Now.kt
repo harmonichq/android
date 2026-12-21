@@ -13,12 +13,16 @@ import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.data.HarmonicData
+import com.harmonichq.data.SuggestionRecord
+import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.PreBolus
 import com.harmonichq.ui.now.CarbsNeeded
+import com.harmonichq.ui.now.Compared
+import com.harmonichq.ui.now.Oref0Answer
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -29,8 +33,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import timber.log.Timber
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * Now, from Dexcom Share and Harmonic's bolus layer. One per process ([of]): rotation and a
@@ -42,7 +49,10 @@ import java.util.UUID
  * bolus, check and cancel goes through [BolusRequests]; carbs logged without a bolus go in
  * Harmonic's carb log ([carbLog], the engine's store on the phone); and quotes are
  * ControlX2's calculator's ([ControlX2Quotes]). A pre-bolus and its Finish are kept by
- * [preBoluses], the one the watch shares ([HarmonicPreBolus]), once the pump takes them.
+ * [preBoluses], the one the watch shares ([HarmonicPreBolus]), once the pump takes them. The
+ * Bolus panel's compare step asks oref0 through [oref0] ([HarmonicSuggestions.compare]), and
+ * each bolus the panel sends keeps oref0's whole answer, the pump's quote and the typed dose in the
+ * suggestions' record ([keep], #123).
  *
  * Build it on the main thread.
  */
@@ -56,6 +66,8 @@ class ControlX2Now(
     private val preBoluses: PreBoluses = HarmonicPreBolus.make(context, clockMs),
     private val carbLog: suspend (timeMs: Long, grams: Int) -> Unit = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val oref0: suspend (grams: Int) -> Result<Oref0Suggestion> = { HarmonicSuggestions.compare(context, it) },
+    private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
         private set
@@ -83,14 +95,108 @@ class ControlX2Now(
         )
     }
 
-    override suspend fun bolus(hundredths: Int, carbs: Int) = send(Outcome.NOT_SENT) { r, id, at -> r.bolus(id, at, hundredths, carbs) }
+    override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared) =
+        send(Outcome.NOT_SENT) { r, id, at -> r.bolus(id, at, hundredths, carbs) }.also { kept("bolus", compared, it) }
     override suspend fun check(bolusId: String) = send(Outcome.NO_ANSWER) { r, id, at -> r.check(id, at, bolusId) }.also { keep { preBoluses.answered(bolusId, it) } }
 
-    override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int): Answer =
-        sendKept(hundredths, 0, PreBoluses.Sending.Start(hundredths, target, belowTarget))
+    override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared): Answer =
+        sendKept(hundredths, 0, PreBoluses.Sending.Start(hundredths, target, belowTarget)).also { kept("pre-bolus", compared, it) }
 
-    override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int): Answer =
-        sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine))
+    override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
+        sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
+
+    /** oref0's whole answers, or why it could not answer, by the id the compare step shows them under; the last few only. */
+    private val answers = object : LinkedHashMap<String, Result<Oref0Suggestion>>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Result<Oref0Suggestion>>?) = size > KEEP_ANSWERS
+    }
+
+    /** oref0 asked afresh for the compare step; its whole answer is kept under the id it is shown with. */
+    override suspend fun askOref0(carbs: Int): Oref0Answer {
+        val id = UUID.randomUUID().toString()
+        val asked = try {
+            oref0(carbs)
+        } catch (e: Exception) {
+            Timber.e(e, "Harmonic: oref0 could not answer the compare step")
+            Result.failure(e)
+        }
+        synchronized(answers) { answers[id] = asked }
+        val a = asked.getOrElse { return Oref0Answer(id, error = it.message ?: "oref0 could not answer") }
+        if (a.error != null) return Oref0Answer(id, error = a.error)
+        return Oref0Answer(
+            id,
+            bg = a.bg?.roundToInt(),
+            headingTo = a.eventualBg?.roundToInt(),
+            onBoard = a.iob?.let { (it * 100).roundToInt() },
+            carbsOnBoard = a.cob?.roundToInt(),
+            required = a.insulinReq?.let { (it * 100).roundToInt() },
+        )
+    }
+
+    /**
+     * One line in the suggestions' record for a bolus sent from the panel (#123): the pump's first
+     * answer to it, the quote, the dose offered and typed, and oref0's whole answer as the compare
+     * step showed it. A line not written is logged; the bolus goes on regardless.
+     */
+    private fun kept(kind: String, compared: Compared, answer: Answer) = runCatching {
+        val q = compared.quote
+        val o = compared.oref0
+        keep(JSONObject().apply {
+            put("t", clockMs())
+            put("what", "panel")
+            put("kind", kind)
+            put("bolusId", answer.id)
+            put("firstOutcome", answer.outcome.wire)
+            put("offered", compared.offered)
+            put("typed", compared.typed ?: JSONObject.NULL)
+            put("quote", JSONObject().apply {
+                put("carbs", q.carbs)
+                put("bloodSugar", q.bloodSugar ?: JSONObject.NULL)
+                put("hundredths", q.hundredths)
+                put("forCarbs", q.forCarbs)
+                put("forBloodSugar", q.forBloodSugar)
+                put("onBoard", q.onBoard)
+                put("carbRatio", q.carbRatio)
+                put("target", q.target)
+                put("correctionFactor", q.correctionFactor)
+            })
+            put("oref0", if (o == null) JSONObject.NULL else oref0Json(o))
+        })
+    }.onFailure { Timber.e(it, "Harmonic: the bolus's compare was not recorded") }
+
+    /** oref0's whole answer for [shown], or why it could not answer; what was shown if it is no longer kept. */
+    private fun oref0Json(shown: Oref0Answer): JSONObject {
+        val asked = synchronized(answers) { answers[shown.id] }
+        val a = asked?.getOrNull() ?: return JSONObject().apply {
+            put("error", shown.error ?: asked?.exceptionOrNull()?.message ?: JSONObject.NULL)
+            if (asked == null) {
+                put("bg", shown.bg ?: JSONObject.NULL)
+                put("eventualBg", shown.headingTo ?: JSONObject.NULL)
+                put("iob", shown.onBoard?.let { it / 100.0 } ?: JSONObject.NULL)
+                put("cob", shown.carbsOnBoard ?: JSONObject.NULL)
+                put("insulinReq", shown.required?.let { it / 100.0 } ?: JSONObject.NULL)
+            }
+        }
+        fun list(v: List<Double>?): Any = v?.let { JSONArray(it) } ?: JSONObject.NULL
+        return JSONObject().apply {
+            put("smbUnits", a.smbUnits)
+            put("reason", a.reason)
+            put("eventualBg", a.eventualBg ?: JSONObject.NULL)
+            put("predictions", JSONObject().apply {
+                put("iob", list(a.predictions.iob))
+                put("zeroTemp", list(a.predictions.zeroTemp))
+                put("cob", list(a.predictions.cob))
+                put("uam", list(a.predictions.uam))
+            })
+            put("insulinReq", a.insulinReq ?: JSONObject.NULL)
+            put("bg", a.bg ?: JSONObject.NULL)
+            put("iob", a.iob ?: JSONObject.NULL)
+            put("cob", a.cob ?: JSONObject.NULL)
+            put("informationalTempBasal", a.informationalTempBasal?.let { JSONObject().put("unitsPerHour", it.unitsPerHour).put("minutes", it.minutes) } ?: JSONObject.NULL)
+            put("error", a.error ?: JSONObject.NULL)
+            put("log", JSONArray(a.log))
+            put("carbsReq", a.carbsReq?.let { JSONObject().put("grams", it.grams).put("withinMinutes", it.withinMinutes ?: JSONObject.NULL) } ?: JSONObject.NULL)
+        }
+    }
 
     override fun endPreBolus(preBolus: PreBolus) = keep { preBoluses.end(preBolus.id) }
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
@@ -159,6 +265,8 @@ class ControlX2Now(
         }
 
         const val DAY_MS = 24 * 60 * 60_000L
+        /** oref0's answers kept for the compare step: enough for the openings of one bolus. */
+        private const val KEEP_ANSWERS = 8
         /** Enough of the pump's bolus history for a day's chart, automatic boluses included. */
         const val BOLUSES = 80
     }

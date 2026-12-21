@@ -6,7 +6,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
+import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
+import com.harmonichq.oref.Oref0Suggestion
+import com.harmonichq.oref.Predictions
+import com.harmonichq.oref.TempBasal
+import com.harmonichq.ui.now.Compared
+import com.harmonichq.ui.now.Oref0Answer
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -27,6 +33,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.json.JSONObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -49,10 +56,28 @@ class ControlX2NowTest {
     private val carbLog = mutableListOf<Pair<Long, Int>>()
     private var carbLogFails = false
 
+    private var oref0: suspend () -> Result<Oref0Suggestion> = { Result.success(suggestion()) }
+    private val askedGrams = mutableListOf<Int>()
+    private val kept = mutableListOf<JSONObject>()
+    private var keepFails = false
+
     private val now by lazy {
         ControlX2Now(context, boluses, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
-            carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams })
+            carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
+            oref0 = { askedGrams += it; oref0() }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
     }
+
+    /** oref0's answer, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
+    private fun suggestion(error: String? = null) = Oref0Suggestion(
+        smbUnits = 0.3, reason = "made up", eventualBg = 168.0,
+        predictions = Predictions(listOf(212.0, 200.0), null, listOf(212.0, 190.0), null),
+        insulinReq = 2.1, bg = 212.0, iob = 1.12, cob = 12.0, informationalTempBasal = TempBasal(1.5, 30.0),
+        error = error, log = listOf("made up"), carbsReq = null,
+    )
+
+    /** The design's bolus as the compare step leaves it: 45 g at 212, 6.70 U offered. */
+    private fun compared(oref0: Oref0Answer?, typed: Int? = null) =
+        Compared(Quote.of(45, 212, 6.7, 4.5, 3.0, 10_000, 110, 34), 670, typed, oref0)
 
     @Test
     fun oneNowOutlivesRotation() {
@@ -103,7 +128,7 @@ class ControlX2NowTest {
         Prefs(context).setInsulinDeliveryActions(true)
         now.refresh()
         assertFalse(now.state.bolusAllowed)
-        assertEquals(Outcome.NOT_SENT, now.bolus(670, 45).outcome)
+        assertEquals(Outcome.NOT_SENT, now.bolus(670, 45, compared(null)).outcome)
     }
 
     @Test
@@ -122,7 +147,7 @@ class ControlX2NowTest {
     fun aBolusGoesThroughTheBolusLayer() = runBlocking {
         requests = BolusRequests.open(folder.newFolder(), Pump)
 
-        val answer = now.bolus(670, 45)
+        val answer = now.bolus(670, 45, compared(null))
 
         assertEquals("a pump that is not connected is never sent a bolus", Outcome.NOT_SENT, answer.outcome)
         assertEquals(45, answer.carbs)
@@ -133,7 +158,7 @@ class ControlX2NowTest {
     fun aPreBolusThePumpDidNotTakeIsNotPending() = runBlocking {
         requests = BolusRequests.open(folder.newFolder(), Pump)
 
-        assertEquals(Outcome.NOT_SENT, now.preBolus(308, 80, 88).outcome)
+        assertEquals(Outcome.NOT_SENT, now.preBolus(308, 80, 88, compared(null)).outcome)
 
         assertNull(now.state.preBolus)
         assertEquals(emptyList<PreBolusRecord.Line>(), PreBolusRecord.read(context))
@@ -167,6 +192,70 @@ class ControlX2NowTest {
         assertEquals("p1", PreBolusRecord.pending(context, clockMs + 60_000L)?.id)
         assertNull("it still lapses at thirty minutes", PreBolusRecord.pending(context, clockMs + 25 * 60_000L))
         assertEquals(listOf(PreBolusRecord.LAPSED), PreBolusRecord.read(context).map { it.kind })
+    }
+
+    // --- The compare step (#123) ---
+
+    @Test
+    fun oref0sAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
+        val shown = now.askOref0(45)
+        assertEquals("oref0 is asked with the panel's carbs", listOf(45), askedGrams)
+        assertEquals(Oref0Answer(shown.id, bg = 212, headingTo = 168, onBoard = 112, carbsOnBoard = 12, required = 210), shown)
+    }
+
+    @Test
+    fun whenOref0CannotBeAskedOrCannotAnswerTheCompareStepGetsWhy() = runBlocking {
+        oref0 = { Result.failure(IllegalStateException("Could not read the pump's clock")) }
+        assertEquals("Could not read the pump's clock", now.askOref0(45).error)
+        oref0 = { Result.success(suggestion(error = "BG data is too old")) }
+        val tooOld = now.askOref0(45)
+        assertEquals("BG data is too old", tooOld.error)
+        assertNull(tooOld.required)
+        oref0 = { error("QuickJS stopped") }
+        assertEquals("QuickJS stopped", now.askOref0(45).error)
+    }
+
+    @Test
+    fun aBolusFromThePanelKeepsOref0sWholeAnswerBesideThePumpsQuoteAndTheTypedDose() = runBlocking {
+        val shown = now.askOref0(45)
+        val answer = now.bolus(550, 45, compared(shown, typed = 550))
+
+        val line = kept.single()
+        assertEquals("panel", line.getString("what"))
+        assertEquals("bolus", line.getString("kind"))
+        assertEquals(answer.id, line.getString("bolusId"))
+        assertEquals("notSent", line.getString("firstOutcome"))
+        assertEquals(670, line.getInt("offered"))
+        assertEquals(550, line.getInt("typed"))
+        val quote = line.getJSONObject("quote")
+        assertEquals(listOf(45, 212, 670, 450, 300, -80), listOf("carbs", "bloodSugar", "hundredths", "forCarbs", "forBloodSugar", "onBoard").map(quote::getInt))
+        val o = line.getJSONObject("oref0")
+        assertEquals("made up", o.getString("reason"))
+        assertEquals(2.1, o.getDouble("insulinReq"), 0.0)
+        assertEquals(168.0, o.getDouble("eventualBg"), 0.0)
+        assertEquals(1.12, o.getDouble("iob"), 0.0)
+        assertEquals(12.0, o.getDouble("cob"), 0.0)
+        assertEquals(190.0, o.getJSONObject("predictions").getJSONArray("cob").getDouble(1), 0.0)
+        assertEquals(1.5, o.getJSONObject("informationalTempBasal").getDouble("unitsPerHour"), 0.0)
+    }
+
+    @Test
+    fun aPreBolusAndAFinishKeepOref0sErrorOrNone() = runBlocking {
+        oref0 = { Result.failure(IllegalStateException("Could not read the pump's clock")) }
+        val failed = now.askOref0(45)
+        now.preBolus(308, 80, 88, compared(failed))
+        now.finish(PreBolus("p1", clockMs, 308, 80, 88), 362, 45, 88, compared(null))
+
+        assertEquals(listOf("pre-bolus", "finish"), kept.map { it.getString("kind") })
+        assertEquals("Could not read the pump's clock", kept[0].getJSONObject("oref0").getString("error"))
+        assertTrue(kept[0].isNull("typed"))
+        assertTrue(kept[1].isNull("oref0"))
+    }
+
+    @Test
+    fun aRecordThatCannotBeWrittenNeverStopsTheBolus() = runBlocking {
+        keepFails = true
+        assertEquals(Outcome.NOT_SENT, now.bolus(670, 45, compared(null)).outcome)
     }
 
     private fun bolusLog(pumpTimeSec: Long, delivered: Int) = HistoryLogItem(

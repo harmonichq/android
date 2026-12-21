@@ -27,10 +27,19 @@ interface NowLink : BolusQuotes {
      */
     fun refresh()
 
-    suspend fun bolus(hundredths: Int, carbs: Int): Answer
+    /** A bolus from the Bolus panel, sent with what its confirm step stands on, which is kept with it (#123). */
+    suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared): Answer
     suspend fun check(bolusId: String): Answer
     suspend fun cancel(bolusId: String): Answer
     suspend fun logCarbs(grams: Int): Answer
+
+    /**
+     * oref0's answer now, for the Bolus panel's compare step (#123): asked fresh, whatever the
+     * Suggestions switch says and also while a pre-bolus is pending, with the panel's [carbs] as a
+     * meal eaten now. It never throws: when oref0 cannot be asked or cannot answer, the answer
+     * carries the error.
+     */
+    suspend fun askOref0(carbs: Int): Oref0Answer
 
     /**
      * Deliver on a suggestion: sends a bolus of its units only if [suggestion] is still the live
@@ -49,13 +58,13 @@ interface NowLink : BolusQuotes {
      * [belowTarget] hundredths of it below the pump's target. Once the pump has it (Sent to pump,
      * also after Check again) it is [NowState.preBolus] until finished, ended or lapsed.
      */
-    suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int): Answer
+    suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared): Answer
 
     /**
      * Finish of [preBolus]: a bolus of [hundredths] for [carbs], [preBolusLine] hundredths taken off
      * for it. Sent to pump ends the pre-bolus.
      */
-    suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int): Answer
+    suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer
 
     /** X: ends [preBolus] at once. */
     fun endPreBolus(preBolus: PreBolus)
@@ -68,15 +77,16 @@ interface NowLink : BolusQuotes {
         override val state = NowState(nowMs = 0, zone = ZoneOffset.UTC)
         override fun refresh() {}
         override suspend fun quote(carbs: Int, bloodSugar: Int?): Quote? = null
-        override suspend fun bolus(hundredths: Int, carbs: Int) = error("no pump")
+        override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared) = error("no pump")
         override suspend fun check(bolusId: String) = error("no pump")
         override suspend fun cancel(bolusId: String) = error("no pump")
         override suspend fun logCarbs(grams: Int) = error("no pump")
+        override suspend fun askOref0(carbs: Int) = Oref0Answer("none", error = "No oref0")
         override suspend fun deliver(suggestion: Suggestion): Answer? = null
         override fun dismiss(suggestion: Suggestion) {}
         override fun dismiss(carbs: CarbsNeeded) {}
-        override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int) = error("no pump")
-        override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int) = error("no pump")
+        override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared) = error("no pump")
+        override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared) = error("no pump")
         override fun endPreBolus(preBolus: PreBolus) {}
         override fun undoEndPreBolus(preBolus: PreBolus) {}
     }
@@ -142,3 +152,28 @@ data class CarbsNeeded(
     val headingTo: Int?,
     val lowInMinutes: Int?,
 )
+
+/**
+ * oref0's answer as the Bolus panel's compare step shows it (#123). [id] names oref0's whole answer,
+ * which the app keeps with a bolus sent after it. [bg] is the reading oref0 used and [headingTo] its
+ * eventual BG, mg/dL; [onBoard] its insulin on board and [required] its insulin required, in
+ * hundredths; [carbsOnBoard] its carbs on board, whole grams. [error] is set, and the rest null, when
+ * oref0 could not be asked or could not answer. Display only: none of it is ever a dose.
+ */
+data class Oref0Answer(
+    val id: String,
+    val bg: Int? = null,
+    val headingTo: Int? = null,
+    val onBoard: Int? = null,
+    val carbsOnBoard: Int? = null,
+    val required: Int? = null,
+    val error: String? = null,
+)
+
+/**
+ * What the confirm step stands on, kept with the bolus it sends (#123): the pump's [quote] as it
+ * stood at the entry step's Next, the dose the panel [offered] (hundredths), the dose he [typed]
+ * (null when he typed none), and oref0's answer as the compare step showed it at its Next (its
+ * error, or null when it had not answered).
+ */
+data class Compared(val quote: Quote, val offered: Int, val typed: Int?, val oref0: Oref0Answer?)

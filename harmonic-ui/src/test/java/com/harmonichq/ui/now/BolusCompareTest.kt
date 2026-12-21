@@ -1,0 +1,285 @@
+package com.harmonichq.ui.now
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.ui.pump.FakePump
+import com.harmonichq.ui.pump.LastBolus
+import com.harmonichq.ui.pump.PumpStatus
+import com.harmonichq.ui.shell.HarmonicApp
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * The Bolus panel's compare step (#123), through Now: the pump's numbers beside oref0's, asked fresh
+ * each time the step opens, then the dose box. On the fake pump's calculator (target 110, 1 U per
+ * 34, 1 U per 10 g, 0.80 U on board), 45 g at 212 is the design's 6.70 U. Every value is made up.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
+class BolusCompareTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun open(state: NowState = inRange().copy(readings = day(212)), pumpStatus: PumpStatus = connected(onBoard = 0.80)): FakeNow {
+        val link = FakeNow(state)
+        rule.setContent { HarmonicApp(pump = FakePump(pumpStatus), now = link) }
+        return link
+    }
+
+    private fun field(label: String) = rule.onNode(hasSetTextAction() and hasText(label, substring = true))
+    private fun rings() = rule.onAllNodes(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
+
+    private fun settle() {
+        rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+    }
+
+    /** Bolus, 45 g, and Next to the compare step. */
+    private fun compare() {
+        rule.onNodeWithText("Bolus").performClick()
+        field("Carbs").performTextInput("45")
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+    }
+
+    private fun back() {
+        rule.onNodeWithContentDescription("Back").performClick()
+        settle()
+    }
+
+    @Test
+    fun theEntryStepHasNoDose() {
+        open()
+        rule.onNodeWithText("Bolus").performClick()
+        field("Carbs").performTextInput("45")
+        settle()
+        field("Bolus").assertDoesNotExist()
+        rule.onNodeWithText("Next").assertIsEnabled()
+    }
+
+    @Test
+    fun oref0IsAskedEachTimeTheCompareStepOpens() {
+        val link = open()
+        compare()
+        assertEquals(listOf(45), link.asked)
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        back()
+        assertEquals(listOf(45, 45), link.asked)
+        back()
+        assertEquals(listOf(45, 45), link.asked)
+        field("Carbs").performTextClearance()
+        field("Carbs").performTextInput("30")
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        assertEquals("the carbs left behind on Back are dropped", listOf(45, 45, 30), link.asked)
+    }
+
+    @Test
+    fun thePumpAndOref0SideBySideThenTheOfferedDose() {
+        val link = open()
+        compare()
+        rule.onNodeWithText("oref0").assertIsDisplayed()
+        rule.onNodeWithText("target 110").assertIsDisplayed()
+        rule.onNodeWithText("heading to 168").assertIsDisplayed()
+        rule.onNodeWithText("1.12", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("required").assertIsDisplayed()
+        rings().assertCountEquals(0)
+        // oref0's insulin required (2.10) never fills the dose: the box holds the calculator's 6.70.
+        field("Bolus").assert(hasText("6.70"))
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("bolus 670 45 b1"), link.sent)
+        val kept = link.compared.single()
+        assertEquals(670, kept.offered)
+        assertNull(kept.typed)
+        assertEquals(answered(), kept.oref0)
+        assertEquals(45 to 212, kept.quote.carbs to kept.quote.bloodSugar)
+    }
+
+    @Test
+    fun whileOref0WorksEachCellTurnsAndNextStaysOffered() {
+        val link = open()
+        link.oref0Hold = CompletableDeferred()
+        compare()
+        rings().assertCountEquals(4)
+        rule.onNodeWithText("heading to 168").assertDoesNotExist()
+        rule.onNodeWithText("Next").assertIsEnabled().performClick()
+        settle()
+        // An answer that comes once the confirm step is up changes nothing kept.
+        link.oref0Hold!!.complete(Unit)
+        settle()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertNull(link.compared.single().oref0)
+    }
+
+    @Test
+    fun oref0sErrorShowsUnderTheTableAndNextStaysOffered() {
+        val link = open()
+        val error = Oref0Answer("o1", error = "Could not read the pump's clock")
+        link.oref0 = { error }
+        compare()
+        rule.onNodeWithText("Could not read the pump's clock").assertIsDisplayed()
+        rule.onNodeWithText("heading to", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("required").assertDoesNotExist()
+        rings().assertCountEquals(0)
+        rule.onNodeWithText("Next").assertIsEnabled().performClick()
+        settle()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(error, link.compared.single().oref0)
+    }
+
+    @Test
+    fun anAnswerFromAnEarlierOpeningIsNeverShown() {
+        val link = open()
+        val first = CompletableDeferred<Unit>()
+        link.oref0Hold = first
+        compare()
+        back()
+        link.oref0Hold = CompletableDeferred()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        first.complete(Unit)
+        settle()
+        rings().assertCountEquals(4)
+        link.oref0Hold!!.complete(Unit)
+        settle()
+        rings().assertCountEquals(0)
+        rule.onNodeWithText("heading to 168").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTypedDoseIsSentAndKeptBesideTheOfferedOne() {
+        val link = open()
+        compare()
+        field("Bolus").performTextClearance()
+        field("Bolus").performTextInput("5.5")
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        rule.onNodeWithText("Adjusted").assertIsDisplayed()
+        rule.onNodeWithText("− 1.20", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("bolus 550 45 b1"), link.sent)
+        assertEquals(670 to 550, link.compared.single().let { it.offered to it.typed })
+    }
+
+    @Test
+    fun aNewReadingOnTheCompareStepLeavesThePumpColumnTheDoseAndTheRecap() {
+        val link = FakeNow(inRange().copy(readings = day(212)))
+        val pump = FakePump(connected(onBoard = 0.80))
+        rule.setContent { HarmonicApp(pump = pump, now = link) }
+        compare()
+        link.state = link.state.copy(readings = day(250))
+        pump.status = connected(onBoard = 1.25)
+        settle()
+        rule.onNodeWithText("0.80", substring = true).assertIsDisplayed()
+        field("Bolus").assert(hasText("6.70"))
+        rule.onNodeWithText("Next").assertIsEnabled().performClick()
+        settle()
+        rule.onNodeWithText("212, target 110, 1 U per 34").assertIsDisplayed()
+        assertTrue("nothing quotes the new reading", link.quotes.none { it.second == 250 })
+    }
+
+    @Test
+    fun theCompareStepsNextNeedsThePumpsSmallestDose() {
+        open(inRange().copy(readings = day(100)))
+        rule.onNodeWithText("Bolus").performClick()
+        settle()
+        // Nothing to dose: entry's Next still goes on; the minimum is the compare step's.
+        rule.onNodeWithText("Next").assertIsEnabled().performClick()
+        settle()
+        field("Bolus").assert(hasText("0.00"))
+        rule.onNodeWithText("Next").assertIsNotEnabled()
+        field("Bolus").performTextClearance()
+        field("Bolus").performTextInput("0.02")
+        rule.onNodeWithText("Next").assertIsNotEnabled()
+        field("Bolus").performTextClearance()
+        field("Bolus").performTextInput("0.05")
+        rule.onNodeWithText("Next").assertIsEnabled()
+    }
+
+    @Test
+    fun withInsulinDeliveryActionsOffDeliverSendsNothing() {
+        val link = open()
+        compare()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        link.state = link.state.copy(bolusAllowed = false)
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertTrue(link.sent.isEmpty())
+        assertTrue(link.compared.isEmpty())
+    }
+
+    @Test
+    fun aPreBolusComparesItsOwnTargetAndNoCarbs() {
+        val link = open()
+        rule.onNodeWithText("Bolus").performClick()
+        rule.onNode(isToggleable()).performClick()
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        assertEquals(listOf(0), link.asked)
+        rule.onNodeWithText("target 80").assertIsDisplayed()
+        rule.onNodeWithText("0 g").assertIsDisplayed()
+        field("Pre-bolus").assert(hasText("3.08"))
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("pre-bolus 308 80 88 b1"), link.sent)
+        assertEquals(308, link.compared.single().offered)
+    }
+
+    @Test
+    fun aFinishIsAskedWhileThePreBolusIsPendingAndOffersTheDoseLessItsLine() {
+        val link = open(
+            inRange().copy(preBolus = pending()),
+            connected(onBoard = 3.40).copy(lastBolus = LastBolus(3_080, NOW_MS - 15 * 60_000L)),
+        )
+        link.onBoard = 3.40
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput("45")
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        assertEquals(listOf(45), link.asked)
+        field("Finish").assert(hasText("3.62"))
+        rule.onAllNodesWithText("3.62", substring = true).assertCountEquals(2)
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("finish 362 45 88 b1"), link.sent)
+    }
+}
