@@ -1,17 +1,18 @@
 package com.harmonichq.android
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Rect
-import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,18 +28,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
-import org.junit.rules.TestRule
-import org.junit.runners.model.Statement
 import org.junit.runner.RunWith
-import org.w3c.dom.Element
-import org.xml.sax.InputSource
-import java.io.StringReader
-import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -52,20 +46,10 @@ import kotlin.math.sin
  */
 @RunWith(AndroidJUnit4::class)
 class StatusNotificationDeviceTest {
-    // It deletes Harmonic's store and changes night mode and the lock screen, so it refuses any
-    // device but an emulator, before anything is granted or touched. An emulator's kernel reports
-    // its hardware as "ranchu" (API 37's Google Play image: ro.hardware=ranchu), or "goldfish" on old images.
-    private val onlyOnAnEmulator = TestRule { base, _ ->
-        object : Statement() {
-            override fun evaluate() {
-                assumeTrue("Runs only on an emulator, not on ${Build.HARDWARE}", Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish")
-                base.evaluate()
-            }
-        }
-    }
-
+    // It deletes Harmonic's store and readings and changes night mode and the lock screen, so it refuses any
+    // device but an emulator, before anything is granted or touched.
     @get:Rule
-    val rules: RuleChain = RuleChain.outerRule(onlyOnAnEmulator).around(
+    val rules: RuleChain = RuleChain.outerRule(OnlyOnAnEmulator()).around(
         GrantPermissionRule.grant(
             Manifest.permission.BLUETOOTH_SCAN,
             Manifest.permission.BLUETOOTH_CONNECT,
@@ -82,6 +66,9 @@ class StatusNotificationDeviceTest {
     fun syntheticStoreOnAPairedPhone() {
         val store = HarmonicData.storeFile(context)
         store.parentFile!!.listFiles()!!.forEach { it.delete() }
+        // The readings are kept apart from the store; a run's readings would otherwise outlive it
+        // and drop the next run's as repeats.
+        context.deleteDatabase("harmonic-glucose.db")
         InstrumentationRegistry.getInstrumentation().context.assets.open("harmonic.sqlite").use { from ->
             store.outputStream().use { from.copyTo(it) }
         }
@@ -102,45 +89,43 @@ class StatusNotificationDeviceTest {
             val channel = manager.getNotificationChannel(StatusNotification.CHANNEL)
             Log.i(TAG, "channel ${channel.id} importance ${channel.importance} lockscreenVisibility ${channel.lockscreenVisibility}")
             sh("input keyevent KEYCODE_HOME")
-            bothThemes("never")
-
-            for ((state, agoMin) in listOf("none" to 40, "old" to 20, "usual" to 3)) {
-                val kept = SystemClock.elapsedRealtime()
-                Glucose.fromPump(context, readings(agoMin))
-                last = waitForPost(last)
-                Log.i(TAG, "$state: reading kept to posted ${SystemClock.elapsedRealtime() - kept} ms")
-                bothThemes(state)
-            }
-
-            // The emulator ships with its keyguard off; the plain swipe one is turned on for these pictures only.
+            // The emulator ships with its keyguard off; the plain swipe one is turned on for the lock pictures only.
             sh("locksettings set-disabled false")
             try {
-                for (theme in listOf("dark", "light")) {
-                    sh("cmd uimode night ${if (theme == "dark") "yes" else "no"}")
-                    Thread.sleep(1_500)
-                    sh("input keyevent KEYCODE_SLEEP")
-                    Thread.sleep(2_000)
-                    sh("input keyevent KEYCODE_WAKEUP")
-                    Thread.sleep(2_500)
-                    screencap("usual-$theme-lock")
+                bothThemes("never", last)
+                // The store drops a reading within 2.5 minutes of one it holds, so each state's newest
+                // reading is at least 3 minutes newer than the last state's: high and low add only
+                // their newest reading to usual's history.
+                for ((state, values, agoMin) in listOf(
+                    Triple("none", 140, 40),
+                    Triple("old", 140, 20),
+                    Triple("usual", 140, 9),
+                    Triple("high", 250, 6),
+                    Triple("low", 60, 3),
+                )) {
+                    val kept = SystemClock.elapsedRealtime()
+                    Glucose.fromPump(context, readings(values, agoMin))
+                    last = waitForPost(last)
+                    Log.i(TAG, "$state: reading kept to posted ${SystemClock.elapsedRealtime() - kept} ms")
+                    last = bothThemes(state, last)
                 }
-                sh("wm dismiss-keyguard")
-                Thread.sleep(1_000)
             } finally {
                 sh("locksettings set-disabled true")
                 sh("cmd uimode night yes")
             }
+            Glucose.fromPump(context, readings(140, 0))
+            waitForPost(last)
 
             measure()
             swipeAway()
         }
     }
 
-    /** 37 made-up readings 5 minutes apart, rising gently to about 140, the last [agoMin] minutes ago. */
-    private fun readings(agoMin: Int): List<GlucoseReading> {
+    /** 37 made-up readings 5 minutes apart, rising gently to about [to], the last [agoMin] minutes ago. */
+    private fun readings(to: Int, agoMin: Int): List<GlucoseReading> {
         val end = System.currentTimeMillis() - agoMin * 60_000L
         return (0..36).map { i ->
-            GlucoseReading(end - (36 - i) * 5 * 60_000L, (128 + 12 * sin((i - 28) / 5.0)).roundToInt(), if (i == 36) Trend.FORTY_FIVE_UP else Trend.FLAT)
+            GlucoseReading(end - (36 - i) * 5 * 60_000L, (to - 12 + 12 * sin((i - 28) / 5.0)).roundToInt(), if (i == 36) Trend.FORTY_FIVE_UP else Trend.FLAT)
         }
     }
 
@@ -160,15 +145,30 @@ class StatusNotificationDeviceTest {
         throw AssertionError("the standing notification was not posted again")
     }
 
-    /** [state] in the shade in the dark theme, then the light one. */
-    private fun bothThemes(state: String) {
+    /**
+     * [state] in the shade and on the lock screen in the dark theme, then the light one. From
+     * Android 12 the notification carries both themes, so a theme switch alone posts nothing:
+     * [posted], the post showing, is still the one showing after each switch.
+     */
+    private fun bothThemes(state: String, posted: StatusBarNotification): StatusBarNotification {
         for (theme in listOf("dark", "light")) {
             sh("cmd uimode night ${if (theme == "dark") "yes" else "no"}")
             Thread.sleep(1_500)
+            val now = manager.activeNotifications.first { it.id == StatusNotification.ID }
+            Log.i(TAG, "$state-$theme: after the theme switch, posted again: ${now.postTime != posted.postTime}")
+            assertEquals("a theme switch posted it again", posted.postTime, now.postTime)
             shade("$state-$theme")
+            sh("input keyevent KEYCODE_SLEEP")
+            Thread.sleep(2_000)
+            sh("input keyevent KEYCODE_WAKEUP")
+            Thread.sleep(2_500)
+            screencap("$state-$theme-lock")
+            sh("wm dismiss-keyguard")
+            Thread.sleep(1_000)
         }
         sh("cmd uimode night yes")
         Thread.sleep(1_000)
+        return manager.activeNotifications.first { it.id == StatusNotification.ID }
     }
 
     /** Opens the shade and pictures the card as it shows, then collapsed or expanded by a tap on its expander. */
@@ -178,52 +178,65 @@ class StatusNotificationDeviceTest {
         val first = if (row.expanded) "expanded" else "collapsed"
         screencap("$state-$first")
         val dp = context.resources.displayMetrics.density
-        Log.i(TAG, "$state: the card showed $first, ${(row.bounds.height() / dp).roundToInt()} dp tall, ${(row.bounds.top / dp).roundToInt()} dp from the top, at ${row.bounds.toShortString()} px")
+        Log.i(TAG, "$state: the card showed $first, ${(row.bounds.height() / dp).roundToInt()} dp tall, ${(row.bounds.top / dp).roundToInt()} dp from the top, at ${row.bounds.toShortString()} px; ${row.content()}")
         sh("input tap ${row.expander.centerX()} ${row.expander.centerY()}")
         Thread.sleep(1_500)
         val after = row() ?: throw AssertionError("the Harmonic card went from the shade")
         val then = if (after.expanded) "expanded" else "collapsed"
-        Log.i(TAG, "$state: after a tap on the expander, the card is $then, ${(after.bounds.height() / dp).roundToInt()} dp tall, at ${after.bounds.toShortString()} px")
+        Log.i(TAG, "$state: after a tap on the expander, the card is $then, ${(after.bounds.height() / dp).roundToInt()} dp tall, at ${after.bounds.toShortString()} px; ${after.content()}")
         assertTrue("the expander did not change the card", after.expanded != row.expanded)
         screencap("$state-$then")
         sh("cmd statusbar collapse")
         Thread.sleep(800)
     }
 
-    /** Harmonic's card in the shade: where it is, where its expander is, and whether it is expanded. */
-    private class Row(val bounds: Rect, val expander: Rect, val expanded: Boolean)
-
     /**
-     * Harmonic's card, read from the shade with `uiautomator dump`, since SystemUI's nodes do not
-     * reach this test's own UiAutomation: SystemUI's notification row holding the app name
-     * "Harmonic", and Android's expand button in it, which says "Collapse" while the card is expanded.
+     * Harmonic's card in the shade: where it is, where its expander is, whether it is expanded,
+     * and where Harmonic's own views inside it are, by id.
      */
-    private fun row(): Row? {
-        repeat(5) {
-            sh("uiautomator dump /data/local/tmp/status-ui.xml")
-            val xml = sh("cat /data/local/tmp/status-ui.xml")
-            if (xml.contains("<hierarchy")) {
-                val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(InputSource(StringReader(xml)))
-                val nodes = doc.getElementsByTagName("node")
-                for (i in 0 until nodes.length) {
-                    val row = nodes.item(i) as Element
-                    if (row.getAttribute("resource-id") != "com.android.systemui:id/expandableNotificationRow") continue
-                    val inside = row.getElementsByTagName("node").let { list -> (0 until list.length).map { list.item(it) as Element } }
-                    if (inside.none { it.getAttribute("resource-id") == "android:id/app_name_text" && it.getAttribute("text") == "Harmonic" }) continue
-                    val button = inside.firstOrNull { it.getAttribute("resource-id") == "android:id/expand_button" } ?: continue
-                    return Row(bounds(row), bounds(button), button.getAttribute("content-desc") == "Collapse")
-                }
-            }
-            Thread.sleep(500)
-        }
-        Log.i(TAG, "no Harmonic row in: ${sh("cat /data/local/tmp/status-ui.xml").take(300)}")
-        return null
+    private class Row(val bounds: Rect, val expander: Rect, val expanded: Boolean, val views: Map<String, Rect>)
+
+    /** Harmonic's own views' sizes in dp, and any cut off by the content it sits in. */
+    private fun Row.content(): String {
+        val dp = context.resources.displayMetrics.density
+        val root = views["status_root"] ?: return "no status_root node"
+        val clipped = views.filter { (id, r) -> id != "status_root" && !r.isEmpty && !root.contains(r) }.keys
+        return views.entries.joinToString { (id, r) -> "$id ${(r.width() / dp).roundToInt()}x${(r.height() / dp).roundToInt()} dp" } +
+            if (clipped.isEmpty()) "; nothing outside status_root" else "; outside status_root: $clipped"
     }
 
-    /** A node's bounds, "[left,top][right,bottom]". */
-    private fun bounds(node: Element): Rect {
-        val (l, t, r, b) = Regex("""-?\d+""").findAll(node.getAttribute("bounds")).map { it.value.toInt() }.toList()
-        return Rect(l, t, r, b)
+    /**
+     * Harmonic's card, read from the shade's windows through this test's UiAutomation: SystemUI's
+     * notification row holding Harmonic's own views (a custom collapsed view has no app name in
+     * it), and Android's expand button in it, which says "Collapse" while the card is expanded.
+     */
+    private fun row(): Row? {
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        }
+        val ours = "${context.packageName}:id/"
+        repeat(6) {
+            for (window in automation.windows) {
+                val root = window.root ?: continue
+                for (row in root.findAccessibilityNodeInfosByViewId("com.android.systemui:id/expandableNotificationRow")) {
+                    val inside = mutableListOf<AccessibilityNodeInfo>()
+                    fun walk(n: AccessibilityNodeInfo) {
+                        inside += n
+                        for (i in 0 until n.childCount) n.getChild(i)?.let(::walk)
+                    }
+                    walk(row)
+                    if (inside.none { it.viewIdResourceName?.startsWith(ours) == true }) continue
+                    val button = inside.firstOrNull { it.viewIdResourceName == "android:id/expand_button" } ?: continue
+                    val views = inside.filter { it.viewIdResourceName?.startsWith(ours) == true }
+                        .associate { it.viewIdResourceName!!.substringAfter(":id/") to Rect().also(it::getBoundsInScreen) }
+                    return Row(Rect().also(row::getBoundsInScreen), Rect().also(button::getBoundsInScreen), button.contentDescription?.toString() == "Collapse", views)
+                }
+            }
+            Thread.sleep(400)
+        }
+        Log.i(TAG, "no Harmonic row in windows: ${automation.windows.map { "${it.title} (${it.root?.packageName})" }}")
+        return null
     }
 
     private fun measure() {

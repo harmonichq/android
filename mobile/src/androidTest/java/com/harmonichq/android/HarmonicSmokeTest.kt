@@ -29,12 +29,18 @@ import java.util.Collections
  * Devices each open and show what they should, Overview, Day and Insights with the engine's answers.
  * A crash fails the run, and so does any answer the engine failed to give.
  *
- * Run it on a headless emulator Gradle starts and stops itself (docs/smoke-test.md).
+ * Run it on a headless emulator Gradle starts and stops itself (docs/smoke-test.md); on a real
+ * phone it is skipped.
  */
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class HarmonicSmokeTest {
+    // It deletes Harmonic's store, so it refuses any device but an emulator, before anything is
+    // granted or deleted (#144).
     @get:Rule(order = 0)
+    val onlyOnAnEmulator = OnlyOnAnEmulator()
+
+    @get:Rule(order = 1)
     val permissions: GrantPermissionRule = GrantPermissionRule.grant(
         Manifest.permission.BLUETOOTH_SCAN,
         Manifest.permission.BLUETOOTH_CONNECT,
@@ -42,7 +48,7 @@ class HarmonicSmokeTest {
         Manifest.permission.POST_NOTIFICATIONS,
     )
 
-    @get:Rule(order = 1)
+    @get:Rule(order = 2)
     val rule = createEmptyComposeRule()
 
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()

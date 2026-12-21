@@ -51,6 +51,10 @@ object HarmonicColors {
     val OnLow = Color(0xFF1F0A08)
 }
 
+/** Dexcom's G7 yellow and red, which the notification uses for high and low (Connor, 2026-12-21). */
+private val DexcomYellow = Color(0xFFFFCC3D)
+private val DexcomRed = Color(0xFFD5272F)
+
 /**
  * The colours words and glucose take: [Now]'s, on its dark screens, and the standing notification's
  * on a dark card ([Dark]) and a light one ([Light]), as it follows the phone's theme. The
@@ -64,7 +68,7 @@ class CardPalette(
     val meta: Color,
     val glucoseLow: Color,
     val glucoseHigh: Color,
-    /** The trend arrow and the chart's in-range readings. */
+    /** The chart's in-range readings, and on Now its trend arrow. */
     val inRangeLine: Color,
     /** The chart's 70 and 180 lines. */
     val targetLine: Color,
@@ -87,7 +91,7 @@ class CardPalette(
             ink = HarmonicColors.Ink,
             meta = HarmonicColors.Meta,
             glucoseLow = Color(0xFFF73D45),
-            glucoseHigh = Color(0xFFFFCC3D),
+            glucoseHigh = DexcomYellow,
             inRangeLine = Color(0xFF65DD46),
             targetLine = HarmonicColors.GlucoseInRange.copy(alpha = 0.6f),
         )
@@ -96,22 +100,22 @@ class CardPalette(
         val Light = CardPalette(
             ink = Color(0xFF1F1B17),
             meta = Color(0xFF625B50),
-            glucoseLow = Color(0xFFD5272F),
-            glucoseHigh = Color(0xFFFFCC3D),
+            glucoseLow = DexcomRed,
+            glucoseHigh = DexcomYellow,
             inRangeLine = Color(0xFF32AD10),
             targetLine = Color(0xFF3F7F38),
             highOutline = Color(0xFFC79A00),
         )
 
-        /** A high number's chip, with [OnHighChip] text, in both themes (`status_chip_high`). */
-        val HighChip = Color(0xFFFFCC3D)
+        /** A high number's chip, with [OnHighChip] text, in both themes. */
+        val HighChip = DexcomYellow
         val OnHighChip = Color(0xFF000000)
 
-        /** A low number's chip, with [OnLowChip] text, in both themes (`status_chip_low`). */
-        val LowChip = Color(0xFFD5272F)
+        /** A low number's chip, with [OnLowChip] text, in both themes. */
+        val LowChip = DexcomRed
         val OnLowChip = Color(0xFFFFFFFF)
 
-        /** The dot before warning words, in both themes (`status_warning_dot`). */
-        val Warning = Color(0xFFFFCC3D)
+        /** The dot before warning words, in both themes. */
+        val Warning = DexcomYellow
     }
 }

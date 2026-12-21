@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The standing notification's low reading sits on this, Dexcom's red, with white text (CardPalette.LowChip). -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#FFD5272F" />
-    <corners android:radius="8dp" />
-</shape>

@@ -25,6 +25,9 @@ import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
+import org.robolectric.RuntimeEnvironment
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -441,6 +444,22 @@ class CommServiceIntegrationTest {
     private val OLD_AFTER_MS = 10 * 60_000L
 
     private fun waitUntil(ms: Long) = Thread.sleep(maxOf(0L, ms - System.currentTimeMillis()))
+
+    // The collapsed card sizes its number and hides its warning by the phone's font size when it
+    // is built, so a new font size posts it again; from Android 12 a theme change alone does not.
+    @Test
+    fun notification_fontSizeChange_postsItAgain_themeChangeDoesNot() {
+        startServiceNormal()
+        val first = shadowOf(service).lastForegroundNotification
+        RuntimeEnvironment.setQualifiers("+night")
+        service.onConfigurationChanged(service.resources.configuration)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertSame("posted again for a theme change", first, shadowOf(service).lastForegroundNotification)
+        RuntimeEnvironment.setFontScale(1.3f)
+        service.onConfigurationChanged(service.resources.configuration)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNotSame("not posted again for a new font size", first, shadowOf(service).lastForegroundNotification)
+    }
 
     @Test
     fun notification_readingTurnsOld_showsByTheNextRefresh() {
