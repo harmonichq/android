@@ -1,6 +1,6 @@
 # Reading Dexcom on the phone
 
-2026-12-16, for issue 4 (A2). Connor chose Dexcom Share as the only source of glucose: "Share only. In theory, this app could become my one diabetes app on my phone." Share needs internet. With no signal on the phone, no new readings come in and the watch stops updating. Connor accepted that. On 2026-12-20 this decision was replaced by `docs/adr/adr-124-glucose-sources.md` (issue 124): the pump's readings come first, and Share is the last fallback, asked when the pump's reading is late.
+2026-12-16, for issue 4 (A2). Connor chose Dexcom Share as the only source of glucose: "Share only. In theory, this app could become my one diabetes app on my phone." Share needs internet. With no signal on the phone, no new readings come in and the watch stops updating. Connor accepted that. On 2026-12-20 this decision was replaced by `docs/adr/adr-124-glucose-sources.md` (issue 124): the pump's readings come first, and Share is the last fallback, asked when the pump's reading is late or no pump is connected, and only while no sensor can be asked or its last read missed.
 
 Each fact below is marked **confirmed**, with the page that says it, or **guess**. No request was ever sent to Dexcom while building this; every test talks to a fake server.
 
@@ -67,7 +67,7 @@ The account id is kept, so later sign-ins need only request 2.
 - An entry that is not a usable reading (no time, or no number) is skipped and counted, and the rest of the answer is kept. The test screen shows the count.
 - After a gap, the app asks Share for everything since the newest reading kept, from either source, up to a day; at sign-in with none kept, the whole day. So nothing Share kept after the newest reading is lost. A gap before the pump's newest reading is not filled from Share: the pump's history fills it.
 - The app asks 20 seconds after the next reading is due, five minutes after the last. While no new reading comes, it asks after 30 seconds, then every minute, then every two minutes, then every five.
-- With a pump registered, that ask goes to the pump. Share is asked only once the pump's reading is 2 minutes late, or at once when no pump is connected, and then keeps the schedule above.
+- With a pump registered, that ask goes to the pump. Once the pump's reading is 2 minutes late, or when no pump is connected, the paired sensor is asked first; Share is asked then only if no sensor can be asked or the sensor's last read missed, until a sensor reading comes (ADR 124), and then keeps the schedule above.
 - With no internet or with Dexcom erring, it backs off from 30 seconds to five minutes.
 - States for the screens: Signed out, Working, No internet, Dexcom not answering, Wrong username or password, Account locked, Dexcom refused the sign-in, No readings. No readings means signed in but nothing in the last 15 minutes: Share off, or the sensor not sending.
 - The sign-in is encrypted with an AES key held in the Android Keystore. It is stored in the app's no-backup folder; a restored copy could not be decrypted anyway.

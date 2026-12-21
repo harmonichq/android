@@ -81,6 +81,11 @@ internal class ReadingStore(
         db.query(TABLE, null, "time_ms <= ?", arrayOf(clock().toString()), null, null, "time_ms DESC", "1")
             .use { c -> if (c.moveToFirst()) c.toReading() else null }
 
+    /** The newest reading from [source], as [latest]: none after the phone's clock. */
+    fun latest(source: Source): GlucoseReading? =
+        db.query(TABLE, null, "time_ms <= ? AND source = ?", arrayOf(clock().toString(), source.name), null, null, "time_ms DESC", "1")
+            .use { c -> if (c.moveToFirst()) c.toReading() else null }
+
     override fun since(sinceMs: Long): List<GlucoseReading> =
         db.query(
             TABLE, null, "time_ms >= ? AND time_ms <= ?",

@@ -24,7 +24,7 @@ import java.time.Duration
 import javax.crypto.KeyGenerator
 
 /**
- * Glucose from the pump first and from Share when the pump's reading is late (ADR 124), through
+ * Glucose from the pump first and from Share when the pump's reading is late and no sensor is registered (ADR 124), through
  * [Glucose] and its feed. The pump is a fake that counts its asks; every account and reading is
  * made up, and every Share request goes to a fake server on this machine.
  */
@@ -289,6 +289,27 @@ class PumpFirstTest {
         // A reading at last moves the next ask to just after the one after it is due.
         Glucose.fromPump(context, listOf(reading(now - 1 * min)))
         assertEquals(SystemClock.elapsedRealtime() + 4 * min + ShareFeed.SHARE_DELAY_MS, nextAlarmAt())
+    }
+
+    @Test fun `a pump found not connected and then sending its history on time stops Share being asked`() {
+        server.entries += FakeShareServer.Entry(t0, 120)
+        signIn()
+        Glucose.fromPump(context, listOf(reading(t0)))
+        connected = false
+        usePump()
+        fire()
+        assertEquals(listOf(t0 + 5 * min + ShareFeed.SHARE_DELAY_MS), pumpAsks)
+        // The pump's history then brings each reading 10 s after its time, between asks.
+        var reads = server.readCalls
+        for (k in 2..14) {
+            val arrives = t0 + k * 5 * min + 10 * sec
+            while (nextAlarmAt()!! - SystemClock.elapsedRealtime() <= arrives - now) fire()
+            pass(arrives - now)
+            Glucose.fromPump(context, listOf(reading(t0 + k * 5 * min)))
+            if (k == 2) reads = server.readCalls
+        }
+        assertEquals(t0 + 70 * min + 10 * sec, now)
+        assertEquals(reads, server.readCalls)
     }
 
     @Test fun `with no reading kept, the pump is asked at once and then every 5 min`() {

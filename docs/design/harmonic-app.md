@@ -132,6 +132,9 @@ Amended 2026-12-17 (#59). Each move says where he went.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on reading the earlier sensor during a pairing: while a pairing runs, the earlier sensor stays paired but is not read; the pump and Dexcom Share still feed glucose. It is read again once the pairing ends, whatever the result. Replaces "keeps being read" on Pair sensor and "paired and read" in Served vocabulary.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 4b plan review: "Couldn't pair" means the pairing could not be completed for a reason other than the code or no sensor found: the bond was declined, failed or never completed, the sign-on stalled, the scan could not start, or the pairing could not be saved. No new word on screen. Replaces the narrower meaning on Pair sensor, in the Glossary and in Served vocabulary.
 - 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 4c plan review: "Couldn't connect" on the Sensor row means the paired sensor was reached but could not be signed on to or gave no reading (pairing lost, sign-on refused, no reading before the search ended), or its saved key is gone. No new word on screen. Replaces "answered and refused the sign-on" on Glucose, in the Glossary and in Served vocabulary.
+- 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6a order: Dexcom Share is asked when the pump is late and no sensor can be asked (none paired, a pairing running, Bluetooth off or not allowed), and also after the paired sensor's last read missed, until a sensor read succeeds. Replaces "when the pump is late and no sensor is paired" in Glucose sources.
+- 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority: added the date to each line under Glucose sources' Approved screens (" — locked 2026-12-20" at the line's end), so each screen's line carries its lock. The lock is the coordinator's, as the paragraph above those lines says, not Connor's own "locked".
+- 2026-12-20 (#124) the coordinator, under Connor's delegation of design and merge authority, on the 6a code review: a wording correction, nothing visual. Glucose sources' first paragraph now says the sensor is read when the pump's reading is late or no pump is connected, as built; it said only "when the pump's reading is late".
 ## Suggested boluses (issue #53), locked 2026-12-17
 oref0 (`docs/oref0.md`) suggests small boluses beside Control-IQ. The pump takes no temp basal from Harmonic, and nothing doses without his tap. Pictures: `mockups/now/sg4-final.png`, drawn by `mockups/suggest.py`; every value in them is made up.
 - When: oref0 runs on each new reading. A suggestion starts when it suggests 0.05 U or more. Back-to-back readings with a suggestion are one suggestion whose amount updates in place; it ends when oref0 suggests nothing.
@@ -204,7 +207,7 @@ Frames: 360x780
 Button sizes: 2
 Pictures: `mockups/now/gs2-*.png`, drawn by `mockups/glucose.py`; the direction round is `gs1-a-rows.png` (drawn by that file at a055c7fb; its Sensor frame shows the key import since dropped). Every value is made up: no picture or test shows a key, a real sensor's name, a MAC or a real applicator code.
 
-Glucose reaches Harmonic from three sources, in this order: the pump; the sensor directly when the pump's reading is late and a sensor is paired; Dexcom Share when the pump is late and no sensor is paired (ADR 124). These screens say which one gave the reading, pair the sensor, and keep the Share sign-in. The G7 keys are added when the app is built on a developer's Mac and are never committed: nothing is imported on the phone. A build without them has no direct link. No glucose alarms.
+Glucose reaches Harmonic from three sources, in this order: the pump; the sensor directly when the pump's reading is late or no pump is connected, and a sensor is paired; Dexcom Share when the pump is late and no sensor can be asked (none paired, a pairing running, Bluetooth off or not allowed) or the sensor's last read missed, until a sensor read succeeds (ADR 124). These screens say which one gave the reading, pair the sensor, and keep the Share sign-in. The G7 keys are added when the app is built on a developer's Mac and are never committed: nothing is imported on the phone. A build without them has no direct link. No glucose alarms.
 
 ### Navigation
 - Settings → Glucose → Pair sensor. Three taps from any tab.
@@ -361,11 +364,11 @@ Inventory for direction A. Shipped components are reused unchanged, their presse
 
 ### Approved screens
 Locked 2026-12-20 by the coordinator under Connor's delegation of design decision authority ("you have design decision and merge authority"), with his "I don't care actually" on direction; not Connor's own "locked".
-- Settings' Glucose row — gs2-way-in.
-- Now's reading — gs2-now, gs2-way-in.
-- Glucose — gs2-glucose-1 to gs2-glucose-4.
-- Pair sensor — gs2-pair-1 to gs2-pair-3.
-- Dexcom Share — gs2-share, dx1.
+- Settings' Glucose row — gs2-way-in — locked 2026-12-20
+- Now's reading — gs2-now, gs2-way-in — locked 2026-12-20
+- Glucose — gs2-glucose-1 to gs2-glucose-4 — locked 2026-12-20
+- Pair sensor — gs2-pair-1 to gs2-pair-3 — locked 2026-12-20
+- Dexcom Share — gs2-share, dx1 — locked 2026-12-20
 
 ## Review findings, 2026-12-16 (cold critique, one pass; 12 findings)
 Fixed in the pictures: the old-reading dot now sits at its number; Pump's 7:30 AM carb ratio matches the Bolus recap; the Open buttons are 48 dp.
