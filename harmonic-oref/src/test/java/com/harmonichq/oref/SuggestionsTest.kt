@@ -254,7 +254,7 @@ class SuggestionsTest {
         assertEquals(15, s.carbs!!.grams)
     }
 
-    private fun compare(m: Moment) = runBlocking { s.compare(m) }
+    private fun compare(m: Moment, grams: Int = 0) = runBlocking { s.compare(m, grams) }
 
     /**
      * The Bolus panel's compare step (#123): oref0 is asked whatever the switch, Sleep, a busy bolus
@@ -273,6 +273,22 @@ class SuggestionsTest {
         assertEquals(0.62, answer.insulinReq!!, 0.0)
         assertEquals(live, s.live)
         assertNull(s.carbs)
+    }
+
+    /**
+     * The carbs on the panel are a meal eaten as oref0 is asked, for that ask only: the next ask
+     * without them, and the next reading, see only the history's.
+     */
+    @Test fun theCompareStepGivesOref0ThePanelsCarbsForThatAskOnly() {
+        val m = moment()
+        val history = m.inputs!!.carbs
+        compare(m, grams = 45)
+        assertEquals(history + Carbs(m.inputs!!.now, 45.0), askedWith!!.carbs)
+        compare(m, grams = 0)
+        assertEquals(history, askedWith!!.carbs)
+        compare(m, grams = 45)
+        at(m)
+        assertEquals(history, askedWith!!.carbs)
     }
 
     /** With nothing to work from, or no answer from the pump about its last bolus, oref0 is not asked. */

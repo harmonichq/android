@@ -58,10 +58,11 @@ class FakeNow(state: NowState) : NowLink {
     /** oref0's answer for the compare step; it answers once [oref0Hold] lets it. Made up, as in bc4-final. */
     var oref0: () -> Oref0Answer = { answered() }
     var oref0Hold: CompletableDeferred<Unit>? = null
-    var asks = 0
+    /** The carbs oref0 was asked with, once per ask. */
+    val asked = mutableListOf<Int>()
 
-    override suspend fun askOref0(): Oref0Answer {
-        asks++
+    override suspend fun askOref0(carbs: Int): Oref0Answer {
+        asked += carbs
         oref0Hold?.await()
         return oref0()
     }

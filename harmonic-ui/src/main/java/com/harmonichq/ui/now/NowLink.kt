@@ -35,10 +35,11 @@ interface NowLink : BolusQuotes {
 
     /**
      * oref0's answer now, for the Bolus panel's compare step (#123): asked fresh, whatever the
-     * Suggestions switch says and also while a pre-bolus is pending. It never throws: when oref0
-     * cannot be asked or cannot answer, the answer carries the error.
+     * Suggestions switch says and also while a pre-bolus is pending, with the panel's [carbs] as a
+     * meal eaten now. It never throws: when oref0 cannot be asked or cannot answer, the answer
+     * carries the error.
      */
-    suspend fun askOref0(): Oref0Answer
+    suspend fun askOref0(carbs: Int): Oref0Answer
 
     /**
      * Deliver on a suggestion: sends a bolus of its units only if [suggestion] is still the live
@@ -80,7 +81,7 @@ interface NowLink : BolusQuotes {
         override suspend fun check(bolusId: String) = error("no pump")
         override suspend fun cancel(bolusId: String) = error("no pump")
         override suspend fun logCarbs(grams: Int) = error("no pump")
-        override suspend fun askOref0() = Oref0Answer("none", error = "No oref0")
+        override suspend fun askOref0(carbs: Int) = Oref0Answer("none", error = "No oref0")
         override suspend fun deliver(suggestion: Suggestion): Answer? = null
         override fun dismiss(suggestion: Suggestion) {}
         override fun dismiss(carbs: CarbsNeeded) {}

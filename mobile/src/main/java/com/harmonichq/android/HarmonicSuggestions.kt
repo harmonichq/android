@@ -236,10 +236,10 @@ object HarmonicSuggestions {
     /**
      * oref0's answer now, for the Bolus panel's compare step (#123): the pump asked first, as at a
      * reading, whatever the Suggestions switch says and also while a pre-bolus is pending, with the
-     * pump's last bolus counted. It shows nothing and records nothing. A failure says, in its
+     * pump's last bolus counted and the panel's [grams] eaten now. It shows nothing and records nothing. A failure says, in its
      * message, what could not be read; oref0's own error comes back in its answer.
      */
-    suspend fun compare(context: Context): Result<Oref0Suggestion> {
+    suspend fun compare(context: Context, grams: Int): Result<Oref0Suggestion> {
         val app = context.applicationContext
         val settings = Settings.of(app).settings
         val asked = System.currentTimeMillis()
@@ -250,7 +250,7 @@ object HarmonicSuggestions {
         if (last == LastBolus.Unknown) return cannot("Could not read the pump's last bolus")
         val inputs = withContext(Dispatchers.IO) { inputs(app, now, settings, clock) } ?: return cannot("Could not read the pump's history")
         val moment = Moment(now, settings.on, sleep = false, pumpConnected = BolusPump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
-        val answer = lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment) } }
+        val answer = lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams) } }
         return answer?.let { Result.success(it) } ?: cannot("Could not read the pump's history")
     }
 

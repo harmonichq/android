@@ -138,13 +138,15 @@ class Suggestions(
     /**
      * The Bolus panel's compare step (#123): oref0's answer now, whatever the switch, Sleep, a bolus
      * busy or a pre-bolus pending say, with the pump's last bolus counted as [read] counts it. Null,
-     * with oref0 not asked, without inputs or an answer from the pump about its last bolus. It
-     * changes neither the live suggestion nor Carbs needed.
+     * with oref0 not asked, without inputs or an answer from the pump about its last bolus. The
+     * panel's [grams] are a meal eaten as oref0 is asked, so its insulin required covers the same
+     * meal as the pump's dose. It changes neither the live suggestion nor Carbs needed.
      */
-    suspend fun compare(moment: Moment): Oref0Suggestion? {
+    suspend fun compare(moment: Moment, grams: Int): Oref0Suggestion? {
         val inputs = moment.inputs ?: return null
         if (moment.lastBolus == LastBolus.Unknown) return null
-        return ask(inputs.counting(moment.lastBolus))
+        val meal = if (grams > 0) inputs.copy(carbs = inputs.carbs + Carbs(inputs.now, grams.toDouble())) else inputs
+        return ask(meal.counting(moment.lastBolus))
     }
 
     private fun settleCarbs(answer: Oref0Suggestion?): CarbsChange {

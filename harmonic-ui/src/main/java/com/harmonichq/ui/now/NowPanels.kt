@@ -265,13 +265,17 @@ internal class NowPanels(
         show(Step.Recap)
     }
 
-    /** The compare step opens, and oref0 is asked afresh; an answer that comes after it has closed is not shown. */
+    /**
+     * The compare step opens, and oref0 is asked afresh with the frozen quote's carbs, so its insulin
+     * required covers the same meal; an answer that comes after the step has closed is not shown.
+     */
     private fun compare() {
         show(Step.Compare)
         oref0 = null
         val n = ++asking
+        val grams = recap?.carbs ?: 0
         scope.launch {
-            val answer = link.askOref0()
+            val answer = link.askOref0(grams)
             if (n == asking && step === Step.Compare) oref0 = answer
         }
     }

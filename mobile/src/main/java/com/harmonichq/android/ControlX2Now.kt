@@ -66,7 +66,7 @@ class ControlX2Now(
     private val preBoluses: PreBoluses = HarmonicPreBolus.make(context, clockMs),
     private val carbLog: suspend (timeMs: Long, grams: Int) -> Unit = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val oref0: suspend () -> Result<Oref0Suggestion> = { HarmonicSuggestions.compare(context) },
+    private val oref0: suspend (grams: Int) -> Result<Oref0Suggestion> = { HarmonicSuggestions.compare(context, it) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
@@ -111,10 +111,10 @@ class ControlX2Now(
     }
 
     /** oref0 asked afresh for the compare step; its whole answer is kept under the id it is shown with. */
-    override suspend fun askOref0(): Oref0Answer {
+    override suspend fun askOref0(carbs: Int): Oref0Answer {
         val id = UUID.randomUUID().toString()
         val asked = try {
-            oref0()
+            oref0(carbs)
         } catch (e: Exception) {
             Timber.e(e, "Harmonic: oref0 could not answer the compare step")
             Result.failure(e)

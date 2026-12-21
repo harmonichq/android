@@ -57,13 +57,14 @@ class ControlX2NowTest {
     private var carbLogFails = false
 
     private var oref0: suspend () -> Result<Oref0Suggestion> = { Result.success(suggestion()) }
+    private val askedGrams = mutableListOf<Int>()
     private val kept = mutableListOf<JSONObject>()
     private var keepFails = false
 
     private val now by lazy {
         ControlX2Now(context, boluses, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
-            oref0 = { oref0() }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
+            oref0 = { askedGrams += it; oref0() }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
     }
 
     /** oref0's answer, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
@@ -197,25 +198,26 @@ class ControlX2NowTest {
 
     @Test
     fun oref0sAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
-        val shown = now.askOref0()
+        val shown = now.askOref0(45)
+        assertEquals("oref0 is asked with the panel's carbs", listOf(45), askedGrams)
         assertEquals(Oref0Answer(shown.id, bg = 212, headingTo = 168, onBoard = 112, carbsOnBoard = 12, required = 210), shown)
     }
 
     @Test
     fun whenOref0CannotBeAskedOrCannotAnswerTheCompareStepGetsWhy() = runBlocking {
         oref0 = { Result.failure(IllegalStateException("Could not read the pump's clock")) }
-        assertEquals("Could not read the pump's clock", now.askOref0().error)
+        assertEquals("Could not read the pump's clock", now.askOref0(45).error)
         oref0 = { Result.success(suggestion(error = "BG data is too old")) }
-        val tooOld = now.askOref0()
+        val tooOld = now.askOref0(45)
         assertEquals("BG data is too old", tooOld.error)
         assertNull(tooOld.required)
         oref0 = { error("QuickJS stopped") }
-        assertEquals("QuickJS stopped", now.askOref0().error)
+        assertEquals("QuickJS stopped", now.askOref0(45).error)
     }
 
     @Test
     fun aBolusFromThePanelKeepsOref0sWholeAnswerBesideThePumpsQuoteAndTheTypedDose() = runBlocking {
-        val shown = now.askOref0()
+        val shown = now.askOref0(45)
         val answer = now.bolus(550, 45, compared(shown, typed = 550))
 
         val line = kept.single()
@@ -240,7 +242,7 @@ class ControlX2NowTest {
     @Test
     fun aPreBolusAndAFinishKeepOref0sErrorOrNone() = runBlocking {
         oref0 = { Result.failure(IllegalStateException("Could not read the pump's clock")) }
-        val failed = now.askOref0()
+        val failed = now.askOref0(45)
         now.preBolus(308, 80, 88, compared(failed))
         now.finish(PreBolus("p1", clockMs, 308, 80, 88), 362, 45, 88, compared(null))
 
