@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -183,7 +184,7 @@ private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, onChart
         Questions(state.prompts, onOpen = { screen.ask(it, state.prompts) })
         day.timeline.insulinTotals?.let { InsulinCard(it) }
         Spacer(Modifier.height(8.dp))
-        day.events().forEach { EventRow(it) }
+        remember(day) { day.events() }.forEach { EventRow(it) }
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -275,10 +276,12 @@ private fun DaySwipe(
                 }
             },
     ) {
-        val o = offset.value
-        if (o > 0 && previous != null) content(-1, Modifier.offset { IntOffset((o - width).roundToInt(), 0) })
-        if (o < 0 && next != null) content(1, Modifier.offset { IntOffset((o + width).roundToInt(), 0) })
-        content(0, Modifier.offset { IntOffset(o.roundToInt(), 0) })
+        // Only the side showing is read here; the offset is read as the days are placed, so a
+        // movement builds neither day again.
+        val side by remember { derivedStateOf { sign(offset.value) } }
+        if (side > 0 && previous != null) content(-1, Modifier.offset { IntOffset((offset.value - width).roundToInt(), 0) })
+        if (side < 0 && next != null) content(1, Modifier.offset { IntOffset((offset.value + width).roundToInt(), 0) })
+        content(0, Modifier.offset { IntOffset(offset.value.roundToInt(), 0) })
     }
 }
 
