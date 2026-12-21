@@ -202,6 +202,77 @@ class PairSensorTest {
         assertNull(direct.lastReadingAtMs.value)
     }
 
+    // A sensor answering authenticated and bonded to a first sign-on holds a bond this app did not make
+    // (on the first real runs, Dexcom's app's): its bond is removed and it is paired afresh at its next appearance.
+
+    @Test fun `a sensor bonded by another app is not paired, its bond is removed, and at its next appearance it pairs`() {
+        val direct = direct()
+        val seen = direct.record()
+        radio.bonds += a
+        radio.sensors += Sensor(a, "DXCMAA", g7(bonded = 1))
+        direct.pair(code)
+        idleFor(3_000)
+
+        assertNull(stored())
+        assertNull(direct.pairing.value?.result)
+        assertEquals(PairingStage.LOOKING, direct.pairing.value?.stage)
+        assertEquals(listOf(a), radio.removedBonds)
+        assertFalse(a in radio.bonds)
+        assertTrue(radio.openLinks.isEmpty())
+        assertTrue(radio.turnedOn.isEmpty())
+
+        radio.sensors.clear()
+        idleFor(4 * min)
+        val fresh = Sensor(a, "DXCMAA", g7())
+        radio.sensors += fresh
+        radio.advertise(fresh)
+        idleFor(30_000)
+
+        assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
+        assertArrayEquals(fresh.g7.sharedKey, stored()!!.sharedKey)
+        assertNotNull(stored()!!.lastReadingAtMs)
+        assertEquals(listOf(a), radio.bondRequests)
+        assertEquals(listOf(a), radio.removedBonds)
+        assertEquals(
+            listOf(
+                PairingStage.LOOKING, PairingStage.CHECKING_CODE, PairingStage.LOOKING,
+                PairingStage.CHECKING_CODE, PairingStage.WAITING_FOR_APPROVAL,
+            ),
+            seen.mapNotNull { it?.stage },
+        )
+    }
+
+    @Test fun `a sensor that answers bonded again after its bond was removed ends Couldn't pair, and no other bond is touched`() {
+        val direct = direct()
+        pairOne(direct, address = b)
+        assertTrue(b in radio.bonds)
+        radio.sensors.clear()
+        radio.sensors += Sensor(a, "DXCMAA", g7(bonded = 1))
+        direct.pair(code)
+        idleFor(30_000)
+
+        assertEquals(PairResult.COULD_NOT_PAIR, direct.pairing.value?.result)
+        assertEquals(listOf(a), radio.removedBonds)
+        assertEquals(2, radio.connects.count { it == a })
+        assertEquals(b, stored()!!.address)
+        assertTrue(b in radio.bonds)
+    }
+
+    @Test fun `a bond that cannot be removed ends Couldn't pair`() {
+        val direct = direct()
+        radio.removeBondFails = true
+        radio.bonds += a
+        radio.sensors += Sensor(a, "DXCMAA", g7(bonded = 1))
+        direct.pair(code)
+        idleFor(30_000)
+
+        assertEquals(PairResult.COULD_NOT_PAIR, direct.pairing.value?.result)
+        assertNull(stored())
+        assertTrue(a in radio.bonds)
+        assertEquals(1, radio.connects.size)
+        assertFalse(wakeLock.isHeld)
+    }
+
     // After a pairing whose reading window closes with no reading, the sensor is read once. A fetch's
     // first radio call is its bond check, the only one SensorDirect makes: bondChecks counts fetches.
 

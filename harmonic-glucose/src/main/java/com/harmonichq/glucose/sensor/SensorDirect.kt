@@ -128,6 +128,9 @@ class SensorDirect internal constructor(
     private var pastDeadline = false
     private val refused = HashSet<String>()
 
+    /** Sensors whose bond this pairing removed because it was not this app's: at most once each. */
+    private val unbonded = HashSet<String>()
+
     private var scanning = false
     private var scanPending = false
     private var lastScanStart: Long? = null
@@ -225,6 +228,7 @@ class SensorDirect internal constructor(
         startedAtMs = clock()
         pastDeadline = false
         refused.clear()
+        unbonded.clear()
         lastScanFailed = false
         when {
             !radio.allowed -> end(PairResult.NO_PERMISSION)
@@ -435,6 +439,9 @@ class SensorDirect internal constructor(
 
         private var readyAtMs = 0L
 
+        /** The session asked for Android's bond on this link: a sign-on without it rests on a bond already there. */
+        private var bondAsked = false
+
         private val current get() = connection === this
 
         override fun ready() {
@@ -491,6 +498,7 @@ class SensorDirect internal constructor(
             for (output in outputs) when (output) {
                 is G7Output.Write -> link?.write(output.characteristic, output.bytes, output.withResponse)
                 G7Output.CreateBond -> {
+                    bondAsked = true
                     handler.removeCallbacks(signOnWait)
                     stage(PairingStage.WAITING_FOR_APPROVAL)
                     link?.createBond()
@@ -522,12 +530,36 @@ class SensorDirect internal constructor(
                     Timber.i("G7 pairing: sign-on failed, %s", failure)
                     end(PairResult.COULD_NOT_PAIR)
                 }
+                // A first sign-on that skipped the bond: the sensor reported authenticated and bonded, a bond
+                // made by another app (Dexcom's, on the first real runs), and it then refused this phone data.
+                signedOn && !bondAsked -> notOurBond()
                 signedOn -> {
                     keep()
                     requestAfterSignOn({ current }, link, request, readyAtMs)
                 }
             }
             reading?.let { if (inWindow) took(it) }
+        }
+
+        /**
+         * Removes the bond of this sensor, the one this pairing just authenticated with the typed code, and
+         * looks again: at its next appearance it answers not bonded, and the certificates and Android's bond
+         * follow. Once per sensor per pairing; a second time, or a removal that fails, ends Couldn't pair.
+         */
+        private fun notOurBond() {
+            if (address in unbonded) {
+                Timber.i("G7 pairing: the sensor reports a bond again after its removal")
+                return end(PairResult.COULD_NOT_PAIR)
+            }
+            Timber.i("G7 pairing: the sensor reports a bond this app did not make; removing it and pairing fresh")
+            closeLink()
+            if (!radio.allowed || !radio.enabled || !radio.removeBond(address)) {
+                Timber.i("G7 pairing: the bond could not be removed")
+                return end(PairResult.COULD_NOT_PAIR)
+            }
+            unbonded += address
+            stage(PairingStage.LOOKING)
+            lookAgain()
         }
 
         /** Signed on by this pairing's own first sign-on: the one way a sensor becomes the paired one. */

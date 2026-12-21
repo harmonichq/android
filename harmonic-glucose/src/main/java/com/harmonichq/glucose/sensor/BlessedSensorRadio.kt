@@ -151,14 +151,15 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
         return link
     }
 
-    override fun removeBond(address: String) {
+    // blessed's removeBond is false when no bond was found or Android refused to remove it.
+    override fun removeBond(address: String): Boolean =
         try {
             central.removeBond(address)
         } catch (e: SecurityException) {
             // blessed lists the bonded devices outside its own catch.
             Timber.w("G7 radio: removing a bond failed, %s", e.javaClass.simpleName)
+            false
         }
-    }
 
     /** One connection. Once closed, its callbacks go nowhere. */
     private inner class Link(private val peripheral: BluetoothPeripheral, val listener: SensorRadio.Listener) :
