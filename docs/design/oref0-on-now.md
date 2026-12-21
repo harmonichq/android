@@ -1,5 +1,5 @@
 # oref0 on Now (issue #166) — design lock
-Status: draft, for Connor's "locked"
+Status: locked 2026-12-21 by Connor
 Embodiment: shipped (revise). It changes Now in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
 Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in `harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign/`, drawn by the design-only `OrefOnNowDesign.kt`. Every value is made up.
@@ -41,7 +41,7 @@ Left out: oref0's zero-basal line, because Harmonic cannot cut the basal; and an
 - The Suggested, Carbs needed and Pre-bolus cards, their buttons and notifications, as locked.
 - Bolus stays Now's one filled button. With the forecast off, the chart draws exactly what it does today.
 
-## Replaces in harmonic-app.md, once locked
+## Replaces in harmonic-app.md
 - 2026-12-17: "No, don't mess with now. I'm not trying to see a forecasted line." and "Now's chart stays as it shipped: no forecast, no ring, no hour past the reading." Now a switch, off by default. There is still no ring.
 - Suggested boluses, Now: "The chart is unchanged: it draws no forecast (amended 2026-12-17)." The same.
 - Suggested boluses: "Not shown: oref0's reason text, its other forecasts, its temp basal, its own insulin and carbs on board (except on the Bolus panel's compare step: amended 2026-12-18, #123)." Its text and its on-board figures show on the page, carbs on board on the row, forecasts by the switch. Its temp basal shows only inside its own text.
@@ -51,11 +51,9 @@ Left out: oref0's zero-basal line, because Harmonic cannot cut the basal; and an
 - Carbs needed: "There is no switch of its own: Suggestions turns both on and off." It has its own.
 - Bans: "No sentence explains it" gains one exception, oref0's own text.
 
-## For Connor to confirm
-1. Is the row right with a suggestion's switch off, or after Dismiss: the amount, and no button?
-
 ## Amendments
 - 2026-12-21 Connor, relayed by the coordinator: the decisions that kept oref0's detail off Now are reopened.
 - 2026-12-21 The coordinator approved the structure, standing in for Connor: "No bolus" for "no change", and no zero-basal line. After a cold critique the third line's name changed from "Rise", because it can fall, and the dismissed row names oref0 rather than reading "Suggested".
 - 2026-12-21 Connor, shown the row, a suggestion, the page and the forecast on Now: "Looks good. Forecast off by default is definitely good." On its switch standing on the oref0 page: "Seems kind of silly to have it on this screen. Like, but we have a setting screen." It moves to Settings → Suggested boluses.
 - 2026-12-21 Connor, on one switch for the row and the suggestions: "I want to be able to see the row with suggestions turned off, I want to have separate suggestion switches for carb entry and boluses" (he typed "road"). The page's new name, and the row having no switch, are the design's, not his words.
+- 2026-12-21 Connor, shown the Suggestions page and Now with both switches off, the row standing with its amount and no button: "Looks good".
