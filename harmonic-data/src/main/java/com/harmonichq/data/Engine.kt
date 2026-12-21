@@ -5,13 +5,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.chaquo.python.Kwarg
+import com.chaquo.python.PyException
 import com.chaquo.python.PyObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -26,34 +31,70 @@ import com.harmonichq.ui.components.Tab
  * The engine's answers on the phone (`harmonic_data/answers.py`). A saved answer is read at once,
  * beside any computation. Computations take [Turns], one at a time, lightest and most needed
  * first, apart from the store's writer so a write never waits for an answer. Every answer is
- * kept in the engine's derived-results file beside the store, so the next start opens on it.
+ * kept beside the store, so the next start opens on it, and one about finished days alone
+ * stays current through the day's new readings (`harmonic_data/kept.py`).
+ *
+ * A computation runs only while Harmonic is on screen. One that is running when Harmonic leaves
+ * is stopped, its call here ends in [EngineStopped], and its piece goes back to its turn.
  */
-internal class Engine(context: Context) {
+internal class Engine(context: Context) : OverviewEngine {
     private val app = context.applicationContext
     private val answers by lazy { HarmonicData.python(app).getModule("harmonic_data.answers") }
     private val store: String get() = HarmonicData.storeFile(app).path
 
     /** One answer, and whether it is for the store as it is now. */
-    class Answer(val json: String, val current: Boolean)
+    class Answer(val json: String, val current: Boolean) {
+        companion object {
+            /** `harmonic_data`'s `{"answer": ..., "current": ...}`. */
+            fun of(json: String): Answer = JSONObject(json).let { Answer(it.get("answer").toString(), it.getBoolean("current")) }
+        }
+    }
 
-    suspend fun overview(saved: Boolean) = read(Turns.OVERVIEW, saved) { answers.callAttr("overview", store, it) }!!
-    /** A window's basal analysis; null when its turn came after Overview closed ([Turns.Piece.onlyWhileOpen]). */
-    suspend fun basal(days: Int, saved: Boolean) = read(Turns.basal(days), saved) { answers.callAttr("basal", store, days, it) }
+    override suspend fun overview(saved: Boolean) = read(Turns.OVERVIEW, saved) { answers.callAttr("overview", store, it) }!!
+    override suspend fun basal(days: Int, saved: Boolean) = read(Turns.basal(days), saved) { answers.callAttr("basal", store, days, it) }
     suspend fun status(saved: Boolean) = read(Turns.DAY_FRAME, saved) { answers.callAttr("status", store, it) }!!
     suspend fun day(iso: String, saved: Boolean) = read(Turns.DAY, saved) { answers.callAttr("day", store, iso, it) }!!
     suspend fun navigator(month: String, saved: Boolean) = read(Turns.MONTH, saved) { answers.callAttr("navigator", store, month, it) }!!
+
+    /**
+     * Works out every finished day and past month that is not kept yet, the newest first, so Day
+     * opens any of them at once. It hands the engine to any other piece every few days.
+     */
+    suspend fun fill() {
+        Turns.take(Turns.FILL) {
+            val fill = withContext(Dispatchers.IO) { forgetOtherEngines(app); answers.callAttr("Fill", store) }
+            try {
+                while (withContext(Dispatchers.IO) { onScreen { fill.callAttr("step") }.toInt() } > 0) Turns.handOver(Turns.FILL)
+            } finally {
+                withContext(NonCancellable + Dispatchers.IO) { fill.callAttr("close") }
+            }
+        }
+    }
 
     private suspend fun read(piece: Turns.Piece, saved: Boolean, call: (Kwarg) -> PyObject): Answer? {
         val json = if (saved) {
             withContext(Dispatchers.IO) { forgetOtherEngines(app); call(Kwarg("saved", true)).toString() }
         } else {
-            Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); call(Kwarg("saved", false)).toString() } } ?: return null
+            Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); onScreen { call(Kwarg("saved", false)) }.toString() } } ?: return null
         }
-        val o = JSONObject(json)
-        return Answer(o.get("answer").toString(), o.getBoolean("current"))
+        return Answer.of(json)
     }
 
     companion object {
+        /** One of the engine's computations. [EngineStopped] when Harmonic is off screen, or leaves it before this ends. */
+        fun onScreen(compute: () -> PyObject?): PyObject = onScreenOrNull(compute)!!
+
+        fun onScreenOrNull(compute: () -> PyObject?): PyObject? {
+            if (!Turns.shown) throw EngineStopped()
+            try {
+                return compute()
+            } catch (e: PyException) {
+                // harmonic_data/stopping.py's Stopped, which HarmonicData.onScreen raises in it.
+                if (e.message.orEmpty().startsWith("Stopped")) throw EngineStopped()
+                throw e
+            }
+        }
+
         private var checked = false
 
         /**
@@ -63,29 +104,34 @@ internal class Engine(context: Context) {
          * change from one version to the next.
          */
         @Synchronized
-        private fun forgetOtherEngines(app: Context) {
+        fun forgetOtherEngines(app: Context) {
             if (checked) return
             checked = true
             val prefs = app.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE)
             if (prefs.getString("engineRef", null) == BuildConfig.HARMONIC_ENGINE_REF) return
             val saved = File(HarmonicData.storeFile(app).path + ".derived.sqlite")
             listOf("", "-wal", "-shm").forEach { File(saved.path + it).delete() }
-            // Days and months the phone keeps by the rows they read (answers.py's KEPT_SUFFIX).
-            listOf("", "-journal").forEach { File(HarmonicData.storeFile(app).path + ".kept.sqlite" + it).delete() }
+            HarmonicData.python(app).getModule("harmonic_data.answers").callAttr("new_engine", HarmonicData.storeFile(app).path)
             prefs.edit().putString("engineRef", BuildConfig.HARMONIC_ENGINE_REF).apply()
         }
     }
 }
 
+/** A computation did not run, or stopped partway, because Harmonic is off screen. */
+internal class EngineStopped : Exception("Harmonic is off screen")
+
 /**
- * The engine computes one piece at a time. When one ends, the next is a waiting piece of the tab
+ * The engine computes one piece at a time, and only while Harmonic is on screen ([shown]): off
+ * it nothing starts, a piece that was stopped waits for its turn again, and all of them go on
+ * when Harmonic comes back. When one ends, the next is a waiting piece of the tab
  * on screen ([open]), if any, so the open tab goes first at the next piece boundary; among those
  * (or, with none, among all) the lowest turn goes first. The turns are by cost and need, measured
  * on Connor's S22 at 378 days: the Overview's light pieces (about 20 s together before sharing
  * their read), Day's frame, the day open on Day (8 s) and its picker, the 14- and 30-day basal
  * analyses, Insights, then the 90-day basal analysis (up to 16 s, far longer on a memory-tight
  * phone). That last one runs only while Overview is open, so it never holds up another tab's
- * piece: its turn is skipped when Overview has closed by then. A long piece ([handOver]) also
+ * piece: its turn is skipped when Overview has closed by then. Working out the days that are not
+ * kept yet ([FILL]) goes last. A long piece ([handOver]) also
  * gives the engine to a piece that goes first at each boundary inside it, so Insights' read never
  * holds up the open tab or the Overview's light pieces.
  *
@@ -103,6 +149,7 @@ internal object Turns {
     private val BASAL_30 = Piece("Overview's 30-day basal", Tab.Overview, 5)
     val INSIGHTS = Piece("Insights", Tab.Insights, 6)
     private val BASAL_90 = Piece("Overview's 90-day basal", Tab.Overview, 7, onlyWhileOpen = true)
+    val FILL = Piece("Day's finished days", Tab.Day, 8)
     fun basal(days: Int) = when (days) { 14 -> BASAL_14; 30 -> BASAL_30; else -> BASAL_90 }
 
     private class Waiting(val piece: Piece, val order: Long, val since: Long, val go: CompletableDeferred<Boolean>)
@@ -111,54 +158,71 @@ internal object Turns {
     private var running: Waiting? = null
     private var asked = 0L
 
+    private val tab = MutableStateFlow<Tab?>(null)
+
     /** The tab on screen: its pieces go first. Null while no tab of the engine's is open. */
+    var open: Tab?
+        get() = tab.value
+        set(on) {
+            tab.value = on
+            Timber.i("Harmonic engine: %s is open", on?.name ?: "no engine tab")
+        }
+    val opened: StateFlow<Tab?> = tab.asStateFlow()
+
+    /** Whether Harmonic is on screen; no piece starts while it is not. */
     @Volatile
-    var open: Tab? = null
-        set(tab) {
-            field = tab
-            Timber.i("Harmonic engine: %s is open", tab?.name ?: "no engine tab")
+    var shown = false
+        set(on) = synchronized(this) {
+            field = on
+            if (on && running == null) next()
         }
 
     /**
      * Runs [compute] as one [piece] in its turn. Null, with nothing computed, when the piece runs
-     * only while its tab is open and the tab has closed by its turn.
+     * only while its tab is open and the tab has closed by its turn. A piece stopped because
+     * Harmonic left the screen ([EngineStopped]) runs again in its turn once it is back.
      */
     suspend fun <T> take(piece: Piece, compute: suspend () -> T): T? {
         val since = System.currentTimeMillis()
-        val go = CompletableDeferred<Boolean>()
-        synchronized(this) {
-            waiting.add(Waiting(piece, asked++, since, go))
-            if (running == null) next()
-        }
-        if (!go.await()) return null
-        val start = System.currentTimeMillis()
-        Timber.i("Harmonic engine: %s started after waiting %d ms", piece.name, start - since)
-        var ok = false
-        try {
-            return compute().also { ok = true }
-        } finally {
-            Timber.i("Harmonic engine: %s %s after %d ms", piece.name, if (ok) "ended" else "failed", System.currentTimeMillis() - start)
-            synchronized(this) { next() }
+        val order = synchronized(this) { asked++ }
+        while (true) {
+            val go = CompletableDeferred<Boolean>()
+            synchronized(this) {
+                waiting.add(Waiting(piece, order, since, go))
+                if (running == null) next()
+            }
+            if (!go.await()) return null
+            val start = System.currentTimeMillis()
+            Timber.i("Harmonic engine: %s started after waiting %d ms", piece.name, start - since)
+            var how = "failed"
+            try {
+                return compute().also { how = "ended" }
+            } catch (e: EngineStopped) {
+                how = "stopped"
+            } finally {
+                Timber.i("Harmonic engine: %s %s after %d ms", piece.name, how, System.currentTimeMillis() - start)
+                synchronized(this) { next() }
+            }
         }
     }
 
     /**
      * Called by the running [piece] at a boundary inside it: when a waiting piece goes before it,
-     * the engine computes that one first and [piece] goes on in its turn. For a piece that runs
-     * whatever tab is open.
+     * the engine computes that one first and [piece] goes on in its turn. Off screen it waits here
+     * until Harmonic is back. For a piece that runs whatever tab is open.
      */
     suspend fun handOver(piece: Piece) {
         val again = CompletableDeferred<Boolean>()
         val to = synchronized(this) {
             val self = running ?: return
             val order = order()
-            val first = waiting.minWithOrNull(order) ?: return
-            if (order.compare(first, self) > 0) return
+            val first = waiting.minWithOrNull(order)
+            if (shown && (first == null || order.compare(first, self) > 0)) return
             waiting.add(Waiting(piece, self.order, self.since, again))
             next()
             running?.piece
         }
-        Timber.i("Harmonic engine: %s handed the engine to %s", piece.name, to?.name)
+        Timber.i("Harmonic engine: %s %s", piece.name, to?.let { "handed the engine to ${it.name}" } ?: "waits until Harmonic is on screen")
         again.await()
     }
 
@@ -168,9 +232,10 @@ internal object Turns {
         return compareBy({ it.piece.tab != tab }, { it.piece.turn }, { it.order })
     }
 
-    /** Starts the next piece, skipping those whose tab has closed; none waiting leaves the engine idle. */
+    /** Starts the next piece, skipping those whose tab has closed; none waiting, or Harmonic off screen, leaves the engine idle. */
     private fun next() {
         running = null
+        if (!shown) return
         while (waiting.isNotEmpty()) {
             val first = waiting.minWith(order())
             waiting.remove(first)
@@ -188,11 +253,13 @@ internal object Turns {
 
 /**
  * Runs [compute] once per ask, never two at once: asks made while it runs become one more
- * run. A run that fails is asked again on its own, later each time, until one succeeds. It is asked once at start, and again after each write to the store while Harmonic is
- * on screen ([HarmonicData.onScreen]); a write made while Harmonic is away is computed when it
- * comes back.
+ * run. A run that fails is asked again on its own, later each time, until one succeeds. It is
+ * asked once at start, and again after each write to the store while Harmonic is on screen
+ * ([HarmonicData.onScreen]); a write made while Harmonic is away is computed when it comes
+ * back. It is asked too when [tab] opens, since what reads today's data is worked out only
+ * while its tab is open.
  */
-internal class Asks(private val scope: CoroutineScope, private val compute: suspend () -> Unit) {
+internal class Asks(private val scope: CoroutineScope, tab: Tab? = null, private val compute: suspend () -> Unit) {
     private val asks = Channel<Unit>(Channel.CONFLATED)
     private var retryMs = FIRST_RETRY_MS
     private var retry: Job? = null
@@ -218,8 +285,12 @@ internal class Asks(private val scope: CoroutineScope, private val compute: susp
             }
         }
         scope.launch {
-            combine(HarmonicData.writes, HarmonicData.onScreen) { writes, shown -> writes.takeIf { shown } }
-                .filterNotNull().distinctUntilChanged().collect { ask() }
+            var asked = -1L
+            combine(HarmonicData.writes, HarmonicData.onScreen, Turns.opened) { writes, shown, open -> (writes to (tab != null && open == tab)).takeIf { shown } }
+                .filterNotNull().distinctUntilChanged().collect { (writes, open) ->
+                    if (open || writes != asked) ask()
+                    asked = writes
+                }
         }
     }
 
@@ -256,9 +327,13 @@ internal class Held<T : Any> {
         value = value?.let(write)
     }
 
-    /** [answer], read once the store had [writes] writes, replaces the held value when it holds one. */
+    /**
+     * [answer], read once the store had [writes] writes, replaces the held value when it holds one.
+     * An older answer lands only where nothing is held yet: it would undo a [change].
+     */
     fun land(answer: Engine.Answer, writes: Long, read: (String) -> T?) {
         asked(writes)
+        if (!answer.current && value != null) return
         val landed = read(answer.json) ?: return
         value = landed
         currentAt = if (answer.current) writes else null

@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.day.DayLink
 import com.harmonichq.ui.day.DayState
@@ -29,17 +30,20 @@ internal interface DayEngine {
     suspend fun status(saved: Boolean): Engine.Answer
     suspend fun day(iso: String, saved: Boolean): Engine.Answer
     suspend fun navigator(month: String, saved: Boolean): Engine.Answer
+    /** Works out ahead every finished day and past month that is not kept ([Engine.fill]). */
+    suspend fun fill()
     /** [day] with the phone's own marks: which boluses were suggestions and pre-boluses. */
     fun mark(day: DayAnswer): DayAnswer
     suspend fun answer(prompt: Prompt, answer: PromptAnswer)
 }
 
 /** The phone's [DayEngine]: [Engine] over the store, and the phone's own records. */
-private class PhoneDayEngine(private val context: Context) : DayEngine {
+internal class PhoneDayEngine(private val context: Context) : DayEngine {
     private val engine = Engine(context)
     override suspend fun status(saved: Boolean) = engine.status(saved)
     override suspend fun day(iso: String, saved: Boolean) = engine.day(iso, saved)
     override suspend fun navigator(month: String, saved: Boolean) = engine.navigator(month, saved)
+    override suspend fun fill() = engine.fill()
 
     override fun mark(day: DayAnswer): DayAnswer {
         val zone = runCatching { ZoneId.of(HarmonicData.pumpZone()) }.getOrNull()
@@ -55,14 +59,16 @@ private class PhoneDayEngine(private val context: Context) : DayEngine {
 /**
  * Day from the engine on the phone. A day or month Day asks for shows what is kept for it at
  * once, whatever the engine is computing, and is computed in its turn ([Turns]) only when what
- * is kept is not for the store as it is now: the engine keeps a day and a month by the rows they
- * read, so a new reading leaves older days and months current. Every answer stays on screen until
- * its new one lands.
+ * is kept is not for the store as it is now. A finished day is worked out once: it is kept by the
+ * rows it read, so new readings leave it current, and every one that is not kept is worked out
+ * ahead, after everything else ([DayEngine.fill]). Every answer stays on screen until its new
+ * one lands.
  *
- * The frame (the first and latest days, the prompts) is computed at each ask. The day Day last
- * opened, or before it opens any the latest day, and the picker's month, or the latest day's, are
- * computed when asked and again after each write to the store while Harmonic is on screen; any
- * other is computed again when Day next asks for it. [updating] says while the frame, the open
+ * The frame (the first and latest days, the prompts) follows each write to the store while
+ * Harmonic is on screen, since every tab shows whether Day has a question. The day Day last
+ * opened, or before it opens any the latest day, and the picker's month, or the latest day's,
+ * follow each write only while Day is open, or when nothing is held for them; any other is
+ * looked at again when Day next asks for it. [updating] says while the frame, the open
  * day or the picker's month is older than the store. One per process ([of]).
  */
 class EngineDay internal constructor(
@@ -77,7 +83,6 @@ class EngineDay internal constructor(
     private var writes = -1L
     private val dayAt = mutableMapOf<LocalDate, Long>()
     private val monthAt = mutableMapOf<YearMonth, Long>()
-    private var framed = false
     private var opened by mutableStateOf<LocalDate?>(null)
     private var month by mutableStateOf<YearMonth?>(null)
     /** Months the picker reached that are not answered for the latest write. */
@@ -88,7 +93,7 @@ class EngineDay internal constructor(
     private val dayCurrent = mutableStateMapOf<LocalDate, Boolean>()
     private val monthCurrent = mutableStateMapOf<YearMonth, Boolean>()
 
-    private val asks = Asks(scope) {
+    private val asks = Asks(scope, Tab.Day) {
         if (HarmonicData.writes.value != writes) {
             writes = HarmonicData.writes.value
             frameCurrent = false
@@ -96,10 +101,7 @@ class EngineDay internal constructor(
             monthCurrent.clear()
         }
         val at = writes
-        if (!framed) {
-            framed = true
-            showFrame(engine.status(saved = true))
-        }
+        showFrame(engine.status(saved = true))
         // Before Day opens a day, the latest day and its month are worked out ahead of it.
         val day = (opened ?: state.latest)?.takeIf { dayAt[it] != at }
         val wanted = (months + listOfNotNull(month ?: state.latest?.let(YearMonth::from))).filter { monthAt[it] != at }
@@ -107,15 +109,20 @@ class EngineDay internal constructor(
         // What is kept first, at once; what is kept for the store as it is now is not computed again.
         if (day != null && dayCurrent[day] != true) showDay(day, engine.day(day.toString(), saved = true))
         wanted.filter { monthCurrent[it] != true }.forEach { showMonth(it, engine.navigator(it.toString(), saved = true)) }
-        if (day != null) {
+        // What reads today is older after every reading, so it is computed only for Day to show.
+        if (day != null && (dayCurrent[day] == true || Turns.open == Tab.Day || day !in state.days)) {
             if (dayCurrent[day] != true) showDay(day, engine.day(day.toString(), saved = false))
             dayAt[day] = at
         }
-        showFrame(engine.status(saved = false))
-        wanted.forEach {
+        if (!frameCurrent) showFrame(engine.status(saved = false))
+        wanted.filter { monthCurrent[it] == true || Turns.open == Tab.Day || it !in state.navigator }.forEach {
             if (monthCurrent[it] != true) showMonth(it, engine.navigator(it.toString(), saved = false))
             monthAt[it] = at
         }
+    }
+
+    init {
+        Asks(scope) { engine.fill() }
     }
 
     override val updating: Boolean by derivedStateOf {

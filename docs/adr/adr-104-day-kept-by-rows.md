@@ -1,6 +1,6 @@
 # ADR 104 — Day keeps each day and month by the rows it reads
 
-Status: accepted, 2026-12-17. Amends `adr-11-engine-answers.md` points 2, 3 and 6 for Day's days and months; the Overview, the frame and Insights are unchanged.
+Status: accepted, 2026-12-17. Amends `adr-11-engine-answers.md` points 2, 3 and 6 for Day's days and months; the Overview, the frame and Insights are unchanged. Points 2, 3 and 5 are replaced by `adr-152-engine-runs-once.md`: a finished day no longer follows new readings, and the digest is made from one digest per date.
 
 ## Decision
 

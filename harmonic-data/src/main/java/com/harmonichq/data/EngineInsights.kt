@@ -9,15 +9,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.io.File
 import java.time.LocalDateTime
 
 /**
  * Insights from the harmonic server's own routes on the phone (`harmonic_data/server.py`). It
- * opens on the answers it last read, saved beside the store, then reads again in the background:
- * when Insights asks ([refresh]), and after each write to the store while Harmonic is on screen.
+ * opens on the answers it last read, saved beside the store. It reads again in the background
+ * once a day, when a past day changes and after a follow-up write: whether that is due is asked
+ * when Insights asks ([refresh]) and after each write to the store while Harmonic is on screen.
  * Its read takes its turn after the Overview's and Day's, and hands the engine to any piece that
  * goes first between its parts ([Turns.handOver]); [updating] says while the
  * answers shown are older than the store.
@@ -33,28 +32,22 @@ class EngineInsights internal constructor(
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : InsightsLink {
     private val app = context.applicationContext
-    private val saved get() = File(HarmonicData.storeFile(app).path + ".insights.json")
     private val read = Held<InsightsJson.Read>()
-    private var opened = false
     private var writesMade = 0
 
     private val asks = Asks(scope) {
         val since = HarmonicData.writes.value
-        if (!opened) {
-            opened = true
-            // The last read, from before this start: shown at once, as older than the store.
-            val last = withContext(Dispatchers.IO) { runCatching { saved.readText() }.getOrNull() }
-            if (last != null && read.value == null) read.land(Engine.Answer(last, current = false), since) { runCatching { InsightsJson.read(it) }.getOrNull() }
-        }
-        read.asked(since)
         // A read a write crossed is from before it: the read the write asks for lands instead.
         val made = writesMade
+        val saved = HarmonicData.savedInsights(app)
+        if (writesMade != made) return@Asks
+        read.land(saved, since) { json -> json.takeIf { it != "null" }?.let { runCatching { InsightsJson.read(it) }.getOrNull() } }
+        if (read.current) return@Asks
         val json = Turns.take(Turns.INSIGHTS) {
             HarmonicData.insights(app) { Turns.handOver(Turns.INSIGHTS) }
         } ?: return@Asks
         if (writesMade != made) return@Asks
         read.land(Engine.Answer(json, current = true), since) { InsightsJson.read(it) }
-        withContext(Dispatchers.IO) { saved.writeText(json) }
     }
 
     override val answers: InsightsAnswers? get() = read.value?.answers

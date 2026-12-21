@@ -1,6 +1,6 @@
 # ADR 11 — Day, Overview and Insights answered by the engine on the phone
 
-Status: accepted, 2026-12-17. Builds on `adr-11-phone-data.md` (the store on the phone) and `docs/phone-engine.md` (the engine runs on Android unchanged).
+Status: accepted, 2026-12-17. Builds on `adr-11-phone-data.md` (the store on the phone) and `docs/phone-engine.md` (the engine runs on Android unchanged). Points 3, 4, 6 and 8 are amended by `adr-152-engine-runs-once.md`: what is calculated again after a write, and when.
 
 ## Decision
 

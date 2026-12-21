@@ -14,6 +14,9 @@ Queue and Changes do (``frontend/ui/app/live.js``: ``composeQueue``, ``landQueue
 Every write here, and the follow-up reconcile and server start that open a ``Read``,
 write to the store, so the app calls them on the store's one writer. A ``Read``'s
 parts only read, so they run off it.
+
+A whole read is kept (``kept.py``) by the finished days and the follow-up state it was made
+from, so it is made again once a day, when a past day changes, and after a follow-up write.
 """
 
 from __future__ import annotations
@@ -30,7 +33,9 @@ from ciq_autotune.api import create_app
 from ciq_autotune.store import Store
 from ciq_autotune.watched_change import reconcile_ingested_follow_up
 
+from harmonic_data import kept
 from harmonic_data.shared_reads import one_read
+from harmonic_data.stopping import stoppable
 
 
 class Refused(Exception):
@@ -143,23 +148,22 @@ def _case(subject: str, case: dict) -> dict:
     return out
 
 
-def _cases(routes, subjects: list):
+def _cases(routes, subjects: list, files: dict):
     """Each subject's case file by its key; a subject with no inspectable member has
-    none. A part of :func:`_parts` per file: ``None`` after each, then the files."""
-    if not subjects:
-        return {}
-    preparation = _call(routes[("GET", "/api/diagnose/finding-case-file-preparation")], Request())
-    files = {}
-    for subject in subjects:
+    none. A part of :func:`_parts` per file: ``None`` after each, then the files. ``files``
+    holds those a stopped read has made already, by subject."""
+    left = [subject for subject in subjects if subject not in files]
+    if left:
+        preparation = _call(routes[("GET", "/api/diagnose/finding-case-file-preparation")], Request())
+    for subject in left:
         yield None
         kind, key = subject.split(":", 1)
         finding = f"finding:{key}" if kind == "habit" else subject
         answer = routes[("GET", "/api/diagnose/finding-case-file")](Request({
             "projection_id": preparation["projection_id"], "finding_id": finding, "alignment": "event"}))
-        if getattr(answer, "status_code", 200) == 404:
-            continue
-        files[key] = _case(subject, getattr(answer, "content", answer))
-    return files
+        missing = getattr(answer, "status_code", 200) == 404
+        files[subject] = None if missing else _case(subject, getattr(answer, "content", answer))
+    return {subject.split(":", 1)[1]: files[subject] for subject in subjects if files[subject] is not None}
 
 
 def _trial(t: dict, comparison=None) -> dict:
@@ -188,13 +192,30 @@ def _comparison(c: dict) -> dict:
             "before": arm("before"), "after": arm("after")}
 
 
+def _digest(store_path: str) -> str:
+    """What a read is kept by. A follow-up write (a snooze, a Done, an ended Trial) moves the
+    store's revision and not its recorded data's, so the difference counts them."""
+    with kept.snapshot(store_path) as store:
+        follow_up = store.input_data_revision() - store.recorded_data_revision()
+        return f"insights-v1 {kept.Finished(store_path, store).all()} {follow_up}"
+
+
+def saved(store_path: str) -> str:
+    """The last whole read, and whether it is for the finished days and follow-up state as they
+    are now; nothing is computed."""
+    row = kept.read(store_path, "insights")
+    if row is None:
+        return json.dumps({"answer": None, "current": False})
+    return json.dumps({"answer": row[1], "current": row[0] == _digest(store_path)})
+
+
 class Read:
     """One read of everything Insights draws, a part at a time.
 
     Opening it runs the follow-up reconcile the server runs after each sync and carb
     write, so the pump history and carbs the phone wrote since are counted. The
     server's start runs it over a recorded frontier (engine ADR 667), so this runs it
-    only when none is recorded yet. Both write, so the app opens a ``Read`` on the
+    only when none is recorded yet. Both write, so the app calls ``open`` on the
     store's writer. Its parts only read: the app runs them off the writer, and hands
     the engine to a piece that goes first between them.
 
@@ -204,21 +225,36 @@ class Read:
     Insights costs."""
 
     def __init__(self, store_path: str):
+        self._store_path = store_path
+        self._digest, self._made = None, {}
         self._open = ExitStack()
+
+    def open(self) -> None:
+        """Opens the read, and opens it again after a ``step`` was stopped partway: the parts it
+        had finished are kept while the store still says what they were made from."""
+        self.close()
         self._open.enter_context(one_read())
-        try:
-            with Store.open(store_path) as store:
-                if store.follow_up_frontier() is None:
-                    reconcile_ingested_follow_up(store)
-            self._parts = _parts(_routes(store_path))
-        except BaseException:
-            self.close()
-            raise
+        stoppable(self._reconcile)
+
+    def _reconcile(self) -> None:
+        with Store.open(self._store_path) as store:
+            if store.follow_up_frontier() is None:
+                reconcile_ingested_follow_up(store)
+        routes, digest = _routes(self._store_path), _digest(self._store_path)
+        if digest != self._digest:
+            self._digest, self._made = digest, {}
+        self._parts = _parts(routes, self._made)
 
     def step(self):
         """Reads the next part: None while parts remain, then everything Insights
-        draws, as JSON."""
-        return next(self._parts)
+        draws, as JSON, which is kept."""
+        return stoppable(self._step)
+
+    def _step(self):
+        answers = next(self._parts)
+        if answers is not None:
+            kept.write(self._store_path, "insights", self._digest, json.loads(answers))
+        return answers
 
     def close(self) -> None:
         self._open.close()
@@ -228,6 +264,7 @@ def read(store_path: str) -> str:
     """Everything Insights draws, as JSON, in one call (the JVM tests' answers)."""
     insights = Read(store_path)
     try:
+        insights.open()
         while (answers := insights.step()) is None:
             pass
         return answers
@@ -235,15 +272,21 @@ def read(store_path: str) -> str:
         insights.close()
 
 
-def _parts(routes):
-    """Insights' reads, one part per route; ``None`` between parts, then the JSON."""
-    guided = _call(routes[("GET", "/api/guidance")])
+def _parts(routes, made: dict):
+    """Insights' reads, one part per route; ``None`` between parts, then the JSON. ``made`` holds
+    the answers of the parts a stopped read had finished, which are not read again."""
+    def part(name, route, **query):
+        if name not in made:
+            made[name] = _call(routes[("GET", route)], **query)
+        return made[name]
+
+    guided = part("guidance", "/api/guidance")
     yield None
-    found = _call(routes[("GET", "/api/diagnose/findings")])
+    found = part("findings", "/api/diagnose/findings")
     yield None
-    analysis = _call(routes[("GET", "/api/analyze")], window=30, ignore_changes=False, pool=True)
+    analysis = part("analysis", "/api/analyze", window=30, ignore_changes=False, pool=True)
     yield None
-    roster = _call(routes[("GET", "/api/verify/trials")], selected=None, kind="trial", assessment="original")
+    roster = part("trials", "/api/verify/trials", selected=None, kind="trial", assessment="original")
     yield None
 
     habits = [c["subject"] for c in guided["candidates"] if c["kind"] == "habit" and c["admitted"]]
@@ -258,8 +301,8 @@ def _parts(routes):
     admission = roster["admission"]
     comparison = None
     if admission.get("active_kind") == "trial":
-        selected = _call(routes[("GET", "/api/verify/trials")], selected=admission["active_id"],
-                         kind="trial", assessment="retained")["selected"]
+        selected = part("active trial", "/api/verify/trials", selected=admission["active_id"],
+                        kind="trial", assessment="retained")["selected"]
         yield None
         reassessment = (selected.get("reassessment") or {}).get("comparison") or {}
         # As the website does: a comparison is drawn only when the engine has one. An
@@ -268,7 +311,7 @@ def _parts(routes):
         if (reassessment.get("availability") or {}).get("state") == "available":
             comparison = _comparison(reassessment)
 
-    cases = yield from _cases(routes, ranked + habits)
+    cases = yield from _cases(routes, ranked + habits, made.setdefault("cases", {}))
     yield json.dumps({
         "analysis_generation": guided["analysis_generation"],
         "input_revision": roster["input_revision"],

@@ -1,5 +1,6 @@
 package com.harmonichq.data
 
+import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
@@ -28,21 +29,27 @@ class EngineDayTest {
     private val latest = LocalDate.of(2024, 6, 30)
     private val scope = CoroutineScope(UnconfinedTestDispatcher())
 
-    @After fun stop() = scope.cancel()
+    @After fun stop() {
+        scope.cancel()
+        Turns.open = null
+        HarmonicData.onScreen(false)
+    }
 
     /** The engine, busy until [computing] lets its computations finish; what it keeps is read at once. */
-    private inner class Fake(val keptCurrent: Boolean) : DayEngine {
+    private inner class Fake(val keptCurrent: Boolean, val nothingKept: Boolean = false) : DayEngine {
         val computing = CompletableDeferred<Unit>()
         val computed = mutableListOf<String>()
         override suspend fun status(saved: Boolean) = answer(saved, "status", read("status.json"), current = keptCurrent)
         override suspend fun day(iso: String, saved: Boolean) = answer(saved, "day $iso", read("day.json"), keptCurrent)
         override suspend fun navigator(month: String, saved: Boolean) = answer(saved, "month $month", read("navigator.json"), keptCurrent)
         private suspend fun answer(saved: Boolean, name: String, json: String, current: Boolean): Engine.Answer {
-            if (saved) return Engine.Answer(json, current)
+            if (saved) return Engine.Answer(if (nothingKept && name != "status") "null" else json, current)
             computing.await()
             computed += name
             return Engine.Answer(json, true)
         }
+        override suspend fun fill() { filled++ }
+        var filled = 0
         override fun mark(day: DayAnswer) = day
         override suspend fun answer(prompt: Prompt, answer: PromptAnswer) {}
     }
@@ -56,8 +63,8 @@ class EngineDayTest {
         assertEquals(emptyList<String>(), engine.computed)
     }
 
-    @Test fun beforeDayOpensTheLatestDayAndItsMonthAreWorkedOut() {
-        val engine = Fake(keptCurrent = false)
+    @Test fun beforeDayOpensTheLatestDayAndItsMonthAreWorkedOutWhenNothingIsKept() {
+        val engine = Fake(keptCurrent = false, nothingKept = true)
         val day = EngineDay(engine, { latest }, scope)
         engine.computing.complete(Unit)
         assertTrue(latest in day.state.days)
@@ -72,7 +79,26 @@ class EngineDayTest {
         day.open(latest)
         day.month(YearMonth.of(2024, 6))
         engine.computing.complete(Unit)
-        assertEquals(emptyList<String>(), engine.computed.filter { it != "status" })
+        assertEquals(emptyList<String>(), engine.computed)
         assertFalse(day.updating)
+    }
+
+    @Test fun whatReadsTodayIsWorkedOutAgainOnlyOnceDayIsOpen() {
+        val engine = Fake(keptCurrent = false)
+        engine.computing.complete(Unit)
+        val day = EngineDay(engine, { latest }, scope)
+        // Another tab is open: only the frame, whose questions every tab shows, follows the store.
+        HarmonicData.onScreen(true)
+        assertEquals(listOf("status"), engine.computed.distinct())
+        HarmonicData.open(Tab.Day)
+        assertEquals(setOf("status", "day 2024-06-30", "month 2024-06"), engine.computed.toSet())
+        assertFalse(day.updating)
+        HarmonicData.open(null)
+    }
+
+    @Test fun theFinishedDaysAreWorkedOutAhead() {
+        val engine = Fake(keptCurrent = true)
+        EngineDay(engine, { latest }, scope)
+        assertEquals(1, engine.filled)
     }
 }

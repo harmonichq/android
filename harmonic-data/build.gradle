@@ -96,7 +96,7 @@ def testPython = tasks.register('testPython', Exec) {
     environment 'HARMONIC_SYNTHETIC_DB', harmonicEngine.assets.get().file('harmonic.sqlite').asFile.path
     environment 'HARMONIC_TEST_STORE', testStoreDir.get().file('harmonic.sqlite').asFile.path
     commandLine providers.gradleProperty('harmonic.testPython').getOrElse('python3'),
-            '-m', 'unittest', '-v', 'test_harmonic_data'
+            '-m', 'unittest', '-v', 'test_harmonic_data', 'test_engine_runs_once'
     doLast { marker.get().asFile.text = 'ok\n' }
 }
 

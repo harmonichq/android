@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import os
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import cache
 
@@ -25,6 +26,8 @@ from ciq_autotune.events import CarbEntry
 from ciq_autotune.settings import parse_pump_settings
 from ciq_autotune.store import Store, format_t, parse_t, wall_clock_now
 from ciq_autotune.tandemsource_map import events_to_rows
+
+from harmonic_data import kept
 
 # Seconds from 1970 to the pump's 2008-01-01 epoch.
 _TANDEM_EPOCH = 1199145600
@@ -37,6 +40,44 @@ _UPSERTS = (
     ("iob", "upsert_iob"),
     ("pump", "upsert_pump"),
 )
+
+
+class _Feed(Store):
+    """The store as a feed writes it: only rows that differ from the stored ones.
+
+    Each sync hands over again what it overlaps with the last one: the pump's history since a
+    day before its newest record, and half an hour of Dexcom's. The engine's upserts count
+    every write as new data, changed or not, and so made every saved answer out of date
+    every five minutes (#152). Here a row that is already stored is left out, and a write
+    with nothing left writes nothing."""
+
+    def _upsert(self, table, cols, conflict, rows) -> int:
+        keys = [cols.index(c) for c in conflict]
+        stored = f"SELECT {', '.join(cols)} FROM {table} WHERE {' AND '.join(f'{c} = ?' for c in conflict)}"
+        latest, changed = {}, []
+        for row in rows:
+            key = tuple(row[i] for i in keys)
+            if key not in latest:
+                found = self.conn.execute(stored, key).fetchone()
+                latest[key] = tuple(found) if found is not None else None
+            if latest[key] != row:
+                if "t" in cols:
+                    self.touched.update(r[cols.index("t")][:10] for r in (latest[key], row) if r and r[cols.index("t")])
+                latest[key] = row
+                changed.append(row)
+        return super()._upsert(table, cols, conflict, changed)
+
+
+@contextmanager
+def _feeding(store_path: str):
+    """The store for one feed's write, which tells the kept answers (``kept.py``) the dates it
+    changed."""
+    with _Feed.open(store_path) as store:
+        store.touched, before = set(), store.recorded_data_revision()
+        yield store
+        after = store.recorded_data_revision()
+        if after != before:
+            kept.changed(store_path, before, after, store.touched)
 
 
 def use_zone(tz: str) -> None:
@@ -111,6 +152,7 @@ def _delete_dexcom(store: Store, where: str, args: tuple) -> int:
     # The engine has no write that removes readings; this one goes through its own write
     # transaction and revision, as its upserts do, so every saved answer is computed again.
     with store._write_transaction():
+        store.touched.update(t[:10] for (t,) in store.conn.execute(f"SELECT t FROM cgm_readings WHERE {where}", args))
         n = store.conn.execute(f"DELETE FROM cgm_readings WHERE {where}", args).rowcount
         if n:
             store._advance_revision(recorded_data=True)
@@ -118,29 +160,30 @@ def _delete_dexcom(store: Store, where: str, args: tuple) -> int:
 
 
 def record_pump_history(store_path: str, tz: str, records_json: str) -> str:
-    """Write pump history records into the store. Returns rows written per table, as JSON.
+    """Write pump history records into the store. Returns the rows that were new or
+    different per table, as JSON: none when the store held them all.
 
     The pump's readings replace Dexcom's wherever they reach: the store keeps one line
     per sensor, the pump's, as Tandem Source and the website have it (#57)."""
     rows = pump_rows(json.loads(records_json), tz)
-    with Store.open(store_path) as store:
+    with _feeding(store_path) as store:
         written = {table: getattr(store, upsert)(rows[table]) for table, upsert in _UPSERTS}
         reach = _pump_reach(store)
         if rows["cgm"] and reach:
-            _delete_dexcom(store, "type = ? AND t < ?", (DEXCOM, format_t(reach)))
+            written["cgm"] += _delete_dexcom(store, "type = ? AND t < ?", (DEXCOM, format_t(reach)))
     return json.dumps(written)
 
 
 def record_glucose(store_path: str, tz: str, readings_json: str) -> int:
     """Write Dexcom readings ``[{"t": wall clock, "mgdl": ...}]`` past the pump's newest
-    reading; returns how many.
+    reading; returns how many were new or different.
 
     They carry the line while the pump's history has not reached them, and give way to
     the pump's when it does (``record_pump_history``). LOW and HIGH have no number
     (``mgdl`` null), which the engine reads as no usable value, as it does for the pump's own.
     """
     use_zone(tz)
-    with Store.open(store_path) as store:
+    with _feeding(store_path) as store:
         reach = _pump_reach(store)
         rows = [{"EventDateTime": r["t"], "Readings (CGM / BGM)": r["mgdl"], "Description": DEXCOM}
                 for r in json.loads(readings_json)
@@ -159,7 +202,7 @@ def record_settings(store_path: str, tz: str, settings_json: str) -> int:
     """
     use_zone(tz)
     settings = parse_pump_settings(json.loads(settings_json))
-    with Store.open(store_path) as store:
+    with _feeding(store_path) as store:
         captured_at = wall_clock_now(after=store.latest_server_stamp())
         return store.upsert_settings_snapshot(captured_at.strftime("%Y-%m-%d %H:%M:%S"), settings)
 
@@ -170,7 +213,7 @@ def forget_glucose(store_path: str, times_json: str) -> int:
     times = json.loads(times_json)
     if not times:
         return 0
-    with Store.open(store_path) as store:
+    with _feeding(store_path) as store:
         return _delete_dexcom(store, f"t IN ({', '.join('?' * len(times))})", tuple(times))
 
 

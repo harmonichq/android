@@ -1,0 +1,29 @@
+# ADR 152 — The engine calculates once, and only on screen
+
+Status: accepted, 2026-12-21. Amends `adr-11-engine-answers.md` points 3, 4, 6 and 8, and replaces `adr-104-day-kept-by-rows.md` points 2, 3 and 5.
+
+## Decision
+
+1. **A sync writes only rows that differ from the stored ones** (`harmonic_data/feed.py`). Each sync hands over what it overlaps with the last one. The engine's upserts advance the store's revision for those too, so they are left out before the upsert. A sync that brings nothing new leaves the store and `HarmonicData.writes` alone.
+2. **Nothing is calculated off screen.** `Turns` starts no piece while Harmonic is off screen. `harmonic_data/stopping.py` stops the running one by raising `Stopped` in its thread. Its piece goes back to its turn and the caller sees only a later answer. A calculation reads, and saves its answer in one transaction at the end, so a stopped one leaves nothing behind. Insights' read and the fill go on from the part they were in.
+3. **A finished day is worked out once.** A day is finished when the store holds data for a later one. Its record, and a past month's, is kept by a digest of the finished rows it read (`harmonic_data/kept.py`): new readings leave it current, a change to a row it read does not. `answers.Fill` works out every one that is missing, newest first, after everything else.
+4. **Insights and the basal analyses are worked out once a day**, and again when a finished day, a pump setting or a prompt's answer changes. Insights is also read again after a follow-up write. They are kept by a digest of all the finished days.
+5. **What reads today is calculated for the tab that shows it.** Overview's light pieces, today's day and the current month are older after every reading. They are computed only while their tab is open, or when nothing is held. Day's frame follows every write, because every tab shows whether Day has a question.
+6. **The digests come from one digest per date**, kept in the same file and tied to the store's revision. A write names the dates it changed. After a write that did not (or a crash between the two files), the revisions differ and every date is read again.
+7. **The engine's repeated scans of a whole history are searches** (`harmonic_data/fast_scans.py`). Each replacement finds the same rows and hands them to the engine's own function, so the engine still decides every answer. The engine stays pinned and unmodified; the faster scans belong in it (harmonichq/harmonic), and this file goes once they are there.
+
+## What a finished day's record says
+
+The engine's answer for a finished day was compared at 16 later moments for 24 days of made-up history. It differs in two ways only, and both are kept right:
+
+* **Yesterday's rest window settles by about 08:00 this morning.** So yesterday's record also reads this morning, three hours at a time until noon.
+* **On one date the engine's findings are cut short.** They reach back exactly 30 days from the newest reading. The date that window starts inside shows part of its findings for that day, and all of them again the day after. A record made before that day is kept, so the phone shows the whole day's findings where the engine would show part. A record first made on that day is made again the next day.
+
+`test_engine_runs_once.py` compares every other answer with the engine's own, worked out in a separate process without the phone's shortcuts.
+
+## Costs and limits
+
+* The basal analyses and Insights do not count today's readings until the day is finished, unless they are worked out during it.
+* Overview's light pieces are still calculated after each new reading while Overview is open.
+* The digests' windows mirror the pinned engine's reads, as in ADR 104. An engine update that widens a read needs them widened.
+* `Stopped` arrives between two Python steps. One long SQLite read ends first.
