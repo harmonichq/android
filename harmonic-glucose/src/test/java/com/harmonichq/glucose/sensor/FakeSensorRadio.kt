@@ -138,10 +138,15 @@ internal class FakeSensorRadio : SensorRadio {
         return link
     }
 
-    override fun removeBond(address: String) {
+    /** Android refuses every bond removal. */
+    var removeBondFails = false
+
+    override fun removeBond(address: String): Boolean {
         if (!allowed) throw SecurityException("no BLUETOOTH_CONNECT")
+        if (removeBondFails) return false
         removedBonds += address
         bonds -= address
+        return true
     }
 
     /** The sensor at [address] drops its open link. */

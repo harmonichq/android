@@ -3,6 +3,7 @@ package com.harmonichq.glucose.sensor
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.content.Context
@@ -77,7 +78,10 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
             closed(peripheral)
         }
 
-        override fun onDisconnectedPeripheral(peripheral: BluetoothPeripheral, status: HciStatus) = closed(peripheral)
+        override fun onDisconnectedPeripheral(peripheral: BluetoothPeripheral, status: HciStatus) {
+            Timber.i("G7 radio: link closed, HCI status %s (0x%02x)", status, status.value)
+            closed(peripheral)
+        }
     }
 
     private fun closed(peripheral: BluetoothPeripheral) {
@@ -147,14 +151,15 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
         return link
     }
 
-    override fun removeBond(address: String) {
+    // blessed's removeBond is true when no bond was found, false when Android refused or the call failed.
+    override fun removeBond(address: String): Boolean =
         try {
             central.removeBond(address)
         } catch (e: SecurityException) {
             // blessed lists the bonded devices outside its own catch.
             Timber.w("G7 radio: removing a bond failed, %s", e.javaClass.simpleName)
+            false
         }
-    }
 
     /** One connection. Once closed, its callbacks go nowhere. */
     private inner class Link(private val peripheral: BluetoothPeripheral, val listener: SensorRadio.Listener) :
@@ -163,6 +168,9 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
 
         private val on = HashSet<UUID>()
         private var ready = false
+
+        /** Characteristics whose notification value is written first, by setNotify; the indication value queued after it turns them on. */
+        private val indicationFollows = HashSet<UUID>()
 
         // ExtraData notifications, then Authentication indications, as xDrip turns them on before sign-on (Ob1G5StateMachine 285–298).
         override fun onServicesDiscovered(peripheral: BluetoothPeripheral) {
@@ -175,16 +183,38 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
                 peripheral.cancelConnection()
                 return
             }
-            peripheral.setNotify(G7Characteristic.CGM_SERVICE, G7Characteristic.ExtraData.uuid, true)
-            peripheral.setNotify(G7Characteristic.CGM_SERVICE, G7Characteristic.Authentication.uuid, true)
+            subscribe(G7Characteristic.ExtraData.uuid)
+            subscribe(G7Characteristic.Authentication.uuid)
+        }
+
+        // blessed 2.4.0's setNotify turns on Android's local notification and writes the descriptor, but writes
+        // the notification value whenever the characteristic can notify, and indication only when it cannot.
+        // Where xDrip asks for indications on one that offers both, the indication value is written after it;
+        // blessed reports every write of this descriptor through onNotificationStateUpdate, in queue order.
+        private fun subscribe(uuid: UUID) {
+            val characteristic = peripheral.getCharacteristic(G7Characteristic.CGM_SERVICE, uuid)
+            if (characteristic == null) {
+                Timber.i("G7 radio: %s not found", short(uuid))
+                return
+            }
+            val properties = characteristic.properties
+            Timber.i("G7 radio: turning on %s, properties 0x%02x, asking for %s", short(uuid), properties, kind(characteristic))
+            if (peripheral.setNotify(characteristic, true) && indicates(characteristic) &&
+                properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0 &&
+                peripheral.writeDescriptor(characteristic.getDescriptor(CCC), BluetoothGattDescriptor.ENABLE_INDICATION_VALUE)
+            ) {
+                indicationFollows += uuid
+            }
         }
 
         override fun onNotificationStateUpdate(peripheral: BluetoothPeripheral, characteristic: BluetoothGattCharacteristic, status: GattStatus) {
             if (closed) return
-            if (status != GattStatus.SUCCESS) {
-                Timber.i("G7 radio: turning on a characteristic failed, %s", status)
+            if (indicationFollows.remove(characteristic.uuid)) {
+                Timber.i("G7 radio: %s notification value written first, %s; the indication value follows", short(characteristic.uuid), status)
                 return
             }
+            Timber.i("G7 radio: %s %s value written, %s", short(characteristic.uuid), kind(characteristic), status)
+            if (status != GattStatus.SUCCESS) return
             on += characteristic.uuid
             if (!ready && G7Characteristic.ExtraData.uuid in on && G7Characteristic.Authentication.uuid in on) {
                 ready = true
@@ -192,9 +222,22 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
             }
         }
 
+        // Authentication and Control: the opcode and status bytes only; the rest of a Control packet holds the glucose value.
         override fun onCharacteristicUpdate(peripheral: BluetoothPeripheral, value: ByteArray, characteristic: BluetoothGattCharacteristic, status: GattStatus) {
             if (closed) return
-            G7Characteristic.entries.firstOrNull { it.uuid == characteristic.uuid }?.let { listener.received(it, value) }
+            val which = G7Characteristic.entries.firstOrNull { it.uuid == characteristic.uuid } ?: return
+            when (which) {
+                G7Characteristic.Authentication, G7Characteristic.Control ->
+                    Timber.i("G7 radio: %s update, %d bytes, starts %s", short(which.uuid), value.size, start(value))
+                G7Characteristic.ExtraData, G7Characteristic.Backfill ->
+                    Timber.i("G7 radio: %s update, %d bytes", short(which.uuid), value.size)
+            }
+            listener.received(which, value)
+        }
+
+        override fun onCharacteristicWrite(peripheral: BluetoothPeripheral, value: ByteArray, characteristic: BluetoothGattCharacteristic, status: GattStatus) {
+            if (closed) return
+            Timber.i("G7 radio: %s write done, first byte %s, %s", short(characteristic.uuid), value.take(1).toByteArray().hex(), status)
         }
 
         override fun onBondingSucceeded(peripheral: BluetoothPeripheral) {
@@ -216,9 +259,7 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
             )
         }
 
-        override fun turnOn(characteristic: G7Characteristic) {
-            peripheral.setNotify(G7Characteristic.CGM_SERVICE, characteristic.uuid, true)
-        }
+        override fun turnOn(characteristic: G7Characteristic) = subscribe(characteristic.uuid)
 
         override fun createBond() {
             peripheral.createBond()
@@ -237,5 +278,28 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
         val MASK16: UUID = UUID.fromString("0000FFFF-0000-0000-0000-000000000000")
 
         const val SCAN_RECHECK_MS = 1_500L
+
+        /** The client characteristic configuration descriptor. */
+        val CCC: UUID = UUID.fromString("00002902-0000-1000-8000-00805F9B34FB")
+
+        /** xDrip asks for indications on these (Ob1G5StateMachine 297, 696) and notifications on ExtraData and Backfill (293, 1976). */
+        val INDICATED = setOf(G7Characteristic.Authentication.uuid, G7Characteristic.Control.uuid)
+
+        /** Indications where xDrip asks for them and they are offered, and where only they are offered (setNotify's own choice). */
+        fun indicates(characteristic: BluetoothGattCharacteristic): Boolean {
+            val properties = characteristic.properties
+            return properties and BluetoothGattCharacteristic.PROPERTY_INDICATE != 0 &&
+                (characteristic.uuid in INDICATED || properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY == 0)
+        }
+
+        fun kind(characteristic: BluetoothGattCharacteristic) = if (indicates(characteristic)) "indication" else "notification"
+
+        /** The four hex digits that tell the G7's characteristics apart: 3534 for F8083534-…, Control. */
+        fun short(uuid: UUID) = uuid.toString().substring(4, 8)
+
+        /** The opcode and status bytes of a packet, in hex. */
+        fun start(value: ByteArray) = value.take(2).toByteArray().hex()
+
+        fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
     }
 }

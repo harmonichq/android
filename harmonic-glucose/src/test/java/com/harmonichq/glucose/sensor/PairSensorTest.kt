@@ -195,9 +195,201 @@ class PairSensorTest {
         assertEquals(listOf(a), radio.openLinks)
         idleFor(1)
         assertTrue(radio.openLinks.isEmpty())
-        assertFalse(wakeLock.isHeld)
+        // The window's wake lock is released; the one read of a window closed with no reading holds it now.
+        assertEquals(listOf(a), radio.bondChecks)
+        assertTrue(wakeLock.isHeld)
         assertNull(stored()!!.lastReadingAtMs)
         assertNull(direct.lastReadingAtMs.value)
+    }
+
+    // A sensor answering authenticated and bonded to a first sign-on holds a bond this app did not make
+    // (on the first real runs, a bond the phone already held): its bond is removed and it is paired afresh at its next appearance.
+
+    @Test fun `a sensor bonded by another app is not paired, its bond is removed, and at its next appearance it pairs`() {
+        val direct = direct()
+        val seen = direct.record()
+        radio.bonds += a
+        radio.sensors += Sensor(a, "DXCMAA", g7(bonded = 1))
+        direct.pair(code)
+        idleFor(3_000)
+
+        assertNull(stored())
+        assertNull(direct.pairing.value?.result)
+        assertEquals(PairingStage.LOOKING, direct.pairing.value?.stage)
+        assertEquals(listOf(a), radio.removedBonds)
+        assertFalse(a in radio.bonds)
+        assertTrue(radio.openLinks.isEmpty())
+        assertTrue(radio.turnedOn.isEmpty())
+
+        radio.sensors.clear()
+        idleFor(4 * min)
+        val fresh = Sensor(a, "DXCMAA", g7())
+        radio.sensors += fresh
+        radio.advertise(fresh)
+        idleFor(30_000)
+
+        assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
+        assertArrayEquals(fresh.g7.sharedKey, stored()!!.sharedKey)
+        assertNotNull(stored()!!.lastReadingAtMs)
+        assertEquals(listOf(a), radio.bondRequests)
+        assertEquals(listOf(a), radio.removedBonds)
+        assertEquals(
+            listOf(
+                PairingStage.LOOKING, PairingStage.CHECKING_CODE, PairingStage.LOOKING,
+                PairingStage.CHECKING_CODE, PairingStage.WAITING_FOR_APPROVAL,
+            ),
+            seen.mapNotNull { it?.stage },
+        )
+    }
+
+    @Test fun `a sensor that answers bonded again after its bond was removed ends Couldn't pair, and no other bond is touched`() {
+        val direct = direct()
+        pairOne(direct, address = b)
+        assertTrue(b in radio.bonds)
+        radio.sensors.clear()
+        radio.sensors += Sensor(a, "DXCMAA", g7(bonded = 1))
+        direct.pair(code)
+        idleFor(30_000)
+
+        assertEquals(PairResult.COULD_NOT_PAIR, direct.pairing.value?.result)
+        assertEquals(listOf(a), radio.removedBonds)
+        assertEquals(2, radio.connects.count { it == a })
+        assertEquals(b, stored()!!.address)
+        assertTrue(b in radio.bonds)
+    }
+
+    @Test fun `a bond that cannot be removed ends Couldn't pair`() {
+        val direct = direct()
+        radio.removeBondFails = true
+        radio.bonds += a
+        radio.sensors += Sensor(a, "DXCMAA", g7(bonded = 1))
+        direct.pair(code)
+        idleFor(30_000)
+
+        assertEquals(PairResult.COULD_NOT_PAIR, direct.pairing.value?.result)
+        assertNull(stored())
+        assertTrue(a in radio.bonds)
+        assertEquals(1, radio.connects.size)
+        assertFalse(wakeLock.isHeld)
+    }
+
+    @Test fun `a bond this pairing asked for, made as the link dropped, is this app's at the sensor's next appearance`() {
+        val direct = direct()
+        radio.sensors += Sensor(a, "DXCMAA", g7(), bond = Bond.NEVER)
+        direct.pair(code)
+        idleFor(3_000)
+        assertEquals(PairingStage.WAITING_FOR_APPROVAL, direct.pairing.value?.stage)
+        // Android finishes the bond as the sensor drops the link, before the session hears of it.
+        radio.bonds += a
+        radio.drop(a)
+        radio.sensors.clear()
+        idleFor(min)
+
+        val back = Sensor(a, "DXCMAA", g7(bonded = 1))
+        radio.sensors += back
+        radio.advertise(back)
+        idleFor(30_000)
+
+        assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
+        assertEquals(a, stored()!!.address)
+        assertNotNull(stored()!!.lastReadingAtMs)
+        assertTrue(radio.removedBonds.isEmpty())
+        assertTrue(a in radio.bonds)
+        assertEquals(listOf(a), radio.bondRequests)
+    }
+
+    // After a pairing whose reading window closes with no reading, the sensor is read once. A fetch's
+    // first radio call is its bond check, the only one SensorDirect makes: bondChecks counts fetches.
+
+    /** Pairs a sensor that signs on and sends no reading; it then goes away. Returns at PAIRED, the window open. */
+    private fun pairSilent(direct: SensorDirect): Sensor {
+        val sensor = Sensor(a, "DXCMAA", g7(), servesReading = false)
+        radio.sensors += sensor
+        direct.pair(code)
+        idleFor(FakeSensorRadio.ADVERTISES_AFTER_MS + FakeSensorRadio.READY_AFTER_MS + FakeSensorRadio.APPROVED_AFTER_MS)
+        assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
+        assertEquals(listOf(a), radio.openLinks)
+        radio.sensors.clear()
+        return sensor
+    }
+
+    @Test fun `a window closed with no reading starts one fetch, which reads the sensor at its next appearance`() {
+        val lines = ArrayList<String>()
+        Timber.plant(object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { lines += message }
+        })
+        val direct = direct()
+        pairSilent(direct)
+        idleFor(SensorDirect.READING_WAIT_MS)
+        assertTrue(radio.openLinks.isEmpty())
+        assertEquals(listOf(a), radio.bondChecks)
+        assertTrue(radio.scanning)
+        assertTrue(wakeLock.isHeld)
+
+        idleFor(5 * min)
+        val back = Sensor(a, "DXCMAA", FakeG7(code, bonded = 1, sharedKey = stored()!!.sharedKey))
+        radio.sensors += back
+        radio.advertise(back)
+        idleFor(30_000)
+
+        val arrived = radio.readingDeliveredAt!!
+        assertEquals(1_800_000_000_000L + arrived - 4_000L, stored()!!.lastReadingAtMs)
+        assertEquals(stored()!!.lastReadingAtMs, direct.lastReadingAtMs.value)
+        assertEquals(listOf(a), radio.bondChecks)
+        assertEquals(1, lines.count { it == "G7 pairing: no reading in the window, reading the sensor once" })
+        assertTrue(lines.contains("G7 sign-on: with the saved key"))
+        assertTrue(radio.openLinks.isEmpty())
+        assertFalse(wakeLock.isHeld)
+    }
+
+    @Test fun `the sensor dropping the link in the window with no reading starts one fetch`() {
+        val lines = ArrayList<String>()
+        Timber.plant(object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { lines += message }
+        })
+        val direct = direct()
+        pairSilent(direct)
+        radio.drop(a)
+        idleFor(SensorDirect.READING_WAIT_MS + min)
+        assertEquals(listOf(a), radio.bondChecks)
+        assertEquals(1, lines.count { it == "G7 pairing: no reading in the window, reading the sensor once" })
+        assertTrue(wakeLock.isHeld)
+    }
+
+    @Test fun `a window that delivers the reading starts no fetch`() {
+        val direct = direct()
+        pairOne(direct)
+        assertNotNull(stored()!!.lastReadingAtMs)
+        val starts = radio.scanStarts.size
+        idleFor(15 * min)
+        assertTrue(radio.bondChecks.isEmpty())
+        assertEquals(starts, radio.scanStarts.size)
+    }
+
+    @Test fun `a pairing ended any other way starts no fetch`() {
+        val declined = direct()
+        radio.sensors += Sensor(a, "DXCMAA", g7(), bond = Bond.DECLINE)
+        declined.pair(code)
+        idleFor(30_000)
+        assertEquals(PairResult.COULD_NOT_PAIR, declined.pairing.value?.result)
+        radio.sensors.clear()
+        idleFor(15 * min)
+        assertTrue(radio.bondChecks.isEmpty())
+
+        val stopped = direct()
+        pairSilent(stopped)
+        stopped.stopPairing()
+        idleFor(15 * min)
+        assertTrue(radio.bondChecks.isEmpty())
+    }
+
+    @Test fun `a new pairing started in the window prevents the read`() {
+        val direct = direct()
+        pairSilent(direct)
+        direct.pair(otherCode)
+        idleFor(15 * min)
+        assertEquals(PairResult.NOT_FOUND, direct.pairing.value?.result)
+        assertTrue(radio.bondChecks.isEmpty())
     }
 
     @Test fun `a sensor advertising no name is paired`() {
@@ -398,9 +590,9 @@ class PairSensorTest {
         assertTrue(wakeLock.isHeld)
         radio.drop(a)
         assertFalse(wakeLock.isHeld)
-        val starts = radio.scanStarts.size
         idleFor(min)
-        assertEquals(starts, radio.scanStarts.size)
+        // The only radio work after it is the one read of a window closed with no reading.
+        assertEquals(listOf(a), radio.bondChecks)
         assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
     }
 

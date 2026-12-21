@@ -227,6 +227,10 @@ public class Plugin {
                 return true;
             case ChallengeReply:
                 final var status = new AuthStatusRxMessage(data);
+                // Harmonic: opcode, authenticated and bonded; no secret.
+                final var statusHex = new StringBuilder();
+                for (int i = 0; i < Math.min(3, data.length); i++) statusHex.append(String.format("%02x", data[i]));
+                Log.d(TAG, "Auth status: " + statusHex);
                 if (status.needsRefresh()) {
                     context.reset();
                 }
