@@ -5,9 +5,10 @@ by itself. ``allow(False)`` raises ``Stopped`` inside the running one, and refus
 that starts until ``allow(True)``. A calculation only reads the store, and an answer is
 saved in one transaction once it is whole, so stopping one loses only its work.
 
-Each calculation runs on a thread of its own. ``Stopped`` can arrive between any two steps
-of the thread it is raised in, so that thread does nothing but calculate: what is running is
-noted, and the answer handed over, by the thread that waits for it.
+``Stopped`` can arrive between any two steps of the thread it is raised in, and one that
+arrived while a lock was being taken would leave it taken. So each calculation runs on a
+thread of its own, which can be stopped only while it calculates: not while Python starts or
+ends the thread, nor while what is running is noted, which the thread that waits does.
 
 ``Stopped`` is a ``BaseException`` so the engine's own ``except Exception`` handlers,
 which stand in for one failed part, do not take it for one.
@@ -18,6 +19,7 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
+import time
 
 
 class Stopped(BaseException):
@@ -33,8 +35,8 @@ def allow(on: bool) -> None:
     global _allowed
     with _lock:
         _allowed = on
-        if not on and _running is not None and _running.is_alive():
-            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(_running.ident), ctypes.py_object(Stopped))
+        if not on and _running is not None:
+            _running.stop()
     reads = sys.modules.get("harmonic_data.shared_reads")  # with it comes the engine, slow to load
     if not on and reads is not None:
         reads.let_go()  # a read waiting between its parts does not hold the history in memory
@@ -44,14 +46,36 @@ class _Calculation(threading.Thread):
     def __init__(self, calculate, args):
         super().__init__(name="harmonic calculation", daemon=True)
         self._calculate, self._args = calculate, args
+        self._may_stop = []  # holds one item while a stop may be raised; whoever takes it decides
+        self._stop_raised = False
         self.answer, self.failure = None, Stopped()  # until it ends some other way
+
+    def stop(self) -> None:
+        try:
+            self._may_stop.pop()
+        except IndexError:
+            return  # it has not begun, or has its answer
+        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(self.ident), ctypes.py_object(Stopped))
+        self._stop_raised = True
 
     def run(self):
         try:
-            answer, failure = self._calculate(*self._args), None
-        except BaseException as e:  # raised again where the answer is waited for
-            answer, failure = None, e
-        self.answer, self.failure = answer, failure
+            self._may_stop.append(None)
+            try:
+                answer, failure = self._calculate(*self._args), None
+            except Stopped:
+                return
+            except BaseException as e:  # raised again where the answer is waited for
+                answer, failure = None, e
+            try:
+                self._may_stop.pop()
+            except IndexError:  # a stop is on its way: it arrives here, not once this has ended
+                while not self._stop_raised:
+                    time.sleep(0.001)
+                time.sleep(0)
+            self.answer, self.failure = answer, failure
+        except Stopped:
+            pass
 
 
 def stoppable(calculate, *args):

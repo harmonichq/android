@@ -280,7 +280,10 @@ class Stopping(MadeUp):
         self.assertEqual({"answer": None, "current": False}, load(answers.basal(self.path, 90, saved=True)))
 
     def test_leaving_just_as_a_calculation_ends_never_holds_up_the_next(self):
-        rounds, ended = 3000, []
+        # Threads change places far more often than on the phone, to hit every moment of the end.
+        self.addCleanup(sys.setswitchinterval, sys.getswitchinterval())
+        sys.setswitchinterval(1e-6)
+        rounds, ended = 20000, []
 
         def calculate():
             for i in range(rounds):
