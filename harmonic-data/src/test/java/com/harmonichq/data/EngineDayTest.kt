@@ -111,6 +111,18 @@ class EngineDayTest {
         }
     }
 
+    @Test fun aDayOpenedMeanwhileIsWorkedOutBeforeTheDaysBesideIt() {
+        val engine = Fake(keptCurrent = false, nothingKept = true)
+        HarmonicData.onScreen(true)
+        HarmonicData.open(Tab.Day)
+        val day = EngineDay(engine, { latest }, scope)
+        day.open(latest.minusDays(4))
+        day.open(latest.minusDays(10))
+        engine.computing.complete(Unit)
+        val days = engine.computed.filter { it.startsWith("day") }
+        assertEquals(listOf("day 2024-06-20", "day 2024-06-19", "day 2024-06-21"), days.takeLast(3))
+    }
+
     @Test fun theFinishedDaysAreWorkedOutAhead() {
         val engine = Fake(keptCurrent = true)
         EngineDay(engine, { latest }, scope)

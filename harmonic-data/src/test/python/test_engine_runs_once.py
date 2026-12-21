@@ -279,6 +279,29 @@ class Stopping(MadeUp):
         self.assertLess(stopped[0] - left, 1.0)
         self.assertEqual({"answer": None, "current": False}, load(answers.basal(self.path, 90, saved=True)))
 
+    def test_leaving_just_as_a_calculation_ends_never_holds_up_the_next(self):
+        rounds, ended = 3000, []
+
+        def calculate():
+            for i in range(rounds):
+                try:
+                    ended.append(stopping.stoppable(lambda: i) == i)
+                except stopping.Stopped:
+                    ended.append(None)
+
+        running = threading.Thread(target=calculate, daemon=True)
+        running.start()
+        while running.is_alive() and len(ended) < rounds:
+            stopping.allow(False)
+            stopping.allow(True)
+        running.join(20)
+        self.assertEqual(rounds, len(ended))
+        self.assertNotIn(False, ended)
+        self.assertEqual("next", stopping.stoppable(lambda: "next"))
+
+    def test_a_failure_in_a_calculation_reaches_who_asked(self):
+        self.assertRaises(ZeroDivisionError, stopping.stoppable, lambda: 1 / 0)
+
     def test_a_stopped_read_goes_on_from_the_part_it_was_in(self):
         parts = []
         call = server._call

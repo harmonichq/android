@@ -5,6 +5,10 @@ by itself. ``allow(False)`` raises ``Stopped`` inside the running one, and refus
 that starts until ``allow(True)``. A calculation only reads the store, and an answer is
 saved in one transaction once it is whole, so stopping one loses only its work.
 
+Each calculation runs on a thread of its own. ``Stopped`` can arrive between any two steps
+of the thread it is raised in, so that thread does nothing but calculate: what is running is
+noted, and the answer handed over, by the thread that waits for it.
+
 ``Stopped`` is a ``BaseException`` so the engine's own ``except Exception`` handlers,
 which stand in for one failed part, do not take it for one.
 """
@@ -22,48 +26,47 @@ class Stopped(BaseException):
 
 _lock = threading.Lock()
 _allowed = True
-_running: int | None = None  # the thread a calculation is running on
+_running: threading.Thread | None = None  # the running calculation
 
 
 def allow(on: bool) -> None:
     global _allowed
     with _lock:
         _allowed = on
-        if not on and _running is not None:
-            _raise(_running, Stopped)
+        if not on and _running is not None and _running.is_alive():
+            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(_running.ident), ctypes.py_object(Stopped))
     reads = sys.modules.get("harmonic_data.shared_reads")  # with it comes the engine, slow to load
     if not on and reads is not None:
         reads.let_go()  # a read waiting between its parts does not hold the history in memory
 
 
-def _raise(thread: int, exception) -> None:
-    ctypes.pythonapi.PyThreadState_SetAsyncExc(
-        ctypes.c_ulong(thread), ctypes.py_object(exception) if exception else None)
+class _Calculation(threading.Thread):
+    def __init__(self, calculate, args):
+        super().__init__(name="harmonic calculation", daemon=True)
+        self._calculate, self._args = calculate, args
+        self.answer, self.failure = None, Stopped()  # until it ends some other way
 
-
-def _end() -> None:
-    """The calculation is over: one asked to stop as it ended is not left waiting for this thread."""
-    global _running
-    while True:
+    def run(self):
         try:
-            with _lock:
-                if _running == threading.get_ident():
-                    _running = None
-                    _raise(threading.get_ident(), None)
-            return
-        except Stopped:
-            pass  # it arrived here, after the calculation: end again
+            answer, failure = self._calculate(*self._args), None
+        except BaseException as e:  # raised again where the answer is waited for
+            answer, failure = None, e
+        self.answer, self.failure = answer, failure
 
 
 def stoppable(calculate, *args):
     """``calculate(*args)``, or ``Stopped`` when Harmonic is off screen or leaves it meanwhile.
     The app runs one calculation at a time (``Turns``)."""
     global _running
-    try:
-        with _lock:
-            if not _allowed:
-                raise Stopped
-            _running = threading.get_ident()
-        return calculate(*args)
-    finally:
-        _end()
+    calculation = _Calculation(calculate, args)
+    with _lock:
+        if not _allowed:
+            raise Stopped
+        calculation.start()
+        _running = calculation
+    calculation.join()
+    with _lock:
+        _running = None
+    if calculation.failure is not None:
+        raise calculation.failure
+    return calculation.answer

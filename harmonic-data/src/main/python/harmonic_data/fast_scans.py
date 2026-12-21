@@ -14,8 +14,6 @@ on the rows that function would have kept, so the engine still decides every ans
 from __future__ import annotations
 
 import bisect
-import threading
-from collections import OrderedDict
 from datetime import timedelta
 from itertools import islice
 from operator import attrgetter, le
@@ -32,42 +30,41 @@ _WORTH_IT = 400
 # Lists whose times are held at once: a pass searches the same few again and again.
 _HELD = 12
 
-_lock = threading.Lock()
-_held: "OrderedDict[tuple, tuple]" = OrderedDict()
+# No lock guards these: a calculation can be stopped between any two steps (``stopping``), and
+# would leave one taken. Each step on them is a single one, and right whatever ran before it.
+_held: dict = {}
 _spans: dict = {}  # the false lows found in a list of times, which is held with them
 _time = attrgetter("t")
 
 
 def forget() -> None:
     """Lets go of every list. Called when a computation pass closes."""
-    with _lock:
-        _held.clear()
-        _spans.clear()
+    _held.clear()
+    _spans.clear()
 
 
 def _lookup(rows: list, make):
     """What ``make`` built from ``rows`` when it was first seen. Holding the list itself
     keeps its id from being another list's."""
     key = (id(rows), make)
-    with _lock:
-        found = _held.get(key)
-        if found is not None and found[0] is rows and found[1] == len(rows):
-            _held.move_to_end(key)
-            return found[2]
-    made = make(rows)
-    with _lock:
-        _held[key] = (rows, len(rows), made)
-        while len(_held) > _HELD:
-            _held.popitem(last=False)
-    return made
+    found = _held.get(key)
+    if found is None or found[0] is not rows or found[1] != len(rows):
+        found = rows, len(rows), make(rows)
+    _hold(key, found)
+    return found[2]
+
+
+def _hold(key: tuple, found: tuple) -> None:
+    """Holds ``found`` as the latest used, and lets go of those not used for longest."""
+    _held.pop(key, None)
+    _held[key] = found
+    for old in list(_held)[:-_HELD]:
+        _held.pop(old, None)
 
 
 def hold(rows: list, found: list) -> None:
     """``rows`` is a copy of a list whose times are ``found``."""
-    with _lock:
-        _held[(id(rows), times)] = (rows, len(rows), found)
-        while len(_held) > _HELD:
-            _held.popitem(last=False)
+    _hold((id(rows), times), (rows, len(rows), found))
 
 
 def times(rows: list):
@@ -145,12 +142,10 @@ def _span_records(cgm, prompt_responses, *, scenario_config=ScenarioConfig()):
     if found is None:
         return _records(cgm, prompt_responses, scenario_config=scenario_config)
     key = (id(found), tuple(false_low.false_low_anchors(prompt_responses)), scenario_config)
-    with _lock:
-        have = _spans.get(key)
+    have = _spans.get(key)
     if have is None:
         have = found, _records(cgm, prompt_responses, scenario_config=scenario_config)
-        with _lock:
-            _spans[key] = have
+        _spans[key] = have
     return [dict(record) for record in have[1]]
 
 

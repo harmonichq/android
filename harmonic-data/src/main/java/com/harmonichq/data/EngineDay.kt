@@ -120,7 +120,8 @@ class EngineDay internal constructor(
             if (monthCurrent[it] != true) showMonth(it, engine.navigator(it.toString(), saved = false))
             monthAt[it] = at
         }
-        if (Turns.open == Tab.Day) opened?.let { neighbours(it) }
+        // A day opened meanwhile goes first: it has asked, and its neighbours follow it.
+        if (Turns.open == Tab.Day) opened?.takeIf { dayAt[it] == at }?.let { neighbours(it) }
     }
 
     /** The days either side of [date] that are not held yet. */
@@ -165,8 +166,11 @@ class EngineDay internal constructor(
     override fun month(month: YearMonth) {
         this.month = month
         if (month !in state.navigator) scope.launch {
+            val at = writes
             val answer = runCatching { engine.navigator(month.toString(), saved = true) }.getOrNull() ?: return@launch
-            if (month !in state.navigator) showMonth(month, answer)
+            if (month in state.navigator) return@launch
+            showMonth(month, answer)
+            if (at != writes) monthCurrent -= month // as in kept()
         }
         if (monthAt[month] != writes) {
             months += month

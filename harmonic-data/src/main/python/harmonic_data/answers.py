@@ -287,11 +287,11 @@ class Fill:
 def _one_evaluation(made: dict):
     """Days worked out at one revision of the store share the engine's evaluation of its last 30
     days (``made``), which ``build_model_view`` otherwise makes again for each of them."""
-    evaluate, thread = model_view.evaluate, threading.get_ident()
+    evaluate, thread = model_view.evaluate, threading.current_thread()
 
     def shared(*rows, **how):
         window = (how.get("window_start"), how.get("window_end"))
-        if None in window or threading.get_ident() != thread:
+        if None in window or threading.current_thread() is not thread:
             return evaluate(*rows, **how)
         if window not in made:
             made[window] = evaluate(*rows, **how)

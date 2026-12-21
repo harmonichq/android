@@ -29,4 +29,4 @@ The engine's answer for a finished day was compared at 16 later moments for 24 d
 * Last month's picker entries reach nine days into this month, so they follow new readings until the tenth day.
 * Overview's light pieces are still calculated after each new reading while Overview is open.
 * The digests' windows mirror the pinned engine's reads, as in ADR 104. An engine update that widens a read needs them widened.
-* `Stopped` arrives between two Python steps. One long SQLite read ends first.
+* `Stopped` arrives between two Python steps, in a thread that does nothing but the calculation. One long SQLite read ends first.
