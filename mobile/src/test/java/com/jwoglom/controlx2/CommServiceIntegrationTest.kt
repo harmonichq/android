@@ -22,6 +22,7 @@ import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -34,6 +35,7 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import com.jwoglom.pumpx2.pump.TandemError
 import com.jwoglom.pumpx2.pump.bluetooth.TandemBluetoothHandler
 import com.jwoglom.pumpx2.pump.bluetooth.TandemPump
 import com.jwoglom.pumpx2.pump.bluetooth.TandemPumpFinder
@@ -44,6 +46,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBRespo
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBatteryV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse
 import com.welie.blessed.BluetoothPeripheral
+import com.welie.blessed.HciStatus
 import java.time.Instant
 
 /**
@@ -73,6 +76,7 @@ class CommServiceIntegrationTest {
     // this is the Pump inner class instance, typed as TandemPump.
     private var capturedPump: TandemPump? = null
     private val mockPeripheral: BluetoothPeripheral = mockk(relaxed = true)
+    private val mockBtHandler: TandemBluetoothHandler = mockk(relaxed = true)
 
     @Before
     fun setup() {
@@ -92,7 +96,6 @@ class CommServiceIntegrationTest {
 
         // Mock TandemBluetoothHandler — capture the TandemPump callback
         mockkStatic(TandemBluetoothHandler::class)
-        val mockBtHandler = mockk<TandemBluetoothHandler>(relaxed = true)
         every { TandemBluetoothHandler.getInstance(any(), any(), any()) } answers {
             capturedPump = secondArg<TandemPump>()
             mockBtHandler
@@ -723,6 +726,108 @@ class CommServiceIntegrationTest {
             "No active session, should return null",
             service.getPumpSession()
         )
+    }
+
+    // PumpX2 reconnects by itself after a disconnect, but after a failed connection it only reports
+    // the error (#127), so the service has to start the next attempt.
+
+    private fun startServiceAndLosePump() {
+        prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
+        startServiceAndConnectPump()
+        capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
+        clearAttempts()
+    }
+
+    private fun failConnection(status: HciStatus = HciStatus.UNKNOWN_STATUS_CODE) {
+        capturedPump!!.onPumpCriticalError(mockPeripheral, TandemError.BT_CONNECTION_FAILED.withExtra("status: $status"))
+        Thread.sleep(50)
+    }
+
+    private fun clearAttempts() = io.mockk.clearMocks(mockBtHandler, answers = false)
+
+    private fun assertAttempts(count: Int) = verify(exactly = count) { mockBtHandler.startScan() }
+
+    /** Moves the clock in 1 s steps, leaving the service's own thread a little real time in each. */
+    private fun pass(seconds: Int) = repeat(seconds) {
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        Thread.sleep(20)
+    }
+
+    @Test
+    fun reconnect_afterEachFailedConnection_triesAgain_waitingLongerUpToAMinute() {
+        startServiceAndLosePump()
+        for (wait in listOf(2, 4, 8, 16, 32, 60, 60)) {
+            failConnection()
+            pass(wait - 1)
+            assertAttempts(0)
+            pass(2)
+            assertAttempts(1)
+            clearAttempts()
+        }
+    }
+
+    @Test
+    fun reconnect_onceConnected_dropsThePendingAttempt_andStartsOverFromAShortWait() {
+        startServiceAndLosePump()
+        repeat(3) { failConnection(); pass(10) }
+        failConnection()
+        service.simulateConnectedPump(mockPeripheral)
+        clearAttempts()
+        pass(70)
+        assertAttempts(0)
+
+        capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
+        failConnection()
+        pass(3)
+        assertAttempts(1)
+    }
+
+    @Test
+    fun reconnect_afterAPairingFailure_waitsForTheUser() {
+        startServiceAndLosePump()
+        failConnection(HciStatus.AUTHENTICATION_FAILURE)
+        pass(70)
+        assertAttempts(0)
+    }
+
+    @Test
+    fun reconnect_openingTheApp_triesAtOnce() {
+        startServiceAndLosePump()
+        failConnection(HciStatus.AUTHENTICATION_FAILURE)
+        sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume")
+        Thread.sleep(100)
+        assertAttempts(1)
+    }
+
+    @Test
+    fun reconnect_openingTheAppWhileConnected_leavesTheConnectionAlone() {
+        startServiceAndConnectPump()
+        clearAttempts()
+        sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume")
+        Thread.sleep(100)
+        assertAttempts(0)
+    }
+
+    @Test
+    fun reconnect_afterTheConnectionIsStopped_neverTries() {
+        startServiceAndLosePump()
+        failConnection()
+        sendMessage(MessagePaths.TO_SERVER_STOP_COMM, "invalid_pairing_code")
+        Thread.sleep(100)
+        sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume")
+        failConnection()
+        pass(70)
+        assertAttempts(0)
+    }
+
+    @Test
+    fun reconnect_afterTheServiceEnds_neverTries() {
+        startServiceAndLosePump()
+        failConnection()
+        serviceController.destroy()
+        Thread.sleep(100)
+        pass(70)
+        assertAttempts(0)
     }
 
     // =========================================================================
