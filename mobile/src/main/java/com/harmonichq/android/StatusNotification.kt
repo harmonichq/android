@@ -143,7 +143,6 @@ class StatusNotification(
                 enableVibration(false)
                 enableLights(false)
                 setShowBadge(false)
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             },
         )
         channelMade = true

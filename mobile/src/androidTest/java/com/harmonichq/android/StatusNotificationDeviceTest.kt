@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Rect
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
@@ -27,9 +28,13 @@ import com.jwoglom.controlx2.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runners.model.Statement
 import org.junit.runner.RunWith
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -45,12 +50,26 @@ import kotlin.math.sin
  */
 @RunWith(AndroidJUnit4::class)
 class StatusNotificationDeviceTest {
+    // It deletes Harmonic's store and changes night mode and the lock screen, so it refuses any
+    // device but an emulator, before anything is granted or touched. An emulator's kernel reports
+    // its hardware as "ranchu" (API 37's Google Play image: ro.hardware=ranchu), or "goldfish" on old images.
+    private val onlyOnAnEmulator = TestRule { base, _ ->
+        object : Statement() {
+            override fun evaluate() {
+                assumeTrue("Runs only on an emulator, not on ${Build.HARDWARE}", Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish")
+                base.evaluate()
+            }
+        }
+    }
+
     @get:Rule
-    val permissions: GrantPermissionRule = GrantPermissionRule.grant(
-        Manifest.permission.BLUETOOTH_SCAN,
-        Manifest.permission.BLUETOOTH_CONNECT,
-        Manifest.permission.ACCESS_COARSE_LOCATION,
-        Manifest.permission.POST_NOTIFICATIONS,
+    val rules: RuleChain = RuleChain.outerRule(onlyOnAnEmulator).around(
+        GrantPermissionRule.grant(
+            Manifest.permission.BLUETOOTH_SCAN,
+            Manifest.permission.BLUETOOTH_CONNECT,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ),
     )
 
     private val context = ApplicationProvider.getApplicationContext<Context>()

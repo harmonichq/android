@@ -60,7 +60,7 @@ class StatusNotificationTest {
         override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { logged.add(message) }
     }
 
-    @Test fun `it is on its own channel, named Harmonic, of default importance with no sound, vibration, lights or badge, shown on the lock screen`() {
+    @Test fun `it is on its own channel, named Harmonic, of default importance with no sound, vibration, lights or badge`() {
         val n = built()
         assertEquals("harmonic-standing", n.channelId)
         val channel = manager.getNotificationChannel("harmonic-standing")
@@ -70,7 +70,6 @@ class StatusNotificationTest {
         assertFalse(channel.shouldVibrate())
         assertFalse(channel.shouldShowLights())
         assertFalse(channel.canShowBadge())
-        assertEquals(Notification.VISIBILITY_PUBLIC, channel.lockscreenVisibility)
     }
 
     @Test fun `ControlX2's channel and the old low channel are removed`() {

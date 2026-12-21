@@ -433,7 +433,7 @@ class CommServiceIntegrationTest {
         return t + OLD_AFTER_MS + 1_000L
     }
 
-    // A reading turns old after 10 minutes, as on Now.
+    // A reading turns old after 10 minutes, as on Now: NowModel.OLD_AFTER_MS in harmonic-ui, which is internal to that module.
     private val OLD_AFTER_MS = 10 * 60_000L
 
     private fun waitUntil(ms: Long) = Thread.sleep(maxOf(0L, ms - System.currentTimeMillis()))
