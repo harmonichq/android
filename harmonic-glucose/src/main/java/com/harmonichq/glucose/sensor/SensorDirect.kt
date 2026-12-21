@@ -76,7 +76,8 @@ data class Pairing(val startedAtMs: Long, val stage: PairingStage?, val result: 
 /**
  * Pairs a G7 from the phone: finds a new sensor by its applicator code, gets Android's pairing
  * approval, signs on with the build's keys, and keeps that sensor as the paired one. The earlier
- * sensor stays paired until the new one is; a failed or stopped pairing changes nothing. Reads the
+ * sensor stays paired until the new one is; a failed or stopped pairing never changes its record, and
+ * removes its bond only when the sensor reports a bond this app did not make. Reads the
  * paired sensor when asked ([fetch]), never on a timer of its own. Every call returns at once; the
  * work runs on the radio's thread. See docs/g7-direct.md, "Pairing on the phone" and "Reading the
  * paired sensor".
@@ -130,6 +131,9 @@ class SensorDirect internal constructor(
 
     /** Sensors whose bond this pairing removed because it was not this app's: at most once each. */
     private val unbonded = HashSet<String>()
+
+    /** Sensors this pairing asked Android to bond: a later sign-on resting on that bond is this app's. */
+    private val bondsAsked = HashSet<String>()
 
     private var scanning = false
     private var scanPending = false
@@ -229,6 +233,7 @@ class SensorDirect internal constructor(
         pastDeadline = false
         refused.clear()
         unbonded.clear()
+        bondsAsked.clear()
         lastScanFailed = false
         when {
             !radio.allowed -> end(PairResult.NO_PERMISSION)
@@ -439,9 +444,6 @@ class SensorDirect internal constructor(
 
         private var readyAtMs = 0L
 
-        /** The session asked for Android's bond on this link: a sign-on without it rests on a bond already there. */
-        private var bondAsked = false
-
         private val current get() = connection === this
 
         override fun ready() {
@@ -498,13 +500,13 @@ class SensorDirect internal constructor(
             for (output in outputs) when (output) {
                 is G7Output.Write -> link?.write(output.characteristic, output.bytes, output.withResponse)
                 G7Output.CreateBond -> {
-                    bondAsked = true
+                    bondsAsked += address
                     handler.removeCallbacks(signOnWait)
                     stage(PairingStage.WAITING_FOR_APPROVAL)
                     link?.createBond()
                     handler.postDelayed(bondWait, BOND_WAIT_MS)
                 }
-                // A failed pairing never touches the earlier sensor's bond.
+                // This output never removes the paired sensor's bond.
                 G7Output.RemoveBond -> if (address != paired?.address) radio.removeBond(address)
                 is G7Output.SaveSharedKey -> sharedKey = output.key
                 G7Output.ForgetSharedKey -> sharedKey = null
@@ -530,9 +532,10 @@ class SensorDirect internal constructor(
                     Timber.i("G7 pairing: sign-on failed, %s", failure)
                     end(PairResult.COULD_NOT_PAIR)
                 }
-                // A first sign-on that skipped the bond: the sensor reported authenticated and bonded, a bond
-                // made by another app (Dexcom's, on the first real runs), and it then refused this phone data.
-                signedOn && !bondAsked -> notOurBond()
+                // A first sign-on that skipped the bond, on a sensor this pairing never asked to bond: the
+                // sensor reported authenticated and bonded, a bond made by another app, and on the first real
+                // runs it then sent this phone no data.
+                signedOn && address !in bondsAsked -> notOurBond()
                 signedOn -> {
                     keep()
                     requestAfterSignOn({ current }, link, request, readyAtMs)
@@ -813,7 +816,7 @@ class SensorDirect internal constructor(
             stall(SIGN_ON_WAIT_MS)
             readyAtMs = SystemClock.uptimeMillis()
             // A reconnect: the saved key, so no code rounds.
-            Timber.i("G7 sign-on: %s", if (sensor.sharedKey != null) "with the saved key" else "with no saved key")
+            Timber.i("G7 sign-on: with the saved key")
             val session = G7Session(sensor.code, keys, sensor.sharedKey)
             this.session = session
             carry(session.connected())

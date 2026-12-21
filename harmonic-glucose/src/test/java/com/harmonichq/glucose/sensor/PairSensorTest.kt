@@ -203,7 +203,7 @@ class PairSensorTest {
     }
 
     // A sensor answering authenticated and bonded to a first sign-on holds a bond this app did not make
-    // (on the first real runs, Dexcom's app's): its bond is removed and it is paired afresh at its next appearance.
+    // (on the first real runs, a bond the phone already held): its bond is removed and it is paired afresh at its next appearance.
 
     @Test fun `a sensor bonded by another app is not paired, its bond is removed, and at its next appearance it pairs`() {
         val direct = direct()
@@ -273,6 +273,31 @@ class PairSensorTest {
         assertFalse(wakeLock.isHeld)
     }
 
+    @Test fun `a bond this pairing asked for, made as the link dropped, is this app's at the sensor's next appearance`() {
+        val direct = direct()
+        radio.sensors += Sensor(a, "DXCMAA", g7(), bond = Bond.NEVER)
+        direct.pair(code)
+        idleFor(3_000)
+        assertEquals(PairingStage.WAITING_FOR_APPROVAL, direct.pairing.value?.stage)
+        // Android finishes the bond as the sensor drops the link, before the session hears of it.
+        radio.bonds += a
+        radio.drop(a)
+        radio.sensors.clear()
+        idleFor(min)
+
+        val back = Sensor(a, "DXCMAA", g7(bonded = 1))
+        radio.sensors += back
+        radio.advertise(back)
+        idleFor(30_000)
+
+        assertEquals(PairResult.PAIRED, direct.pairing.value?.result)
+        assertEquals(a, stored()!!.address)
+        assertNotNull(stored()!!.lastReadingAtMs)
+        assertTrue(radio.removedBonds.isEmpty())
+        assertTrue(a in radio.bonds)
+        assertEquals(listOf(a), radio.bondRequests)
+    }
+
     // After a pairing whose reading window closes with no reading, the sensor is read once. A fetch's
     // first radio call is its bond check, the only one SensorDirect makes: bondChecks counts fetches.
 
@@ -318,11 +343,17 @@ class PairSensorTest {
     }
 
     @Test fun `the sensor dropping the link in the window with no reading starts one fetch`() {
+        val lines = ArrayList<String>()
+        Timber.plant(object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { lines += message }
+        })
         val direct = direct()
         pairSilent(direct)
         radio.drop(a)
-        idleFor(min)
+        idleFor(SensorDirect.READING_WAIT_MS + min)
         assertEquals(listOf(a), radio.bondChecks)
+        assertEquals(1, lines.count { it == "G7 pairing: no reading in the window, reading the sensor once" })
+        assertTrue(wakeLock.isHeld)
     }
 
     @Test fun `a window that delivers the reading starts no fetch`() {

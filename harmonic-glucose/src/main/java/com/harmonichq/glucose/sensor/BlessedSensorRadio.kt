@@ -151,7 +151,7 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
         return link
     }
 
-    // blessed's removeBond is false when no bond was found or Android refused to remove it.
+    // blessed's removeBond is true when no bond was found, false when Android refused or the call failed.
     override fun removeBond(address: String): Boolean =
         try {
             central.removeBond(address)
