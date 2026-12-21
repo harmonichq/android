@@ -43,7 +43,8 @@ internal class SensorStore(file: File, key: () -> SecretKey) {
                 code = json.getString("code"),
                 sharedKey = if (json.has("sharedKey")) Base64.getDecoder().decode(json.getString("sharedKey")) else null,
                 lastReadingAtMs = if (json.has("lastReadingAtMs")) json.getLong("lastReadingAtMs") else null,
-                condition = if (json.has("condition")) SensorState.valueOf(json.getString("condition")) else null,
+                // A name this build does not know, such as one a later build wrote, reads as none.
+                condition = if (json.has("condition")) SensorState.entries.firstOrNull { it.name == json.getString("condition") } else null,
             )
         } catch (e: Exception) {
             // Unreadable: pair again.

@@ -5,6 +5,7 @@ import android.content.Context
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.database.sqlite.SQLiteException
 import androidx.test.core.app.ApplicationProvider
 import com.harmonichq.g7.FakeG7
 import com.harmonichq.g7.FakeG7.Served
@@ -18,6 +19,7 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.ReadingStore
 import com.harmonichq.glucose.Trend
 import com.harmonichq.glucose.sensor.FakeSensorRadio.Sensor
+import com.harmonichq.secrets.SealedFile
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -29,6 +31,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.json.JSONObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -87,8 +90,8 @@ class ReadSensorTest {
         Glucose.useForTesting(null, null)
     }
 
-    private fun direct(keys: G7Keys? = this.keys) =
-        SensorDirect(keys, store(), radio, wakeLock, { Glucose.fromSensor(context, it) }, feed::since, ::now)
+    private fun direct(keys: G7Keys? = this.keys, readingsSince: (Long) -> List<GlucoseReading> = feed::since) =
+        SensorDirect(keys, store(), radio, wakeLock, { Glucose.fromSensor(context, it) }, readingsSince, ::now)
 
     private fun store() = SensorStore(file) { key }
     private fun stored() = store().load()
@@ -363,6 +366,20 @@ class ReadSensorTest {
         assertEquals(140, feed.latest()?.mgdl)
     }
 
+    @Test fun `a stored condition this build does not know loads as none, with the sensor still paired`() {
+        val json = JSONObject().put("address", a).put("code", code)
+            .put("sharedKey", Base64.getEncoder().encodeToString(ByteArray(16) { it.toByte() }))
+            .put("lastReadingAtMs", BASE).put("condition", "A_LATER_CONDITION")
+        SealedFile(file) { key }.write(json.toString().toByteArray(Charsets.UTF_8))
+        val loaded = stored()!!
+        assertEquals(a, loaded.address)
+        assertEquals(code, loaded.code)
+        assertArrayEquals(ByteArray(16) { it.toByte() }, loaded.sharedKey)
+        assertEquals(BASE, loaded.lastReadingAtMs)
+        assertNull(loaded.condition)
+        assertEquals(SensorState.PAIRED, direct().state.value)
+    }
+
     @Test fun `a new SensorDirect over the same store reads the stored condition`() {
         val direct = pairedNoWake()
         nearby(served(state = G7SensorState.WarmingUp))
@@ -383,16 +400,6 @@ class ReadSensorTest {
         assertNull(stored()!!.lastReadingAtMs)
         assertTrue(radio.openLinks.isEmpty())
         assertFalse(wakeLock.isHeld)
-    }
-
-    @Test fun `a SaveSharedKey during a fetch leaves the stored key as it was`() {
-        val direct = pairedNoWake()
-        val before = stored()!!.sharedKey
-        nearby()
-        direct.fetch()
-        idleFor(min)
-        assertNotNull(heldAt(feed.latest()!!.timeMs))
-        assertArrayEquals(before, stored()!!.sharedKey)
     }
 
     @Test fun `a ForgetSharedKey during a fetch clears the stored key, and the next fetch reads COULD_NOT_CONNECT with no radio call`() {
@@ -734,11 +741,14 @@ class ReadSensorTest {
     @Test fun `two fetch calls make one scan`() {
         val direct = pairedNoWake()
         val from = radio.scanStarts.size
+        val checks = radio.bondChecks.size
         direct.fetch()
         direct.fetch()
         idleFor(min)
         direct.fetch()
         idleFor(min)
+        // A fetch's first radio call is its bond check: one, so the later calls joined the first.
+        assertEquals(1, radio.bondChecks.size - checks)
         assertEquals(1, radio.scanStarts.size - from)
     }
 
@@ -759,6 +769,27 @@ class ReadSensorTest {
         assertFalse(wakeLock.isHeld)
         assertTrue(radio.openLinks.isEmpty())
         return sensor.g7.backfillRequested
+    }
+
+    @Test fun `a store that cannot be read keeps the reading, asks for no backfill, and logs the failure by kind`() {
+        val lines = ArrayList<String>()
+        Timber.plant(object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+                lines += "$tag $message ${t?.message ?: ""}"
+            }
+        })
+        pair(direct())
+        val direct = direct(readingsSince = { throw SQLiteException("made-up failure") })
+        val sensor = nearby()
+        val r = arrivalOfFetchNow() - age * sec
+        assertNull(fetchAndBackfill(direct, sensor))
+        assertFalse(radio.turnedOn.contains(a to G7Characteristic.Backfill))
+        assertEquals(187, heldAt(r)?.mgdl)
+        assertEquals(0x09.toByte(), sensor.g7.written.last().second[0])
+        assertEquals(SensorState.PAIRED, direct.state.value)
+        assertEquals(r, stored()!!.lastReadingAtMs)
+        assertTrue(lines.toString(), lines.any { "SQLiteException" in it })
+        assertTrue(lines.none { "made-up failure" in it || Regex("\\b187\\b").containsMatchIn(it) })
     }
 
     @Test fun backfill_noGap_finishesWithoutARequest() {

@@ -281,7 +281,7 @@ class SensorDirect internal constructor(
         if (!scanning) return
         scanning = false
         lastScanFailed = true
-        Timber.w("G7 pairing: a scan could not start")
+        Timber.w("G7: a scan could not start")
         scanPending = true
         handler.postDelayed(startScan, SCAN_RETRY_MS)
     }
@@ -643,12 +643,19 @@ class SensorDirect internal constructor(
      * (no earlier than 5 min into the session), every stored reading of any source after it and before
      * [readingTime], and [readingTime]. The earliest step between them of more than 7 min is the gap;
      * the backfill starts 5 min before it, never before 5 min into the session. One request fills every
-     * gap: 24 h of 9-byte records fits the session's 2800-byte cap.
+     * gap: 24 h of 9-byte records fits the session's 2800-byte cap. A store that cannot be read gives null.
      */
     private fun backfillFrom(now: Long, sessionStart: Long, readingTime: Long): Long? {
         val lower = maxOf(now - DAY_MS, sessionStart + PERIOD_MS)
         if (lower >= readingTime) return null
-        val points = listOf(lower) + readingsSince(lower).map { it.timeMs }.filter { it > lower && it < readingTime } + readingTime
+        val held = try {
+            readingsSince(lower)
+        } catch (e: Exception) {
+            // A store that cannot be read: no gap can be worked out, so none is asked for. Never a value: only the kind.
+            Timber.e("G7 fetch: the stored readings could not be read (%s), so no backfill", e.javaClass.simpleName)
+            return null
+        }
+        val points = listOf(lower) + held.map { it.timeMs }.filter { it > lower && it < readingTime } + readingTime
         val gapFrom = points.zipWithNext().firstOrNull { (a, b) -> b - a > GAP_MS }?.first ?: return null
         return maxOf(gapFrom - PERIOD_MS, sessionStart + PERIOD_MS)
     }
