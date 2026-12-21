@@ -217,6 +217,7 @@ class CommService : Service(), CommServiceCallbacks {
 
     override fun onCreate() {
         super.onCreate()
+        postedFontScale = resources.configuration.fontScale
 
         // Timber already set in up MUA, but for good measure:
         setupTimber("MWC",
@@ -685,10 +686,15 @@ class CommService : Service(), CommServiceCallbacks {
     }
 
     // Harmonic (#137): from Android 12 the notification carries both themes' colours and Android
-    // picks; before that they are picked when it is posted, so a theme change posts it again.
+    // picks; before that they are picked when it is posted, so a theme change posts it again. The
+    // collapsed card is sized for the phone's font size when it is posted, so a new size does too.
+    private var postedFontScale = 1f
+
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) repostNotification()
+        val fontScaleChanged = postedFontScale != newConfig.fontScale
+        postedFontScale = newConfig.fontScale
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || fontScaleChanged) repostNotification()
     }
 
     /** Posts the notification even if it shows what it last showed, as when notifications are allowed again or it was swiped away. */

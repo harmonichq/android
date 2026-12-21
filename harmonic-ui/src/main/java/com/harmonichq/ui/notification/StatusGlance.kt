@@ -1,6 +1,7 @@
 package com.harmonichq.ui.notification
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Typeface
@@ -9,6 +10,7 @@ import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.StyleSpan
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.ui.graphics.Color
@@ -86,6 +88,14 @@ class StatusGlance(
      */
     fun collapsed(context: Context, charts: StatusCharts): RemoteViews = RemoteViews(context.packageName, R.layout.status_collapsed).apply {
         reading(context)
+        // Android gives the row 48 dp whatever the phone's font size. Above the usual size the
+        // number and the warning under it cannot both fit, so the warning yields (expanded still
+        // shows it), and the number grows only so far.
+        val fontScale = context.resources.configuration.fontScale
+        if (fontScale > 1f) setViewVisibility(R.id.status_not_connected_row, View.GONE)
+        val numberDp = minOf(24 * fontScale, MAX_COLLAPSED_NUMBER_DP)
+        setTextViewTextSize(R.id.status_number, TypedValue.COMPLEX_UNIT_DIP, numberDp)
+        setTextViewTextSize(R.id.status_arrow, TypedValue.COMPLEX_UNIT_DIP, numberDp)
         chart(context, charts.smallLight, charts.smallDark)
     }
 
@@ -96,6 +106,13 @@ class StatusGlance(
      */
     fun expanded(context: Context, charts: StatusCharts): RemoteViews = RemoteViews(context.packageName, R.layout.status_expanded).apply {
         reading(context)
+        // The number and the warning beside it share one row: above the usual font size each grows
+        // only so far, so the whole number still shows.
+        val fontScale = context.resources.configuration.fontScale
+        val numberDp = minOf(34 * fontScale, MAX_EXPANDED_NUMBER_DP)
+        setTextViewTextSize(R.id.status_number, TypedValue.COMPLEX_UNIT_DIP, numberDp)
+        setTextViewTextSize(R.id.status_arrow, TypedValue.COMPLEX_UNIT_DIP, numberDp)
+        setTextViewTextSize(R.id.status_not_connected, TypedValue.COMPLEX_UNIT_DIP, minOf(14 * fontScale, MAX_EXPANDED_WARNING_DP))
         setViewVisibility(R.id.status_on_board, if (pumpConnected && onBoardText != null) View.VISIBLE else View.GONE)
         setTextViewText(R.id.status_on_board_label, ON_BOARD)
         color(context, R.id.status_on_board_label, "setTextColor") { it.meta }
@@ -136,14 +153,25 @@ class StatusGlance(
             // As Dexcom draws them: high and low on a filled chip, the same in both themes; in range
             // plain ink and Old grey, each the card's theme's.
             val chip = when (model.level) {
-                Level.High -> R.drawable.status_chip_high to CardPalette.OnHighChip
-                Level.Low -> R.drawable.status_chip_low to CardPalette.OnLowChip
+                Level.High -> CardPalette.HighChip to CardPalette.OnHighChip
+                Level.Low -> CardPalette.LowChip to CardPalette.OnLowChip
                 else -> null
             }
-            setInt(R.id.status_reading, "setBackgroundResource", chip?.first ?: 0)
+            // Cleared first: SystemUI applies an update onto the views it shows, so an earlier
+            // reading's chip would otherwise stay.
+            setInt(R.id.status_reading, "setBackgroundResource", 0)
             val dp = context.resources.displayMetrics.density
             if (chip != null) {
-                setViewPadding(R.id.status_reading, (8 * dp).roundToInt(), (2 * dp).roundToInt(), (8 * dp).roundToInt(), (2 * dp).roundToInt())
+                // From Android 12 the rounded chip, tinted; before that a plain one of the same colour.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setInt(R.id.status_reading, "setBackgroundResource", R.drawable.status_chip)
+                    setColorStateList(R.id.status_reading, "setBackgroundTintList", ColorStateList.valueOf(chip.first.toArgb()))
+                } else {
+                    setInt(R.id.status_reading, "setBackgroundColor", chip.first.toArgb())
+                }
+                // Sideways only: the chip must not make the number taller, or the collapsed row's
+                // 48 dp cuts off "Pump not connected" under it.
+                setViewPadding(R.id.status_reading, (8 * dp).roundToInt(), 0, (8 * dp).roundToInt(), 0)
                 setTextColor(R.id.status_number, chip.second.toArgb())
                 setTextColor(R.id.status_arrow, chip.second.toArgb())
             } else {
@@ -156,7 +184,9 @@ class StatusGlance(
             color(R.id.status_dash_2, "setColorFilter") { it.ink }
             setTextViewText(R.id.status_no_reading, model.ageText)
             color(R.id.status_no_reading, "setTextColor") { it.ink }
+            setInt(R.id.status_no_reading_dot, "setColorFilter", CardPalette.Warning.toArgb())
         }
+        setInt(R.id.status_not_connected_dot, "setColorFilter", CardPalette.Warning.toArgb())
 
         setViewVisibility(R.id.status_not_connected_row, if (pumpConnected) View.GONE else View.VISIBLE)
         setTextViewText(R.id.status_not_connected, PUMP_NOT_CONNECTED)
@@ -169,6 +199,13 @@ class StatusGlance(
 
         /** The first reading time the chart uses, for [nowMs]: [HOURS] back, and a gap before that for its y range. */
         fun since(nowMs: Long): Long = nowMs - HOURS * 3_600_000L - GAP_MS
+
+        /** The collapsed number's largest size: its arrow glyph, a third taller, still fits 48 dp. */
+        private const val MAX_COLLAPSED_NUMBER_DP = 32f
+
+        /** The expanded number's and warning's largest sizes, which still fit side by side in 291 dp. */
+        private const val MAX_EXPANDED_NUMBER_DP = 44f
+        private const val MAX_EXPANDED_WARNING_DP = 18f
 
         private const val ON_BOARD = "On board"
         private const val UNITS = "U"

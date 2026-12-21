@@ -83,7 +83,7 @@ This document summarizes the structure, design, and common workflows inside the 
 - `CommServiceCodes` + handlers are the authoritative map of what the service understands. Always add new codes there and ensure both handlers deal with them if needed (e.g., PumpFinder vs PumpComm).
 
 ## Debugging & logging
-- Timber is globally configured via `setupTimber` with a custom `DebugTree` that can write to files (`debugLog-*.txt`) when enabled. File logging path is `/data/user/0/com.jwoglom.controlx2/files/`.
+- Timber is globally configured via `setupTimber` with a custom `DebugTree` that can write to files (`debugLog-*.txt`) when enabled. File logging path is `/data/user/0/com.harmonichq.android/files/`; a release build's logs come through Settings → Send a problem report.
 - ControlX2's Debug screen was removed with its other screens. Harmonic's problem report (Settings → Send a problem report) shares the logs; the debug HTTP API (`HttpDebugApiService`) stays.
 - `ShouldLogToFile` uses prefs to restrict which tags are persisted; keep tags consistent (e.g., `L:Messages`, `CommService`) to benefit from existing filters.
 

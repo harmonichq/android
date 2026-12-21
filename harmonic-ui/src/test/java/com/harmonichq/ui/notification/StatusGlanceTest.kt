@@ -50,18 +50,29 @@ class StatusGlanceTest {
     private fun assertColor(expected: Color, actual: Int) = assertEquals(expected.toArgb(), actual)
 
     /** The expanded view as Android shows it on a light card, or on a dark one with [night]. */
-    private fun applied(g: StatusGlance, night: Boolean = true): View = shown(g.expanded(context, g.charts(context)), night, widthDp = 304)
+    private fun applied(g: StatusGlance, night: Boolean = true, fontScale: Float = 1f, widthDp: Int = 304): View {
+        val built = scaled(fontScale)
+        return shown(g.expanded(built, g.charts(built)), night, widthDp = widthDp, fontScale = fontScale)
+    }
 
     /**
      * The collapsed view as Android shows it, [night] as [applied]: in 212 dp, the content width a
      * decorated custom view gets collapsed on a 360 dp phone (the card less Android's 72 dp start
      * and its expander), and the 48 dp Android gives it.
      */
-    private fun collapsed(g: StatusGlance, night: Boolean = true): View = shown(g.collapsed(context, g.charts(context)), night, widthDp = 212, heightDp = 48)
+    private fun collapsed(g: StatusGlance, night: Boolean = true, fontScale: Float = 1f): View {
+        val built = scaled(fontScale)
+        return shown(g.collapsed(built, g.charts(built)), night, widthDp = 212, heightDp = 48, fontScale = fontScale)
+    }
 
-    private fun shown(views: android.widget.RemoteViews, night: Boolean, widthDp: Int, heightDp: Int? = null): View {
+    /** The app's context at the phone's font size [fontScale], as the notification is built. */
+    private fun scaled(fontScale: Float): Context =
+        context.createConfigurationContext(Configuration(context.resources.configuration).apply { this.fontScale = fontScale })
+
+    private fun shown(views: android.widget.RemoteViews, night: Boolean, widthDp: Int, heightDp: Int? = null, fontScale: Float = 1f): View {
         val config = Configuration(context.resources.configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+            this.fontScale = fontScale
         }
         val shade = context.createConfigurationContext(config)
         val parent = FrameLayout(shade)
@@ -79,9 +90,15 @@ class StatusGlanceTest {
 
     private fun View.color(id: Int) = findViewById<TextView>(id).currentTextColor
 
-    /** The colour of the chip behind the number and arrow, or null with none. */
-    private fun View.chip(): Int? =
-        (findViewById<View>(R.id.status_reading).background as? android.graphics.drawable.GradientDrawable)?.color?.defaultColor
+    /** The colour of the chip behind the number and arrow, or null with none: its tint, or before Android 12 its colour. */
+    private fun View.chip(): Int? {
+        val reading = findViewById<View>(R.id.status_reading)
+        val background = reading.background ?: return null
+        return reading.backgroundTintList?.defaultColor ?: (background as android.graphics.drawable.ColorDrawable).color
+    }
+
+    /** The colour an ImageView is tinted, as a filter. */
+    private fun View.tint(id: Int) = findViewById<ImageView>(id).colorFilter
 
     /** The number and arrow in [text], on a chip of [chip] or on none. */
     private fun assertNumber(v: View, chip: Color?, text: Color) {
@@ -345,6 +362,7 @@ class StatusGlanceTest {
         }
     }
 
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real font sizes
     @Test fun `collapsed, nothing is cut off in Android's 48 dp, even with no reading and the pump not connected`() {
         val dp = context.resources.displayMetrics.density
         for (g in listOf(glance(), glance(connected = false), glance(one(250), connected = false), glance(one(140, agoMs = 40 * 60_000L), connected = false))) {
@@ -356,5 +374,122 @@ class StatusGlanceTest {
                 assertTrue("child $i wants ${child.measuredHeight / dp} dp", child.measuredHeight <= (48 * dp).roundToInt())
             }
         }
+    }
+
+    // On the emulator the chip's padding made the collapsed number 4 dp taller, which cut off "Pump
+    // not connected" under it in the 48 dp row.
+    @Test fun `the chip does not change the number's height, collapsed or expanded`() {
+        val plain = glance(one(140), connected = false)
+        for (chipped in listOf(glance(one(250), connected = false), glance(one(60), connected = false))) {
+            for (view in listOf<(StatusGlance) -> View>({ collapsed(it) }, { applied(it) })) {
+                assertEquals(
+                    view(plain).findViewById<View>(R.id.status_reading).height,
+                    view(chipped).findViewById<View>(R.id.status_reading).height,
+                )
+            }
+        }
+    }
+
+    /**
+     * The views [root] cuts off: each shown word or picture that lies outside it, or is drawn
+     * shorter than it needs at its width.
+     */
+    private fun cutOff(root: android.view.ViewGroup): List<String> {
+        val cut = mutableListOf<String>()
+        fun walk(v: View) {
+            if (v.visibility != View.VISIBLE) return
+            if (v is android.view.ViewGroup) return (0 until v.childCount).forEach { walk(v.getChildAt(it)) }
+            val at = android.graphics.Rect(0, 0, v.width, v.height).also { root.offsetDescendantRectToMyCoords(v, it) }
+            val name = context.resources.getResourceEntryName(v.id.takeIf { it != View.NO_ID } ?: return)
+            if (at.top < 0 || at.bottom > root.height) cut += "$name at ${at.top}..${at.bottom} of ${root.height}"
+            if (v is TextView) {
+                val shown = v.height
+                v.measure(View.MeasureSpec.makeMeasureSpec(v.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                if (v.measuredHeight > shown) cut += "$name ${shown} of ${v.measuredHeight} px tall"
+            }
+        }
+        walk(root)
+        return cut
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real font sizes
+    @Test fun `collapsed, at the phone's larger font sizes nothing is cut off and the sparkline keeps 48 dp`() {
+        val dp = context.resources.displayMetrics.density
+        for (scale in listOf(1.3f, 2f)) {
+            for (g in listOf(glance(one(250), connected = false), glance(one(140, agoMs = 40 * 60_000L), connected = false), glance(connected = false), glance())) {
+                val v = collapsed(g, fontScale = scale) as android.view.ViewGroup
+                assertEquals("at $scale", emptyList<String>(), cutOff(v))
+                val chart = v.findViewById<View>(R.id.status_chart).width / dp
+                assertTrue("at $scale the sparkline is $chart dp", chart >= 47.5f)
+            }
+        }
+    }
+
+    @Test fun `collapsed, at larger font sizes the warning yields to the number, and still shows expanded`() {
+        val v = collapsed(glance(one(250), connected = false), fontScale = 1.3f)
+        assertEquals(listOf("250", " →"), v.shownWords())
+        assertTrue(applied(glance(one(250), connected = false)).shownWords().contains("Pump not connected"))
+    }
+
+    // SystemUI reapplies an update onto the views it already shows, so a chip must not outlive its reading.
+    @Test fun `a high card that turns in range loses its chip and its padding, collapsed and expanded`() {
+        val high = glance(one(250))
+        val inRange = glance(one(140))
+        for (views in listOf<(StatusGlance) -> android.widget.RemoteViews>(
+            { it.collapsed(context, it.charts(context)) },
+            { it.expanded(context, it.charts(context)) },
+        )) {
+            val parent = FrameLayout(context)
+            val v = views(high).apply(context, parent)
+            assertNotEquals(null, v.findViewById<View>(R.id.status_reading).background)
+            views(inRange).reapply(context, v)
+            val reading = v.findViewById<View>(R.id.status_reading)
+            assertNull(reading.background)
+            assertEquals(listOf(0, 0, 0, 0), listOf(reading.paddingLeft, reading.paddingTop, reading.paddingRight, reading.paddingBottom))
+        }
+    }
+
+    // Before Android 12 a RemoteViews holds one colour per view, so the theme now picks it.
+    @Config(sdk = [30])
+    @Test fun `collapsed, before Android 12, the theme it is built in picks the colours, and high still has its chip`() {
+        fun builtIn(g: StatusGlance, night: Boolean): View {
+            val config = Configuration(context.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
+            }
+            val themed = context.createConfigurationContext(config)
+            return g.collapsed(themed, g.charts(themed)).apply(themed, FrameLayout(themed))
+        }
+        assertColor(CardPalette.Light.ink, builtIn(glance(one(140)), night = false).color(R.id.status_number))
+        assertColor(CardPalette.Dark.ink, builtIn(glance(one(140)), night = true).color(R.id.status_number))
+        assertNumber(builtIn(glance(one(250)), night = false), chip = CardPalette.HighChip, text = CardPalette.OnHighChip)
+    }
+
+    @Test fun `the warning words' dot is the palette's warning yellow, collapsed and expanded`() {
+        val expected = android.graphics.PorterDuffColorFilter(CardPalette.Warning.toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+        for (v in listOf(collapsed(glance(connected = false)), applied(glance(connected = false)))) {
+            assertEquals(expected, v.tint(R.id.status_not_connected_dot))
+        }
+        for (v in listOf(collapsed(glance(emptyList())), applied(glance(emptyList())))) {
+            assertEquals(expected, v.tint(R.id.status_no_reading_dot))
+        }
+    }
+
+    // On the emulator at font size 2.0 "Pump not connected" took the row's width and left "2" of 250.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real font sizes
+    @Test fun `expanded, at the phone's larger font sizes the whole number shows beside the warning`() {
+        for (scale in listOf(1f, 1.3f, 2f)) {
+            for (g in listOf(glance(one(250), connected = false), glance(day(140, Trend.FORTY_FIVE_UP), connected = false), glance(one(250), onBoard = 13.25))) {
+                // 291 dp: the content width the emulator gave the expanded card.
+                val v = applied(g, fontScale = scale, widthDp = 291)
+                for (id in listOf(R.id.status_number, R.id.status_arrow)) {
+                    val text = v.findViewById<TextView>(id)
+                    val needs = kotlin.math.ceil(text.paint.measureText(text.text.toString())).toInt() + text.paddingLeft + text.paddingRight
+                    assertTrue("at $scale ${context.resources.getResourceEntryName(id)} is ${text.width} px of $needs", text.width >= needs)
+                }
+                assertEquals("at $scale", emptyList<String>(), cutOff(v as android.view.ViewGroup))
+            }
+        }
+        // At the usual size the warning is one line.
+        assertEquals(1, applied(glance(one(140), connected = false), widthDp = 291).findViewById<TextView>(R.id.status_not_connected).lineCount)
     }
 }

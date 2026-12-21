@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The standing notification's high reading sits on this, Dexcom's yellow, with black text (CardPalette.HighChip). -->
+<!-- The chip a high or low number sits on in the standing notification; tinted from code (CardPalette.HighChip, LowChip). -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <solid android:color="#FFFFCC3D" />
+    <solid android:color="#FFFFFFFF" />
     <corners android:radius="8dp" />
 </shape>

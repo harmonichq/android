@@ -36,18 +36,14 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     /** The reading's number, or the bound Dexcom gives in its place. */
     val number: String? = latest?.let(::numberOf)
 
-    /** The number and arrow's colour in [palette]. In range, the number is plain and the arrow green. */
-    fun numberColor(palette: CardPalette): Color = when (level) {
-        Level.Low -> palette.glucoseLow
-        Level.High -> palette.glucoseHigh
-        Level.Old, Level.None -> palette.meta
-        Level.InRange -> palette.ink
+    /** The number and arrow's colour on Now's dark screens. In range, the number is plain and the arrow green. */
+    val numberColor: Color = when (level) {
+        Level.Low -> CardPalette.Now.glucoseLow
+        Level.High -> CardPalette.Now.glucoseHigh
+        Level.Old, Level.None -> CardPalette.Now.meta
+        Level.InRange -> CardPalette.Now.ink
     }
-    fun arrowColor(palette: CardPalette): Color = if (level == Level.InRange) palette.inRangeLine else numberColor(palette)
-
-    /** The number and arrow's colour on Now's dark screens. */
-    val numberColor: Color = numberColor(CardPalette.Now)
-    val arrowColor: Color = arrowColor(CardPalette.Now)
+    val arrowColor: Color = if (level == Level.InRange) CardPalette.Now.inRangeLine else numberColor
 
     /** "3 min ago", or with no reading for 30 minutes, "No reading". */
     val ageText: String = if (level == Level.None) "No reading" else "$ageMinutes min ago"
