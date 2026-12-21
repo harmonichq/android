@@ -239,8 +239,8 @@ class G7Session(code: String, keys: G7Keys?, savedSharedKey: ByteArray?) {
         }
     }
 
-    // BackFillStream holds at most 2800 bytes (g5model/BackFillStream.java 26) and drops what comes past
-    // that (38–42); the session keeps the same cap.
+    // BackFillStream holds at most 2800 bytes (g5model/BackFillStream.java 26); the G7's stream is put
+    // into that buffer whole (61), which cannot take more. The session keeps the same cap.
     private fun collect(bytes: ByteArray) {
         val room = BACKFILL_CAP - backfill.size
         if (room > 0) backfill += bytes.copyOf(minOf(room, bytes.size))
