@@ -26,7 +26,7 @@ import java.util.Collections
 
 /**
  * The real app on a phone, on harmonic-data's test store: Now, Overview, Day, Insights and
- * Pump each open and show what they should, Overview, Day and Insights with the engine's answers.
+ * Devices each open and show what they should, Overview, Day and Insights with the engine's answers.
  * A crash fails the run, and so does any answer the engine failed to give.
  *
  * Run it on a headless emulator Gradle starts and stops itself (docs/smoke-test.md).
@@ -85,7 +85,7 @@ class HarmonicSmokeTest {
             open("Day", "Sun 30 Jun", "19.56", "48 g", engine = true)
             // Insights: the trial in progress and the open basal question.
             open("Insights", "I:C", "Basal", engine = true)
-            open("Pump", "Not connected")
+            open("Devices", "Not connected")
             // A failed answer is logged on the engine's thread; give a late one time to land.
             Thread.sleep(2_000)
         }
@@ -97,7 +97,7 @@ class HarmonicSmokeTest {
      * then waits for the working mark to go: every answer it shows is for the store as it is.
      */
     private fun open(tab: String, vararg shows: String, engine: Boolean = false) {
-        // A tab is described by its title, then any badge ("Pump, needs attention").
+        // A tab is described by its title, then any badge ("Devices, needs attention").
         rule.onNode(hasContentDescription(tab) or hasContentDescription("$tab,", substring = true)).performClick()
         shows.forEach { text ->
             rule.waitUntilAtLeastOneExists(hasText(text, substring = true), timeoutMillis = ANSWER_WAIT_MS)

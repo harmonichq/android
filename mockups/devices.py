@@ -112,9 +112,10 @@ shoot("dv1-path", [("Today 1: Now, tap the gear", tap(now_with_tab().replace(nav
 title = lambda t, top=20: f'<div class="grp" style="padding:{top}px 0 8px">{t}</div>'
 def forget():
     return f'<div class="cr" role="button"><div style="color:{BLUE};font-weight:600">Forget sensor</div></div>'
-def sensor_section(conn=("18 min ago",), session="6 days left", keys=True, top=20):
+def sensor_section(conn=("18 min ago",), session="6 days left", keys=True, top=20, live=True):
     paired = conn[0] not in ("Off", "No keys")
-    rows = [row("Connection", *conn, go=keys)] + ([row("Session", session)] if session else []) + ([forget()] if paired and keys else [])
+    sname = "Session" if live else f'<span style="color:{META}">Session</span>'   # grey with the pump's other last-known values (#139 build ruling)
+    rows = [row("Connection", *conn, go=keys)] + ([row(sname, session)] if session else []) + ([forget()] if paired and keys else [])
     return title("Sensor", top) + card(*rows, top=0)
 def pump_section(conn=("Connected",), alert=False, paired=True, low=False, top=20):
     live = conn[0] == "Connected"
@@ -125,7 +126,7 @@ def source(cur):
     c = (cur, A) if cur == "No reading" else (cur,)
     return card(row("Current source", *c))
 def devices2(order, cur="Pump", pconn=("Connected",), sconn=("18 min ago",), session="6 days left", paired=True, alert=False, end=False, sc=""):
-    sens = lambda top: sensor_section(sconn, session, top=top)
+    sens = lambda top: sensor_section(sconn, session, top=top, live=pconn[0] == "Connected")
     pmp = lambda top: pump_section(pconn, alert, paired, top=top)
     body = source(cur) + (pmp(20) + sens(20) if order == "pump" else sens(20) + pmp(20))
     if end:

@@ -58,4 +58,25 @@ object Made {
     val lowInsulin get() = connected.copy(insulinLeft = 18, insulinLow = true, alerts = listOf(PumpAlert("Low insulin", tenPastTwo)))
 
     val notConnected get() = connected.copy(connected = false, asOf = tenPastTwo)
+
+    /**
+     * The same three states with their ages measured from [nowMs], Now's made-up clock, not the real
+     * one, so a picture drawn at Now's 2:30 reads Session "6 days left" and Site and cartridge "2 days
+     * ago" whatever day it runs. Clock times stay today's 2:10 PM, as above.
+     */
+    fun at(nowMs: Long): Moment = Moment(nowMs)
+
+    class Moment(nowMs: Long) {
+        private val now = Instant.ofEpochMilli(nowMs)
+
+        val connected = Made.connected.copy(
+            asOf = now,
+            cartridgeFilled = LocalDateTime.ofInstant(now, ZoneId.systemDefault()).minus(Duration.ofDays(2).plusHours(3)),
+            sensorEnds = now.plus(Duration.ofDays(6).plusHours(5)),
+        )
+
+        val lowInsulin = connected.copy(insulinLeft = 18, insulinLow = true, alerts = listOf(PumpAlert("Low insulin", tenPastTwo)))
+
+        val notConnected = connected.copy(connected = false, asOf = tenPastTwo)
+    }
 }

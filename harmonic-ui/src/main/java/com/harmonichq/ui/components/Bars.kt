@@ -48,7 +48,7 @@ enum class Tab(val title: String, val icon: ImageVector) {
     Day("Day", HarmonicIcons.Day),
     Insights("Insights", HarmonicIcons.Insights),
     Overview("Overview", HarmonicIcons.Overview),
-    Pump("Pump", HarmonicIcons.Pump),
+    Devices("Devices", HarmonicIcons.Devices),
 }
 
 /**

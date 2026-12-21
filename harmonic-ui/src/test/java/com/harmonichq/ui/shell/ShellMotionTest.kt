@@ -1,13 +1,18 @@
 package com.harmonichq.ui.shell
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.ui.glucose.FakeGlucose
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,9 +62,30 @@ class ShellMotionTest {
         rule.setContent { HarmonicApp() }
         rule.onNodeWithContentDescription("Overview").performClick()
         rule.waitForIdle()
-        val switching = midway("Pump") { rule.onNodeWithContentDescription("Pump, needs attention").performClick() }
-        assertGrowsInPlace(switching, titleLeft("Pump"))
+        val switching = midway("Devices") { rule.onNodeWithContentDescription("Devices, needs attention").performClick() }
+        assertGrowsInPlace(switching, titleLeft("Devices"))
     }
+
+    /** Now's reading switches to the Devices tab: a switch between tabs, not a drill. */
+    @Test
+    fun switchingToDevicesFromNowsReadingGrowsInPlace() {
+        rule.setContent { HarmonicApp() }
+        rule.waitForIdle()
+        val switching = midway("Devices") { rule.onNode(opensDevices).performClick() }
+        assertGrowsInPlace(switching, titleLeft("Devices"))
+    }
+
+    @Test
+    fun pairSensorSlidesInFromDevices() {
+        rule.setContent { HarmonicApp(glucose = FakeGlucose()) }
+        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
+        rule.waitForIdle()
+        val opening = midway("Pair sensor") { rule.onNodeWithText("Sensor connection").performClick() }
+        val open = titleLeft("Pair sensor")
+        assertTrue("Pair sensor comes in from the right: $opening, rests at $open", opening > open + 40.dp)
+    }
+
+    private val opensDevices = SemanticsMatcher("opens Devices") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Devices" }
 
     /** Back from a tab returns to Now by popping, and is still a switch between tabs, not a drill. */
     @Test

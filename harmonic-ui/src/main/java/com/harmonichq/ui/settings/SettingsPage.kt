@@ -22,17 +22,18 @@ sealed interface ServiceState {
 
 /**
  * The state of each service Settings lists. A service left null is not wired up yet, and its row is
- * hidden. Glucose's and Tandem Source's rows are read from their links instead.
+ * hidden. Dexcom Share's and Tandem Source's rows are read from their links instead.
  */
 data class SettingsStatus(
     val watch: ServiceState? = null,
 )
 
 /**
- * Settings, opened from the gear over any tab. Glucose, Watch and Tandem Source with their state,
- * amber when one stops; Glossary; Send a problem report. Watch's row, shown when [SettingsStatus.watch]
- * is not null, opens [onWatch]. Glucose's row, shown when [glucose] is not null, reads the current source
- * or amber "No reading" and opens Glucose;
+ * Settings, opened from the gear over any tab. Dexcom Share, Watch and Tandem Source with their state,
+ * amber when one stops; Glossary; Send a problem report. Dexcom Share's row, first and shown when
+ * [dexcomShare] is not null, reads Share's newest reading's age, "None yet" or "Not signed in", or an
+ * amber refusal, and opens [onDexcomShare]. Watch's row, shown when [SettingsStatus.watch]
+ * is not null, opens [onWatch];
  * Tandem Source's, shown when [tandemSource] is not null, opens the Tandem Source page; Suggested
  * boluses', shown when [suggestions] is not null, reads On or Off and opens its page; under it,
  * Pre-bolus target, shown when [preBolusTarget] is not null, reads it in mg/dL and opens its page.
@@ -42,8 +43,8 @@ fun SettingsPage(
     status: SettingsStatus,
     onBack: () -> Unit,
     onWatch: () -> Unit = {},
-    glucose: ServiceState? = null,
-    onGlucose: () -> Unit = {},
+    dexcomShare: ServiceState? = null,
+    onDexcomShare: () -> Unit = {},
     tandemSource: ServiceState? = null,
     onTandemSource: () -> Unit = {},
     suggestions: SuggestionSettings? = null,
@@ -57,7 +58,7 @@ fun SettingsPage(
         BackTopBar("Settings", onBack)
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             val services = listOfNotNull(
-                glucose?.let { Triple("Glucose", it, onGlucose) },
+                dexcomShare?.let { Triple("Dexcom Share", it, onDexcomShare) },
                 status.watch?.let { Triple("Watch", it, onWatch) },
                 tandemSource?.let { Triple("Tandem Source", it, onTandemSource) },
                 suggestions?.let { Triple("Suggested boluses", ServiceState.Working(if (it.on) "On" else "Off"), onSuggestions) },
@@ -76,10 +77,13 @@ fun SettingsPage(
     }
 }
 
-/** A card row with [state]'s words, grey or amber; none for no [state]. With no [onClick] it opens nothing. */
+/**
+ * A card row with [state]'s words, grey or amber; none for no [state]. With no [onClick] it opens nothing.
+ * [spokenName], when set, is what a screen reader says in place of [name] (see [CardRow]).
+ */
 @Composable
-internal fun Service(name: String, state: ServiceState?, onClick: (() -> Unit)?, divider: Boolean) = when (state) {
-    null -> CardRow(name, onClick = onClick, divider = divider)
-    is ServiceState.Working -> CardRow(name, onClick = onClick, value = state.text, divider = divider)
-    is ServiceState.Stopped -> CardRow(name, onClick = onClick, value = state.text, valueColor = HarmonicColors.Amber, divider = divider)
+internal fun Service(name: String, state: ServiceState?, onClick: (() -> Unit)?, divider: Boolean, spokenName: String? = null) = when (state) {
+    null -> CardRow(name, onClick = onClick, divider = divider, spokenName = spokenName)
+    is ServiceState.Working -> CardRow(name, onClick = onClick, value = state.text, divider = divider, spokenName = spokenName)
+    is ServiceState.Stopped -> CardRow(name, onClick = onClick, value = state.text, valueColor = HarmonicColors.Amber, divider = divider, spokenName = spokenName)
 }

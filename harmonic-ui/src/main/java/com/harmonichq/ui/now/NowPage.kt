@@ -79,13 +79,13 @@ private val HOURS = listOf(3, 6, 12, 24)
 /**
  * Now: the reading with its arrow and age, the chart, insulin on board, the last bolus and
  * the basal rate, then Bolus and Log carbs side by side. On board, the last bolus, the basal
- * rate and the connection are [pump]'s, as the Pump tab reads them. [panels] opens Bolus and
- * Log carbs over it, and over the tabs. "Pump not connected" opens the Pump tab, [onPump]. With
- * [onGlucose], the reading is a button that opens Glucose.
+ * rate and the connection are [pump]'s, as the Devices tab reads them. [panels] opens Bolus and
+ * Log carbs over it, and over the tabs. The reading and "Pump not connected" each open the Devices
+ * tab, [onDevices].
  */
 @Composable
-internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onPump: () -> Unit, onGlucose: (() -> Unit)? = null) {
-    // While the app is in front, as the Pump tab reads; not in the background. The clock and the
+internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onDevices: () -> Unit) {
+    // While the app is in front, as the Devices tab reads; not in the background. The clock and the
     // bolus in progress each second, the pump's values each minute.
     KeepNowCurrent(link)
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -103,10 +103,10 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
         TopBar("Now", onSettings)
         Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                Reading(model, onGlucose)
+                Reading(model, onDevices)
                 GlucoseChart(model, hours, Modifier.padding(top = 8.dp).fillMaxWidth().weight(1f))
                 HoursPicker(hours) { hours = it }
-                if (model.pump.connected) InsulinRow(model) else NotConnected(onPump)
+                if (model.pump.connected) InsulinRow(model) else NotConnected(onDevices)
                 val pre = model.state.preBolus
                 val carbs = model.state.carbsNeeded
                 when {
@@ -179,17 +179,14 @@ private fun Ended(p: PreBolus, panels: NowPanels, modifier: Modifier) {
 private val EndedBar = Color(0xFF3A3430)
 
 /**
- * The number and its arrow, or two amber dashes; then its age, or "No reading". With [onGlucose] the
- * whole of it is one button, its screen-reader action "Glucose", drawn as before until pressed or focused.
+ * The number and its arrow, or two amber dashes; then its age, or "No reading". The whole of it is
+ * one button opening [onDevices], its screen-reader action "Devices", drawn as before until pressed or focused.
  */
 @Composable
-private fun Reading(model: NowModel, onGlucose: (() -> Unit)?) {
-    val button = if (onGlucose == null) {
-        Modifier
-    } else {
-        Modifier.clickable(interactionSource = null, indication = ReadingIndication, onClickLabel = "Glucose", role = Role.Button, onClick = onGlucose)
-    }
-    Column(button) { ReadingContent(model) }
+private fun Reading(model: NowModel, onDevices: () -> Unit) {
+    Column(
+        Modifier.clickable(interactionSource = null, indication = ReadingIndication, onClickLabel = "Devices", role = Role.Button, onClick = onDevices),
+    ) { ReadingContent(model) }
 }
 
 @Composable
@@ -431,9 +428,9 @@ private fun Amount(value: String, unit: String, size: Int, unitSize: Int, modifi
     )
 }
 
-/** In the insulin row's place while the pump is not connected; a tap opens the Pump tab to connect it. */
+/** In the insulin row's place while the pump is not connected; a tap opens the Devices tab to connect it. */
 @Composable
-private fun NotConnected(onPump: () -> Unit) {
+private fun NotConnected(onDevices: () -> Unit) {
     Row(
         Modifier
             .padding(top = 14.dp)
@@ -441,7 +438,7 @@ private fun NotConnected(onPump: () -> Unit) {
             .height(66.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(HarmonicColors.Surface)
-            .clickable(role = Role.Button, onClick = onPump)
+            .clickable(role = Role.Button, onClick = onDevices)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
