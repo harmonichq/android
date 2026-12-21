@@ -81,7 +81,7 @@ class ReadSensorTest {
 
     @Before fun setUp() {
         context.deleteDatabase(DB)
-        Glucose.useForTesting(null, ReadingStore(context, DB, ::now), ::now)
+        Glucose.useForTesting(null, ReadingStore(context, DB, ::now), clock = ::now)
     }
 
     @After fun tearDown() {

@@ -258,7 +258,7 @@ class ShareFeed internal constructor(
         /** When the reading after the newest, from [newestMs], is due: the sensor's interval and Share's delay after it. */
         internal fun dueAt(newestMs: Long) = newestMs + READING_INTERVAL_MS + SHARE_DELAY_MS
 
-        /** How late a reading is when [nextAsk] first slows down; the pump's reading this late is when Share is asked (ADR 124). */
+        /** How late a reading is when [nextAsk] first slows down; the pump's reading this late is when the sensor, or Share, is asked (ADR 124). */
         const val FIRST_LATE_STEP_MS = 2 * 60_000L
 
         const val READING_INTERVAL_MS = 5 * 60_000L

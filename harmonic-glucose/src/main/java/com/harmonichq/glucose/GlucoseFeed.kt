@@ -3,8 +3,9 @@ package com.harmonichq.glucose
 import kotlinx.coroutines.flow.StateFlow
 
 /**
- * The current glucose reading and the ones before it, from the pump first and
- * from Dexcom Share when the pump's reading is late (ADR 124).
+ * The current glucose reading and the ones before it, from the pump first, then the paired
+ * sensor when the pump's reading is late, and Dexcom Share when no sensor can be asked or it
+ * missed (ADR 124).
  */
 interface GlucoseFeed {
     /** The newest reading not after the phone's clock, or null when there is none. */
