@@ -12,7 +12,6 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import androidx.compose.ui.graphics.toArgb
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -22,10 +21,10 @@ import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
-import com.harmonichq.ui.theme.HarmonicColors
 import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -36,14 +35,17 @@ import org.junit.rules.RuleChain
 import org.junit.rules.TestRule
 import org.junit.runners.model.Statement
 import org.junit.runner.RunWith
-import kotlin.math.abs
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
+import java.io.StringReader
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
  * The standing notification on an emulator's real SystemUI (#137): each reading state posted by
- * the running service, pictured collapsed and expanded in the shade, then in light mode and on
- * the lock screen, with what it costs logged under [TAG]. Every reading is made up; the emulator
+ * the running service, pictured collapsed and expanded in the shade in the dark theme and the
+ * light one, and on the lock screen in each, with what it costs logged under [TAG]. Every reading is made up; the emulator
  * has no pump, so every picture reads "Pump not connected".
  *
  * Not for Connor's phone: run it only on the emulator, as #137's work order says.
@@ -100,32 +102,33 @@ class StatusNotificationDeviceTest {
             val channel = manager.getNotificationChannel(StatusNotification.CHANNEL)
             Log.i(TAG, "channel ${channel.id} importance ${channel.importance} lockscreenVisibility ${channel.lockscreenVisibility}")
             sh("input keyevent KEYCODE_HOME")
-            shade("never")
+            bothThemes("never")
 
             for ((state, agoMin) in listOf("none" to 40, "old" to 20, "usual" to 3)) {
                 val kept = SystemClock.elapsedRealtime()
                 Glucose.fromPump(context, readings(agoMin))
                 last = waitForPost(last)
                 Log.i(TAG, "$state: reading kept to posted ${SystemClock.elapsedRealtime() - kept} ms")
-                shade(state)
+                bothThemes(state)
             }
 
-            sh("cmd uimode night no")
-            Thread.sleep(1_500)
-            shade("usual-light")
-            sh("cmd uimode night yes")
-            // The emulator ships with its keyguard off; the plain swipe one is turned on for this picture only.
+            // The emulator ships with its keyguard off; the plain swipe one is turned on for these pictures only.
             sh("locksettings set-disabled false")
             try {
-                sh("input keyevent KEYCODE_SLEEP")
-                Thread.sleep(2_000)
-                sh("input keyevent KEYCODE_WAKEUP")
-                Thread.sleep(2_500)
-                screencap("usual-lock")
+                for (theme in listOf("dark", "light")) {
+                    sh("cmd uimode night ${if (theme == "dark") "yes" else "no"}")
+                    Thread.sleep(1_500)
+                    sh("input keyevent KEYCODE_SLEEP")
+                    Thread.sleep(2_000)
+                    sh("input keyevent KEYCODE_WAKEUP")
+                    Thread.sleep(2_500)
+                    screencap("usual-$theme-lock")
+                }
                 sh("wm dismiss-keyguard")
                 Thread.sleep(1_000)
             } finally {
                 sh("locksettings set-disabled true")
+                sh("cmd uimode night yes")
             }
 
             measure()
@@ -148,7 +151,7 @@ class StatusNotificationDeviceTest {
             val sbn = manager.activeNotifications.firstOrNull { it.id == StatusNotification.ID }
             if (sbn != null && (after == null || sbn.postTime != after.postTime)) {
                 assertEquals(StatusNotification.CHANNEL, sbn.notification.channelId)
-                assertTrue(sbn.notification.extras.getBoolean(Notification.EXTRA_COLORIZED))
+                assertFalse("the card is Android's own", sbn.notification.extras.getBoolean(Notification.EXTRA_COLORIZED))
                 assertNotNull(sbn.notification.bigContentView)
                 return sbn
             }
@@ -157,57 +160,87 @@ class StatusNotificationDeviceTest {
         throw AssertionError("the standing notification was not posted again")
     }
 
+    /** [state] in the shade in the dark theme, then the light one. */
+    private fun bothThemes(state: String) {
+        for (theme in listOf("dark", "light")) {
+            sh("cmd uimode night ${if (theme == "dark") "yes" else "no"}")
+            Thread.sleep(1_500)
+            shade("$state-$theme")
+        }
+        sh("cmd uimode night yes")
+        Thread.sleep(1_000)
+    }
+
     /** Opens the shade and pictures the card as it shows, then collapsed or expanded by a tap on its expander. */
     private fun shade(state: String) {
         openShade()
-        val first = if (expanded()) "expanded" else "collapsed"
+        val row = row() ?: throw AssertionError("no Harmonic card in the shade")
+        val first = if (row.expanded) "expanded" else "collapsed"
         screencap("$state-$first")
-        val card = card() ?: throw AssertionError("no Harmonic card in the shade")
         val dp = context.resources.displayMetrics.density
-        Log.i(TAG, "$state: the shade showed Surface ${(card.height() / dp).roundToInt()} dp tall, ${(card.top / dp).roundToInt()} dp from the top, with the card $first")
-        // In light mode only the content's own tile is Surface, so the expander is where the dark card's was.
-        val at = if (state.endsWith("light")) darkCard ?: card else card.also { darkCard = it }
-        // Android's expander, at the card's top right: a swipe on an expanded card does not collapse it.
-        sh("input tap ${at.right - (45 * dp).roundToInt()} ${at.top + (24 * dp).roundToInt()}")
+        Log.i(TAG, "$state: the card showed $first, ${(row.bounds.height() / dp).roundToInt()} dp tall, ${(row.bounds.top / dp).roundToInt()} dp from the top, at ${row.bounds.toShortString()} px")
+        sh("input tap ${row.expander.centerX()} ${row.expander.centerY()}")
         Thread.sleep(1_500)
-        val then = if (expanded()) "expanded" else "collapsed"
-        Log.i(TAG, "$state: after a tap on the expander, the card is $then")
+        val after = row() ?: throw AssertionError("the Harmonic card went from the shade")
+        val then = if (after.expanded) "expanded" else "collapsed"
+        Log.i(TAG, "$state: after a tap on the expander, the card is $then, ${(after.bounds.height() / dp).roundToInt()} dp tall, at ${after.bounds.toShortString()} px")
+        assertTrue("the expander did not change the card", after.expanded != row.expanded)
         screencap("$state-$then")
         sh("cmd statusbar collapse")
         Thread.sleep(800)
     }
 
+    /** Harmonic's card in the shade: where it is, where its expander is, and whether it is expanded. */
+    private class Row(val bounds: Rect, val expander: Rect, val expanded: Boolean)
+
     /**
-     * Where the card is on screen: the rows down the screen's middle in Now's Surface, the colour the
-     * card is colorized in. SystemUI's shade exposes no nodes to this test, so it is found by colour.
+     * Harmonic's card, read from the shade with `uiautomator dump`, since SystemUI's nodes do not
+     * reach this test's own UiAutomation: SystemUI's notification row holding the app name
+     * "Harmonic", and Android's expand button in it, which says "Collapse" while the card is expanded.
      */
-    private fun card(): Rect? {
-        val screen = automation.takeScreenshot() ?: return null
-        val surface = HarmonicColors.Surface.toArgb()
-        val x = screen.width / 2
-        // SystemUI draws the card within a few units of Surface, not exactly on it.
-        fun near(c: Int) = listOf(16, 8, 0).all { abs((c shr it and 0xFF) - (surface shr it and 0xFF)) <= 6 }
-        val rows = (0 until screen.height).filter { near(screen.getPixel(x, it)) }
-        if (rows.isEmpty()) return null
-        // The first run of Surface rows, allowing for the card's text crossing the middle.
-        var bottom = rows.first()
-        for (y in rows) if (y - bottom < 40 * context.resources.displayMetrics.density) bottom = y else break
-        return Rect(0, rows.first(), screen.width, bottom)
+    private fun row(): Row? {
+        repeat(5) {
+            sh("uiautomator dump /data/local/tmp/status-ui.xml")
+            val xml = sh("cat /data/local/tmp/status-ui.xml")
+            if (xml.contains("<hierarchy")) {
+                val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(InputSource(StringReader(xml)))
+                val nodes = doc.getElementsByTagName("node")
+                for (i in 0 until nodes.length) {
+                    val row = nodes.item(i) as Element
+                    if (row.getAttribute("resource-id") != "com.android.systemui:id/expandableNotificationRow") continue
+                    val inside = row.getElementsByTagName("node").let { list -> (0 until list.length).map { list.item(it) as Element } }
+                    if (inside.none { it.getAttribute("resource-id") == "android:id/app_name_text" && it.getAttribute("text") == "Harmonic" }) continue
+                    val button = inside.firstOrNull { it.getAttribute("resource-id") == "android:id/expand_button" } ?: continue
+                    return Row(bounds(row), bounds(button), button.getAttribute("content-desc") == "Collapse")
+                }
+            }
+            Thread.sleep(500)
+        }
+        Log.i(TAG, "no Harmonic row in: ${sh("cat /data/local/tmp/status-ui.xml").take(300)}")
+        return null
     }
 
-    /** The card shows its chart: taller than a collapsed card can be. */
-    private fun expanded(): Boolean = (card()?.height() ?: 0) > 150 * context.resources.displayMetrics.density
+    /** A node's bounds, "[left,top][right,bottom]". */
+    private fun bounds(node: Element): Rect {
+        val (l, t, r, b) = Regex("""-?\d+""").findAll(node.getAttribute("bounds")).map { it.value.toInt() }.toList()
+        return Rect(l, t, r, b)
+    }
 
     private fun measure() {
         val glance = StatusNotification(context).glance(null, false)
         for ((name, at) in listOf("device" to context, "2x" to context.createConfigurationContext(Configuration(context.resources.configuration).apply { densityDpi = 320 }))) {
             val times = (1..20).map {
                 val started = System.nanoTime()
-                glance.chart(at)
+                glance.charts(at)
                 (System.nanoTime() - started) / 1e6
             }.sorted()
-            val bitmap = glance.chart(at)
-            Log.i(TAG, "chart at $name (${at.resources.displayMetrics.density}x): ${bitmap.width} x ${bitmap.height} px, ${bitmap.allocationByteCount} bytes, median draw %.2f ms".format((times[9] + times[10]) / 2))
+            val charts = glance.charts(at)
+            val bitmap = charts.dark
+            Log.i(
+                TAG,
+                "charts at $name (${at.resources.displayMetrics.density}x): ${bitmap.width} x ${bitmap.height} px each, " +
+                    "${charts.light.allocationByteCount + charts.dark.allocationByteCount} bytes for both, median draw of both %.2f ms".format((times[9] + times[10]) / 2),
+            )
             if (name == "device") {
                 for (dimen in listOf("notification_custom_view_max_image_width", "notification_expanded_custom_view_max_image_height", "notification_custom_view_max_image_height")) {
                     val id = Resources.getSystem().getIdentifier(dimen, "dimen", "android")
@@ -222,6 +255,11 @@ class StatusNotificationDeviceTest {
                 }
             }
         }
+        // Android warns about, and then strips, a notification's custom views over these sizes.
+        for (limit in listOf("config_notificationWarnRemoteViewSizeBytes", "config_notificationStripRemoteViewSizeBytes")) {
+            val id = Resources.getSystem().getIdentifier(limit, "integer", "android")
+            Log.i(TAG, if (id == 0) "$limit absent" else "$limit ${Resources.getSystem().getInteger(id)} bytes")
+        }
         val before = manager.activeNotifications.first { it.id == StatusNotification.ID }
         val built = StatusNotification(context).build(StatusNotification(context).glance(null, false), null)
         val started = SystemClock.elapsedRealtime()
@@ -232,10 +270,10 @@ class StatusNotificationDeviceTest {
 
     private fun swipeAway() {
         openShade()
-        val card = card() ?: throw AssertionError("no Harmonic card in the shade")
+        val card = row()?.bounds ?: throw AssertionError("no Harmonic card in the shade")
         val before = manager.activeNotifications.first { it.id == StatusNotification.ID }
         val swiped = SystemClock.elapsedRealtime()
-        sh("input swipe 100 ${card.centerY()} ${card.width() - 40} ${card.centerY()} 200")
+        sh("input swipe ${card.left + 60} ${card.centerY()} ${card.right - 40} ${card.centerY()} 200")
         // It cannot be dismissed: swiped away, it is posted again at once.
         var back: StatusBarNotification? = null
         while (back == null && SystemClock.elapsedRealtime() - swiped < 2_000) {
@@ -249,14 +287,12 @@ class StatusNotificationDeviceTest {
         assertNotNull("not posted again within 2 s of a swipe", back)
     }
 
-    private var darkCard: Rect? = null
-
     /** Opens the shade, again if the first ask is lost, until the card shows. */
     private fun openShade() {
         repeat(4) {
             sh("cmd statusbar expand-notifications")
             Thread.sleep(1_500)
-            if (card() != null) return
+            if (row() != null) return
         }
     }
 

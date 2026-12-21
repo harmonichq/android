@@ -7,6 +7,7 @@ import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.pump.PumpStatus
+import com.harmonichq.ui.theme.CardPalette
 import com.harmonichq.ui.theme.HarmonicColors
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -35,14 +36,18 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     /** The reading's number, or the bound Dexcom gives in its place. */
     val number: String? = latest?.let(::numberOf)
 
-    /** The number and arrow's colour. In range, the number is plain and the arrow green. */
-    val numberColor: Color = when (level) {
-        Level.Low -> HarmonicColors.GlucoseLow
-        Level.High -> HarmonicColors.GlucoseHigh
-        Level.Old, Level.None -> HarmonicColors.Meta
-        Level.InRange -> HarmonicColors.Ink
+    /** The number and arrow's colour in [palette]. In range, the number is plain and the arrow green. */
+    fun numberColor(palette: CardPalette): Color = when (level) {
+        Level.Low -> palette.glucoseLow
+        Level.High -> palette.glucoseHigh
+        Level.Old, Level.None -> palette.meta
+        Level.InRange -> palette.ink
     }
-    val arrowColor: Color = if (level == Level.InRange) HarmonicColors.InRangeLine else numberColor
+    fun arrowColor(palette: CardPalette): Color = if (level == Level.InRange) palette.inRangeLine else numberColor(palette)
+
+    /** The number and arrow's colour on Now's dark screens. */
+    val numberColor: Color = numberColor(CardPalette.Dark)
+    val arrowColor: Color = arrowColor(CardPalette.Dark)
 
     /** "3 min ago", or with no reading for 30 minutes, "No reading". */
     val ageText: String = if (level == Level.None) "No reading" else "$ageMinutes min ago"

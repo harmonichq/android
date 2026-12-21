@@ -4,7 +4,8 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * Harmonic's colours, from the website's `material.css` and `tokens.css` as the phone
- * pictures (`mockups/now.py`) use them. Dark only: there is no light theme yet.
+ * pictures (`mockups/now.py`) use them. Dark only: the app has no light theme. The standing
+ * notification, which follows the phone's theme, takes [CardPalette.Light] on a light card.
  */
 object HarmonicColors {
     /** The screen behind everything. */
@@ -48,4 +49,43 @@ object HarmonicColors {
     val InRangeLine = Color(0xFF9BD98F)
     /** Text on a red fill: the "!" badge, Cancel bolus. */
     val OnLow = Color(0xFF1F0A08)
+}
+
+/**
+ * The colours words and glucose take on a card: Now's own, on its dark screens, and their partners
+ * for a light card, where the standing notification follows the phone's light theme. Each light
+ * colour keeps its dark partner's hue; words are at least 4.5:1 and chart marks at least 3:1
+ * against white and Android 17's light notification cards (#E4E4ED to #DADBE5).
+ */
+class CardPalette(
+    val ink: Color,
+    val meta: Color,
+    val amber: Color,
+    val glucoseLow: Color,
+    val glucoseHigh: Color,
+    /** The trend arrow and the chart's in-range readings. */
+    val inRangeLine: Color,
+    /** The chart's 70 and 180 lines. */
+    val targetLine: Color,
+) {
+    companion object {
+        val Dark = CardPalette(
+            ink = HarmonicColors.Ink,
+            meta = HarmonicColors.Meta,
+            amber = HarmonicColors.Amber,
+            glucoseLow = HarmonicColors.GlucoseLow,
+            glucoseHigh = HarmonicColors.GlucoseHigh,
+            inRangeLine = HarmonicColors.InRangeLine,
+            targetLine = HarmonicColors.GlucoseInRange.copy(alpha = 0.6f),
+        )
+        val Light = CardPalette(
+            ink = Color(0xFF1F1B17),
+            meta = Color(0xFF625B50),
+            amber = Color(0xFF7A561D),
+            glucoseLow = Color(0xFFB3261A),
+            glucoseHigh = Color(0xFF6E5A09),
+            inRangeLine = Color(0xFF2F6A24),
+            targetLine = Color(0xFF3F7F38),
+        )
+    }
 }

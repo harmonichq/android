@@ -22,6 +22,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
+import com.harmonichq.ui.theme.CardPalette
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.Inter
 
@@ -29,7 +30,7 @@ import com.harmonichq.ui.theme.Inter
 private val LineHigh = HarmonicColors.GlucoseHigh
 private val LineInRange = HarmonicColors.InRangeLine
 private val LineLow = HarmonicColors.GlucoseLow
-internal val TargetLine = Color(0xFF7EC476).copy(alpha = 0.6f)
+internal val TargetLine = CardPalette.Dark.targetLine
 private val Fill = Color(0xFF7F9BBF)
 
 /** A break in the line: readings further apart than this are not joined. */
@@ -155,11 +156,11 @@ internal fun chartRange(readings: List<GlucoseReading>, startMs: Long, endMs: Lo
     return lo to hi
 }
 
-/** A reading's colour on the chart, by its range. */
-internal fun rangeColor(r: GlucoseReading): Color = when (NowModel.rangeOf(r)) {
-    Level.Low -> LineLow
-    Level.High -> LineHigh
-    else -> LineInRange
+/** A reading's colour on the chart, by its range, in [palette]'s colours (Now's by default). */
+internal fun rangeColor(r: GlucoseReading, palette: CardPalette = CardPalette.Dark): Color = when (NowModel.rangeOf(r)) {
+    Level.Low -> palette.glucoseLow
+    Level.High -> palette.glucoseHigh
+    else -> palette.inRangeLine
 }
 
 /** What a screen reader says for the chart. */

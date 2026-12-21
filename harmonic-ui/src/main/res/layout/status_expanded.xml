@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     The standing notification, expanded: the number row over the chart (docs/design/harmonic-app.md,
-    Notification chart). RemoteViews, so only LinearLayout, TextView and ImageView. Every colour,
-    word and visibility is set from code (StatusGlance.expanded).
+    Notification chart). RemoteViews, so only LinearLayout, TextView and ImageView. The card behind
+    it is Android's own; every colour, word and visibility is set from code (StatusGlance.expanded).
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/status_root"
@@ -18,16 +18,35 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <TextView
-            android:id="@+id/status_number"
+        <!-- The number and its arrow, each in its own colour. -->
+        <LinearLayout
+            android:id="@+id/status_reading"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:fontFamily="@font/inter_semibold"
-            android:includeFontPadding="false"
-            android:letterSpacing="-0.02"
-            android:maxLines="1"
-            android:textSize="34sp" />
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/status_number"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter_semibold"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.02"
+                android:maxLines="1"
+                android:textSize="34sp" />
+
+            <TextView
+                android:id="@+id/status_arrow"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/inter_semibold"
+                android:importantForAccessibility="no"
+                android:includeFontPadding="false"
+                android:letterSpacing="-0.02"
+                android:maxLines="1"
+                android:textSize="34sp" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/status_none"

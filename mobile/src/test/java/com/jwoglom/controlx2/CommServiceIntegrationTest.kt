@@ -382,11 +382,15 @@ class CommServiceIntegrationTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
-    private fun postedTitle(): CharSequence =
-        shadowOf(service).lastForegroundNotification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)!!
-
-    private fun numberColor(title: CharSequence): Int =
-        (title as android.text.Spanned).getSpans(0, 1, android.text.style.ForegroundColorSpan::class.java).single().foregroundColor
+    // The posted notification's number, expanded on a dark card, as Android would show it.
+    private fun postedNumberColor(): Int {
+        val config = android.content.res.Configuration(context.resources.configuration).apply {
+            uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
+        val shade = context.createConfigurationContext(config)
+        val expanded = shadowOf(service).lastForegroundNotification.bigContentView.apply(shade, android.widget.FrameLayout(shade))
+        return expanded.findViewById<android.widget.TextView>(com.harmonichq.ui.R.id.status_number).currentTextColor
+    }
 
     @Test
     fun notification_newReadingWithTheSameNumber_isPostedAgain() {
@@ -444,7 +448,7 @@ class CommServiceIntegrationTest {
         val old = keepReadingAboutToTurnOld()
         startServiceNormal()
         val inRange = shadowOf(service).lastForegroundNotification
-        assertEquals(com.harmonichq.ui.theme.HarmonicColors.Ink.toArgb(), numberColor(postedTitle()))
+        assertEquals(com.harmonichq.ui.theme.CardPalette.Dark.ink.toArgb(), postedNumberColor())
         waitUntil(old)
         // The 5-minute refresh, in 10 s steps. The service's own thread runs as the clock moves, but
         // can miss a step, so each step leaves it a little real time.
@@ -457,7 +461,7 @@ class CommServiceIntegrationTest {
             shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
             Thread.sleep(50)
         }
-        assertEquals(com.harmonichq.ui.theme.HarmonicColors.Meta.toArgb(), numberColor(postedTitle()))
+        assertEquals(com.harmonichq.ui.theme.CardPalette.Dark.meta.toArgb(), postedNumberColor())
     }
 
     @Test
@@ -465,7 +469,7 @@ class CommServiceIntegrationTest {
         val old = keepReadingAboutToTurnOld()
         startServiceNormal()
         val inRange = shadowOf(service).lastForegroundNotification
-        assertEquals(com.harmonichq.ui.theme.HarmonicColors.Ink.toArgb(), numberColor(postedTitle()))
+        assertEquals(com.harmonichq.ui.theme.CardPalette.Dark.ink.toArgb(), postedNumberColor())
         waitUntil(old)
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(2))
         assertSame("Posted with no event to look again", inRange, shadowOf(service).lastForegroundNotification)
@@ -473,7 +477,7 @@ class CommServiceIntegrationTest {
         shadowOf(Looper.getMainLooper()).idle()
         val oldPosted = shadowOf(service).lastForegroundNotification
         assertNotSame("Not posted when the screen turned on", inRange, oldPosted)
-        assertEquals(com.harmonichq.ui.theme.HarmonicColors.Meta.toArgb(), numberColor(postedTitle()))
+        assertEquals(com.harmonichq.ui.theme.CardPalette.Dark.meta.toArgb(), postedNumberColor())
         context.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_SCREEN_ON))
         shadowOf(Looper.getMainLooper()).idle()
         assertSame("Posted again with nothing changed", oldPosted, shadowOf(service).lastForegroundNotification)
