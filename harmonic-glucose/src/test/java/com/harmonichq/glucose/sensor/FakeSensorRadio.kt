@@ -49,6 +49,9 @@ internal class FakeSensorRadio : SensorRadio {
     /** When the sensor's reading reached the listener, on the looper's clock. */
     var readingDeliveredAt: Long? = null
 
+    /** Runs right after the reading reaches the listener, before anything else on the looper. */
+    var afterReading: (() -> Unit)? = null
+
     var scanning = false
         private set
     private var scan = 0
@@ -134,8 +137,10 @@ internal class FakeSensorRadio : SensorRadio {
                 if (answeredOn == G7Characteristic.Control && !sensor.servesReading) continue
                 handler.post {
                     if (!open) return@post
-                    if (answeredOn == G7Characteristic.Control && answer[0] == READING) readingDeliveredAt = SystemClock.uptimeMillis()
+                    val reading = answeredOn == G7Characteristic.Control && answer[0] == READING
+                    if (reading) readingDeliveredAt = SystemClock.uptimeMillis()
                     listener.received(answeredOn, answer)
+                    if (reading) afterReading?.invoke()
                 }
             }
         }

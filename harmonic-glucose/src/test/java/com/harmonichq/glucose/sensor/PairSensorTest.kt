@@ -117,6 +117,16 @@ class PairSensorTest {
         assertNull(direct.pairing.value)
     }
 
+    @Test fun `forgetSensor in a build with no keys clears the store and makes no radio call`() {
+        store().save(PairedSensor(a, code, ByteArray(16) { it.toByte() }, null))
+        val direct = direct(keys = null)
+        direct.forgetSensor()
+        idle()
+        assertNull(stored())
+        assertEquals(0, radio.calls)
+        assertEquals(SensorState.NO_KEYS, direct.state.value)
+    }
+
     @Test fun `keys and nothing stored read OFF`() {
         assertEquals(SensorState.OFF, direct().state.value)
     }
@@ -126,6 +136,9 @@ class PairSensorTest {
         val sensor = Sensor(a, "DXCMAA", g7())
         radio.sensors += sensor
         val seen = direct.record()
+        var openAtReading: List<String>? = null
+        var heldAtReading: Boolean? = null
+        radio.afterReading = { openAtReading = radio.openLinks; heldAtReading = wakeLock.isHeld }
         val startedAt = now()
         direct.pair(code)
         idleFor(30_000)
@@ -146,7 +159,9 @@ class PairSensorTest {
         // The fake throws on a Control write before Control is on; it was turned on once, for this link.
         assertEquals(listOf(a to G7Characteristic.Control), radio.turnedOn)
 
-        // The link stayed open for the reading, then closed; the reading's time is its arrival less its age.
+        // The link stayed open for the reading and closed as it arrived, not 10 s later; the reading's time is its arrival less its age.
+        assertEquals(emptyList<String>(), openAtReading)
+        assertEquals(false, heldAtReading)
         val arrived = radio.readingDeliveredAt!!
         assertEquals(1_800_000_000_000L + arrived - 4_000L, stored.lastReadingAtMs)
         assertEquals(listOf(a), radio.disconnects)

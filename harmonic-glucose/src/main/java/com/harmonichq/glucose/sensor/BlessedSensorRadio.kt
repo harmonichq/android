@@ -40,6 +40,10 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
     /** Set by [scanForG7], cleared by [stopScan]: a scan blessed restarts by itself after a stop is stopped again. */
     @Volatile private var scanWanted = false
 
+    /**
+     * Per address, the link blessed is connecting or connected for. A closed link stays until blessed
+     * reports its close, so each report reaches the link it belongs to.
+     */
     private val links = HashMap<String, Link>()
 
     private val callback: BluetoothCentralManagerCallback = object : BluetoothCentralManagerCallback() {
@@ -64,14 +68,24 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
             }
         }
 
-        override fun onConnectionFailed(peripheral: BluetoothPeripheral, status: HciStatus) {
-            Timber.i("G7 radio: connection failed, %s", status)
-            links.remove(peripheral.address)?.listener?.disconnected()
+        // blessed connects 100 ms after connectPeripheral, and a cancel before then finds no connection
+        // to cancel: a link closed that early is cancelled once it connects.
+        override fun onConnectedPeripheral(peripheral: BluetoothPeripheral) {
+            if (links[peripheral.address]?.closed == true) peripheral.cancelConnection()
         }
 
-        override fun onDisconnectedPeripheral(peripheral: BluetoothPeripheral, status: HciStatus) {
-            links.remove(peripheral.address)?.listener?.disconnected()
+        override fun onConnectionFailed(peripheral: BluetoothPeripheral, status: HciStatus) {
+            Timber.i("G7 radio: connection failed, %s", status)
+            closed(peripheral)
         }
+
+        override fun onDisconnectedPeripheral(peripheral: BluetoothPeripheral, status: HciStatus) = closed(peripheral)
+    }
+
+    private fun closed(peripheral: BluetoothPeripheral) {
+        val link = links.remove(peripheral.address) ?: return
+        if (!link.closed) link.listener.disconnected()
+        link.next?.let { if (!it.closed) open(it) }
     }
 
     private val central: BluetoothCentralManager = BluetoothCentralManager(context, callback, handler)
@@ -110,11 +124,20 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
     }
 
     override fun connect(address: String, listener: SensorRadio.Listener): SensorLink {
-        val peripheral = central.getPeripheral(address)
-        val link = Link(peripheral, listener)
-        links[address] = link
-        central.connectPeripheral(peripheral, link)
+        val link = Link(address, listener)
+        // A link still registered here is a closed one blessed has not yet reported closed (the caller
+        // holds one open link at most). blessed refuses a second connect to the address meanwhile, so
+        // this one connects once that close is reported.
+        val closing = links[address]
+        if (closing != null) closing.next = link else open(link)
         return link
+    }
+
+    private fun open(link: Link) {
+        val peripheral = central.getPeripheral(link.address)
+        link.peripheral = peripheral
+        links[link.address] = link
+        central.connectPeripheral(peripheral, link)
     }
 
     override fun removeBond(address: String) {
@@ -126,13 +149,25 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
         }
     }
 
-    private inner class Link(private val peripheral: BluetoothPeripheral, val listener: SensorRadio.Listener) :
+    /** One connection. Once closed, its callbacks go nowhere. */
+    private inner class Link(val address: String, val listener: SensorRadio.Listener) :
         BluetoothPeripheralCallback(), SensorLink {
+        /** Set when blessed is asked to connect; null while this link waits behind a closing one. */
+        var peripheral: BluetoothPeripheral? = null
+        var closed = false
+
+        /** The link to the same address to connect once this closed one is reported closed. */
+        var next: Link? = null
+
         private val on = HashSet<UUID>()
         private var ready = false
 
         // ExtraData notifications, then Authentication indications, as xDrip turns them on before sign-on (Ob1G5StateMachine 285–298).
         override fun onServicesDiscovered(peripheral: BluetoothPeripheral) {
+            if (closed) {
+                peripheral.cancelConnection()
+                return
+            }
             if (peripheral.getService(G7Characteristic.CGM_SERVICE) == null) {
                 Timber.i("G7 radio: no CGM service, closing")
                 peripheral.cancelConnection()
@@ -143,6 +178,7 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
         }
 
         override fun onNotificationStateUpdate(peripheral: BluetoothPeripheral, characteristic: BluetoothGattCharacteristic, status: GattStatus) {
+            if (closed) return
             if (status != GattStatus.SUCCESS) {
                 Timber.i("G7 radio: turning on a characteristic failed, %s", status)
                 return
@@ -155,29 +191,39 @@ internal class BlessedSensorRadio(private val context: Context) : SensorRadio {
         }
 
         override fun onCharacteristicUpdate(peripheral: BluetoothPeripheral, value: ByteArray, characteristic: BluetoothGattCharacteristic, status: GattStatus) {
+            if (closed) return
             G7Characteristic.entries.firstOrNull { it.uuid == characteristic.uuid }?.let { listener.received(it, value) }
         }
 
-        override fun onBondingSucceeded(peripheral: BluetoothPeripheral) = listener.bonded()
+        override fun onBondingSucceeded(peripheral: BluetoothPeripheral) {
+            if (!closed) listener.bonded()
+        }
 
-        override fun onBondingFailed(peripheral: BluetoothPeripheral) = listener.bondFailed()
+        override fun onBondingFailed(peripheral: BluetoothPeripheral) {
+            if (!closed) listener.bondFailed()
+        }
 
+        // The calls below come only after ready(), so the link has its peripheral.
         override fun write(characteristic: G7Characteristic, bytes: ByteArray, withResponse: Boolean) {
-            peripheral.writeCharacteristic(
+            peripheral!!.writeCharacteristic(
                 G7Characteristic.CGM_SERVICE, characteristic.uuid, bytes,
                 if (withResponse) WriteType.WITH_RESPONSE else WriteType.WITHOUT_RESPONSE,
             )
         }
 
         override fun turnOn(characteristic: G7Characteristic) {
-            peripheral.setNotify(G7Characteristic.CGM_SERVICE, characteristic.uuid, true)
+            peripheral!!.setNotify(G7Characteristic.CGM_SERVICE, characteristic.uuid, true)
         }
 
         override fun createBond() {
-            peripheral.createBond()
+            peripheral!!.createBond()
         }
 
-        override fun disconnect() = peripheral.cancelConnection()
+        // A cancel in blessed's first 100 ms does nothing; onConnectedPeripheral and onServicesDiscovered cancel it then.
+        override fun disconnect() {
+            closed = true
+            peripheral?.cancelConnection()
+        }
     }
 
     private companion object {

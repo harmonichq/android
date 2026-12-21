@@ -76,7 +76,7 @@ Only a real G7 can show that it accepts what the port sends, that the readings d
 - **The earlier sensor.** It stays paired until the new one is. A failed or stopped pairing never changes it, its record or its bond: a sign-on that asks to remove the bond of the paired sensor's own address is not obeyed. While a pairing runs it is not read; the pump and Dexcom Share still feed glucose.
 - **Ends.** The search lasts 11 minutes, about two of the sensor's five-minute wakes, and a refusal does not end it early. At 11 minutes it ends "Code didn't work" if a sensor refused the code, "Couldn't pair" if the last scan could not start, and otherwise "Sensor not found". A pairing waiting for Android's approval at 11 minutes runs to its own end. A sensor that drops the link before sign-on is not counted as a refusal; the search goes on.
 - **Bluetooth off and not allowed.** Pairing with Bluetooth off ends "Bluetooth off", and with Bluetooth not allowed "Bluetooth not allowed"; either way the code is kept. Pairing starts again by itself with that code when Android says Bluetooth is on, or, for permission, when the Pair sensor page comes back and finds it granted. Nothing polls in between. Bluetooth turned off mid-pairing ends it "Bluetooth off" the same way.
-- **Stop and forget.** Stopping a pairing leaves the paired sensor as it was. Forget sensor removes its bond, when Bluetooth is allowed, and drops its record.
+- **Stop and forget.** Stopping a pairing leaves the paired sensor as it was. Forget sensor removes its bond, in a build with the keys and when Bluetooth is allowed, and drops its record.
 
 Bounds:
 

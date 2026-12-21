@@ -125,7 +125,8 @@ class SensorDirect internal constructor(
         handler.post {
             if (connection?.inWindow == true) closeLink()
             paired?.let { sensor ->
-                if (radio.allowed) radio.removeBond(sensor.address)
+                // A build without the keys makes no radio call at all.
+                if (keys != null && radio.allowed) radio.removeBond(sensor.address)
                 store.clear()
                 paired = null
                 Timber.i("G7: sensor forgotten")
