@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -23,10 +25,12 @@ import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.Made
 import com.harmonichq.ui.shell.HarmonicApp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
@@ -157,6 +161,48 @@ class DayPageTest {
         drag(from = 0.8f, to = 0.1f)
         rule.waitForIdle()
         rule.onNodeWithText("Sun, May 25").assertExists()
+    }
+
+    /** A day's boluses, counting the times Day reads them through: once each time it builds that day. */
+    private class Read(private val boluses: List<Bolus>) : AbstractList<Bolus>() {
+        var times = 0
+        override val size get() = boluses.size
+        override fun get(index: Int) = boluses[index].also { if (index == 0) times++ }
+    }
+
+    /** The answered days, counting the times Day looks one up: at least once each time it builds the swipe. */
+    private class LookedUp(private val days: Map<LocalDate, DayAnswer>) : Map<LocalDate, DayAnswer> by days {
+        var times = 0
+        override fun get(key: LocalDate) = days[key].also { times++ }
+    }
+
+    private fun DayAnswer.counted(read: Read) = copy(timeline = timeline.copy(boluses = read))
+
+    @Test fun aSwipeMovesBothDaysWithoutBuildingThemAgain() {
+        val sunday = Read(sunday().timeline.boluses)
+        val saturday = Read(saturday().timeline.boluses)
+        val days = LookedUp(mapOf(SUNDAY to sunday().counted(sunday), SUNDAY.minusDays(1) to saturday().counted(saturday)))
+        open(dayState().copy(days = days))
+        val body = rule.onNodeWithTag(DAY_BODY)
+        body.performTouchInput { down(Offset(width * 0.2f, centerY)); moveBy(Offset(width * 0.1f, 0f)) }
+        val left = rule.onNodeWithText("49.30", substring = true).getBoundsInRoot().left
+        val built = Triple(days.times, sunday.times, saturday.times)
+        repeat(5) {
+            body.performTouchInput { moveBy(Offset(width * 0.05f, 0f)) }
+            rule.waitForIdle()
+        }
+        assertTrue(rule.onNodeWithText("49.30", substring = true).getBoundsInRoot().left > left + 80.dp)
+        assertEquals(built, Triple(days.times, sunday.times, saturday.times))
+        body.performTouchInput { cancel() }
+    }
+
+    @Test fun aNewAnswerElsewhereLeavesTheDaysListAsItWas() {
+        val sunday = Read(sunday().timeline.boluses)
+        val link = open(dayState(day = sunday().counted(sunday)))
+        val built = sunday.times
+        link.state = link.state.copy(prompts = listOf(LOW_SAT, LOW_WED))
+        rule.onNodeWithContentDescription("Lows, 2").assertExists()
+        assertEquals(built, sunday.times)
     }
 
     @Test fun theLatestDayResistsASwipeLeft() {
