@@ -1,5 +1,5 @@
 # Correction switch on the Bolus panel (issue #165) — design lock
-Status: draft, for Connor's "locked"
+Status: locked 2026-12-21 by Connor
 Embodiment: shipped (revise). It changes the Bolus panel in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
 Pictures: `mockups/now/cr1-correction.png` (the set); each state at full size in `harmonic-ui/src/test/snapshots/roborazzi/BolusCorrectionDesign/`, drawn by the design-only `BolusCorrectionDesign.kt`. Every value is made up: 45 g, 1 U per 10 g, target 110, 1 U per 34, 0.80 U on board (3.40 U for Finish).
@@ -24,7 +24,7 @@ With Correction off, the pump's Blood sugar and On board keep their numbers over
 - Finish: the Pre-bolus line still comes off, because that insulin was already given for this meal. It is the smaller of the pre-bolus's Below target and the pump's whole insulin on board, so it never takes off insulin that is no longer working.
 - No blood sugar: Carbs only, as today.
 
-## What the pump records (proposal for the build)
+## What the pump records
 Correction off sends the whole dose as food, with the carbs; correction, blood sugar and on board are 0. Every bolus already records this ([ADR 7](../adr/adr-7-bolus-requests.md)), so what is sent does not change. The phone keeps, with the bolus, that Correction was off and the two amounts not used. Splitting food and correction on ordinary boluses is separate work.
 
 ## Words
@@ -37,17 +37,14 @@ Correction · not used · Below 70, 2.22 U not taken off
 - oref0's answer never fills, changes or sends the dose.
 - No Next below 0.05 U on compare; the typed-dose rules (#117); Pre-bolus and Finish otherwise as locked.
 
-## Replaces in harmonic-app.md, once locked
+## Replaces in harmonic-app.md
 - "Entry: the Pre-bolus switch, then Carbs (0 is valid) and Blood sugar, filled in and editable as today": Correction is added after them. "No dose on this step" stands: the row shows the correction, not the dose.
 - "Blood sugar: the blood sugar in the box, over "target" and the target the dose aims at": over "not used" with Correction off, and the same under On board.
 - "Confirm: today's recap, unchanged": the two lines above, with Correction off.
 
-## For Connor to confirm
-1. Should the switch row show the correction's amount, such as "− 1.22 U"?
-2. When you finish a pre-bolus with Correction off, should the part you already took still come off?
-3. Is "Below 70, 2.22 U not taken off" the right warning?
-4. Should the pump keep recording these boluses as all food, as it does today?
-
 ## Amendments
 - 2026-12-21 Connor, relayed by the coordinator: the switch works below 70 mg/dL, with a red warning line.
 - 2026-12-21 The coordinator approved the structure, standing in for Connor. The red line's words changed after that: "dose not reduced" is untrue once he types a lower dose, and a cold critique found that no wording said how much more insulin he gets.
+- 2026-12-21 Connor, shown the entry step on, off and below 70 and the recap below 70: "Looks right".
+- 2026-12-21 Connor, on Finish with Correction off still taking off what the pre-bolus gave: "yes, still take it off".
+- 2026-12-21 Not put to Connor in chat: the compare step's "not used", and recording these boluses as all food, which is what every bolus does today.
