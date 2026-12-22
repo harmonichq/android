@@ -1,7 +1,5 @@
 package com.harmonichq.oref
 
-import java.time.Instant
-
 /**
  * oref0's answer at one moment. It is advice only: nothing here is ever sent to the pump.
  */
@@ -33,27 +31,6 @@ data class Oref0Suggestion(
     val log: List<String>,
     /** The carbs oref0 asks for to stay out of a low its zero-basal forecast still reaches; null when it asks for none. */
     val carbsReq: CarbsReq? = null,
-    /** The profile's basal rate oref0 was given for this moment, in units per hour. */
-    val currentBasal: Double? = null,
-    /** The correction factor oref0 was given for this moment, in mg/dL per unit. */
-    val correctionFactor: Double? = null,
-    /** The target oref0 was given for this moment (its `min_bg`), in mg/dL. */
-    val target: Double? = null,
-    /** The newest reading and its changes, as oref0 worked them out; null when it had no reading. */
-    val glucoseStatus: GlucoseStatus? = null,
-)
-
-/**
- * oref0's `glucose_status`: [glucose] in mg/dL, the mean of any readings within two and a half minutes
- * of the newest, taken at [time]. The changes are in mg/dL per five minutes: [delta] since the reading
- * about 5 minutes before, [shortAvgDelta] over the last 15 or so, [longAvgDelta] over 20 to 40.
- */
-data class GlucoseStatus(
-    val glucose: Double,
-    val delta: Double,
-    val shortAvgDelta: Double,
-    val longAvgDelta: Double,
-    val time: Instant,
 )
 
 /**

@@ -53,11 +53,14 @@ import com.jwoglom.controlx2.shared.util.SendType
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.builders.ControlIQInfoRequestBuilder
 import com.jwoglom.pumpx2.pump.messages.builders.LastBolusStatusRequestBuilder
+import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbstractResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
 import kotlinx.coroutines.CoroutineScope
@@ -77,8 +80,8 @@ import kotlin.math.roundToInt
 /**
  * Suggested boluses on the phone, for as long as CommService runs: CommService starts it, hands it
  * every pump message, and stops it. At each new Dexcom reading it asks the pump whether Control-IQ's
- * Sleep is on, for its last bolus, its clock and whether a bolus is running, then asks oref0 and
- * works the bolus out from Harmonic's own forecast ([Suggestions] decides what that does). A bolus
+ * Sleep is on, for its last bolus, its On board, its clock and whether a bolus is running, then asks
+ * oref0 for Carbs needed and works the bolus out from Harmonic's own forecast ([Suggestions] decides what that does). A bolus
  * starting, from any source, withdraws the live suggestion at once (issue #85), and its reading is
  * worked out again when the pump turns out to have rejected it ([historyStored], issue #177). The
  * live suggestion shows on Now ([shown]) and in a notification that alerts once when it starts,
@@ -120,12 +123,12 @@ object HarmonicSuggestions {
         val log: (Context) -> PumpLog = AdvisorHistory::log,
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<Oref0Inputs> = AdvisorHistory::inputs,
         val ask: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
-        val workOut: (Oref0Inputs, Oref0Suggestion) -> ForecastAnswer = ForecastSuggestion::at,
+        val workOut: (Oref0Inputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
     )
 
     private var outside = Sources()
     private var suggestions = suggestions()
-    private fun suggestions() = Suggestions(ask = { outside.ask(it) }, workOut = { inputs, oref0 -> outside.workOut(inputs, oref0) })
+    private fun suggestions() = Suggestions(ask = { outside.ask(it) }, workOut = { inputs, onBoard, carbsAsked -> outside.workOut(inputs, onBoard, carbsAsked) })
 
     /** Stops it and forgets everything, then works from [sources]. */
     internal fun useForTesting(sources: Sources) {
@@ -135,6 +138,7 @@ object HarmonicSuggestions {
         sleep = null
         lastBolus = null
         pumpBolusing = null
+        onBoard = null
         notifiedRun = null
         Settings.forget()
     }
@@ -148,6 +152,8 @@ object HarmonicSuggestions {
     @Volatile private var lastBolus: Pair<PumpBolus?, Long>? = null
     /** Whether the pump is delivering or setting up a bolus from any source, and when it answered. */
     @Volatile private var pumpBolusing: Pair<Boolean, Long>? = null
+    /** The pump's own On board, in units, and when it answered. */
+    @Volatile private var onBoard: Pair<Double, Long>? = null
     /** Boluses seen starting, so a reading during which one started suggests nothing. */
     @Volatile private var bolusStarts = 0
 
@@ -188,6 +194,7 @@ object HarmonicSuggestions {
                 sleep = (message.currentUserModeType == ControlIQInfoAbstractResponse.UserModeType.SLEEP) to outside.now().toEpochMilli()
             is LastBolusStatusAbstractResponse -> lastBolus = message.takeIf { it.timestamp > 0 && it.deliveredVolume > 0 }
                 ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0) } to outside.now().toEpochMilli()
+            is ControlIQIOBResponse -> onBoard = InsulinUnit.from1000To1(message.pumpDisplayedIOB) to outside.now().toEpochMilli()
             is CurrentBolusStatusResponse -> {
                 val running = message.status == CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING ||
                     message.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING
@@ -293,6 +300,7 @@ object HarmonicSuggestions {
             lastBolus = lastBolusSince(app, asked, clock, now),
             inputs = null,
             preBolus = withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, now.toEpochMilli()) }.getOrNull() } != null,
+            onBoard = onBoard?.takeIf { it.second >= asked }?.first,
         ).let { m ->
             // The store is read only when its inputs would be used.
             if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrNull()) else m
@@ -363,18 +371,18 @@ object HarmonicSuggestions {
     }
 
     /**
-     * Asks the pump for Control-IQ's mode, its last bolus, its clock and whether a bolus is running,
-     * and gives it a few seconds to answer all four.
+     * Asks the pump for Control-IQ's mode, its last bolus, its On board, its clock and whether a bolus
+     * is running, and gives it a few seconds to answer all five.
      */
     private suspend fun askPump(app: Context, asked: Long) {
         if (!outside.pump.connected) return
         val api = outside.pump.apiVersion
         outside.askPump(
             app,
-            listOf(ControlIQInfoRequestBuilder.create(api), LastBolusStatusRequestBuilder.create(api), TimeSinceResetRequest(), CurrentBolusStatusRequest()),
+            listOf(ControlIQInfoRequestBuilder.create(api), LastBolusStatusRequestBuilder.create(api), ControlIQIOBRequest(), TimeSinceResetRequest(), CurrentBolusStatusRequest()),
         )
         repeat(10) {
-            val answered = listOf(sleep?.second, lastBolus?.second, HarmonicData.pumpClock(app).measuredAt?.toEpochMilli(), pumpBolusing?.second)
+            val answered = listOf(sleep?.second, lastBolus?.second, onBoard?.second, HarmonicData.pumpClock(app).measuredAt?.toEpochMilli(), pumpBolusing?.second)
             if (answered.all { (it ?: 0) >= asked }) return
             delay(500)
         }
@@ -449,9 +457,8 @@ object HarmonicSuggestions {
         app.getSystemService(NotificationManager::class.java).createNotificationChannel(c)
     }
 
-    /** One line of the run's record: what happened, the amount and the forecast it came from, and oref0's answer at that moment. */
+    /** One line of the run's record: what happened, the amount, and the forecast it came from. */
     private fun record(app: Context, kind: String, live: Live, more: JSONObject.() -> Unit = {}) = runCatching {
-        val a = live.answer
         val f = live.forecast.figures
         SuggestionRecord.append(app, JSONObject().apply {
             put("t", outside.now().toEpochMilli())
@@ -463,12 +470,9 @@ object HarmonicSuggestions {
             put("stillNeeded", f.stillNeeded)
             put("bolusInsulinActing", f.bolusInsulinActing)
             put("line", JSONArray(f.line))
-            put("bg", a.bg)
-            put("iob", a.iob)
-            put("cob", a.cob)
-            put("eventualBg", a.eventualBg)
-            put("insulinReq", a.insulinReq)
-            put("reason", a.reason)
+            put("bloodSugar", f.bloodSugar)
+            put("target", f.target)
+            put("correctionFactor", f.correctionFactor)
             more()
         })
     }.onFailure { Timber.e(it, "HarmonicSuggestions: not recorded") }

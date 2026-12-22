@@ -2,7 +2,7 @@
 
 Issue #53. Harmonic runs OpenAPS oref0 on the phone as an advisor while Control-IQ keeps running
 the pump. A suggested bolus is worked out from Harmonic's own forecast, not oref0's
-([ADR 177](adr/adr-177-forecast-suggestions.md)), with values oref0 answers. This page covers oref0
+([ADR 177](adr/adr-177-forecast-suggestions.md)); all it takes from oref0 is whether carbs are needed. This page covers oref0
 in the app, the inputs Harmonic gives it, and how the phone makes suggested boluses of them. oref0 cannot dose:
 nothing in `:harmonic-oref` can reach the pump or the bolus layer. Only his tap on Deliver
 sends a bolus, through the bolus layer like any other.
@@ -122,9 +122,10 @@ The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses").
 runs them while CommService runs.
 
 - At each new reading the phone asks the pump for Control-IQ's mode, its last bolus,
-  its clock and whether a bolus is running, waits up to 5 seconds, then asks oref0 and works the bolus out (`ForecastSuggestion`). The
+  its On board, its clock and whether a bolus is running, waits up to 5 seconds, then asks oref0
+  whether carbs are needed and works the bolus out (`ForecastSuggestion`). The
   pump's last bolus, moved onto the phone's clock, is added when the store's history (synced
-  every 5 minutes) does not have it yet, so oref0's insulin on board always counts it.
+  every 5 minutes) does not have it yet, so the bolus insulin still acting, and oref0's insulin on board, always count it.
 - While Control-IQ's Sleep is on, or the pump has given no Sleep answer in 15 minutes, a
   suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
   still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
@@ -132,7 +133,8 @@ runs them while CommService runs.
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
   it did not tell its clock's time when asked for this reading, the history cannot be dated (above), the reading
-  is over ten minutes old, oref0 returns an error, or the bolus cannot be worked out. Issue #85.
+  is over ten minutes old, the pump did not give its On board when asked for this reading, oref0
+  fails or returns an error, carbs are needed, dismissed or not, or the bolus cannot be worked out. Issue #85.
 - A bolus starting (the pump granting a bolus, starting one, or reporting one running)
   withdraws the live suggestion at once, from Now and the notification; an answer oref0 is
   working out at that moment is thrown away.
@@ -155,16 +157,16 @@ runs them while CommService runs.
 - The notification alerts when a run starts, updates silently, and goes when the run ends,
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
 - Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
-  `files/harmonic-suggestions/runs.jsonl` on the phone, with oref0's answer at that moment
-  and the forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
-  points from 5 to 120 minutes.
+  `files/harmonic-suggestions/runs.jsonl` on the phone, with the
+  forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
+  points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
 - A suggestion's Lowest is the lowest point of that forecast; Still needed is the insulin it calls for.
   Carbs needed's Heading to is oref0's eventual BG. Now's chart draws no
   forecast (see the lock's amendment of 2026-12-17).
 - Carbs needed (#97) is oref0's carbsReq from the same answer, a run of its own with the same
   pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). One he
   dismissed comes back, alerting, when oref0 asks for 10 g more than he dismissed. Its lines in
-  `runs.jsonl` carry `"what": "carbs"`.
+  `runs.jsonl` carry `"what": "carbs"` and oref0's answer at that moment.
 
 ## What oref0 needs that Harmonic cannot supply
 

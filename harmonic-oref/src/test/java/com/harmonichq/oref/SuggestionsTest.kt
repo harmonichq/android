@@ -1,9 +1,11 @@
 package com.harmonichq.oref
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -22,14 +24,14 @@ class SuggestionsTest {
     private var ids = 0
     /** What the forecast gives: [units], or nothing to suggest under the smallest step. */
     private var forecast: () -> ForecastAnswer = { if (units < 0.05) none else amount((units * 100).roundToInt()) }
-    private var workedOut = emptyList<Pair<Oref0Inputs, Oref0Suggestion>>()
+    private var workedOut = emptyList<Triple<Oref0Inputs, Double?, Boolean>>()
     private val s = Suggestions(
         ask = { asked++; askedWith = it; whileAsking(); answer(units, error) },
-        workOut = { inputs, oref0 -> workedOut += inputs to oref0; forecast() },
+        workOut = { inputs, onBoard, carbsAsked -> workedOut += Triple(inputs, onBoard, carbsAsked); forecast() },
         newId = { "id${++ids}" },
     )
 
-    private val figures = ForecastAnswer.Figures(151.6, 0.617, 0.4, listOf(170.0, 151.6), atMaxOnBoard = false, bolusWait = false)
+    private val figures = ForecastAnswer.Figures(151.6, 0.617, 0.4, listOf(170.0, 151.6), 200.0, 110.0, 40.0, atMaxOnBoard = false, bolusWait = false)
     private val none = ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures)
     private fun amount(hundredths: Int) = ForecastAnswer.Amount(hundredths, figures)
 
@@ -42,7 +44,8 @@ class SuggestionsTest {
         inputs: Oref0Inputs? = this.inputs,
         preBolus: Boolean = false,
         now: Instant = this.now,
-    ) = Moment(now, on, sleep, connected, busy, lastBolus, inputs, preBolus)
+        onBoard: Double? = 2.5,
+    ) = Moment(now, on, sleep, connected, busy, lastBolus, inputs, preBolus, onBoard)
 
     private fun at(m: Moment = moment()) = runBlocking { s.at(m) }
 
@@ -69,7 +72,7 @@ class SuggestionsTest {
         assertTrue(at() is Change.Ended)
     }
 
-    /** The amount is the forecast's, worked out from what oref0 was asked and answered. oref0's own amount decides nothing. */
+    /** The amount is the forecast's, worked out from what oref0 was asked. oref0's own amount decides nothing. */
     @Test fun theAmountIsTheForecastsNotOref0s() {
         units = 0.0
         forecast = { amount(45) }
@@ -79,7 +82,7 @@ class SuggestionsTest {
         assertEquals(45, live.hundredths)
         assertEquals(amount(45), live.forecast)
         assertEquals(now.minusSeconds(60), live.reading)
-        assertEquals(listOf(askedWith!! to live.answer), workedOut)
+        assertEquals(listOf(Triple(askedWith!!, 2.5, false)), workedOut)
         assertEquals(listOf(b), workedOut.single().first.boluses)
         assertEquals(live.forecast, read.forecast)
     }
@@ -89,6 +92,59 @@ class SuggestionsTest {
         assertNull(read().forecast)
         assertEquals(emptyList<Any>(), workedOut)
         assertNull(s.live)
+    }
+
+    /** A fault in asking settles the reading: what was live is not left to deliver, and what was dismissed stays so. */
+    @Test fun oref0ThrowingEndsBothAndKeepsWhatWasDismissed() {
+        carbs = CarbsReq(15, 25)
+        read()
+        val live = s.live!!
+        s.dismissCarbs(s.carbs!!.id)
+        val fault = IllegalStateException("made up")
+        whileAsking = { throw fault }
+        val read = read()
+        assertEquals(Change.Ended(live), read.bolus)
+        assertTrue(read.carbs is CarbsChange.Ended)
+        assertEquals(ForecastAnswer.NoAnswer(ForecastAnswer.Cause.FAILED, fault), read.forecast)
+        assertNull(s.take(live.id, now))
+        whileAsking = {}
+        read()
+        s.dismiss(s.live!!.id)
+        whileAsking = { throw fault }
+        read()
+        whileAsking = {}
+        read()
+        assertTrue(s.live!!.dismissed)
+        assertTrue(s.carbs!!.dismissed)
+    }
+
+    /** Stopping the service cancels the ask: that is no answer about the reading, and changes nothing. */
+    @Test fun aCanceledAskSettlesNothing() {
+        val live = (at() as Change.Started).live
+        whileAsking = { throw CancellationException("made up") }
+        assertThrows(CancellationException::class.java) { read() }
+        assertEquals(live, s.live)
+    }
+
+    /** Insulin and carbs are never offered together: this reading's own answer decides, from the first that asks to the first that does not. */
+    @Test fun noBolusIsOfferedAtAReadingThatAsksForCarbs() {
+        forecast = { if (workedOut.last().third) ForecastAnswer.None(ForecastAnswer.Stop.CARBS_ASKED, figures) else amount(30) }
+        carbs = CarbsReq(1, 25)
+        val first = read()
+        assertEquals(Change.Nothing, first.bolus)
+        assertTrue(first.carbs is CarbsChange.Started)
+        carbs = null
+        val after = read()
+        assertTrue(after.bolus is Change.Started)
+        assertTrue(after.carbs is CarbsChange.Ended)
+        carbs = CarbsReq(15, 25)
+        assertTrue(read().bolus is Change.Ended)
+        s.dismissCarbs(s.carbs!!.id)
+        assertEquals("dismissed, they are still asked for", Change.Nothing, read().bolus)
+        assertTrue(s.carbs!!.dismissed)
+        carbs = CarbsReq(0, null)
+        assertTrue("under a gram is none", read().bolus is Change.Started)
+        assertNull(s.carbs)
     }
 
     /** A fault in the forecast is no answer: Carbs needed goes on. */

@@ -18,16 +18,27 @@ Harmonic's forecast replaces oref0's as what a suggested bolus is worked out fro
 
 Only at a reading where all of these hold:
 
-1. oref0 gave an answer for the reading, with no error.
+1. No carbs are needed at the reading. Insulin and carbs are never offered together. A dismissed Carbs needed still counts: it is still asked for.
 2. None of oref0's refusals that Harmonic ports holds ("Which oref0 refusals are ported", below).
 3. Glucose is above the low threshold.
 4. The lowest point of Harmonic's line, from 5 to 120 minutes, is at or above the low threshold.
-5. The forecast is present and its model is warmed up, insulin on board is known, and the correction factor is a number above zero.
-6. More than 3 minutes have passed since the newest bolus given to oref0.
+5. The forecast is present and its model is warmed up, the pump gave its On board when asked at this reading, and the correction factor is above zero.
+6. More than 3 minutes have passed since the newest bolus.
 
-The low threshold is oref0's own: `target − 0.5 × (target − 40)`, with the target oref0 was given for that reading (`determine-basal.js` line 329).
+**Check 1 reads oref0's answer to the same reading for now**, since oref0 still works out Carbs needed: carbs are needed when it asks for 1 g or more. oref0 is asked first, then the rule runs. If oref0 fails or returns an error, whether carbs are needed is not known, and there is no suggestion. Both lapse when Carbs needed is Harmonic's own (issue #190). Nothing else in the rule reads oref0's answer.
+
+The low threshold is oref0's own: `target − 0.5 × (target − 40)`, with the target below (`determine-basal.js` line 329).
 
 "Target" is also oref0's `min_bg`, the value that line uses. Harmonic gives oref0 one target for both ends of its range (`advise.js` lines 54 to 56) and holds its sensitivity adjustment at 1 (line 104), so oref0 never moves one from the other.
+
+**Where each value comes from:**
+
+| Value | Source |
+|---|---|
+| Glucose and its three changes | The phone's readings, by a port of oref0's `glucose-get-last.js` (`GlucoseStatus`) |
+| Basal rate, correction factor and target | The pump's profile for the time of day on the phone's clock, with oref0's bounds and rounding (`Scheduled`): the rate to 0.001 U/h, the factor to 0.1, the target from 80 to 200 and whole. A profile whose last segment of the day has no basal gives none, as in oref0 |
+| Insulin on board, held against Max on board | The pump's own On board, asked at this reading. One it gave before being asked is not used: Control-IQ may have given insulin since |
+| Largest, Max on board | Settings |
 
 Check 4 needs the lowest point to be **at or above** the low threshold. A value that is not a number fails it.
 
@@ -38,9 +49,9 @@ Check 4 needs the lowest point to be **at or above** the low threshold. A value 
 
 Connor decided on 2026-12-21 that the low check reads Harmonic's forecast: oref0's runs low on his history and silences corrections he then gives by hand. Replacing the eventual-BG check was the coordinator's decision the same day, under his delegation and on the same reasoning.
 
-**The wait after a bolus is Harmonic's own.** oref0 waits until more than 3 minutes have passed since the last bolus before another microbolus (`determine-basal.js` lines 1132 to 1150, the test at line 1143), and says so only in its reason text. Where one of the two replaced checks stops oref0 first, that code never runs. So check 6 applies the same wait itself, from the newest bolus given to oref0. The replay applied it.
+**The wait after a bolus is Harmonic's own.** oref0 waits until more than 3 minutes have passed since the last bolus before another microbolus (`determine-basal.js` lines 1132 to 1150, the test at line 1143), and says so only in its reason text. Where one of the two replaced checks stops oref0 first, that code never runs. So check 6 applies the same wait itself, from the newest bolus. The replay applied it.
 
-**Which oref0 refusals are ported.** They are checked in Harmonic's code, in this order, and the first that holds stops the suggestion. oref0's log and reason text are not read. The coordinator decided this on 2026-12-21, in place of reading the refusals from oref0's output, where it can leave early with no error and no log line. Glucose here is the value oref0 worked from, except where the newest reading itself is named.
+**Which oref0 refusals are ported.** They are checked in Harmonic's code, in this order, and the first that holds stops the suggestion. oref0's log and reason text are not read. The coordinator decided this on 2026-12-21, in place of reading the refusals from oref0's output, where it can leave early with no error and no log line. Glucose here is the mean of any readings within two and a half minutes of the newest, as in oref0, except where the newest reading itself is named.
 
 | Nothing is suggested when | `determine-basal.js` |
 |---|---|
@@ -49,13 +60,14 @@ Connor decided on 2026-12-21 that the low check reads Harmonic's forecast: oref0
 | Glucose has not changed (a stuck sensor) | line 178 |
 | Glucose rose by over a fifth, in the largest of oref0's three changes | lines 166 and 870 to 879 |
 | The pump rejected the newest reading | Harmonic's own; oref0 is not told |
+| Carbs are needed at this reading | Harmonic's own: insulin and carbs are never offered together |
 | Glucose is at or under the low threshold | lines 329 and 1076 |
 | The lowest point of Harmonic's line is under the low threshold, or not a number | in place of lines 862 and 930 |
-| oref0's insulin on board is over Max on board | line 1045 |
+| The pump's On board is over Max on board | line 1045, which reads oref0's own |
 | The newest bolus is 3 minutes old or less, to a tenth of a minute | lines 1072 and 1143 |
 | The amount is under 0.05 U | line 1100 |
 
-Before any of these, there is no answer at all, rather than an answer of none, when working it out fails; when oref0's insulin on board, basal rate, correction factor, target or glucose status is missing; when the correction factor is not above zero; or when the model is not warmed up. The two differ for a dismissed suggestion: none clears the dismissal and no answer keeps it, as an oref0 error does today.
+Before any of these, there is no answer at all, rather than an answer of none, when working it out fails; when asking oref0 whether carbs are needed fails; when the pump's On board, a reading, or the profile's values are missing; when the correction factor is not above zero; or when the model is not warmed up. The two differ for a dismissed suggestion: none clears the dismissal and no answer keeps it, as does an oref0 error.
 
 **Not ported**, with the reason for each:
 
@@ -97,12 +109,12 @@ The model is fed from the same inputs oref0 is given, by a builder of its own, n
 ### How much is suggested
 
 1. Insulin still needed = (the lowest point of the line from 5 to 120 minutes, less target) ÷ correction factor, less bolus insulin still acting.
-2. Cap that at Max on board less oref0's insulin on board, and round it to 0.001 U, a half up, as oref0 does (line 1068).
+2. Cap that at Max on board less the pump's On board, and round it to 0.001 U, a half up, as oref0 does (line 1068).
 3. Halve it.
 4. Cap it at Largest (minutes of basal).
 5. Round down to 0.05 U. Under 0.05 U, suggest nothing.
 
-Steps 2 to 5 follow oref0 (`determine-basal.js` lines 1058 to 1100). Largest is rounded to 0.1 U, a half up, as oref0 rounds it. Target, correction factor and basal rate are the values oref0 was given for that reading. Carbs on board is not added.
+Steps 2 to 5 follow oref0 (`determine-basal.js` lines 1058 to 1100). Largest is rounded to 0.1 U, a half up, as oref0 rounds it. Carbs on board is not added.
 
 **Bolus insulin still acting** is every bolus (his, Control-IQ's automatic ones and delivered suggestions), counted in full on the insulin curve the pump's own controller uses, without basal above or below profile. It is not the On board figure Now shows. That one also counts basal against profile, on a slower curve, and is about three and a half times larger at the median.
 
@@ -141,11 +153,8 @@ Connor decided on 2026-12-21 that there is none: these are not automated doses, 
 
 ### What stays oref0's
 
-* Its insulin on board, which caps the suggestion against Max on board. It is not the On board figure Now shows, so that figure can pass Max on board, as it can today.
-* The basal rate, correction factor, target and glucose it was given for the reading.
-* An error from it still means no suggestion.
-* Its carbs on board.
-* Carbs needed.
+* Carbs needed, and with it whether carbs are needed at a reading (check 1). Issue #190 makes this Harmonic's.
+* Its carbs on board, where it is shown or recorded today.
 * The Bolus panel's comparison column.
 
 ## Evidence
@@ -170,6 +179,7 @@ oref0 runs 13 to 39 low at every one of these; Harmonic's line stays within 10 e
 51 days, open loop. Read the tables with these caveats:
 
 * Open loop: no suggestion in the replay changes the glucose that follows, so it cannot show several suggestions taken in a row.
+* It held oref0's insulin on board against Max on board. The rule holds the pump's On board, a larger figure, so Max on board stops or cuts a suggestion sooner than these tables show.
 * The store it ran on has no rejected readings, so it says nothing about suggestions around one.
 * The window of the line (5 to 120 minutes) was chosen on the first half of the days and scored on the second.
 * What is taken off the gap, and the low check, were compared on the second half itself, and on corrections from the whole span. No later days have scored that choice.

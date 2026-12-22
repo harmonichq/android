@@ -9,7 +9,7 @@ Suggestions are worked out from Harmonic's own forecast, no longer oref0's.
 - **Lowest** (Now) and **Lowest in the next 2 h** (the page): the lowest point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL.
 - **Still needed:** Lowest less Target, divided by the profile's correction factor, less Bolus insulin acting; never under 0.00. As drawn: (164 − 100) ÷ 40 − 0.70 = 0.90 U. The suggested amount is smaller, held by oref0's sizing limits.
 - **Bolus insulin acting:** every bolus still working, on the faster curve the pump's own controller uses. It can differ from Now's On board, usually well below it, because that also counts basal above or below the profile, on a slower curve.
-- oref0 still supplies Carbs on board, Carbs needed (its card and its figures, Heading to and Low in, as locked) and the Bolus panel's comparison. A suggestion no longer needs oref0 to allow one: Harmonic makes oref0's checks itself, and needs only an answer from oref0 with no error (ADR 177).
+- oref0 still supplies Carbs on board, Carbs needed (its card and its figures, Heading to and Low in, as locked) and the Bolus panel's comparison. A suggestion no longer needs oref0 to allow one: Harmonic makes oref0's checks itself, and needs only that oref0 answers with no error and asks for no carbs (ADR 177).
 
 ## The row on Now
 Under On board, Bolus and Basal: "Forecast" over **No bolus**, **Lowest**, **Carbs on board** (oref0's cob), and a chevron. A tap opens the Forecast page. It takes about 73 dp from the chart's height and displaces nothing else. "No bolus" rather than "no change": oref0 often asks for a basal change, which Harmonic cannot make.

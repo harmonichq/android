@@ -18,6 +18,7 @@ import com.harmonichq.glucose.Trend
 import com.harmonichq.oref.Bolus
 import com.harmonichq.oref.CarbsReq
 import com.harmonichq.oref.ForecastAnswer
+import com.harmonichq.oref.ForecastSuggestion
 import com.harmonichq.oref.Glucose
 import com.harmonichq.oref.Oref0Inputs
 import com.harmonichq.oref.Oref0Settings
@@ -42,6 +43,7 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequ
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.RemoteCarbEntryResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV1Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
@@ -104,7 +106,13 @@ class HarmonicSuggestionsTest {
     private lateinit var sources: HarmonicSuggestions.Sources
     /** What oref0 offers, and the forecast with it unless [forecast] says otherwise. */
     @Volatile private var units = 0.3
-    private val figures = ForecastAnswer.Figures(151.6, 0.617, 0.4, listOf(170.0, 151.6), atMaxOnBoard = false, bolusWait = false)
+    /** The pump's On board, in thousandths; null and it does not answer. */
+    @Volatile private var onBoard: Long? = 2_345L
+    /** In place of [forecast], given the inputs and the On board handed on. */
+    @Volatile private var rule: ((Oref0Inputs, Double?) -> ForecastAnswer)? = null
+    @Volatile private var throws = false
+    @Volatile private var handed: Double? = null
+    private val figures = ForecastAnswer.Figures(151.6, 0.617, 0.4, listOf(170.0, 151.6), 200.0, 110.0, 40.0, atMaxOnBoard = false, bolusWait = false)
     @Volatile private var forecast: () -> ForecastAnswer = {
         if (units < 0.05) ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures) else ForecastAnswer.Amount((units * 100).roundToInt(), figures)
     }
@@ -159,7 +167,7 @@ class HarmonicSuggestionsTest {
                 whilePumpAsked()
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
                 HarmonicData.pumpClockRead(app, pumpTime(), now)
-                listOf(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus()).forEach(HarmonicSuggestions::onPumpMessage)
+                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus(), onBoard?.let { ControlIQIOBResponse(0, 0, 0, it, 1) }).forEach(HarmonicSuggestions::onPumpMessage)
             },
             log = { PumpLog { emptyMap() } },
             inputs = { _, at, _, clock ->
@@ -171,9 +179,14 @@ class HarmonicSuggestionsTest {
                 counted = it.boluses
                 asked.incrementAndGet()
                 hold?.await()
+                check(!throws) { "made up" }
                 Oref0Suggestion(units, "made up", 172.0, Predictions(null, null, null, null), 0.62, 200.0, 0.8, 12.0, null, null, emptyList(), if (grams > 0) CarbsReq(grams, 25) else null)
             },
-            workOut = { inputs, _ -> if (inputs.glucose.last().accepted) forecast() else ForecastAnswer.None(ForecastAnswer.Stop.READING_REJECTED, figures) },
+            workOut = workOut@{ inputs, onBoard, _ ->
+                handed = onBoard
+                rule?.let { return@workOut it(inputs, onBoard) }
+                if (inputs.glucose.last().accepted) forecast() else ForecastAnswer.None(ForecastAnswer.Stop.READING_REJECTED, figures)
+            },
         )
         HarmonicSuggestions.useForTesting(sources)
         HarmonicSuggestions.settings(app).turn(true)
@@ -502,7 +515,26 @@ class HarmonicSuggestionsTest {
         assertEquals(45, line.getInt("hundredths"))
         assertEquals(listOf(151.6, 0.617, 0.4), listOf("lowest", "stillNeeded", "bolusInsulinActing").map(line::getDouble))
         assertEquals("[170,151.6]", line.getJSONArray("line").toString())
-        assertEquals(172.0, line.getDouble("eventualBg"), 0.0)
+        assertEquals(listOf(200.0, 110.0, 40.0), listOf("bloodSugar", "target", "correctionFactor").map(line::getDouble))
+        assertTrue("nothing of oref0's", listOf("bg", "iob", "cob", "eventualBg", "insulinReq", "reason").none(line::has))
+    }
+
+    /** Max on board is held against the pump's own figure, asked at this reading: one from before the ask is not known. */
+    @Test fun `the pump's On board counts only when it answers at this reading`() {
+        HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 1_000, 1))
+        later(5)
+        onBoard = null
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("oref0 asked") {
+            ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS) // the wait for its answers
+            asked.get() > 0
+        }
+        drawn()
+        assertNull(handed)
+        later(5)
+        onBoard = 3_500
+        reading()
+        assertEquals(3.5, handed!!, 0.0)
     }
 
     @Test fun `a forecast that cannot be worked out leaves Carbs needed`() {
@@ -511,6 +543,36 @@ class HarmonicSuggestionsTest {
         assertNull(dose)
         assertNotNull(carbs)
         assertEquals(emptyList<String>(), kinds())
+    }
+
+    /** Now's older figure would leave 2 U of room under a Max on board of 3 U; the pump's own now is over it. */
+    @Test fun `Max on board holds against the pump's On board now, not an older one`() {
+        var said: ForecastAnswer? = null
+        rule = { inputs, onBoard ->
+            val newest = inputs.glucose.single().time
+            val history = (99 downTo 0).map { Glucose(newest - Duration.ofMinutes(5L * it), 200.0 + it % 7) }
+            ForecastSuggestion.at(inputs.copy(glucose = history, settings = Oref0Settings(3.0, 3.4)), onBoard, carbsAsked = false).also { said = it }
+        }
+        onBoard = 1_000
+        reading()
+        assertTrue("$said", said is ForecastAnswer.Amount)
+        later(5)
+        onBoard = 3_500
+        reading()
+        assertEquals(ForecastAnswer.Stop.OVER_MAX_ON_BOARD, (said as ForecastAnswer.None).stop)
+        assertNull(dose)
+    }
+
+    /** The old suggestion must not stay there to deliver. */
+    @Test fun `oref0 throwing ends what was shown`() {
+        reading()
+        val shown = HarmonicSuggestions.shown!!
+        later(5)
+        throws = true
+        reading()
+        assertBothGone()
+        assertNull(deliver(shown))
+        assertTrue(bolusesSent.isEmpty())
     }
 
     /** Fetches a made-up pump's one new record: that it rejected the reading its sensor took at [sensor] on its clock. */

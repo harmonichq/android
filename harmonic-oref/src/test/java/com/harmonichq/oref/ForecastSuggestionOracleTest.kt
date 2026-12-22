@@ -56,12 +56,15 @@ class ForecastSuggestionOracleTest {
         ) = Oref0Inputs(NOW, glucose, boluses, basal, emptyList(), PROFILE, Oref0Settings(maxOnBoard, 4.0))
     }
 
+    /** The port, given oref0's insulin on board as the pump's, so both hold one figure against Max on board. */
+    private fun ours(inputs: Oref0Inputs, theirs: Oref0Suggestion) = ForecastSuggestion.at(inputs, onBoard = theirs.iob, carbsAsked = false)
+
     /** oref0 suggests nothing, for the reason [says], and the port stops at [stop]. */
     private fun bothStop(stop: Stop, says: String, inputs: Oref0Inputs) = runBlocking {
         val theirs = oref0.suggest(inputs)
         assertEquals(theirs.reason, 0.0, theirs.smbUnits, 0.0)
         assertTrue(theirs.reason, theirs.reason.contains(says))
-        val ours = ForecastSuggestion.at(inputs, theirs) as ForecastAnswer.None
+        val ours = ours(inputs, theirs) as ForecastAnswer.None
         assertEquals(stop, ours.stop)
         assertNotNull(ours.figures)
     }
@@ -71,7 +74,7 @@ class ForecastSuggestionOracleTest {
         val theirs = oref0.suggest(inputs)
         assertEquals(theirs.reason, 0.0, theirs.smbUnits, 0.0)
         assertTrue(theirs.reason, theirs.reason.contains(says))
-        val ours = ForecastSuggestion.at(inputs, theirs)
+        val ours = ours(inputs, theirs)
         assertTrue("$ours", ours is ForecastAnswer.Amount)
     }
 
@@ -79,7 +82,7 @@ class ForecastSuggestionOracleTest {
     fun aPlainRiseIsAllowedByBoth() = runBlocking {
         val theirs = oref0.suggest(inputs())
         assertTrue(theirs.reason, theirs.smbUnits > 0)
-        val ours = ForecastSuggestion.at(inputs(), theirs)
+        val ours = ours(inputs(), theirs)
         assertTrue("$ours", ours is ForecastAnswer.Amount)
     }
 
@@ -92,11 +95,11 @@ class ForecastSuggestionOracleTest {
     fun aLoneSensorsErrorValueIsNamedOnlyByThePort() = runBlocking {
         val inputs = inputs(RISE.newest(38.0))
         val theirs = oref0.suggest(inputs)
-        assertEquals(121.5, theirs.glucoseStatus!!.glucose, 0.0)
+        assertEquals(121.5, theirs.bg!!, 0.0)
         assertEquals(theirs.reason, 0.0, theirs.smbUnits, 0.0)
         assertTrue(theirs.reason, theirs.reason.contains("minGuardBG -338<75"))
         assertFalse(theirs.reason, theirs.reason.contains("CGM is calibrating"))
-        assertEquals(Stop.SENSOR_ERROR, (ForecastSuggestion.at(inputs, theirs) as ForecastAnswer.None).stop)
+        assertEquals(Stop.SENSOR_ERROR, (ours(inputs, theirs) as ForecastAnswer.None).stop)
     }
 
     @Test

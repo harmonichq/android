@@ -65,7 +65,10 @@ data class PumpProfile(val segments: List<ProfileSegment>, val insulinHours: Dou
     }
 
     /** The scheduled rate at [minute] of the day; one before midnight or past the next is taken round. */
-    fun basalRateAt(minute: Int): Double? = Math.floorMod(minute, DAY).let { m -> segments.lastOrNull { it.startMinute <= m }?.basalRate }
+    fun basalRateAt(minute: Int): Double? = segmentAt(minute)?.basalRate
+
+    /** The segment in force at [minute] of the day, taken round the same way. */
+    fun segmentAt(minute: Int): ProfileSegment? = Math.floorMod(minute, DAY).let { m -> segments.lastOrNull { it.startMinute <= m } }
 
     private companion object {
         const val DAY = 24 * 60
