@@ -38,7 +38,7 @@ class HistoryLogTypeIdTest {
 
     @Test
     fun upgradingRelabelsTheRecordsStoredUnderAnotherType() = runBlocking {
-        // seqId, pumpSid, the type version 3 stored, the record's own type
+        // seqId, pumpSid, the type version 3 stored, the first two bytes of the record's header
         val rows = listOf(
             listOf(1, sid, 71, 327),
             listOf(2, sid, 486, 230),
@@ -46,6 +46,8 @@ class HistoryLogTypeIdTest {
             listOf(4, sid, 71, 71),
             listOf(1, 165, 2, 258),
             listOf(2, 165, 399, 399),
+            // A G7 reading with a bit set above the type: it stays 399.
+            listOf(3, 165, 399, 0x1000 or 399),
         )
         context.openOrCreateDatabase(HistoryLogTable, Context.MODE_PRIVATE, null).use { db ->
             db.execSQL(
@@ -68,7 +70,7 @@ class HistoryLogTypeIdTest {
         try {
             val upgraded = rows.map { it[1] }.distinct().flatMap { db.historyLogDao().getAll(it).first() }
 
-            assertEquals(rows.map { listOf(it[0], it[1], it[3]) }, upgraded.map { listOf(it.seqId.toInt(), it.pumpSid, it.typeId) })
+            assertEquals(rows.map { listOf(it[0], it[1], it[3] and 0xFFF) }, upgraded.map { listOf(it.seqId.toInt(), it.pumpSid, it.typeId) })
             upgraded.zip(rows).forEach { (item, row) ->
                 assertArrayEquals(record(row[3], item.seqId), item.cargo)
                 assertEquals(1000L, item.pumpTimeSec)

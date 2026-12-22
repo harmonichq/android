@@ -92,6 +92,12 @@ class HistoryLogItemTest {
     }
 
     @Test
+    fun typeId_leavesOutTheHeadersTopFourBits() {
+        // A G7 reading (399) as the pump sends it, with a bit set above the type.
+        assertEquals(399, HistoryLogItem(HistoryLogParser.parse(record(0x1000 or 399, 4_251L))).typeId)
+    }
+
+    @Test
     fun typeId_isTheRecordsOwnWhenInsertedForAPump() = runBlocking {
         val repo = HistoryLogRepo(HistoryLogDummyDao(mutableListOf()))
 
