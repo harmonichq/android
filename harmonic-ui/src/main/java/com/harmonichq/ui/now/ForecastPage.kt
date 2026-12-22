@@ -28,17 +28,17 @@ import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 
 /**
- * oref0's page (#166, docs/design/oref0-on-now.md), opened from its row on Now or a card's figures.
- * Read only: its answer and a short reason, what it used, and its own text, word for word. Paused and
+ * The Forecast page (#166, #177, docs/design/oref0-on-now.md), opened from its row on Now or a card's
+ * figures. Read only: the answer and a short reason, what it used, and oref0's carbs on board. Paused and
  * No answer give their cause, and nothing follows. It sends nothing, and has no button but Back.
  */
 @Composable
-internal fun OrefPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
+internal fun ForecastPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
     KeepNowCurrent(link)
     // The clock moves each second; the page is built again only when something it shows changes.
     val shown by remember(link, pump) { derivedStateOf { shownOn(NowModel(link.state, pump.status)) } }
     Column(Modifier.fillMaxSize()) {
-        BackTopBar("oref0", onBack)
+        BackTopBar("Forecast", onBack)
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -47,45 +47,29 @@ internal fun OrefPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
             val a = shown.answer ?: return@Column
             if (a.quiet) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
             Used(a)
-            HarmonicCard {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("oref0's own text, advice only", style = HarmonicType.Secondary.copy(fontSize = 13.sp))
-                    Text(a.text, style = HarmonicType.Secondary.copy(fontSize = 14.sp, lineHeight = 20.sp, color = HarmonicColors.InkBody), modifier = Modifier.padding(top = 6.dp))
-                }
-            }
+            FromOref0(a)
         }
     }
 }
 
 /** What the page shows: [title] with its [unit], null while the first answer is worked out; when it [ran]; and [why]. */
-private data class Shown(val title: String?, val unit: String, val color: Color, val why: String?, val ran: String?, val answer: Oref0Now.Answer?)
+private data class Shown(val title: String?, val unit: String, val color: Color, val why: String?, val ran: String?, val answer: ForecastNow.Answer?)
 
 private fun shownOn(model: NowModel): Shown {
-    fun ran(s: Oref0Now.Said) = "${NowModel.at12(s.ranMs, model.state)}, ${maxOf(0L, (model.state.nowMs - s.ranMs) / 60_000)} min ago"
-    return when (val o = model.oref0) {
-        Oref0Now.Working -> Shown(null, "", HarmonicColors.Ink, null, null, null)
-        is Oref0Now.Paused -> Shown("Paused", "", HarmonicColors.Meta, o.cause.words, null, null)
-        is Oref0Now.NoAnswer -> Shown("No answer", "", HarmonicColors.Amber, o.why, ran(o), null)
-        is Oref0Now.Answer -> {
+    fun ran(s: ForecastNow.Said) = "${NowModel.at12(s.ranMs, model.state)}, ${maxOf(0L, (model.state.nowMs - s.ranMs) / 60_000)} min ago"
+    return when (val o = model.forecast) {
+        ForecastNow.Working -> Shown(null, "", HarmonicColors.Ink, null, null, null)
+        is ForecastNow.Paused -> Shown("Paused", "", HarmonicColors.Meta, o.cause.words, null, null)
+        is ForecastNow.NoAnswer -> Shown("No answer", "", HarmonicColors.Amber, o.why, ran(o), null)
+        is ForecastNow.Answer -> {
             val (title, unit) = when {
                 o.carbsNeeded > 0 -> "Carbs needed ${o.carbsNeeded}" to "g"
                 o.suggested > 0 -> "Suggested ${NowModel.hundredths(o.suggested)}" to "U"
                 else -> "No bolus" to ""
             }
-            Shown(title, unit, HarmonicColors.Ink, shortReason(o), ran(o), o)
+            Shown(title, unit, HarmonicColors.Ink, o.reason?.words, ran(o), o)
         }
     }
-}
-
-/** The first of the lock's short reasons that fits, or none. */
-private fun shortReason(a: Oref0Now.Answer): String? = when {
-    a.carbsNeeded > 0 -> "Heading low"
-    a.headingTo != null && a.target != null && a.headingTo < a.target -> "Heading below target"
-    a.suggested > 0 -> "Heading above target"
-    a.maxOnBoardReached -> "Max on board reached"
-    a.bolusJustGiven -> "Bolus just given"
-    a.stillNeeded != null && a.stillNeeded <= 0 -> "Nothing needed"
-    else -> null
 }
 
 @Composable
@@ -97,24 +81,35 @@ private fun Said(s: Shown) = HarmonicCard {
         val a = s.answer ?: return@Column
         HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
         Row(Modifier.padding(top = 12.dp)) {
-            Figure("Heading to", a.headingTo?.toString(), "mg/dL", Modifier.weight(1f))
-            if (a.carbsNeeded > 0) Figure("Low in", a.lowInMinutes?.toString(), "min", Modifier.weight(1f))
-            else Figure("Still needed", a.stillNeeded?.let { NowModel.hundredths(maxOf(0, it)) }, "U", Modifier.weight(1f))
+            if (a.carbsNeeded > 0) {
+                Figure("Heading to", a.headingTo?.toString(), "mg/dL", Modifier.weight(1f))
+                Figure("Low in", a.lowInMinutes?.toString(), "min", Modifier.weight(1f))
+            } else {
+                Figure("Lowest in the next 2 h", a.lowest?.toString(), "mg/dL", Modifier.weight(1f))
+                Figure("Still needed", a.stillNeeded?.let(NowModel::hundredths), "U", Modifier.weight(1f))
+            }
         }
     }
 }
 
-/** What oref0 worked from. Its On board counts basal above or below the profile, so it can differ from Now's. */
+/** What the answer was worked out from. Bolus insulin acting is not Now's On board, which also counts basal. */
 @Composable
-private fun Used(a: Oref0Now.Answer) = HarmonicCard {
+private fun Used(a: ForecastNow.Answer) = Figures("Used") {
+    UsedRow("Blood sugar", a.bloodSugar?.toString(), "mg/dL")
+    UsedRow("Lowest forecast", a.lowest?.toString(), "mg/dL")
+    UsedRow("Target", a.target?.toString(), "mg/dL")
+    UsedRow("Correction factor", a.correctionFactor?.let { "1 U per $it" }, "")
+    UsedRow("Bolus insulin acting", a.bolusInsulinActing?.let(NowModel::hundredths), "U")
+}
+
+@Composable
+private fun FromOref0(a: ForecastNow.Answer) = Figures("From oref0") { UsedRow("Carbs on board", a.carbsOnBoard?.toString(), "g") }
+
+@Composable
+private fun Figures(title: String, rows: @Composable () -> Unit) = HarmonicCard {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text("Used by oref0", style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
-        UsedRow("Blood sugar", a.bloodSugar?.toString(), "mg/dL")
-        UsedRow("On board", a.onBoard?.let(NowModel::hundredths), "U")
-        UsedRow("Carbs on board", a.carbsOnBoard?.toString(), "g")
-        UsedRow("Target", a.target?.toString(), "mg/dL")
-        UsedRow("Carb ratio", a.carbRatio?.let { "1 U per ${grams(it)} g" }, "")
-        UsedRow("Correction factor", a.correctionFactor?.let { "1 U per $it" }, "")
+        Text(title, style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
+        rows()
     }
 }
 

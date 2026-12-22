@@ -24,10 +24,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** oref0's row, page and forecast on Now (#166), against docs/design/oref0-on-now.md. Every value is made up. */
+/** The Forecast row, page and line on Now (#166, #177), against docs/design/oref0-on-now.md. Every value is made up. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
-class OrefOnNowTest {
+class ForecastOnNowTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
@@ -49,17 +49,17 @@ class OrefOnNowTest {
 
     private fun shown(text: String) = rule.onNodeWithText(text).assertIsDisplayed()
     private fun none(text: String) = assertEquals("\"$text\"", 0, rule.onAllNodesWithText(text).fetchSemanticsNodes().size)
-    private fun openPage() { rule.onNodeWithText("oref0").performClick(); rule.waitForIdle() }
+    private fun openPage() { rule.onNodeWithText("Forecast").performClick(); rule.waitForIdle() }
 
     @Test
     fun theRowGivesTheAnswerAndOpensThePage() {
         open()
-        shown("No bolus"); shown("128 mg/dL"); shown("Carbs on board"); shown("12 g")
+        shown("No bolus"); shown("104 mg/dL"); shown("Lowest"); shown("Carbs on board"); shown("12 g")
         openPage()
-        shown("2:27 PM, 3 min ago"); shown("Nothing needed"); shown("0.00 U")
-        shown("142 mg/dL"); shown("2.31 U"); shown("110 mg/dL"); shown("1 U per 10 g"); shown("1 U per 34")
-        shown("oref0's own text, advice only")
-        rule.onNodeWithText(noBolus().text).performScrollTo().assertIsDisplayed()
+        shown("2:27 PM, 3 min ago"); shown("Nothing needed"); shown("Lowest in the next 2 h"); shown("0.00 U")
+        shown("Used"); shown("142 mg/dL"); shown("Lowest forecast"); shown("100 mg/dL"); shown("1 U per 40"); shown("Bolus insulin acting"); shown("0.70 U")
+        shown("From oref0"); shown("12 g")
+        assertEquals("Lowest, above and under Used", 2, rule.onAllNodesWithText("104 mg/dL").fetchSemanticsNodes().size)
         none("Notifications")
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
@@ -69,16 +69,16 @@ class OrefOnNowTest {
     /** Dismissed, or its switch off: the amount stands on the row with no button. */
     @Test
     fun aDismissedSuggestionsAmountStaysOnTheRow() {
-        open(inRange().copy(oref0 = suggesting(), suggestion = suggested()))
-        shown("Suggested"); shown("Deliver"); none("oref0")
+        open(inRange().copy(forecast = suggesting(), suggestion = suggested()))
+        shown("Suggested"); shown("Deliver"); none("Forecast")
         rule.onNodeWithContentDescription("Dismiss").performClick()
-        shown("oref0"); shown("0.30 U"); shown("172 mg/dL")
+        shown("Forecast"); shown("0.30 U"); shown("164 mg/dL")
         none("Deliver"); none("Suggested")
     }
 
     @Test
     fun dismissedCarbsStayOnTheRow() {
-        open(inRange().copy(oref0 = needingCarbs(), carbsNeeded = carbsNeeded()))
+        open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()))
         shown("Carbs needed"); shown("Log")
         rule.onNodeWithContentDescription("Dismiss").performClick()
         shown("15 g carbs")
@@ -87,28 +87,28 @@ class OrefOnNowTest {
 
     @Test
     fun theCardsFiguresOpenThePage() {
-        open(inRange().copy(oref0 = suggesting(), suggestion = suggested()))
+        open(inRange().copy(forecast = suggesting(), suggestion = suggested()))
         rule.onNodeWithText("Still needed").performClick()
         rule.waitForIdle()
-        shown("Suggested 0.30 U"); shown("Heading above target"); shown("0.62 U")
+        shown("Suggested 0.30 U"); shown("Heading above target"); shown("0.90 U")
         none("Deliver")
         assertEquals(emptyList<String>(), link.sent)
     }
 
     @Test
     fun carbsNeededsPageGivesLowIn() {
-        open(inRange().copy(oref0 = needingCarbs(), carbsNeeded = carbsNeeded()))
+        open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()))
         rule.onNodeWithText("Low in").performClick()
         rule.waitForIdle()
-        shown("Carbs needed 15 g"); shown("Heading low"); shown("25 min")
+        shown("Carbs needed 15 g"); shown("Heading low"); shown("Heading to"); shown("62 mg/dL"); shown("25 min"); none("Lowest in the next 2 h")
         none("Still needed"); none("Log")
     }
 
     private val running = CurrentBolus("b1", 450, 45, Outcome.SENT, running = true)
 
-    /** Each thing that stops oref0 pauses the row and names itself on the page, with nothing after it. */
+    /** Each thing that stops the forecast pauses the row and names itself on the page, with nothing after it. */
     @Test
-    fun whatStopsOref0IsNamedOnThePage() {
+    fun whatPausesItIsNamedOnThePage() {
         open()
         openPage()
         for ((state, cause) in listOf(
@@ -118,59 +118,43 @@ class OrefOnNowTest {
             inRange().copy(bolus = running) to "Bolus running",
             inRange().copy(bolus = running.copy(outcome = Outcome.SENDING, running = false)) to "Bolus running",
             inRange().copy(bolus = running.copy(outcome = Outcome.NO_ANSWER, running = false)) to "Bolus not answered",
-            inRange().copy(oref0 = Oref0Now.Paused(Oref0Now.Cause.BolusRunning)) to "Bolus running",
-            inRange().copy(preBolus = pending()) to "Pre-bolus",
+            inRange().copy(forecast = ForecastNow.Paused(ForecastNow.Cause.BolusRunning)) to "Bolus running",
         )) {
             show(state)
             shown("Paused"); shown(cause)
-            none("Heading to"); none("Used by oref0"); none("oref0's own text, advice only")
+            none("Lowest in the next 2 h"); none("Used"); none("From oref0")
         }
         show(inRange())
         pump.status = connected().copy(connected = false)
         rule.waitForIdle()
-        shown("Paused"); shown("Pump not connected"); none("Used by oref0")
+        shown("Paused"); shown("Pump not connected"); none("Used")
     }
 
     @Test
     fun noAnswerGivesWhy() {
-        open(inRange().copy(oref0 = Oref0Now.NoAnswer(NOW_MS, NOW_MS, "Could not read the pump's history")))
+        open(inRange().copy(forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "Could not read the pump's history")))
         shown("No answer")
         openPage()
         shown("No answer"); shown("Could not read the pump's history"); shown("2:30 PM, 0 min ago")
-        none("Used by oref0")
+        none("Used")
     }
 
-    /** The lock's short reasons, the first that fits. */
+    /** Each of the lock's short reasons in its words, and none when none fits. */
     @Test
-    fun theShortReasonIsTheFirstThatFits() {
-        val base = noBolus().copy(headingTo = 150, stillNeeded = 40)
-        val reasons = listOf("Heading low", "Heading below target", "Heading above target", "Max on board reached", "Bolus just given", "Nothing needed")
+    fun thePageGivesTheShortReason() {
+        val words = listOf("Heading low", "Heading below target", "Heading above target", "Max on board reached", "Bolus just given", "Nothing needed")
+        assertEquals(words, ForecastNow.Reason.entries.map { it.words })
         open()
         openPage()
-        for ((answer, reason) in listOf(
-            needingCarbs() to "Heading low",
-            base.copy(headingTo = 109, stillNeeded = 0) to "Heading below target",
-            base.copy(suggested = 5, maxOnBoardReached = true) to "Heading above target",
-            base.copy(maxOnBoardReached = true, bolusJustGiven = true) to "Max on board reached",
-            base.copy(bolusJustGiven = true, stillNeeded = 0) to "Bolus just given",
-            base.copy(stillNeeded = 0) to "Nothing needed",
-            base to null,
-        )) {
-            show(inRange().copy(oref0 = answer))
-            for (r in reasons) if (r == reason) shown(r) else none(r)
+        for (reason in ForecastNow.Reason.entries + null) {
+            show(inRange().copy(forecast = noBolus().copy(reason = reason)))
+            for (w in words) if (w == reason?.words) shown(w) else none(w)
         }
     }
 
     @Test
-    fun stillNeededIsNeverUnderZero() {
-        open(inRange().copy(oref0 = noBolus().copy(headingTo = 90, stillNeeded = -59)))
-        openPage()
-        shown("0.00 U")
-    }
-
-    @Test
     fun inSleepThePageSaysItsNotificationsAreOff() {
-        open(inRange().copy(oref0 = noBolus().copy(quiet = true)))
+        open(inRange().copy(forecast = noBolus().copy(quiet = true)))
         openPage()
         shown("Notifications"); shown("Off for Sleep")
     }
@@ -181,25 +165,25 @@ class OrefOnNowTest {
         rule.mainClock.autoAdvance = false
         val ten = 10 * 60_000L
         val answer = noBolus().copy(readingMs = NOW_MS - ten)
-        open(inRange().copy(oref0 = answer, forecastOnChart = true))
+        open(inRange().copy(forecast = answer, forecastOnChart = true))
         rule.mainClock.advanceTimeBy(500)
         shown("No bolus")
         rule.onNodeWithContentDescription("Glucose, 3 hours, forecast").assertIsDisplayed()
         show(link.state.copy(nowMs = NOW_MS + 1))
-        none("No bolus"); none("128 mg/dL")
+        none("No bolus"); none("104 mg/dL")
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
         show(link.state.copy(nowMs = NOW_MS))
-        rule.onNodeWithText("oref0").performClick()
+        rule.onNodeWithText("Forecast").performClick()
         rule.mainClock.advanceTimeBy(1_000)
-        shown("Used by oref0")
+        shown("Used")
         show(link.state.copy(nowMs = NOW_MS + 1))
-        none("Used by oref0"); none("Nothing needed")
+        none("Used"); none("Nothing needed")
     }
 
     /** Nor does a card: with an old reading or no pump, its Deliver and its amount are gone. */
     @Test
     fun noCardStandsOnAnOldReadingOrWithoutThePump() {
-        val live = inRange().copy(oref0 = suggesting(), suggestion = suggested())
+        val live = inRange().copy(forecast = suggesting(), suggestion = suggested())
         open(live)
         shown("Deliver")
         show(live.copy(readings = day(142, lastAgoMin = 11)))
@@ -217,27 +201,29 @@ class OrefOnNowTest {
     /** A bolus starting leaves Carbs needed, as before #166. */
     @Test
     fun aBolusRunningLeavesCarbsNeeded() {
-        open(inRange().copy(oref0 = needingCarbs(), carbsNeeded = carbsNeeded(), bolus = running))
+        open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded(), bolus = running))
         shown("Carbs needed"); shown("Log")
     }
 
     @Test
     fun aPendingPreBolusTakesTheRowsPlace() {
-        open(inRange().copy(oref0 = suggesting(), suggestion = suggested(), preBolus = pending()))
+        open(inRange().copy(forecast = suggesting(), suggestion = suggested(), preBolus = pending()))
         shown("Finish")
-        none("oref0"); none("Deliver")
+        none("Forecast"); none("Deliver")
+        show(link.state.copy(forecastOnChart = true))
+        rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
     }
 
-    /** oref0 cannot dose: in every state, a tap on the row and the whole page behind it send nothing. */
+    /** Neither can dose: in every state, a tap on the row and the whole page behind it send nothing. */
     @Test
     fun theRowAndThePageSendNothing() {
         rule.mainClock.autoAdvance = false
         open()
         rule.mainClock.advanceTimeBy(500)
-        for (o in listOf(noBolus(), suggesting(), needingCarbs(), Oref0Now.Working, Oref0Now.Paused(Oref0Now.Cause.BolusRunning), Oref0Now.NoAnswer(NOW_MS, NOW_MS, "made up"))) {
-            show(inRange().copy(oref0 = o))
+        for (o in listOf(noBolus(), suggesting(), needingCarbs(), ForecastNow.Working, ForecastNow.Paused(ForecastNow.Cause.BolusRunning), ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up"))) {
+            show(inRange().copy(forecast = o))
             none("Deliver")
-            rule.onNodeWithText("oref0").performClick()
+            rule.onNodeWithText("Forecast").performClick()
             rule.mainClock.advanceTimeBy(1_000)
             none("Deliver"); none("Bolus"); none("Log")
             rule.onNodeWithContentDescription("Back").performClick()
@@ -257,7 +243,7 @@ class OrefOnNowTest {
             rule.onNodeWithContentDescription("Glucose, $h hours$says").assertIsDisplayed()
         }
         rule.onNodeWithText("3h").performClick()
-        show(inRange().copy(forecastOnChart = true, oref0 = noBolus().copy(forecast = Forecast())))
+        show(inRange().copy(forecastOnChart = true, forecast = noBolus().copy(line = emptyList())))
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
         show(inRange().copy(forecastOnChart = true, bolus = running))
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
@@ -278,21 +264,21 @@ class OrefOnNowTest {
         open()
         fun seconds() = built {
             for (s in 1..59) {
-                val o = link.state.oref0
-                link.state = link.state.copy(nowMs = NOW_MS + s * 1_000L, oref0 = if (o is Oref0Now.Answer) o.copy(forecast = o.forecast.copy()) else o)
+                val o = link.state.forecast
+                link.state = link.state.copy(nowMs = NOW_MS + s * 1_000L, forecast = if (o is ForecastNow.Answer) o.copy(line = o.line.toList()) else o)
                 rule.waitForIdle()
             }
         }
         for (s in listOf(
             inRange(),
             inRange().copy(forecastOnChart = true),
-            inRange().copy(oref0 = suggesting(), suggestion = suggested()),
-            inRange().copy(oref0 = needingCarbs(), carbsNeeded = carbsNeeded()),
-            inRange().copy(oref0 = Oref0Now.NoAnswer(NOW_MS, NOW_MS, "made up")),
-            inRange().copy(oref0 = Oref0Now.Paused(Oref0Now.Cause.BolusRunning)),
+            inRange().copy(forecast = suggesting(), suggestion = suggested()),
+            inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()),
+            inRange().copy(forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")),
+            inRange().copy(forecast = ForecastNow.Paused(ForecastNow.Cause.BolusRunning)),
         )) {
             link.state = s
-            assertEquals("${s.oref0::class.simpleName}", 0L, seconds())
+            assertEquals("${s.forecast::class.simpleName}", 0L, seconds())
         }
         link.state = inRange()
         openPage()

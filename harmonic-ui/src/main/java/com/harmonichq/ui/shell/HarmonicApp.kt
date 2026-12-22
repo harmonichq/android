@@ -61,11 +61,11 @@ import com.harmonichq.ui.insights.PreviousPage
 import com.harmonichq.ui.insights.SnoozedPage
 import com.harmonichq.ui.insights.WatchedChangePage
 import com.harmonichq.ui.now.KeepNowCurrent
+import com.harmonichq.ui.now.ForecastPage
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowPage
 import com.harmonichq.ui.now.NowPanelHost
 import com.harmonichq.ui.now.NowPanels
-import com.harmonichq.ui.now.OrefPage
 import com.harmonichq.ui.overview.OverviewLink
 import com.harmonichq.ui.overview.OverviewPage
 import com.harmonichq.ui.pump.BeforeYouPairPage
@@ -98,7 +98,7 @@ private const val PREVIOUS = "insights-previous"
 private const val SNOOZED = "insights-snoozed"
 private const val TANDEM_SOURCE = "tandem-source"
 private const val SUGGESTIONS = "suggestions"
-private const val OREF0 = "oref0"
+private const val FORECAST = "forecast"
 private const val PRE_BOLUS_TARGET = "pre-bolus-target"
 
 /**
@@ -117,7 +117,7 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  *
  * [now] feeds Now with [pump], and its Bolus and Log carbs panels, which slide up over the tabs too.
  * Now's reading and its "Pump not connected" each switch to the Devices tab, so Back returns to Now.
- * Its oref0 row, and oref0's cards, open the oref0 page.
+ * Its Forecast row, and the suggestion's and Carbs needed's cards, open the Forecast page.
  *
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
@@ -202,7 +202,7 @@ fun HarmonicApp(
                                     when (t) {
                                         Tab.Now -> NowPage(
                                             now, pump, panels, onSettings, onDevices = { navController.selectTab(Tab.Devices) },
-                                            onOref0 = { navController.navigate(OREF0) },
+                                            onForecast = { navController.navigate(FORECAST) },
                                         )
                                         Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
                                         Tab.Overview -> OverviewPage(overview, onSettings)
@@ -222,7 +222,7 @@ fun HarmonicApp(
                                     }
                                 }
                             }
-                            page(OREF0) { OrefPage(now, pump, onBack = { navController.popBackStack() }) }
+                            page(FORECAST) { ForecastPage(now, pump, onBack = { navController.popBackStack() }) }
                             page(BEFORE_YOU_PAIR) {
                                 BeforeYouPairPage(onBack = { navController.popBackStack() }, onNext = { navController.navigate(PAIR_PUMP) })
                             }
@@ -347,7 +347,7 @@ private class Place(val tab: Tab?, val depth: Int)
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
     WATCHED, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
     DAY_CHART -> Place(Tab.Day, 1)
-    OREF0 -> Place(Tab.Now, 1)
+    FORECAST -> Place(Tab.Now, 1)
     BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)
     PAIR_PUMP -> Place(Tab.Devices, 2)
     PAIR_SENSOR -> Place(Tab.Devices, 1)

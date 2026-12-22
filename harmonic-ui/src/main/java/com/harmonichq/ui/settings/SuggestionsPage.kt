@@ -26,10 +26,10 @@ import com.harmonichq.ui.theme.HarmonicType
 import java.math.BigDecimal
 
 /**
- * oref0's suggestions as Settings sees them: whether suggested [boluses] and [carbs] needed each show a
- * card and a notification (off until he turns them on), the most insulin on board oref0 may suggest up
+ * The suggestions as Settings sees them: whether suggested [boluses] and [carbs] needed each show a
+ * card and a notification (off until he turns them on), the most insulin on board a suggestion may go up
  * to ([maxOnBoardHundredths], its max_iob), the largest one suggestion may be, in minutes of basal
- * ([largestMinutes]), and whether Now's chart draws oref0's [forecast].
+ * ([largestMinutes]), and whether Now's chart draws the [forecast].
  */
 data class SuggestionSettings(
     val boluses: Boolean = false,
@@ -47,7 +47,7 @@ data class SuggestionSettings(
     }
 }
 
-/** Settings' link to oref0's suggestions. [settings] is read during composition: back it with Compose state. */
+/** Settings' link to the suggestions. [settings] is read during composition: back it with Compose state. */
 interface SuggestionsLink {
     val settings: SuggestionSettings
     fun turnBoluses(on: Boolean)
@@ -57,7 +57,7 @@ interface SuggestionsLink {
 
 /**
  * Settings → Suggestions (#166): Boluses and Carbs, a switch each; Max on board and Largest; then
- * Forecast on chart. Nothing dims: oref0's row on Now uses both limits whatever the switches say.
+ * Forecast on chart. Nothing dims: the Forecast row on Now uses both limits whatever the switches say.
  * No setting here delivers without a tap.
  */
 @Composable
