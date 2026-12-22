@@ -152,14 +152,14 @@ private fun NowCard(model: NowModel, link: NowLink, panels: NowPanels, onForecas
                     val c = part.carbs
                     CardPart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { link.dismiss(c) }) {
                         Box(Modifier.weight(1f)) { if (c.lowInMinutes != null) LowTag(c.lowInMinutes, onForecast) }
-                        CardButton("Log", ButtonKind.MealTinted, enabled = true) { panels.openLog(c) }
+                        CardButton("Log", ButtonKind.Log, enabled = true) { panels.openLog(c) }
                     }
                 }
                 is Part.Suggested -> {
                     val s = part.suggestion
                     CardPart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { link.dismiss(s) }) {
                         Box(Modifier.weight(1f)) { if (s.stillNeeded != null) Needed(s.stillNeeded, onForecast) }
-                        CardButton("Deliver", ButtonKind.DoseTinted, model.deliverable) { panels.deliver(s) }
+                        CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { panels.deliver(s) }
                     }
                 }
                 is Part.Pending -> {
