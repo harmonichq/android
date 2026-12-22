@@ -19,11 +19,14 @@ import org.json.JSONObject
 import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.bolus.Answer
+import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.bolus.ControlX2PumpLink as BolusPump
 import com.harmonichq.bolus.Outcome
+import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose as Feed
+import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.oref.Bolus
 import com.harmonichq.oref.CarbsChange
 import com.harmonichq.oref.CarbsLive
@@ -34,9 +37,11 @@ import com.harmonichq.oref.Live
 import com.harmonichq.oref.Moment
 import com.harmonichq.oref.Oref0
 import com.harmonichq.oref.Oref0History
+import com.harmonichq.oref.Oref0Inputs
 import com.harmonichq.oref.Oref0Settings
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.clock.PumpClock
+import com.harmonichq.oref.Reading
 import com.harmonichq.oref.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.Suggestion
@@ -85,22 +90,54 @@ import java.util.UUID
  *
  * Carbs needed rides on the same answers ([shownCarbs]): oref0's carbs while its forecast goes low
  * even with the basal cut, on Now and in its own notification on the same channel, which alerts once
- * when it starts. Dismiss hides it until oref0 stops asking; it doses nothing.
+ * when it starts. Dismiss hides it until oref0 stops asking, or asks for well over that; it doses nothing.
+ *
+ * Both go ten minutes after the reading they stand on, or once the pump is not connected, at the next
+ * look ([expire]); an old one is off Now at once.
  */
 object HarmonicSuggestions {
-    /** The live suggestion as Now shows it: null with none, or a dismissed one. Read on the main thread. */
-    var shown by mutableStateOf<Suggestion?>(null)
-        private set
+    /** The live suggestion as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
+    val shown: Suggestion? get() = drawn?.takeIf { suggestions.good(outside.now()) }
+    private var drawn by mutableStateOf<Suggestion?>(null)
 
-    /** Carbs needed as Now shows it: null with none, or a dismissed one. Read on the main thread. */
-    var shownCarbs by mutableStateOf<CarbsNeeded?>(null)
-        private set
+    /** Carbs needed as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
+    val shownCarbs: CarbsNeeded? get() = drawnCarbs?.takeIf { suggestions.good(outside.now()) }
+    private var drawnCarbs by mutableStateOf<CarbsNeeded?>(null)
 
     private val lock = Mutex()
     private var scope: CoroutineScope? = null
     private var oref0: Oref0? = null
     private var appContext: Context? = null
-    private val suggestions = Suggestions(ask = { inputs -> oref0().suggest(inputs) })
+
+    /** What this works from: the app's own, or a test's after [useForTesting]. */
+    internal class Sources(
+        val now: () -> Instant = Instant::now,
+        val feed: (Context) -> GlucoseFeed = Feed::feed,
+        val pump: PumpLink = BolusPump,
+        val askPump: (Context, List<Message>) -> Unit = { app, messages -> pumpCommands(app)(SendType.BUST_CACHE, messages) },
+        val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
+        val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Oref0Inputs? = ::inputs,
+        val ask: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
+    )
+
+    private var outside = Sources()
+    private var suggestions = suggestions()
+    private fun suggestions() = Suggestions(ask = { outside.ask(it) })
+
+    /** Stops it and forgets everything, then works from [sources]. */
+    internal fun useForTesting(sources: Sources) {
+        stop()
+        outside = sources
+        suggestions = suggestions()
+        sleep = null
+        lastBolus = null
+        pumpBolusing = null
+        notifiedRun = null
+        Settings.forget()
+    }
+
+    /** Held while a reading is worked out. */
+    private val asking = Mutex()
 
     /** The last Sleep answer from the pump, and when it came. */
     @Volatile private var sleep: Pair<Boolean, Long>? = null
@@ -118,13 +155,23 @@ object HarmonicSuggestions {
         appContext = app
         channel(app)
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope = it }
-        val feed = Feed.feed(app)
+        // What stood when it stopped may have turned old, and what an earlier process left up is not live here.
+        settled(app, suggestions.expire(outside.now(), outside.pump.connected))
+        show(app)
+        showCarbs(app)
+        val feed = outside.feed(app)
+        s.launch {
+            while (true) {
+                delay(EXPIRE_EVERY_MS)
+                expire(app)
+            }
+        }
         s.launch {
             var lastMs = 0L
             feed.changes.collect { reading ->
                 if (reading == null || reading.timeMs <= lastMs) return@collect
                 lastMs = reading.timeMs
-                runCatching { onReading(app) }.onFailure { Timber.e(it, "HarmonicSuggestions: a reading was not worked out") }
+                runCatching { asking.withLock { onReading(app) } }.onFailure { Timber.e(it, "HarmonicSuggestions: a reading was not worked out") }
             }
         }
     } catch (e: Exception) {
@@ -135,25 +182,27 @@ object HarmonicSuggestions {
     fun onPumpMessage(message: Message) {
         when (message) {
             is ControlIQInfoAbstractResponse ->
-                sleep = (message.currentUserModeType == ControlIQInfoAbstractResponse.UserModeType.SLEEP) to System.currentTimeMillis()
+                sleep = (message.currentUserModeType == ControlIQInfoAbstractResponse.UserModeType.SLEEP) to outside.now().toEpochMilli()
             is LastBolusStatusAbstractResponse -> lastBolus = message.takeIf { it.timestamp > 0 && it.deliveredVolume > 0 }
-                ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0) } to System.currentTimeMillis()
+                ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0) } to outside.now().toEpochMilli()
             is CurrentBolusStatusResponse -> {
                 val running = message.status == CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING ||
                     message.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING
-                pumpBolusing = running to System.currentTimeMillis()
+                pumpBolusing = running to outside.now().toEpochMilli()
                 if (running) onBolusStarted()
             }
-            is BolusPermissionResponse -> if (message.isPermissionGranted) onBolusStarted()
+            is BolusPermissionResponse -> if (message.isPermissionGranted) onBolusStarted(permitted = true)
             is InitiateBolusResponse -> if (message.wasBolusInitiated()) onBolusStarted()
         }
+        // The 30-second look stops while the phone sleeps, so what has turned old also goes when the pump is heard from.
+        if (!suggestions.good(outside.now())) appContext?.let { app -> scope?.launch { expire(app) } }
     }
 
     /** A bolus started, from the phone, the watch or the pump: the live suggestion goes at once. */
-    private fun onBolusStarted() {
+    private fun onBolusStarted(permitted: Boolean = false) {
         bolusStarts++
-        val change = suggestions.bolusStarted()
-        if (change is Change.Ended) scope?.launch { record(appContext ?: return@launch, "withdrawn", change.live); show(appContext ?: return@launch, null) }
+        val change = suggestions.bolusStarted(permitted)
+        if (change is Change.Ended) scope?.launch { record(appContext ?: return@launch, "withdrawn", change.live); show(appContext ?: return@launch) }
     }
 
     /** A bolus as the pump dates it: seconds since 2008 on its own wall clock. */
@@ -163,8 +212,8 @@ object HarmonicSuggestions {
     fun stop() {
         scope?.let { (it.coroutineContext[Job])?.cancel() }
         scope = null
-        shown = null
-        shownCarbs = null
+        drawn = null
+        drawnCarbs = null
     }
 
     /** Settings' link: the switch and its two values, kept in the app's preferences. */
@@ -172,17 +221,21 @@ object HarmonicSuggestions {
 
     /**
      * Deliver, from Now or the notification ([from]): one bolus of [suggestion]'s units, only if it
-     * is still the live amount and a bolus may be sent now. Null, with nothing sent, otherwise.
+     * is still the live amount and a bolus may be sent now. Null, with nothing sent, otherwise. One
+     * that came back Not sent leaves the suggestion live, to deliver again, while it is still current.
      */
     suspend fun deliver(context: Context, suggestion: Suggestion, from: String): Answer? {
         val app = context.applicationContext
-        val requests = HarmonicBolus.requests(app) ?: return null
-        if (!Prefs(app).insulinDeliveryActions() || !BolusPump.connected || busy(app)) return null
-        val live = lock.withLock { suggestions.take(suggestion.id) } ?: return null
-        withContext(Dispatchers.Main) { show(app, null) }
+        val requests = outside.requests(app) ?: return null
+        if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app)) return null
+        val live = lock.withLock { suggestions.take(suggestion.id, outside.now()) } ?: return null
+        withContext(Dispatchers.Main) { show(app) }
+        NotificationManagerCompat.from(app).cancel(NOT_SENT_NOTIFICATION_ID)
         val id = UUID.randomUUID().toString()
-        val answer = withContext(Dispatchers.IO) { requests.bolus(id, System.currentTimeMillis() / 1000, live.hundredths, 0) }
-        record(app, "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
+        val answer = withContext(Dispatchers.IO) { requests.bolus(id, outside.now().epochSecond, live.hundredths, 0) }
+        val notSent = answer.outcome == Outcome.NOT_SENT
+        record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
+        if (notSent && lock.withLock { suggestions.notSent(live.id) }) withContext(Dispatchers.Main) { show(app) }
         return answer
     }
 
@@ -190,30 +243,30 @@ object HarmonicSuggestions {
     suspend fun dismiss(context: Context, id: String) {
         val app = context.applicationContext
         val live = lock.withLock { if (suggestions.dismiss(id)) suggestions.live else null } ?: return
-        withContext(Dispatchers.Main) { show(app, null) }
+        withContext(Dispatchers.Main) { show(app) }
         record(app, "dismissed", live)
     }
 
-    /** Dismiss on Carbs needed, from Now or the notification: hides it until oref0 stops asking. */
+    /** Dismiss on Carbs needed, from Now or the notification: hides it until oref0 stops asking, or asks for well over that. */
     suspend fun dismissCarbs(context: Context, id: String) {
         val app = context.applicationContext
         val live = lock.withLock { if (suggestions.dismissCarbs(id)) suggestions.carbs else null } ?: return
-        withContext(Dispatchers.Main) { showCarbs(app, null) }
+        withContext(Dispatchers.Main) { showCarbs(app) }
         recordCarbs(app, "dismissed", live)
     }
 
     private suspend fun onReading(app: Context) {
         val settings = Settings.of(app).settings
         val startsBefore = bolusStarts
-        val asked = System.currentTimeMillis()
+        val asked = outside.now().toEpochMilli()
         if (settings.on) askPump(app, asked)
-        val now = Instant.now()
+        val now = outside.now()
         val clock = clock(app, now)
         val moment = Moment(
             now = now,
             on = settings.on,
             sleep = sleep?.takeIf { now.toEpochMilli() - it.second <= SLEEP_GOOD_FOR_MS }?.first ?: true,
-            pumpConnected = BolusPump.connected,
+            pumpConnected = outside.pump.connected,
             // Requested through delivered, from any source; or one started while the pump was asked.
             bolusBusy = busy(app) || pumpBolusing?.takeIf { it.second >= asked }?.first != false || bolusStarts != startsBefore,
             lastBolus = lastBolusSince(asked, clock),
@@ -221,16 +274,34 @@ object HarmonicSuggestions {
             preBolus = withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, now.toEpochMilli()) }.getOrNull() } != null,
         ).let { m ->
             // The store is read only when its inputs would be used.
-            if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { inputs(app, now, settings, clock) }) else m
+            if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }) else m
         }
-        val reading = lock.withLock { withContext(Dispatchers.Default) { suggestions.read(moment) } }
-        carbs(app, reading.carbs)
-        when (val change = reading.bolus) {
-            is Change.Started -> { record(app, "offered", change.live); show(app, change.live, alert = true) }
-            is Change.Updated -> { record(app, "offered", change.live); show(app, change.live, alert = notifiedRun != change.live.runId) }
-            is Change.Ended -> { record(app, "lapsed", change.live); show(app, null) }
+        settled(app, lock.withLock {
+            // The switch as it stands now: turned off while the pump was asked, it has ended both runs.
+            val on = Settings.of(app).settings.on
+            // A bolus started while the store was read is not in its inputs.
+            val busy = moment.bolusBusy || bolusStarts != startsBefore
+            withContext(Dispatchers.Default) { suggestions.read(moment.copy(on = on, bolusBusy = busy)) }
+        })
+    }
+
+    /** What became of the two runs, recorded and shown. */
+    private fun settled(app: Context, r: Reading) {
+        carbs(app, r.carbs)
+        when (val change = r.bolus) {
+            is Change.Started -> { record(app, "offered", change.live); show(app) }
+            is Change.Updated -> { record(app, "offered", change.live); show(app) }
+            is Change.Ended -> { record(app, "lapsed", change.live); show(app) }
             Change.Nothing -> {}
         }
+    }
+
+    /**
+     * Ends what has turned old, or all of it with the pump not connected. Not while a reading is
+     * worked out: it settles both itself.
+     */
+    private suspend fun expire(app: Context) {
+        if (!asking.isLocked) settled(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
     }
 
     /**
@@ -242,14 +313,14 @@ object HarmonicSuggestions {
     suspend fun compare(context: Context, grams: Int): Result<Oref0Suggestion> {
         val app = context.applicationContext
         val settings = Settings.of(app).settings
-        val asked = System.currentTimeMillis()
+        val asked = outside.now().toEpochMilli()
         askPump(app, asked)
-        val now = Instant.now()
+        val now = outside.now()
         val clock = clock(app, now) ?: return cannot("Could not read the pump's clock")
         val last = lastBolusSince(asked, clock)
         if (last == LastBolus.Unknown) return cannot("Could not read the pump's last bolus")
-        val inputs = withContext(Dispatchers.IO) { inputs(app, now, settings, clock) } ?: return cannot("Could not read the pump's history")
-        val moment = Moment(now, settings.on, sleep = false, pumpConnected = BolusPump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
+        val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) } ?: return cannot("Could not read the pump's history")
+        val moment = Moment(now, settings.on, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
         val answer = lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams) } }
         return answer?.let { Result.success(it) } ?: cannot("Could not read the pump's history")
     }
@@ -275,10 +346,10 @@ object HarmonicSuggestions {
      * and gives it a few seconds to answer all four.
      */
     private suspend fun askPump(app: Context, asked: Long) {
-        if (!BolusPump.connected) return
-        val api = BolusPump.apiVersion
-        pumpCommands(app)(
-            SendType.BUST_CACHE,
+        if (!outside.pump.connected) return
+        val api = outside.pump.apiVersion
+        outside.askPump(
+            app,
             listOf(ControlIQInfoRequestBuilder.create(api), LastBolusStatusRequestBuilder.create(api), TimeSinceResetRequest(), CurrentBolusStatusRequest()),
         )
         repeat(10) {
@@ -307,7 +378,7 @@ object HarmonicSuggestions {
                     }
                 }
             }
-            val dexcom = Feed.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
+            val dexcom = outside.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
                 .mapNotNull { r -> r.mgdl?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
             val history = Oref0History.read(store, clock.zone, now, now)
             val inputs = history.inputsAt(now, Oref0Settings(0.0, 0.0), dexcom) ?: return@runCatching null
@@ -321,7 +392,7 @@ object HarmonicSuggestions {
 
     /** A bolus is running, being sent or canceled, or has no answer. */
     private fun busy(app: Context): Boolean {
-        val b = HarmonicBolus.requests(app)?.current() ?: return false
+        val b = outside.requests(app)?.current() ?: return false
         return b.running || b.outcome in setOf(Outcome.SENDING, Outcome.NO_ANSWER, Outcome.CANCELING, Outcome.CANCEL_NO_ANSWER)
     }
 
@@ -331,14 +402,17 @@ object HarmonicSuggestions {
     @Volatile private var notifiedRun: String? = null
 
     /**
-     * Shows [live] on Now and in the notification, or takes both away; a dismissed one shows nowhere,
-     * and a quiet one on Now only.
+     * Shows the live suggestion on Now and in the notification, or takes both away; a dismissed one
+     * shows nowhere, and a quiet one on Now only. It reads what is live now, not what the caller saw,
+     * so a run that ended meanwhile is never drawn again. Call it on the main thread.
      */
-    private fun show(app: Context, live: Live?, alert: Boolean = false) {
+    private fun show(app: Context) {
+        val live = suggestions.live
         val s = live?.takeIf { !it.dismissed }?.let { Suggestion(it.id, it.hundredths, it.headingTo, it.stillNeeded) }
-        shown = s
+        drawn = s
         val nm = NotificationManagerCompat.from(app)
         if (s == null || live.quiet) return nm.cancel(NOTIFICATION_ID)
+        val alert = notifiedRun != live.runId
         notifiedRun = live.runId
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val amount = "${units(s.hundredths)} U"
@@ -359,6 +433,21 @@ object HarmonicSuggestions {
         nm.notify(NOTIFICATION_ID, n)
     }
 
+    /** The notification's Deliver came back Not sent: said once, in the Bolus panel's words, until he taps or clears it, or delivers again. */
+    private fun showNotSent(app: Context, s: Suggestion) {
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val n = NotificationCompat.Builder(app, CHANNEL)
+            .setSmallIcon(R.drawable.bolus_icon)
+            .setContentTitle("Not sent")
+            .setContentText("${units(s.hundredths)} U")
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(app, 0, app.packageManager.getLaunchIntentForPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE))
+            .build()
+        NotificationManagerCompat.from(app).notify(NOT_SENT_NOTIFICATION_ID, n)
+    }
+
     private fun action(app: Context, what: String, s: Suggestion) = PendingIntent.getBroadcast(
         app, what.hashCode(),
         Intent(app, Actions::class.java).setAction(what).putExtra(Actions.ID, s.id).putExtra(Actions.HUNDREDTHS, s.hundredths),
@@ -374,7 +463,7 @@ object HarmonicSuggestions {
     private fun record(app: Context, kind: String, live: Live, more: JSONObject.() -> Unit = {}) = runCatching {
         val a = live.answer
         SuggestionRecord.append(app, JSONObject().apply {
-            put("t", System.currentTimeMillis())
+            put("t", outside.now().toEpochMilli())
             put("run", live.runId)
             put("id", live.id)
             put("kind", kind)
@@ -392,17 +481,17 @@ object HarmonicSuggestions {
     /** What a reading did to Carbs needed, kept and shown as a suggestion is. */
     private fun carbs(app: Context, change: CarbsChange) {
         when (change) {
-            is CarbsChange.Started -> { recordCarbs(app, "offered", change.live); showCarbs(app, change.live, alert = true) }
-            is CarbsChange.Updated -> { recordCarbs(app, "offered", change.live); showCarbs(app, change.live, alert = false) }
-            is CarbsChange.Ended -> { recordCarbs(app, "lapsed", change.live); showCarbs(app, null) }
+            is CarbsChange.Started -> { recordCarbs(app, "offered", change.live); showCarbs(app, alert = true) }
+            is CarbsChange.Updated -> { recordCarbs(app, "offered", change.live); showCarbs(app) }
+            is CarbsChange.Ended -> { recordCarbs(app, "lapsed", change.live); showCarbs(app) }
             CarbsChange.Nothing -> {}
         }
     }
 
-    /** Shows [live] on Now and in its notification, or takes both away; a dismissed one shows nowhere. */
-    private fun showCarbs(app: Context, live: CarbsLive?, alert: Boolean = false) {
-        val c = live?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.headingTo, it.lowInMinutes) }
-        shownCarbs = c
+    /** Shows the live Carbs needed on Now and in its notification, or takes both away, as [show] does. */
+    private fun showCarbs(app: Context, alert: Boolean = false) {
+        val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.headingTo, it.lowInMinutes) }
+        drawnCarbs = c
         val nm = NotificationManagerCompat.from(app)
         if (c == null) return nm.cancel(CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -430,7 +519,7 @@ object HarmonicSuggestions {
     private fun recordCarbs(app: Context, kind: String, live: CarbsLive) = runCatching {
         val a = live.answer
         SuggestionRecord.append(app, JSONObject().apply {
-            put("t", System.currentTimeMillis())
+            put("t", outside.now().toEpochMilli())
             put("what", "carbs")
             put("run", live.runId)
             put("id", live.id)
@@ -451,9 +540,7 @@ object HarmonicSuggestions {
     /** Ends a live suggestion now, as a reading that suggests nothing would. */
     private fun end(app: Context) {
         scope?.launch {
-            val r = lock.withLock { suggestions.read(Moment(Instant.now(), false, false, false, false, LastBolus.Unknown, null)) }
-            (r.bolus as? Change.Ended)?.let { record(app, "lapsed", it.live); show(app, null) }
-            carbs(app, r.carbs)
+            settled(app, lock.withLock { suggestions.read(Moment(outside.now(), false, false, false, false, LastBolus.Unknown, null)) })
         }
     }
 
@@ -466,7 +553,7 @@ object HarmonicSuggestions {
             CoroutineScope(Dispatchers.Main).launch {
                 try {
                     when (intent.action) {
-                        DELIVER -> deliver(context, s, from = "notification")
+                        DELIVER -> if (deliver(context, s, from = "notification")?.outcome == Outcome.NOT_SENT) showNotSent(context, s)
                         DISMISS -> dismiss(context, id)
                         DISMISS_CARBS -> dismissCarbs(context, id)
                     }
@@ -506,6 +593,7 @@ object HarmonicSuggestions {
         companion object {
             private var instance: Settings? = null
             fun of(app: Context) = instance ?: Settings(app).also { instance = it }
+            fun forget() { instance = null }
         }
     }
 
@@ -515,6 +603,9 @@ object HarmonicSuggestions {
     private const val CHANNEL = "harmonic-suggestions"
     private const val NOTIFICATION_ID = 5301
     private const val CARBS_NOTIFICATION_ID = 5302
+    private const val NOT_SENT_NOTIFICATION_ID = 5303
+    /** How often what has turned old is looked for while the phone is awake. */
+    private const val EXPIRE_EVERY_MS = 30_000L
     /** A Sleep answer older than this counts as none: with no answer, nothing is suggested. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
     /** The pump's clock drifts minutes a month: a measurement this old still places its times. */

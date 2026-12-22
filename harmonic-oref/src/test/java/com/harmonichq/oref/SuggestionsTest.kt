@@ -11,7 +11,7 @@ import java.time.Instant
 /** When a suggestion starts, updates, ends, is dismissed and is delivered, with oref0's answers made up. */
 class SuggestionsTest {
     private val now = Instant.parse("2026-03-10T22:00:00Z")
-    private val inputs = Oref0Inputs(now, emptyList(), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList(), 5.0), Oref0Settings(10.0, 4.0))
+    private val inputs = Oref0Inputs(now, listOf(Glucose(now.minusSeconds(60), 142.0)), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList(), 5.0), Oref0Settings(10.0, 4.0))
     private var units = 0.3
     private var error: String? = null
     private var carbs: CarbsReq? = null
@@ -29,6 +29,7 @@ class SuggestionsTest {
         lastBolus: LastBolus = LastBolus.None,
         inputs: Oref0Inputs? = this.inputs,
         preBolus: Boolean = false,
+        now: Instant = this.now,
     ) = Moment(now, on, sleep, connected, busy, lastBolus, inputs, preBolus)
 
     private fun at(m: Moment = moment()) = runBlocking { s.at(m) }
@@ -104,7 +105,7 @@ class SuggestionsTest {
         assertTrue(s.dismiss(first.id))
         val next = (at() as Change.Updated).live
         assertTrue(next.dismissed)
-        assertNull("a dismissed suggestion cannot be delivered", s.take(next.id))
+        assertNull("a dismissed suggestion cannot be delivered", s.take(next.id, now))
         units = 0.0
         at()
         units = 0.3
@@ -112,12 +113,177 @@ class SuggestionsTest {
         assertTrue(!again.live.dismissed)
     }
 
+    private fun later(minutes: Long) = now.plusSeconds(60 * minutes)
+
+    /** Ended for want of an answer, oref0 has not stopped: what was dismissed comes back dismissed, until it answers with none (#166). */
+    @Test fun dismissOutlastsARunThatEndedWithNoAnswer() {
+        val ends = listOf<Pair<String, () -> Unit>>(
+            "old" to { s.expire(later(11), pumpConnected = true) },
+            "not connected" to { s.expire(now, pumpConnected = false) },
+            "an error" to { error = "made up"; read(); error = null },
+            "a bolus" to { s.bolusStarted(); read(moment(busy = true)) },
+            "the switch" to { read(moment(on = false)) },
+        )
+        for ((how, end) in ends) {
+            carbs = CarbsReq(15, 25)
+            units = 0.3
+            read()
+            s.dismiss(s.live!!.id)
+            s.dismissCarbs(s.carbs!!.id)
+            end()
+            assertNull(how, s.live)
+            assertNull(how, s.carbs)
+            read()
+            assertTrue(how, s.live!!.dismissed)
+            assertTrue(how, s.carbs!!.dismissed)
+            carbs = null
+            units = 0.0
+            read()
+            carbs = CarbsReq(15, 25)
+            units = 0.3
+            read()
+            assertFalse("$how, then none", s.live!!.dismissed)
+            assertFalse("$how, then none", s.carbs!!.dismissed)
+        }
+    }
+
+    /** Connor, 2026-12-21: Carbs needed that he dismissed comes back, alerting as a new one, when the grams rise well over it. */
+    @Test fun dismissedCarbsNeededComesBackWhenItAsksForTenGramsMore() {
+        carbs = CarbsReq(15, 25)
+        read()
+        s.dismissCarbs(s.carbs!!.id)
+        carbs = CarbsReq(20, 25)
+        assertTrue((read().carbs as CarbsChange.Updated).live.dismissed)
+        carbs = CarbsReq(24, 20)
+        assertTrue("counted from what he dismissed", (read().carbs as CarbsChange.Updated).live.dismissed)
+        carbs = CarbsReq(25, 20)
+        assertFalse((read().carbs as CarbsChange.Started).live.dismissed)
+        carbs = CarbsReq(15, 25)
+        assertFalse("and stays until he dismisses it again", (read().carbs as CarbsChange.Updated).live.dismissed)
+        s.dismissCarbs(s.carbs!!.id)
+        s.expire(later(11), pumpConnected = true)
+        carbs = CarbsReq(25, 20)
+        assertFalse("after a gap too", (read().carbs as CarbsChange.Started).live.dismissed)
+    }
+
+    @Test fun bothEndTenMinutesAfterTheirReading() {
+        carbs = CarbsReq(15, 25)
+        val live = (read().bolus as Change.Started).live
+        val edge = now.minusSeconds(60).plusSeconds(600)
+        assertEquals(Reading(Change.Nothing, CarbsChange.Nothing), s.expire(edge, pumpConnected = true))
+        assertTrue(s.good(edge))
+        val old = edge.plusSeconds(1)
+        assertFalse(s.good(old))
+        assertNull("not delivered, though not ended yet", s.take(live.id, old))
+        val r = s.expire(old, pumpConnected = true)
+        assertTrue(r.bolus is Change.Ended)
+        assertTrue(r.carbs is CarbsChange.Ended)
+        assertEquals(Reading(Change.Nothing, CarbsChange.Nothing), s.expire(old, pumpConnected = true))
+    }
+
+    private fun readingAt(minutes: Long) = moment(now = later(minutes), inputs = inputs.copy(now = later(minutes), glucose = listOf(Glucose(later(minutes).minusSeconds(60), 142.0))))
+
+    /** The reading after a missed one comes seconds after both ended: oref0 never stopped, so neither is new. */
+    @Test fun bothGoOnAfterOneMissedReading() {
+        carbs = CarbsReq(15, 25)
+        val first = read(readingAt(0))
+        s.expire(later(10), pumpConnected = true)
+        val next = read(readingAt(10))
+        assertEquals((first.bolus as Change.Started).live.runId, (next.bolus as Change.Updated).live.runId)
+        assertEquals((first.carbs as CarbsChange.Started).live.runId, (next.carbs as CarbsChange.Updated).live.runId)
+        s.expire(later(20), pumpConnected = true)
+        val late = read(readingAt(25))
+        assertTrue("two missed", late.bolus is Change.Started)
+        assertTrue(late.carbs is CarbsChange.Started)
+    }
+
+    /** The phone slept through it: nothing ended either in between, and they are no less new. */
+    @Test fun aLongGapStartsBothAnewWithNothingEndedMeanwhile() {
+        carbs = CarbsReq(15, 25)
+        read(readingAt(0))
+        val late = read(readingAt(30))
+        assertTrue(late.bolus is Change.Started)
+        assertTrue(late.carbs is CarbsChange.Started)
+        units = 0.0
+        carbs = null
+        val none = read(readingAt(60))
+        assertTrue("what shows still goes", none.bolus is Change.Ended)
+        assertTrue(none.carbs is CarbsChange.Ended)
+    }
+
+    /** A bolus ends a suggestion that had lapsed, as it does a live one; Carbs needed goes on. */
+    @Test fun aSuggestionAfterABolusIsNewThoughTheLastHadLapsed() {
+        carbs = CarbsReq(15, 25)
+        read(readingAt(0))
+        s.expire(later(1), pumpConnected = false)
+        s.bolusStarted()
+        val next = read(readingAt(5))
+        assertTrue(next.bolus is Change.Started)
+        assertTrue(next.carbs is CarbsChange.Updated)
+    }
+
+    /** One that comes back for asking more is a new one, whatever ended meanwhile. */
+    @Test fun carbsNeededRisenAfterAMissedReadingIsNew() {
+        carbs = CarbsReq(15, 25)
+        read(readingAt(0))
+        s.dismissCarbs(s.carbs!!.id)
+        s.expire(later(10), pumpConnected = true)
+        carbs = CarbsReq(25, 20)
+        assertFalse((read(readingAt(10)).carbs as CarbsChange.Started).live.dismissed)
+    }
+
+    @Test fun aRunOref0EndedDoesNotGoOn() {
+        read(readingAt(0))
+        s.expire(later(10), pumpConnected = true)
+        units = 0.0
+        read(readingAt(10))
+        units = 0.3
+        assertTrue(read(readingAt(11)).bolus is Change.Started)
+    }
+
+    /** An answer about it would end at once. */
+    @Test fun nothingIsAskedAboutAnOldReading() {
+        read()
+        val before = asked
+        assertTrue(read(moment(now = later(10))).bolus is Change.Ended)
+        assertEquals(before, asked)
+    }
+
+    /** F21: a bolus the pump refused leaves the suggestion to deliver again, itself and not a new one. */
+    @Test fun aSuggestionNotSentIsLiveAgain() {
+        val live = (at() as Change.Started).live
+        s.take(live.id, now)
+        s.bolusStarted(permitted = true) // The pump's permission, which it can still go back on.
+        assertFalse(s.notSent("another"))
+        assertTrue(s.notSent(live.id))
+        assertEquals(live, s.live)
+        assertEquals(live, s.take(live.id, now))
+    }
+
+    @Test fun aSuggestionNotSentStaysGoneOnceItIsNotCurrent() {
+        val since = listOf<Pair<String, () -> Unit>>(
+            "a reading" to { read(moment(busy = true)) },
+            "a reading thrown away" to { whileAsking = { s.bolusStarted(permitted = true) }; read(); whileAsking = {} },
+            "another bolus" to { s.bolusStarted() },
+            "turned old" to { s.expire(later(11), pumpConnected = true) },
+            "the pump gone" to { s.expire(now, pumpConnected = false) },
+        )
+        for ((what, happens) in since) {
+            read()
+            val live = s.live!!
+            s.take(live.id, now)
+            happens()
+            assertFalse(what, s.notSent(live.id))
+            assertNull(what, s.live)
+        }
+    }
+
     @Test fun deliverTakesOnlyTheAmountOnScreen() {
         val first = (at() as Change.Started).live
         units = 0.4
         val second = (at() as Change.Updated).live
-        assertNull("a new reading changed it", s.take(first.id))
-        assertEquals(40, s.take(second.id)!!.hundredths)
+        assertNull("a new reading changed it", s.take(first.id, now))
+        assertEquals(40, s.take(second.id, now)!!.hundredths)
         assertNull("delivering ends the run", s.live)
     }
 
@@ -166,7 +332,7 @@ class SuggestionsTest {
         val live = (at() as Change.Started).live
         assertEquals(Change.Ended(live), s.bolusStarted())
         assertNull(s.live)
-        assertNull("a withdrawn suggestion cannot be delivered", s.take(live.id))
+        assertNull("a withdrawn suggestion cannot be delivered", s.take(live.id, now))
         assertEquals(Change.Nothing, s.bolusStarted())
     }
 
