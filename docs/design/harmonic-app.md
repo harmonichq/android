@@ -210,7 +210,7 @@ Phone only, for about 15 minutes before eating: dose the correction early down t
 - Finish: the Bolus panel titled Finish, carbs and blood sugar as any bolus. The recap adds a line, Pre-bolus ("2:15 PM, below target"), taking off Below target only as far as the calculator left it: the smaller of Below target and (the pump's insulin on board − the calculator's On board). It reads 0.00 when the calculator already took off everything on board. The dose is labelled Finish.
 - Suggested boluses: none while a pre-bolus is pending; a live suggestion ends when the pre-bolus is sent.
 - Day: the pre-bolus is its own row in the day's list, a blue clock, "Pre-bolus", the minutes to its meal ("18 min") and its units; Finish is a Meal row. One that ended without a meal shows no minutes.
-- Settings: a "Pre-bolus target" row under Suggested boluses, reading "80 mg/dL", 80 until he changes it.
+- Settings: a "Pre-bolus target" row under Suggested boluses, reading "80 mg/dL", 80 until he changes it. (Suggested boluses is Suggestions since 2026-12-21, #166.)
 - Kept in the phone's store: start time, dose, target, Below target; then Finish's time, carbs, dose and the Pre-bolus line, and the minutes between; or ended by X or lapsed, with its time.
 - Words: Pre-bolus, Target, Below target, Finish, Pre-bolus ended, Pre-bolus target. Amounts in hundredths of a unit.
 
@@ -255,7 +255,7 @@ The pump and the sensor are both things he wears, so both live on one tab, in tw
   - No filled button on the page: each device pairs from its Connection row.
   Not here: the Dexcom sign-in (Settings → Dexcom Share); bolus (Now); pairing itself (Pair pump, Pair sensor).
 - Pair sensor — as locked in Glucose sources, opened from the Sensor section's Connection; paired closes to Devices.
-- Settings — the services card: Dexcom Share, Watch, Tandem Source, Suggested boluses, Pre-bolus target; then Glossary and Send a problem report. Dexcom Share reads Share's newest reading's age, "None yet" or "Not signed in", or amber Wrong password, Account locked or Sign-in refused, and opens Dexcom Share.
+- Settings — the services card: Dexcom Share, Watch, Tandem Source, Suggested boluses, Pre-bolus target; then Glossary and Send a problem report. Dexcom Share reads Share's newest reading's age, "None yet" or "Not signed in", or amber Wrong password, Account locked or Sign-in refused, and opens Dexcom Share. (Suggested boluses is Suggestions since 2026-12-21, #166.)
 - Dexcom Share — as locked, opened from Settings.
 - Now — unchanged, except the reading opens the Devices tab, with the screen-reader action "Devices".
 
@@ -323,7 +323,7 @@ No new component. The Pump page's state card ("Not connected") is retired, and n
 - Current source's words — gs2-glucose-1, dv2-sensor-first.
 - The Forget sensor dialog — gs2-glucose-3, dv2-more.
 - Dexcom Share's page, sign-in and three refusals; its row's words, now on Settings — dx1, gs2-share, dv2-settings.
-- Settings: Watch, Tandem Source, Suggested boluses, Pre-bolus target, Glossary, Send a problem report, in that order, after Dexcom Share — s1, dv2-settings.
+- Settings: Watch, Tandem Source, Suggested boluses, Pre-bolus target, Glossary, Send a problem report, in that order, after Dexcom Share — s1, dv2-settings. (Suggested boluses is Suggestions since 2026-12-21, #166.)
 - Now's reading's look and its 48 dp target — p12, p14, gs2-now.
 
 ### Approved screens

@@ -90,15 +90,18 @@ class ControlX2Now(
 
     override fun refresh() {
         val requests = requests()
+        val settings = HarmonicSuggestions.settings(context).settings
+        val waiting = runCatching { preBoluses.waiting() }.getOrNull()
         state = state.copy(
             nowMs = clockMs(),
             bolusAllowed = requests != null && Prefs(context).insulinDeliveryActions(),
             bolus = requests?.current(),
             suggestion = HarmonicSuggestions.shown,
             carbsNeeded = HarmonicSuggestions.shownCarbs,
-            oref0 = oref0Now(standing()),
-            forecastOnChart = HarmonicSuggestions.settings(context).settings.forecast,
-            preBolus = runCatching { preBoluses.waiting() }.getOrNull()?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
+            // Not asked for while a pre-bolus is pending: Now pauses it, and oref0 would have no answer.
+            oref0 = if (waiting != null) Oref0Now.Working else oref0Now(standing(), settings.boluses),
+            forecastOnChart = settings.forecast,
+            preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
             preBolusTarget = PreBolusTarget.of(context).target,
         )
     }
@@ -113,10 +116,10 @@ class ControlX2Now(
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
         sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
 
-    /** What oref0 last said, and as Now shows it: worked out once for each thing it says. */
-    private var said: Pair<Standing, Oref0Now>? = null
+    /** What oref0 last said with Boluses on or off, and as Now shows it: worked out once for each. */
+    private var said: Triple<Standing, Boolean, Oref0Now>? = null
 
-    private fun oref0Now(s: Standing): Oref0Now = said?.takeIf { it.first === s }?.second ?: when (s) {
+    private fun oref0Now(s: Standing, boluses: Boolean): Oref0Now = said?.takeIf { it.first === s && it.second == boluses }?.third ?: when (s) {
         Standing.None -> Oref0Now.Working
         Standing.BolusRunning -> Oref0Now.Paused(Oref0Now.Cause.BolusRunning)
         is Standing.Failed -> Oref0Now.NoAnswer(s.at.toEpochMilli(), s.at.toEpochMilli(), s.why)
@@ -140,12 +143,12 @@ class ControlX2Now(
                 correctionFactor = u?.correctionFactor?.roundToInt(),
                 maxOnBoardReached = u != null && a.iob != null && hundredths(a.iob!!) >= hundredths(u.maxOnBoard),
                 bolusJustGiven = a.bolusJustGiven,
-                quiet = s.quiet,
+                quiet = s.sleep && boluses,
                 text = a.reason,
                 forecast = Forecast(curve(a.predictions.iob), curve(a.predictions.cob), curve(a.predictions.uam)),
             )
         }
-    }.also { said = s to it }
+    }.also { said = Triple(s, boluses, it) }
 
     private fun hundredths(units: Double) = (units * 100).roundToInt()
 

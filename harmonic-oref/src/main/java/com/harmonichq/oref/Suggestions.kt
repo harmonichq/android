@@ -29,7 +29,7 @@ data class Moment(
     val preBolus: Boolean = false,
     /** What could not be read from the pump or the store; null when all of it was. */
     val unread: String? = null,
-    /** [Suggestions.bolusesStarted] before any of this was read; by default, as oref0 is asked. */
+    /** [Suggestions.bolusesStarted] before any of this was read: one started since counts as [bolusBusy]. */
     val bolusesStarted: Int? = null,
 ) {
     /** Nothing but [inputs] stops oref0: it is asked when they are there, so they are read only then. */
@@ -96,8 +96,8 @@ sealed interface Standing {
     /** At [at], oref0 failed or could not be asked: [why]. */
     data class Failed(val at: Instant, val why: String) : Standing
 
-    /** oref0's [answer] at [at] to the reading of [reading]. [quiet]: Sleep keeps a suggested bolus from notifying. */
-    data class Answered(val at: Instant, val reading: Instant, val answer: Oref0Suggestion, val quiet: Boolean) : Standing
+    /** oref0's [answer] at [at] to the reading of [reading]. [sleep] as [Moment.sleep] had it. */
+    data class Answered(val at: Instant, val reading: Instant, val answer: Oref0Suggestion, val sleep: Boolean) : Standing
 }
 
 /** What one reading did to the suggestion and to Carbs needed, from one answer of oref0's. */
@@ -163,7 +163,7 @@ class Suggestions(
 
     /** A new reading: the suggestion's change and Carbs needed's, from one answer. */
     suspend fun read(moment: Moment): Reading {
-        val started = moment.bolusesStarted ?: bolusStarts.get()
+        val started = bolusStarts.get()
         val said = say(moment)
         return synchronized(this) {
             if (bolusStarts.get() != started) return Reading(Change.Nothing, CarbsChange.Nothing)
@@ -187,7 +187,7 @@ class Suggestions(
 
     /** oref0's answer between readings, for [standing] alone: it changes no run, and gives way to a reading's answer. */
     suspend fun look(moment: Moment) {
-        val started = moment.bolusesStarted ?: bolusStarts.get()
+        val started = bolusStarts.get()
         fun gaveWay() = bolusStarts.get() != started || standing is Standing.Answered || standing is Standing.Failed
         if (gaveWay()) return
         val said = say(moment)
@@ -197,7 +197,7 @@ class Suggestions(
     /** What oref0 says at [m], or why it was not asked. */
     private suspend fun say(m: Moment): Standing {
         if (!m.pumpConnected || m.preBolus) return Standing.None
-        if (m.bolusBusy) return Standing.BolusRunning
+        if (m.bolusBusy || m.bolusesStarted?.let { it != bolusStarts.get() } == true) return Standing.BolusRunning
         val inputs = m.inputs
         if (!m.clear || inputs == null) return Standing.Failed(m.now, m.unread ?: "Could not read the pump's history")
         val used = inputs.glucose.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor }
@@ -210,7 +210,7 @@ class Suggestions(
             return Standing.Failed(m.now, e.message ?: "oref0 could not answer")
         }
         // oref0 refuses flat, noisy or late readings in its reason alone, with no eventual BG; what follows is its basal.
-        val why = a.error ?: a.reason.substringBefore(". ").takeIf { a.eventualBg == null } ?: return Standing.Answered(m.now, used, a, quiet = m.sleep && m.boluses)
+        val why = a.error ?: a.reason.substringBefore(". ").takeIf { a.eventualBg == null } ?: return Standing.Answered(m.now, used, a, m.sleep)
         return Standing.Failed(m.now, why)
     }
 
@@ -221,6 +221,9 @@ class Suggestions(
         if (said is Standing.Answered && old(said.reading, now) || said is Standing.Failed && old(said.at, now)) standing = Standing.None
         if (old(reading, now)) Reading(endBoluses(), endCarbs()) else Reading(Change.Nothing, CarbsChange.Nothing)
     }
+
+    /** Whether the reading behind the two runs is still good at [now]: [expire] ends them, but only when it is called. */
+    fun good(now: Instant): Boolean = synchronized(this) { !old(reading, now) }
 
     private fun old(reading: Instant?, now: Instant) = reading != null && Duration.between(reading, now) > goodFor
 

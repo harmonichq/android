@@ -62,9 +62,11 @@ class OrefOnNowPictureTests {
     @Test fun now_suggested() = picture(dose.copy(suggestion = suggested()))
     /** Dismissed, or Boluses off in Settings: the amount, with no button. */
     @Test fun now_suggestedDismissed() = picture(dose)
+    @Test fun now_bolusesOff() = picture(dose)
     @Test fun now_carbsNeeded() = picture(low.copy(carbsNeeded = carbsNeeded()))
     /** Dismissed, or Carbs off in Settings. */
     @Test fun now_carbsNeededDismissed() = picture(low)
+    @Test fun now_carbsOff() = picture(low)
     @Test fun now_preBolusPending() = picture(inRange().copy(preBolus = pending()))
 
     // The forecast, with Forecast on chart on.

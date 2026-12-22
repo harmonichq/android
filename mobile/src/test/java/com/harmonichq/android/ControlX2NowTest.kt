@@ -64,6 +64,7 @@ class ControlX2NowTest {
 
     private var oref0: suspend () -> Result<Oref0Suggestion> = { Result.success(suggestion()) }
     private var standing: Standing = Standing.None
+    private var standingAsked = 0
     private val askedGrams = mutableListOf<Int>()
     private val kept = mutableListOf<JSONObject>()
     private var keepFails = false
@@ -71,7 +72,7 @@ class ControlX2NowTest {
     private val now by lazy {
         ControlX2Now(context, boluses, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
-            oref0 = { askedGrams += it; oref0() }, standing = { standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
+            oref0 = { askedGrams += it; oref0() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
     }
 
     /** oref0's answer, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
@@ -319,7 +320,9 @@ class ControlX2NowTest {
             carbsReq = CarbsReq(15, 25), used = Used(110.0, 7.5, 34.0, 10.0), bolusJustGiven = true,
             predictions = Predictions(listOf(212.4, 200.0), listOf(212.0, 60.0), listOf(212.0, 190.0), listOf(212.0, 180.6)),
         )
-        val shown = standsAs(Standing.Answered(at, at.minusSeconds(60), answer, quiet = true))
+        val boluses = HarmonicSuggestions.settings(context)
+        boluses.turnBoluses(true)
+        val shown = standsAs(Standing.Answered(at, at.minusSeconds(60), answer, sleep = true))
         assertEquals(
             Oref0Now.Answer(
                 ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, carbsNeeded = 15, lowInMinutes = 25, headingTo = 168, stillNeeded = 210,
@@ -330,7 +333,10 @@ class ControlX2NowTest {
         )
         now.refresh()
         assertSame("the same answer is not worked out again each second", shown, now.state.oref0)
-        val full = standsAs(Standing.Answered(at, at, answer.copy(iob = 10.0), quiet = false)) as Oref0Now.Answer
+        boluses.turnBoluses(false)
+        now.refresh()
+        assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.oref0 as Oref0Now.Answer).quiet)
+        val full = standsAs(Standing.Answered(at, at, answer.copy(iob = 10.0), sleep = false)) as Oref0Now.Answer
         assertTrue(full.maxOnBoardReached)
     }
 
@@ -339,6 +345,16 @@ class ControlX2NowTest {
         assertEquals(Oref0Now.Working, standsAs(Standing.None))
         assertEquals(Oref0Now.Paused(Oref0Now.Cause.BolusRunning), standsAs(Standing.BolusRunning))
         assertEquals(Oref0Now.NoAnswer(clockMs, clockMs, "Could not read the pump's history"), standsAs(Standing.Failed(Instant.ofEpochMilli(clockMs), "Could not read the pump's history")))
+    }
+
+    /** Each time it is asked for with nothing standing, the pump is asked too (#166). */
+    @Test
+    fun oref0IsNotAskedForWhileAPreBolusIsPending() {
+        now.refresh()
+        assertEquals(1, standingAsked)
+        PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)
+        now.refresh()
+        assertEquals(1, standingAsked)
     }
 
     /** At the update both switches take the old one's value; after it, each is its own (#166). */

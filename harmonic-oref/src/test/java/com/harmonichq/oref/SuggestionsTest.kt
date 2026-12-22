@@ -456,11 +456,28 @@ class SuggestionsTest {
         assertFalse("No answer waits for the next reading", s.wanted(later(7)))
     }
 
-    /** In Sleep, with Boluses on, the page says its notifications are off. */
-    @Test fun sleepIsQuietOnlyWithBolusesOn() {
+    /** The pump, asked at a reading, says a bolus is running: that starts it here too, and Carbs needed still ends. */
+    @Test fun aBolusFoundRunningWhileThePumpIsAskedEndsCarbsNeeded() {
+        carbs = CarbsReq(15, 25)
+        read()
+        val before = s.bolusesStarted
+        s.bolusStarted()
+        assertTrue(read(moment(now = later(5), busy = true, started = before)).carbs is CarbsChange.Ended)
+        assertNull(s.carbs)
+        assertEquals(Standing.BolusRunning, s.standing)
+    }
+
+    /** What is shown goes at ten minutes, whenever [Suggestions.expire] is next called. */
+    @Test fun theRunsAreGoodForTenMinutesOfTheirReading() {
+        read()
+        assertTrue(s.good(later(9)))
+        assertFalse(s.good(later(11)))
+    }
+
+    @Test fun anAnswerSaysWhetherSleepWasOn() {
         read(moment(sleep = true))
-        assertTrue(answered().quiet)
-        read(moment(sleep = true, boluses = false))
-        assertFalse(answered().quiet)
+        assertTrue(answered().sleep)
+        read(moment(sleep = false))
+        assertFalse(answered().sleep)
     }
 }
