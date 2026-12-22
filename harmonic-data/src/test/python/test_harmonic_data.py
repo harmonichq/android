@@ -259,10 +259,15 @@ class PumpHistory(Folder):
             for again in range(2):
                 feed.record_glucose(store, TZ, self.phone(first, second))
                 self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [(second[0], float(second[1]))])
-        # 150 s apart are two readings, as on the phone.
+        # The phone compares milliseconds: 10:04:10.900 and 10:06:40.100 are copies there, and 150 whole seconds apart here.
+        store = self.path("copies.sqlite")
+        feed.record_glucose(store, TZ, self.phone(("10:04:10", 141)))
+        feed.record_glucose(store, TZ, self.phone(("10:06:40", 142)))
+        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [("10:06:40", 142.0)])
+        # 151 s apart are two readings on both.
         store = self.path("two.sqlite")
-        feed.record_glucose(store, TZ, self.phone(("10:04:10", 141), ("10:06:40", 142)))
-        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [("10:04:10", 141.0), ("10:06:40", 142.0)])
+        feed.record_glucose(store, TZ, self.phone(("10:04:10", 141), ("10:06:41", 142)))
+        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [("10:04:10", 141.0), ("10:06:41", 142.0)])
 
     def test_a_better_copy_left_out_for_the_pump_still_removes_the_copy_it_replaced(self):
         store = self.path("phone.sqlite")

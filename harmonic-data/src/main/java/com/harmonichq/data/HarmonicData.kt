@@ -403,7 +403,7 @@ object HarmonicData {
     private const val MOVED_THROUGH_SEQ = "movedThroughSeq"
     private const val DEXCOM_APART = "dexcomApart"
 
-    /** What [Glucose.after] gave up to this mark is in the store. */
+    /** The engine has been handed what [Glucose.after] gave up to this mark. */
     private const val GLUCOSE_MARK = "glucoseMark"
     private const val PUMP_CLOCK = "pumpClock"
 

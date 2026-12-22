@@ -47,9 +47,9 @@ class _Feed(Store):
     """The store as a feed writes it: only rows that differ from the stored ones.
 
     A sync can hand over again what is already stored: the day of pump history before its new
-    records, and readings whose last write failed. The engine's upserts count
-    every write as new data, changed or not, and so made every saved answer out of date
-    every five minutes (#152). Here a row that is already stored is left out, and a write
+    records, and phone readings whose last write failed or that come after one held back for
+    its future time. The engine's upserts count every write as new data, changed or not, and so
+    made every saved answer out of date every five minutes (#152). Here a row that is already stored is left out, and a write
     with nothing left writes nothing."""
 
     def _upsert(self, table, cols, conflict, rows) -> int:
@@ -137,9 +137,10 @@ def pump_rows(records: list, tz: str) -> dict:
 # those of the pump's history are "EGV", as on the website.
 DEXCOM = "Dexcom"
 
-# Two of the phone's readings less than this apart are copies of one sensor reading, as on the
-# phone (ReadingStore.SAME_READING_MS).
-_SAME_READING = timedelta(seconds=150)
+# Two of the phone's readings less than this apart are copies of one sensor reading. The phone's
+# rule is 150 s (ReadingStore.SAME_READING_MS), in milliseconds. The store's times are whole
+# seconds, so two copies can be 150 of them apart.
+_SAME_READING = timedelta(seconds=151)
 
 
 def _pumps_own(t: str) -> str:
@@ -171,8 +172,8 @@ def _delete_dexcom_at(store: Store, times) -> int:
 
 
 def record_pump_history(store_path: str, tz: str, records_json: str) -> str:
-    """Write pump history records into the store. Returns the rows that were new or
-    different per table, as JSON: none when the store held them all.
+    """Write pump history records into the store. Returns how many rows per table were new
+    or different, as JSON, the phone readings removed counted under "cgm": none when nothing changed.
 
     The pump's readings replace the phone's copies of them, and no other: the store keeps one
     line per sensor, the pump's where it has one, as Tandem Source and the website have it (#57).
