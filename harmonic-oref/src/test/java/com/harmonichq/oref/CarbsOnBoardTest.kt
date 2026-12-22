@@ -96,6 +96,23 @@ class CarbsOnBoardTest {
         assertCarbs(20.0, 20.0, of(missing(15, 10, 5), eaten))
     }
 
+    /** Level readings, with none for so many minutes before the newest but those [kept]. */
+    private fun gap(next: Long, vararg kept: Long) = readings().filter { r -> r.time == now || r.time < ago(next) || kept.any { r.time == ago(it) } } + Glucose(ago(next), 100.0)
+
+    @Test
+    fun aReadingFortyFiveMinutesAgoKeepsThem() = assertCarbs(20.0, 20.0, of(gap(45), listOf(Carbs(ago(60), 20.0))))
+
+    /** Nothing in the last 45 minutes but the newest reading: none count, though they are still entered. */
+    @Test
+    fun noneCountWithNoOtherReadingInFortyFiveMinutes() = assertCarbs(0.0, 20.0, of(gap(46), listOf(Carbs(ago(60), 20.0))))
+
+    /** Three points five minutes apart are too few, and a fourth is enough. */
+    @Test
+    fun noneCountWithUnderFourRecentPoints() {
+        assertCarbs(0.0, 20.0, of(gap(50, 5, 10), listOf(Carbs(ago(60), 20.0))))
+        assertCarbs(20.0, 20.0, of(gap(50, 5, 10, 15), listOf(Carbs(ago(60), 20.0))))
+    }
+
     /** The rise of a reading the pump rejected is no rise. */
     @Test
     fun aRejectedReadingIsAGap() {

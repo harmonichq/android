@@ -131,6 +131,62 @@ class CarbsRequiredOracleTest {
         assertTrue("$asked", asked.count { it } >= 10 && asked.count { !it } >= 10)
     }
 
+    /** 40 g eaten an hour ago with 2 U on board, then a gap of [next] minutes before the newest reading, [to], but for the readings [kept]. */
+    private fun afterAGap(to: Int, next: Long, vararg kept: Long): Oref0Inputs {
+        val i = inputs(to, fall = 0, bolus = 2.0 to 5, carbs = listOf(40.0 to 60), segment = ROUND.copy(carbRatio = 10.0))
+        val newest = i.glucose.last()
+        val older = i.glucose.filter { it.time < newest.time - Duration.ofMinutes(next) } + (kept.toList() + next).map { Glucose(newest.time - Duration.ofMinutes(it), 0.0) }
+        return i.copy(glucose = older.map { it.copy(mgdl = to + 1.0) }.sortedBy { it.time } + newest)
+    }
+
+    /** With the reading so many minutes before the newest at [mgdl]. */
+    private fun Oref0Inputs.reading(back: Long, mgdl: Double) = glucose.last().time.let { newest ->
+        copy(glucose = glucose.map { if (it.time == newest - Duration.ofMinutes(back)) it.copy(mgdl = mgdl) else it })
+    }
+
+    /**
+     * Carbs whose absorbing nobody could see do not hold back the asking, on Harmonic's own carbs on board.
+     * The grams are oref0's, then Harmonic's: each takes its own forecast's low point when that is under where the insulin leads.
+     */
+    @Test
+    fun carbsEatenBeforeAGapDoNotHoldBackTheAsking() {
+        for ((inputs, grams) in listOf(afterAGap(70, 50, 5) to (22 to 21), afterAGap(60, 50) to (24 to 24))) {
+            val theirs = theirs(inputs)
+            assertEquals(CarbsReq(grams.first, 0), theirs.asked)
+            assertEquals(CarbsOnBoard(0.0, 40.0), theirs.carbs)
+            assertEquals(theirs.carbs, CarbsOnBoard.of(inputs))
+            assertEqualGrams(theirs, Scheduled.at(NOW, inputs.profile)!!)
+            val ours = CarbsRequired.at(inputs, onBoard = 2.0) as CarbsAnswer.Needed
+            assertEquals(CarbsReq(grams.second, 0), CarbsReq(ours.grams, ours.lowInMinutes))
+        }
+    }
+
+    /** Over 60 with no other reading in the last 45 minutes, oref0 takes glucose for unchanged and stops before it gets to carbs. */
+    @Test
+    fun aLoneReadingOver60AfterAGapAsksForNone() {
+        val inputs = afterAGap(70, 50)
+        val theirs = runBlocking { oref0.suggest(inputs) }
+        assertTrue(theirs.reason, theirs.reason.startsWith("CGM data is unchanged"))
+        assertEquals(null, theirs.carbsReq)
+        assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(inputs, onBoard = 2.0))
+    }
+
+    /** Which gaps leave none to count on: each side of 45 minutes (the newest is a minute old), and of four points five minutes apart; a reading under 39 is a gap. */
+    @Test
+    fun carbsOnBoardCountAfterTheGapsOref0CountsThemAfter() {
+        val counted = listOf(
+            afterAGap(60, 15), afterAGap(60, 20), afterAGap(60, 44), afterAGap(60, 45), afterAGap(60, 50, 5, 10), afterAGap(60, 50, 5, 10, 15),
+            afterAGap(60, 50, 10), afterAGap(60, 50, 15), afterAGap(60, 50, 16), afterAGap(60, 50, 20), afterAGap(60, 50, 5, 13), afterAGap(60, 50, 5, 14),
+            afterAGap(60, 50, 2, 5, 10), afterAGap(60, 50, 3, 6, 9),
+            afterAGap(60, 50, 5, 10, 15).reading(15, 38.0), afterAGap(60, 50, 5, 10, 15).reading(15, 39.0), afterAGap(40, 50, 5, 10, 15).reading(0, 12.0),
+        ).map { inputs ->
+            val theirs = theirs(inputs).carbs.grams > 0
+            assertEquals("${inputs.glucose.takeLast(5)}", theirs, CarbsOnBoard.of(inputs)!!.grams > 0)
+            theirs
+        }
+        assertTrue("$counted", true in counted && false in counted)
+    }
+
     /** What was entered is the total oref0's meal step counts, though the carbs on board are worked out another way. */
     @Test
     fun carbsEnteredAreTheOnesOref0Counts() {

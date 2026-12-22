@@ -4,6 +4,7 @@ import com.harmonichq.oref.ForecastSuggestion.minutes
 import com.harmonichq.oref.ForecastSuggestion.shareStillToAct
 import java.time.Duration
 import java.time.Instant
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -27,6 +28,9 @@ internal data class CarbsOnBoard(val grams: Double, val entered: Double) {
          *
          * What was entered is counted as oref0's meal step does (`meal/total.js`): 1 g or more, less than
          * six hours ago (lines 49 to 53), and not before the carbs on board last ran out (lines 75 to 95).
+         *
+         * None are left to count on when too few recent readings say whether they are still absorbing, as
+         * oref0 has it (lines 114 to 119).
          */
         fun of(inputs: Oref0Inputs): CarbsOnBoard? {
             val readings = inputs.glucose.filter { it.accepted }.sortedBy { it.time }
@@ -51,7 +55,26 @@ internal data class CarbsOnBoard(val grams: Double, val entered: Double) {
                 }
             }
             enterUpTo(inputs.now)
-            return CarbsOnBoard(entries.sumOf { it.left }, entries.filter { Duration.between(it.time, inputs.now) < WINDOW }.sumOf { it.grams })
+            val left = if (recentPoints(readings, inputs.now) < 4) 0.0 else entries.sumOf { it.left }
+            return CarbsOnBoard(left, entries.filter { Duration.between(it.time, inputs.now) < WINDOW }.sumOf { it.grams })
+        }
+
+        /**
+         * The points five minutes apart that oref0 makes of the newest reading and those of the last 45
+         * minutes, filling a gap between two (`determine-basal/cob.js` lines 43 to 113). It needs four for
+         * a deviation (line 122), and a newest reading of 39 or more (line 134): none without one.
+         */
+        private fun recentPoints(readings: List<Glucose>, now: Instant): Int {
+            val newest = readings.lastOrNull()?.takeIf { it.mgdl >= 39 } ?: return 0
+            var last = newest.time
+            var points = 1
+            for (reading in readings.asReversed().drop(1)) {
+                if (reading.mgdl < 39 || minutes(reading.time, now) !in 0.0..45.0) continue // lines 51 and 67 to 70
+                val elapsed = minutes(reading.time, last)
+                points += if (elapsed > 8) ceil(elapsed / 5).toInt() - 1 else if (elapsed > 2) 1 else 0
+                last = reading.time
+            }
+            return points
         }
 
         /**
