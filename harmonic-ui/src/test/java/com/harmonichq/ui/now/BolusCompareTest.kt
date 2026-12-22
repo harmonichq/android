@@ -105,7 +105,7 @@ class BolusCompareTest {
     fun thePumpAndOref0SideBySideThenTheOfferedDose() {
         val link = open()
         compare()
-        // The panel's heading, not oref0's row on Now behind it, which takes a tap.
+        // The panel's heading, not anything on Now behind it that takes a tap.
         rule.onNode(hasText("oref0") and hasClickAction().not()).assertIsDisplayed()
         rule.onNodeWithText("target 110").assertIsDisplayed()
         rule.onNodeWithText("heading to 168").assertIsDisplayed()

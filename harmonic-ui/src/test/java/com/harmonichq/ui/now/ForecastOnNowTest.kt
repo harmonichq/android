@@ -149,6 +149,8 @@ class ForecastOnNowTest {
         for ((answer, reason) in listOf(
             all to words[0],
             all.copy(carbsNeeded = 0) to words[1],
+            // A jump in the readings: a forecast under target is said before anything else.
+            noBolus().copy(lowest = 85, target = 100, stillNeeded = 0) to words[1],
             all.copy(carbsNeeded = 0, lowest = 100) to words[2],
             all.copy(carbsNeeded = 0, lowest = 100, suggested = 0) to words[3],
             all.copy(carbsNeeded = 0, lowest = 100, suggested = 0, maxOnBoardReached = false) to words[4],

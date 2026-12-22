@@ -181,7 +181,10 @@ class Suggestions(
     private var dismissedGrams: Int? = null
 
     /** The suggestion Deliver took, until a reading, a bolus or [expire] settles that it is no longer current. */
-    private var taken: Live? = null
+    private var taken: Taken? = null
+
+    /** What Deliver took, and what stood then: a bolus permitted since has dropped the second. */
+    private class Taken(val live: Live, val standing: Standing)
 
     /** The runs [expire] ended, for the next reading to go on with. */
     private class Lapsed(val bolusRun: String?, val carbsRun: String?, val reading: Instant)
@@ -395,18 +398,19 @@ class Suggestions(
         if (old(reading, now)) return null
         val l = live?.takeIf { it.id == id && !it.dismissed } ?: return null
         live = null
-        taken = l
+        taken = Taken(l, standing)
         l
     }
 
     /**
-     * The bolus Deliver took [id] for was not sent: its suggestion is live again, as it was, unless
-     * something has settled since that it is no longer current. Whether it is.
+     * The bolus Deliver took [id] for was not sent: its suggestion is live again, as it was, and the
+     * answer it came from stands again, unless something has settled since that it is no longer current. Whether it is.
      */
     fun notSent(id: String): Boolean = synchronized(this) {
-        val l = taken?.takeIf { it.id == id } ?: return false
+        val t = taken?.takeIf { it.live.id == id } ?: return false
         taken = null
-        live = l
+        live = t.live
+        standing = t.standing
         true
     }
 

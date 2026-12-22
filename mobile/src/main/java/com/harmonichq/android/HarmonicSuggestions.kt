@@ -100,7 +100,7 @@ import kotlin.math.roundToInt
  * when it starts. Dismiss hides it until oref0 stops asking, or asks for well over that; it doses nothing.
  *
  * oref0 is asked whatever the two switches say: a switch gates its own card and notification alone
- * (#166). What it last said stands for its row and page on Now ([standing]). An answer, and both
+ * (#166). What was last worked out stands for its row and page on Now ([standing]). An answer, and both
  * runs, end ten minutes after the reading they used, or once the pump is not connected,
  * at the next look ([expire]); an old one is off Now at once.
  */
@@ -144,6 +144,7 @@ object HarmonicSuggestions {
         stop()
         outside = sources
         suggestions = suggestions()
+        asking = Mutex() // what was stopped may never run again to let go of it
         sleep = null
         lastBolus = null
         pumpBolusing = null
@@ -153,7 +154,7 @@ object HarmonicSuggestions {
     }
 
     /** Held while oref0 is being asked, so [standing] never asks beside a reading. */
-    private val asking = Mutex()
+    private var asking = Mutex()
 
     /** The last Sleep answer from the pump, and when it came. */
     @Volatile private var sleep: Pair<Boolean, Long>? = null
@@ -270,7 +271,10 @@ object HarmonicSuggestions {
         val answer = withContext(Dispatchers.IO) { requests.bolus(id, outside.now().epochSecond, live.hundredths, 0) }
         val notSent = answer.outcome == Outcome.NOT_SENT
         record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
-        if (notSent && lock.withLock { suggestions.notSent(live.id) }) withContext(Dispatchers.Main) { show(app) }
+        if (notSent && lock.withLock { suggestions.notSent(live.id) }) {
+            withContext(Dispatchers.Main) { show(app) }
+            historyStored() // a rejection fetched while the pump had the bolus found no answer to work out again
+        }
         return answer
     }
 
@@ -661,6 +665,6 @@ object HarmonicSuggestions {
     private const val NOTIFICATION_ID = 5301
     private const val CARBS_NOTIFICATION_ID = 5302
     private const val NOT_SENT_NOTIFICATION_ID = 5303
-    /** A Sleep answer older than this counts as none: with no answer, nothing is suggested. */
+    /** A Sleep answer older than this counts as none: with no answer, a suggestion is quiet. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
 }

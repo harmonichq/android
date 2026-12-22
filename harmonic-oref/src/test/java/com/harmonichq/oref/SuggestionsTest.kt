@@ -379,11 +379,13 @@ class SuggestionsTest {
     /** F21: a bolus the pump refused leaves the suggestion to deliver again, itself and not a new one. */
     @Test fun aSuggestionNotSentIsLiveAgain() {
         val live = (at() as Change.Started).live
+        val stood = s.standing
         s.take(live.id, now)
         s.bolusStarted(permitted = true) // The pump's permission, which it can still go back on.
         assertFalse(s.notSent("another"))
         assertTrue(s.notSent(live.id))
         assertEquals(live, s.live)
+        assertEquals("the answer it came from", stood, s.standing)
         assertEquals(live, s.take(live.id, now))
     }
 

@@ -55,7 +55,7 @@ import kotlin.math.roundToInt
  * [preBoluses], the one the watch shares ([HarmonicPreBolus]), once the pump takes them. The
  * Bolus panel's compare step asks oref0 through [oref0] ([HarmonicSuggestions.compare]), and
  * each bolus the panel sends keeps oref0's whole answer, the pump's quote and the typed dose in the
- * suggestions' record ([keep], #123). What oref0 last said, for its row and page, is [standing] (#166).
+ * suggestions' record ([keep], #123). What was last worked out, for the Forecast row and page, is [standing] (#166).
  *
  * Build it on the main thread.
  */

@@ -4,6 +4,8 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.os.Handler
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.Answer
@@ -82,6 +84,8 @@ import java.nio.ByteOrder
 import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
@@ -128,6 +132,7 @@ class HarmonicSuggestionsTest {
     @Volatile private var last = LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
+    @Volatile private var whileRefusing: () -> Unit = {}
     private val toPump = CopyOnWriteArrayList<Message>()
     private lateinit var requests: BolusRequests
 
@@ -145,7 +150,7 @@ class HarmonicSuggestionsTest {
                 is BolusPermissionRequest -> BolusPermissionResponse(0, 200, 0)
                 is TimeSinceResetRequest -> TimeSinceResetResponse(500_000_000L, 1_000_000L)
                 is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0)
-                is InitiateBolusRequest -> if (refuses) InitiateBolusResponse(1, message.bolusID, 1) else InitiateBolusResponse(0, message.bolusID, 0)
+                is InitiateBolusRequest -> if (refuses) InitiateBolusResponse(1, message.bolusID, 1).also { whileRefusing() } else InitiateBolusResponse(0, message.bolusID, 0)
                 is CurrentBolusStatusRequest -> noBolus()
                 else -> lastBolus()
             }
@@ -683,6 +688,33 @@ class HarmonicSuggestionsTest {
         assertNotNull("Carbs needed is oref0's", carbs)
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
         assertEquals(setOf(run), lines().map { it.getString("run") }.toSet())
+    }
+
+    /** The pump had allowed the bolus, which took the answer away: refused, both are back, and the rejection still ends them. */
+    @Test fun `the pump's rejection of its reading ends a suggestion that came back Not sent`() {
+        refuses = true
+        reading()
+        press(dose!!, "Deliver")
+        until("Not sent said") { notSent != null }
+        assertNotNull("his to deliver again", HarmonicSuggestions.shown)
+        assertTrue("the answer behind it", HarmonicSuggestions.standing(app) is Standing.Answered)
+        fetchRejection(1, pumpTime())
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.shown == null }
+        assertEquals(listOf("offered", "notSent", "readRejected", "lapsed"), kinds())
+    }
+
+    @Test fun `a rejection fetched while the pump had the bolus ends a suggestion that came back Not sent`() {
+        refuses = true
+        whileRefusing = {
+            fetchRejection(1, pumpTime())
+            // What the fetch set off has run on the main thread, before the pump's answer is known.
+            CountDownLatch(1).let { ran -> Handler(Looper.getMainLooper()).post { ran.countDown() }; check(ran.await(5, TimeUnit.SECONDS)) }
+        }
+        reading()
+        press(dose!!, "Deliver")
+        until("Not sent said") { notSent != null }
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.shown == null }
+        assertEquals(listOf("offered", "notSent", "readRejected", "lapsed"), kinds())
     }
 
     /** With both switches off there is no suggestion to end: the answer behind the row is still worked out again, once. */
