@@ -872,7 +872,7 @@ class CommServiceIntegrationTest {
     // Harmonic (#219): Control-IQ's state with no activity alive
 
     @Test
-    fun controlIq_isAskedAtTheRefresh_andKnownUntilThePumpIsLost() {
+    fun controlIq_isAskedAtTheRefreshAndOnConnecting_andKnownUntilThePumpIsLost() {
         // The process's own, which Robolectric keeps across tests.
         com.harmonichq.android.ControlIqWatch::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
         val watch = com.harmonichq.android.ControlIqWatch.of(context)
@@ -890,6 +890,11 @@ class CommServiceIntegrationTest {
 
         capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
         assertEquals(com.harmonichq.android.ControlIqWatch.State.UNKNOWN, watch.status().state)
+
+        // Back at once: the answer from before does not count, and the pump is asked for another.
+        capturedPump!!.onPumpConnected(mockPeripheral)
+        assertEquals(com.harmonichq.android.ControlIqWatch.State.UNKNOWN, watch.status().state)
+        asked(2)
     }
 
     // =========================================================================

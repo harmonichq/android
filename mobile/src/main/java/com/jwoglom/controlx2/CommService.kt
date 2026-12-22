@@ -528,6 +528,7 @@ class CommService : Service(), CommServiceCallbacks {
         val ctx = applicationContext
         NightscoutSyncWorker.startIfEnabled(ctx, ctx.getSharedPreferences("controlx2", Context.MODE_PRIVATE), pumpSid)
         tandemSourceUpload?.let { TandemSourceUploadWorker.startIfEnabled(it, ctx) }
+        com.harmonichq.android.ControlIqWatch.of(ctx).onConnected() // Harmonic (#219)
     }
 
     private val xdripMessageDispatcher by lazy { XdripMessageDispatcher(applicationContext) }
@@ -589,6 +590,7 @@ class CommService : Service(), CommServiceCallbacks {
             broadcastCallback = { item -> httpDebugApiService?.onHistoryLogInsertedCallback?.invoke(item); com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, item.parse())) }, // Harmonic (#124): the pump's history readings too
             fetchFrom = { com.harmonichq.data.HarmonicData.historyWantedFrom(applicationContext) },
             forecastRecord = com.harmonichq.android.PumpForecastRecord(historyLogRepo, pumpSid, com.harmonichq.android.PumpForecastRecord.file(applicationContext)), // Harmonic (#175)
+            controlIq = com.harmonichq.android.ControlIqWatch.of(applicationContext), // Harmonic (#219)
         )
     }
 

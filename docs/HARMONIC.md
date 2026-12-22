@@ -30,7 +30,7 @@ After each fetch of the pump's history, `PumpForecastRecord` runs `harmonic-fore
 
 ## Whether Control-IQ is on
 
-`ControlIqWatch` knows it with no screen open: on, off, or unknown when the pump is not connected or has not answered for 11 minutes. It adds one JSON line per change to `files/harmonic-control-iq/changes.jsonl` on the phone, with the time it was noticed and the time the pump last said otherwise. It listens to the pump service's messages and cannot switch Control-IQ. See [`adr-219`](adr/adr-219-control-iq-state.md).
+`ControlIqWatch` knows it with no screen open: on, off, or unknown until the pump has answered on the connection there is, and once that is over 11 minutes ago. It keeps each change and each gap (over 11 minutes with no answer) as a JSON line in `files/harmonic-control-iq/changes.jsonl` on the phone. Off all through a stretch means off now, no change to on in it, and no gap in it. The pump's history can show that Control-IQ was on in a gap, never that it was turned off. It cannot switch Control-IQ. See [`adr-219`](adr/adr-219-control-iq-state.md).
 
 ## What Android copies off the phone
 
