@@ -35,16 +35,18 @@ class ForecastOnNowDesignPictures {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
+    /** The basal, like the target and correction factor below, was picked for these pictures. */
+    private val pump = connected().copy(basal = 0.60)
     private val high = inRange().copy(readings = day(188))
     private val row = Under.Answer("Forecast", "No bolus", null, 104, 12, toLabel = "Lowest")
 
-    @Test fun now_noBolus() = save("now_noBolus") { NowDrawing(NowModel(inRange(), connected()), row) }
+    @Test fun now_noBolus() = save("now_noBolus") { NowDrawing(NowModel(inRange(), pump), row) }
 
-    // Still needed: (164 - 110) / 34, less the 0.80 U of bolus insulin acting.
+    // Still needed: (164 - 100) / 40, less the 0.70 U of bolus insulin acting.
     @Test fun now_suggested() = save("now_suggested") {
         NowDrawing(
-            NowModel(high, connected()),
-            Under.Card("Suggested", "0.30", "U", "Deliver", ButtonKind.Tinted, listOf(Triple("Lowest", "164", "mg/dL"), Triple("Still needed", "0.79", "U"))),
+            NowModel(high, pump),
+            Under.Card("Suggested", "0.30", "U", "Deliver", ButtonKind.Tinted, listOf(Triple("Lowest", "164", "mg/dL"), Triple("Still needed", "0.90", "U"))),
         )
     }
 
@@ -52,10 +54,10 @@ class ForecastOnNowDesignPictures {
         OrefPageDrawing(
             PageDrawing(
                 "Suggested 0.30", "U", "Heading above target", "2:27 PM, 3 min ago",
-                figures = listOf(Triple("Lowest in the next 2 h", "164", "mg/dL"), Triple("Still needed", "0.79", "U")),
+                figures = listOf(Triple("Lowest in the next 2 h", "164", "mg/dL"), Triple("Still needed", "0.90", "U")),
                 used = listOf(
-                    Triple("Blood sugar", "188", "mg/dL"), Triple("Lowest forecast", "164", "mg/dL"), Triple("Target", "110", "mg/dL"),
-                    Triple("Correction factor", "1 U per 34", null), Triple("Bolus insulin acting", "0.80", "U"),
+                    Triple("Blood sugar", "188", "mg/dL"), Triple("Lowest forecast", "164", "mg/dL"), Triple("Target", "100", "mg/dL"),
+                    Triple("Correction factor", "1 U per 40", null), Triple("Bolus insulin acting", "0.70", "U"),
                 ),
                 title = "Forecast", usedTitle = "Used", fromOref0 = "12",
             ),
@@ -64,7 +66,7 @@ class ForecastOnNowDesignPictures {
 
     @Test fun forecast_3h() = save("forecast_3h") {
         val line = (1..24).map { (142 - 38 * (1 - Math.pow(1 - it / 24.0, 1.6))).toInt() }
-        NowDrawing(NowModel(inRange(), connected()), row, Forecast(line, null, null, own = true))
+        NowDrawing(NowModel(inRange(), pump), row, Forecast(line, null, null, own = true))
     }
 
     private fun save(name: String, content: @Composable () -> Unit) {

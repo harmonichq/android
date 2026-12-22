@@ -2,12 +2,12 @@
 Status: locked 2026-12-21 by Connor; #177's changes locked the same day
 Embodiment: shipped (revise). It changes Now in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in `harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign/`, drawn by the design-only `OrefOnNowDesign.kt`. With Harmonic's forecast (#177): `mockups/now/on3-forecast.png` and `.../ForecastOnNowDesign/`. A state drawn only for #166 keeps its layout and takes the names below. Every value is made up.
+Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in `harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign/`, drawn by the design-only `OrefOnNowDesign.kt`. With Harmonic's forecast (#177): `mockups/now/on3-forecast.png` and `.../ForecastOnNowDesign/`. A state drawn only for #166 keeps its layout and takes the names below. Every value is made up: the target, correction factor and basal rate in the #177 pictures were picked for them and come from no pump; they show no carb ratio.
 
 ## What the figures are (#177)
 Suggestions are worked out from Harmonic's own forecast, no longer oref0's.
 - **Lowest** (Now) and **Lowest in the next 2 h** (the page): the lowest point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL.
-- **Still needed:** Lowest less Target, divided by the profile's correction factor, less Bolus insulin acting; never under 0.00. As drawn: (164 − 110) ÷ 34 − 0.80 = 0.79 U. The suggested amount is smaller, held by oref0's sizing limits.
+- **Still needed:** Lowest less Target, divided by the profile's correction factor, less Bolus insulin acting; never under 0.00. As drawn: (164 − 100) ÷ 40 − 0.70 = 0.90 U. The suggested amount is smaller, held by oref0's sizing limits.
 - **Bolus insulin acting:** every bolus still working, on the faster curve the pump's own controller uses. It can differ from Now's On board, usually well below it, because that also counts basal above or below the profile, on a slower curve.
 - oref0 still supplies Carbs on board, Carbs needed (its card and its figures, Heading to and Low in, as locked) and the Bolus panel's comparison, and a suggestion still needs oref0 to allow one.
 
@@ -69,4 +69,4 @@ Left out: every oref0 line, and any mark for Lowest.
 - 2026-12-21 Connor, shown the Suggestions page and Now with both switches off, the row standing with its amount and no button: "Looks good".
 - 2026-12-21 (#177) Connor, relayed by the coordinator, shown the row, a suggestion, the page and the chart with Harmonic's forecast: "I like this", then "I'm cool with that lowest number, that's great. I say lock those designs."
 - 2026-12-21 (#177) The coordinator's reading, not Connor's words: asked "Locked, with oref0's text dropped from screen 3?", his answer is taken to cover dropping that text.
-- 2026-12-21 (#177) The coordinator, after the lock: the page's "On board 2.45 U" became "Bolus insulin acting 0.80 U", because the dose is not worked from Now's figure, and Still needed went from 1.59 to 0.79 U to match. Connor has not been shown this change.
+- 2026-12-21 (#177) The coordinator, after the lock: the page's "On board 2.45 U" became "Bolus insulin acting", because the dose is not worked from Now's figure, and Still needed now takes it off. The made-up target, correction factor, basal rate and the figures worked from them were changed too. Connor has not been shown these changes.
