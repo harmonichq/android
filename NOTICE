@@ -4,7 +4,8 @@ Harmonic for Android is distributed under the GNU General Public License, versio
 oref0 v0.7.1 (OpenAPS)
   https://github.com/openaps/oref0
   MIT License, Copyright (c) 2015-2019 OpenAPS Contributors
-  harmonic-oref/src/main/resources/oref0/LICENSE.txt
+  licenses/oref0-LICENSE.txt
+  Parts of oref0 v0.7.1 are copied, in Kotlin, into Harmonic's own code: CarbsRequired.kt, CarbsOnBoard.kt, ForecastSuggestion.kt, GlucoseStatus.kt and Scheduled.kt in harmonic-oref/src/main/java/com/harmonichq/oref/
 
 lodash 4.17.21
   https://lodash.com/
