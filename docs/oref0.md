@@ -183,7 +183,7 @@ runs them while CommService runs.
   oref0's forecasts is drawn.
 - Carbs needed (#97, #190) is oref0's arithmetic on Harmonic's forecast, a run of its own with the same
   pauses. Heading to is glucose less what the pump's On board will take off it, or the forecast's lowest point
-  when that is under 40 and lower; Low in is when the forecast goes under the low threshold. One he
+  when that is under 40 and lower, and reads "<40" under 40; Low in is when the forecast goes under the low threshold. One he
   dismissed comes back, alerting, when a reading asks for 10 g more than he dismissed. Its lines in
   `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `headingTo`, `bloodSugar`,
   `onBoard`, `carbsOnBoard`, `carbsEntered`, `line`, `lowThreshold`, `basalRate`, `correctionFactor` and `carbRatio`.

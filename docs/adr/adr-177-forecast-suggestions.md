@@ -262,7 +262,7 @@ At each reading Harmonic works out Carbs needed, then the bolus, both from its o
 `CarbsRequired` in `harmonic-oref` copies oref0 v0.7.1's carbs required (`determine-basal.js` lines 822 to 902) exactly:
 
 1. The starting figure is glucose less the pump's own On board times the correction factor, to a whole mg/dL (line 412). It is arithmetic, not a forecast. When On board is not known there is no answer.
-2. A starting figure under 40 becomes the lower of itself and the lowest point of Harmonic's line. The figure used is what the card calls Heading to.
+2. A starting figure under 40 becomes the lower of itself and the lowest point of Harmonic's line. The figure used is what the card calls Heading to, shown as "<40" under 40, since it can be under 0.
 3. Low in is 0 when glucose is under the low threshold now, else 5 minutes for each step to the first point of the line under it, the first point being 5 minutes ahead; 240 when none is. Points are rounded to whole numbers before they are compared, as oref0 does.
 4. The grams are what the low threshold is above the starting figure, less what a zero basal gives back until the low, turned into grams at the correction factor over the carb ratio, less the carbs on board. A quarter of the carbs entered is not counted as on board (line 893).
 5. Carbs are asked for at 1 g or more and a low within 45 minutes (line 900).
@@ -279,9 +279,13 @@ The low threshold, basal rate and correction factor are those the bolus rule use
 
 `CarbsOnBoard` uses the method issue #185 settled on. Each reading takes the rise in glucose that bolus insulin does not explain as carbs absorbed, at the correction factor over the carb ratio of that time of day, the oldest carbs first. Only bolus insulin counts, and there is no floor: carbs wait while glucose does not rise. They are gone six hours after they were eaten.
 
+None are counted when the readings of the last 45 minutes make fewer than four points five minutes apart, a gap between two filled in: with no reading in that time but the newest, for one. Nor are any when the newest is under 39. That is oref0's own guard against carbs nobody has seen absorb (`meal/total.js` lines 114 to 119, `determine-basal/cob.js` lines 43 to 122). They still count as entered.
+
 The same figure is on the Forecast row and page and in the record.
 
 ### What is not carried over
+
+Three details of how oref0 counts carbs and insulin on board:
 
 * oref0's cap of 120 g on carbs on board: the method chosen has none.
 * oref0's rule that drops an entry within two seconds of another. Two entries that close both count.
@@ -290,5 +294,7 @@ The same figure is on the Forecast row and page and in the record.
 ## Costs and limits
 
 * After a long gap in the readings the phone warns of no low for hours, where oref0 needed only a few readings. The pump's and the sensor's own low alarms do not depend on this.
+* **No floor errs toward asking late.** oref0 always takes carbs to absorb at 8 mg/dL or more every five minutes. Harmonic takes none to absorb while glucose falls, so carbs on board can linger, and Carbs needed then asks later than oref0's would, or not at all.
+* Just after the basal rate changes with the time of day, the grams can differ from oref0's: it uses the rate of an earlier time (`determine-basal/cob.js` line 144), and Harmonic the rate in force now, as for the bolus.
 * The pump's On board also counts basal against the profile, and is larger than oref0's. The starting figure is lower for it.
 * The record's lines for Carbs needed changed names: `headingTo`, `bloodSugar`, `onBoard`, `carbsOnBoard` and what else it used, in place of oref0's `eventualBg`, `bg`, `iob`, `cob` and `reason`.
