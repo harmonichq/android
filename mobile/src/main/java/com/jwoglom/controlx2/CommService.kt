@@ -194,6 +194,7 @@ class CommService : Service(), CommServiceCallbacks {
                 HistoryLogStatusRequest(),
                 // Harmonic (#86): the pump's clock, measured against the phone's at every refresh.
                 com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest(),
+                com.jwoglom.pumpx2.pump.messages.builders.ControlIQInfoRequestBuilder.create(apiVersion()), // Harmonic (#219): whether Control-IQ is on, also with no glucose readings
             )))
             // Harmonic (#137): a reading that turned old or missing shows by the next refresh.
             updateNotification()
@@ -546,6 +547,7 @@ class CommService : Service(), CommServiceCallbacks {
         HarmonicBolus.onPumpMessage(applicationContext, message) // Harmonic (#7)
         com.harmonichq.watch.HarmonicWatch.onPumpMessage(message) // Harmonic (#8)
         com.harmonichq.android.HarmonicSuggestions.onPumpMessage(message) // Harmonic (#53)
+        com.harmonichq.android.ControlIqWatch.of(applicationContext).onPumpMessage(message) // Harmonic (#219)
         com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, message)) // Harmonic (#124)
     }
 
