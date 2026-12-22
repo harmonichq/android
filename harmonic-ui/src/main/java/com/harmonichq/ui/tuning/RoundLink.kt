@@ -78,6 +78,10 @@ data class InTheWay(val label: String, val value: String = "") {
         val BolusRunning = InTheWay("Bolus running")
         val NotificationsOff = InTheWay("Notifications off")
 
+        /** The pump has not said whether a bolus is running, or whether carbs are needed was not worked out. */
+        val NoBolusStatus = InTheWay("Bolus", "No data")
+        val NoCarbsAsked = InTheWay("Carbs needed", "No data")
+
         /** The pump's history could not be read, so nobody knows when he last ate. */
         val NoLastCarbs = InTheWay("Last carbs", "No data")
         fun carbsNeeded(grams: Int) = InTheWay("Carbs needed", "$grams g")
@@ -145,14 +149,11 @@ data class RoundNow(
     /** "Control-IQ Off" or "Control-IQ Unknown" while it is either. */
     val warning: String? get() = "Control-IQ $controlIq".takeIf { controlIq != ControlIq.On }
 
-    /** What the one line says on its right. */
+    /** The notification's text while another card has the round's place on Now. */
     val lineSays: String? get() = if (step == RoundStep.ControlIqOn) TURN_ON else warning
 
     /** It asks something of him. */
     val asks: Boolean get() = notToday || step == RoundStep.ControlIqOff || step == RoundStep.Eat || step == RoundStep.ControlIqOn
-
-    /** A bolus or logged carbs would end it: until step 5, when the reading has been taken. */
-    val ends: Boolean get() = step != RoundStep.ControlIqOn
 
     companion object {
         const val TURN_ON = "Turn Control-IQ on"

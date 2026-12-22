@@ -114,6 +114,12 @@ class TuningRounds internal constructor(
         ).flatten().filter { it.by != EndedBy.AUTOMATIC_BOLUS }.minByOrNull { it.at }
     }
 
+    /** When carbs were last logged, by hand or on the watch, since [since], with an amount or without; null for never. Throws when a log cannot be read. */
+    suspend fun lastCarbs(since: Instant): Instant? = changing {
+        val now = clock()
+        (watchCarbs(since, now) + carbs(since, now).mapNotNull { it.ending }).maxOfOrNull { it.at }
+    }
+
     /** Logs [grams] eaten [at] that time, or now, because the running round asked for them, which does not end it. Throws when the carb log fails, with nothing logged. */
     suspend fun logCarbs(grams: Double, at: Instant? = null): Eaten {
         val round = changing { look(); current.value.running } ?: return Eaten.NOT_LOGGED

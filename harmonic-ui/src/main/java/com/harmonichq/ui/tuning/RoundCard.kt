@@ -5,8 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -47,7 +45,6 @@ import com.harmonichq.ui.theme.HarmonicType
  * answers. A step done on the pump says so and has no button. [carbsNeeded] is the grams asked for while their card is not
  * up. At step 5 it has the report, which a tap opens by [onReport].
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RoundCard(r: RoundNow, report: RoundReport?, carbsNeeded: Int?, link: RoundLink, onReport: () -> Unit) {
     var ending by rememberSaveable { mutableStateOf(false) }
@@ -88,10 +85,7 @@ internal fun RoundCard(r: RoundNow, report: RoundReport?, carbsNeeded: Int?, lin
             when {
                 r.notificationsOff -> State(InTheWay.NotificationsOff.label, HarmonicColors.Amber)
                 r.notToday -> State("Not today", HarmonicColors.Amber)
-                minutes != null -> FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    State(minutes)
-                    r.rise?.let { State("Rise $it mg/dL") }
-                }
+                minutes != null -> State(listOfNotNull(minutes, r.rise?.let { "Rise $it mg/dL" }).joinToString(" · "))
             }
             if (r.notLogged) State("Not logged", HarmonicColors.GlucoseLow)
             if (carbsNeeded != null) State("Carbs needed $carbsNeeded g")

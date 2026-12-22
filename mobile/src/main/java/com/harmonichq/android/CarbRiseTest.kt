@@ -15,7 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.harmonichq.bolus.HarmonicBolus
+import com.harmonichq.android.AdvisorHistory.carbRatioAt
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.glucose.Bound
@@ -59,7 +59,6 @@ import timber.log.Timber
 import java.io.File
 import java.time.Duration
 import java.time.Instant
-import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /**
@@ -83,18 +82,18 @@ class CarbRiseTest internal constructor(
     internal class Sources(
         val feed: GlucoseFeed,
         val connected: () -> Boolean,
-        /** A bolus is running, or has no answer. */
-        val bolusUnderWay: () -> Boolean,
-        /** The carbs asked for now, grams, whether or not their card is up; 0 for none. */
-        val carbsAsked: () -> Int,
+        /** A bolus is running, or has no answer; null when the pump has not said lately. */
+        val bolusUnderWay: () -> Boolean?,
+        /** The carbs asked for now, grams, whether or not their card is up: 0 for none, null when that is not known. */
+        val carbsAsked: () -> Int?,
         /** Carbs needed's card, or a pending pre-bolus's, has the round's place on Now. */
         val placeTaken: () -> Boolean,
         /** The pump's On board, units, as it last said; null when it has not lately. */
         val onBoard: () -> Double?,
-        /** The history suggestions are worked out from: carbs eaten, and the pump's profile. Null when it cannot be read. */
+        /** The history suggestions are worked out from, for the carbs eaten with a bolus. Null when it cannot be read. */
         val history: (Instant) -> SuggestionInputs?,
-        /** The newest carbs logged on the watch, which that history lacks. */
-        val watchCarbs: () -> Instant?,
+        /** The carb ratio programmed for a time, g/U; null when that is not known. */
+        val carbRatio: (Instant) -> Double?,
         /** Ends the suggested bolus that is live. */
         val endSuggestion: () -> Unit,
         /** The ± of a correction factor these readings give, %; null for none. */
@@ -189,9 +188,14 @@ class CarbRiseTest internal constructor(
         scope.launch { attempt { logOwnCarbs() } }
     }
 
-    /** Done, on the card or the notification. It logs once: only while the card has it. */
+    /**
+     * Done, on the card or the notification. It logs once: only while the card has it. At step 3 it is one of step 3 also
+     * when the pump has stopped answering since: the gap that leaves decides later whether the test counts.
+     */
     internal suspend fun logOwnCarbs() {
         lock.withLock {
+            // What the notification says, also one from before the app was started by this tap.
+            val saidEat = test?.step == RoundStep.Eat
             step(); show()
             if (state.round?.canLog != true) return
             val t = test!!
@@ -199,7 +203,7 @@ class CarbRiseTest internal constructor(
             show()
             try {
                 // Kept first: carbs in the log with this unsaid would let the test go on.
-                val notFlat = t.step == RoundStep.Flat
+                val notFlat = t.step == RoundStep.Flat && (!saidEat || steadyIsOver(clock()))
                 keep(t.copy(notFlat = notFlat))
                 if (rounds.logCarbs(t.grams.toDouble(), t.riseAt) == TuningRounds.Eaten.LOGGED) keep(t.copy(undo = true, notFlat = notFlat))
             } catch (e: Exception) {
@@ -232,8 +236,9 @@ class CarbRiseTest internal constructor(
     }
 
     internal suspend fun dismiss() = lock.withLock {
-        test?.takeIf { state.round?.step == RoundStep.ControlIqOn }?.let { keep(it.copy(dismissed = true)) }
-        step(); show()
+        step() // First: the tap can have started the app.
+        test?.takeIf { it.endedAt != null || round()?.ending != null }?.let { keep(it.copy(dismissed = true)) }
+        show()
     }
 
     /** The notification was swiped away: it is posted again, silently. */
@@ -258,13 +263,16 @@ class CarbRiseTest internal constructor(
         val newest = withContext(Dispatchers.IO) { outside.feed.latest() }
         val age = newest?.let { Duration.between(Instant.ofEpochMilli(it.timeMs), now) }
         val asked = outside.carbsAsked()
+        val bolusing = outside.bolusUnderWay()
         val inTheWay = when {
-            asked > 0 -> InTheWay.carbsNeeded(asked)
+            asked != null && asked > 0 -> InTheWay.carbsNeeded(asked)
             newest == null || age!! > NO_READING_AFTER -> InTheWay.NoReading
             newest.isLow -> InTheWay.bloodSugar(newest.mgdl)
             age > CarbRise.GAP -> InTheWay.OldReading
             !outside.connected() -> InTheWay.PumpNotConnected
-            outside.bolusUnderWay() -> InTheWay.BolusRunning
+            bolusing == true -> InTheWay.BolusRunning
+            bolusing == null -> InTheWay.NoBolusStatus
+            asked == null -> InTheWay.NoCarbsAsked
             onBoard != null && onBoard > CarbRise.MAX_ON_BOARD -> InTheWay.onBoard(onBoard)
             !notificationsOn() -> InTheWay.NotificationsOff
             else -> lastCarbsInTheWay(now)
@@ -274,7 +282,14 @@ class CarbRiseTest internal constructor(
 
     private suspend fun lastCarbsInTheWay(now: Instant): InTheWay? {
         val history = withContext(Dispatchers.IO) { outside.history(now) } ?: return InTheWay.NoLastCarbs
-        val last = (history.carbs.filter { it.grams > 0 && it.time <= now }.map { it.time } + listOfNotNull(outside.watchCarbs())).maxOrNull() ?: return null
+        val logged = try {
+            rounds.lastCarbs(now - CarbRise.CARBS_GONE_AFTER)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Timber.e(e, "CarbRiseTest: the carb logs could not be read")
+            return InTheWay.NoLastCarbs
+        }
+        val last = (history.carbs.filter { it.grams > 0 && it.time <= now }.map { it.time } + listOfNotNull(logged)).maxOrNull() ?: return null
         return Duration.between(last, now).takeIf { it < CarbRise.CARBS_GONE_AFTER }?.let { InTheWay.lastCarbs(it.toMinutes().coerceAtLeast(0)) }
     }
 
@@ -320,8 +335,10 @@ class CarbRiseTest internal constructor(
                 round = round()
             }
             if (round!!.ending == null) t = running(t, round!!, now)
-            if (t.carbRatio == null) round!!.ownCarbs.firstOrNull()?.let { t = t.copy(carbRatio = carbRatioAt(it.at)) }
+            if (t.carbRatio == null) round!!.ownCarbs.firstOrNull()?.let { t = t.copy(carbRatio = withContext(Dispatchers.IO) { outside.carbRatio(it.at) }) }
         }
+        // Its start was lost with the phone's power: nothing can say what became of it, and Control-IQ is still off.
+        if (t.roundId != null && round == null && t.endedAt == null) t = t.copy(endedAt = now)
         if (round?.ending != null || t.endedAt != null) {
             t = t.copy(undo = false)
             if (controlIq.status().state == ControlIqWatch.State.ON) t = t.copy(backOn = true)
@@ -334,16 +351,23 @@ class CarbRiseTest internal constructor(
     private fun running(t: Test, round: Round, now: Instant): Test {
         if (round.ownCarbs.isNotEmpty()) return t.copy(step = RoundStep.Level, waitingSince = null)
         val riseAt = t.riseAt ?: t.saidEatAt?.let { said -> CarbRise.riseBegan(points.filter { it.at >= said }) }
-        val newest = points.lastOrNull()
         val flat = CarbRise.flatSince(points, now)
-        val safe = newest != null && newest.at + CarbRise.GAP >= now && (newest.mgdl ?: Double.MAX_VALUE) >= LOW_UNDER && !CarbRise.isFalling(points) &&
-            outside.carbsAsked() == 0 && outside.connected() && controlIq.status().state == ControlIqWatch.State.OFF && !outside.bolusUnderWay()
-        val flatEnough = flat != null && CarbRise.minutes(flat, newest!!.at) >= CarbRise.FLAT_FOR.toMinutes()
+        // What is not known is not safe.
+        val safe = !steadyIsOver(now) && outside.carbsAsked() == 0 && outside.bolusUnderWay() == false &&
+            outside.connected() && controlIq.status().state == ControlIqWatch.State.OFF
+        val flatEnough = flat != null && CarbRise.minutes(flat, points.last().at) >= CarbRise.FLAT_FOR.toMinutes()
         return if (riseAt != null || safe && (t.step != RoundStep.Flat || flatEnough)) {
-            t.copy(step = RoundStep.Eat, riseAt = riseAt, saidEatAt = t.saidEatAt ?: newest!!.at, waitingSince = null)
+            t.copy(step = RoundStep.Eat, riseAt = riseAt, saidEatAt = t.saidEatAt ?: points.last().at, waitingSince = null)
         } else {
             t.copy(step = RoundStep.Flat, waitingSince = t.waitingSince ?: now)
         }
+    }
+
+    /** Something is known that he should not eat the test's carbs on. What only the pump could say, and has not, is not. */
+    private fun steadyIsOver(now: Instant): Boolean {
+        val newest = points.lastOrNull() ?: return true
+        return newest.at + CarbRise.GAP < now || (newest.mgdl ?: Double.MAX_VALUE) < LOW_UNDER || CarbRise.isFalling(points) ||
+            (outside.carbsAsked() ?: 0) > 0 || outside.bolusUnderWay() == true
     }
 
     /** Any ending before Control-IQ was off. The pump is asked afresh: he may have turned it off since it last said. */
@@ -359,9 +383,6 @@ class CarbRiseTest internal constructor(
     private fun point(r: com.harmonichq.glucose.GlucoseReading) =
         CarbRise.Point(Instant.ofEpochMilli(r.timeMs), r.mgdl?.toDouble() ?: if (r.bound == Bound.BELOW) Bound.LOW_LIMIT - 1.0 else null)
 
-    private suspend fun carbRatioAt(at: Instant): Double? = withContext(Dispatchers.IO) { outside.history(at) }?.profile
-        ?.segmentAt(at.atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute })?.carbRatio?.takeIf { it.isFinite() && it > 0 }
-
     // The report
 
     private fun outcome(round: Round) = CarbRise.outcome(points, round.ownCarbs.first().at, round.ending!!.at)
@@ -374,7 +395,7 @@ class CarbRiseTest internal constructor(
         !round.missing.isNullOrEmpty() -> SpoiledBy.HISTORY_MISSING
         round.ownCarbs.isEmpty() -> SpoiledBy.CARBS_NOT_LOGGED
         else -> when (outcome(round)) {
-            is CarbRise.Outcome.Rise -> null
+            is CarbRise.Outcome.Rise -> if (test?.carbRatio == null) SpoiledBy.NO_CARB_RATIO else null
             CarbRise.Outcome.NotLevel -> SpoiledBy.NOT_LEVEL
             CarbRise.Outcome.NoReading -> SpoiledBy.NO_READING
         }
@@ -393,6 +414,7 @@ class CarbRiseTest internal constructor(
         SpoiledBy.OTHER_CARBS -> "Other carbs" to null
         SpoiledBy.NOT_LEVEL -> "Not level" to round.ending!!.at
         SpoiledBy.NO_READING -> "No reading" to round.ending!!.at
+        SpoiledBy.NO_CARB_RATIO -> "No carb ratio" to null
     }
 
     /** What a round that counts gives: how far one gram raised glucose. That times the carb ratio programmed then, kept with it, is the correction factor (ADR 228). */
@@ -408,10 +430,10 @@ class CarbRiseTest internal constructor(
         val t = test ?: return null
         if (round.ending == null || endedAsItStarted(round)) return null
         val verdict = round.verdict
-        val by = if (!round.settled) null else (verdict as? Verdict.Spoiled)?.by ?: spoiledBy(round)
-        val mine = if (round.settled && by == null) reading(round) else null
-        // Its history is still to be read, or the carb ratio.
-        if (!round.settled || by == null && mine == null) return RoundReport(ready = false)
+        // The pump's history is still to be read.
+        if (!round.settled) return RoundReport(ready = false)
+        val by = (verdict as? Verdict.Spoiled)?.by ?: spoiledBy(round)
+        val mine = if (by == null) reading(round) else null
         val others = rounds.record.value.readings(TuningSetting.CORRECTION_FACTOR).filter { it.counted && it.roundId != round.id }
         return RoundReport(
             ready = true,
@@ -534,8 +556,10 @@ class CarbRiseTest internal constructor(
     private fun wakeAt(t: Test?, r: RoundNow?, round: Round?, now: Instant) {
         val alarms = context.getSystemService(AlarmManager::class.java)
         val at = when {
+            t != null && awaitsAnswer(t, now) -> t.endedAt!! + ANSWER_WITHIN
             t == null || r == null -> null
-            r.step == RoundStep.ControlIqOn -> if (t.dismissed) null else (t.onAlertedAt ?: now) + ON_AGAIN_AFTER
+            // One that is due has just alerted, or waits for notifications to be on again: the next comes after it either way.
+            r.step == RoundStep.ControlIqOn -> if (t.dismissed) null else ((t.onAlertedAt ?: now) + ON_AGAIN_AFTER).takeIf { it > now } ?: (now + ON_AGAIN_AFTER)
             r.step == RoundStep.Flat && !r.notToday -> t.waitingSince?.plus(CarbRise.NOT_TODAY_AFTER)
             r.step == RoundStep.Level -> round?.ownCarbs?.firstOrNull()?.at?.plus(CarbRise.LATEST)
             else -> null
@@ -621,8 +645,8 @@ class CarbRiseTest internal constructor(
         private val ON_AGAIN_AFTER: Duration = Duration.ofMinutes(15)
         /** How long the pump has to answer before a test ended at step 1 says to turn Control-IQ on. */
         private val ANSWER_WITHIN: Duration = Duration.ofSeconds(10)
-        /** The pump's On board stands this long: it is asked at each reading. */
-        internal val ON_BOARD_GOOD_FOR: Duration = Duration.ofMinutes(11)
+        /** What the pump said, and whether carbs are needed, stand this long: both are asked at each reading. */
+        private val GOOD_FOR: Duration = Duration.ofMinutes(11)
         private const val LOOK_EVERY_MS = 30_000L
         private const val CHANNEL = "harmonic-rounds"
         private const val NOTIFICATION_ID = 5304
@@ -634,25 +658,25 @@ class CarbRiseTest internal constructor(
         /** The process's one. */
         @Synchronized
         fun of(context: Context): CarbRiseTest = instance ?: context.applicationContext.let { app ->
-            CarbRiseTest(
-                app, TuningRounds.of(app), ControlIqWatch.of(app),
-                Sources(
-                    feed = Glucose.feed(app),
-                    connected = { com.harmonichq.bolus.ControlX2PumpLink.connected },
-                    bolusUnderWay = { HarmonicSuggestions.bolusUnderWay(app) },
-                    carbsAsked = { HarmonicSuggestions.carbsAsked },
-                    placeTaken = {
-                        HarmonicSuggestions.shownCarbs != null || runCatching { PreBolusRecord.pending(app, System.currentTimeMillis()) }.getOrNull() != null
-                    },
-                    onBoard = { HarmonicSuggestions.onBoardWithin(ON_BOARD_GOOD_FOR) },
-                    history = { at -> AdvisorHistory.inputs(app, at, HarmonicSuggestions.settings(app).settings, HarmonicData.pumpClock(app)).getOrNull() },
-                    watchCarbs = { HarmonicBolus.requests(app)?.loggedCarbs()?.maxOfOrNull { Instant.ofEpochSecond(it.time) } },
-                    endSuggestion = { HarmonicSuggestions.roundStarted(app) },
-                    // Each of these has its carb ratio with it.
-                    plusMinus = { CorrectionFactorEstimate.of(it) { null }?.estimate?.margin?.roundToInt() },
-                ),
-                Instant::now,
-            )
+            CarbRiseTest(app, TuningRounds.of(app), ControlIqWatch.of(app), sources(app), Instant::now)
         }.also { instance = it }
+
+        /** The app's own. */
+        internal fun sources(app: Context) = Sources(
+            feed = Glucose.feed(app),
+            connected = { com.harmonichq.bolus.ControlX2PumpLink.connected },
+            bolusUnderWay = { HarmonicSuggestions.bolusUnderWay(app, GOOD_FOR) },
+            carbsAsked = { HarmonicSuggestions.carbsAskedWithin(GOOD_FOR) },
+            placeTaken = {
+                HarmonicSuggestions.shownCarbs != null || runCatching { PreBolusRecord.pending(app, System.currentTimeMillis()) }.getOrNull() != null
+            },
+            onBoard = { HarmonicSuggestions.onBoardWithin(GOOD_FOR) },
+            history = { at -> AdvisorHistory.inputs(app, at, HarmonicSuggestions.settings(app).settings, HarmonicData.pumpClock(app)).getOrNull() },
+            // The profile alone: the history refuses a time that is past.
+            carbRatio = { at -> AdvisorHistory.profile(app)?.profile?.carbRatioAt(at, HarmonicData.pumpClock(app), Instant.now())?.takeIf { it.isFinite() && it > 0 } },
+            endSuggestion = { HarmonicSuggestions.roundStarted(app) },
+            // Each of these has its carb ratio with it.
+            plusMinus = { CorrectionFactorEstimate.of(it) { null }?.estimate?.margin?.roundToInt() },
+        )
     }
 }

@@ -20,13 +20,23 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 | Falling | 8 mg/dL or more lower than 15 minutes ago | Beyond a sensor's wander, and it comes before flat is lost. |
 | A rise | two readings in a row 15 mg/dL above the lowest | Beyond flat, so noise is not one, and one odd reading is not one. |
 | When a rise began | the last reading within 3 mg/dL of the lowest | |
+| The most drift | 10 mg/dL in 30 minutes, as flat allows; steeper is Not level | A steeper line is an end of the stretch moving, not a drift that goes on. |
 | The drift | a straight line through the flat stretch before the carbs: its last 30 to 60 minutes, at least 4 readings | Less than 30 minutes gives a slope that is mostly noise. |
-| Level | the last 30 minutes flat with the drift taken off, and at least 15 mg/dL up; no gap over 10 minutes | The rise is the average of those 30 minutes, so that no single reading decides it. |
+| Level | the last 30 minutes flat with the drift taken off, and at least 15 mg/dL up both with it taken off and as the sensor had it; no gap | The rise is the average of those 30 minutes, so that no single reading decides it. With the drift alone taken off, glucose that fell before the carbs and then stayed would count as a rise. |
+| A gap | more than 11 minutes between readings | 10 is one missed reading. Readings come seconds early or late. |
 | Step 4's length | 90 minutes at the soonest, 2 hours at the latest | The design's. |
 
 **At 2 hours** the test finishes whatever glucose does. Still moving, or up by less than a rise, is Not level. Too few readings, before the carbs or at the end, is No reading.
 
 **The reading** is the rise for one gram, with the carb ratio that was programmed when he ate beside it, and full weight. The correction factor is one times the other. Both are kept, because a carb ratio changed next month must not move a test done today.
+
+**A reading needs the carb ratio.** It is read from the pump's profile as last captured, by the pump's own time of day. Where there is none by the time the round is settled, the test is spoiled, as No carb ratio, and does not wait for one. A report waits only for the pump: its history, and its word on Control-IQ.
+
+**What is not known is not safe.** Whether carbs are needed is known for 11 minutes after the reading it was worked out from, and whether a bolus is running for 11 minutes after the pump said so. Without either, nothing starts and he is not told to eat.
+
+**Done on "Eat 15 g now"** stands when only the pump's answers have gone missing since. He did what the round asked, and the gap decides later whether the test counts. Known trouble (carbs asked for, a bolus, a low or falling or old reading) still ends it.
+
+**A round whose start was lost** with the phone's power has only this test's own file. It goes to step 5, with no report, so that Control-IQ is asked for. Each line of the rounds' file is now on the disk before it counts.
 
 **The card shows the rise as the sensor has it**, and the report the one with the drift taken off, which is the one kept.
 

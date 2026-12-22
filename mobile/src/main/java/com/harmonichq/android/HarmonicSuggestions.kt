@@ -608,14 +608,20 @@ object HarmonicSuggestions {
     /** A tuning round started (#221): the live suggestion ends now, and none is offered while it runs. Carbs needed stands. */
     fun roundStarted(context: Context) = end(context.applicationContext) { Reading(suggestions.endBoluses(), CarbsChange.Nothing) }
 
-    /** The carbs the last answer asks for, grams, whether or not their card is up; 0 for none. */
-    val carbsAsked: Int get() = ((suggestions.standing as? Standing.Answered)?.carbs as? CarbsAnswer.Needed)?.grams ?: 0
+    /** The carbs asked for, grams, whether or not their card is up: 0 for none, and null when no answer from a reading of the last [age] stands. */
+    fun carbsAskedWithin(age: Duration): Int? =
+        when (val c = (suggestions.standing as? Standing.Answered)?.takeIf { Duration.between(it.reading, outside.now()) <= age }?.carbs) {
+            is CarbsAnswer.Needed -> c.grams
+            is CarbsAnswer.None -> 0
+            is CarbsAnswer.NoAnswer, null -> null
+        }
 
     /** The pump's own On board, units, when it answered no longer than [age] ago. */
     fun onBoardWithin(age: Duration): Double? = onBoard?.takeIf { outside.now().toEpochMilli() - it.second <= age.toMillis() }?.first
 
-    /** A bolus from any source is running, by the pump's last word, or one of Harmonic's has no answer. */
-    fun bolusUnderWay(context: Context): Boolean = busy(context.applicationContext) || pumpBolusing?.first == true
+    /** A bolus from any source is running, or one of Harmonic's has no answer; null when the pump has not said so in the last [age]. */
+    fun bolusUnderWay(context: Context, age: Duration): Boolean? =
+        busy(context.applicationContext) || (pumpBolusing?.takeIf { outside.now().toEpochMilli() - it.second <= age.toMillis() } ?: return null).first
 
     /** Ends [what] now, as a reading that suggests nothing would. */
     private fun end(app: Context, what: () -> Reading) {

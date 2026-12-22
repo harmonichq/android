@@ -3,6 +3,7 @@ package com.harmonichq.android
 import com.harmonichq.ui.tuning.RoundNow
 import java.time.Duration
 import java.time.Instant
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -14,7 +15,7 @@ internal object CarbRise {
     const val MAX_ON_BOARD = 0.30
     /** Carbs eaten less long ago than this stand in the way of a start. */
     val CARBS_GONE_AFTER: Duration = Duration.ofHours(4)
-    /** A reading older than this is not current, and two further apart have a gap between them. */
+    /** A reading older than this is not current, and two further apart, by more than they wobble, have a gap between them. */
     val GAP: Duration = Duration.ofMinutes(10)
     /** How long glucose is flat before he eats, and once it has levelled off. */
     val FLAT_FOR: Duration = Duration.ofMinutes(RoundNow.FLAT_FOR.toLong())
@@ -46,13 +47,16 @@ internal object CarbRise {
         var since = last.at
         for (i in points.lastIndex - 1 downTo 0) {
             val from = points[i]
-            if (from.mgdl == null || from.at + GAP < points[i + 1].at) break
+            if (from.mgdl == null || isGap(from.at, points[i + 1].at)) break
             val window = points.subList(i, points.size).takeWhile { it.at <= from.at + FLAT_FOR + WOBBLE }.map { it.mgdl!! }
             if (window.max() - window.min() > FLAT_WITHIN) break
             since = from.at
         }
         return since
     }
+
+    /** One missed reading is none, though the next comes seconds late. */
+    private fun isGap(from: Instant, to: Instant) = from + GAP + WOBBLE < to
 
     /** Whole minutes from [from] to [to]: readings come seconds early or late. */
     fun minutes(from: Instant, to: Instant): Int = (Duration.between(from, to).seconds / 60.0).roundToInt()
@@ -76,6 +80,8 @@ internal object CarbRise {
 
     /** What glucose did by itself before the carbs: its value [atCarbs] and its slope, mg/dL a second. */
     private class Drift(val carbsAt: Instant, val atCarbs: Double, val slope: Double) {
+        /** No steeper than flat glucose may drift. */
+        val steady get() = abs(slope) * FLAT_FOR.seconds <= FLAT_WITHIN
         fun off(p: Point) = p.mgdl?.let { it - slope * Duration.between(carbsAt, p.at).seconds }
     }
 
@@ -92,7 +98,7 @@ internal object CarbRise {
 
     /** What step 4 came to by [until]. */
     sealed interface Outcome {
-        /** Glucose levelled off [mgdl] higher, its drift taken off. */
+        /** Glucose levelled off [mgdl] higher, its drift taken off, and higher by a rise with it left on. */
         data class Rise(val mgdl: Double) : Outcome
         data object NotLevel : Outcome
         data object NoReading : Outcome
@@ -100,13 +106,16 @@ internal object CarbRise {
 
     fun outcome(points: List<Point>, carbsAt: Instant, until: Instant): Outcome {
         val drift = drift(points, carbsAt) ?: return Outcome.NoReading
-        val end = points.filter { it.at <= until && it.at >= until - FLAT_FOR - WOBBLE }.map { Point(it.at, drift.off(it)) }
+        val seen = points.filter { it.at <= until && it.at >= until - FLAT_FOR - WOBBLE }
+        val end = seen.map { Point(it.at, drift.off(it)) }
         val whole = end.size >= ENOUGH && end.none { it.mgdl == null } &&
-            (listOf(until - FLAT_FOR) + end.map { it.at } + until).zipWithNext().none { (a, b) -> a + GAP < b }
+            (listOf(until - FLAT_FOR) + end.map { it.at } + until).zipWithNext().none { (a, b) -> isGap(a, b) }
         if (!whole) return Outcome.NoReading
         val levels = end.map { it.mgdl!! }
         val rise = levels.average() - drift.atCarbs
-        return if (levels.max() - levels.min() <= FLAT_WITHIN && rise >= RISEN) Outcome.Rise(rise) else Outcome.NotLevel
+        // As the sensor had it: a drift that stopped by itself would else be taken off as a rise.
+        val risen = seen.map { it.mgdl!! }.average() - drift.atCarbs
+        return if (drift.steady && levels.max() - levels.min() <= FLAT_WITHIN && rise >= RISEN && risen >= RISEN) Outcome.Rise(rise) else Outcome.NotLevel
     }
 
     /** When step 4 ended, by the readings up to [now]: at the first that is level, or after [LATEST]. Null while it goes on. */

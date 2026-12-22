@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.harmonichq.android.AdvisorHistory.carbRatioAt
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.suggestions.CapturedProfile
 import com.harmonichq.ui.insights.CORRECTION_FACTOR
@@ -63,13 +64,7 @@ class TuningRoundsLink internal constructor(
     private fun know(record: TuningRecord): Known {
         val captured = AdvisorHistory.profile(context)
         val clock = HarmonicData.pumpClock(context)
-        val measured = CorrectionFactorEstimate.of(record.readings(TuningSetting.CORRECTION_FACTOR)) { at ->
-            // The pump's lead over the phone is measured as of now. The reading's own offset would count a clock change since as lead.
-            clock.aheadOfPhone(now())?.let { ahead ->
-                val time = at.atZone(clock.zone)
-                captured?.profile?.onPhoneClock(ahead)?.segmentAt(time.hour * 60 + time.minute)?.carbRatio
-            }
-        }
+        val measured = CorrectionFactorEstimate.of(record.readings(TuningSetting.CORRECTION_FACTOR)) { at -> captured?.profile?.carbRatioAt(at, clock, now()) }
         return Known(captured, measured)
     }
 

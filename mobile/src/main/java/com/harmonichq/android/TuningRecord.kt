@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
+import java.io.FileOutputStream
 import java.time.Instant
 import java.util.UUID
 
@@ -18,8 +19,8 @@ enum class RoundKind { CARB_RISE_TEST, OVERNIGHT_BASAL, OVERNIGHT_CORRECTION, CA
  */
 enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON, WEARER, FINISHED }
 
-/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records, or never said that a bolus was over. [OTHER_CARBS] is the wearer's own word at the end. [NOT_LEVEL] and [NO_READING] are a round that finished with glucose still moving, or with too few readings to tell. */
-enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED, OTHER_CARBS, NOT_LEVEL, NO_READING }
+/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records, or never said that a bolus was over. [OTHER_CARBS] is the wearer's own word at the end. [NO_CARB_RATIO] is a rise with no carb ratio to make a correction factor of. [NOT_LEVEL] and [NO_READING] are a round that finished with glucose still moving, or with too few readings to tell. */
+enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED, OTHER_CARBS, NOT_LEVEL, NO_READING, NO_CARB_RATIO }
 
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
 
@@ -96,13 +97,13 @@ internal class TuningFile(private val file: File) {
         runCatching { record.with(JSONObject(line)) }.onFailure { Timber.w(it, "TuningFile: line %d skipped", i + 1) }.getOrDefault(record)
     }
 
-    /** [record] with [line], once that is in the file. */
+    /** [record] with [line], once that is on the disk. */
     fun append(record: TuningRecord, line: JSONObject): TuningRecord {
         val next = record.with(line)
         file.parentFile?.mkdirs()
         // A last line cut off mid-write is closed, so this one stands alone.
         val cutOff = file.exists() && !file.readText().endsWith("\n")
-        file.appendText((if (cutOff) "\n" else "") + line + "\n")
+        FileOutputStream(file, true).use { it.write(((if (cutOff) "\n" else "") + line + "\n").toByteArray()); it.fd.sync() }
         return next
     }
 
