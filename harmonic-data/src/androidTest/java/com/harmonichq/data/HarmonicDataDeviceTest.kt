@@ -7,7 +7,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,6 +68,25 @@ class HarmonicDataDeviceTest {
         assertFalse(moved.text, moved.ok)
         assertTrue(moved.text, moved.text.contains("REFUSED: the phone's carb_entries"))
         db.close()
+    }
+
+    /** The settings are read right after the pump's history is stored, so that read says when to look. */
+    private fun readyAfterASync(repo: HistoryLogRepo): Boolean = runBlocking {
+        val ready = CompletableDeferred<Boolean>()
+        HarmonicData.start(context, repo, readSettings = { ready.complete(HarmonicData.pumpHistoryReady); error("no pump in this test") }) { PUMP }
+        withTimeout(60_000) { ready.await() }.also { HarmonicData.stop() }
+    }
+
+    @Test
+    fun pumpHistoryIsReadyOnceItsRecordsAreInTheStore() = runBlocking {
+        context.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE).edit().clear().commit()
+        val db = HistoryLogDatabase.getDatabase(context)
+        db.clearAllTables()
+        val repo = HistoryLogRepo(db.historyLogDao())
+        assertFalse("an empty history", readyAfterASync(repo))
+        repo.insert(basal(5_000, 596_966_400L, 800))
+        assertTrue("a stored history", readyAfterASync(repo))
+        db.clearAllTables()
     }
 
     private companion object {

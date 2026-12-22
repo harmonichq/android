@@ -362,7 +362,7 @@ object HarmonicSuggestions {
     /** oref0's inputs from the engine's store, read onto the phone's clock, and Dexcom's readings. */
     private fun inputs(app: Context, now: Instant, s: SuggestionSettings, clock: PumpClock) = runCatching {
         val file = HarmonicData.storeFile(app)
-        if (!file.exists()) return@runCatching null
+        if (!file.exists() || !HarmonicData.pumpHistoryReady) return@runCatching null
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             val store = Oref0History.Store { sql, args ->
                 db.rawQuery(sql, args.toTypedArray()).use { c ->

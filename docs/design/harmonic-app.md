@@ -568,6 +568,29 @@ Locked 2026-12-20 by the coordinator under Connor's delegation ("the notificatio
 - Collapsed — nc1-usual, nc1-bounds, nc1-old-none, nc1-pump-gap, nc1-few-never — locked 2026-12-20; amended 2026-12-21: the collapsed card is the app's own view (number, arrow and a sparkline), not Android's standard template, checked against the notification pictures' `collapsed` frames.
 - Expanded — nc1-usual, nc1-low-high, nc1-bounds, nc1-old-none, nc1-pump-gap, nc1-few-never, nc1-lock — locked 2026-12-20
 
+## Pump history notice (issue #179), draft
+Status: draft, written 2026-12-21 with the fix. Its words and behaviour need a lock before the fix merges.
+Embodiment: one Android notification, in Android's standard template. No screen changes.
+
+Pump history is a record the pump connection and boluses do not need. When the phone cannot use its history file, this says so once; everything else goes on.
+
+### Words
+- "Pump history is unavailable". The text says why, then what still works:
+  - Newer version: "It was saved by a newer version of Harmonic. Install that version to get it back."
+  - Cannot open: "Its file could not be opened, and has been left as it is."
+  - Cannot write: "It could not be saved. The phone may be out of storage."
+  - Then, for each: "The pump connection and boluses still work. Suggested boluses are off until history is back."
+- "Pump history was damaged": "The damaged file was kept, and history is being read from the pump again. The pump connection and boluses still work."
+
+### Behaviour
+- Channel: its own, named Pump history, of default importance. On this phone only, so it never reaches the watch.
+- Once per failure, remembered across restarts; with notifications off, it is said once they are on and the app starts again. The same failure after history worked in between is a new one.
+- He can swipe it away. Tap opens the app. No buttons.
+- Unavailable goes as soon as history is available again, also while the app runs: for a full disk, when the records it could not store are stored (after a restart, when any record is). Damaged goes at the next start.
+
+### Approved screens
+- The notification, every case under Words — draft
+
 ## Review findings, 2026-12-16 (cold critique, one pass; 12 findings)
 Fixed in the pictures: the old-reading dot now sits at its number; Pump's 7:30 AM carb ratio matches the Bolus recap; the Open buttons are 48 dp.
 Open, to take to Connor one at a time:
