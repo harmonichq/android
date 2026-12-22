@@ -78,12 +78,33 @@ class ForecastSuggestionOracleTest {
         assertTrue("$ours", ours is ForecastAnswer.Amount)
     }
 
-    @Test
-    fun aPlainRiseIsAllowedByBoth() = runBlocking {
-        val theirs = oref0.suggest(inputs())
+    /** Both suggest a bolus. */
+    private fun bothAllow(inputs: Oref0Inputs) = runBlocking {
+        val theirs = oref0.suggest(inputs)
         assertTrue(theirs.reason, theirs.smbUnits > 0)
-        val ours = ours(inputs(), theirs)
+        val ours = ours(inputs, theirs)
         assertTrue("$ours", ours is ForecastAnswer.Amount)
+    }
+
+    @Test
+    fun aPlainRiseIsAllowedByBoth() = bothAllow(inputs())
+
+    @Test
+    fun aReadingTwelveMinutesOldOrFiveAheadIsAllowedByBoth() {
+        bothAllow(inputs(RISE.later(-11)))
+        bothAllow(inputs(RISE.later(6)))
+    }
+
+    @Test
+    fun aReadingJustPastTwelveMinutesOldOrFiveAhead() {
+        bothStop(Stop.READING_AGE, "BG data is too old", inputs(RISE.map { it.copy(time = it.time - Duration.ofSeconds(666)) }))
+        bothStop(Stop.READING_AGE, "BG data is too old", inputs(RISE.map { it.copy(time = it.time + Duration.ofSeconds(366)) }))
+    }
+
+    @Test
+    fun aRiseOfExactlyAFifthIsAllowedByBothAndOneMoreByNeither() {
+        bothAllow(inputs(glucose(160.0, 160.0).newest(200.0)))
+        bothStop(Stop.GLUCOSE_JUMPED, "maxDelta", inputs(glucose(159.0, 159.0).newest(200.0)))
     }
 
     /** Every reading is 38: oref0 sees the value itself only with no real reading before it. */

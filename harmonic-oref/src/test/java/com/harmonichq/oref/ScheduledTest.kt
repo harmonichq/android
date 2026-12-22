@@ -49,6 +49,22 @@ class ScheduledTest {
         assertNull("the last segment has no basal", Scheduled.at(phoenix("12:00:00"), profile.copy(segments = offAtNight)))
     }
 
+    private fun assertNoneWith(broken: ProfileSegment.(Double) -> ProfileSegment) {
+        for (value in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) for (segment in profile.segments.indices) {
+            val segments = profile.segments.mapIndexed { i, s -> if (i == segment) s.broken(value) else s }
+            assertNull("$value in segment $segment", Scheduled.at(phoenix("12:00:00"), profile.copy(segments = segments)))
+        }
+    }
+
+    @Test
+    fun aBasalRateThatIsNotAFiniteNumberIsNoAnswer() = assertNoneWith { copy(basalRate = it) }
+
+    @Test
+    fun aCorrectionFactorThatIsNotAFiniteNumberIsNoAnswer() = assertNoneWith { copy(isf = it) }
+
+    @Test
+    fun aTargetThatIsNotAFiniteNumberIsNoAnswer() = assertNoneWith { copy(targetBg = it) }
+
     /** `profile/basal.js` and `profile/targets.js` called by themselves: oref0's meal step leaves an older basal rate in the profile. */
     @Test
     fun itIsWhatOref0sOwnFilesSay() = runBlocking {
