@@ -58,7 +58,7 @@ class ForecastOnNowTest {
         openPage()
         shown("2:27 PM, 3 min ago"); shown("Nothing needed"); shown("Lowest in the next 2 h"); shown("0.00 U")
         shown("Used"); shown("142 mg/dL"); shown("Lowest forecast"); shown("100 mg/dL"); shown("1 U per 40"); shown("Bolus insulin acting"); shown("0.70 U")
-        shown("From oref0"); shown("12 g")
+        shown("Carbs on board"); shown("12 g"); none("From oref0")
         assertEquals("Lowest, above and under Used", 2, rule.onAllNodesWithText("104 mg/dL").fetchSemanticsNodes().size)
         none("Notifications")
         rule.onNodeWithContentDescription("Back").performClick()
@@ -122,7 +122,7 @@ class ForecastOnNowTest {
         )) {
             show(state)
             shown("Paused"); shown(cause)
-            none("Lowest in the next 2 h"); none("Used"); none("From oref0")
+            none("Lowest in the next 2 h"); none("Used")
         }
         show(inRange())
         pump.status = connected().copy(connected = false)

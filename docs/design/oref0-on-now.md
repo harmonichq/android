@@ -2,7 +2,7 @@
 Status: locked 2026-12-21 by Connor; #177's changes locked the same day
 Embodiment: shipped (revise). It changes Now in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in `harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign/`, drawn by the design-only `OrefOnNowDesign.kt`. With Harmonic's forecast (#177): `mockups/now/on3-forecast.png` and `.../ForecastOnNowDesign/`. A state drawn only for #166 keeps its layout and takes the names below. Every value is made up: the target, correction factor and basal rate in the #177 pictures were picked for them and come from no pump; they show no carb ratio.
+Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in [OrefOnNowDesign](https://github.com/harmonichq/android/tree/39be7fd8/harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign), at a commit on main. With Harmonic's forecast (#177): `mockups/now/on3-forecast.png` and [ForecastOnNowDesign](https://github.com/harmonichq/android/tree/39be7fd8/harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowDesign). A state drawn only for #166 keeps its layout and takes the names below. Every value is made up: the target, correction factor and basal rate in the #177 pictures were picked for them and come from no pump; they show no carb ratio.
 
 ## What the figures are (#177)
 Suggestions are worked out from Harmonic's own forecast, no longer oref0's.

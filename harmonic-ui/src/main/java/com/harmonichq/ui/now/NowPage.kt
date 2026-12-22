@@ -364,7 +364,7 @@ private fun CarbsCard(c: CarbsNeeded, link: NowLink, panels: NowPanels, onForeca
 
 /**
  * The Forecast row (#166, #177), where a card stands while one is live: what is suggested, Lowest and
- * oref0's Carbs on board; "Paused"; "No answer"; or a turning ring while the first answer is worked
+ * Carbs on board; "Paused"; "No answer"; or a turning ring while the first answer is worked
  * out. It opens the Forecast page, and has no button.
  */
 @Composable

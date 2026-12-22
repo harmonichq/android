@@ -29,7 +29,7 @@ import com.harmonichq.ui.theme.HarmonicType
 
 /**
  * The Forecast page (#166, #177, docs/design/oref0-on-now.md), opened from its row on Now or a card's
- * figures. Read only: the answer and a short reason, what it used, and oref0's carbs on board. Paused and
+ * figures. Read only: the answer and a short reason, and what it used. Paused and
  * No answer give their cause, and nothing follows. It sends nothing, and has no button but Back.
  */
 @Composable
@@ -47,7 +47,6 @@ internal fun ForecastPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
             val a = shown.answer ?: return@Column
             if (a.quiet) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
             Used(a)
-            FromOref0(a)
         }
     }
 }
@@ -94,22 +93,15 @@ private fun Said(s: Shown) = HarmonicCard {
 
 /** What the answer was worked out from. Bolus insulin acting is not Now's On board, which also counts basal. */
 @Composable
-private fun Used(a: ForecastNow.Answer) = Figures("Used") {
-    UsedRow("Blood sugar", a.bloodSugar?.toString(), "mg/dL")
-    UsedRow("Lowest forecast", a.lowest?.toString(), "mg/dL")
-    UsedRow("Target", a.target?.toString(), "mg/dL")
-    UsedRow("Correction factor", a.correctionFactor?.let { "1 U per $it" }, "")
-    UsedRow("Bolus insulin acting", a.bolusInsulinActing?.let(NowModel::hundredths), "U")
-}
-
-@Composable
-private fun FromOref0(a: ForecastNow.Answer) = Figures("From oref0") { UsedRow("Carbs on board", a.carbsOnBoard?.toString(), "g") }
-
-@Composable
-private fun Figures(title: String, rows: @Composable () -> Unit) = HarmonicCard {
+private fun Used(a: ForecastNow.Answer) = HarmonicCard {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Text(title, style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
-        rows()
+        Text("Used", style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
+        UsedRow("Blood sugar", a.bloodSugar?.toString(), "mg/dL")
+        UsedRow("Lowest forecast", a.lowest?.toString(), "mg/dL")
+        UsedRow("Target", a.target?.toString(), "mg/dL")
+        UsedRow("Correction factor", a.correctionFactor?.let { "1 U per $it" }, "")
+        UsedRow("Bolus insulin acting", a.bolusInsulinActing?.let(NowModel::hundredths), "U")
+        UsedRow("Carbs on board", a.carbsOnBoard?.toString(), "g")
     }
 }
 

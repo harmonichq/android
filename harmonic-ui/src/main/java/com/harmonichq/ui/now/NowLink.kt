@@ -196,7 +196,7 @@ sealed interface ForecastNow {
      * point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL; [stillNeeded], never under 0, and
      * [bolusInsulinActing] are hundredths. All three are null when the forecast could not be worked out.
      * It used [bloodSugar] and [target], mg/dL, and [correctionFactor], mg/dL per unit. [carbsOnBoard]
-     * is oref0's, grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
+     * is Harmonic's own, grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
      * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
      * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
      */
