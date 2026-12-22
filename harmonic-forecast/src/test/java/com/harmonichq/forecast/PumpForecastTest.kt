@@ -1,5 +1,6 @@
 package com.harmonichq.forecast
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -7,8 +8,8 @@ import org.junit.Test
 
 /** The model against its reference (docs/research/control-iq-forecast-model/model.py). All cycles are made up. */
 class PumpForecastTest {
-    @Test
-    fun everyCycleMatchesTheReference() {
+    /** Runs the fixture's cycles in order, giving [check] each one with the module's forecast for it. */
+    private fun forEachFixtureCycle(check: (Int, JsonObject, PumpForecast.Forecast) -> Unit) {
         val cycles = javaClass.getResourceAsStream("/harmonic-forecast/fixture.json")!!.reader().use {
             JsonParser.parseReader(it).asJsonArray
         }
@@ -21,14 +22,38 @@ class PumpForecastTest {
                 val token = it.asJsonArray
                 PumpForecast.Reading(token[1].asDouble, accepted = token[0].asString == "v", steps = token[2].asInt)
             }
+            check(i, cycle, model.cycle(readings, cycle["insulin"].asDouble, cycle["carbs"].asDouble))
+        }
+    }
 
-            val forecast = model.cycle(readings, cycle["insulin"].asDouble, cycle["carbs"].asDouble)
-
+    @Test
+    fun everyCycleMatchesTheReference() {
+        forEachFixtureCycle { i, cycle, forecast ->
             assertEquals("smoothed glucose, cycle $i", cycle["smoothed"].asDouble, forecast.smoothed, 1e-9)
             assertEquals("trend, cycle $i", cycle["trend"].asDouble, forecast.trend, 1e-9)
             assertEquals("30-minute forecast, cycle $i", cycle["forecast30"].asDouble, forecast.in30, 1e-9)
             assertEquals("15-minute forecast, cycle $i", cycle["forecast15"].asDouble, forecast.in15, 1e-9)
             assertEquals("warmed up, cycle $i", i >= PumpForecast.WARM_UP_CYCLES, forecast.warmedUp)
+        }
+    }
+
+    @Test
+    fun everyLineToTwoHoursMatchesTheReference() {
+        forEachFixtureCycle { i, cycle, forecast ->
+            val line = cycle["ahead"].asJsonArray.map { it.asDouble }
+            assertEquals(24, line.size)
+            assertEquals("points, cycle $i", line.size, forecast.ahead.size)
+            line.forEachIndexed { j, mgdl ->
+                assertEquals("${5 * (j + 1)} minutes ahead, cycle $i", mgdl, forecast.ahead[j], 1e-9)
+            }
+        }
+    }
+
+    @Test
+    fun theLinePassesThroughThePumpsTwoForecasts() {
+        forEachFixtureCycle { i, _, forecast ->
+            assertEquals("15 minutes ahead, cycle $i", forecast.in15, forecast.ahead[2], 1e-6)
+            assertEquals("30 minutes ahead, cycle $i", forecast.in30, forecast.ahead[5], 1e-6)
         }
     }
 
