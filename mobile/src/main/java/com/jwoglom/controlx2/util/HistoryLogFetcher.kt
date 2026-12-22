@@ -226,7 +226,7 @@ class HistoryLogFetcher(
             if (HistoryFile.failedWrites != failedBefore) return@launch
             if (shouldContinue()) {
                 val newestGap = getMissingIds(historyLogRepo.getAllIds(pumpSid, startId, message.lastSequenceNum), startId, message.lastSequenceNum).lastOrNull()
-                HistoryFile.fetched(lacking = newestGap != null, recent = newestGap != null && mayBeRecent(newestGap), failedBefore)
+                HistoryFile.fetched(lacking = newestGap != null, recent = newestGap != null && mayBeRecent(newestGap, message.lastSequenceNum), failedBefore)
             }
             // Harmonic (#175): the pump's records are not trusted to be readable, and must not stop the fetch.
             // One cut off has not asked for every missing record; the next connection's will.
@@ -236,8 +236,12 @@ class HistoryLogFetcher(
         }
     }
 
-    /** Harmonic (#179): the record above [gap] is no older than those in it. With none stored, they may be of just now. */
-    private suspend fun mayBeRecent(gap: LongRange): Boolean {
+    /**
+     * Harmonic (#179): by how far [gap] is below the pump's [last] record, or by the record above it, which
+     * is no older than those in it. With none stored, they may be of just now.
+     */
+    private suspend fun mayBeRecent(gap: LongRange, last: Long): Boolean {
+        if (last - gap.last < HistoryFile.RECENT_RECORDS) return true
         val above = historyLogRepo.getRange(pumpSid, gap.last + 1, gap.last + 1).firstOrNull()?.firstOrNull() ?: return true
         val newest = historyLogRepo.getLatest(pumpSid).firstOrNull() ?: return true
         return newest.pumpTimeSec - above.pumpTimeSec < HistoryFile.RECENT_SEC

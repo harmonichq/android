@@ -14,6 +14,7 @@ import com.jwoglom.controlx2.util.HistoryLogFetcher
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BGHistoryLog
 import io.mockk.coEvery
+import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.CompletableDeferred
@@ -58,11 +59,15 @@ class HarmonicDataHistoryReadyTest {
     /** Records the pump does not send, or that come too late. */
     private var lost = emptySet<Long>()
 
-    /** A record every five minutes. */
-    private fun timeOf(seqId: Long) = 596_966_400L + 300 * seqId
+    private var secondsApart = 300L
+
+    /** The first record after the pump's clock was set 12 hours ahead. */
+    private var setAheadAt = Long.MAX_VALUE
+    private fun timeOf(seqId: Long) = 596_966_400L + secondsApart * seqId + if (seqId >= setAheadAt) 12 * 60 * 60 else 0
 
     @Before
     fun setUp() {
+        mockk<Runnable>() // before the first database: mockk could not attach to this JVM after one
         BadHistory.newProcess()
         fails = false
         holding = null
@@ -141,12 +146,21 @@ class HarmonicDataHistoryReadyTest {
     /** It may be a bolus that still acts. */
     @Test
     fun aMissingRecordOfTheLastTwelveHoursIsNeverGivenUp() {
-        neverGetting(960L - 144)
+        secondsApart = 10
+        neverGetting(1000, last = 4000)
         assertFalse(HarmonicData.pumpHistoryReady)
         lost = emptySet()
-        fetch(960)
+        fetch(4000)
         sync()
         assertTrue("once it comes", HarmonicData.pumpHistoryReady)
+    }
+
+    /** As on a flight east: the newest record then reads 12 hours after the one above the gap. */
+    @Test
+    fun settingThePumpsClockAheadDoesNotMakeARecentGapOld() {
+        setAheadAt = 998
+        neverGetting(995, last = 1000)
+        assertFalse(HarmonicData.pumpHistoryReady)
     }
 
     @Test
@@ -157,7 +171,7 @@ class HarmonicDataHistoryReadyTest {
 
     @Test
     fun anOlderMissingRecordIsGivenUpAfterThreeFetches() {
-        neverGetting(960L - 145)
+        neverGetting(1000, last = 4000)
         assertTrue(HarmonicData.pumpHistoryReady)
     }
 

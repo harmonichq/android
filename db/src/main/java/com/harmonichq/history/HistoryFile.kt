@@ -83,7 +83,7 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
     /**
      * A fetch has asked the pump for every record history lacked, and was not cut off. [failedBefore]
      * is [failedWrites] as it began, [lacking] whether some are still missing, and [recent] whether one
-     * of those may be of the last [RECENT_SEC]. Older ones are taken as gone from the pump once
+     * of those may be of the last [RECENT_SEC] or [RECENT_RECORDS]. Older ones are taken as gone from the pump once
      * [ENOUGH_ASKS] fetches have asked in vain; a recent one may be a bolus still acting, so it is waited for.
      */
     @Synchronized
@@ -206,6 +206,9 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
     private const val DAMAGED = ".damaged-"
     private const val ENOUGH_ASKS = 3
 
-    /** As far back as the advisor counts insulin (Oref0History.LOOKBACK), by the pump's clock. */
+    /** As far back as the advisor counts insulin (Oref0History.LOOKBACK), by the pump's clock, which can be set ahead. */
     const val RECENT_SEC = 12 * 60 * 60L
+
+    /** Some 18 hours of the pump's records, whatever its clock says. */
+    const val RECENT_RECORDS = 2_500L
 }
