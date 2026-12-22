@@ -7,15 +7,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** The engine's queue: the open tab's pieces go first at the next piece boundary. */
 class TurnsTest {
+    @Before
+    fun onScreen() {
+        Turns.shown = true
+    }
+
     @After
     fun noTab() {
         Turns.open = null
+        Turns.shown = false
     }
 
     @Test
@@ -95,5 +102,59 @@ class TurnsTest {
         assertNull(ninety.await())
         Turns.take(Turns.DAY) { ran += "day" }
         assertEquals(listOf("overview", "day"), ran)
+    }
+
+    @Test
+    fun nothingStartsWhileHarmonicIsOffScreen() = runTest {
+        val ran = mutableListOf<String>()
+        Turns.shown = false
+        launch { Turns.take(Turns.basal(14)) { ran += "basal 14" } }
+        launch { Turns.take(Turns.OVERVIEW) { ran += "overview" } }
+        runCurrent()
+        assertEquals(emptyList<String>(), ran)
+        // Back on screen, they run in their turns.
+        Turns.shown = true
+        runCurrent()
+        assertEquals(listOf("overview", "basal 14"), ran)
+    }
+
+    @Test
+    fun aPieceStoppedWhenHarmonicLeavesRunsAgainWhenItIsBack() = runTest {
+        val ran = mutableListOf<String>()
+        val left = CompletableDeferred<Unit>()
+        var runs = 0
+        val basal = async {
+            Turns.take(Turns.basal(30)) {
+                ran += "basal 30"
+                if (runs++ == 0) { left.await(); throw EngineStopped() }
+                "answer"
+            }
+        }
+        launch { Turns.take(Turns.INSIGHTS) { ran += "insights" } }
+        runCurrent()
+        Turns.shown = false
+        left.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("basal 30"), ran)
+        Turns.shown = true
+        // The caller sees only a later answer.
+        assertEquals("answer", basal.await())
+        runCurrent()
+        assertEquals(listOf("basal 30", "basal 30", "insights"), ran)
+    }
+
+    @Test
+    fun aLongPieceWaitsBetweenItsPartsWhileHarmonicIsOffScreen() = runTest {
+        val ran = mutableListOf<String>()
+        val part = CompletableDeferred<Unit>()
+        val insights = launch { insightsInThreeParts(ran, part) }
+        runCurrent()
+        Turns.shown = false
+        part.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("insights part 1"), ran)
+        Turns.shown = true
+        insights.join()
+        assertEquals(listOf("insights part 1", "insights part 2", "insights part 3"), ran)
     }
 }

@@ -55,7 +55,7 @@ Day for 16 Dec on Connor's S22 showed a full CGM line until about 9 AM, then sca
 
 - The store keeps the pump's readings, as Tandem Source and the website have them. Dexcom's readings are written only past the pump's newest reading, as kind `Dexcom`. A Dexcom reading less than four minutes after the pump's newest is taken as the same reading.
 - When pump history reaches a stretch Dexcom filled, the pump's readings replace Dexcom's there.
-- The engine has no write that removes readings. `harmonic_data.feed` deletes through the store's own write transaction and revision, so every saved answer is computed again.
+- The engine has no write that removes readings. `harmonic_data.feed` deletes through the store's own write transaction and revision, so the answers that read them are computed again.
 - Once, on the first pass after the update, the Dexcom readings already stored are taken out and written again under this rule.
 
 **Late records.** Each pass used to start a day before the newest pump time it had stored. After a disconnect, ControlX2's fetcher stores the newest records first and the older ones after them. So any record that arrived more than a day older than the newest was never written. Each pass now writes every record ControlX2 stored since the last pass, by the time ControlX2 stored it, each with the day before it.

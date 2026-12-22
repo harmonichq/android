@@ -453,12 +453,11 @@ class Answers(Folder):
         self.assertTrue(after["current"])
         self.assertEqual([("2024-05-25 15:00:00", 30.0)], [(e["t"], e["grams"]) for e in after["answer"]["carb_entries"]])
 
-    def test_a_day_in_the_engines_last_30_days_is_older_after_any_new_reading(self):
-        # Its findings are attributed over the 30 days up to the newest reading.
+    def test_a_finished_day_in_the_engines_last_30_days_stays_current_after_a_new_reading(self):
         path = self.store()
-        answers.day(path, "2024-06-20")
+        before = json.loads(answers.day(path, "2024-06-20"))
         self.new_reading(path)
-        self.assertFalse(json.loads(answers.day(path, "2024-06-20", saved=True))["current"])
+        self.assertEqual(before, json.loads(answers.day(path, "2024-06-20", saved=True)))
 
     def test_a_new_reading_leaves_an_earlier_month_current(self):
         path = self.store()
@@ -572,6 +571,7 @@ class Server(Folder):
         # goes through, and the next read counts it.
         path = self.store()
         insights = server.Read(path)
+        insights.open()
         try:
             self.assertIsNone(insights.step())
             feed.log_carbs(path, TZ, "2024-06-30 15:00:00", 30.0)

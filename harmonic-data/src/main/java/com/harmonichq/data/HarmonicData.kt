@@ -85,17 +85,36 @@ object HarmonicData {
     private val written = MutableStateFlow(0L)
     private val shown = MutableStateFlow(false)
 
-    /** Writes to the store since the app started: each one can change the engine's answers. */
+    /** Writes that changed the store since the app started: each one can change the engine's answers. */
     val writes: StateFlow<Long> = written.asStateFlow()
 
     /** Whether Harmonic is on screen. The engine computes again after a write only while it is. */
     val onScreen: StateFlow<Boolean> = shown.asStateFlow()
 
-    /** Harmonic came on screen ([on] true) or left it. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val gate = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    /** Harmonic came on screen ([on] true) or left it, which stops the computation that is running. */
     fun onScreen(on: Boolean) {
         shown.value = on
         Turns.open = tab.takeIf { on }
+        if (!on) admit()
+        // Python may be busy, so it is told off the main thread, and the next piece starts after.
+        gate.launch {
+            if (Python.isStarted()) allow(Python.getInstance())
+            admit()
+        }
     }
+
+    /** The engine's pieces run while Harmonic is on screen, as it is at this moment. */
+    private fun admit() = synchronized(gate) { Turns.shown = shown.value }
+
+    /** One at a time, each with the value of its moment, so the last one says what is true. */
+    private fun allow(python: Python) = synchronized(allowing) {
+        python.getModule("harmonic_data.stopping").callAttr("allow", shown.value)
+    }
+
+    private val allowing = Any()
 
     private var tab: Tab? = null
 
@@ -160,18 +179,32 @@ object HarmonicData {
      * Everything Insights draws, as the server's routes serve it (`harmonic_data/server.py`).
      * Opening the read reconciles follow-up state and starts the server, which write, so that
      * runs on the writer; its reads run off it, so a write waits for the reconcile alone.
-     * [between] runs after the opening and between its reads.
+     * [between] runs before the opening and between its reads. When Harmonic leaves the screen
+     * the part being read is stopped; after [between], the read goes on from that part.
      */
     internal suspend fun insights(context: Context, between: suspend () -> Unit): String {
-        val read = withContext(writer) { server(context).callAttr("Read", storeFile(context).path) }
+        val read = withContext(Dispatchers.IO) { server(context).callAttr("Read", storeFile(context).path) }
+        var open = false
         try {
             while (true) {
                 between()
-                withContext(Dispatchers.IO) { read.callAttr("step") }?.let { return it.toString() }
+                try {
+                    if (!open) withContext(writer) { Engine.onScreenOrNull { read.callAttr("open") } }
+                    open = true
+                    withContext(Dispatchers.IO) { Engine.onScreenOrNull { read.callAttr("step") } }?.let { return it.toString() }
+                } catch (e: EngineStopped) {
+                    open = false
+                }
             }
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { read.callAttr("close") }
         }
+    }
+
+    /** The last whole [insights] read, and whether it is for the finished days and follow-up state as they are now. */
+    internal suspend fun savedInsights(context: Context): Engine.Answer = withContext(Dispatchers.IO) {
+        Engine.forgetOtherEngines(context)
+        Engine.Answer.of(server(context).callAttr("saved", storeFile(context).path).toString())
     }
 
     /** One of Insights' writes ([write]: snooze, restore, done, end_trial) through the server's own route. */
@@ -219,7 +252,8 @@ object HarmonicData {
         }) { window ->
             val written = feed(context).callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context)))
             Timber.i("HarmonicData: pump history %s", written)
-            wrote()
+            val rows = JSONObject(written.toString())
+            if (rows.keys().asSequence().sumOf { rows.getInt(it) } > 0) wrote()
         }
         val through = prefs.getLong(PUMP_ADDED_THROUGH, 0)
         prefs.edit().putLong(PUMP_ADDED_THROUGH, sync.pass(through)).apply()
@@ -266,8 +300,7 @@ object HarmonicData {
         val readings = Glucose.feed(context).since((through - 30 * 60 * 1000L).coerceAtLeast(0))
         if (readings.isEmpty()) return
         val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL) })
-        feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString())
-        wrote()
+        if (feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString()).toInt() > 0) wrote()
         prefs.edit().putLong("glucoseSyncedThroughMs", maxOf(through, readings.maxOf { it.timeMs })).apply()
     }
 
@@ -280,7 +313,7 @@ object HarmonicData {
         val times = JSONArray(Glucose.feed(context).since(0).map { wallClock(it.timeMs) })
         val forgotten = feed(context).callAttr("forget_glucose", storeFile(context).path, times.toString())
         Timber.i("HarmonicData: forgot %s Dexcom readings stored beside the pump's", forgotten)
-        wrote()
+        if (forgotten.toInt() > 0) wrote()
         prefs(context).edit().putBoolean(DEXCOM_APART, true).putLong("glucoseSyncedThroughMs", 0).apply()
     }
 
@@ -320,6 +353,7 @@ object HarmonicData {
             } catch (e: LinkageError) {
                 throw IllegalStateException("Harmonic's engine could not load", e)
             }
+            allow(Python.getInstance())
         }
         return Python.getInstance()
     }

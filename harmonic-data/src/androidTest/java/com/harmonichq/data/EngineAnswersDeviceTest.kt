@@ -9,10 +9,14 @@ import com.harmonichq.ui.day.DayState
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
 import com.harmonichq.ui.overview.Window
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -70,7 +74,7 @@ class EngineAnswersDeviceTest {
     fun overviewAnswersEveryWindowAndARestartOpensOnThem() {
         // Overview is the tab on screen: its 90-day analysis computes only while it is.
         HarmonicData.open(Tab.Overview)
-        val overview = onMain { EngineOverview(context) }
+        val overview = onMain { EngineOverview(Engine(context)) }
         waitFor("every piece") { overview.takeIf { !it.updating } }
         val answers = Window.entries.associateWith { w -> onMain { overview.answer(w)!! } }
         assertEquals(98.6, answers.getValue(Window.Days14).outcomes.metrics.tir!!, 0.0)
@@ -80,14 +84,15 @@ class EngineAnswersDeviceTest {
         assertEquals(48, answers.getValue(Window.Days90).basal.size)
 
         // The app starts again: the saved answers are the same answers, and current.
-        val again = onMain { EngineOverview(context) }
+        val again = onMain { EngineOverview(Engine(context)) }
         Window.entries.forEach { w -> assertEquals(answers[w], waitFor("$w saved answer") { again.answer(w)?.takeIf { it.basal.isNotEmpty() } }) }
         assertEquals(false, onMain { again.updating })
     }
 
     @Test
     fun dayOpensOnTheLatestDayAndFollowsWrites() = runBlocking {
-        val day = onMain { EngineDay(context, today = { LocalDate.of(2024, 7, 2) }) }
+        HarmonicData.open(Tab.Day)
+        val day = onMain { EngineDay(PhoneDayEngine(context), today = { LocalDate.of(2024, 7, 2) }) }
         val latest = waitFor("latest day") { day.state.latest }
         assertEquals(june30, latest)
         assertEquals(YearMonth.of(2024, 5), onMain { day.state.first })
@@ -116,6 +121,30 @@ class EngineAnswersDeviceTest {
     }
 
     @Test
+    fun aComputationStopsWhenHarmonicLeavesAndGoesOnWhenItIsBack() = runBlocking {
+        val engine = Engine(context)
+        engine.status(saved = false) // the engine is loaded
+        val basal = async(Dispatchers.Default) { engine.basal(30, saved = false)!! }
+        delay(200)
+        HarmonicData.onScreen(false)
+        // No calculation is running within a second: none can be kept while Harmonic is away.
+        delay(6_000)
+        assertFalse(basal.isCompleted)
+        assertFalse(engine.basal(30, saved = true)!!.current)
+        HarmonicData.onScreen(true)
+        assertTrue(withTimeout(120_000) { basal.await() }.current)
+        assertTrue(engine.basal(30, saved = true)!!.current)
+    }
+
+    @Test
+    fun aFilledDayAndMonthAreReadWithNothingComputed() = runBlocking {
+        val engine = Engine(context)
+        engine.fill()
+        assertTrue(engine.day("2024-06-10", saved = true).current)
+        assertTrue(engine.navigator("2024-05", saved = true).current)
+    }
+
+    @Test
     fun carbsAreLoggedWhileInsightsReads() = runBlocking {
         // Carbs logged between the parts of Insights' read land at once, and the read goes on.
         var logged = 0
@@ -127,7 +156,7 @@ class EngineAnswersDeviceTest {
 
     @Test
     fun insightsSnoozeAndRestoreGoThroughTheEngine() {
-        val insights = onMain { EngineInsights(context) }
+        val insights = onMain { EngineInsights(PhoneInsightsEngine(context)) }
         val basal = "setting:basal_rate"
         fun candidate() = insights.answers?.guidance?.candidates?.first { it.subject == basal }
         assertEquals(true, waitFor("Insights") { candidate() }.queued)
@@ -147,7 +176,7 @@ class EngineAnswersDeviceTest {
         assertEquals(false to true, onMain { candidate()!!.setAside to candidate()!!.queued })
 
         // The app starts again: it opens on the answers last read.
-        val again = onMain { EngineInsights(context) }
+        val again = onMain { EngineInsights(PhoneInsightsEngine(context)) }
         assertEquals(false, waitFor("saved Insights") { again.answers }.guidance.candidates.first { it.subject == basal }.setAside)
     }
 }
