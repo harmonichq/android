@@ -83,6 +83,6 @@ class HistoryNotice(private val context: Context) {
         const val DAMAGE_SAID = "damageSaid"
         const val STILL_WORKS = "The pump connection and boluses still work. Suggested boluses are off until history is back."
         const val DAMAGED_TITLE = "Pump history was damaged"
-        const val DAMAGED_TEXT = "The damaged file was kept, and history is being read from the pump again. The pump connection and boluses still work."
+        const val DAMAGED_TEXT = "The damaged file was kept, and history is being read from the pump again. $STILL_WORKS"
     }
 }

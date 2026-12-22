@@ -56,6 +56,8 @@ class HistoryFileTest {
     fun aGoodFileIsReadAsBefore() = runBlocking {
         bad.good(rows = 3)
         assertEquals(3L, repo.getCount(SID).first())
+        assertEquals("not known to be whole before a fetch", State.Open(whole = false), HistoryFile.state.value)
+        BadHistory.fetched()
         assertEquals(State.Open(), HistoryFile.state.value)
     }
 
@@ -119,7 +121,7 @@ class HistoryFileTest {
     @Test
     fun historyIsUnavailableUntilAFetchHasEveryRecord(): Unit = runBlocking {
         repo.insert(record(1))
-        assertEquals(State.Open(), HistoryFile.state.value)
+        BadHistory.fetched()
         val failed = HistoryFile.failedWrites
         failToStore(2)
         assertEquals(State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
@@ -129,7 +131,7 @@ class HistoryFileTest {
         BadHistory.fetched(lacking = true)
         assertEquals("record 2 is still missing", State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
         repo.insert(record(2))
-        HistoryFile.fetched(lacking = false, failedBefore = failed)
+        HistoryFile.fetched(lacking = false, recent = false, failedBefore = failed)
         assertEquals("a fetch in which a record failed", State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
         BadHistory.fetched()
         assertEquals(State.Open(), HistoryFile.state.value)
@@ -138,6 +140,7 @@ class HistoryFileTest {
     @Test
     fun missingRecordsAreRememberedAcrossRestarts(): Unit = runBlocking {
         repo.insert(record(1))
+        BadHistory.fetched()
         failToStore(2)
         repeat(2) {
             BadHistory.newProcess()
@@ -151,11 +154,13 @@ class HistoryFileTest {
         assertEquals(State.Open(), HistoryFile.state.value)
     }
 
-    /** A record the pump no longer has must not keep history from being used for good. */
+    /** A record the pump no longer has must not keep history from being used for good, nor a recent one be given up. */
     @Test
-    fun recordsAskedForThreeTimesInVainAreGone(): Unit = runBlocking {
+    fun oldRecordsAskedForThreeTimesInVainAreGoneAndRecentOnesAreNot(): Unit = runBlocking {
         repo.insert(record(1))
         failToStore(2)
+        repeat(10) { BadHistory.fetched(lacking = true, recent = true) }
+        assertEquals(State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
         repeat(2) {
             BadHistory.fetched(lacking = true)
             assertEquals(State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)

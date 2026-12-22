@@ -224,13 +224,23 @@ class HistoryLogFetcher(
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, fetched $missingIdsTotal")
             // Harmonic (#179): a fetch that could not store a record has not asked for them all; one that could says whether history is whole.
             if (HistoryFile.failedWrites != failedBefore) return@launch
-            if (shouldContinue()) HistoryFile.fetched(getMissingIds(historyLogRepo.getAllIds(pumpSid, startId, message.lastSequenceNum), startId, message.lastSequenceNum).isNotEmpty(), failedBefore)
+            if (shouldContinue()) {
+                val newestGap = getMissingIds(historyLogRepo.getAllIds(pumpSid, startId, message.lastSequenceNum), startId, message.lastSequenceNum).lastOrNull()
+                HistoryFile.fetched(lacking = newestGap != null, recent = newestGap != null && mayBeRecent(newestGap), failedBefore)
+            }
             // Harmonic (#175): the pump's records are not trusted to be readable, and must not stop the fetch.
             // One cut off has not asked for every missing record; the next connection's will.
             try { if (shouldContinue()) forecastRecord?.update(askedFrom = startId) } catch (e: Exception) { Timber.e(e, "HistoryLogFetcher: forecast record failed") }
             val finalDbCount = historyLogRepo.getCount(pumpSid).firstOrNull() ?: 0
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, ${finalDbCount - dbCount} actual: $dbCount -> $finalDbCount")
         }
+    }
+
+    /** Harmonic (#179): the record above [gap] is no older than those in it. With none stored, they may be of just now. */
+    private suspend fun mayBeRecent(gap: LongRange): Boolean {
+        val above = historyLogRepo.getRange(pumpSid, gap.last + 1, gap.last + 1).firstOrNull()?.firstOrNull() ?: return true
+        val newest = historyLogRepo.getLatest(pumpSid).firstOrNull() ?: return true
+        return newest.pumpTimeSec - above.pumpTimeSec < HistoryFile.RECENT_SEC
     }
 
     override suspend fun onStreamResponse(log: HistoryLog) {

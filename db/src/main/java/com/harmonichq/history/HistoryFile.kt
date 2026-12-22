@@ -33,8 +33,8 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
 
         /**
          * History is kept in its file. [damaged] is the newest file set aside, at this start or an
-         * earlier one. Unless it is [whole], records are known to be missing that the pump may still
-         * have: one could not be stored, or history was not kept in this file for a while.
+         * earlier one. It is [whole] once a fetch has had every record from the pump, and until one
+         * could not be stored or history was not kept in this file for a while.
          */
         data class Open(val damaged: File? = null, val whole: Boolean = true) : State
 
@@ -52,11 +52,14 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
     @Volatile var failedWrites = 0
         private set
 
-    /** Fetches that asked for every missing record and could store what came, and still lacked some. */
+    /** Fetches that asked for every missing record and could store what came, and still lacked old ones. */
     private var inVain = 0
 
-    /** Whether records are missing, kept across restarts. */
-    private var mark: Mark? = null
+    /**
+     * An empty file beside the history that is there while history is whole, so that a restart cannot
+     * forget it is not: a full disk takes no more data, but still deletes a file.
+     */
+    private var mark: File? = null
 
     /**
      * Runs [insert], which stores a record. When the disk cannot take it, history is unavailable until
@@ -68,7 +71,7 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
         } catch (e: SQLiteException) {
             synchronized(this) {
                 inVain = 0
-                mark?.missing()
+                mark?.delete()
                 // The state first: whoever reads the new count then sees that history is unavailable.
                 current.update { if (it is State.Open) State.Unavailable(Why.CANNOT_WRITE) else it }
                 failedWrites++
@@ -79,48 +82,31 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
 
     /**
      * A fetch has asked the pump for every record history lacked, and was not cut off. [failedBefore]
-     * is [failedWrites] as it began, [lacking] whether some are still missing. Those are taken as gone
-     * from the pump once [ENOUGH_ASKS] fetches have asked in vain.
+     * is [failedWrites] as it began, [lacking] whether some are still missing, and [recent] whether one
+     * of those may be of the last [RECENT_SEC]. Older ones are taken as gone from the pump once
+     * [ENOUGH_ASKS] fetches have asked in vain; a recent one may be a bolus still acting, so it is waited for.
      */
     @Synchronized
-    fun fetched(lacking: Boolean, failedBefore: Int) {
+    fun fetched(lacking: Boolean, recent: Boolean, failedBefore: Int) {
         val now = current.value
         if (failedWrites != failedBefore || (now != State.Unavailable(Why.CANNOT_WRITE) && (now as? State.Open)?.whole != false)) return
-        if (lacking && ++inVain < ENOUGH_ASKS) return
+        if (lacking && (recent || ++inVain < ENOUGH_ASKS)) return
         inVain = 0
-        mark?.whole()
-        current.value = (now as? State.Open)?.copy(whole = true) ?: State.Open()
-    }
-
-    /**
-     * One empty file beside the history, named for whether records are missing from it. It is there
-     * before the disk fills, because a full disk takes no more data but still renames a file.
-     */
-    private class Mark(history: File) {
-        private val whole = File(history.path + ".whole")
-        private val missing = File(history.path + ".missing")
-        val isWhole get() = !missing.exists()
-
-        fun start() { if (isWhole) make(whole) }
-        fun missing() { if (!missing.exists() && !whole.renameTo(missing)) make(missing) }
-        fun whole() { if (!missing.renameTo(whole)) missing.delete() }
-
-        private fun make(file: File) {
-            try {
-                file.createNewFile()
-            } catch (e: IOException) {
-                Timber.e(e, "HistoryFile: %s could not be made", file.name)
-            }
+        try {
+            mark?.createNewFile()
+        } catch (e: IOException) {
+            Timber.e(e, "HistoryFile: the next start will not know that history is whole")
         }
+        current.value = (now as? State.Open)?.copy(whole = true) ?: State.Open()
     }
 
     private class Opener(private val config: Configuration) : SupportSQLiteOpenHelper {
         private val framework = FrameworkSQLiteOpenHelperFactory()
-        private val callback = SettingAside(config, lock = this) { mark.missing() }
+        private val callback = SettingAside(config, lock = this) { mark.delete() }
         private val file = helper(config.name, callback)
         private val memory by lazy { helper(null, config.callback) }
         private var inMemory = false
-        private val mark = Mark(config.context.getDatabasePath(config.name)).also { HistoryFile.mark = it }
+        private val mark = File(config.context.getDatabasePath(config.name).path + ".whole").also { HistoryFile.mark = it }
 
         /** The open database found sound, so only a newly opened one is checked. */
         private var sound: SupportSQLiteDatabase? = null
@@ -149,7 +135,7 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
                 Timber.e(e, "HistoryFile: cannot be opened; history is kept in memory until the app starts again")
                 file.close()
                 inMemory = true
-                mark.missing() // what the pump sends now is not in the file when it opens again
+                mark.delete() // what the pump sends now is not in the file when it opens again
                 memory.writableDatabase.also {
                     current.value = State.Unavailable(if (callback.newer) Why.NEWER_VERSION else Why.CANNOT_OPEN)
                 }
@@ -165,9 +151,8 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
             }
             sound = db
             synchronized(HistoryFile) {
-                mark.start()
                 // Opened again after damage met while the app runs, it still lacks a record that failed.
-                current.update { if (it == State.Unavailable(Why.CANNOT_WRITE)) it else State.Open(damaged(), mark.isWhole) }
+                current.update { if (it == State.Unavailable(Why.CANNOT_WRITE)) it else State.Open(damaged(), mark.exists()) }
             }
             return db
         }
@@ -220,4 +205,7 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
 
     private const val DAMAGED = ".damaged-"
     private const val ENOUGH_ASKS = 3
+
+    /** As far back as the advisor counts insulin (Oref0History.LOOKBACK), by the pump's clock. */
+    const val RECENT_SEC = 12 * 60 * 60L
 }

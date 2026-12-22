@@ -55,12 +55,19 @@ class HarmonicDataHistoryReadyTest {
     private val repo get() = HistoryLogRepo(db.historyLogDao())
     private var asks = 0
 
+    /** Records the pump does not send, or that come too late. */
+    private var lost = emptySet<Long>()
+
+    /** A record every five minutes. */
+    private fun timeOf(seqId: Long) = 596_966_400L + 300 * seqId
+
     @Before
     fun setUp() {
         BadHistory.newProcess()
         fails = false
         holding = null
         store(1..10)
+        fetch(10)
     }
 
     @After
@@ -72,7 +79,7 @@ class HarmonicDataHistoryReadyTest {
     }
 
     private fun store(seqs: IntRange) = runBlocking {
-        seqs.forEach { repo.insert(HistoryLogItem(it.toLong(), SID, 279, ByteArray(26).also { c -> c[0] = 23; c[1] = 1 }, 596_966_400L + it, LocalDateTime.now())) }
+        seqs.forEach { repo.insert(HistoryLogItem(it.toLong(), SID, 279, ByteArray(26).also { c -> c[0] = 23; c[1] = 1 }, timeOf(it.toLong()), LocalDateTime.now())) }
     }
 
     /** One pass of the sync, to the end of its pump history part. */
@@ -91,8 +98,8 @@ class HarmonicDataHistoryReadyTest {
             pumpSid = SID,
             commandSender = { start, count ->
                 asks++
-                ((start - count + 1)..start).forEach {
-                    runCatching { fetcher.onStreamResponse(BGHistoryLog(it * 300, it, 120, 0, 0, 0f, 110, 50, 0, 0, 0)) }
+                ((start - count + 1)..start).minus(lost).forEach {
+                    runCatching { fetcher.onStreamResponse(BGHistoryLog(timeOf(it), it, 120, 0, 0, 0f, 110, 50, 0, 0, 0)) }
                 }
             },
             requestDelayMs = 0, pollIntervalMs = 1, fetchGroupTimeoutMs = 50,
@@ -116,6 +123,52 @@ class HarmonicDataHistoryReadyTest {
         assertFalse("the records since are not there", HarmonicData.pumpHistoryReady)
         fetch(960)
         assertFalse("they are not in the engine's store", HarmonicData.pumpHistoryReady)
+        sync()
+        assertTrue(HarmonicData.pumpHistoryReady)
+    }
+
+    /** A full disk and a restart, then a fetch that never gets [seqId] of the pump's [last] records. */
+    private fun neverGetting(seqId: Long, last: Long = 960) {
+        bad.diskFull(db, true)
+        fetch(960)
+        HarmonicData.stop()
+        BadHistory.newProcess()
+        lost = setOf(seqId)
+        repeat(3) { fetch(last) }
+        sync()
+    }
+
+    /** It may be a bolus that still acts. */
+    @Test
+    fun aMissingRecordOfTheLastTwelveHoursIsNeverGivenUp() {
+        neverGetting(960L - 144)
+        assertFalse(HarmonicData.pumpHistoryReady)
+        lost = emptySet()
+        fetch(960)
+        sync()
+        assertTrue("once it comes", HarmonicData.pumpHistoryReady)
+    }
+
+    @Test
+    fun theNewestRecordMissingIsNeverGivenUp() {
+        neverGetting(1000, last = 1000) // the full disk still had room for record 960
+        assertFalse(HarmonicData.pumpHistoryReady)
+    }
+
+    @Test
+    fun anOlderMissingRecordIsGivenUpAfterThreeFetches() {
+        neverGetting(960L - 145)
+        assertTrue(HarmonicData.pumpHistoryReady)
+    }
+
+    /** As after an update from a version that did not say whether history was whole. */
+    @Test
+    fun historyNoFetchHasFinishedIsNotReady() {
+        BadHistory.newProcess()
+        java.io.File(bad.file.path + ".whole").delete()
+        sync()
+        assertFalse(HarmonicData.pumpHistoryReady)
+        fetch(10)
         sync()
         assertTrue(HarmonicData.pumpHistoryReady)
     }

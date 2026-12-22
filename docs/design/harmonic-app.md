@@ -580,7 +580,7 @@ Pump history is a record the pump connection and boluses do not need. When the p
   - Cannot open: "Its file could not be opened, and has been left as it is."
   - Cannot write: "It could not be saved. The phone may be out of storage."
   - Then, for each: "The pump connection and boluses still work. Suggested boluses are off until history is back."
-- "Pump history was damaged": "The damaged file was kept, and history is being read from the pump again. The pump connection and boluses still work."
+- "Pump history was damaged": "The damaged file was kept, and history is being read from the pump again. The pump connection and boluses still work. Suggested boluses are off until history is back." (its last sentence added 2026-12-21, approved by the coordinator under the same delegation)
 
 ### Behaviour
 - Channel: its own, named Pump history, of low importance: it shows in the shade with no sound or vibration, and he can raise it himself. On this phone only, so it never reaches the watch.

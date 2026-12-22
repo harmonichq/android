@@ -70,8 +70,8 @@ class BadHistory(context: Context) {
     }
 
     companion object {
-        /** A fetch asked the pump for every missing record, and has them all or is still [lacking] some. */
-        fun fetched(lacking: Boolean = false) = HistoryFile.fetched(lacking, HistoryFile.failedWrites)
+        /** A fetch asked the pump for every missing record, and has them all or is still [lacking] some, one maybe [recent]. */
+        fun fetched(lacking: Boolean = false, recent: Boolean = false) = HistoryFile.fetched(lacking, recent, HistoryFile.failedWrites)
 
         /** The made-up pump's number: "tslim X2 ***12345". */
         const val SID = 12345

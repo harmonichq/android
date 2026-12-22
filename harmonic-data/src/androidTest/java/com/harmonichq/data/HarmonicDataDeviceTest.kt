@@ -85,6 +85,7 @@ class HarmonicDataDeviceTest {
         val repo = HistoryLogRepo(db.historyLogDao())
         assertFalse("an empty history", readyAfterASync(repo))
         repo.insert(basal(5_000, 596_966_400L, 800))
+        com.harmonichq.history.HistoryFile.fetched(lacking = false, recent = false, com.harmonichq.history.HistoryFile.failedWrites)
         assertTrue("a stored history", readyAfterASync(repo))
         db.clearAllTables()
     }

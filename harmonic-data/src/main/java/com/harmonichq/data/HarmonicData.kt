@@ -167,12 +167,12 @@ object HarmonicData {
 
     /**
      * Whether the store holds the pump's history as the last finished sync found it (#179): the
-     * history file is open, has records and is not known to lack any, that sync wrote them, and no
+     * history file is open, has records and is whole, that sync wrote them, and no
      * record has failed to be stored since. What suggests a dose works from history only while it is,
      * since the store looks the same when nothing new can reach it.
      */
     val pumpHistoryReady: Boolean
-        get() = HistoryFile.state.value is HistoryFile.State.Open && pumpHistoryStoredAt == HistoryFile.failedWrites
+        get() = (HistoryFile.state.value as? HistoryFile.State.Open)?.whole == true && pumpHistoryStoredAt == HistoryFile.failedWrites
 
     fun stop() {
         syncing?.cancel()

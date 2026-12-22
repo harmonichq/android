@@ -342,6 +342,7 @@ class HistoryUnavailableTest {
         com.harmonichq.bolus.ControlX2PumpLink.attach(context, { true }, {}, {}) { BadHistory.SID }
         try {
             runBlocking { repo.getCount(BadHistory.SID).first() }
+            BadHistory.fetched()
             stored(true)
             oref0EchoesGlucose()
             val answer = ask()
@@ -461,6 +462,7 @@ class HistoryUnavailableTest {
         bad.notADatabase()
         startAndRead()
         assertEquals(listOf("Pump history was damaged"), notice())
+        assertTrue(notices.allNotifications.single { it.channelId == "harmonic-history" }.extras.getCharSequence("android.text").toString().endsWith("Suggested boluses are off until history is back."))
         runBlocking { repo.insert(record(1, 26)) }
         settle(300)
         assertEquals("a stored record does not take it away", listOf("Pump history was damaged"), notice())
