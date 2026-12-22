@@ -30,7 +30,7 @@ After each fetch of the pump's history, `PumpForecastRecord` runs `harmonic-fore
 
 ## What Android copies off the phone
 
-Nothing of the app's goes to a cloud backup. A new phone set up from the old one gets the history, the marks that say how far it was read, the bolus request log and the settings; the sign-ins, the phone's glucose readings, the records and the logs stay behind. So a new file or preferences file goes to a new phone unless `data_extraction_rules.xml` names it. Name it there when it is a log or a record, a sign-in, or a mark about something that stays. See [`adr-187`](adr/adr-187-backup.md).
+Nothing of the app's goes to a cloud backup. A new phone set up from the old one gets the history, the marks that say how far it was read, the bolus request log, the records of suggestions and pre-boluses, and the settings; the sign-ins, the phone's glucose readings, the forecast record and the logs stay behind. So a new file or preferences file goes to a new phone unless `data_extraction_rules.xml` names it. Name it there when it is a log or a record no screen reads, a sign-in, or a mark about something that stays. See [`adr-187`](adr/adr-187-backup.md).
 
 ## ADR 45 — ControlX2 is a framework the app imports
 
