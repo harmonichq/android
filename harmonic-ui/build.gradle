@@ -30,11 +30,10 @@ android {
                 def isRoborazziTask = project.gradle.startParameter.taskNames.any { it.toLowerCase().contains('roborazzi') }
                 maxHeapSize = '4g'
                 systemProperty 'robolectric.pixelCopyRenderMode', 'hardware'
-                // Picture tests run only under the Roborazzi tasks, as in :mobile.
+                // Picture tests run only under the Roborazzi tasks. The other tests run under them too:
+                // a command that names both must not pass without running them.
                 if (!isRoborazziTask) {
                     exclude '**/snapshots/**'
-                } else {
-                    include '**/snapshots/**'
                 }
                 if (System.getenv('CI') == 'true') {
                     systemProperty 'robolectric.offline', 'true'

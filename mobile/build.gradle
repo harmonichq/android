@@ -66,16 +66,9 @@ android {
             includeAndroidResources = true
             returnDefaultValues = true
             all {
-                def isRoborazziTask = project.gradle.startParameter.taskNames.any { it.toLowerCase().contains('roborazzi') }
                 jvmArgs '-noverify'
                 maxHeapSize = '4g'
                 systemProperty 'robolectric.pixelCopyRenderMode', 'hardware'
-                // Snapshot tests are only run for Roborazzi tasks.
-                if (!isRoborazziTask) {
-                    exclude '**/snapshots/**'
-                } else {
-                    include '**/snapshots/**'
-                }
                 // Exclude bcprov-jdk14 from unit test classpath to avoid
                 // BouncyCastle JAR signer conflict with Robolectric's
                 // android-all framework JAR (which bundles its own BC).
