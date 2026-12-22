@@ -87,6 +87,9 @@ class HarmonicSuggestionsTest {
     }
     private val asked = AtomicInteger()
     @Volatile private var hold: CompletableDeferred<Unit>? = null
+    private var whilePumpAsked: () -> Unit = {}
+    @Volatile private var whileStoreRead: () -> Unit = {}
+    private lateinit var sources: HarmonicSuggestions.Sources
     @Volatile private var units = 0.3
     @Volatile private var grams = 15
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
@@ -126,13 +129,15 @@ class HarmonicSuggestionsTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Prefs(app).setInsulinDeliveryActions(true)
         requests = BolusRequests.open(folder.newFolder(), pump)
-        HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources(
+        sources = HarmonicSuggestions.Sources(
             now = { now }, feed = { feed }, pump = pump, requests = { requests },
             askPump = { _, _ ->
+                whilePumpAsked()
                 HarmonicData.pumpClockRead(app, 500_000_000L, now)
                 listOf(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus()).forEach(HarmonicSuggestions::onPumpMessage)
             },
             inputs = { _, at, _, _ ->
+                whileStoreRead()
                 Oref0Inputs(at, listOf(Glucose(Instant.ofEpochMilli(feed.latest()!!.timeMs), 200.0)), emptyList(), emptyList(), emptyList(),
                     PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0, 3.4))
             },
@@ -141,15 +146,20 @@ class HarmonicSuggestionsTest {
                 hold?.await()
                 Oref0Suggestion(units, "made up", 172.0, Predictions(null, null, null, null), 0.62, 200.0, 0.8, 12.0, null, null, emptyList(), if (grams > 0) CarbsReq(grams, 25) else null)
             },
-        ))
+        )
+        HarmonicSuggestions.useForTesting(sources)
         HarmonicSuggestions.settings(app).turn(true)
         HarmonicSuggestions.start(app)
     }
 
-    /** The bolus ends, so the process's one bolus in flight is free for the next test. */
+    /**
+     * The bolus ends, so the process's one bolus in flight is free for the next test, and what was
+     * stopped lets go of its locks before this test's main thread is gone.
+     */
     @After fun tearDown() {
         requests.onPumpMessage(noBolus())
         HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
+        drawn()
     }
 
     private fun until(what: String, met: () -> Boolean) {
@@ -231,13 +241,35 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
-    /** The next reading's own pump messages come first; oref0 never stopped suggesting. */
-    @Test fun `a reading just past ten minutes after a missed one updates silently`() {
+    /** A reading reaches the phone some seconds after its time, so both have gone when it comes; oref0 never stopped suggesting. */
+    @Test fun `the reading after a missed one brings both back silently`() {
         reading()
         later(10, 1)
+        look()
+        assertBothGone()
         reading()
         assertFalse(alerts(dose!!))
         assertFalse(alerts(carbs!!))
+    }
+
+    /** The process died and CommService started again: nothing is live in the new one. */
+    @Test fun `notifications an earlier process left go at the start`() {
+        reading()
+        assertNotNull(dose)
+        HarmonicSuggestions.useForTesting(sources)
+        assertNotNull(dose)
+        feed.changes.value = null
+        HarmonicSuggestions.start(app)
+        assertBothGone()
+    }
+
+    /** The pump's history was read just before the bolus, so its insulin would not be counted. */
+    @Test fun `a bolus starting while the store is read suggests nothing`() {
+        whileStoreRead = { HarmonicSuggestions.onPumpMessage(InitiateBolusResponse(0, 150, 0)) }
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
+        assertEquals(0, asked.get())
+        assertBothGone()
     }
 
     @Test fun `both go when the pump is not connected`() {
@@ -288,6 +320,14 @@ class HarmonicSuggestionsTest {
         assertEquals("Carbs needed 25 g", carbs!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertTrue(alerts(carbs!!))
         assertEquals(25, HarmonicSuggestions.shownCarbs!!.grams)
+    }
+
+    @Test fun `the switch turned off while the pump is asked suggests nothing`() {
+        whilePumpAsked = { HarmonicSuggestions.settings(app).turn(false) }
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
+        assertEquals(0, asked.get())
+        assertBothGone()
     }
 
     /** The switch waits for oref0's answer: the answer must not put back what the switch then ends. */

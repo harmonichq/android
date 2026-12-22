@@ -181,6 +181,41 @@ class SuggestionsTest {
         assertEquals(Reading(Change.Nothing, CarbsChange.Nothing), s.expire(old, pumpConnected = true))
     }
 
+    private fun readingAt(minutes: Long) = moment(now = later(minutes), inputs = inputs.copy(now = later(minutes), glucose = listOf(Glucose(later(minutes).minusSeconds(60), 142.0))))
+
+    /** The reading after a missed one comes seconds after both ended: oref0 never stopped, so neither is new. */
+    @Test fun bothGoOnAfterOneMissedReading() {
+        carbs = CarbsReq(15, 25)
+        val first = read(readingAt(0))
+        s.expire(later(10), pumpConnected = true)
+        val next = read(readingAt(10))
+        assertEquals((first.bolus as Change.Started).live.runId, (next.bolus as Change.Updated).live.runId)
+        assertEquals((first.carbs as CarbsChange.Started).live.runId, (next.carbs as CarbsChange.Updated).live.runId)
+        s.expire(later(20), pumpConnected = true)
+        val late = read(readingAt(25))
+        assertTrue("two missed", late.bolus is Change.Started)
+        assertTrue(late.carbs is CarbsChange.Started)
+    }
+
+    /** One that comes back for asking more is a new one, whatever ended meanwhile. */
+    @Test fun carbsNeededRisenAfterAMissedReadingIsNew() {
+        carbs = CarbsReq(15, 25)
+        read(readingAt(0))
+        s.dismissCarbs(s.carbs!!.id)
+        s.expire(later(10), pumpConnected = true)
+        carbs = CarbsReq(25, 20)
+        assertFalse((read(readingAt(10)).carbs as CarbsChange.Started).live.dismissed)
+    }
+
+    @Test fun aRunOref0EndedDoesNotGoOn() {
+        read(readingAt(0))
+        s.expire(later(10), pumpConnected = true)
+        units = 0.0
+        read(readingAt(10))
+        units = 0.3
+        assertTrue(read(readingAt(11)).bolus is Change.Started)
+    }
+
     /** An answer about it would end at once. */
     @Test fun nothingIsAskedAboutAnOldReading() {
         read()

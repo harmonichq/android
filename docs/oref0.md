@@ -84,8 +84,8 @@ runs them while CommService runs.
 - Nothing is suggested while Suggestions is off, the pump is not connected, a bolus is requested and
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
-  its clock was not measured in the last hour, the store has no profile, or oref0 returns
-  an error (an old reading is one). Issue #85.
+  its clock was not measured in the last hour, the store has no profile, the reading is over
+  ten minutes old, or oref0 returns an error. Issue #85.
 - A bolus starting (the pump granting a bolus, starting one, or reporting one running)
   withdraws the live suggestion at once, from Now and the notification; an answer oref0 is
   working out at that moment is thrown away.
@@ -98,6 +98,7 @@ runs them while CommService runs.
   every 30 seconds while the phone is awake, and at each pump message and reading. With the
   phone asleep and neither coming in, an old notification stays until it wakes; no alarm is set
   for it. Deliver checks the ten minutes again before it sends, so an old one sends nothing.
+  Within 12 minutes of the last reading (one missed) both go on, silently; later they alert anew.
 - A bolus that came back Not sent (the pump refused it, or the bolus layer did) leaves the
   suggestion live to deliver again, unless a reading or another bolus came meanwhile. Sent from
   the notification, it is said in a notification of its own.

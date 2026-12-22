@@ -92,8 +92,8 @@ import java.util.UUID
  * even with the basal cut, on Now and in its own notification on the same channel, which alerts once
  * when it starts. Dismiss hides it until oref0 stops asking, or asks for well over that; it doses nothing.
  *
- * Both go ten minutes after the reading they stand on, or once the pump is not connected: from Now at
- * once, and their notifications at the next look ([expire]).
+ * Both go ten minutes after the reading they stand on, or once the pump is not connected, at the next
+ * look ([expire]); an old one is off Now at once.
  */
 object HarmonicSuggestions {
     /** The live suggestion as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
@@ -155,6 +155,9 @@ object HarmonicSuggestions {
         appContext = app
         channel(app)
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope = it }
+        // What an earlier process left up is no longer live here.
+        show(app)
+        showCarbs(app)
         val feed = outside.feed(app)
         s.launch {
             while (true) {
@@ -243,7 +246,7 @@ object HarmonicSuggestions {
         record(app, "dismissed", live)
     }
 
-    /** Dismiss on Carbs needed, from Now or the notification: hides it until oref0 stops asking. */
+    /** Dismiss on Carbs needed, from Now or the notification: hides it until oref0 stops asking, or asks for well over that. */
     suspend fun dismissCarbs(context: Context, id: String) {
         val app = context.applicationContext
         val live = lock.withLock { if (suggestions.dismissCarbs(id)) suggestions.carbs else null } ?: return
@@ -275,7 +278,9 @@ object HarmonicSuggestions {
         settled(app, lock.withLock {
             // The switch as it stands now: turned off while the pump was asked, it has ended both runs.
             val on = Settings.of(app).settings.on
-            withContext(Dispatchers.Default) { suggestions.read(moment.copy(on = on)) }
+            // A bolus started while the store was read is not in its inputs.
+            val busy = moment.bolusBusy || bolusStarts != startsBefore
+            withContext(Dispatchers.Default) { suggestions.read(moment.copy(on = on, bolusBusy = busy)) }
         })
     }
 
@@ -292,7 +297,7 @@ object HarmonicSuggestions {
 
     /**
      * Ends what has turned old, or all of it with the pump not connected. Not while a reading is
-     * worked out: one that comes just past ten minutes updates its run, which would alert as a new one.
+     * worked out: it settles both itself.
      */
     private suspend fun expire(app: Context) {
         if (!asking.isLocked) settled(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
@@ -427,7 +432,7 @@ object HarmonicSuggestions {
         nm.notify(NOTIFICATION_ID, n)
     }
 
-    /** The notification's Deliver came back Not sent: said once, in the Bolus panel's words, until he taps or clears it. */
+    /** The notification's Deliver came back Not sent: said once, in the Bolus panel's words, until he taps or clears it, or delivers again. */
     private fun showNotSent(app: Context, s: Suggestion) {
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val n = NotificationCompat.Builder(app, CHANNEL)
