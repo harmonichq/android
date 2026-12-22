@@ -65,6 +65,8 @@ class InsightsPictureTests {
     @Test fun insights_tuningLooksRight() = tuning(Made.allAgrees, Made.rounds())
     /** Each part of the day has its own carb ratio, and its own measured one. */
     @Test fun insights_tuningTwoRatios() = tuning(Made.twoRatios, Made.rounds(Made.threeSegments))
+    /** A lower basal for recurring lows, whose range includes the pump's rate: Suggested all the same. */
+    @Test fun insights_tuningRecurringLows() = tuning(Made.lowerForLows, Made.rounds())
     /** A carb ratio range that excludes the pump's, with nothing suggested: neither word. */
     @Test fun insights_tuningHeld() = tuning(Made.heldForMeals, Made.rounds())
     /** Segments that differ, and more than one suggestion: no value beside Suggested. */

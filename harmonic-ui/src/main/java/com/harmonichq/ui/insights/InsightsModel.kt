@@ -183,13 +183,9 @@ private fun carbRatio(a: InsightsAnswers) = Everyday(
     suggested(a, "setting:carb_ratio"),
 )
 
-/**
- * The suggestion the engine queued for a setting. It also queues a lower basal for recurring lows whose range
- * still includes the programmed rate, which docs/design/tuning.md does not show.
- */
+/** The suggestion the engine queued for a setting: its range excludes the programmed value, or it is a lower basal for recurring lows, whatever its range. */
 private fun suggested(a: InsightsAnswers, subject: String): SettingSuggestion? =
     a.guidance.candidates.firstOrNull { it.subject == subject && it.queued }?.let { suggestion(a, it) as? SettingSuggestion }
-        ?.takeUnless { it.estimate.includes(it.current) }
 
 private fun suggestion(a: InsightsAnswers, c: Candidate): Suggestion? = when {
     c.kind == "pattern" -> pattern(a, c)

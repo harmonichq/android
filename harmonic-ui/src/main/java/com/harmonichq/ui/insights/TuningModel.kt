@@ -1,6 +1,10 @@
 package com.harmonichq.ui.insights
 
 import com.harmonichq.ui.pump.ProfileSegment
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.pow
 
 /**
  * One setting as Tuning draws it: the [measured] value, or values where the pump's differ through the day, in
@@ -65,22 +69,44 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
 
 /**
  * A setting as [parts] of the day measure it. One figure for each programmed value, the mean of its parts by how
- * long they are (all half hours, for basal) or how many meals they had. The range is the least precise part's, so
- * that the bar never claims more than any part has. It agrees when no part asks for a move and each includes
- * what [profile] has at its hours: the engine also asks for none while it has too little to go on.
+ * long they are (all half hours, for basal) or how many meals they had, in their [rangeOf]. It agrees when no part
+ * asks for a move and what [profile] has at each one's hours is in that part's own range and in the one shown:
+ * the engine also asks for none while it has too little to go on.
  */
 private fun everyday(
     name: String, units: String, decimals: Int, noun: String, parts: List<Everyday.Part>, profile: List<ProfileSegment>, value: (ProfileSegment) -> Double,
     covered: List<ProfileSegment>, suggestion: SettingSuggestion?, byDay: String? = null, weigh: (Everyday.Part) -> Int = { 1 },
-) = SettingTuning(
-    name, units, decimals,
-    measured = parts.groupBy { it.programmed }.values.map { same -> same.sumOf { it.estimate.value * weigh(it) } / same.sumOf { weigh(it) } },
-    range = parts.map { it.estimate }.maxByOrNull { it.margin ?: Double.MAX_VALUE },
-    evidence = counted(parts.flatMap { it.seen }.toSet().size, noun),
-    programmed = covered.map(value),
-    agrees = parts.isNotEmpty() && profile.isNotEmpty() && parts.all { p -> !p.assertsMove && profile.during(p.startMin, p.endMin).all { p.estimate.includes(value(it)) } },
-    listOfNotNull(suggestion), byDay,
-)
+): SettingTuning {
+    val measured = parts.groupBy { it.programmed }.values.map { same -> same.sumOf { it.estimate.value * weigh(it) } / same.sumOf { weigh(it) } }
+    val range = rangeOf(measured, parts.map { it.estimate }, decimals)
+    return SettingTuning(
+        name, units, decimals, measured, range,
+        evidence = counted(parts.flatMap { it.seen }.toSet().size, noun),
+        programmed = covered.map(value),
+        agrees = range != null && profile.isNotEmpty() && parts.all { p ->
+            !p.assertsMove && profile.during(p.startMin, p.endMin).map(value).all { p.estimate.includes(it) && range.includes(it) }
+        },
+        listOfNotNull(suggestion), byDay,
+    )
+}
+
+/**
+ * The range shown with [measured]: one part's own, or for several the figures and the least precise part's
+ * margin either way, rounded outward to what is printed. The bar never claims more than any part has.
+ */
+private fun rangeOf(measured: List<Double>, parts: List<Estimate>, decimals: Int): Estimate? {
+    val least = parts.maxByOrNull { it.margin ?: Double.MAX_VALUE } ?: return null
+    if (parts.size == 1) return least
+    // A part measured as nothing has no margin to go by: then it is all that the parts' ranges cover.
+    val margin = least.margin ?: return least.copy(lo = parts.minOf { it.lo }, hi = parts.maxOf { it.hi })
+    val unit = 10.0.pow(decimals)
+    // The hair keeps a figure that prints exactly from being rounded a step further.
+    val lo = floor(measured.min() * (1 - margin / 100) * unit + HAIR) / unit
+    val hi = ceil(measured.max() * (1 + margin / 100) * unit - HAIR) / unit
+    return Estimate(measured.average(), max(0.0, lo), hi, margin = margin)
+}
+
+private const val HAIR = 1e-6
 
 /** The segments in force at any time from [startMin] to [endMin], which can be past midnight. */
 private fun List<ProfileSegment>.during(startMin: Int, endMin: Int): List<ProfileSegment> {

@@ -54,16 +54,23 @@ class TuningScreensTest {
     }
 
     @Test
-    fun aSuggestionFromHistoryShowsOnlyWhenItsRangeExcludesTheProgrammedValue() {
+    fun aSuggestionFromHistoryShowsWhenTheEngineQueuesIt() {
         assertEquals(listOf(1, 0, 0), settings(Made.settingFirst).map { it.suggestions.size })
-        // Recurring lows ask for this one whatever its range: it is not shown, and nothing looks right.
-        val lows = settings(Made.lowerForLows)[0]
-        assertTrue(lows.suggestions.isEmpty() && lows.range != null)
-        assertFalse(lows.looksRight)
         // The engine did not queue this one; what it measured still stands, and nothing is said of it.
         val quiet = settings(Made.patternFirst)[0]
         assertTrue(quiet.suggestions.isEmpty() && quiet.range != null)
         assertFalse(quiet.looksRight)
+    }
+
+    @Test
+    fun aLowerBasalForRecurringLowsShowsThoughItsRangeIncludesTheProgrammedRate() {
+        assertTrue(settings(Made.lowerForLows)[0].suggestions.single().let { it.estimate.includes(it.current) })
+        open(FakeInsights(Made.lowerForLows))
+        rule.onNodeWithText("4 to 7:30 AM").performClick()
+        rule.onNodeWithText("1.30 to 1.90").assertExists()
+        rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("Suggested 1.44").assertExists()
+        assertFalse(settings(Made.lowerForLows)[0].looksRight)
     }
 
     @Test
@@ -84,10 +91,12 @@ class TuningScreensTest {
     }
 
     @Test
-    fun theWholeSettingIsTheMeanOfItsPartsInTheRangeOfTheLeastPrecise() {
+    fun theWholeSettingIsTheMeanOfItsPartsGiveOrTakeTheLeastPreciseOnesMargin() {
         val basal = settings(Made.settingFirst)[0]
         assertEquals("1.49", basal.measuredText) // eight half hours at 1.76 and four at 0.9635
-        assertEquals(listOf(0.7875, 1.514), listOf(basal.range!!.lo, basal.range!!.hi))
+        assertEquals(37.7, basal.range!!.margin!!, 0.01) // 0.9635 in 0.7875 to 1.514
+        assertEquals(listOf(0.93, 2.06), listOf(basal.range!!.lo, basal.range!!.hi)) // 1.4945 less and plus 37.7 %: 0.931 and 2.058
+        assertEquals("one part has its own range", listOf(8.6, 10.6), settings(Made.settingFirst)[1].range!!.let { listOf(it.lo, it.hi) })
         assertEquals("the same nights count once", "30 nights", basal.evidence)
         // By meals: 30 at 8.3 and 10 at 9.3 are 8.55.
         val one = Made.twoRatios.analyze.icBlocks.let { (a, b) -> listOf(a.copy(currentValues = listOf(8.0), estimate = Estimate(9.3, 9.0, 9.6)), b) }
@@ -99,7 +108,8 @@ class TuningScreensTest {
         val ratio = settings(Made.twoRatios, Made.rounds(Made.threeSegments))[1]
         assertEquals("8.3 to 9.8", ratio.measuredText)
         assertEquals("8.0 to 10.0", ratio.programmedText)
-        assertEquals("the least precise", 7.3, ratio.range!!.lo, 0.0)
+        // The least precise is 8.3 in 7.3 to 9.3, 12.05 %: 8.3 less that is 7.30, and 9.8 plus it is 10.98.
+        assertEquals(listOf(7.3, 11.0), listOf(ratio.range!!.lo, ratio.range!!.hi))
         assertEquals("40 meals", ratio.evidence)
         assertTrue("each part has its own hours' value in its range", ratio.looksRight)
     }
