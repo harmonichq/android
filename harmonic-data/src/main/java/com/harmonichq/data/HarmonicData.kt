@@ -336,25 +336,25 @@ object HarmonicData {
     private fun syncGlucose(context: Context) {
         val prefs = prefs(context)
         if (!prefs.getBoolean(DEXCOM_APART, false)) forgetDexcomReadings(context)
-        val through = prefs.getLong("glucoseSyncedThroughMs", 0)
-        val readings = Glucose.feed(context).since((through - 30 * 60 * 1000L).coerceAtLeast(0))
-        if (readings.isEmpty()) return
-        val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL) })
-        if (feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString()).toInt() > 0) wrote()
-        prefs.edit().putLong("glucoseSyncedThroughMs", maxOf(through, readings.maxOf { it.timeMs })).apply()
+        val (readings, nextMark) = Glucose.after(context, prefs.getLong(GLUCOSE_MARK, 0))
+        if (readings.isNotEmpty()) {
+            val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL) })
+            if (feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString()).toInt() > 0) wrote()
+        }
+        // Also with nothing to hand over: a mark from before a restore starts over while the phone's store is still empty.
+        prefs.edit().putLong(GLUCOSE_MARK, nextMark).apply()
     }
 
     /**
-     * Once (#57): Dexcom's readings went in beside the pump's, as the pump's own kind, and the two
-     * clocks put both in one slot with different values, which the engine draws as no reading.
-     * They are taken out and written again, only where the pump's readings do not reach.
+     * Once (#57): the phone's readings are taken out of the store and all handed over again, so each
+     * one is left out where the pump has the same reading. The pump's own are never taken out (#194).
      */
     private fun forgetDexcomReadings(context: Context) {
         val times = JSONArray(Glucose.feed(context).since(0).map { wallClock(it.timeMs) })
         val forgotten = feed(context).callAttr("forget_glucose", storeFile(context).path, times.toString())
         Timber.i("HarmonicData: forgot %s Dexcom readings stored beside the pump's", forgotten)
         if (forgotten.toInt() > 0) wrote()
-        prefs(context).edit().putBoolean(DEXCOM_APART, true).putLong("glucoseSyncedThroughMs", 0).apply()
+        prefs(context).edit().putBoolean(DEXCOM_APART, true).remove(GLUCOSE_MARK).apply()
     }
 
     private fun records(items: List<HistoryLogItem>, clock: PumpClock): String =
@@ -402,6 +402,9 @@ object HarmonicData {
     private const val PUMP_ADDED_THROUGH = "pumpAddedThroughMs"
     private const val MOVED_THROUGH_SEQ = "movedThroughSeq"
     private const val DEXCOM_APART = "dexcomApart"
+
+    /** The engine has been handed what [Glucose.after] gave up to this mark. */
+    private const val GLUCOSE_MARK = "glucoseMark"
     private const val PUMP_CLOCK = "pumpClock"
 
     private fun prefs(context: Context) =
