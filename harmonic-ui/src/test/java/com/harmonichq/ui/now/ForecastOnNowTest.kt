@@ -165,7 +165,7 @@ class ForecastOnNowTest {
         }
     }
 
-    /** With no forecast yet, its figures are blank and oref0's carbs still stand. */
+    /** With no forecast yet, its figures are blank and Carbs needed still stands. */
     @Test
     fun missingFiguresAreLeftBlank() {
         open(inRange().copy(forecast = needingCarbs().copy(lowest = null, stillNeeded = null, bolusInsulinActing = null, line = null), forecastOnChart = true))
