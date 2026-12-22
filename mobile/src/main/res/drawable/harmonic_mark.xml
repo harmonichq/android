@@ -7,13 +7,13 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <group
-        android:scaleX="0.39"
-        android:scaleY="0.39"
-        android:translateX="-9.06"
-        android:translateY="-9.06">
+        android:scaleX="0.426"
+        android:scaleY="0.426"
+        android:translateX="-11.0"
+        android:translateY="-11.0">
         <path
             android:fillColor="#FFFFFF"
             android:fillType="evenOdd"
-            android:pathData="M54 27A27 27 0 1 1 54 81A27 27 0 1 1 54 27ZM43.5 40H49.5V51H58.5V40H64.5V68H58.5V57H49.5V68H43.5Z" />
+            android:pathData="M54 27A27 27 0 1 1 54 81A27 27 0 1 1 54 27ZM41 38H48.5V50.75H59.5V38H67V70H59.5V57.25H48.5V70H41Z" />
     </group>
 </vector>
