@@ -212,7 +212,7 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     val notUsed = "not used".takeIf { panels.recapCorrectionOff }
     val low = notUsed != null && (q.bloodSugar ?: NowModel.LOW_UNDER) < NowModel.LOW_UNDER
     CompareRow("Blood sugar", Figure(panels.recapBloodSugar.orEmpty(), null, notUsed ?: "target $target", low), waiting,
-        answered?.let { a -> Figure(a.bloodSugar?.toString().orEmpty(), null, a.lowest?.let { "heading to $it" }) })
+        answered?.let { a -> Figure(a.bloodSugar?.toString().orEmpty(), null, a.lowest?.let { "heading to ${mgdlText(it)}" }) })
     CompareRow("On board", Figure(panels.recapOnBoard?.let { NowModel.decimal(it, 2) }.orEmpty(), "U", notUsed, low), waiting,
         answered?.let { a -> Figure(a.bolusInsulinActing?.let(NowModel::hundredths).orEmpty(), "U") })
     CompareRow("Carbs", Figure(q.carbs.toString(), "g"), waiting,

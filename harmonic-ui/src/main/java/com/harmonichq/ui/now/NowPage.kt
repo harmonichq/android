@@ -351,14 +351,14 @@ private fun SuggestionCard(s: Suggestion, deliverable: Boolean, link: NowLink, p
 
 /**
  * Carbs needed, in the Suggested card's place and shape: "Carbs needed" over its grams,
- * Dismiss and Log, teal, which opens Log carbs with the grams in; under them Heading to and Low in.
+ * Dismiss and Log, teal, which opens Log carbs with the grams in; under them Lowest and Low in.
  */
 @Composable
 private fun CarbsCard(c: CarbsNeeded, link: NowLink, panels: NowPanels, onForecast: () -> Unit) = AdviceCard(
     title = "Carbs needed", amount = c.grams.toString(), unit = "g",
     onDismiss = { link.dismiss(c) }, action = "Log", kind = ButtonKind.MealTinted, enabled = true, onAction = { panels.openLog(c) }, onForecast = onForecast,
 ) {
-    Figure("Heading to", c.headingTo?.let(::mgdlText), "mg/dL", Modifier.weight(1f))
+    Figure("Lowest", c.lowest?.let(::mgdlText), "mg/dL", Modifier.weight(1f))
     Figure("Low in", c.lowInMinutes?.toString(), "min", Modifier.weight(1f))
 }
 
@@ -387,7 +387,7 @@ private fun ForecastRow(o: ForecastNow, onForecast: () -> Unit) {
                     else -> "No bolus" to ""
                 }
                 Figure("Forecast", value, unit, Modifier.weight(0.95f))
-                Figure("Lowest", o.lowest?.toString(), "mg/dL", Modifier.weight(1f))
+                Figure("Lowest", o.lowest?.let(::mgdlText), "mg/dL", Modifier.weight(1f))
                 Figure("Carbs on board", o.carbsOnBoard?.toString(), "g", Modifier.weight(1.05f))
             }
             is ForecastNow.Paused -> Figure("Forecast", "Paused", "", Modifier.weight(1f), HarmonicColors.Meta)

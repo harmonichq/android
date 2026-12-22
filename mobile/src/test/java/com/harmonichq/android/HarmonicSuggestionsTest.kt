@@ -131,7 +131,7 @@ class HarmonicSuggestionsTest {
         if (units < 0.05) ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures) else ForecastAnswer.Amount((units * 100).roundToInt(), figures)
     }
     @Volatile private var grams = 15
-    @Volatile private var headingTo = 172
+    @Volatile private var lowest = 60.5
     /** Why the history could not be read, or null when it can. */
     @Volatile private var unread: String? = null
     @Volatile private var counted = emptyList<Bolus>()
@@ -192,13 +192,13 @@ class HarmonicSuggestionsTest {
                 unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
                     PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0))), SuggestionLimits(10.0)))
             },
-            carbsNeeded = carbsNeeded@{ inputs, onBoard ->
+            carbsNeeded = carbsNeeded@{ inputs ->
                 counted = inputs.boluses
                 workedOut.incrementAndGet()
                 hold?.let { runBlocking { it.await() } }
                 if (throws) return@carbsNeeded CarbsAnswer.NoAnswer(ForecastAnswer.Cause.FAILED, IllegalStateException("made up"))
-                if (history != null) return@carbsNeeded CarbsRequired.at(inputs, onBoard)
-                if (grams > 0) CarbsAnswer.Needed(grams, headingTo, 25, 200.0, 2.0, 12.0, 20.0, listOf(120.0, 60.5), 75.0, 0.9, 40.0, 8.0) else CarbsAnswer.None(12.0)
+                if (history != null) return@carbsNeeded CarbsRequired.at(inputs)
+                if (grams > 0) CarbsAnswer.Needed(grams, 25, 200.0, 12.0, listOf(120.0, lowest), 75.0, 40.0, 8.0) else CarbsAnswer.None(12.0)
             },
             workOut = workOut@{ inputs, onBoard, carbsAsked ->
                 handed = onBoard
@@ -415,20 +415,20 @@ class HarmonicSuggestionsTest {
         assertTrue(alerts(carbs!!))
     }
 
-    @Test fun `dismissed Carbs needed alerts again when it asks for ten grams more`() {
+    @Test fun `dismissed Carbs needed alerts again when it asks for five grams more`() {
         reading()
         press(carbs!!, "Dismiss")
         until("Carbs needed gone") { carbs == null }
         later(5)
-        grams = 20
+        grams = 19
         reading()
         assertNull(carbs)
         later(5)
-        grams = 25
+        grams = 20
         reading()
-        assertEquals("Carbs needed 25 g", carbs!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("Carbs needed 20 g", carbs!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertTrue(alerts(carbs!!))
-        assertEquals(25, HarmonicSuggestions.shownCarbs!!.grams)
+        assertEquals(20, HarmonicSuggestions.shownCarbs!!.grams)
     }
 
     @Test fun `a switch turned off takes away its own card and notification alone`() {
@@ -577,18 +577,18 @@ class HarmonicSuggestionsTest {
     private fun kinds() = lines().map { it.getString("kind") }
     private fun text(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
 
-        @Test fun `the suggestion says Lowest and Carbs needed says Heading to`() {
+    @Test fun `the suggestion and Carbs needed say Lowest`() {
         reading()
         assertEquals(Suggestion(HarmonicSuggestions.shown!!.id, 30, lowest = 152, stillNeeded = 62), HarmonicSuggestions.shown)
         assertEquals("Lowest 152 · Still needed 0.62 U", text(dose!!))
-        assertEquals("Heading to 172 · Low in 25 min", text(carbs!!))
+        assertEquals("Lowest 61 · Low in 25 min", text(carbs!!))
     }
 
-    @Test fun `Heading to under 40 reads under 40 in the notification`() {
-        for ((figure, words) in listOf(40 to "40", 39 to "<40", -50 to "<40")) {
-            headingTo = figure
+    @Test fun `Lowest under 40 reads under 40 in the notification`() {
+        for ((figure, words) in listOf(40.0 to "40", 39.0 to "<40", 20.0 to "<40")) {
+            lowest = figure
             reading()
-            assertEquals("Heading to $words · Low in 25 min", text(carbs!!))
+            assertEquals("Lowest $words · Low in 25 min", text(carbs!!))
             later(5)
         }
     }
@@ -620,10 +620,10 @@ class HarmonicSuggestionsTest {
     @Test fun `Carbs needed is kept with what it came from`() {
         reading()
         val line = SuggestionRecord.file(app).readLines().map { JSONObject(it) }.single { it.optString("what") == "carbs" }
-        assertEquals(listOf(15, 25, 172), listOf("grams", "lowInMinutes", "headingTo").map(line::getInt))
+        assertEquals(listOf(15, 25), listOf("grams", "lowInMinutes").map(line::getInt))
         assertEquals(
-            listOf(200.0, 2.0, 12.0, 20.0, 75.0, 0.9, 40.0, 8.0),
-            listOf("bloodSugar", "onBoard", "carbsOnBoard", "carbsEntered", "lowThreshold", "basalRate", "correctionFactor", "carbRatio").map(line::getDouble),
+            listOf(60.5, 200.0, 12.0, 75.0, 40.0, 8.0),
+            listOf("lowest", "bloodSugar", "carbsOnBoard", "lowThreshold", "correctionFactor", "carbRatio").map(line::getDouble),
         )
         assertEquals("[120,60.5]", line.getJSONArray("line").toString())
         assertTrue("nothing of oref0's", listOf("bg", "iob", "cob", "eventualBg", "reason").none(line::has))
@@ -749,9 +749,10 @@ class HarmonicSuggestionsTest {
         reading()
         until("the dose gone") { dose == null }
         assertNull(HarmonicSuggestions.shown)
-        assertEquals("Heading to 56", text(carbs!!).substringBefore(" ·"))
         val standing = HarmonicSuggestions.standing(app) as Standing.Answered
-        assertEquals(ForecastAnswer.Stop.CARBS_ASKED, (standing.forecast as ForecastAnswer.None).stop)
+        val bolus = standing.forecast as ForecastAnswer.None
+        assertEquals(ForecastAnswer.Stop.CARBS_ASKED, bolus.stop)
+        assertEquals("Lowest ${bolus.figures!!.lowest.roundToInt()}", text(carbs!!).substringBefore(" ·"))
     }
 
     @Test fun `a forecast that is not warmed up asks for no carbs`() {
@@ -904,6 +905,21 @@ class HarmonicSuggestionsTest {
         assertEquals("not at every fetch", answers, workedOut.get())
         assertBothGone()
         assertEquals(emptyList<String>(), kinds())
+    }
+
+    /** #214: history that reached the phone during a bolus moves the chart's Lowest, so it moves the card's too. */
+    @Test fun `after a bolus Carbs needed is worked out again with the chart`() {
+        reading()
+        later(1)
+        HarmonicSuggestions.onPumpMessage(InitiateBolusResponse(0, 150, 0))
+        lowest = 63.0
+        grams = 2
+        until("worked out again") { HarmonicSuggestions.standing(app) is Standing.Answered }
+        until("the card") { HarmonicSuggestions.shownCarbs?.grams == 2 }
+        val stands = (HarmonicSuggestions.standing(app) as Standing.Answered).carbs as CarbsAnswer.Needed
+        assertEquals(stands.lowest.roundToInt(), HarmonicSuggestions.shownCarbs!!.lowest)
+        assertEquals("Lowest 63 · Low in 25 min", text(carbs!!))
+        assertFalse(alerts(carbs!!))
     }
 
     @Test fun `with nothing standing the row is worked out for itself alone, at most every 30 seconds`() {

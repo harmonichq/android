@@ -95,6 +95,7 @@ Grade for all rows: **Measured** on Connor's history, aggregates only.
 | D13 | With the trend faded past 30 minutes, the average miss at two hours on 51 days goes from 51 to 39 mg/dL, suggestions go from 32.5% to 30.7% of readings, and Carbs needed still asks before 41 of 48 lows. The line then runs about 13 low at two hours. | Measured |
 | D14 | Refitting the steps past 30 minutes to the readings that followed misses by less on average (34) but gives insulin almost no effect and asks for Carbs needed a third as often. Not taken. | Measured |
 | D15 | Without the fade the line was further from later readings than "glucose stays put" from 60 minutes on (51 against 41 at two hours). With it the two are level at two hours (39 against 41). | Measured |
+| D16 | Carbs needed worked from the line alone asks in the hour before 147 of 163 lows (July to December 2026), against 108 with oref0's arithmetic. It asks at 8.5% of readings against 5.4%, with a median of 4 g against 11. The old rule's On board was mostly a fitted stand-in. | Measured |
 
 ## Unresolved questions
 
@@ -127,6 +128,7 @@ Grade for all rows: **Measured** on Connor's history, aggregates only.
 4. Suggested boluses come from Harmonic's line, and only Deliver sends insulin (issue #177).
 5. Carbs needed and carbs on board are Harmonic's own, and oref0 is removed (issue #190).
 6. The line's trend fades past 30 minutes (issue #207).
+7. Carbs needed is worked from the line alone, with no arithmetic copied from oref0 (issue #214).
 
 ## Scope
 
@@ -135,6 +137,7 @@ Grade for all rows: **Measured** on Connor's history, aggregates only.
 
 ## Log
 
+* 2026-12-22: Carbs needed replayed over 5 July to 22 December and worked from the line alone (issue #214). `ForecastReplayTest` now asks it. Row D16 added.
 * 2026-12-22: the trend fade measured, chosen over a refit and merged (issue #207). Phone record checked against the model and split by term. Scripts and the results page moved into the repository; this ledger brought up to date. Rows D1 to D15 and Q16 to Q18 added.
 * 2026-12-22: Carbs needed and carbs on board moved to Harmonic's own code, the Bolus panel's comparison too, and oref0 removed (issue #190).
 * 2026-12-21: the model built as a module of its own and written beside the pump's forecast (issue #175); the line carried to two hours and suggestions worked out from it (issue #177); each pump history record stored under its own type (issue #173).

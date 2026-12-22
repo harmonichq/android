@@ -14,19 +14,18 @@ Each file is one replay: a JSON object per reading, in time order, with
     stop         why no bolus was offered, when none was
     cGrams       Carbs needed, in grams (0 when none was asked)
 
-What made those files, and what cannot be rebuilt today. They came from a scratch edit that is
-not in the repository: the replay test of the suggestions module (then `harmonic-oref`,
-`ForecastReplayTest`) with one addition, asking `CarbsRequired.at` before `ForecastSuggestion.at`
-at each reading and passing on whether carbs were asked, as the app does. Both rules need the
-pump's On board at the reading. The store holds the pump's own figure for about one reading in
-25, so the replay used oref0's replayed insulin on board for the rest. oref0 was removed from the
-app (issue #190), so that stand-in cannot be produced from `main`. To run a new replay, give the
-rules an On board worked out some other way, and say so beside the figures: the counts here move
-with it.
+What makes those files: `ForecastReplayTest` in `harmonic-suggestions`, whose comment has the
+command. Carbs needed is worked from the forecast line alone (issue #214), so its replay is whole. A
+suggested bolus needs the pump's On board, which the store holds for about one reading in 20, so
+the rest have Carbs needed and no bolus, and no `line`: take the bolus figures here as whole only when the
+replay was given an On board worked out some other way, and say so beside them. Issue #207's replay used
+oref0's insulin on board, which left the app with issue #190.
 
 The replays leave out the glucose of a reading where nothing was worked out (the model's warm-up,
 for one). Give <readings.jsonl>, objects with `t` and `bg`, to count lows among those too; the
 decision record's 48 lows were counted that way, and without it the same replays give 47.
+
+Runs are asks with no more than 15 minutes between them: the times a notification starts.
 
 A low is a run of readings under 70 with 30 minutes clear before the next. Open loop: nothing in
 a replay changes the glucose that followed, so several suggestions taken in a row are not shown.
@@ -65,21 +64,29 @@ def main():
         return 100 * sum(any(b < 70 for b in following(r["t"], hours)) for r in rows) / max(1, len(rows))
 
     def summary(name, rows):
-        worked = [r for r in rows if "line" in r]
+        worked = [r for r in rows if "line" in r or "cGrams" in r]
+        lines = [r for r in rows if "line" in r]
         asks = [r for r in rows if r.get("cGrams", 0) >= 1]
         offers = [r for r in rows if "hundredths" in r]
         ask_times = {r["t"] for r in asks}
-        warned = sum(any(low - 3600 <= t < low for t in ask_times) for low in lows)
+        starts = [t for before, t in zip([0] + sorted(ask_times), sorted(ask_times)) if t - before > 900]
+        leads = [max((low - t for t in ask_times if 0 < low - t <= 3600), default=0) / 60 for low in lows]
+        days = (times[-1] - times[0]) / 86400
         print(f"\n{name}: {len(worked)} readings worked out")
-        print(f"  suggestions: {len(offers)} ({100 * len(offers) / len(worked):.1f}%), "
-              f"median {statistics.median(r['hundredths'] for r in offers) / 100:.2f} U; "
-              f"followed by under 70 within 3 h: {low_after(offers, 3):.1f}%")
+        if offers:
+            print(f"  suggestions: {len(offers)} ({100 * len(offers) / len(worked):.1f}%), "
+                  f"median {statistics.median(r['hundredths'] for r in offers) / 100:.2f} U; "
+                  f"followed by under 70 within 3 h: {low_after(offers, 3):.1f}%")
         print(f"  Carbs needed: {len(asks)} asks ({100 * len(asks) / len(worked):.1f}%), "
               f"median {statistics.median(r['cGrams'] for r in asks)} g; "
-              f"asked in the hour before a low: {warned} of {len(lows)}; "
+              f"asked in the hour before a low: {sum(m > 0 for m in leads)} of {len(lows)}, "
+              f"15 minutes or more before: {sum(m >= 15 for m in leads)}; "
               f"asks followed by under 70 within 2 h: {low_after(asks, 2):.0f}%")
-        print(f"  lowest point of the line is its first: "
-              f"{100 * sum(min(r['line']) == r['line'][0] for r in worked) / len(worked):.1f}%")
+        print(f"  Carbs needed: {len(starts) / days:.1f} runs a day; "
+              f"followed by under 70 within 2 h: {low_after([{'t': t} for t in starts], 2):.0f}%")
+        if lines:
+            print(f"  lowest point of the line is its first: "
+                  f"{100 * sum(min(r['line']) == r['line'][0] for r in lines) / len(lines):.1f}%")
         stops = {}
         for r in rows:
             if "stop" in r:

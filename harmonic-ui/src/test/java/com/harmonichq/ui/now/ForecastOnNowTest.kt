@@ -2,6 +2,7 @@ package com.harmonichq.ui.now
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Recomposer
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -103,7 +104,7 @@ class ForecastOnNowTest {
         open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()))
         rule.onNodeWithText("Low in").performClick()
         rule.waitForIdle()
-        shown("Carbs needed 15 g"); shown("Heading low"); shown("Heading to"); shown("62 mg/dL"); shown("25 min"); none("Lowest in the next 2 h")
+        shown("Carbs needed 15 g"); shown("Heading low"); shown("Lowest in the next 2 h"); shown("25 min"); none("Heading to")
         none("Still needed"); none("Log")
     }
 
@@ -189,20 +190,25 @@ class ForecastOnNowTest {
     @Test
     fun aLowReadingIsUnder40OnThePage() {
         val low = GlucoseReading(NOW_MS - 3 * 60_000L, null, null, Bound.BELOW)
-        open(inRange().copy(readings = day(62).dropLast(1) + low, forecast = noBolus().copy(bloodSugar = 40, lowest = 20)))
+        open(inRange().copy(readings = day(62).dropLast(1) + low, forecast = noBolus().copy(bloodSugar = 40, lowest = 50)))
         openPage()
         shown("Heading below target"); shown("<40 mg/dL"); none("40 mg/dL")
     }
 
-    /** The page behind the Carbs needed card says its Heading to as the card does. */
+    /** The card, the row, the page and the chart give one Lowest, "<40" under 40 (#214). */
     @Test
-    fun headingToUnder40ReadsUnder40OnThePage() {
-        open(inRange().copy(forecast = needingCarbs().copy(headingTo = 40)))
-        openPage()
-        shown("40 mg/dL")
-        for (under in listOf(39, -50)) {
-            show(inRange().copy(forecast = needingCarbs().copy(headingTo = under)))
-            shown("<40 mg/dL"); none("$under mg/dL")
+    fun everyLowestAgreesWithTheCharts() {
+        for ((lowest, words) in listOf(63 to "63", 40 to "40", 39 to "<40")) {
+            val asks = inRange().copy(forecast = needingCarbs().copy(lowest = lowest), forecastOnChart = true)
+            fun chart() = rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest $words").assertIsDisplayed()
+            if (lowest == 63) open(asks.copy(carbsNeeded = carbsNeeded().copy(lowest = lowest))) else show(asks.copy(carbsNeeded = carbsNeeded().copy(lowest = lowest)))
+            shown("Low in"); shown("$words mg/dL"); chart()
+            show(asks)
+            shown("15 g carbs"); shown("$words mg/dL"); chart()
+            openPage()
+            rule.onAllNodesWithText("$words mg/dL").assertCountEquals(2)
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.waitForIdle()
         }
     }
 
@@ -315,7 +321,7 @@ class ForecastOnNowTest {
         rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 108").assertIsDisplayed()
         show(inRange().copy(forecastOnChart = true, forecast = noBolus().copy(lowest = 39, line = curve(142, 39))))
         rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest <40").assertIsDisplayed()
-        shown("39 mg/dL")
+        shown("<40 mg/dL")
         rule.onNodeWithText("12h").performClick()
         rule.onNodeWithContentDescription("Glucose, 12 hours").assertIsDisplayed()
     }

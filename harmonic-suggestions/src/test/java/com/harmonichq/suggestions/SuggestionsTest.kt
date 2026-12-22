@@ -17,14 +17,14 @@ class SuggestionsTest {
     private var carbs: CarbsAnswer = noCarbs
     /** Readings Carbs needed was worked out for, and what from. */
     private var readings = 0
-    private var readWith: Pair<SuggestionInputs, Double?>? = null
+    private var readWith: SuggestionInputs? = null
     private var whileWorkingOut: () -> Unit = {}
     private var ids = 0
     /** What the forecast gives: [units], or nothing to suggest under the smallest step. */
     private var forecast: () -> ForecastAnswer = { if (units < 0.05) none else amount((units * 100).roundToInt()) }
     private var workedOut = emptyList<Triple<SuggestionInputs, Double?, Boolean>>()
     private val s = Suggestions(
-        carbsNeeded = { inputs, onBoard -> readings++; readWith = inputs to onBoard; whileWorkingOut(); carbs },
+        carbsNeeded = { inputs -> readings++; readWith = inputs; whileWorkingOut(); carbs },
         workOut = { inputs, onBoard, carbsAsked -> workedOut += Triple(inputs, onBoard, carbsAsked); forecast() },
         newId = { "id${++ids}" },
     )
@@ -33,7 +33,7 @@ class SuggestionsTest {
     private val none = ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures)
     private fun amount(hundredths: Int) = ForecastAnswer.Amount(hundredths, figures)
     private fun needed(grams: Int, minutes: Int = 25) =
-        CarbsAnswer.Needed(grams, 60, minutes, 142.0, 2.0, 0.0, 0.0, listOf(120.0, 60.0), 75.0, 1.0, 40.0, 10.0)
+        CarbsAnswer.Needed(grams, minutes, 142.0, 0.0, listOf(120.0, 60.0), 75.0, 40.0, 10.0)
     private val carbsFailed = CarbsAnswer.NoAnswer(ForecastAnswer.Cause.FAILED, IllegalStateException("made up"))
 
     private fun moment(
@@ -81,7 +81,7 @@ class SuggestionsTest {
         val live = (read.bolus as Change.Started).live
         assertEquals(45, live.hundredths)
         assertEquals(amount(45), live.forecast)
-        assertEquals(listOf(Triple(readWith!!.first, 2.5, false)), workedOut)
+        assertEquals(listOf(Triple(readWith!!, 2.5, false)), workedOut)
         assertEquals(listOf(b), workedOut.single().first.boluses)
         assertEquals(live.forecast, read.forecast)
     }
@@ -275,21 +275,21 @@ class SuggestionsTest {
     }
 
     /** Connor, 2026-12-21: Carbs needed that he dismissed comes back, alerting as a new one, when the grams rise well over it. */
-    @Test fun dismissedCarbsNeededComesBackWhenItAsksForTenGramsMore() {
+    @Test fun dismissedCarbsNeededComesBackWhenItAsksForFiveGramsMore() {
         carbs = needed(15)
         read()
         s.dismissCarbs(s.carbs!!.id)
-        carbs = needed(20)
+        carbs = needed(17)
         assertTrue((read().carbs as CarbsChange.Updated).live.dismissed)
-        carbs = needed(24, 20)
+        carbs = needed(19, 20)
         assertTrue("counted from what he dismissed", (read().carbs as CarbsChange.Updated).live.dismissed)
-        carbs = needed(25, 20)
+        carbs = needed(20, 20)
         assertFalse((read().carbs as CarbsChange.Started).live.dismissed)
         carbs = needed(15)
         assertFalse("and stays until he dismisses it again", (read().carbs as CarbsChange.Updated).live.dismissed)
         s.dismissCarbs(s.carbs!!.id)
         s.expire(later(11), pumpConnected = true)
-        carbs = needed(25, 20)
+        carbs = needed(20, 20)
         assertFalse("after a gap too", (read().carbs as CarbsChange.Started).live.dismissed)
     }
 
@@ -355,7 +355,7 @@ class SuggestionsTest {
         read(readingAt(0))
         s.dismissCarbs(s.carbs!!.id)
         s.expire(later(10), pumpConnected = true)
-        carbs = needed(25, 20)
+        carbs = needed(20, 20)
         assertFalse((read(readingAt(10)).carbs as CarbsChange.Started).live.dismissed)
     }
 
@@ -438,14 +438,14 @@ class SuggestionsTest {
     @Test fun aDeliveredBolusNotYetInHistoryIsCounted() {
         val delivered = Bolus(now.minusSeconds(90), 0.3)
         assertTrue(at(moment(lastBolus = LastBolus.Delivered(delivered))) is Change.Started)
-        assertEquals(listOf(delivered), readWith!!.first.boluses)
+        assertEquals(listOf(delivered), readWith!!.boluses)
     }
 
     @Test fun aBolusAlreadyInHistoryIsCountedOnce() {
         val inHistory = Bolus(now.minusSeconds(600), 1.0)
         val withIt = inputs.copy(boluses = listOf(inHistory))
         at(moment(lastBolus = LastBolus.Delivered(Bolus(now.minusSeconds(580), 1.0)), inputs = withIt))
-        assertEquals(listOf(inHistory), readWith!!.first.boluses)
+        assertEquals(listOf(inHistory), readWith!!.boluses)
     }
 
     /** Once the bolus is counted, suggestions resume. */
@@ -579,7 +579,7 @@ class SuggestionsTest {
     /** They are priced, not eaten: neither rule is given them. */
     @Test fun theCompareStepsCarbsReachNeitherRule() {
         compared(moment(inputs = priced), grams = 45)
-        assertEquals(priced, readWith!!.first)
+        assertEquals(priced, readWith!!)
         assertEquals(priced, workedOut.single().first)
     }
 
@@ -768,8 +768,8 @@ class SuggestionsTest {
     private fun look(m: Moment = moment()) = s.look(m)
     private fun inputsAt(t: Instant) = inputs.copy(now = t, glucose = listOf(Glucose(t, 142.0)))
 
-    /** Between readings, for the row alone: no suggestion and no Carbs needed starts, changes or ends. */
-    @Test fun aLookGivesTheRowItsAnswerAndChangesNoRun() {
+    /** Between readings, with no card up: no suggestion and no Carbs needed starts. */
+    @Test fun aLookGivesTheRowItsAnswerAndStartsNoRun() {
         carbs = needed(15)
         look()
         assertEquals(amount(30), answered().forecast)
@@ -777,6 +777,37 @@ class SuggestionsTest {
         assertNull(s.carbs)
         look()
         assertEquals("one standing answer is enough", 1, readings)
+    }
+
+    /** #214: after a bolus the card and the chart are worked out from one history, whatever reached it meanwhile. */
+    @Test fun aLookAfterABolusBringsCarbsNeededIntoLineWithTheAnswer() {
+        carbs = needed(15)
+        val before = (read().carbs as CarbsChange.Started).live
+        s.bolusStarted()
+        carbs = needed(4, minutes = 40).copy(line = listOf(110.0, 63.0))
+        val after = (look() as CarbsChange.Updated).live
+        assertEquals("the same run, so no alert", before.runId, after.runId)
+        assertEquals(answered().carbs, s.carbs!!.needed)
+        assertEquals(63.0, s.carbs!!.needed.lowest, 0.0)
+        s.dismissCarbs(after.id)
+        s.bolusStarted()
+        assertTrue("a dismissal is kept", (look() as CarbsChange.Updated).live.dismissed)
+        s.bolusStarted()
+        carbs = noCarbs
+        assertTrue(look() is CarbsChange.Ended)
+        assertNull(s.carbs)
+    }
+
+    /** With no answer the chart has no line to disagree with, and a low that was asked about is not dropped for it. */
+    @Test fun aLookWithNoAnswerLeavesCarbsNeededUp() {
+        for (m in listOf(moment(unread = "Could not read the pump's clock"), moment())) {
+            carbs = needed(15)
+            read()
+            s.bolusStarted()
+            carbs = CarbsAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP)
+            assertEquals(CarbsChange.Nothing, look(m))
+            assertEquals(15, s.carbs!!.grams)
+        }
     }
 
     /** A reading worked out while a look was being so is the newer: the look gives way. */

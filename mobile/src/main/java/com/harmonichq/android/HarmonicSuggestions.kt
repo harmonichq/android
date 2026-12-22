@@ -97,8 +97,8 @@ import kotlin.math.roundToInt
  * It never doses by itself: Deliver, on Now or the notification, sends one bolus through
  * Harmonic's bolus layer, only while that amount is still the live one.
  *
- * Carbs needed rides on the same readings ([shownCarbs]): the carbs to eat while the forecast goes low
- * even with the basal cut, on Now and in its own notification on the same channel, which alerts once
+ * Carbs needed rides on the same readings ([shownCarbs]): the carbs to eat while Harmonic's forecast goes
+ * low within 45 minutes, on Now and in its own notification on the same channel, which alerts once
  * when it starts. Dismiss hides it until a reading asks for none, or for well over that; it doses nothing.
  *
  * Both are worked out whatever the two switches say: a switch gates its own card and notification alone
@@ -128,14 +128,14 @@ object HarmonicSuggestions {
         val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
         val log: (Context) -> PumpLog = AdvisorHistory::log,
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<SuggestionInputs> = AdvisorHistory::inputs,
-        val carbsNeeded: (SuggestionInputs, Double?) -> CarbsAnswer = CarbsRequired::at,
+        val carbsNeeded: (SuggestionInputs) -> CarbsAnswer = CarbsRequired::at,
         val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
     )
 
     private var outside = Sources()
     private var suggestions = suggestions()
     private fun suggestions() = Suggestions(
-        carbsNeeded = { inputs, onBoard -> outside.carbsNeeded(inputs, onBoard) },
+        carbsNeeded = { outside.carbsNeeded(it) },
         workOut = { inputs, onBoard, carbsAsked -> outside.workOut(inputs, onBoard, carbsAsked) },
         goodFor = Duration.ofMillis(ForecastNow.GOOD_FOR_MS),
     )
@@ -333,14 +333,15 @@ object HarmonicSuggestions {
 
     /**
      * What was last worked out, for the Forecast row and page on Now (#166), read each second while the app
-     * is open. With nothing standing and nothing known to stop it, it is worked out again, for this alone.
+     * is open. With nothing standing and nothing known to stop it, it is worked out again: for this, and for
+     * a Carbs needed still up, so its figures stay the chart's.
      */
     fun standing(context: Context): Standing {
         val app = context.applicationContext
         val s = scope
         if (s != null && outside.pump.connected && !busy(app) && !asking.isLocked && suggestions.wanted(outside.now())) {
             s.launch {
-                runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m) } } } }
+                runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m) } } }.let { carbs(app, it) } }
                     .onFailure { Timber.e(it, "HarmonicSuggestions: the row was not worked out") }
             }
         }
@@ -553,12 +554,12 @@ object HarmonicSuggestions {
 
     /** Shows the live Carbs needed on Now and in its notification, or takes both away, as [show] does. */
     private fun showCarbs(app: Context, alert: Boolean = false) {
-        val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.needed.headingTo, it.needed.lowInMinutes) }
+        val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.needed.lowest.roundToInt(), it.needed.lowInMinutes) }
         drawnCarbs = c
         val nm = NotificationManagerCompat.from(app)
         if (c == null) return nm.cancel(CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val detail = listOfNotNull(c.headingTo?.let { "Heading to ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
+        val detail = listOfNotNull(c.lowest?.let { "Lowest ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.harmonic_mark)
             .setContentTitle("Carbs needed ${c.grams} g")
@@ -589,14 +590,11 @@ object HarmonicSuggestions {
             put("kind", kind)
             put("grams", live.grams)
             put("lowInMinutes", n.lowInMinutes)
-            put("headingTo", n.headingTo)
+            put("lowest", n.lowest)
             put("bloodSugar", n.bloodSugar)
-            put("onBoard", n.onBoard)
             put("carbsOnBoard", n.carbsOnBoard)
-            put("carbsEntered", n.carbsEntered)
             put("line", JSONArray(n.line))
             put("lowThreshold", n.lowThreshold)
-            put("basalRate", n.basalRate)
             put("correctionFactor", n.correctionFactor)
             put("carbRatio", n.carbRatio)
         })

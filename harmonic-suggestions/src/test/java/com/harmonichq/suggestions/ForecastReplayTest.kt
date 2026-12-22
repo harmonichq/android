@@ -15,11 +15,10 @@ import java.time.format.DateTimeFormatter
 import java.util.TreeMap
 
 /**
- * [ForecastSuggestion]'s answer over a store's history, for scoring against the readings that followed.
- * It is asked just after each reading in the store, open loop, one JSON line per reading: the amount
- * and its figures, or why there is none. The store has no Carbs needed, so none is ever stopped for
- * carbs asked. The pump's On board is its latest figure in the store, and is not known when that is over
- * [ON_BOARD_GOOD_FOR] old. It runs only when given a store, so the normal build never reads real data:
+ * [CarbsRequired]'s and [ForecastSuggestion]'s answers over a store's history, for scoring against the readings that followed.
+ * They are asked just after each reading in the store, open loop, one JSON line per reading: the grams
+ * needed (`cGrams`, 0 for none), and the bolus and its figures, or why there is none. The pump's On board is its latest figure in the store, and is not known when that is over
+ * [ON_BOARD_GOOD_FOR] old, which most are: such a reading has Carbs needed and no bolus. It runs only when given a store, so the normal build never reads real data:
  *
  *   ./gradlew :harmonic-suggestions:test --tests '*ForecastReplayTest' \
  *     -Pharmonic.replayStore=<copy of harmonic.sqlite> -Pharmonic.replayOut=<file.jsonl> \
@@ -65,17 +64,26 @@ class ForecastReplayTest {
         val lines = readings.mapNotNull { reading ->
             val inputs = history.inputsAt(reading + AFTER_READING, settings) ?: return@mapNotNull null
             val pumps = onBoard.floorEntry(inputs.now)?.takeIf { it.key >= inputs.now - ON_BOARD_GOOD_FOR }?.value
-            line(reading, pumps, ForecastSuggestion.at(inputs, pumps, carbsAsked = false))
+            val carbs = CarbsRequired.at(inputs)
+            line(reading, pumps, carbs, ForecastSuggestion.at(inputs, pumps, carbs is CarbsAnswer.Needed))
         }
         out.parentFile?.mkdirs()
         out.writeText(lines.joinToString("\n", postfix = "\n"))
         println("Replayed ${lines.size} readings")
     }
 
-    private fun line(reading: Instant, onBoard: Double?, rule: ForecastAnswer): String {
+    private fun line(reading: Instant, onBoard: Double?, carbs: CarbsAnswer, rule: ForecastAnswer): String {
         val o = JsonObject()
         o.addProperty("t", reading.epochSecond)
         onBoard?.let { o.addProperty("onBoard", it) }
+        when (carbs) {
+            is CarbsAnswer.Needed -> {
+                o.addProperty("cGrams", carbs.grams)
+                o.addProperty("lowInMinutes", carbs.lowInMinutes)
+            }
+            is CarbsAnswer.None -> o.addProperty("cGrams", 0)
+            is CarbsAnswer.NoAnswer -> {}
+        }
         val figures = when (rule) {
             is ForecastAnswer.Amount -> rule.figures.also { o.addProperty("hundredths", rule.hundredths) }
             is ForecastAnswer.None -> rule.figures.also { o.addProperty("stop", rule.stop.name) }

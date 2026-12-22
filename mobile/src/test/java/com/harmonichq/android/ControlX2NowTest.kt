@@ -375,14 +375,16 @@ class ControlX2NowTest {
         )) assertEquals(ForecastNow.NoAnswer(clockMs, clockMs - 60_000, why), standsAs(answered(ForecastAnswer.NoAnswer(cause), CarbsAnswer.NoAnswer(cause))))
     }
 
-    /** Carbs needed's card opens the page, so carbs are the answer even when the forecast has none. */
+    /** Carbs needed's card opens the page, so carbs are the answer even when there is none about a bolus. */
     @Test
-    fun carbsNeededShowsWithOrWithoutAForecast() {
-        val carbs = CarbsAnswer.Needed(15, 38, 25, 90.0, 1.3, 7.6, 10.0, figures.line, 75.0, 1.0, 40.0, 8.0)
+    fun carbsNeededShowsWithOrWithoutAnAnswerAboutABolus() {
+        val carbs = CarbsAnswer.Needed(15, 25, 90.0, 7.6, figures.line, 75.0, 40.0, 8.0)
         val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.CARBS_ASKED, figures), carbs)) as ForecastNow.Answer
-        assertEquals(listOf(0, 15, 25, 38, 8, 164), listOf(a.suggested, a.carbsNeeded, a.lowInMinutes, a.headingTo, a.carbsOnBoard, a.lowest))
-        val without = standsAs(answered(ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP), carbs)) as ForecastNow.Answer
-        assertEquals(listOf(15, 25, 38, null), listOf(without.carbsNeeded, without.lowInMinutes, without.headingTo, without.lowest))
+        assertEquals(listOf(0, 15, 25, 8, 164), listOf(a.suggested, a.carbsNeeded, a.lowInMinutes, a.carbsOnBoard, a.lowest))
+        val without = standsAs(answered(ForecastAnswer.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING), carbs)) as ForecastNow.Answer
+        assertEquals("no On board, which only the bolus needs", listOf(15, 25, 164, 120), listOf(without.carbsNeeded, without.lowInMinutes, without.lowest, without.lowestInMinutes))
+        assertEquals("what the page says it used, and where the chart's line starts", listOf(90, 40), listOf(without.bloodSugar, without.correctionFactor))
+        assertEquals("the chart draws the line the grams came from", a.line, without.line)
     }
 
     /** Lowest is marked where the forecast is lowest, not at the first point that rounds to it (#205). */

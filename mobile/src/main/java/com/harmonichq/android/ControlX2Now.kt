@@ -134,21 +134,23 @@ class ControlX2Now(
             is ForecastAnswer.None -> f.figures
             is ForecastAnswer.NoAnswer -> null
         }
+        // Both answers come from one line and one profile: Carbs needed has them when the pump's On board, which only the bolus needs, is missing.
+        val line = used?.line ?: asks?.line
+        val lowest = used?.lowest ?: asks?.lowest
         return ForecastNow.Answer(
             ranMs = s.at.toEpochMilli(),
             readingMs = s.reading.toEpochMilli(),
             suggested = (f as? ForecastAnswer.Amount)?.hundredths ?: 0,
             carbsNeeded = asks?.grams ?: 0,
             lowInMinutes = asks?.lowInMinutes,
-            headingTo = asks?.headingTo,
-            lowest = used?.lowest?.roundToInt(),
+            lowest = lowest?.roundToInt(),
             // The line's first value is five minutes ahead.
-            lowestInMinutes = used?.let { (it.line.indexOf(it.lowest) + 1) * 5 },
+            lowestInMinutes = line?.let { (it.indexOf(lowest) + 1) * 5 },
             stillNeeded = used?.stillNeeded?.let(::hundredths),
             bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
-            bloodSugar = used?.bloodSugar?.roundToInt(),
+            bloodSugar = (used?.bloodSugar ?: asks?.bloodSugar)?.roundToInt(),
             target = used?.target?.roundToInt(),
-            correctionFactor = used?.correctionFactor?.roundToInt(),
+            correctionFactor = (used?.correctionFactor ?: asks?.correctionFactor)?.roundToInt(),
             carbsOnBoard = when (val c = s.carbs) {
                 is CarbsAnswer.Needed -> c.carbsOnBoard.roundToInt()
                 is CarbsAnswer.None -> c.carbsOnBoard.roundToInt()
@@ -157,7 +159,7 @@ class ControlX2Now(
             maxOnBoardReached = used?.atMaxOnBoard == true,
             bolusJustGiven = used?.bolusWait == true,
             quiet = s.sleep && boluses,
-            line = used?.line?.map { it.roundToInt() },
+            line = line?.map { it.roundToInt() },
         )
     }
 
