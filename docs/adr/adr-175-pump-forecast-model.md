@@ -24,3 +24,4 @@ A model fitted to those records reproduces them. On 623 controller cycles it was
 * The figures may be optimistic: the two scored days were not used to fit the values, but their scores were in view while the model's structure was chosen.
 * A model started fresh leaves out insulin and carbs given before its first cycle. The figures are for a model fed at least 90 earlier cycles (about seven and a half hours); `PumpForecast` says in each result whether it is warmed up. Whatever restarts the model must feed it those cycles first.
 * It is a fit to one pump's records, not Tandem's code.
+* The fitted values and the error figures are derived from Connor's pump history. They are committed under the exception he gave on 2026-12-21, recorded in `docs/HARMONIC.md`'s working rules: fitted parameters and aggregate figures with no reading, dose, time or identifier.
