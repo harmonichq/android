@@ -1,0 +1,49 @@
+// Harmonic: suggested boluses and Carbs needed, worked out from harmonic-forecast
+// (docs/adr/adr-177-forecast-suggestions.md). See docs/oref0.md. It cannot dose.
+// A plain Kotlin/JVM module.
+plugins {
+    id 'java-library'
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+    }
+}
+
+dependencies {
+    implementation project(':harmonic-forecast')
+    // The pump's clock, which dates what the pump delivered (#181).
+    api project(path: ':harmonic-clock')
+    implementation 'com.google.code.gson:gson:2.11.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    // A store on this machine for the store-reading tests: synthetic rows only.
+    testImplementation 'org.xerial:sqlite-jdbc:3.55.0.0'
+}
+
+tasks.named('test') {
+    // The rules read the pump's schedule on the process's clock (Scheduled), as on the
+    // phone. The tests pin the zone so they read the same everywhere.
+    systemProperty 'user.timezone', 'America/Phoenix'
+    // The replay over real history (ForecastReplayTest) runs only when given a
+    // store: -Pharmonic.replayStore=<path> -Pharmonic.replayOut=<file>.
+    ['replayStore', 'replayOut', 'replayFrom', 'replayTo', 'replayZone'].each { name ->
+        def value = providers.gradleProperty("harmonic.$name")
+        if (value.isPresent()) systemProperty "harmonic.$name", value.get()
+    }
+    if (providers.gradleProperty('harmonic.replayZone').isPresent()) {
+        def zone = providers.gradleProperty('harmonic.replayZone').get()
+        systemProperty 'user.timezone', zone
+    }
+    maxHeapSize = '2g'
+}
+
+// CI runs `testDebugUnitTest` across modules; a plain JVM module has only `test`.
+tasks.register('testDebugUnitTest') { dependsOn 'test' }

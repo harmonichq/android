@@ -16,7 +16,7 @@ import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.history.HistoryFile.State
 import com.harmonichq.history.HistoryFile.Why
-import com.harmonichq.oref.Comparison
+import com.harmonichq.suggestions.Comparison
 import com.jwoglom.controlx2.CommService
 import com.jwoglom.controlx2.DataStore
 import com.jwoglom.controlx2.MainActivity

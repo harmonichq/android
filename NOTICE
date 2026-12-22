@@ -5,7 +5,7 @@ oref0 v0.7.1 (OpenAPS)
   https://github.com/openaps/oref0
   MIT License, Copyright (c) 2015-2019 OpenAPS Contributors
   licenses/oref0-LICENSE.txt
-  Parts of oref0 v0.7.1 are copied, in Kotlin, into Harmonic's own code: CarbsRequired.kt, CarbsOnBoard.kt, ForecastSuggestion.kt, GlucoseStatus.kt and Scheduled.kt in harmonic-oref/src/main/java/com/harmonichq/oref/
+  Parts of oref0 v0.7.1 are copied, in Kotlin, into Harmonic's own code: CarbsRequired.kt, CarbsOnBoard.kt, ForecastSuggestion.kt, GlucoseStatus.kt and Scheduled.kt in harmonic-suggestions/src/main/java/com/harmonichq/suggestions/
 
 ControlX2
   https://github.com/jwoglom/controlX2

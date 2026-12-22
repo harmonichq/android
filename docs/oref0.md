@@ -5,18 +5,18 @@ out from Harmonic's own forecast, not oref0's ([ADR 177](adr/adr-177-forecast-su
 Carbs needed, carbs on board and the Bolus panel's comparison (ADR 190, in the
 same file). Only the tests ask oref0, to set Harmonic's rules beside it. This page covers oref0
 in the app, the inputs Harmonic gives it, and how the phone makes suggested boluses of them. oref0 cannot dose:
-nothing in `:harmonic-oref` can reach the pump or the bolus layer. Only his tap on Deliver
+nothing in `:harmonic-suggestions` can reach the pump or the bolus layer. Only his tap on Deliver
 sends a bolus, through the bolus layer like any other.
 
 ## What runs
 
 - **oref0 v0.7.1** (tag commit `69d76737eb84e338b7a794d0784011c161ffcc54`), MIT, unmodified.
   Only the files the advisor runs are vendored, at their paths in oref0's repository, under
-  `harmonic-oref/src/main/resources/oref0/`.
+  `harmonic-suggestions/src/main/resources/oref0/`.
 - **Its libraries**, one file each, unmodified: lodash 4.17.21, moment 2.30.1 and
   moment-timezone 0.5.23 without its zone data (oref0 never names a zone). should.js
   13.2.3 is vendored for oref0's tests only.
-- `harmonic-oref/vendor-oref0.sh` copies all of it from the published releases. Run it and
+- `harmonic-suggestions/vendor-oref0.sh` copies all of it from the published releases. Run it and
   `git diff` shows any difference from what is committed.
 - **The JavaScript engine** is QuickJS through quickjs-kt 1.1.3 (ADR 53 in
   [`HARMONIC.md`](HARMONIC.md)).
@@ -26,7 +26,7 @@ sends a bolus, through the bolus layer like any other.
 
 ## The interface
 
-`Oref0.start()` loads oref0 once; `suggest(Oref0Inputs)` returns an `Oref0Suggestion`:
+`Oref0.start()` loads oref0 once; `suggest(SuggestionInputs)` returns an `Oref0Suggestion`:
 the SMB in units (0.0 for none), oref0's reasons string, eventual BG, the four prediction
 curves (IOB, zero temp, COB, UAM), insulinReq, IOB, COB, the BG it worked from, and
 `carbsReq`: the grams oref0 asks for, with the minutes its reason gives them, when its
@@ -34,7 +34,7 @@ forecast goes low within 45 minutes even with the basal cut to zero. oref0's
 temp basal comes back as `informationalTempBasal`: the pump takes no temp basal from
 Harmonic, so it is shown for understanding only.
 
-`Oref0History.inputsNow(store, log, clock, now, glucose, settings)` gives oref0's inputs now, or a
+`SuggestionHistory.inputsNow(store, log, clock, now, glucose, settings)` gives oref0's inputs now, or a
 failure whose message says why there are none. The app reads its own rules' inputs with this one. `read(store, zone, from, to)`
 with `inputsAt(now, settings, dexcom)` is the replay's: it takes the store's times as one zone's.
 
@@ -105,9 +105,9 @@ After a new pump or a history import it takes 38 hours and the phone's offset fr
 
 - `microBolusAllowed` is always true and autosens is neutral (ratio 1): Harmonic asks for
   SMB advice, and Control-IQ adjusts for sensitivity itself.
-- `max_iob` and `max_basal` have no safe default, so the caller gives them (`Oref0Settings`).
+- `max_iob` and `max_basal` have no safe default, so the caller gives them (`SuggestionSettings`).
   `max_basal` only shapes the informational temp basal.
-- `Oref0Settings.ADVISOR`: `enableSMB_always` and `enableUAM` on, `bolus_increment` 0.05 U
+- `SuggestionSettings.ADVISOR`: `enableSMB_always` and `enableUAM` on, `bolus_increment` 0.05 U
   (the pump's smallest step), the `rapid-acting` curve. Everything else is oref0's default,
   including `maxSMBBasalMinutes` and `maxUAMSMBBasalMinutes` of 30, which cap one SMB at
   30 minutes of the current profile basal, and the 3-minute wait after any bolus.
@@ -120,7 +120,7 @@ After a new pump or a history import it takes 38 hours and the phone's offset fr
 
 The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses"), and its row and page
 on Now in `docs/design/oref0-on-now.md`.
-`Suggestions` (in `:harmonic-oref`) holds the rules; `HarmonicSuggestions` (in `:mobile`)
+`Suggestions` (in `:harmonic-suggestions`) holds the rules; `HarmonicSuggestions` (in `:mobile`)
 runs them while CommService runs.
 
 - At each new reading, whatever the switches say, the phone asks the pump for Control-IQ's mode, its last bolus,
@@ -225,7 +225,7 @@ runs them while CommService runs.
   emulator: `./gradlew :mobile:phoneDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.harmonichq.android.Oref0DeviceTest`.
 - `InputsNowTest` changes the phone's zone, daylight saving and the pump's clock under a made-up
   pump, and has a case for each reason nothing is suggested.
-- `Oref0Test` and `Oref0HistoryTest` check the advisor and the store reader through their
+- `Oref0Test` and `SuggestionHistoryTest` check the advisor and the store reader through their
   interfaces, on made-up data.
 
 ## Cost

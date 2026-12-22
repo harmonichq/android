@@ -1,6 +1,6 @@
 // Harmonic: a fitted model of the pump's own 15-minute and 30-minute glucose forecasts (issue #175).
 // See docs/research/control-iq-forecast-model. A plain Kotlin/JVM module that depends on no other.
-// harmonic-oref works out suggested boluses from it (docs/adr/adr-177-forecast-suggestions.md);
+// harmonic-suggestions works out suggested boluses from it (docs/adr/adr-177-forecast-suggestions.md);
 // nothing that sends a pump command may depend on it.
 plugins {
     id 'java-library'

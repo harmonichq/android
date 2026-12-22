@@ -20,19 +20,19 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
-import com.harmonichq.oref.Bolus
-import com.harmonichq.oref.CarbsAnswer
-import com.harmonichq.oref.CarbsRequired
-import com.harmonichq.oref.Comparison
-import com.harmonichq.oref.ForecastAnswer
-import com.harmonichq.oref.ForecastSuggestion
-import com.harmonichq.oref.Glucose
-import com.harmonichq.oref.Oref0Inputs
-import com.harmonichq.oref.Oref0Settings
-import com.harmonichq.oref.ProfileSegment
-import com.harmonichq.oref.PumpLog
-import com.harmonichq.oref.PumpProfile
-import com.harmonichq.oref.Standing
+import com.harmonichq.suggestions.Bolus
+import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.CarbsRequired
+import com.harmonichq.suggestions.Comparison
+import com.harmonichq.suggestions.ForecastAnswer
+import com.harmonichq.suggestions.ForecastSuggestion
+import com.harmonichq.suggestions.Glucose
+import com.harmonichq.suggestions.SuggestionInputs
+import com.harmonichq.suggestions.SuggestionSettings
+import com.harmonichq.suggestions.ProfileSegment
+import com.harmonichq.suggestions.PumpLog
+import com.harmonichq.suggestions.PumpProfile
+import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -121,7 +121,7 @@ class HarmonicSuggestionsTest {
     /** The pump's On board, in thousandths; null and it does not answer. */
     @Volatile private var onBoard: Long? = 2_345L
     /** In place of [forecast], given the inputs and the On board handed on. */
-    @Volatile private var rule: ((Oref0Inputs, Double?) -> ForecastAnswer)? = null
+    @Volatile private var rule: ((SuggestionInputs, Double?) -> ForecastAnswer)? = null
     @Volatile private var throws = false
     /** The readings to the one at this time; with them, the app's own rules in place of the made-up answers. */
     @Volatile private var history: ((Instant) -> List<Glucose>)? = null
@@ -189,8 +189,8 @@ class HarmonicSuggestionsTest {
             log = { PumpLog { emptyMap() } },
             inputs = { _, at, _, clock ->
                 whileStoreRead()
-                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(Oref0Inputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
-                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0)))
+                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
+                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), SuggestionSettings(10.0)))
             },
             carbsNeeded = carbsNeeded@{ inputs, onBoard ->
                 counted = inputs.boluses
@@ -672,7 +672,7 @@ class HarmonicSuggestionsTest {
         rule = { inputs, onBoard ->
             val newest = inputs.glucose.single().time
             val history = (99 downTo 0).map { Glucose(newest - Duration.ofMinutes(5L * it), 200.0 + it % 7) }
-            ForecastSuggestion.at(inputs.copy(glucose = history, settings = Oref0Settings(3.0)), onBoard, carbsAsked = false).also { said = it }
+            ForecastSuggestion.at(inputs.copy(glucose = history, settings = SuggestionSettings(3.0)), onBoard, carbsAsked = false).also { said = it }
         }
         onBoard = 1_000
         reading()

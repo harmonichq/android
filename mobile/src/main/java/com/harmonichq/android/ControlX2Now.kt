@@ -14,10 +14,10 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
-import com.harmonichq.oref.CarbsAnswer
-import com.harmonichq.oref.Comparison
-import com.harmonichq.oref.ForecastAnswer
-import com.harmonichq.oref.Standing
+import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.Comparison
+import com.harmonichq.suggestions.ForecastAnswer
+import com.harmonichq.suggestions.Standing
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.ui.now.ForecastNow

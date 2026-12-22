@@ -10,9 +10,9 @@ import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
-import com.harmonichq.oref.BasalDelivery
-import com.harmonichq.oref.Bolus
-import com.harmonichq.oref.Oref0Settings
+import com.harmonichq.suggestions.BasalDelivery
+import com.harmonichq.suggestions.Bolus
+import com.harmonichq.suggestions.SuggestionSettings as RuleSettings
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -176,7 +176,7 @@ class AdvisorHistoryTest {
         prefs.edit().putInt("maxOnBoardHundredths", 750).putInt("largestMinutes", 45).commit()
         val saved = HarmonicSuggestions.Settings(app).settings
         prefs.edit().clear().commit()
-        assertEquals(Oref0Settings(maxOnBoard = 7.5, largestMinutes = 45), AdvisorHistory.inputs(app, now, saved, clock()).getOrThrow().settings)
+        assertEquals(RuleSettings(maxOnBoard = 7.5, largestMinutes = 45), AdvisorHistory.inputs(app, now, saved, clock()).getOrThrow().settings)
     }
 
     private fun accepted() = inputs().getOrThrow().glucose.map { it.accepted }

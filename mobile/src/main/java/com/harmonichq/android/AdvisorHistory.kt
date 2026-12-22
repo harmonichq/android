@@ -7,12 +7,12 @@ import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.Glucose as Feed
-import com.harmonichq.oref.Glucose
-import com.harmonichq.oref.Oref0History
-import com.harmonichq.oref.Oref0Inputs
-import com.harmonichq.oref.Oref0Settings
-import com.harmonichq.oref.PumpLog
-import com.harmonichq.oref.PumpRecord
+import com.harmonichq.suggestions.Glucose
+import com.harmonichq.suggestions.SuggestionHistory
+import com.harmonichq.suggestions.SuggestionInputs
+import com.harmonichq.suggestions.SuggestionSettings as RuleSettings
+import com.harmonichq.suggestions.PumpLog
+import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -29,20 +29,20 @@ import java.time.ZoneOffset
 
 /**
  * The suggestions' inputs on the phone: the engine's store, each row dated by the connected pump's own record
- * in ControlX2's history log, and the glucose feed's readings ([Oref0History.inputsNow], issue #181),
+ * in ControlX2's history log, and the glucose feed's readings ([SuggestionHistory.inputsNow], issue #181),
  * with the ones the pump rejected marked.
  */
 object AdvisorHistory {
     /** The rules' inputs [now], or a failure that says why there are none. It reads databases: call it off the main thread. */
-    fun inputs(app: Context, now: Instant, s: SuggestionSettings, clock: PumpClock): Result<Oref0Inputs> = try {
+    fun inputs(app: Context, now: Instant, s: SuggestionSettings, clock: PumpClock): Result<SuggestionInputs> = try {
         val file = HarmonicData.storeFile(app)
         check(file.exists()) { "no store yet" }
         check(HarmonicData.pumpHistoryReady) { "the pump's history is not ready" }
-        val readings = Feed.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
+        val readings = Feed.feed(app).since(now.toEpochMilli() - SuggestionHistory.LOOKBACK.toMillis())
         // Dexcom's LOW is under 40 and has no value: it is passed as 40, as Now's chart draws it, so that the low check stops a bolus.
         val glucose = readings.mapNotNull { r -> (r.mgdl ?: LOW.takeIf { r.bound == Bound.BELOW })?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            Oref0History.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, Oref0Settings(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
+            SuggestionHistory.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, RuleSettings(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
         }.map { inputs ->
             val rejected = rejected(app, now, clock)
             inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
@@ -55,9 +55,9 @@ object AdvisorHistory {
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */
     fun wasRejected(app: Context, reading: Instant, clock: PumpClock): Boolean = rejected(app, reading, clock).any { it.near(reading) }
 
-    /** When each reading the pump rejected in the [Oref0History.LOOKBACK] before [until], or since, was taken, on the phone's clock as PumpEvents moves the ones it accepted. */
+    /** When each reading the pump rejected in the [SuggestionHistory.LOOKBACK] before [until], or since, was taken, on the phone's clock as PumpEvents moves the ones it accepted. */
     private fun rejected(app: Context, until: Instant, clock: PumpClock): List<Instant> {
-        val from = (until - Oref0History.LOOKBACK - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
+        val from = (until - SuggestionHistory.LOOKBACK - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
         val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(PumpForecastRecord.REJECTED), from)
         return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::sensorTime).map(clock::instant)
     }

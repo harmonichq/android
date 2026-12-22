@@ -8,10 +8,10 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
-import com.harmonichq.oref.CarbsAnswer
-import com.harmonichq.oref.Comparison
-import com.harmonichq.oref.ForecastAnswer
-import com.harmonichq.oref.Standing
+import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.Comparison
+import com.harmonichq.suggestions.ForecastAnswer
+import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.HarmonicAnswer

@@ -8,7 +8,7 @@ A suggested bolus is worked out today by oref0, from oref0's own forecast. On Co
 
 What the suggestion is for, in Connor's terms: it does what he would already do. It offers the correction he would otherwise give himself.
 
-This record states the rule. `ForecastSuggestion` in `harmonic-oref` applies it, and `Suggestions` calls it at each reading for the card on Now and its notification.
+This record states the rule. `ForecastSuggestion` in `harmonic-suggestions` applies it, and `Suggestions` calls it at each reading for the card on Now and its notification.
 
 ## Decision
 
@@ -259,7 +259,7 @@ At each reading Harmonic works out Carbs needed, then the bolus, both from its o
 
 ### Carbs needed
 
-`CarbsRequired` in `harmonic-oref` copies oref0 v0.7.1's carbs required (`determine-basal.js` lines 822 to 902) exactly:
+`CarbsRequired` in `harmonic-suggestions` copies oref0 v0.7.1's carbs required (`determine-basal.js` lines 822 to 902) exactly:
 
 1. The starting figure is glucose less the pump's own On board times the correction factor, to a whole mg/dL (line 412). It is arithmetic, not a forecast. When On board is not known there is no answer.
 2. A starting figure under 40 becomes the lower of itself and the lowest point of Harmonic's line. The figure used is what the card calls Heading to, shown as "<40" under 40, since it can be under 0.
