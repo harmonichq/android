@@ -112,22 +112,28 @@ def _estimate(e: dict) -> dict:
     return {"value": e["value"], "lo": e["lo"], "hi": e["hi"], "wide": bool(e.get("wide"))}
 
 
+def _estimated(b: dict) -> bool:
+    """Whether the engine has a whole estimate for this slot or block, and a programmed value to hold it to."""
+    programmed = b["current"] if "current" in b else next(iter(b["current_values"]), None)
+    return None not in (programmed, *(b["estimate"][k] for k in ("value", "lo", "hi")))
+
+
 def _slot(b: dict) -> dict:
-    """``stagedSlots``: a basal slot the engine stages a move for, with its nights."""
+    """A basal slot the engine has an estimate for, with its nights, and whether it stages a move."""
     return {
         "slot": b["slot"], "current": b["current"], "recommended": b["recommended"], "days": b["days"],
-        "estimate": _estimate(b["estimate"]),
+        "asserts_move": b["asserts_move"], "estimate": _estimate(b["estimate"]),
         "night_roster": [{"date": n["date"], "delivered_rate": n["delivered_rate"]}
                          for n in b["evidence"]["night_roster"]],
     }
 
 
 def _block(b: dict) -> dict:
-    """``icBlocks``: a carb-ratio block the engine stages a move for, with its runs."""
+    """A carb-ratio block the engine has an estimate for, with its runs, and whether it stages a move."""
     return {
         "block_id": b["block_id"], "start_min": b["start_min"], "end_min": b["end_min"],
         "current_values": b["current_values"], "recommended": b["recommended"],
-        "estimate": _estimate(b["estimate"]),
+        "asserts_move": b["asserts_move"], "estimate": _estimate(b["estimate"]),
         "counted_runs": [{"true_ic": run["true_ic"]} for run in b["evidence"]["counted_runs"]],
     }
 
@@ -197,7 +203,7 @@ def _digest(store_path: str) -> str:
     store's revision and not its recorded data's, so the difference counts them."""
     with kept.snapshot(store_path) as store:
         follow_up = store.input_data_revision() - store.recorded_data_revision()
-        return f"insights-v1 {kept.Finished(store_path, store).all()} {follow_up}"
+        return f"insights-v2 {kept.Finished(store_path, store).all()} {follow_up}"
 
 
 def saved(store_path: str) -> str:
@@ -320,8 +326,8 @@ def _parts(routes, made: dict):
                      "outcome_patterns": [{"key": p["key"], "title": p["title"], "collapse": p.get("collapse"),
                                            "action": p.get("action"), "wide": bool(p.get("wide"))}
                                           for p in found["outcome_patterns"]]},
-        "analyze": {"basal": [_slot(b) for b in analysis["basal"] if b.get("asserts_move")],
-                    "ic_blocks": [_block(b) for b in analysis["ic_blocks"] if b.get("asserts_move")]},
+        "analyze": {"basal": [_slot(b) for b in analysis["basal"] if _estimated(b)],
+                    "ic_blocks": [_block(b) for b in analysis["ic_blocks"] if _estimated(b)]},
         "cases": cases,
         "changes": {
             "active_id": admission.get("active_id"), "active_kind": admission.get("active_kind"),

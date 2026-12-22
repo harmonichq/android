@@ -69,6 +69,8 @@ data class Reading(
     val at: Instant,
     val roundId: String? = null,
     val counted: Boolean = true,
+    /** The carb ratio the pump had programmed when it was taken, in grams per unit; null when that is not known. */
+    val carbRatio: Double? = null,
     val id: String = UUID.randomUUID().toString(),
 )
 
@@ -127,7 +129,8 @@ internal class TuningFile(private val file: File) {
     private fun reading(o: JSONObject) = Reading(
         ReadingSource.valueOf(o.getString("source")), TuningSetting.valueOf(o.getString("setting")), o.getDouble("value"),
         ReadingUnit.valueOf(o.getString("unit")), o.getDouble("weight"), o.time("t"),
-        roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"), id = o.getString("id"),
+        roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"),
+        carbRatio = if (o.has("carbRatio")) o.getDouble("carbRatio") else null, id = o.getString("id"),
     )
 
     companion object {
@@ -155,6 +158,7 @@ internal class TuningFile(private val file: File) {
 
         fun reading(r: Reading) = line(READING, r.id).put("source", r.source.name).put("setting", r.setting.name).put("value", r.value)
             .put("unit", r.unit.name).put("weight", r.weight).put("t", r.at.toEpochMilli()).putOpt("roundId", r.roundId).put("counted", r.counted)
+            .putOpt("carbRatio", r.carbRatio)
 
         fun notCounted(id: String, at: Instant) = line(NOT_COUNTED, id).put("t", at.toEpochMilli())
 

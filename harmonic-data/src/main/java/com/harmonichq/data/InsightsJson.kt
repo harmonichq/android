@@ -104,8 +104,9 @@ internal object InsightsJson {
     private fun basalSlot(o: JSONObject) = BasalSlot(
         slot = o.getInt("slot"),
         current = o.getDouble("current"),
-        recommended = o.getDouble("recommended"),
+        recommended = o.number("recommended"),
         days = o.getInt("days"),
+        assertsMove = assertsMove(o),
         estimate = estimate(o.getJSONObject("estimate")),
         nightRoster = o.getJSONArray("night_roster").objects()
             .map { Night(it.getString("date"), it.getDouble("delivered_rate")) },
@@ -116,10 +117,16 @@ internal object InsightsJson {
         startMin = o.getInt("start_min"),
         endMin = o.getInt("end_min"),
         currentValues = o.getJSONArray("current_values").let { a -> (0 until a.length()).map(a::getDouble) },
-        recommended = o.getDouble("recommended"),
+        recommended = o.number("recommended"),
+        assertsMove = assertsMove(o),
         estimate = estimate(o.getJSONObject("estimate")),
         countedRuns = o.getJSONArray("counted_runs").objects().map { MealRun(it.getDouble("true_ic")) },
     )
+
+    // An answer kept before the app served the others says nothing: it holds only those that assert a move.
+    private fun assertsMove(o: JSONObject) = o.optBoolean("asserts_move", true)
+
+    private fun JSONObject.number(name: String) = if (isNull(name)) null else getDouble(name)
 
     private fun estimate(o: JSONObject) =
         Estimate(o.getDouble("value"), o.getDouble("lo"), o.getDouble("hi"), o.getBoolean("wide"))

@@ -43,10 +43,10 @@ import com.harmonichq.ui.theme.HarmonicType
 
 /** How tightly a value is pinned, never how good it is: full at ±10 %, empty with no readings. */
 @Composable
-private fun PrecisionBar(measured: Estimate?, height: Dp) {
+private fun PrecisionBar(range: Estimate?, height: Dp) {
     val shape = RoundedCornerShape(height / 2)
     Box(Modifier.fillMaxWidth().height(height).clip(shape).background(HarmonicColors.Rule)) {
-        Box(Modifier.fillMaxWidth(barFill(measured?.margin)).height(height).background(Better))
+        Box(Modifier.fillMaxWidth(barFill(range?.margin)).height(height).background(Better))
     }
 }
 
@@ -79,9 +79,9 @@ internal fun TuningCard(
                 Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
                     Row(Modifier.padding(bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(s.name, style = HarmonicType.Secondary.copy(color = HarmonicColors.InkBody), modifier = Modifier.weight(1f))
-                        Text(if (s.measured == null) NO_DATA else s.measured.precision.orEmpty(), style = HarmonicType.Secondary.copy(fontSize = 14.sp))
+                        Text(if (s.range == null) NO_DATA else s.range.precision.orEmpty(), style = HarmonicType.Secondary.copy(fontSize = 14.sp))
                     }
-                    PrecisionBar(s.measured, 6.dp)
+                    PrecisionBar(s.range, 6.dp)
                 }
                 s.suggestions.forEach { line ->
                     key(line.subject) {
@@ -159,18 +159,18 @@ private fun SettingCard(s: SettingTuning, start: RoundStart?) {
             Ends(Modifier.padding(top = 4.dp, bottom = 10.dp)) {
                 Text(
                     buildAnnotatedString {
-                        if (s.measured == null) return@buildAnnotatedString append(NO_DATA)
-                        withStyle(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Ink)) { append(format(s.measured.value, s.decimals)) }
+                        val measured = s.measuredText ?: return@buildAnnotatedString append(NO_DATA)
+                        withStyle(SpanStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Ink)) { append(measured) }
                         withStyle(SpanStyle(fontSize = 13.sp)) { append(" ${s.units}") }
                     },
                     style = HarmonicType.Secondary,
                 )
                 s.programmedText?.let { Text("Programmed $it", style = HarmonicType.Secondary, modifier = Modifier.align(Alignment.Bottom)) }
             }
-            PrecisionBar(s.measured, 8.dp)
-            if (s.measured != null) Ends(Modifier.padding(top = 6.dp)) {
-                Text(s.measured.range(s.decimals), style = HarmonicType.Secondary.copy(fontSize = 13.sp))
-                Text(listOfNotNull(s.measured.precision, s.evidence).joinToString(" · "), style = HarmonicType.Secondary.copy(fontSize = 13.sp))
+            PrecisionBar(s.range, 8.dp)
+            if (s.range != null) Ends(Modifier.padding(top = 6.dp)) {
+                Text(s.range.range(s.decimals), style = HarmonicType.Secondary.copy(fontSize = 13.sp))
+                Text(listOfNotNull(s.range.precision, s.evidence).joinToString(" · "), style = HarmonicType.Secondary.copy(fontSize = 13.sp))
             }
             if (start != null) HarmonicButton("Start", start.open, Modifier.align(Alignment.End).padding(top = 8.dp), kind = ButtonKind.Tinted, enabled = start.enabled, small = true)
         }

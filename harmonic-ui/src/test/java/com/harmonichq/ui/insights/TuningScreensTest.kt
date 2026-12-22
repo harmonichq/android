@@ -56,13 +56,64 @@ class TuningScreensTest {
     @Test
     fun aSuggestionFromHistoryShowsOnlyWhenItsRangeExcludesTheProgrammedValue() {
         assertEquals(listOf(1, 0, 0), settings(Made.settingFirst).map { it.suggestions.size })
-        val basal = settings(Made.basalInRange)[0]
-        assertTrue(basal.suggestions.isEmpty())
-        assertTrue(basal.looksRight)
+        // Recurring lows ask for this one whatever its range: it is not shown, and nothing looks right.
+        val lows = settings(Made.lowerForLows)[0]
+        assertTrue(lows.suggestions.isEmpty() && lows.range != null)
+        assertFalse(lows.looksRight)
         // The engine did not queue this one; what it measured still stands, and nothing is said of it.
         val quiet = settings(Made.patternFirst)[0]
-        assertTrue(quiet.suggestions.isEmpty() && quiet.measured != null)
+        assertTrue(quiet.suggestions.isEmpty() && quiet.range != null)
         assertFalse(quiet.looksRight)
+    }
+
+    @Test
+    fun aSettingThatAgreesWithThePumpHasItsValueAndLooksRight() {
+        val (basal, ratio) = settings(Made.allAgrees)
+        assertEquals(listOf("1.76", "9.6"), listOf(basal, ratio).map { it.measuredText })
+        assertEquals(listOf("30 nights", "34 meals"), listOf(basal, ratio).map { it.evidence })
+        assertTrue(basal.looksRight && ratio.looksRight)
+        assertFalse("another carb ratio was programmed since", settings(Made.allAgrees, Made.rounds(Made.oneSegment.map { it.copy(carbRatioThousandths = 11_000) }))[1].looksRight)
+    }
+
+    @Test
+    fun aRangeThatExcludesTheProgrammedValueNeverLooksRightThoughNoMoveIsAskedFor() {
+        val ratio = settings(Made.heldForMeals)[1]
+        assertEquals("9.1", ratio.measuredText)
+        assertTrue(ratio.suggestions.isEmpty())
+        assertFalse(ratio.looksRight)
+    }
+
+    @Test
+    fun theWholeSettingIsTheMeanOfItsPartsInTheRangeOfTheLeastPrecise() {
+        val basal = settings(Made.settingFirst)[0]
+        assertEquals("1.49", basal.measuredText) // eight half hours at 1.76 and four at 0.9635
+        assertEquals(listOf(0.7875, 1.514), listOf(basal.range!!.lo, basal.range!!.hi))
+        assertEquals("the same nights count once", "30 nights", basal.evidence)
+        // By meals: 30 at 8.3 and 10 at 9.3 are 8.55.
+        val one = Made.twoRatios.analyze.icBlocks.let { (a, b) -> listOf(a.copy(currentValues = listOf(8.0), estimate = Estimate(9.3, 9.0, 9.6)), b) }
+        assertEquals(8.55, settings(Made.twoRatios.copy(analyze = Analyze(icBlocks = one)))[1].measured.single(), 1e-9)
+    }
+
+    @Test
+    fun programmedValuesThatDifferAreMeasuredLowToHigh() {
+        val ratio = settings(Made.twoRatios, Made.rounds(Made.threeSegments))[1]
+        assertEquals("8.3 to 9.8", ratio.measuredText)
+        assertEquals("8.0 to 10.0", ratio.programmedText)
+        assertEquals("the least precise", 7.3, ratio.range!!.lo, 0.0)
+        assertEquals("40 meals", ratio.evidence)
+        assertTrue("each part has its own hours' value in its range", ratio.looksRight)
+    }
+
+    @Test
+    fun aSnoozedSuggestionLeavesNeitherWord() {
+        val insights = FakeInsights(Made.basalSnoozed)
+        val tuning = FakeTuning(Made.correctionSuggested)
+        open(insights, tuning)
+        tuning.snooze(tuning.state.suggestions.single().subject)
+        rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("Suggested", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Looks right").assertExists() // the carb ratio's alone
+        rule.onNodeWithText("38 to 52").assertExists() // what was measured stands
     }
 
     @Test
@@ -91,10 +142,10 @@ class TuningScreensTest {
     }
 
     @Test
-    fun aDaytimeBasalSuggestionIsNamedAndMeasuresNothingOvernight() {
+    fun aDaytimeBasalSuggestionIsNamedAndLeavesTheNightsValueAlone() {
         open(FakeInsights(Made.daytimeBasal))
         rule.onNodeWithText("Basal 2 to 5 PM").assertExists()
-        assertEquals(null, settings(Made.daytimeBasal)[0].measured)
+        assertEquals("1.76", settings(Made.daytimeBasal)[0].measuredText)
     }
 
     @Test
@@ -148,7 +199,7 @@ class TuningScreensTest {
     fun aTapElsewhereOpensThePageAndBackReturnsToInsights() {
         open(FakeInsights(Made.settingFirst))
         rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
-        listOf("Suggested 1.44", "Programmed 1.80", "±38 % · 25 nights", "Looks right", "±20 % · 3 tests", "30 to 46").forEach { rule.onNodeWithText(it).assertExists() }
+        listOf("Suggested 1.44", "Programmed 1.80", "±38 % · 30 nights", "±10 % · 34 meals", "±20 % · 3 tests", "30 to 46").forEach { rule.onNodeWithText(it).assertExists() }
         rule.onNodeWithContentDescription("Insights").assertIsSelected()
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Patterns").assertExists()

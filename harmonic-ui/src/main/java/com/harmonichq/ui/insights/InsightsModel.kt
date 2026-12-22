@@ -18,25 +18,23 @@ data class InsightsModel(
     val watched: WatchedChange?,
     /** The patterns and habits, in the engine's order. */
     val patterns: List<PatternSuggestion>,
-    val basal: Everyday? = null,
-    val carbRatio: Everyday? = null,
+    val basal: Everyday = Everyday(),
+    val carbRatio: Everyday = Everyday(),
     val previous: List<PreviousChange> = emptyList(),
     val snoozed: List<SnoozedSuggestion> = emptyList(),
 ) {
     companion object {
         fun of(answers: InsightsAnswers) = InsightsModel(
-            watched(answers), ranking(answers), everyday(answers, "setting:basal_rate"), everyday(answers, "setting:carb_ratio"),
+            watched(answers), ranking(answers), basal(answers), carbRatio(answers),
             previous(answers), snoozed(answers),
         )
     }
 }
 
-/**
- * What the engine reads from everyday history for a setting: the block it finds a move for, with its
- * [evidence]. [suggested] is whether to say so: the engine queued it, and its range excludes the programmed value.
- */
-data class Everyday(val evidence: SettingSuggestion, val suggested: Boolean) {
-    val suggestion get() = evidence.takeIf { suggested }
+/** What the engine reads from everyday history for a setting: every part of the day it has an estimate for, and its suggestion. */
+data class Everyday(val parts: List<Part> = emptyList(), val suggestion: SettingSuggestion? = null) {
+    /** One part of the day, [programmed] to one value: its [estimate], from the nights or meals in [seen]. */
+    data class Part(val startMin: Int, val endMin: Int, val programmed: Double, val estimate: Estimate, val assertsMove: Boolean, val seen: Set<String>)
 }
 
 /** How long a snooze lasts: the website's Snoozed list dates each one fourteen days after it was made. */
@@ -175,11 +173,23 @@ private fun ranking(a: InsightsAnswers): List<PatternSuggestion> =
         .sortedWith(compareByDescending<Candidate> { it.priority ?: 0 }.thenBy { it.subject })
         .mapNotNull { suggestion(a, it) as? PatternSuggestion }
 
-private fun everyday(a: InsightsAnswers, subject: String): Everyday? {
-    val candidate = a.guidance.candidates.firstOrNull { it.subject == subject } ?: return null
-    val evidence = suggestion(a, candidate) as? SettingSuggestion ?: return null
-    return Everyday(evidence, candidate.queued && !evidence.estimate.includes(evidence.current))
-}
+private fun basal(a: InsightsAnswers) = Everyday(
+    a.analyze.basal.map { s -> Everyday.Part(s.slot * 30, s.slot * 30 + 30, s.current, s.estimate, s.assertsMove, s.nightRoster.map { it.date }.toSet()) },
+    suggested(a, "setting:basal_rate"),
+)
+
+private fun carbRatio(a: InsightsAnswers) = Everyday(
+    a.analyze.icBlocks.map { b -> Everyday.Part(b.startMin, b.endMin, b.currentValues.first(), b.estimate, b.assertsMove, b.countedRuns.indices.map { "${b.blockId} $it" }.toSet()) },
+    suggested(a, "setting:carb_ratio"),
+)
+
+/**
+ * The suggestion the engine queued for a setting. It also queues a lower basal for recurring lows whose range
+ * still includes the programmed rate, which docs/design/tuning.md does not show.
+ */
+private fun suggested(a: InsightsAnswers, subject: String): SettingSuggestion? =
+    a.guidance.candidates.firstOrNull { it.subject == subject && it.queued }?.let { suggestion(a, it) as? SettingSuggestion }
+        ?.takeUnless { it.estimate.includes(it.current) }
 
 private fun suggestion(a: InsightsAnswers, c: Candidate): Suggestion? = when {
     c.kind == "pattern" -> pattern(a, c)
@@ -228,21 +238,21 @@ private fun basal(a: InsightsAnswers, c: Candidate): SettingSuggestion? {
     val rows = a.findings.rows.filter { it.kind == "setting" && it.parameter == "basal_rate" && !it.members.isNullOrEmpty() && it.span != null }
     val row = rows.minByOrNull { it.span!!.startMin } ?: return null
     val span = row.span!!
-    val slot = a.analyze.basal.firstOrNull { it.slot == span.startMin / 30 } ?: return null
+    val slot = a.analyze.basal.firstOrNull { it.assertsMove && it.slot == span.startMin / 30 } ?: return null
     val (units, decimals) = SettingFormats.getValue("basal_rate")
     return SettingSuggestion(
-        c.subject, c.title, span.startMin, span.endMin, slot.current, slot.recommended, slot.estimate,
+        c.subject, c.title, span.startMin, span.endMin, slot.current, slot.recommended ?: return null, slot.estimate,
         c.units ?: units, decimals, "Nights", slot.days, slot.nightRoster.map { it.deliveredRate },
     )
 }
 
 /** The carb-ratio block the engine stages a move for, the earliest when it stages several. */
 private fun carbRatio(a: InsightsAnswers, c: Candidate): SettingSuggestion? {
-    val block = a.analyze.icBlocks.minByOrNull { it.startMin } ?: return null
+    val block = a.analyze.icBlocks.filter { it.assertsMove }.minByOrNull { it.startMin } ?: return null
     val units = c.units ?: return null
     val (_, decimals) = SettingFormats.getValue("carb_ratio")
     return SettingSuggestion(
-        c.subject, SettingNames.getValue("carb_ratio"), block.startMin, block.endMin, block.currentValues.first(), block.recommended,
+        c.subject, SettingNames.getValue("carb_ratio"), block.startMin, block.endMin, block.currentValues.first(), block.recommended ?: return null,
         block.estimate, units, decimals, "Meal runs", block.countedRuns.size, block.countedRuns.map { it.trueIc },
     )
 }

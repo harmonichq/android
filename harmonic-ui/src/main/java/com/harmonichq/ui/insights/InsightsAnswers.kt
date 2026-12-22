@@ -91,12 +91,16 @@ data class OutcomePattern(
 
 data class Analyze(val basal: List<BasalSlot> = emptyList(), val icBlocks: List<IcBlock> = emptyList())
 
-/** One `analyze.basal` half-hour slot: [slot] is its index, start minute ÷ 30. */
+/**
+ * One `analyze.basal` half-hour slot the engine has an estimate for: [slot] is its index, start minute ÷ 30.
+ * [assertsMove] is whether it stages a move to [recommended]; without one, it may still disagree with [current].
+ */
 data class BasalSlot(
     val slot: Int,
     val current: Double,
-    val recommended: Double,
+    val recommended: Double?,
     val days: Int,
+    val assertsMove: Boolean,
     val estimate: Estimate,
     val nightRoster: List<Night>,
 )
@@ -118,13 +122,14 @@ data class Estimate(
 /** One night the slot's estimate counts: `evidence.night_roster`. */
 data class Night(val date: String, val deliveredRate: Double)
 
-/** One `analyze.ic_blocks` carb-ratio block. Its runs are `evidence.counted_runs`. */
+/** One `analyze.ic_blocks` carb-ratio block with an estimate, [assertsMove] as a [BasalSlot]'s. Its runs are `evidence.counted_runs`. */
 data class IcBlock(
     val blockId: Int,
     val startMin: Int,
     val endMin: Int,
     val currentValues: List<Double>,
-    val recommended: Double,
+    val recommended: Double?,
+    val assertsMove: Boolean,
     val estimate: Estimate,
     val countedRuns: List<MealRun>,
 )

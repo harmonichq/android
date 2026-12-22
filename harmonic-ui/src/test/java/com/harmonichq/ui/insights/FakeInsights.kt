@@ -115,10 +115,22 @@ object Made {
         current = 1.8,
         recommended = 1.44,
         days = 25,
+        assertsMove = true,
         estimate = Estimate(0.9635, 0.7875, 1.514, wide = true),
         nightRoster = listOf(.12, .2, .2, .31, .45, .58, .7, .82, .9, .96, .96, 1.0, 1.3, 1.36, 1.42, 1.5, 1.62, 1.7, 1.78, 1.86, 1.95, 2.05, 2.05, 2.12, 2.3)
             .mapIndexed { i, rate -> Night("2026-11-%02d".format(i + 1), rate) },
     )
+
+    /** The other half hours of the night, as the engine serves them: each agrees with the pump, and asks for no move. */
+    private val agreeing = List(12) { slot ->
+        BasalSlot(slot, 1.8, 1.8, 30, assertsMove = false, Estimate(1.76, 1.62, 1.9), List(30) { Night("2026-11-%02d".format(it + 1), 1.5 + it * 0.02) })
+    }
+
+    /** A night of which 4 AM on asks for [move]. */
+    private fun night(move: BasalSlot) = agreeing.take(8) + (8..14).map { move.copy(slot = it) }
+
+    /** One carb ratio all day, from 34 meals: 9.6 in 8.6 to 10.6, which holds the programmed 10.0. */
+    private val ratioAgrees = IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.6, 8.6, 10.6), List(34) { MealRun(7.9 + it * 0.1) })
 
     private fun answers(basalFirst: Boolean, highsAfterMealsCount: Pair<Int, Int>, watched: Boolean) = InsightsAnswers(
         guidance = Guidance(
@@ -147,7 +159,7 @@ object Made {
                 OutcomePattern("lows_after_correcting_highs", "Lows after correcting highs"),
             ),
         ),
-        analyze = Analyze(basal = listOf(basalSlot)),
+        analyze = Analyze(basal = night(basalSlot), icBlocks = listOf(ratioAgrees)),
         // Lows after correcting highs has no case file, so its row prints no Nadir.
         cases = mapOf(
             "highs_after_meals" to highsAfterMeals,
@@ -227,17 +239,46 @@ object Made {
     /** The same answers with a daytime basal suggestion, 2 to 5 PM, in place of the night's. */
     val daytimeBasal = settingFirst.copy(
         findings = settingFirst.findings.copy(rows = settingFirst.findings.rows.map { if (it.kind == "setting") it.copy(span = Span(840, 1020)) else it }),
-        analyze = Analyze(basal = listOf(basalSlot.copy(slot = 28))),
+        analyze = Analyze(basal = agreeing + (28..33).map { basalSlot.copy(slot = it) }, icBlocks = listOf(ratioAgrees)),
     )
 
-    /** The basal estimate's range reaches past the programmed 1.80. */
-    val basalInRange = settingFirst.copy(analyze = Analyze(basal = listOf(basalSlot.copy(estimate = Estimate(1.6, 1.3, 1.9)))))
+    private fun InsightsAnswers.queued(subject: String, queued: Boolean) =
+        copy(guidance = Guidance(guidance.candidates.map { if (it.subject == subject) it.copy(queued = queued, admitted = queued) else it }))
 
-    /** And a carb ratio one, 10 AM to 2 PM: 8.6 in 7.4 to 9.8 from 31 meals, for the programmed 10.0. */
+    /** Every estimate agrees with the pump, so the engine queues no setting and finds none to list. */
+    val allAgrees = settingFirst.queued("setting:basal_rate", false).copy(
+        findings = settingFirst.findings.copy(rows = settingFirst.findings.rows.filter { it.kind != "setting" }),
+        analyze = Analyze(basal = agreeing, icBlocks = listOf(ratioAgrees)),
+    )
+
+    /** A lower basal the engine queues for recurring lows, though its range still holds the programmed 1.80. */
+    val lowerForLows = settingFirst.copy(analyze = settingFirst.analyze.copy(basal = night(basalSlot.copy(estimate = Estimate(1.6, 1.3, 1.9)))))
+
+    /** A carb ratio range that excludes the programmed 10.0, held for want of meals. */
+    val heldForMeals = allAgrees.copy(
+        analyze = allAgrees.analyze.copy(icBlocks = listOf(IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.1093, 8.403, 9.8888), List(16) { MealRun(8.0 + it * 0.15) }))),
+    )
+
+    /** [threeSegments]' two carb ratios, 10.0 past midnight and 8.0 by day: 9.8 from 10 meals, and 8.3 from 30, the less precise. */
+    val twoRatios = allAgrees.copy(
+        analyze = allAgrees.analyze.copy(
+            icBlocks = listOf(
+                IcBlock(0, 1080, 450, listOf(10.0), 10.0, assertsMove = false, Estimate(9.8, 9.2, 10.4), List(10) { MealRun(9.3 + it * 0.1) }),
+                IcBlock(1, 450, 1080, listOf(8.0), 8.0, assertsMove = false, Estimate(8.3, 7.3, 9.3), List(30) { MealRun(7.0 + it * 0.09) }),
+            ),
+        ),
+    )
+
+    /** The basal suggestion snoozed on 17 Dec, so until 31 Dec. */
+    val basalSnoozed = settingFirst.copy(
+        guidance = Guidance(settingFirst.guidance.candidates.map { if (it.subject == "setting:basal_rate") it.copy(queued = false, setAside = true, decidedAt = "2026-12-17 08:40:00") else it }),
+    )
+
+    /** And a carb ratio one, all day: 8.6 in 7.4 to 9.8 from 31 meals, for the programmed 10.0. */
     val bothSettings = settingFirst.copy(
         guidance = Guidance(settingFirst.guidance.candidates.map { if (it.subject == "setting:carb_ratio") it.copy(queued = true, admitted = true, priority = 95) else it }),
         analyze = settingFirst.analyze.copy(
-            icBlocks = listOf(IcBlock(1, 600, 840, listOf(10.0), 9.0, Estimate(8.6, 7.4, 9.8), List(31) { MealRun(7.0 + it * 0.11) })),
+            icBlocks = listOf(IcBlock(0, 0, 1440, listOf(10.0), 9.0, assertsMove = true, Estimate(8.6, 7.4, 9.8), List(31) { MealRun(7.0 + it * 0.11) })),
         ),
     )
 

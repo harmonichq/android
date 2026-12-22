@@ -25,7 +25,9 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
@@ -42,7 +44,7 @@ class TuningRoundsLink internal constructor(
     rounds: TuningRounds,
     scope: CoroutineScope,
     io: CoroutineDispatcher,
-    private val today: () -> LocalDate,
+    private val now: () -> Instant,
 ) : TuningLink {
     private data class Known(val captured: CapturedProfile? = null, val measured: CorrectionFactorEstimate? = null)
 
@@ -62,7 +64,8 @@ class TuningRoundsLink internal constructor(
         val captured = AdvisorHistory.profile(context)
         val clock = HarmonicData.pumpClock(context)
         val measured = CorrectionFactorEstimate.of(record.readings(TuningSetting.CORRECTION_FACTOR)) { at ->
-            clock.aheadOfPhone(at)?.let { ahead ->
+            // The pump's lead over the phone is measured as of now. The reading's own offset would count a clock change since as lead.
+            clock.aheadOfPhone(now())?.let { ahead ->
                 val time = at.atZone(clock.zone)
                 captured?.profile?.onPhoneClock(ahead)?.segmentAt(time.hour * 60 + time.minute)?.carbRatio
             }
@@ -90,6 +93,8 @@ class TuningRoundsLink internal constructor(
         }
     }
 
+    private fun today() = now().atZone(ZoneId.systemDefault()).toLocalDate()
+
     private fun snoozedUntil(s: SettingSuggestion) = prefs.getString(SNOOZE + s.subject, null)?.let { LocalDate.parse(it).plusDays(SNOOZE_DAYS) }
 
     override fun snooze(subject: String) = say { putString(SNOOZE + subject, today().toString()) }
@@ -111,7 +116,7 @@ class TuningRoundsLink internal constructor(
         private var instance: TuningRoundsLink? = null
 
         fun of(context: Context): TuningRoundsLink = instance ?: context.applicationContext.let { app ->
-            TuningRoundsLink(app, TuningRounds.of(app), MainScope(), Dispatchers.IO) { LocalDate.now() }
+            TuningRoundsLink(app, TuningRounds.of(app), MainScope(), Dispatchers.IO, Instant::now)
         }.also { instance = it }
     }
 }

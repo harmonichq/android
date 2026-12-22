@@ -87,6 +87,20 @@ class CorrectionFactorEstimateTest {
     }
 
     @Test
+    fun `weak readings that agree never hide how far apart the tests are`() {
+        val apart = tests(30, 40, 60)
+        assertEquals(listOf(18, 40, 62), range(apart + List(12) { reading(40.0, RESCUE_CARBS) }))
+        assertEquals(of(apart)!!.estimate.margin!!, of(apart + List(12) { reading(40.0, RESCUE_CARBS) })!!.estimate.margin!!, 1e-9)
+    }
+
+    @Test
+    fun `the carb ratio kept with a reading comes before today's`() {
+        val kept = reading(4.0, unit = ReadingUnit.MGDL_PER_GRAM).copy(carbRatio = 9.0)
+        assertEquals(listOf(36.0), of(listOf(kept))!!.tests)
+        assertEquals("today's is not needed", listOf(36.0), of(listOf(kept), ratio = null)!!.tests)
+    }
+
+    @Test
     fun `an overnight correction round measures it too`() {
         assertEquals(1, of(listOf(reading(40.0, OVERNIGHT_CORRECTION_ROUND)))!!.tests.size)
         assertNull(of(listOf(reading(40.0, OVERNIGHT_CORRECTION_ROUND, weight = 0.0))))

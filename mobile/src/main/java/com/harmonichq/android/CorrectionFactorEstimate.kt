@@ -31,12 +31,12 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
 
         private val ROUNDS = setOf(ReadingSource.CARB_RISE_TEST, ReadingSource.OVERNIGHT_CORRECTION_ROUND)
 
-        /** Null until a round has given a reading. A rise per gram is taken times the carb ratio [ratioAt] its time, and left out when that is not known. */
+        /** Null until a round has given a reading. A rise per gram is taken times the carb ratio kept with it, or else the one [ratioAt] its time, and left out when neither is known. */
         fun of(readings: List<Reading>, ratioAt: (Instant) -> Double?): CorrectionFactorEstimate? {
             val all = readings.filter { it.setting == TuningSetting.CORRECTION_FACTOR && it.counted }.mapNotNull { r ->
                 val value = when (r.unit) {
                     ReadingUnit.MGDL_PER_UNIT -> r.value
-                    ReadingUnit.MGDL_PER_GRAM -> ratioAt(r.at)?.let { it * r.value }
+                    ReadingUnit.MGDL_PER_GRAM -> (r.carbRatio ?: ratioAt(r.at))?.let { it * r.value }
                     ReadingUnit.GRAMS_PER_UNIT, ReadingUnit.MGDL_PER_HOUR -> null
                 } ?: return@mapNotNull null
                 val round = r.source in ROUNDS
@@ -49,8 +49,12 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
 
             val middle = median(counted)
             // A reading of a quarter of a test's weight is expected to be off by twice as much.
-            val spread = if (counted.size == 1) 0.0 else DEVIATION * counted.sumOf { sqrt(it.weight) * abs(it.value - middle) } / (counted.size - 1)
-            val off = REACH * max(spread, ONE_TEST_OFF_BY * middle) / sqrt(counted.sumOf { it.weight })
+            fun off(by: List<Counted>, least: Double): Double {
+                val spread = if (by.size == 1) 0.0 else DEVIATION * by.sumOf { sqrt(it.weight) * abs(it.value - middle) } / (by.size - 1)
+                return REACH * max(spread, least) / sqrt(by.sumOf { it.weight })
+            }
+            // Weak readings that agree never hide how far apart the rounds are.
+            val off = max(off(counted, ONE_TEST_OFF_BY * middle), off(rounds, 0.0))
             // The pump holds whole numbers. Rounded outward, the range on screen is the one judged by, and never narrower.
             return CorrectionFactorEstimate(Estimate(middle, max(0.0, floor(middle - off)), ceil(middle + off), margin = off / middle * 100), rounds.map { it.value })
         }

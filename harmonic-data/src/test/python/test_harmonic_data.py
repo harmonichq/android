@@ -663,8 +663,9 @@ class Server(Folder):
         self.assertEqual((True, True, False, 54), (basal["admitted"], basal["queued"], basal["set_aside"],
                                                    basal["priority"]))
         self.assertFalse(self.candidate(insights, "setting:carb_ratio")["queued"])
-        self.assertEqual([(6, 0.6, 0.48, 30)], [(s["slot"], s["current"], s["recommended"], s["days"])
-                                               for s in insights["analyze"]["basal"]][:1])
+        self.assertEqual([(6, 0.6, 0.48, 30), (7, 0.6, 0.48, 30)],
+                         [(s["slot"], s["current"], s["recommended"], s["days"])
+                          for s in insights["analyze"]["basal"] if s["asserts_move"]])
         self.assertEqual(["highs_after_treating_lows"], list(insights["cases"]))
         sentence = self.candidate_row(insights, "finding:over_treated_low")["count_sentences"][0]
         self.assertEqual((1, 5, "lows"), (sentence["count"], sentence["denominator"], sentence["noun"]))
@@ -676,6 +677,16 @@ class Server(Folder):
                                                 trial["maturing"]["days_required"]))
         self.assertEqual(("tir", 100.0, 96.1), tuple(trial["reassessment"]["outcomes"][0][k]
                                                      for k in ("key", "before", "after")))
+
+    def test_insights_serves_the_estimates_that_ask_for_no_move_too(self):
+        analyze = json.loads(server.read(self.store()))["analyze"]
+        slots = {s["slot"]: s for s in analyze["basal"]}
+        self.assertEqual((False, 0.6, 30), (slots[0]["asserts_move"], slots[0]["estimate"]["value"], len(slots[0]["night_roster"])))
+        self.assertNotIn(9, slots)  # the engine has no nights for it, and so no estimate
+        # Held for want of meals, though its range excludes the programmed 10.0: no move is not agreement.
+        (block,) = analyze["ic_blocks"]
+        self.assertEqual((False, [10.0], 16), (block["asserts_move"], block["current_values"], len(block["counted_runs"])))
+        self.assertLess(block["estimate"]["hi"], 10.0)
 
     def test_a_trial_with_no_comparison_is_served_without_one(self):
         # The test store's Trial has no comparison context, so the engine's comparison is

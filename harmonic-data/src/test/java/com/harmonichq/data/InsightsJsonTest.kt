@@ -22,11 +22,14 @@ class InsightsJsonTest {
     @Test
     fun theEnginesQueueIsASettingsSuggestionAndAPattern() {
         assertEquals(listOf("pattern:highs_after_treating_lows"), model.patterns.map { it.subject })
-        assertNull(model.carbRatio?.suggestion)
-        val basal = model.basal!!.suggestion!!
+        assertNull(model.carbRatio.suggestion)
+        val basal = model.basal.suggestion!!
         assertEquals(180 to 240, basal.startMin to basal.endMin)
         assertEquals(0.6 to 0.48, basal.current to basal.suggested)
         assertEquals(30, basal.count)
+        val night = model.basal.parts.first()
+        assertEquals(false to 0.6, night.assertsMove to night.estimate.value)
+        assertEquals(listOf(16 to false), model.carbRatio.parts.map { it.seen.size to it.assertsMove })
         val pattern = model.patterns.single()
         assertNotNull(pattern.count)
         assertEquals(1 to 5, pattern.count!!.count to pattern.count!!.denominator)

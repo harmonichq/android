@@ -46,7 +46,7 @@ class InsightsPictureTests {
     @Test fun insights_settingSuggested() = insights(Made.settingFirst)
     /** The same suggestion opened in its place: its evidence, and the filled Done. */
     @Test fun insights_settingOpen() = insights(Made.settingFirst) { rule.onNodeWithText("4 to 7:30 AM").performClick() }
-    /** A daytime basal suggestion is under Overnight basal by name, whose own bar has nothing. */
+    /** A daytime basal suggestion is under Overnight basal by name, whose own bar is the night's. */
     @Test fun insights_daytimeBasal() = insights(Made.daytimeBasal)
     /** A correction factor the rounds put outside the pump's, in two of three segments. */
     @Test fun insights_correctionSuggested() = insights(Made.patternFirst, tuning = Made.correctionTwice)
@@ -57,10 +57,16 @@ class InsightsPictureTests {
         rule.onNodeWithText("4 to 7:30 AM").performTouchInput { down(centerRight - Offset(20f, 0f)); moveBy(Offset(-300f, 0f)) }
     }
 
-    /** The Tuning page: each setting with a suggestion, Looks right, or neither, and Start. */
+    /** The Tuning page: a suggestion, two that look right, and Start. */
     @Test fun insights_tuning() = tuning(Made.settingFirst, Made.rounds())
     /** Two settings suggested from everyday history. */
     @Test fun insights_tuningBothSettings() = tuning(Made.bothSettings, Made.correctionSuggested)
+    /** Everyday history agrees with the pump: overnight basal and carb ratio look right. */
+    @Test fun insights_tuningLooksRight() = tuning(Made.allAgrees, Made.rounds())
+    /** Each part of the day has its own carb ratio, and its own measured one. */
+    @Test fun insights_tuningTwoRatios() = tuning(Made.twoRatios, Made.rounds(Made.threeSegments))
+    /** A carb ratio range that excludes the pump's, with nothing suggested: neither word. */
+    @Test fun insights_tuningHeld() = tuning(Made.heldForMeals, Made.rounds())
     /** Segments that differ, and more than one suggestion: no value beside Suggested. */
     @Test fun insights_tuningSegments() = tuning(Made.daytimeBasal, Made.correctionTwice)
     /** No readings: empty bars, No data and Programmed. */
