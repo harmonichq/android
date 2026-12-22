@@ -133,7 +133,8 @@ class HarmonicSuggestionsTest {
             now = { now }, feed = { feed }, pump = pump, requests = { requests },
             askPump = { _, _ ->
                 whilePumpAsked()
-                HarmonicData.pumpClockRead(app, 500_000_000L, now)
+                // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
+                HarmonicData.pumpClockRead(app, 900_000_000L, now)
                 listOf(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus()).forEach(HarmonicSuggestions::onPumpMessage)
             },
             inputs = { _, at, _, _ ->
