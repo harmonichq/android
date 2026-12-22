@@ -108,7 +108,7 @@ class CorrectionOffToThePumpTest {
             override val changes = MutableStateFlow<GlucoseReading?>(reading)
         }
         val now = ControlX2Now(
-            context, MutableLiveData(), ControlX2Quotes(ds, { _, _ -> }, { 0L }), feed, requests = { requests },
+            context, MutableLiveData(), MutableLiveData(), ControlX2Quotes(ds, { _, _ -> }, { 0L }), feed, requests = { requests },
             harmonic = { com.harmonichq.suggestions.Comparison.Failed("not asked") }, keep = { kept += it },
         )
         val pump = object : com.harmonichq.ui.pump.PumpLink by com.harmonichq.ui.pump.PumpLink.None {

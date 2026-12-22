@@ -1,8 +1,8 @@
 # oref0 on Now (issue #166), with Harmonic's forecast (issue #177) — design lock
-Status: locked 2026-12-21 by Connor; #177's changes locked the same day
+Status: locked 2026-12-21 by Connor; #177's changes locked the same day; the chart's (#205) on 2026-12-22
 Embodiment: shipped (revise). It changes Now in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in [OrefOnNowDesign](https://github.com/harmonichq/android/tree/39be7fd8/harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign), at a commit on main. With Harmonic's forecast (#177): `mockups/now/on3-forecast.png` and [ForecastOnNowDesign](https://github.com/harmonichq/android/tree/39be7fd8/harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowDesign). A state drawn only for #166 keeps its layout and takes the names below. Every value is made up: the target, correction factor and basal rate in the #177 pictures were picked for them and come from no pump; they show no carb ratio.
+Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in [OrefOnNowDesign](https://github.com/harmonichq/android/tree/39be7fd8/harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign), at a commit on main. With Harmonic's forecast (#177): `mockups/now/on3-forecast.png` and [ForecastOnNowDesign](https://github.com/harmonichq/android/tree/39be7fd8/harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowDesign). A state drawn only for #166 keeps its layout and takes the names below. Every value in these is made up: the target, correction factor and basal rate in the #177 pictures were picked for them and come from no pump; they show no carb ratio. The chart with the pump's forecasts and Lowest (#205): `mockups/now/on4-pump-forecast.png`, from three real cycles, and the `forecast_*` pictures in `harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowPictureTests`.
 
 ## What the figures are (#177)
 Suggestions are worked out from Harmonic's own forecast, no longer oref0's.
@@ -40,8 +40,13 @@ Opened from the row or a card's figures; Back returns to Now. Read only. From th
 Today's Suggested boluses page, renamed because it covers carbs too. **Boluses** and **Carbs**, a switch each: on, its card and its notification; off, neither. Then Max on board and Largest, then Forecast on chart. The row on Now has no switch: it is there whatever these say, so oref0 always runs. Nothing on the page dims, because the row uses both limits even with Boluses off. The Settings row reads Boluses and carbs, Boluses, Carbs or Off. At the update both switches take the old one's value.
 
 ## Forecast on Now's chart
-**Forecast on chart** is a switch on Settings → Suggestions: off until he turns it on, then remembered. On, the 3h and 6h charts run two hours past now, whose time label turns bright. One dashed line, named **Forecast** above the plot, starts at the reading: Harmonic's forecast, in place of oref0's three (#177). 12h and 24h never change. With no current answer the chart is today's.
-Left out: every oref0 line, and any mark for Lowest.
+**Forecast on chart** is a switch on Settings → Suggestions: off until he turns it on, then remembered. On, the 3h and 6h charts run two hours past now, whose time label turns bright. 12h and 24h never change. With no current answer the chart is today's.
+- **The pump's forecast (#205):** two blue dots, 15 and 30 minutes after the reading, joined to it by a solid blue line. They are the pump's own values for its newest cycle, from its history, not Harmonic's copy of them.
+- **Harmonic's forecast:** one dashed line, fainter, from the 30-minute dot to two hours.
+- Both are named above the plot: Pump's forecast, and Harmonic's forecast.
+- **The dots show only when they belong to the reading the chart ends at.** The pump writes them about two and a half minutes after its reading, and the phone has them once it next reads the pump's history. Until then, and whenever the pump rejected the reading, Harmonic's line stands alone: dashed, starting at the reading, named **Forecast** (#177).
+- **Lowest (#205):** a ring on the line where Harmonic's forecast is lowest, with "Lowest 132" under it: the Forecast row's figure, never worked out again. Under 40 it reads "Lowest <40". Where the reading's dot or one of the pump's is in the ring's way, there is no ring: a thin line points to that place from the label, set below and to the right. Up to the pump's 30-minute dot, where only the pump's line is drawn, the mark is on the pump's line at that minute and the figure stays Harmonic's Lowest.
+Left out: every oref0 line.
 
 ## Must survive
 - oref0 cannot dose. Only Connor's Deliver sends; the page has no Deliver.
@@ -73,3 +78,6 @@ Left out: every oref0 line, and any mark for Lowest.
 - 2026-12-21 (#177) The coordinator, after the lock: the page has no "From oref0". Carbs on board is the last row of Used, and stays oref0's figure until #190. Notifications, Off for Sleep, is not shown with Carbs needed, which notifies in Sleep too.
 - 2026-12-22 (#190) Approved by the coordinating session: Carbs needed (its card, Heading to and Low in) and Carbs on board are Harmonic's own, wherever this page says they are oref0's. The Bolus panel's comparison is Harmonic's own too, and oref0 is removed. No answer no longer gives oref0's error: it says what could not be read or worked out. Heading to on the page reads "<40" under 40, as on the card.
 - 2026-12-22 (#190) oref0 is removed from the app. The module that held it, `harmonic-oref`, is now `harmonic-suggestions`, and `docs/oref0.md` is now [suggestions.md](../suggestions.md).
+- 2026-12-22 (#205) Connor, relayed by the coordinator, shown a picture of each: the chart draws the pump's own two forecasts apart from Harmonic's line, and marks Lowest. This ends "any mark for Lowest" being left out, and "one dashed line" while the pump's are there. The two names above the plot are the build's, not his words.
+- 2026-12-22 (#205) Connor, shown a ring moved off the line to clear the reading's dot: "when the ring for lowest is sitting off of the line it looks silly", then "maybe use a line pointing instead? like they use for Delaware on maps of the US". A thin line now points there. On the result: "locked".
+- 2026-12-22 (#205) The chart's pictures use three real cycles of Connor's, values only, by his word: "I don't care what enters the repo" (docs/HARMONIC.md).

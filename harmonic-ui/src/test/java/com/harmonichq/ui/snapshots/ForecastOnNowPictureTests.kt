@@ -13,13 +13,19 @@ import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
+import com.harmonichq.ui.now.apart
+import com.harmonichq.ui.now.bend
 import com.harmonichq.ui.now.carbsNeeded
+import com.harmonichq.ui.now.climb
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
+import com.harmonichq.ui.now.dip
 import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.now.needingCarbs
 import com.harmonichq.ui.now.noBolus
 import com.harmonichq.ui.now.pending
+import com.harmonichq.ui.now.quiet
+import com.harmonichq.ui.now.rise
 import com.harmonichq.ui.now.suggested
 import com.harmonichq.ui.now.suggesting
 import com.harmonichq.ui.pump.FakePump
@@ -35,7 +41,7 @@ import java.io.File
 
 /**
  * The Forecast on Now (#166, #177) in every state docs/design/oref0-on-now.md locks, drawn by the app
- * itself: its row, its page, its line and Settings → Suggestions. Every value is made up.
+ * itself: its row, its page, its line and Settings → Suggestions. Every value is made up but the three real cycles'.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -74,6 +80,20 @@ class ForecastOnNowPictureTests {
     @Test fun forecast_6h() = picture(inRange().copy(forecastOnChart = true)) { rule.onNodeWithText("6h").performClick() }
     @Test fun forecast_12h() = picture(inRange().copy(forecastOnChart = true)) { rule.onNodeWithText("12h").performClick() }
     @Test fun forecast_24h() = picture(inRange().copy(forecastOnChart = true)) { rule.onNodeWithText("24h").performClick() }
+    // The pump's own two forecasts and Lowest, on three real cycles (#205).
+    @Test fun forecast_3h_quiet() = picture(quiet.now())
+    @Test fun forecast_3h_dip() = picture(dip.now())
+    @Test fun forecast_3h_climb() = picture(climb.now())
+    @Test fun forecast_6h_climb() = picture(climb.now()) { rule.onNodeWithText("6h").performClick() }
+    /** The pump's are not there yet: Harmonic's line alone. */
+    @Test fun forecast_3h_climb_noPumps() = picture(climb.now(pumps = false))
+    @Test fun forecast_3h_lowestUnder40() = picture(inRange().copy(readings = day(72, Trend.FORTY_FIVE_DOWN), forecast = needingCarbs().copy(bloodSugar = 72, lowest = 36, lowestInMinutes = 100, line = bend(72, 36, at = 20, 37)), forecastOnChart = true))
+    /** Lowest by the pump's 30-minute dot: a line points there too. */
+    @Test fun forecast_3h_lowestByPumpsDot() = picture(inRange().copy(readings = day(128, Trend.FLAT), forecast = noBolus().copy(bloodSugar = 128, lowest = 124, lowestInMinutes = 35, line = bend(128, 124, at = 7, 129), pumps = ForecastNow.Pumps(in15 = 126, in30 = 125)), forecastOnChart = true))
+    /** Harmonic's lowest is far under the pump's line, before its 30-minute dot: the line points to the pump's line, never to empty space. */
+    @Test fun forecast_3h_lowestApart() = picture(apart())
+    /** Low and rising: the label keeps clear of the times too. */
+    @Test fun forecast_3h_lowestFirst_low() = picture(inRange().copy(readings = day(58), forecast = noBolus().copy(bloodSugar = 58, lowest = 60, lowestInMinutes = 5, line = rise(58, 84)), forecastOnChart = true))
     /** On, with no answer: today's chart. */
     @Test fun forecast_noAnswer() = picture(inRange().copy(forecast = failed, forecastOnChart = true))
     @Test fun forecast_suggested() = picture(dose.copy(suggestion = suggested(), forecastOnChart = true))

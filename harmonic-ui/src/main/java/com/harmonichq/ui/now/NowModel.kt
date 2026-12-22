@@ -115,6 +115,9 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     /** The answer whose line the chart draws: while Forecast on chart is on and one stands. */
     val onChart: ForecastNow.Answer? = (forecast as? ForecastNow.Answer)?.takeIf { state.forecastOnChart && !it.line.isNullOrEmpty() }
 
+    /** The pump's own forecasts, drawn on [onChart]'s line only while they are of the reading the chart ends at (#205). */
+    val pumpsOnChart: ForecastNow.Pumps? = onChart?.takeIf { it.readingMs == latest?.timeMs }?.pumps
+
     /** Whole minutes since the pending pre-bolus was sent. */
     val preBolusMinutes: Long = state.preBolus?.let { maxOf(0L, (state.nowMs - it.sentMs) / 60_000) } ?: 0
 

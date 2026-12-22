@@ -16,6 +16,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlin.math.max
 import kotlin.math.exp
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -189,7 +190,7 @@ fun carbsNeeded(grams: Int = 15) = CarbsNeeded("n1", grams, headingTo = 62, lowI
 
 /** The answer as the row and page are drawn, made up: No bolus, Lowest 104, 12 g on board, Nothing needed. */
 fun noBolus() = ForecastNow.Answer(
-    ranMs = NOW_MS - 3 * 60_000L, readingMs = NOW_MS - 3 * 60_000L, lowest = 104, stillNeeded = 0, bolusInsulinActing = 70,
+    ranMs = NOW_MS - 3 * 60_000L, readingMs = NOW_MS - 3 * 60_000L, lowest = 104, lowestInMinutes = 120, stillNeeded = 0, bolusInsulinActing = 70,
     carbsOnBoard = 12, bloodSugar = 142, target = 100, correctionFactor = 40,
     line = curve(142, 104),
 )
@@ -205,5 +206,20 @@ fun needingCarbs() = noBolus().copy(
     line = curve(96, 58),
 )
 
-/** Two made-up hours of a forecast after the reading at [from], down or up to [to]. */
-fun curve(from: Int, to: Int) = (1..24).map { (from + (to - from) * (1 - Math.pow(1 - it / 24.0, 1.6))).toInt() }
+/** Two made-up hours of a forecast after the reading at [from], drifting slowly to [to] as real ones do. */
+fun curve(from: Int, to: Int) = (1..24).map { it / 24.0 }.map { (from + (to - from) * it * it * (3 - 2 * it)).roundToInt() }
+
+/** Two made-up hours with one gentle bend: from [from] down to [lowest] at step [at], then on to [to]. */
+fun bend(from: Int, lowest: Int, at: Int, to: Int) = (1..24).map {
+    val (end, far) = if (it < at) from to (at - it) / at.toDouble() else to to (it - at) / (24.0 - at)
+    (lowest + (end - lowest) * far * far).roundToInt()
+}
+
+/** Two made-up hours that go on rising from [from], slower and slower, to [to]. */
+fun rise(from: Int, to: Int) = (1..24).map { 1 - it / 24.0 }.map { (from + (to - from) * (1 - it * it.pow(0.6))).roundToInt() }
+
+/** Made up: the pump sees a slow climb while Harmonic's forecast falls well under it, to 100 at 20 minutes. */
+fun apart() = inRange().copy(
+    readings = day(110, Trend.FLAT), forecastOnChart = true,
+    forecast = noBolus().copy(bloodSugar = 110, lowest = 100, lowestInMinutes = 20, line = bend(110, 100, at = 4, 125), pumps = ForecastNow.Pumps(in15 = 112, in30 = 114)),
+)

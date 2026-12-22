@@ -30,7 +30,10 @@ import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Instant
+import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,6 +58,7 @@ class ControlX2NowTest {
     private var clockMs = 1_700_000_000_000L
     private val feed = FakeFeed()
     private val boluses = MutableLiveData<List<HistoryLogItem>>()
+    private val cycles = MutableLiveData<List<HistoryLogItem>>()
     private var requests: BolusRequests? = null
     private val carbLog = mutableListOf<Pair<Long, Int>>()
     private var carbLogFails = false
@@ -67,7 +71,7 @@ class ControlX2NowTest {
     private var keepFails = false
 
     private val now by lazy {
-        ControlX2Now(context, boluses, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
+        ControlX2Now(context, boluses, cycles, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
             harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
     }
@@ -341,7 +345,7 @@ class ControlX2NowTest {
         val shown = standsAs(answered(ForecastAnswer.Amount(30, figures), sleep = true))
         assertEquals(
             ForecastNow.Answer(
-                ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, lowest = 164, stillNeeded = 90, bolusInsulinActing = 70,
+                ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, lowest = 164, lowestInMinutes = 120, stillNeeded = 90, bolusInsulinActing = 70,
                 bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, quiet = true, line = List(23) { 230 - it } + 164,
             ),
             shown,
@@ -383,6 +387,45 @@ class ControlX2NowTest {
         assertEquals(listOf(0, 15, 25, 38, 8, 164), listOf(a.suggested, a.carbsNeeded, a.lowInMinutes, a.headingTo, a.carbsOnBoard, a.lowest))
         val without = standsAs(answered(ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP), carbs)) as ForecastNow.Answer
         assertEquals(listOf(15, 25, 38, null), listOf(without.carbsNeeded, without.lowInMinutes, without.headingTo, without.lowest))
+    }
+
+    /** Lowest is marked where the forecast is lowest, not at the first point that rounds to it (#205). */
+    @Test
+    fun lowestIsWhereTheForecastItselfIsLowest() {
+        val flat = figures.copy(lowest = 163.6, line = listOf(170.0, 164.4, 163.9, 163.6) + List(20) { 165.0 + it })
+        val a = standsAs(answered(ForecastAnswer.Amount(30, flat))) as ForecastNow.Answer
+        assertEquals(164 to 20, a.lowest to a.lowestInMinutes)
+    }
+
+    /** The pump's own two forecasts, from its history, go with the answer only when both are of one reading (#205). */
+    @Test
+    fun thePumpsForecastsReachNowOnlyWithTheirOwnReading() {
+        fun pumps() = (standsAs(answered(ForecastAnswer.Amount(30, figures))) as ForecastNow.Answer).pumps
+        val before = standsAs(answered(ForecastAnswer.Amount(30, figures))) as ForecastNow.Answer
+        assertNull(before.pumps)
+
+        val zone = pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(500_000_000L)).epochSecond - 500_000_000L
+        fun cycleOf(readingMs: Long): List<HistoryLogItem> {
+            val sensor = readingMs / 1000 - zone
+            return listOf(
+                record(1, 399, sensor + 10) { putShort(6, 187); putInt(8, sensor.toInt()) },
+                record(2, 227, sensor + 150) { putShort(4, 17_260) },
+                record(3, 327, sensor + 151) { putShort(4, 18_140) },
+            ).reversed()
+        }
+        cycles.value = cycleOf(clockMs - 60_000)
+        assertEquals(ForecastNow.Pumps(in15 = 181, in30 = 173), pumps())
+        assertEquals("nothing else changes", before, (now.state.forecast as ForecastNow.Answer).copy(pumps = null))
+
+        cycles.value = cycleOf(clockMs - 6 * 60_000)
+        assertNull("they are of the reading before", pumps())
+    }
+
+    /** A made-up record of the pump's; [body] fills it by place after its header. */
+    private fun record(seq: Long, typeId: Int, time: Long, body: ByteBuffer.() -> Unit): HistoryLogItem {
+        val cargo = ByteArray(26)
+        ByteBuffer.wrap(cargo, 10, 16).slice().order(ByteOrder.LITTLE_ENDIAN).body()
+        return HistoryLogItem(seq, 164, typeId, cargo, time, LocalDateTime.now())
     }
 
     @Test
