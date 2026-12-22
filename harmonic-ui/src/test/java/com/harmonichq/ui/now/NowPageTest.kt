@@ -732,7 +732,7 @@ class NowPageTest {
     // --- Carbs needed ---
 
     @Test
-    fun carbsNeededShowsOref0sGramsWithHeadingToAndLowIn() {
+    fun carbsNeededShowsItsGramsWithHeadingToAndLowIn() {
         open(inRange().copy(carbsNeeded = carbsNeeded()))
         rule.onNodeWithText("Carbs needed").assertIsDisplayed()
         rule.onNode(hasText("15 g")).assertIsDisplayed()
@@ -751,7 +751,7 @@ class NowPageTest {
         rule.onNodeWithText("Carbs needed").assertDoesNotExist()
     }
 
-    /** Log opens Log carbs with oref0's grams in; once they are logged, Carbs needed is dismissed. */
+    /** Log opens Log carbs with its grams in; once they are logged, Carbs needed is dismissed. */
     @Test
     fun logOnCarbsNeededFillsInItsGrams() {
         val link = open(inRange().copy(carbsNeeded = carbsNeeded()))

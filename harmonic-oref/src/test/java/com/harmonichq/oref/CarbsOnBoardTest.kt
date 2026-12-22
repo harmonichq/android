@@ -73,8 +73,8 @@ class CarbsOnBoardTest {
         val rise = readings(0L to 130.0)
         assertCarbs(28.0, 30.0, of(rise, listOf(Carbs(ago(60), 10.0), Carbs(ago(30), 20.0))))
         assertCarbs(20.0, 22.0, of(rise, listOf(Carbs(ago(60), 2.0), Carbs(ago(30), 20.0))))
-        // The first drops off at six hours, and only the second's 20 g stay.
-        assertCarbs(20.0, 20.0, of(readings(), listOf(Carbs(ago(370), 10.0), Carbs(ago(30), 20.0))))
+        // The 2 g came off the first, which has dropped off since at six hours: all of the second's 20 g stay.
+        assertCarbs(20.0, 20.0, of(readings(5L to 130.0), listOf(Carbs(ago(362), 10.0), Carbs(ago(30), 20.0))))
     }
 
     /** At six hours to the minute they are still on board and no longer entered, as the research and oref0 have it. */
