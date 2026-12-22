@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
+import com.harmonichq.glucose.Bound
+import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.settings.FakeSuggestions
@@ -180,6 +182,15 @@ class ForecastOnNowTest {
         shown("Notifications"); shown("Off for Sleep")
         show(inRange().copy(forecast = needingCarbs().copy(quiet = true)))
         shown("Heading low"); none("Notifications")
+    }
+
+    /** The rule works from 40 when Dexcom says LOW; the page says it as Now does. */
+    @Test
+    fun aLowReadingIsUnder40OnThePage() {
+        val low = GlucoseReading(NOW_MS - 3 * 60_000L, null, null, Bound.BELOW)
+        open(inRange().copy(readings = day(62).dropLast(1) + low, forecast = noBolus().copy(bloodSugar = 40, lowest = 20)))
+        openPage()
+        shown("Heading below target"); shown("<40 mg/dL"); none("40 mg/dL")
     }
 
     /** Ten minutes after the reading it used, an answer is off Now and off its page, with its forecast. */

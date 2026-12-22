@@ -47,13 +47,15 @@ internal fun ForecastPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
             val a = shown.answer ?: return@Column
             // Carbs needed notifies in Sleep too.
             if (a.quiet && a.carbsNeeded == 0) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
-            Used(a)
+            Used(a, shown.bloodSugar)
         }
     }
 }
 
-/** What the page shows: [title] with its [unit], null while the first answer is worked out; when it [ran]; and [why]. */
-private data class Shown(val title: String?, val unit: String, val color: Color, val why: String?, val ran: String?, val answer: ForecastNow.Answer?)
+/** What the page shows: [title] with its [unit], null while the first answer is worked out; when it [ran]; [why]; and the [bloodSugar] it used, "<40" for Dexcom's LOW. */
+private data class Shown(
+    val title: String?, val unit: String, val color: Color, val why: String?, val ran: String?, val answer: ForecastNow.Answer?, val bloodSugar: String? = null,
+)
 
 private fun shownOn(model: NowModel): Shown {
     fun ran(s: ForecastNow.Said) = "${NowModel.at12(s.ranMs, model.state)}, ${maxOf(0L, (model.state.nowMs - s.ranMs) / 60_000)} min ago"
@@ -67,7 +69,8 @@ private fun shownOn(model: NowModel): Shown {
                 o.suggested > 0 -> "Suggested ${NowModel.hundredths(o.suggested)}" to "U"
                 else -> "No bolus" to ""
             }
-            Shown(title, unit, HarmonicColors.Ink, o.reason?.words, ran(o), o)
+            val read = model.state.readings.lastOrNull { it.timeMs == o.readingMs }?.takeIf { it.mgdl == null }?.let(NowModel::numberOf)
+            Shown(title, unit, HarmonicColors.Ink, o.reason?.words, ran(o), o, read ?: o.bloodSugar?.toString())
         }
     }
 }
@@ -94,10 +97,10 @@ private fun Said(s: Shown) = HarmonicCard {
 
 /** What the answer was worked out from. Bolus insulin acting is not Now's On board, which also counts basal. */
 @Composable
-private fun Used(a: ForecastNow.Answer) = HarmonicCard {
+private fun Used(a: ForecastNow.Answer, bloodSugar: String?) = HarmonicCard {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text("Used", style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
-        UsedRow("Blood sugar", a.bloodSugar?.toString(), "mg/dL")
+        UsedRow("Blood sugar", bloodSugar, "mg/dL")
         UsedRow("Lowest forecast", a.lowest?.toString(), "mg/dL")
         UsedRow("Target", a.target?.toString(), "mg/dL")
         UsedRow("Correction factor", a.correctionFactor?.let { "1 U per $it" }, "")
