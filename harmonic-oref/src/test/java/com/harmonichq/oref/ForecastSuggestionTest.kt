@@ -56,14 +56,16 @@ class ForecastSuggestionTest {
     private fun amount(inputs: Oref0Inputs, answer: Oref0Suggestion = answer()) =
         ForecastSuggestion.at(inputs, answer) as ForecastAnswer.Amount
 
-    private fun stop(inputs: Oref0Inputs, answer: Oref0Suggestion = answer()) =
-        (ForecastSuggestion.at(inputs, answer) as ForecastAnswer.None).stop
+    private fun none(inputs: Oref0Inputs, answer: Oref0Suggestion = answer()) =
+        ForecastSuggestion.at(inputs, answer) as ForecastAnswer.None
+
+    private fun stop(inputs: Oref0Inputs, answer: Oref0Suggestion = answer()) = none(inputs, answer).stop
 
     private fun cause(inputs: Oref0Inputs, answer: Oref0Suggestion = answer()) =
         (ForecastSuggestion.at(inputs, answer) as ForecastAnswer.NoAnswer).cause
 
     /** The correction factor at which [units] of insulin are needed from [inputs], with no bolus acting. */
-    private fun factorFor(units: Double, inputs: Oref0Inputs = inputs()) = (amount(inputs).lowest - 80) / units
+    private fun factorFor(units: Double, inputs: Oref0Inputs = inputs()) = (amount(inputs).figures.lowest - 80) / units
 
     // How much.
 
@@ -71,9 +73,9 @@ class ForecastSuggestionTest {
     fun halfOfWhatIsNeededIsSuggested() {
         val a = amount(inputs(), answer(correctionFactor = factorFor(1.03)))
         assertEquals(50, a.hundredths) // 0.515 U, down to a 0.05 U step
-        assertEquals(1.03, a.stillNeeded, 1e-9)
-        assertEquals(a.line.min(), a.lowest, 0.0)
-        assertEquals(24, a.line.size)
+        assertEquals(1.03, a.figures.stillNeeded, 1e-9)
+        assertEquals(a.figures.line.min(), a.figures.lowest, 0.0)
+        assertEquals(24, a.figures.line.size)
     }
 
     @Test
@@ -81,7 +83,7 @@ class ForecastSuggestionTest {
         // 3.00 U less 2.50 U on board leaves 0.50 U; what is needed is not capped.
         val a = amount(inputs(maxOnBoard = 3.0), answer(onBoard = 2.5, correctionFactor = factorFor(2.0)))
         assertEquals(25, a.hundredths)
-        assertEquals(2.0, a.stillNeeded, 1e-9)
+        assertEquals(2.0, a.figures.stillNeeded, 1e-9)
     }
 
     /** 3.0 less 2.7 is a hair under 0.3 in doubles; rounded to 3 places as oref0 does, half of it is 0.15 U. */
@@ -118,7 +120,7 @@ class ForecastSuggestionTest {
     @Test
     fun bolusInsulinStillActingIsTakenOffInFull() {
         fun acting(vararg boluses: Bolus) =
-            amount(inputs(boluses = boluses.toList()), answer(correctionFactor = 10.0)).bolusInsulinActing
+            amount(inputs(boluses = boluses.toList()), answer(correctionFactor = 10.0)).figures.bolusInsulinActing
 
         fun before(minutes: Long) = now - Duration.ofMinutes(minutes)
         assertEquals(0.96, acting(Bolus(before(60), 2.0)), 1e-9)
@@ -128,19 +130,19 @@ class ForecastSuggestionTest {
 
         val boluses = listOf(Bolus(before(60), 2.0))
         val a = amount(inputs(boluses = boluses), answer(correctionFactor = 20.0))
-        assertEquals((a.lowest - 80) / 20 - 0.96, a.stillNeeded, 1e-9)
+        assertEquals((a.figures.lowest - 80) / 20 - 0.96, a.figures.stillNeeded, 1e-9)
     }
 
     @Test
     fun aLowestThatIsNotANumberStopsIt() {
         val broken = readings(100).toMutableList().also { it[50] = it[50].copy(mgdl = Double.NaN) }
-        assertEquals(Stop.FORECAST_LOW, stop(inputs(glucose = broken)))
+        assertEquals(ForecastAnswer.None(Stop.FORECAST_LOW, figures = null), none(inputs(glucose = broken)))
     }
 
     /** A low forecast from glucose that is itself above the low threshold. */
     @Test
     fun aLowestUnderTheLowThresholdStopsIt() {
-        val lowest = amount(inputs()).lowest
+        val lowest = amount(inputs()).figures.lowest
         // The low threshold is half of target and 40 together.
         fun target(threshold: Double) = threshold * 2 - 40
         assertEquals(Stop.FORECAST_LOW, stop(inputs(), answer(target = target(lowest + 0.1))))
@@ -159,6 +161,21 @@ class ForecastSuggestionTest {
     fun aRejectedNewestReadingStopsIt() {
         val rejected = readings(100).let { it.dropLast(1) + it.last().copy(accepted = false) }
         assertEquals(Stop.READING_REJECTED, stop(inputs(glucose = rejected)))
+    }
+
+    /** Whatever stops a suggestion, first condition or last, its figures are those a bolus would have had. */
+    @Test
+    fun aNoneCarriesTheForecastsFigures() {
+        val figures = amount(inputs()).figures
+        assertEquals(listOf(false, false), listOf(figures.atMaxOnBoard, figures.bolusWait))
+        assertEquals(ForecastAnswer.None(Stop.SENSOR_ERROR, figures), none(inputs(), answer(status = GlucoseStatus(38.0, 2.0, 2.0, 2.0, newest))))
+        assertEquals(ForecastAnswer.None(Stop.TOO_SMALL, figures), none(inputs(largestMinutes = 1)))
+        // At Max on board, not over it.
+        assertEquals(ForecastAnswer.None(Stop.TOO_SMALL, figures.copy(atMaxOnBoard = true)), none(inputs(maxOnBoard = 3.0), answer(onBoard = 3.0)))
+        val waiting = none(inputs(boluses = listOf(Bolus(now - Duration.ofMinutes(3), 0.3))))
+        assertEquals(Stop.JUST_BOLUSED, waiting.stop)
+        assertTrue(waiting.figures!!.bolusWait)
+        assertEquals(0.0, none(inputs(), answer(target = 200.0)).figures!!.stillNeeded, 0.0)
     }
 
     // No answer.
@@ -207,7 +224,7 @@ class ForecastSuggestionTest {
 
     private fun assertLine(expected: List<Double>, inputs: Oref0Inputs) {
         // A correction factor this small needs so much that no bolus still acting hides the line.
-        val line = amount(inputs, answer(correctionFactor = 1.0, target = 40.0)).line
+        val line = amount(inputs, answer(correctionFactor = 1.0, target = 40.0)).figures.line
         assertEquals(expected.size, line.size)
         expected.forEachIndexed { i, mgdl -> assertEquals("${5 * (i + 1)} minutes ahead", mgdl, line[i], 1e-9) }
     }

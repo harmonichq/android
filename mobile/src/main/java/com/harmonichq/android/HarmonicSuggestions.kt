@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import org.json.JSONArray
 import org.json.JSONObject
 import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.data.SuggestionRecord
@@ -30,6 +31,8 @@ import com.harmonichq.oref.CarbsChange
 import com.harmonichq.oref.CarbsLive
 import com.harmonichq.oref.Change
 import com.harmonichq.oref.LastBolus
+import com.harmonichq.oref.ForecastAnswer
+import com.harmonichq.oref.ForecastSuggestion
 import com.harmonichq.oref.Live
 import com.harmonichq.oref.Moment
 import com.harmonichq.oref.Oref0
@@ -69,13 +72,15 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.Instant
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * Suggested boluses on the phone, for as long as CommService runs: CommService starts it, hands it
  * every pump message, and stops it. At each new Dexcom reading it asks the pump whether Control-IQ's
- * Sleep is on, for its last bolus, its clock and whether a bolus is running, then asks oref0
- * ([Suggestions] decides what that does). A bolus starting, from any source, withdraws the live
- * suggestion at once (issue #85). The
+ * Sleep is on, for its last bolus, its clock and whether a bolus is running, then asks oref0 and
+ * works the bolus out from Harmonic's own forecast ([Suggestions] decides what that does). A bolus
+ * starting, from any source, withdraws the live suggestion at once (issue #85), and its reading is
+ * worked out again when the pump turns out to have rejected it ([historyStored], issue #177). The
  * live suggestion shows on Now ([shown]) and in a notification that alerts once when it starts,
  * updates silently, and goes when it ends or is dismissed. While Control-IQ's Sleep is on it shows on
  * Now only, with no notification (so nothing reaches the watch); if Sleep ends during its run, the
@@ -115,11 +120,12 @@ object HarmonicSuggestions {
         val log: (Context) -> PumpLog = AdvisorHistory::log,
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<Oref0Inputs> = AdvisorHistory::inputs,
         val ask: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
+        val workOut: (Oref0Inputs, Oref0Suggestion) -> ForecastAnswer = ForecastSuggestion::at,
     )
 
     private var outside = Sources()
     private var suggestions = suggestions()
-    private fun suggestions() = Suggestions(ask = { outside.ask(it) })
+    private fun suggestions() = Suggestions(ask = { outside.ask(it) }, workOut = { inputs, oref0 -> outside.workOut(inputs, oref0) })
 
     /** Stops it and forgets everything, then works from [sources]. */
     internal fun useForTesting(sources: Sources) {
@@ -202,6 +208,24 @@ object HarmonicSuggestions {
         if (change is Change.Ended) scope?.launch { record(appContext ?: return@launch, "withdrawn", change.live); show(appContext ?: return@launch) }
     }
 
+    /**
+     * A fetch of the pump's history has stored what it brought. The pump can write that it rejected a
+     * reading after a suggestion was worked out from it: the reading is then worked out again.
+     */
+    fun historyStored() {
+        scope?.launch {
+            val app = appContext ?: return@launch
+            runCatching { asking.withLock { endRejected(app) } }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }
+        }
+    }
+
+    private suspend fun endRejected(app: Context) {
+        val live = suggestions.live ?: return
+        if (!withContext(Dispatchers.IO) { AdvisorHistory.wasRejected(app, live.reading, HarmonicData.pumpClock(app)) }) return
+        record(app, "readRejected", live)
+        onReading(app)
+    }
+
     /** A bolus as the pump dates it: seconds since 2008 on its own wall clock. */
     private data class PumpBolus(val pumpTimeSec: Long, val units: Double)
 
@@ -236,7 +260,7 @@ object HarmonicSuggestions {
         return answer
     }
 
-    /** Dismiss, from Now or the notification: hides the run until oref0 stops suggesting. */
+    /** Dismiss, from Now or the notification: hides the run until a reading has nothing to suggest. */
     suspend fun dismiss(context: Context, id: String) {
         val app = context.applicationContext
         val live = lock.withLock { if (suggestions.dismiss(id)) suggestions.live else null } ?: return
@@ -285,6 +309,7 @@ object HarmonicSuggestions {
     /** What became of the two runs, recorded and shown. */
     private fun settled(app: Context, r: Reading) {
         carbs(app, r.carbs)
+        (r.forecast as? ForecastAnswer.NoAnswer)?.let { Timber.w(it.error, "HarmonicSuggestions: no bolus could be worked out: %s", it.cause) }
         when (val change = r.bolus) {
             is Change.Started -> { record(app, "offered", change.live); show(app) }
             is Change.Updated -> { record(app, "offered", change.live); show(app) }
@@ -373,7 +398,7 @@ object HarmonicSuggestions {
      */
     private fun show(app: Context) {
         val live = suggestions.live
-        val s = live?.takeIf { !it.dismissed }?.let { Suggestion(it.id, it.hundredths, it.headingTo, it.stillNeeded) }
+        val s = live?.takeIf { !it.dismissed }?.let { it.forecast.figures.let { f -> Suggestion(it.id, it.hundredths, f.lowest.roundToInt(), (f.stillNeeded * 100).roundToInt()) } }
         drawn = s
         val nm = NotificationManagerCompat.from(app)
         if (s == null || live.quiet) return nm.cancel(NOTIFICATION_ID)
@@ -381,7 +406,7 @@ object HarmonicSuggestions {
         notifiedRun = live.runId
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val amount = "${units(s.hundredths)} U"
-        val detail = listOfNotNull(s.headingTo?.let { "Heading to $it" }, s.stillNeeded?.let { "Still needed ${units(it)} U" }).joinToString(" · ")
+        val detail = listOfNotNull(s.lowest?.let { "Lowest $it" }, s.stillNeeded?.let { "Still needed ${units(it)} U" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.bolus_icon)
             .setContentTitle("Suggested $amount")
@@ -424,15 +449,20 @@ object HarmonicSuggestions {
         app.getSystemService(NotificationManager::class.java).createNotificationChannel(c)
     }
 
-    /** One line of the run's record: what happened, the amount, and oref0's answer at that moment. */
+    /** One line of the run's record: what happened, the amount and the forecast it came from, and oref0's answer at that moment. */
     private fun record(app: Context, kind: String, live: Live, more: JSONObject.() -> Unit = {}) = runCatching {
         val a = live.answer
+        val f = live.forecast.figures
         SuggestionRecord.append(app, JSONObject().apply {
             put("t", outside.now().toEpochMilli())
             put("run", live.runId)
             put("id", live.id)
             put("kind", kind)
             put("hundredths", live.hundredths)
+            put("lowest", f.lowest)
+            put("stillNeeded", f.stillNeeded)
+            put("bolusInsulinActing", f.bolusInsulinActing)
+            put("line", JSONArray(f.line))
             put("bg", a.bg)
             put("iob", a.iob)
             put("cob", a.cob)

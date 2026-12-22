@@ -10,21 +10,27 @@ import kotlin.math.min
 
 /** What [ForecastSuggestion] says at a reading. */
 sealed interface ForecastAnswer {
-    /**
-     * A bolus to suggest, of [hundredths] of a unit. [lowest] is the lowest point of [line], in mg/dL;
-     * [stillNeeded] the insulin that calls for less [bolusInsulinActing], in units, never under zero;
-     * [line] the forecasts 5, 10 and so on to 120 minutes ahead, in mg/dL.
-     */
-    data class Amount(
-        val hundredths: Int,
+    /** What the forecast gave, whether or not it leads to a bolus. */
+    data class Figures(
+        /** The lowest point of [line], in mg/dL. */
         val lowest: Double,
+        /** The insulin [lowest] calls for less [bolusInsulinActing], in units, never under zero. */
         val stillNeeded: Double,
+        /** In units. */
         val bolusInsulinActing: Double,
+        /** The forecasts 5, 10 and so on to 120 minutes ahead, in mg/dL. */
         val line: List<Double>,
-    ) : ForecastAnswer
+        /** oref0's insulin on board is at or over Max on board. */
+        val atMaxOnBoard: Boolean,
+        /** The newest bolus was 3 minutes ago or less. */
+        val bolusWait: Boolean,
+    )
 
-    /** Worked out, and there is nothing to suggest: [stop] is the first condition that says so. */
-    data class None(val stop: Stop) : ForecastAnswer
+    /** A bolus to suggest, of [hundredths] of a unit. */
+    data class Amount(val hundredths: Int, val figures: Figures) : ForecastAnswer
+
+    /** Worked out, and there is nothing to suggest: [stop] is the first condition that says so. [figures] is null only when the lowest is not a number. */
+    data class None(val stop: Stop, val figures: Figures?) : ForecastAnswer
 
     /** It could not be worked out. [error] is set for [Cause.FAILED]. */
     data class NoAnswer(val cause: Cause, val error: Exception? = null) : ForecastAnswer
@@ -98,6 +104,10 @@ object ForecastSuggestion {
         val amount = min(capped / 2, largest(basal, inputs.settings))
         val hundredths = floor(amount * 20).toInt() * 5
 
+        val bolusWait = inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
+        val figures = ForecastAnswer.Figures(lowest, max(0.0, needed), acting, forecast.ahead, onBoard >= maxOnBoard, bolusWait)
+            .takeUnless { lowest.isNaN() }
+
         val glucose = status.glucose
         val newest = inputs.glucose.maxBy { it.time }
         val readingAge = round(minutes(status.time, inputs.now), 10)
@@ -116,17 +126,15 @@ object ForecastSuggestion {
             !newest.accepted -> ForecastAnswer.Stop.READING_REJECTED
             // Line 1076.
             glucose <= lowThreshold -> ForecastAnswer.Stop.GLUCOSE_LOW
-            // In place of lines 862 and 930. Written so that a lowest that is not a number stops it too.
-            !(lowest >= lowThreshold) -> ForecastAnswer.Stop.FORECAST_LOW
+            // In place of lines 862 and 930. No figures: the lowest is not a number.
+            figures == null || lowest < lowThreshold -> ForecastAnswer.Stop.FORECAST_LOW
             // Line 1045.
             onBoard > maxOnBoard -> ForecastAnswer.Stop.OVER_MAX_ON_BOARD
-            // Lines 1072 and 1143.
-            inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } -> ForecastAnswer.Stop.JUST_BOLUSED
+            bolusWait -> ForecastAnswer.Stop.JUST_BOLUSED
             hundredths < Suggestions.MIN_HUNDREDTHS -> ForecastAnswer.Stop.TOO_SMALL
             else -> null
         }
-        if (stop != null) return ForecastAnswer.None(stop)
-        return ForecastAnswer.Amount(hundredths, lowest, max(0.0, needed), acting, forecast.ahead)
+        return if (stop != null) ForecastAnswer.None(stop, figures) else ForecastAnswer.Amount(hundredths, figures!!)
     }
 
     /** 38 is how some sensors' software writes a failure. */
@@ -181,7 +189,7 @@ object ForecastSuggestion {
             val start = minutes(from, d.start)
             val overlap = min(start + d.minutes, minutes(from, to)) - max(start, 0.0)
             if (overlap <= 0) return@sumOf 0.0
-            (d.unitsPerHour - (d.profileUnitsPerHour ?: inputs.profile.basalRateAt(d.start))) * overlap / 60
+            (d.unitsPerHour - (d.profileUnitsPerHour ?: scheduled(inputs.profile, d.start))) * overlap / 60
         }
         return boluses + basal
     }
@@ -191,10 +199,9 @@ object ForecastSuggestion {
         inputs.carbs.filter { it.source == CarbSource.WITH_BOLUS && it.time > from && it.time <= to }
             .sumOf { it.grams * it.deliveredShare }
 
-    private fun PumpProfile.basalRateAt(time: Instant): Double {
-        val minute = time.atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute }
-        return segments.filter { it.startMinute <= minute }.maxBy { it.startMinute }.basalRate
-    }
+    /** The rate scheduled at [time], for a basal row an older store holds with no profile rate. */
+    private fun scheduled(profile: PumpProfile, time: Instant): Double =
+        profile.basalRateAt(time.atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute })!!
 
     /** The share of a bolus still to act this many [minutes] after it was given. */
     private fun shareStillToAct(minutes: Double): Double {

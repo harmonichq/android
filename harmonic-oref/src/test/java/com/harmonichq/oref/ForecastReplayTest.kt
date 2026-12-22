@@ -97,9 +97,9 @@ class ForecastReplayTest {
         when (rule) {
             is ForecastAnswer.Amount -> {
                 o.addProperty("ruleHundredths", rule.hundredths)
-                o.addProperty("ruleLowest", rule.lowest)
-                o.addProperty("ruleStillNeeded", rule.stillNeeded)
-                o.addProperty("ruleBolusInsulinActing", rule.bolusInsulinActing)
+                o.addProperty("ruleLowest", rule.figures.lowest)
+                o.addProperty("ruleStillNeeded", rule.figures.stillNeeded)
+                o.addProperty("ruleBolusInsulinActing", rule.figures.bolusInsulinActing)
             }
             is ForecastAnswer.None -> o.addProperty("ruleStop", rule.stop.name)
             is ForecastAnswer.NoAnswer -> {

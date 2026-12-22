@@ -8,7 +8,7 @@ A suggested bolus is worked out today by oref0, from oref0's own forecast. On Co
 
 What the suggestion is for, in Connor's terms: it does what he would already do. It offers the correction he would otherwise give himself.
 
-This record states the rule. `ForecastSuggestion` in `harmonic-oref` applies it. Nothing in the app calls it yet: its switch, the record of each suggestion and the screens are a later change.
+This record states the rule. `ForecastSuggestion` in `harmonic-oref` applies it, and `Suggestions` calls it at each reading for the card on Now and its notification.
 
 ## Decision
 

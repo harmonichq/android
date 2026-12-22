@@ -164,8 +164,8 @@ fun answered(id: String = "o1") = Oref0Answer(id, bg = 212, headingTo = 168, onB
 /** The design's pre-bolus: 3.08 U at 2:15, down to 80, 0.88 U of it below the pump's target. */
 fun pending(sentMinAgo: Int = 15) = PreBolus("p1", NOW_MS - sentMinAgo * 60_000L, 308, 80, 88)
 
-/** The design's suggestion: 0.30 U, heading to 172 with 0.62 U still needed. */
-fun suggested(hundredths: Int = 30) = Suggestion("s1", hundredths, headingTo = 172, stillNeeded = 62)
+/** The design's suggestion: 0.30 U, lowest 172 with 0.62 U still needed. */
+fun suggested(hundredths: Int = 30) = Suggestion("s1", hundredths, lowest = 172, stillNeeded = 62)
 
 /** The design's Now: 142 and rising, with Bolus allowed. */
 fun inRange() = NowState(

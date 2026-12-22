@@ -5,6 +5,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -60,7 +61,9 @@ class ForecastSuggestionOracleTest {
         val theirs = oref0.suggest(inputs)
         assertEquals(theirs.reason, 0.0, theirs.smbUnits, 0.0)
         assertTrue(theirs.reason, theirs.reason.contains(says))
-        assertEquals(ForecastAnswer.None(stop), ForecastSuggestion.at(inputs, theirs))
+        val ours = ForecastSuggestion.at(inputs, theirs) as ForecastAnswer.None
+        assertEquals(stop, ours.stop)
+        assertNotNull(ours.figures)
     }
 
     /** oref0 suggests nothing, for the reason [says], and the port, which reads Harmonic's forecast there, suggests a bolus. */
@@ -93,7 +96,7 @@ class ForecastSuggestionOracleTest {
         assertEquals(theirs.reason, 0.0, theirs.smbUnits, 0.0)
         assertTrue(theirs.reason, theirs.reason.contains("minGuardBG -338<75"))
         assertFalse(theirs.reason, theirs.reason.contains("CGM is calibrating"))
-        assertEquals(ForecastAnswer.None(Stop.SENSOR_ERROR), ForecastSuggestion.at(inputs, theirs))
+        assertEquals(Stop.SENSOR_ERROR, (ForecastSuggestion.at(inputs, theirs) as ForecastAnswer.None).stop)
     }
 
     @Test
