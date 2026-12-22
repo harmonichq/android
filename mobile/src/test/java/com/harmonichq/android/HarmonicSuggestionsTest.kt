@@ -38,7 +38,10 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatu
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -77,6 +80,7 @@ class HarmonicSuggestionsTest {
         override fun since(sinceMs: Long) = listOfNotNull(changes.value)
     }
     private val asked = AtomicInteger()
+    private val pumpAsked = AtomicInteger()
     @Volatile private var hold: CompletableDeferred<Unit>? = null
     @Volatile private var units = 0.3
     @Volatile private var grams = 15
@@ -115,6 +119,7 @@ class HarmonicSuggestionsTest {
         HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources(
             now = { now }, feed = { feed }, pump = pump, requests = { requests },
             askPump = { _, _ ->
+                pumpAsked.incrementAndGet()
                 HarmonicData.pumpClockRead(app, 500_000_000L, now)
                 listOf(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus()).forEach(HarmonicSuggestions::onPumpMessage)
             },
@@ -148,14 +153,18 @@ class HarmonicSuggestionsTest {
         }
     }
 
-    /** A new reading taken now, and all it sets off: the row's answer comes first, then the cards and notifications, before the main thread is free again. */
+    /** Waits for a reading being worked out to be drawn: this takes the same lock after it, and it draws before letting go of the main thread. */
+    private fun drawn() {
+        val after = CoroutineScope(Dispatchers.Main).launch { HarmonicSuggestions.dismiss(app, "no such suggestion") }
+        until("the reading drawn") { after.isCompleted }
+    }
+
+    /** A new reading taken now, and all it sets off. */
     private fun reading() {
         val before = asked.get()
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
         until("oref0 answered") { asked.get() > before && (HarmonicSuggestions.standing(app) as? Standing.Answered)?.at == now }
-        // Its answer is out on another thread: what it draws waits for this one.
-        Thread.sleep(50)
-        ShadowLooper.idleMainLooper()
+        drawn()
     }
 
     private fun later(minutes: Long, seconds: Long = 0) { now += Duration.ofMinutes(minutes).plusSeconds(seconds) }
@@ -213,6 +222,15 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
+    /** The next reading's own pump messages come first; oref0 never stopped suggesting. */
+    @Test fun `a reading just past ten minutes after a missed one updates silently`() {
+        reading()
+        later(10, 1)
+        reading()
+        assertFalse(alerts(dose!!))
+        assertFalse(alerts(carbs!!))
+    }
+
     @Test fun `both go when the pump is not connected`() {
         reading()
         pump.connected = false
@@ -265,8 +283,7 @@ class HarmonicSuggestionsTest {
         HarmonicSuggestions.settings(app).apply { turnBoluses(false); turnCarbs(false) }
         hold!!.complete(Unit)
         until("oref0 answered") { HarmonicSuggestions.standing(app) is Standing.Answered }
-        Thread.sleep(50)
-        ShadowLooper.idleMainLooper()
+        drawn()
         assertBothGone()
     }
 
@@ -322,5 +339,6 @@ class HarmonicSuggestionsTest {
         hold!!.complete(Unit)
         until("the dose shown") { dose != null }
         assertEquals(1, asked.get())
+        assertEquals("nor the pump", 1, pumpAsked.get())
     }
 }

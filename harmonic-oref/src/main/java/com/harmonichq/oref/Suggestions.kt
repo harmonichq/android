@@ -241,6 +241,7 @@ class Suggestions(
     /** Ends everything: both runs and [standing]. A pre-bolus was sent, for one. */
     fun end(): Reading = synchronized(this) {
         standing = Standing.None
+        reading = null
         Reading(endBoluses(), endCarbs())
     }
 

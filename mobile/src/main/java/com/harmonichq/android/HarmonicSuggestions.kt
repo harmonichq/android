@@ -278,8 +278,13 @@ object HarmonicSuggestions {
         return suggestions.standing
     }
 
-    /** Ends what has turned old, or all of it with the pump not connected. */
-    private suspend fun expire(app: Context) = ended(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
+    /**
+     * Ends what has turned old, or all of it with the pump not connected. Not while oref0 is being
+     * asked: a reading that comes just past ten minutes updates its run, which would alert as a new one.
+     */
+    private suspend fun expire(app: Context) {
+        if (!asking.isLocked) ended(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
+    }
 
     /** The pump asked, then what [Suggestions] needs to know: read from the store only when it would be used. */
     private suspend fun moment(app: Context): Moment {
