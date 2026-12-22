@@ -15,7 +15,7 @@ enum class RoundKind { CARB_RISE_TEST, OVERNIGHT_BASAL, OVERNIGHT_CORRECTION, CA
 /** What the wearer did that ended a round. An automatic bolus also says that Control-IQ was on. Rescue carbs are those logged in answer to Day's low prompt. */
 enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON, WEARER }
 
-/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records. */
+/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records, or never said that a bolus was over. */
 enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED }
 
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
@@ -46,7 +46,7 @@ data class Round(
     val ending: Ending? = null,
     /** When nobody can say that Control-IQ was off: [ControlIqWatch]'s gaps in the round. Null until the round is [settled]. */
     val unconfirmed: List<Stretch>? = null,
-    /** When the pump may have given a bolus that nobody knows of, because it failed to give the phone its records. Known once the round is [settled]. */
+    /** When the pump may have given a bolus that nobody knows of, because it failed to give the phone its records or never said that a bolus was over. Known once the round is [settled]. */
     val missing: List<Stretch> = emptyList(),
     val verdict: Verdict? = null,
     /** When the pump first said that Control-IQ is on, once the round had ended; null until then, also while that is not known. */

@@ -63,7 +63,7 @@ class TuningRounds internal constructor(
         enum class Refused : Start { ALREADY_RUNNING, CONTROL_IQ_ON, CONTROL_IQ_UNKNOWN }
     }
 
-    /** What came of [logCarbs]: with [ROUND_OVER] they are in the carb log, but the round ended meanwhile. */
+    /** What came of [logCarbs]: with [ROUND_OVER] they are in the carb log, but the round ended meanwhile. With [NOT_LOGGED] no round was running, so none were. */
     enum class Eaten { LOGGED, ROUND_OVER, NOT_LOGGED }
 
     private val file = TuningFile(file(context))
@@ -97,7 +97,7 @@ class TuningRounds internal constructor(
         }
     }
 
-    /** Logs [grams] eaten now because the running round asked for them, which does not end it. Fails when the carb log does, with nothing logged. */
+    /** Logs [grams] eaten now because the running round asked for them, which does not end it. Throws when the carb log fails, with nothing logged. */
     suspend fun logCarbs(grams: Double): Eaten {
         val round = changing { look(); current.value.running } ?: return Eaten.NOT_LOGGED
         carbLog(clock(), grams, OWN + round.id)
@@ -190,7 +190,7 @@ class TuningRounds internal constructor(
                     round.id,
                     // After the phone's clock was set back, a gap runs from the later time to the earlier.
                     unconfirmed = gaps.filter { if (it.from > it.until!!) it.until <= ending.at else it.from < ending.at }.map { within(minOf(it.from, it.until!!), maxOf(it.from, it.until)) },
-                    missing = history.holes.filter { it.from < ending.at }.map { within(it.from, it.until) },
+                    missing = (history.holes.map { Stretch(it.from, it.until) } + history.unfinished()).filter { it.from < ending.at && it.until > round.startedAt }.map { within(it.from, it.until) },
                 ),
             )
         }
@@ -307,6 +307,14 @@ class TuningRounds internal constructor(
             if (record.date.at < from && !(whole && record.date.latest >= from)) return@mapIndexedNotNull null
             val began = records.subList(0, i).lastOrNull { it.bolus?.bolusID == bolus.bolusID && it.bolus.bolusDeliveryStatusId == STARTED } ?: record
             Ending(by(bolus.bolusSource), maxOf(began.date.at, from))
+        }
+
+        /** For each bolus begun with no record that it is over, from then until the next bolus: some of it may have been given. */
+        fun unfinished(): List<Stretch> {
+            val boluses = records.filter { it.bolus != null }
+            return boluses.zipWithNext().withIndex()
+                .filter { (i, two) -> two.first.bolus!!.bolusDeliveryStatusId == STARTED && boluses.drop(i + 1).none { it.bolus!!.bolusID == two.first.bolus!!.bolusID } }
+                .map { (_, two) -> Stretch(two.first.date.at, two.second.date.latest) }
         }
 
         /** Whether it has a record from [ending] or later, and every bolus begun by then is over. */

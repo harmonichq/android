@@ -761,6 +761,53 @@ class TuningRoundsTest {
     }
 
     @Test
+    fun `a bolus the pump never says is over leaves a time missing, not a clean round`() {
+        start()
+        later(60); pumpBeganBolus(now, id = 8)
+        val began = now
+        later(180); runBlocking { rounds.end() }
+        val wearer = now
+        later(5); pumpRanBasal(now); answers(on = false); fetch()
+        assertFalse("it may still be given", round.settled)
+        later(120); pumpBeganBolus(now, id = 9); later(2); pumpGave(now, id = 9)
+        later(5); pumpRanBasal(now); answers(on = false); fetch()
+        assertTrue(round.settled)
+        endedAt(WEARER, wearer)
+        assertEquals(listOf(Stretch(began, wearer)), round.missing)
+    }
+
+    @Test
+    fun `a long bolus whose last record is lost after the end leaves a time missing too`() {
+        start()
+        later(60); pumpBeganBolus(now, id = 8)
+        val began = now
+        later(180); runBlocking { rounds.end() }
+        val wearer = now
+        later(60); ranTo(now); seq++ // its second record, which the pump fails to give
+        later(60); pumpBeganBolus(now, id = 9); later(2); pumpGave(now, id = 9)
+        later(5); pumpRanBasal(now); answers(on = false)
+        fetch(); fetch()
+        assertFalse(round.settled)
+        fetch()
+        assertTrue(round.settled)
+        endedAt(WEARER, wearer)
+        assertEquals(listOf(Stretch(began, wearer)), round.missing)
+    }
+
+    @Test
+    fun `a bolus begun before the start that the pump never says is over leaves a time missing too`() {
+        pumpBeganBolus(now - Duration.ofMinutes(2), id = 8)
+        val started = start().startedAt
+        later(30)
+        val wearer = now
+        runBlocking { rounds.end() }
+        later(60); pumpBeganBolus(now, id = 9); later(2); pumpGave(now, id = 9)
+        later(5); pumpRanBasal(now); answers(on = false); fetch()
+        assertTrue(round.settled)
+        assertEquals(listOf(Stretch(started, wearer)), round.missing)
+    }
+
+    @Test
     fun `a bolus or carbs at the very start end it`() {
         val started = start().startedAt
         log(started, 10.0, null); follow()

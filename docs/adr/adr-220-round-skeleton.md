@@ -34,5 +34,5 @@ Four kinds of tuning round are to come (#226). [ADR 228](adr-228-measured-correc
 * A bolus still being delivered when a round starts ends it. A carb-ratio round, which has a bolus of its own, has to start once that is in.
 * The pump's records are those of the pump connected now. A pump replaced during a round leaves its boluses out.
 * A phone clock set back to before a round's start hides boluses and carbs until it is past the start again, and holds the round open until it is past the ending. One set back shortly before a start can let Control-IQ turned on before that end the round. Both are in the round as a time not confirmed.
-* A bolus whose second record the pump never writes holds a round open until the next bolus.
+* A bolus whose second record the pump never writes, or fails to give, does not end a round: it may have been canceled with nothing given. It holds the round open until the next bolus, and the time from its start until that one is then kept with the round as missing.
 * Nothing here was tried on a real pump.
