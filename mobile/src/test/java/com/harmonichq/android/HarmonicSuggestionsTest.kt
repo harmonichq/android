@@ -214,10 +214,14 @@ class HarmonicSuggestionsTest {
 
     /**
      * The bolus ends, so the process's one bolus in flight is free for the next test, and what was
-     * stopped lets go of its locks before this test's main thread is gone.
+     * stopped lets go of its locks before this test's main thread is gone. A test can end when the pump
+     * has the bolus and the bolus layer has yet to write its answer: ended before that, the bolus would
+     * stay in flight for the rest of the process, its log's folder being gone (#195).
      */
     @After fun tearDown() {
+        until("the pump's answer written") { requests.current()?.outcome != Outcome.SENDING }
         requests.onPumpMessage(noBolus())
+        assertNull("a bolus left in flight for the next test", requests.current())
         HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
         drawn()
         BadHistory.newProcess()
@@ -813,13 +817,15 @@ class HarmonicSuggestionsTest {
 
     @Test fun `a rejection fetched while the pump had the bolus ends a suggestion that came back Not sent`() {
         refuses = true
+        val rejected = pumpTime()
         whileRefusing = {
-            fetchRejection(1, pumpTime())
+            fetchRejection(1, rejected)
             // What the fetch set off has run on the main thread, before the pump's answer is known.
             CountDownLatch(1).let { ran -> Handler(Looper.getMainLooper()).post { ran.countDown() }; check(ran.await(5, TimeUnit.SECONDS)) }
         }
         reading()
         val shown = HarmonicSuggestions.shown!!
+        later(0, 1) // the first look's On board is too old for the second
         onBoard = null // the pump keeps the second look waiting
         assertEquals(Outcome.NOT_SENT, deliver(shown)!!.outcome)
         assertNull("never back", HarmonicSuggestions.shown)
@@ -838,8 +844,10 @@ class HarmonicSuggestionsTest {
         reading()
         val shown = HarmonicSuggestions.shown!!
         val answers = workedOut.get()
+        val rejected = pumpTime()
+        later(0, 1) // the On board it was worked out with is too old for the second look
         onBoard = null // the pump is slow to answer
-        fetchRejection(1, pumpTime())
+        fetchRejection(1, rejected)
         until("the suggestion ended") { "lapsed" in kinds() }
         assertEquals("still waiting for the pump", answers, workedOut.get())
         assertNull(deliver(shown))
