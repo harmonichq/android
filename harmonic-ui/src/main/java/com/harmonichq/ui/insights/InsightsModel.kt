@@ -166,7 +166,8 @@ private fun suggestion(a: InsightsAnswers, c: Candidate): Suggestion? = when {
     c.kind == "habit" -> habit(a, c)
     c.subject == "setting:basal_rate" -> basal(a, c)
     c.subject == "setting:carb_ratio" -> carbRatio(a, c)
-    // The correction factor is never advised, and a kind the app does not know is not drawn.
+    // The engine reads everyday history, which never gives a correction factor to advise: only a tuning
+    // round may (docs/adr/adr-228-measured-correction-factor.md). A kind the app does not know is not drawn.
     else -> null
 }
 
