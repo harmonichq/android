@@ -133,9 +133,9 @@ data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val t
 }
 
 /**
- * The suggested bolus (docs/oref0.md), good until the next reading. [hundredths] is the amount on
- * show; [lowest] is the lowest point of Harmonic's forecast, mg/dL, and [stillNeeded] the insulin
- * still needed, in hundredths.
+ * A suggested bolus (docs/oref0.md), good until the next reading. [hundredths] is the amount on
+ * show; [lowest] is the lowest point of Harmonic's forecast in mg/dL and [stillNeeded] the insulin
+ * that point still calls for, in hundredths.
  */
 data class Suggestion(
     val id: String,

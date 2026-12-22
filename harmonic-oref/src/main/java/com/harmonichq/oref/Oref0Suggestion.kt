@@ -31,14 +31,7 @@ data class Oref0Suggestion(
     val log: List<String>,
     /** The carbs oref0 asks for to stay out of a low its zero-basal forecast still reaches; null when it asks for none. */
     val carbsReq: CarbsReq? = null,
-    /** The settings oref0 worked with; null when it had no reading to work from. */
-    val used: Used? = null,
-    /** oref0 held a microbolus back because one was given in the last few minutes, as its reason says. */
-    val bolusJustGiven: Boolean = false,
 )
-
-/** What oref0 worked with: [target] in mg/dL, [carbRatio] in grams and [correctionFactor] in mg/dL per unit, [maxOnBoard] in units. */
-data class Used(val target: Double, val carbRatio: Double, val correctionFactor: Double, val maxOnBoard: Double)
 
 /**
  * oref0's `carbsReq`: [grams] to eat, served only when its forecast falls below its low threshold
@@ -47,7 +40,7 @@ data class Used(val target: Double, val carbRatio: Double, val correctionFactor:
  */
 data class CarbsReq(val grams: Int, val withinMinutes: Int?)
 
-/** oref0's four forecasts, each starting with the reading it used: insulin only, zero temp, with carbs, and unannounced meal. Absent ones are null. */
+/** oref0's four forecasts: insulin only, zero temp, with carbs, and unannounced meal. Absent ones are null. */
 data class Predictions(
     val iob: List<Double>?,
     val zeroTemp: List<Double>?,

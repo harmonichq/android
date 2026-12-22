@@ -8,12 +8,12 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
+import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.oref.Predictions
 import com.harmonichq.oref.CarbsReq
 import com.harmonichq.oref.Standing
 import com.harmonichq.oref.TempBasal
-import com.harmonichq.oref.Used
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Oref0Answer
@@ -304,7 +304,7 @@ class ControlX2NowTest {
         override val changes = MutableStateFlow<GlucoseReading?>(null)
     }
 
-    // --- oref0's row and page (#166) ---
+    // --- The Forecast row and page (#166, #177) ---
 
     private fun standsAs(s: Standing): ForecastNow {
         standing = s
@@ -312,20 +312,25 @@ class ControlX2NowTest {
         return now.state.forecast
     }
 
+    /** Made up: 24 points falling from 230.4 to the lowest, 163.6. */
+    private val figures = ForecastAnswer.Figures(
+        lowest = 163.6, stillNeeded = 0.896, bolusInsulinActing = 0.704, line = List(23) { 230.4 - it } + 163.6,
+        bloodSugar = 187.7, target = 100.0, correctionFactor = 39.6, atMaxOnBoard = false, bolusWait = false,
+    )
+
+    private fun answered(f: ForecastAnswer, answer: Oref0Suggestion = suggestion(), sleep: Boolean = false) =
+        Instant.ofEpochMilli(clockMs).let { Standing.Answered(it, it.minusSeconds(60), f, answer, sleep) }
+
+    /** The figures are the forecast's, rounded for the screen. Of oref0's answer only carbs on board shows. */
     @Test
-    fun oref0sWholeAnswerReachesNow() {
-        val at = Instant.ofEpochMilli(clockMs)
-        val answer = suggestion().copy(
-            carbsReq = CarbsReq(15, 25), used = Used(110.0, 7.5, 34.0, 10.0), bolusJustGiven = true,
-        )
+    fun theForecastsFiguresReachNow() {
         val boluses = HarmonicSuggestions.settings(context)
         boluses.turnBoluses(true)
-        val shown = standsAs(Standing.Answered(at, at.minusSeconds(60), answer, sleep = true))
+        val shown = standsAs(answered(ForecastAnswer.Amount(30, figures), sleep = true))
         assertEquals(
             ForecastNow.Answer(
-                ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, carbsNeeded = 15, lowInMinutes = 25, headingTo = 168,
-                bloodSugar = 212, carbsOnBoard = 12, target = 110, correctionFactor = 34, bolusJustGiven = true,
-                quiet = true,
+                ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, lowest = 164, stillNeeded = 90, bolusInsulinActing = 70,
+                bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, quiet = true, line = List(23) { 230 - it } + 164,
             ),
             shown,
         )
@@ -334,8 +339,38 @@ class ControlX2NowTest {
         boluses.turnBoluses(false)
         now.refresh()
         assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.forecast as ForecastNow.Answer).quiet)
-        val full = standsAs(Standing.Answered(at, at, answer.copy(iob = 10.0), sleep = false)) as ForecastNow.Answer
-        assertTrue(full.maxOnBoardReached)
+    }
+
+    /** Whatever stops a bolus, the forecast's figures and line still show, over No bolus. */
+    @Test
+    fun aReadingWithNothingToSuggestIsNoBolus() {
+        for (stop in ForecastAnswer.Stop.entries) {
+            val a = standsAs(answered(ForecastAnswer.None(stop, figures.copy(atMaxOnBoard = true, bolusWait = true)))) as ForecastNow.Answer
+            assertEquals("$stop", listOf(0, 0, 164, 24), listOf(a.suggested, a.carbsNeeded, a.lowest, a.line!!.size))
+            assertTrue(a.maxOnBoardReached && a.bolusJustGiven)
+        }
+        val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.FORECAST_LOW, null))) as ForecastNow.Answer
+        assertEquals(listOf(null, null, null), listOf(a.lowest, a.stillNeeded, a.line))
+    }
+
+    @Test
+    fun aForecastThatCannotBeWorkedOutIsNoAnswerWithItsCause() {
+        for ((cause, why) in mapOf(
+            ForecastAnswer.Cause.FAILED to "Could not work out the forecast",
+            ForecastAnswer.Cause.VALUE_MISSING to "Could not read the pump's On board or profile",
+            ForecastAnswer.Cause.CORRECTION_FACTOR to "The pump's correction factor is 0",
+            ForecastAnswer.Cause.NOT_WARMED_UP to "Not enough blood sugar history yet",
+        )) assertEquals(ForecastNow.NoAnswer(clockMs, clockMs - 60_000, why), standsAs(answered(ForecastAnswer.NoAnswer(cause))))
+    }
+
+    /** Carbs needed's card opens the page, so carbs are the answer even when the forecast has none. */
+    @Test
+    fun carbsNeededShowsWithOrWithoutAForecast() {
+        val carbs = suggestion().copy(carbsReq = CarbsReq(15, 25))
+        val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.CARBS_ASKED, figures), carbs)) as ForecastNow.Answer
+        assertEquals(listOf(0, 15, 25, 168, 164), listOf(a.suggested, a.carbsNeeded, a.lowInMinutes, a.headingTo, a.lowest))
+        val without = standsAs(answered(ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP), carbs)) as ForecastNow.Answer
+        assertEquals(listOf(15, 25, 168, null), listOf(without.carbsNeeded, without.lowInMinutes, without.headingTo, without.lowest))
     }
 
     @Test

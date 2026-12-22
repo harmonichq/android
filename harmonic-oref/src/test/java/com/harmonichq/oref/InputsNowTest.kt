@@ -35,7 +35,7 @@ class InputsNowTest {
 
     private val db = DriverManager.getConnection("jdbc:sqlite::memory:").also { db ->
         db.createStatement().use { s ->
-            s.executeUpdate("create table bolus_events (seq_num integer primary key, t text not null, insulin real, carbs real)")
+            s.executeUpdate("create table bolus_events (seq_num integer primary key, t text not null, insulin real, carbs real, requested_insulin real)")
             s.executeUpdate("create table basal_events (seq_num integer primary key, t text not null, duration_mins real, basal_rate real)")
             s.executeUpdate("create table carb_entries (id integer primary key, t text not null, grams real)")
             s.executeUpdate("create table profile_settings (captured_at text, idp integer, active_idp integer, dia_min integer, segments_json text)")
@@ -71,14 +71,14 @@ class InputsNowTest {
         private var asked: ZoneOffset? = null
         fun move(to: ZoneId) = apply { phone = to; clock = PumpClock.decode(to, clock.encode()) }
 
-        fun bolus(at: Instant, units: Double, carbs: Double? = null): Long {
+        fun bolus(at: Instant, units: Double, carbs: Double? = null, requested: Double = units): Long {
             log[++seq] = PumpRecord(PumpRecord.Kind.BOLUS, wall(at), units)
-            run("insert into bolus_events values ($seq, '${stored(at)}', $units, $carbs)")
+            run("insert into bolus_events values ($seq, '${stored(at)}', $units, $carbs, $requested)")
             return seq
         }
 
-        fun basal(at: Instant, rate: Double = 1.0, minutes: Double = 5.0): Long {
-            log[++seq] = PumpRecord(PumpRecord.Kind.BASAL, wall(at), rate)
+        fun basal(at: Instant, rate: Double = 1.0, minutes: Double = 5.0, profileRate: Double? = null): Long {
+            log[++seq] = PumpRecord(PumpRecord.Kind.BASAL, wall(at), rate, profileRate)
             run("insert into basal_events values ($seq, '${stored(at)}', $minutes, $rate)")
             return seq
         }
@@ -114,7 +114,19 @@ class InputsNowTest {
         val inputs = pump.inputs(winter).getOrThrow()
         assertEquals(listOf(Bolus(winter.min(-4), 4.0)), inputs.boluses)
         assertEquals(listOf(BasalDelivery(winter.min(-10), 5.0, 1.6)), inputs.basal)
-        assertEquals(listOf(Carbs(winter.min(-4), 30.0)), inputs.carbs)
+        assertEquals(listOf(Carbs(winter.min(-4), 30.0, CarbSource.WITH_BOLUS)), inputs.carbs)
+    }
+
+    /** What Harmonic's forecast is defined on, and oref0 is not given. */
+    @Test
+    fun aStoppedBolusAndTheProfilesRateComeWithTheirRecords() {
+        val pump = pump(winter)
+        pump.basal(winter.min(-10), rate = 1.6, profileRate = 1.1)
+        pump.bolus(winter.min(-8), 1.0, carbs = 30.0, requested = 4.0)
+        pump.carbsLogged(winter.min(-6), 15.0)
+        val inputs = pump.inputs(winter).getOrThrow()
+        assertEquals(listOf(BasalDelivery(winter.min(-10), 5.0, 1.6, 1.1)), inputs.basal)
+        assertEquals(listOf(Carbs(winter.min(-8), 30.0, CarbSource.WITH_BOLUS, 0.25), Carbs(winter.min(-6), 15.0, CarbSource.LOGGED)), inputs.carbs)
     }
 
     @Test

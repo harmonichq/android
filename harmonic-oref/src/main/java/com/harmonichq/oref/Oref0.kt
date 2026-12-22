@@ -72,13 +72,9 @@ class Oref0 private constructor(private val runtime: Oref0Runtime) : AutoCloseab
         /** How soon oref0 says its carbs are needed, as its reason writes it. */
         private val CARBS_WITHIN = Regex("""add'l carbs req w/in (\d+)m""")
 
-        /** How oref0's reason says a recent bolus holds the next one back. */
-        private val JUST_GIVEN = Regex("""Waiting \d+m \d+s to microbolus again""")
-
         private fun read(answer: JsonObject, log: List<String>): Oref0Suggestion {
             val s = answer.obj("suggestion") ?: JsonObject()
             val preds = s.obj("predBGs")
-            val profile = answer.obj("profile")
             val rate = s.double("rate")
             val minutes = s.double("duration")
             return Oref0Suggestion(
@@ -101,10 +97,6 @@ class Oref0 private constructor(private val runtime: Oref0Runtime) : AutoCloseab
                 carbsReq = s.double("carbsReq")?.let { g ->
                     CarbsReq(Math.round(g).toInt(), CARBS_WITHIN.find(s.string("reason") ?: "")?.groupValues?.get(1)?.toInt())
                 },
-                used = profile?.let { p ->
-                    Used(p.double("min_bg") ?: return@let null, p.double("carb_ratio") ?: return@let null, p.double("sens") ?: return@let null, p.double("max_iob") ?: return@let null)
-                },
-                bolusJustGiven = JUST_GIVEN.containsMatchIn(s.string("reason") ?: ""),
             )
         }
     }

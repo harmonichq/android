@@ -14,9 +14,9 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
+import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.oref.Standing
-import com.harmonichq.oref.Suggestions
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.ui.now.ForecastNow
@@ -114,36 +114,54 @@ class ControlX2Now(
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
         sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
 
-    /**
-     * What oref0 last said with Boluses on or off, and as Now shows it: worked out once for each. The
-     * forecast's own figures and line are null until #177 supplies them.
-     */
+    /** What was last worked out with Boluses on or off, and as Now shows it: turned into it once for each. */
     private var said: Triple<Standing, Boolean, ForecastNow>? = null
 
     private fun forecastNow(s: Standing, boluses: Boolean): ForecastNow = said?.takeIf { it.first === s && it.second == boluses }?.third ?: when (s) {
         Standing.None -> ForecastNow.Working
         Standing.BolusRunning -> ForecastNow.Paused(ForecastNow.Cause.BolusRunning)
         is Standing.Failed -> ForecastNow.NoAnswer(s.at.toEpochMilli(), s.at.toEpochMilli(), s.why)
-        is Standing.Answered -> {
-            val a = s.answer
-            val u = a.used
-            ForecastNow.Answer(
-                ranMs = s.at.toEpochMilli(),
-                readingMs = s.reading.toEpochMilli(),
-                suggested = hundredths(a.smbUnits).takeIf { it >= Suggestions.MIN_HUNDREDTHS } ?: 0,
-                carbsNeeded = a.carbsReq?.grams ?: 0,
-                lowInMinutes = a.carbsReq?.withinMinutes,
-                headingTo = a.eventualBg?.roundToInt(),
-                bloodSugar = a.bg?.roundToInt(),
-                carbsOnBoard = a.cob?.roundToInt(),
-                target = u?.target?.roundToInt(),
-                correctionFactor = u?.correctionFactor?.roundToInt(),
-                maxOnBoardReached = u != null && a.iob != null && hundredths(a.iob!!) >= hundredths(u.maxOnBoard),
-                bolusJustGiven = a.bolusJustGiven,
-                quiet = s.sleep && boluses,
-            )
-        }
+        is Standing.Answered -> answered(s, boluses)
     }.also { said = Triple(s, boluses, it) }
+
+    private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
+        val f = s.forecast
+        val asks = s.answer.carbsReq?.takeIf { it.grams >= 1 }
+        // Carbs needed stands without a forecast: its card is up, and opens the page.
+        if (f is ForecastAnswer.NoAnswer && asks == null) return ForecastNow.NoAnswer(s.at.toEpochMilli(), s.reading.toEpochMilli(), why(f.cause))
+        val used = when (f) {
+            is ForecastAnswer.Amount -> f.figures
+            is ForecastAnswer.None -> f.figures
+            is ForecastAnswer.NoAnswer -> null
+        }
+        return ForecastNow.Answer(
+            ranMs = s.at.toEpochMilli(),
+            readingMs = s.reading.toEpochMilli(),
+            suggested = (f as? ForecastAnswer.Amount)?.hundredths ?: 0,
+            carbsNeeded = asks?.grams ?: 0,
+            lowInMinutes = asks?.withinMinutes,
+            headingTo = asks?.let { s.answer.eventualBg?.roundToInt() },
+            lowest = used?.lowest?.roundToInt(),
+            stillNeeded = used?.stillNeeded?.let(::hundredths),
+            bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
+            bloodSugar = used?.bloodSugar?.roundToInt(),
+            target = used?.target?.roundToInt(),
+            correctionFactor = used?.correctionFactor?.roundToInt(),
+            carbsOnBoard = s.answer.cob?.roundToInt(),
+            maxOnBoardReached = used?.atMaxOnBoard == true,
+            bolusJustGiven = used?.bolusWait == true,
+            quiet = s.sleep && boluses,
+            line = used?.line?.map { it.roundToInt() },
+        )
+    }
+
+    /** Why the forecast gave no answer, as the page says it. */
+    private fun why(cause: ForecastAnswer.Cause) = when (cause) {
+        ForecastAnswer.Cause.FAILED -> "Could not work out the forecast"
+        ForecastAnswer.Cause.VALUE_MISSING -> "Could not read the pump's On board or profile"
+        ForecastAnswer.Cause.CORRECTION_FACTOR -> "The pump's correction factor is 0"
+        ForecastAnswer.Cause.NOT_WARMED_UP -> "Not enough blood sugar history yet"
+    }
 
     private fun hundredths(units: Double) = (units * 100).roundToInt()
 

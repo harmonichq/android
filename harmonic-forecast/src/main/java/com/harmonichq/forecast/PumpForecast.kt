@@ -7,9 +7,9 @@ import kotlin.math.max
  * The pump's own 15-minute and 30-minute glucose forecasts, from a model fitted to the forecasts
  * Control-IQ writes to its history (docs/research/control-iq-forecast-model). It says what the pump
  * expects, not where glucose will go. [Forecast.ahead] carries it on to two hours, where no pump value
- * exists to check it. A suggestion Connor approves by hand may read that line, under
- * docs/adr/adr-177-forecast-suggestions.md. Nothing may use it to convert a glucose gap into units of
- * insulin: it gives insulin far less effect than the correction factor does.
+ * exists to check it. harmonic-oref works out the boluses it suggests for Connor's approval from that
+ * line (docs/adr/adr-177-forecast-suggestions.md). Nothing may use it to convert a glucose gap into
+ * units of insulin: it gives insulin far less effect than the correction factor does.
  *
  * One [cycle] is one run of the pump's controller, about every five minutes. Give every cycle in
  * order: the model carries the smoothed glucose and the insulin and carbs still acting between them.

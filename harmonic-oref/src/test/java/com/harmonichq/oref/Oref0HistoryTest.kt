@@ -31,7 +31,7 @@ class Oref0HistoryTest {
             s.executeUpdate("create table cgm_readings (t text primary key, bg real, type text)")
             s.executeUpdate(
                 "create table bolus_events (seq_num integer primary key, t text not null, description text not null, " +
-                    "completion text, insulin real, carbs real)",
+                    "completion text, insulin real, carbs real, requested_insulin real)",
             )
             s.executeUpdate(
                 "create table basal_events (seq_num integer primary key, t text not null, delivery_type text not null, " +
@@ -53,12 +53,12 @@ class Oref0HistoryTest {
             // Glucose, one reading with no value.
             s.executeUpdate("insert into cgm_readings values ('2026-03-10 09:50:00', 150, 'EGV'), ('2026-03-10 09:55:00', null, 'EGV'), ('2026-03-10 10:00:00', 160, 'EGV')")
             // A completed meal bolus, a Control-IQ correction, and a cancelled bolus whose carbs were re-entered.
-            s.executeUpdate("insert into bolus_events values (1, '2026-03-10 09:30:00', 'Bolus', 'Completed', 4.0, 40)")
-            s.executeUpdate("insert into bolus_events values (2, '2026-03-10 09:45:00', 'Bolus', 'Completed', 0.3, null)")
-            s.executeUpdate("insert into bolus_events values (3, '2026-03-10 09:26:00', 'Bolus', 'User Aborted', 0.0, 40)")
-            // Control-IQ above profile, its suspension, and a row with no duration.
+            s.executeUpdate("insert into bolus_events values (1, '2026-03-10 09:30:00', 'Bolus', 'Completed', 4.0, 40, 5.0)")
+            s.executeUpdate("insert into bolus_events values (2, '2026-03-10 09:45:00', 'Bolus', 'Completed', 0.3, null, 0.3)")
+            s.executeUpdate("insert into bolus_events values (3, '2026-03-10 09:26:00', 'Bolus', 'User Aborted', 0.0, 40, 4.0)")
+            // Control-IQ above profile, its suspension with no profile rate kept, and a row with no duration.
             s.executeUpdate("insert into basal_events values (10, '2026-03-10 09:50:00', 'algorithmDelivery', 5.0, 1.6, 1.0)")
-            s.executeUpdate("insert into basal_events values (11, '2026-03-10 09:55:00', 'algorithmDelivery (control-iq suspension)', 5.0, 0.0, 1.0)")
+            s.executeUpdate("insert into basal_events values (11, '2026-03-10 09:55:00', 'algorithmDelivery (control-iq suspension)', 5.0, 0.0, null)")
             s.executeUpdate("insert into basal_events values (12, '2026-03-10 10:00:00', 'profileDelivery', 0.0, 1.0, 1.0)")
             // Carbs logged on the watch, and an unknown amount.
             s.executeUpdate("insert into carb_entries values (1, '2026-03-10 09:40:00', 15, 'exact', 'low-prompt', null, '2026-03-10 09:40:00')")
@@ -92,10 +92,10 @@ class Oref0HistoryTest {
         assertEquals(listOf(Glucose(at("2026-03-10 09:50:00"), 150.0), Glucose(at("2026-03-10 10:00:00"), 160.0)), inputs.glucose)
         assertEquals(listOf(Bolus(at("2026-03-10 09:30:00"), 4.0), Bolus(at("2026-03-10 09:45:00"), 0.3)), inputs.boluses)
         assertEquals(
-            listOf(BasalDelivery(at("2026-03-10 09:50:00"), 5.0, 1.6), BasalDelivery(at("2026-03-10 09:55:00"), 5.0, 0.0)),
+            listOf(BasalDelivery(at("2026-03-10 09:50:00"), 5.0, 1.6, 1.0), BasalDelivery(at("2026-03-10 09:55:00"), 5.0, 0.0)),
             inputs.basal,
         )
-        assertEquals(listOf(Carbs(at("2026-03-10 09:30:00"), 40.0), Carbs(at("2026-03-10 09:40:00"), 15.0)), inputs.carbs)
+        assertEquals(listOf(Carbs(at("2026-03-10 09:30:00"), 40.0, CarbSource.WITH_BOLUS, 0.8), Carbs(at("2026-03-10 09:40:00"), 15.0)), inputs.carbs)
         assertEquals(
             PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 8.0, 100.0), ProfileSegment(720, 0.7, 50.0, 10.0, 120.0)), 4.0),
             inputs.profile,
