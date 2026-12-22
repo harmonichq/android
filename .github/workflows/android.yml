@@ -1,6 +1,6 @@
 name: Android CI
 
-# A pull request gets the release build alone. Its tests ran on the machine that pushed it
+# Nothing runs on a pull request: its build and tests ran on the machine that pushed it
 # (scripts/full-suite.sh; AGENTS.md, "Before a push"). A push to main, a tag and a manual run get
 # that whole script, so what a local run missed shows on the merge that brought it.
 on:
@@ -8,12 +8,10 @@ on:
     branches: [ "main", "dev" ]
     tags:
       - 'v*'
-  pull_request:
-    branches: [ "main", "dev" ]
   # A manual run gives any branch the whole script.
   workflow_dispatch:
 
-# Tag-builds always run to completion (releases). Branch builds and PR builds
+# Tag-builds always run to completion (releases). Branch builds
 # cancel in-flight runs on the same ref so superseded runs don't race the
 # Gradle remote cache and waste runner minutes.
 concurrency:
@@ -41,7 +39,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-read-only: false
           validate-wrappers: true
 
       - name: Grant execute permission for gradlew
@@ -79,7 +77,6 @@ jobs:
       # Restored here and saved right after the download, not at the end of the job:
       # a job whose tests fail still keeps the jars for the next run.
       - name: Restore Robolectric jars
-        if: github.event_name != 'pull_request'
         id: robolectric-cache
         uses: actions/cache/restore@v4
         with:
@@ -89,7 +86,6 @@ jobs:
             robolectric-jars-${{ runner.os }}-
 
       - name: Download Robolectric jars
-        if: github.event_name != 'pull_request'
         # The unit tests set `robolectric.offline=true` on CI and read the framework
         # jars from ~/.robolectric/. One jar per API level any test pins with
         # @Config(sdk = [...]): keep the list in sync with them.
@@ -109,13 +105,13 @@ jobs:
           16-robolectric-13921718
 
       - name: Save Robolectric jars
-        if: github.event_name != 'pull_request' && steps.robolectric-cache.outputs.cache-hit != 'true'
+        if: steps.robolectric-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.robolectric
           key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
 
-      - name: Release build (pull request), or everything
+      - name: Release build, tests and pictures
         # The -D flags are omitted entirely when there's no release keystore, so
         # signingConfigs.release falls through to its debug.keystore defaults
         # instead of being handed empty strings.
@@ -134,15 +130,11 @@ jobs:
               -DRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
             )
           fi
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            ./gradlew --stacktrace :mobile:assembleRelease "${SIGNING_ARGS[@]}"
-          else
-            scripts/full-suite.sh "${SIGNING_ARGS[@]}"
-          fi
+          scripts/full-suite.sh "${SIGNING_ARGS[@]}"
 
       # Each failed test's whole output; the job's own log has only its message.
       - name: Upload test reports
-        if: failure() && github.event_name != 'pull_request'
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: test-reports
