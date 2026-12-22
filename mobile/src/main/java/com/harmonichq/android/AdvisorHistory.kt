@@ -13,6 +13,7 @@ import com.harmonichq.suggestions.SuggestionHistory
 import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.suggestions.PumpLog
+import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
@@ -59,6 +60,14 @@ object AdvisorHistory {
             SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db -> SuggestionHistory.latestProfile { sql, args -> rows(db, sql, args) } }
         }.onFailure { Timber.w(it, "AdvisorHistory: the profile could not be read") }.getOrNull()
     }
+
+    /** The carb ratio this profile has at [at], by the time of day its pump, whose clock is [clock], had then; null when that is not known. */
+    fun PumpProfile.carbRatioAt(at: Instant, clock: PumpClock, now: Instant): Double? =
+        // The pump's lead over the phone is measured as of now. The time's own offset would count a clock change since as lead.
+        clock.aheadOfPhone(now)?.let { ahead ->
+            val time = at.atZone(clock.zone)
+            onPhoneClock(ahead).segmentAt(time.hour * 60 + time.minute)?.carbRatio
+        }
 
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */
     fun wasRejected(app: Context, reading: Instant, clock: PumpClock): Boolean = rejected(app, reading, clock).any { it.near(reading) }

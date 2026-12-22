@@ -73,7 +73,7 @@ A round runs from Start until it has ended and the pump says Control-IQ is on. I
 - **Control-IQ unknown** (the pump is not connected): the figure reads "Unknown". It is never guessed. Steps 1 and 5 hold. Step 2 counts on but does not go to step 3. Step 3 goes back to step 2 before a rise, and holds, with Done, after one. Step 4 runs on.
 - **Any ending at step 1** (End, a bolus, logged carbs) gives no report. The app asks the pump: if it says On, the card goes. If it says Off, does not answer, or is not connected, step 5 stands and alerts.
 - **One line:** while the Carbs needed card is live or a pre-bolus is pending, that card keeps its place, and the round is one line under it: "Carb-rise test · 4 of 5", and "Control-IQ Off" or "Control-IQ Unknown" in amber on the right while it is either; at step 5, "Turn Control-IQ on" there instead. It has no button, and never asks him to eat for the test beside carbs for a low.
-- **Carbs asked for with no card** (dismissed, or Carbs off in Settings): the round's card stands, with Carbs needed 15 g as its last figure. The Forecast row carried this. Step 3 never starts, and before a rise never stays, while carbs are asked for, card or not.
+- **Carbs asked for with no card** (dismissed, or Carbs off in Settings): the round's card stands, with Carbs needed 15 g as its last figure. Step 3 never starts, and before a rise never stays, while carbs are asked for, card or not.
 - **A restart** of the app or the phone resumes the round at its step, with its times as they were.
 - **Large text:** the imperative takes a second line and the figures wrap to a second row. Nothing is cut.
 
@@ -83,6 +83,19 @@ A round runs from Start until it has ended and the pump says Control-IQ is on. I
 - At step 5 the reading is already taken, and the words are gone.
 
 **The Now tab's badge** is the grey 1, spoken "Now, 1 waiting", at steps 1, 3 and 5, at "Not today", and while the report is not answered. It is never the red "!", which means the pump.
+
+## Card on the new Now (2026-12-22)
+Connor locked a new Now under issue #238. Its page, `docs/design/now.md`, is not on main yet; once it is, it wins about Now. Where this section and "The round on Now" above disagree, this section wins. The steps, what moves each on, and the test's carbs stay as they are above. Only that Connor locked the new Now is his; the rest of this section is the coordinator's reading of that lock, not Connor's words, except what is marked the design's own.
+- **Label:** "Carb-rise test · Step N of 5", with X at the top right on steps 1 to 4, through the End round dialog.
+- **Step 2** reads "Waiting for steady glucose", with a thin bar and its minutes, "12 of 30 min". The notification's title says the same (the design's own).
+- **A step done on the pump** (1 and 5) has the tag "On pump" and no button. **A step he answers** has Done.
+- **No five segments and no row of figures:** Flat for, Control-IQ, Next and Since carbs are gone.
+- **Step 4** has the same bar, with its minutes and the rise as one line under it: "40 of 90 min · Rise 31 mg/dL".
+- **"Not today"** and **"Notifications off"** are short amber states where the minutes go.
+- **Under Carbs needed or a pre-bolus** the round is a second part of the same card. The one-line form is dropped. The notification reads as it did for the one line (the design's own).
+- **The report** still opens as a panel. Step 5's card has it as one row, Report, with a ring while the pump's history is awaited, then New, Counted or Spoiled and a chevron (the design's own).
+- **Carbs asked for with no card** are one line on the round's card, "Carbs needed 15 g" (the design's own).
+- **What is not known stands in the way of Start** as Bolus No data, Carbs needed No data and Last carbs No data; a running bolus as Bolus running. A test with no carb ratio to be had is Spoiled, No carb ratio. (The design's own, after an independent review.)
 
 ## The report
 A panel over Now, titled with the round's name. It slides up by itself once, when the round ends or the next time Now is opened. It waits while a bolus is running or has no answer, another panel is open, or Carbs needed is live. Swiping it down closes it, as every panel, and saves nothing.
@@ -108,7 +121,7 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - **Bolus suggestions pause while a round runs,** as they do around a pre-bolus: from Start until the round has ended and the pump says Control-IQ is on, there is no Suggested card, no notification and no amount. A live one goes at Start. The Forecast row gives its place to the round.
 - **Carbs needed is untouched.** A round never stops it, and its card, its notification and its place come before the round's.
 - Only what he does cuts a round short: a bolus, other carbs, Control-IQ on, or End round. A glucose level never does, and neither does a restart or a lost connection. Step 4's 2 hours are the test's full length, not a cut.
-- **Control-IQ is never left off by accident.** While it is off in a round, Now and the notification say so. Once the round is over they ask for it back until the pump confirms it, through a lost connection and a restart.
+- **Control-IQ is never left off by accident.** While it is off or unknown in a round, the notification says so. Now shows the step, and Now's own "Pump not connected" covers unknown. (Amended 2026-12-22, #221; it was Now and the notification both.) Once the round is over they ask for it back until the pump confirms it, through a lost connection and a restart.
 - Setting suggestions keep their evidence, Done, Snooze and Undo.
 - The app never names an insulin dose for a round; the Bolus panel he opens himself is unchanged. It never sends insulin for one, and never switches Control-IQ.
 - Harmonic has no low-glucose alert of its own; the pump's and the sensor's own app's are the safeguard. No screen here shows or implies one of Harmonic's.
@@ -138,4 +151,5 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - 2026-12-22 The design's own, not put to Connor: the grey badge, "Ends round" on Bolus and Log carbs, the End round dialog, "Not today" after 2 hours, step 4 finishing at 2 hours, Undo on the test's carbs, and a report left unanswered not counting.
 - 2026-12-22 A cold critique found 15 things, and its recheck 6 more. All are fixed above but one: the hyphens in "Carb-rise" and "Control-IQ", which are drawn as on every shipped screen.
 - 2026-12-22 Connor, relayed by the coordinator, on the six pictures: "locked". They do not show the card reading "Ate the 15 g", or the rules in the next entry.
+- 2026-12-22 The coordinator (#221): the round's card follows the new Now Connor locked under #238; "Card on the new Now" above has it. Now no longer says Control-IQ is off in a round; the notification does.
 - 2026-12-22 The coordinator, after an independent review: a daytime basal suggestion stays under Overnight basal, labelled with its hours; fourteen gaps in the rules are closed above, chiefly never asking twice for the test's carbs or while low, step 5 whenever Control-IQ is not known to be on, one line under a pending pre-bolus, no Looks right beside a suggestion, and no Start with notifications off.

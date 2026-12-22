@@ -130,6 +130,8 @@ object HarmonicSuggestions {
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<SuggestionInputs> = AdvisorHistory::inputs,
         val carbsNeeded: (SuggestionInputs) -> CarbsAnswer = CarbsRequired::at,
         val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
+        /** A tuning round runs, and no bolus is suggested (#221). Carbs needed goes on. */
+        val roundRuns: (Context) -> Boolean = { CarbRiseTest.of(it).pausesBoluses },
     )
 
     private var outside = Sources()
@@ -274,7 +276,7 @@ object HarmonicSuggestions {
     suspend fun deliver(context: Context, suggestion: Suggestion, from: String): Answer? {
         val app = context.applicationContext
         val requests = outside.requests(app) ?: return null
-        if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app)) return null
+        if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app) || outside.roundRuns(app)) return null
         val live = lock.withLock { suggestions.take(suggestion.id, outside.now()) } ?: return null
         withContext(Dispatchers.Main) { show(app) }
         NotificationManagerCompat.from(app).cancel(NOT_SENT_NOTIFICATION_ID)
@@ -314,7 +316,7 @@ object HarmonicSuggestions {
         val reading = lock.withLock {
             // The switches as they stand now: one turned off while the pump was asked has ended its run.
             val s = Settings.of(app).settings
-            withContext(Dispatchers.Default) { suggestions.read(moment.copy(boluses = s.boluses, carbs = s.carbs)) }
+            withContext(Dispatchers.Default) { suggestions.read(moment.copy(boluses = s.boluses && !outside.roundRuns(app), carbs = s.carbs)) }
         }
         settled(app, reading)
     }
@@ -602,6 +604,24 @@ object HarmonicSuggestions {
 
     /** A pre-bolus was sent (#54): the answer and its suggestions end now, and none is offered while it is pending. */
     fun preBolusSent(context: Context) = end(context.applicationContext, suggestions::end)
+
+    /** A tuning round started (#221): the live suggestion ends now, and none is offered while it runs. Carbs needed stands. */
+    fun roundStarted(context: Context) = end(context.applicationContext) { Reading(suggestions.endBoluses(), CarbsChange.Nothing) }
+
+    /** The carbs asked for, grams, whether or not their card is up: 0 for none, and null when no answer from a reading of the last [age] stands. */
+    fun carbsAskedWithin(age: Duration): Int? =
+        when (val c = (suggestions.standing as? Standing.Answered)?.takeIf { Duration.between(it.reading, outside.now()) <= age }?.carbs) {
+            is CarbsAnswer.Needed -> c.grams
+            is CarbsAnswer.None -> 0
+            is CarbsAnswer.NoAnswer, null -> null
+        }
+
+    /** The pump's own On board, units, when it answered no longer than [age] ago. */
+    fun onBoardWithin(age: Duration): Double? = onBoard?.takeIf { outside.now().toEpochMilli() - it.second <= age.toMillis() }?.first
+
+    /** A bolus from any source is running, or one of Harmonic's has no answer; null when the pump has not said so in the last [age]. */
+    fun bolusUnderWay(context: Context, age: Duration): Boolean? =
+        busy(context.applicationContext) || (pumpBolusing?.takeIf { outside.now().toEpochMilli() - it.second <= age.toMillis() } ?: return null).first
 
     /** Ends [what] now, as a reading that suggests nothing would. */
     private fun end(app: Context, what: () -> Reading) {

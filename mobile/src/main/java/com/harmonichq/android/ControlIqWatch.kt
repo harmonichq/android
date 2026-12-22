@@ -130,7 +130,10 @@ class ControlIqWatch internal constructor(
     }
 
     /** The pump connected, after a loss that is not always reported. */
-    fun onConnected() {
+    fun onConnected() = askAgain()
+
+    /** What the pump last answered no longer counts, and it is asked: he may have switched Control-IQ since. */
+    fun askAgain() {
         fresh = false
         ask()
     }

@@ -1,5 +1,6 @@
 package com.harmonichq.ui.day
 
+import com.harmonichq.ui.tuning.CARB_RISE_TEST
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -19,7 +20,7 @@ internal sealed class DayEvent(val t: LocalDateTime) {
     class Correction(t: LocalDateTime, val insulin: Double, val habits: List<String>, val suggested: Boolean = false) : DayEvent(t)
     /** [minutes] to its meal, or null when it ended without one. */
     class PreBolus(t: LocalDateTime, val insulin: Double, val minutes: Int?) : DayEvent(t)
-    class Carbs(t: LocalDateTime, val grams: Double?) : DayEvent(t)
+    class Carbs(t: LocalDateTime, val grams: Double?, val ofRound: Boolean = false) : DayEvent(t)
     class Site(t: LocalDateTime) : DayEvent(t)
     class Pattern(t: LocalDateTime, val habits: List<String>) : DayEvent(t)
 
@@ -29,7 +30,7 @@ internal sealed class DayEvent(val t: LocalDateTime) {
             is Meal -> (listOf("Meal") + habits).joinToString(" · ")
             is Correction -> (listOf(if (suggested) "Suggested" else "Correction") + habits).joinToString(" · ")
             is PreBolus -> "Pre-bolus"
-            is Carbs -> "Carbs"
+            is Carbs -> if (ofRound) CARB_RISE_TEST else "Carbs"
             is Site -> "Site change"
             is Pattern -> habits.joinToString(" · ")
         }
@@ -51,7 +52,7 @@ internal fun DayAnswer.events(): List<DayEvent> {
         else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested)
     }
     val patterns = habits.values.map { (t, titles) -> DayEvent.Pattern(t, titles) }
-    val logged = carbEntries.map { DayEvent.Carbs(it.t, it.grams) }
+    val logged = carbEntries.map { DayEvent.Carbs(it.t, it.grams, it.ofRound) }
     val sites = timeline.pumpEvents.filter { it.eventType == PumpEvent.SITE_CHANGE }.map { DayEvent.Site(it.t) }
     return (boluses + logged + sites + patterns).sortedBy { it.t }
 }

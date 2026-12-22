@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
+import java.io.FileOutputStream
 import java.time.Instant
 import java.util.UUID
 
@@ -12,11 +13,14 @@ import java.util.UUID
 
 enum class RoundKind { CARB_RISE_TEST, OVERNIGHT_BASAL, OVERNIGHT_CORRECTION, CARB_RATIO }
 
-/** What the wearer did that ended a round. An automatic bolus also says that Control-IQ was on. Rescue carbs are those logged in answer to Day's low prompt. */
-enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON, WEARER }
+/**
+ * What ended a round: something the wearer did, or [FINISHED], when it ran its full course. An automatic bolus also says that
+ * Control-IQ was on. Rescue carbs are those logged in answer to Day's low prompt.
+ */
+enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON, WEARER, FINISHED }
 
-/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records, or never said that a bolus was over. */
-enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED }
+/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records, or never said that a bolus was over. [OTHER_CARBS] is the wearer's own word at the end. [NO_CARB_RATIO] is a rise with no carb ratio to make a correction factor of. [NOT_LEVEL] and [NO_READING] are a round that finished with glucose still moving, or with too few readings to tell. */
+enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED, OTHER_CARBS, NOT_LEVEL, NO_READING, NO_CARB_RATIO }
 
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
 
@@ -51,6 +55,8 @@ data class Round(
     val verdict: Verdict? = null,
     /** When the pump first said that Control-IQ is on, once the round had ended; null until then, also while that is not known. */
     val controlIqBackOn: Instant? = null,
+    /** A bolus or carbs from here on end it too: before [startedAt] when he was told so while the round still waited for Control-IQ to go off. */
+    val since: Instant = startedAt,
 ) {
     /** Whether it has ended and all of the pump's records up to then have been looked at, so that it can be judged. */
     val settled get() = unconfirmed != null
@@ -91,13 +97,13 @@ internal class TuningFile(private val file: File) {
         runCatching { record.with(JSONObject(line)) }.onFailure { Timber.w(it, "TuningFile: line %d skipped", i + 1) }.getOrDefault(record)
     }
 
-    /** [record] with [line], once that is in the file. */
+    /** [record] with [line], once that is on the disk. */
     fun append(record: TuningRecord, line: JSONObject): TuningRecord {
         val next = record.with(line)
         file.parentFile?.mkdirs()
         // A last line cut off mid-write is closed, so this one stands alone.
         val cutOff = file.exists() && !file.readText().endsWith("\n")
-        file.appendText((if (cutOff) "\n" else "") + line + "\n")
+        FileOutputStream(file, true).use { it.write(((if (cutOff) "\n" else "") + line + "\n").toByteArray()); it.fd.sync() }
         return next
     }
 
@@ -105,8 +111,11 @@ internal class TuningFile(private val file: File) {
         val id = o.getString("id")
         fun round(change: (Round) -> Round) = copy(rounds = rounds.map { if (it.id == id) change(it) else it })
         return when (o.getString("kind")) {
-            STARTED -> copy(rounds = rounds + Round(id, RoundKind.valueOf(o.getString("round")), o.time("t")))
+            STARTED -> copy(rounds = rounds + o.time("t").let { at ->
+                Round(id, RoundKind.valueOf(o.getString("round")), at, since = if (o.has("since")) o.time("since") else at)
+            })
             ATE -> OwnCarbs(o.getLong("entry"), o.time("t"), o.getDouble("grams")).let { ate -> round { it.copy(ownCarbs = it.ownCarbs + ate) } }
+            NOT_EATEN -> o.getLong("entry").let { entry -> round { it.copy(ownCarbs = it.ownCarbs.filter { c -> c.entry != entry }) } }
             ENDED -> Ending(EndedBy.valueOf(o.getString("by")), o.time("t")).let { ending -> round { it.copy(ending = ending) } }
             SETTLED -> {
                 // Its end could not be read: it ends and settles again.
@@ -136,6 +145,7 @@ internal class TuningFile(private val file: File) {
     companion object {
         private const val STARTED = "started"
         private const val ATE = "ate"
+        private const val NOT_EATEN = "notEaten"
         private const val ENDED = "ended"
         private const val SETTLED = "settled"
         private const val BACK_ON = "backOn"
@@ -143,8 +153,11 @@ internal class TuningFile(private val file: File) {
         private const val READING = "reading"
         private const val NOT_COUNTED = "notCounted"
 
-        fun started(id: String, kind: RoundKind, at: Instant) = line(STARTED, id).put("round", kind.name).put("t", at.toEpochMilli())
+        fun started(id: String, kind: RoundKind, at: Instant, since: Instant = at) = line(STARTED, id).put("round", kind.name).put("t", at.toEpochMilli())
+            .putOpt("since", since.toEpochMilli().takeIf { since != at })
         fun ate(id: String, c: OwnCarbs) = line(ATE, id).put("entry", c.entry).put("t", c.at.toEpochMilli()).put("grams", c.grams)
+        /** Entry [entry] was taken out of the carb log again. */
+        fun notEaten(id: String, entry: Long) = line(NOT_EATEN, id).put("entry", entry)
         fun ended(id: String, e: Ending) = line(ENDED, id).put("by", e.by.name).put("t", e.at.toEpochMilli())
         fun settled(id: String, unconfirmed: List<Stretch>, missing: List<Stretch>): JSONObject {
             fun lines(all: List<Stretch>) = JSONArray(all.map { JSONObject().put("from", it.from.toEpochMilli()).put("until", it.until.toEpochMilli()) })

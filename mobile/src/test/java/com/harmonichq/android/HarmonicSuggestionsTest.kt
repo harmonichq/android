@@ -131,6 +131,7 @@ class HarmonicSuggestionsTest {
         if (units < 0.05) ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures) else ForecastAnswer.Amount((units * 100).roundToInt(), figures)
     }
     @Volatile private var grams = 15
+    @Volatile private var roundRuns = false
     @Volatile private var lowest = 60.5
     /** Why the history could not be read, or null when it can. */
     @Volatile private var unread: String? = null
@@ -206,6 +207,7 @@ class HarmonicSuggestionsTest {
                 if (history != null) return@workOut ForecastSuggestion.at(inputs, onBoard, carbsAsked)
                 if (inputs.glucose.last().accepted) forecast() else ForecastAnswer.None(ForecastAnswer.Stop.READING_REJECTED, figures)
             },
+            roundRuns = { roundRuns },
         )
         HarmonicSuggestions.useForTesting(sources)
         switches(true)
@@ -267,6 +269,42 @@ class HarmonicSuggestionsTest {
         until("both notifications gone") { dose == null && carbs == null }
         assertNull(HarmonicSuggestions.shown)
         assertNull(HarmonicSuggestions.shownCarbs)
+    }
+
+    @Test fun `carbs asked for and a bolus running are not known without a lately heard answer`() {
+        val lately = Duration.ofMinutes(11)
+        fun known() = HarmonicSuggestions.carbsAskedWithin(lately) to HarmonicSuggestions.bolusUnderWay(app, lately)
+        assertEquals("before the first reading", null to null, known())
+        grams = 0; reading()
+        assertEquals(0 to false, known())
+        later(12)
+        assertEquals("an old answer", null to null, known())
+        unread = "made up"
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("the history could not be read") { known() == null to false }
+        unread = null; throws = true; later(5); reading()
+        assertEquals("not worked out", null to false, known())
+        throws = false; later(5); reading()
+        pump.connected = false; later(1); look()
+        until("dropped with the pump") { known().first == null }
+    }
+
+    @Test fun `a tuning round pauses suggested boluses and leaves Carbs needed`() {
+        reading()
+        val live = HarmonicSuggestions.shown!!
+        roundRuns = true
+        assertNull("not even one tapped as the round starts", runBlocking { HarmonicSuggestions.deliver(app, live, from = "phone") })
+        HarmonicSuggestions.roundStarted(app)
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.shown == null }
+        assertNotNull(carbs)
+        later(5); reading()
+        assertNull(dose); assertNull(HarmonicSuggestions.shown)
+        assertNotNull(carbs); assertNotNull(HarmonicSuggestions.shownCarbs)
+        assertEquals(15, HarmonicSuggestions.carbsAskedWithin(Duration.ofMinutes(11)))
+        roundRuns = false
+        later(5); reading()
+        assertNotNull(dose)
+        assertTrue(toPump.none { it is InitiateBolusRequest })
     }
 
     /** The clocks agree to within ten seconds, so a bolus that just ended can be dated a few seconds ahead (#181). */
