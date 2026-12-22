@@ -187,7 +187,7 @@ internal object EngineJson {
                 },
             ),
             carbEntries = o.getJSONArray("carb_entries").objects().map {
-                CarbEntry(it.getLong("id"), time(it.getString("t")), it.num("grams"), it.getString("certainty"), it.getString("source"))
+                CarbEntry(it.getLong("id"), time(it.getString("t")), it.num("grams"), it.getString("certainty"), it.getString("source"), it.optString("note").takeIf { n -> n.isNotEmpty() && !it.isNull("note") })
             },
             findings = o.getJSONArray("findings").objects().map {
                 Finding(time(it.getString("t")), it.getString("kind"), it.num("bg"),

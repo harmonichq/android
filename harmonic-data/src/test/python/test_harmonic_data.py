@@ -315,6 +315,14 @@ class PumpHistory(Folder):
                          [(datetime(2026, 12, 1, 12, 30), 30.0, "manual", None),
                           (datetime(2026, 12, 1, 12, 31), 12.5, "manual", "apple")])
 
+    def test_an_entry_is_taken_out_of_the_carb_log_again(self):
+        store = self.path("phone.sqlite")
+        kept = feed.log_carbs(store, TZ, "2026-12-01 12:30:00", 30.0)
+        out = feed.log_carbs(store, TZ, "2026-12-01 12:31:00", 15.0, "round:r")
+        self.assertEqual(1, feed.take_out_carbs(store, out))
+        self.assertEqual(0, feed.take_out_carbs(store, out))
+        self.assertEqual([(kept, 30.0)], rows(store, "SELECT id, grams FROM carb_entries"))
+
 
 def settings_details(active_idp, isf_at_0830):
     """The pump's settings as the phone reads them, in Tandem Source's shape: two made-up

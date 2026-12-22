@@ -68,10 +68,13 @@ class ControlX2NowTest {
     private val kept = mutableListOf<JSONObject>()
     private var keepFails = false
 
+    private var roundRuns = false
+
     private val now by lazy {
         ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
-            harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
+            harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
+            roundRuns = { roundRuns })
     }
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and 0.60 U still needed, from 212 going down to 168, with 1.12 U acting and 12 g on board. */
@@ -381,6 +384,17 @@ class ControlX2NowTest {
         boluses.turnBoluses(false)
         now.refresh()
         assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.forecast as ForecastNow.Answer).quiet)
+    }
+
+    /** No amount shows from Start until Control-IQ is on again (#221); carbs needed do. */
+    @Test
+    fun aTuningRoundHidesTheAmountAndNotTheCarbs() {
+        roundRuns = true
+        val a = standsAs(answered(ForecastAnswer.Amount(30, figures), CarbsAnswer.Needed(15, 25, 90.0, 7.6, figures.line, 75.0, 40.0, 8.0))) as ForecastNow.Answer
+        assertEquals(listOf(0, 15), listOf(a.suggested, a.carbsNeeded))
+        roundRuns = false
+        now.refresh()
+        assertEquals(30, (now.state.forecast as ForecastNow.Answer).suggested)
     }
 
     /** Whatever stops a bolus, the forecast's figures and line still show, over No bolus. */

@@ -36,7 +36,7 @@ class TuningRoundsLinkTest {
     private val phoneZone = TimeZone.getDefault()
     private var now = Instant.parse("2026-01-20T20:00:00Z")
     private val scope = CoroutineScope(Dispatchers.Unconfined + Job())
-    private val rounds by lazy { TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, Instant::now) }
+    private val rounds by lazy { TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, {}, Instant::now) }
 
     /** As the app has it after each start. */
     private fun link() = TuningRoundsLink(app, rounds, scope, Dispatchers.Unconfined) { now }
@@ -138,7 +138,7 @@ class TuningRoundsLinkTest {
     fun `the carb ratio kept with a test is used, after a restart too`() {
         test(5.0, hour = 9, carbRatio = 12.0)
         assertEquals(60.0, link().state.correctionFactor!!.value, 0.0)
-        val again = TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, Instant::now)
+        val again = TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, {}, Instant::now)
         assertEquals(12.0, again.record.value.readings.single().carbRatio)
     }
 

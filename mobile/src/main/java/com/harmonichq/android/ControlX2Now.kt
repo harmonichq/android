@@ -77,6 +77,7 @@ class ControlX2Now(
     private val harmonic: suspend (grams: Int) -> Comparison = { HarmonicSuggestions.compare(context, it) },
     private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
+    private val roundRuns: () -> Boolean = { CarbRiseTest.of(context).pausesBoluses },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
         private set
@@ -110,7 +111,10 @@ class ControlX2Now(
             suggestion = HarmonicSuggestions.shown,
             carbsNeeded = HarmonicSuggestions.shownCarbs,
             // Not asked for while a pre-bolus is pending: Now pauses it, and there would be no answer.
-            forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings.boluses),
+            forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings.boluses).let {
+                // No amount of a bolus shows while a tuning round runs.
+                if (it is ForecastNow.Answer && it.suggested > 0 && roundRuns()) it.copy(suggested = 0) else it
+            },
             forecastOnChart = settings.forecast,
             preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
             preBolusTarget = PreBolusTarget.of(context).target,

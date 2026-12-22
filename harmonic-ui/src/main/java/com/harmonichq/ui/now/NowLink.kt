@@ -150,6 +150,9 @@ data class Suggestion(
 
 internal const val UNDER_40 = "<40"
 
+/** A reading under this, mg/dL, is low. */
+const val LOW_UNDER = NowModel.LOW_UNDER
+
 /** A worked-out glucose, mg/dL, as the screens write it: "<40" under 40, as for a reading. */
 fun mgdlText(mgdl: Int): String = if (mgdl < 40) UNDER_40 else mgdl.toString()
 
