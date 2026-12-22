@@ -78,7 +78,7 @@ import com.harmonichq.ui.theme.Inter
 /** What stands under On board, Bolus and Basal. */
 internal sealed interface Under {
     /** oref0's answer: "oref0 No bolus", or, dismissed or with its switch off, "oref0 0.30 U". */
-    data class Answer(val label: String, val value: String, val unit: String?, val headingTo: Int, val carbs: Int) : Under
+    data class Answer(val label: String, val value: String, val unit: String?, val headingTo: Int, val carbs: Int, val toLabel: String = "Heading to") : Under
     data object Working : Under
     data object Paused : Under
     data object NoAnswer : Under
@@ -87,7 +87,7 @@ internal sealed interface Under {
 }
 
 /** oref0's curves, one value per 5 minutes from now. */
-internal class Forecast(val insulin: List<Int>, val carbs: List<Int>?, val rise: List<Int>?)
+internal class Forecast(val insulin: List<Int>, val carbs: List<Int>?, val rise: List<Int>?, /** #177: Harmonic's own, one line in place of the three. */ val own: Boolean = false)
 
 /** Now as #166 has it. With [forecast], the chart runs two hours past now. */
 @Composable
@@ -122,7 +122,7 @@ private fun OrefRow(u: Under) {
         when (u) {
             is Under.Answer -> {
                 Figure(u.label, u.value, u.unit, Modifier.weight(0.95f))
-                Figure("Heading to", "${u.headingTo}", "mg/dL", Modifier.weight(1f))
+                Figure(u.toLabel, "${u.headingTo}", "mg/dL", Modifier.weight(1f))
                 Figure("Carbs on board", "${u.carbs}", "g", Modifier.weight(1.05f))
             }
             Under.Working -> Column(Modifier.weight(1f)) {
@@ -169,7 +169,7 @@ private fun ForecastChart(model: NowModel, hours: Int, f: Forecast, modifier: Mo
         val y0 = 26 * dp
         val y1 = size.height - 44 * dp
         val curves = listOfNotNull(
-            Triple("Insulin only", f.insulin, HarmonicColors.Primary),
+            if (f.own) Triple("Forecast", f.insulin, HarmonicColors.InkBody) else Triple("Insulin only", f.insulin, HarmonicColors.Primary),
             f.carbs?.let { Triple("With carbs", it, HarmonicColors.Meal) },
             f.rise?.let { Triple("On trend", it, HarmonicColors.InkBody) },
         )
@@ -190,7 +190,7 @@ private fun ForecastChart(model: NowModel, hours: Int, f: Forecast, modifier: Mo
         drawPath(fill, Brush.verticalGradient(listOf(blue.copy(alpha = 0.34f), blue.copy(alpha = 0f)), startY = run.minOf { it.y }, endY = y1 + 8 * dp))
         banded(path, y(180), y(70), 3.5f * dp)
         // The forecasts, then their names in a row above the plot, each with a piece of its line.
-        val dashes = mapOf("Insulin only" to floatArrayOf(0.01f, 5 * dp), "With carbs" to floatArrayOf(9 * dp, 6 * dp), "On trend" to floatArrayOf(4 * dp, 5 * dp))
+        val dashes = mapOf("Insulin only" to floatArrayOf(0.01f, 5 * dp), "With carbs" to floatArrayOf(9 * dp, 6 * dp), "On trend" to floatArrayOf(4 * dp, 5 * dp), "Forecast" to floatArrayOf(4 * dp, 5 * dp))
         fun line(name: String) = Stroke((if (name == "Insulin only") 3f else 2f) * dp, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(dashes.getValue(name)))
         clipRect(right = x1) {
             for ((name, v, c) in curves) {
@@ -229,13 +229,17 @@ internal class PageDrawing(
     val used: List<Triple<String, String, String?>> = emptyList(),
     val words: String? = null,
     val sleep: Boolean = false,
+    val title: String = "oref0",
+    val usedTitle: String = "Used by oref0",
+    /** #177: oref0's carbs on board, in one card with its text. */
+    val fromOref0: String? = null,
 )
 
 /** oref0's page, opened from its row: read only. */
 @Composable
 internal fun OrefPageDrawing(p: PageDrawing) {
     Column(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
-        BackTopBar("oref0", onBack = {})
+        BackTopBar(p.title, onBack = {})
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -256,7 +260,7 @@ internal fun OrefPageDrawing(p: PageDrawing) {
             if (p.sleep) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
             if (p.used.isNotEmpty()) HarmonicCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text("Used by oref0", style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
+                    Text(p.usedTitle, style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
                     for ((name, value, unit) in p.used) {
                         Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(name, style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
@@ -267,6 +271,14 @@ internal fun OrefPageDrawing(p: PageDrawing) {
             }
             if (p.words != null) HarmonicCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    if (p.fromOref0 != null) {
+                        Text("From oref0", style = HarmonicType.Secondary.copy(fontSize = 13.sp))
+                        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Carbs on board", style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+                            Text(amount(p.fromOref0, "g", 13), style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+                        }
+                        HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
+                    }
                     Text("oref0's own text, advice only", style = HarmonicType.Secondary.copy(fontSize = 13.sp))
                     Text(p.words, style = HarmonicType.Secondary.copy(fontSize = 14.sp, lineHeight = 20.sp, color = HarmonicColors.InkBody), modifier = Modifier.padding(top = 6.dp))
                 }
