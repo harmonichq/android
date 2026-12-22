@@ -24,14 +24,34 @@ data class Oref0Inputs(
     val settings: Oref0Settings,
 )
 
-data class Glucose(val time: Instant, val mgdl: Double)
+/** [accepted] is false for a reading the pump rejected. oref0 is given it either way. */
+data class Glucose(val time: Instant, val mgdl: Double, val accepted: Boolean = true)
 
 data class Bolus(val time: Instant, val units: Double)
 
-/** [unitsPerHour] ran from [start] for [minutes]. */
-data class BasalDelivery(val start: Instant, val minutes: Double, val unitsPerHour: Double)
+/**
+ * [unitsPerHour] ran from [start] for [minutes]. [profileUnitsPerHour] is the profile's rate recorded
+ * with it, null when none was; oref0 is not given it.
+ */
+data class BasalDelivery(
+    val start: Instant,
+    val minutes: Double,
+    val unitsPerHour: Double,
+    val profileUnitsPerHour: Double? = null,
+)
 
-data class Carbs(val time: Instant, val grams: Double)
+/**
+ * [deliveredShare] is, for carbs [CarbSource.WITH_BOLUS], the bolus's delivered over requested units.
+ * oref0 is given neither it nor the [source]: it counts every carb in full.
+ */
+data class Carbs(
+    val time: Instant,
+    val grams: Double,
+    val source: CarbSource = CarbSource.LOGGED,
+    val deliveredShare: Double = 1.0,
+)
+
+enum class CarbSource { WITH_BOLUS, LOGGED }
 
 /** The pump's active profile: its segments by start time, and its insulin duration. */
 data class PumpProfile(val segments: List<ProfileSegment>, val insulinHours: Double) {

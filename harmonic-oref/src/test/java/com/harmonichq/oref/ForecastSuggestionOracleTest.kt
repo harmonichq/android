@@ -1,0 +1,124 @@
+package com.harmonichq.oref
+
+import com.harmonichq.oref.ForecastAnswer.Stop
+import kotlinx.coroutines.runBlocking
+import org.junit.AfterClass
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
+import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+
+/**
+ * The refusals [ForecastSuggestion] ports against the vendored oref0's own, both given the same
+ * made-up inputs. oref0 allows a microbolus when it suggests one; its reason says which check it
+ * stopped at, so no case passes by another.
+ */
+class ForecastSuggestionOracleTest {
+    companion object {
+        private lateinit var oref0: Oref0
+
+        @BeforeClass @JvmStatic
+        fun start() = runBlocking { oref0 = Oref0.start() }
+
+        @AfterClass @JvmStatic
+        fun stop() = oref0.close()
+
+        private val NOW = Instant.parse("2026-03-10T22:00:00Z")
+        private val PROFILE = PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 8.0, 110.0)), insulinHours = 5.0)
+
+        private fun minutesAgo(m: Long): Instant = NOW - Duration.ofMinutes(m)
+
+        /** Ten hours of readings, the newest a minute old: level at [from], then in a straight line to [to] over the last hour. */
+        private fun glucose(from: Double, to: Double) = (120 downTo 0).map { back ->
+            Glucose(minutesAgo(back * 5L + 1), Math.round(to - (to - from) * minOf(back, 12) / 12.0).toDouble())
+        }
+
+        private fun List<Glucose>.newest(mgdl: Double) = dropLast(1) + last().copy(mgdl = mgdl)
+
+        private fun List<Glucose>.later(minutes: Long) = map { it.copy(time = it.time + Duration.ofMinutes(minutes)) }
+
+        /** Control-IQ's five-minute rows for ten hours: at the profile's rate, and at [rate] over the last [minutes]. */
+        private fun controlIq(rate: Double = 1.0, minutes: Long = 0) = (600L downTo 5L step 5).map {
+            BasalDelivery(minutesAgo(it), 5.0, if (it <= minutes) rate else 1.0, profileUnitsPerHour = 1.0)
+        }
+
+        private val RISE = glucose(150.0, 210.0)
+
+        private fun inputs(
+            glucose: List<Glucose> = RISE,
+            boluses: List<Bolus> = emptyList(),
+            basal: List<BasalDelivery> = controlIq(),
+            maxOnBoard: Double = 10.0,
+        ) = Oref0Inputs(NOW, glucose, boluses, basal, emptyList(), PROFILE, Oref0Settings(maxOnBoard, 4.0))
+    }
+
+    /** oref0 suggests nothing, for the reason [says], and the port stops at [stop]. */
+    private fun bothStop(stop: Stop, says: String, inputs: Oref0Inputs) = runBlocking {
+        val theirs = oref0.suggest(inputs)
+        assertEquals(theirs.reason, 0.0, theirs.smbUnits, 0.0)
+        assertTrue(theirs.reason, theirs.reason.contains(says))
+        assertEquals(ForecastAnswer.None(stop), ForecastSuggestion.at(inputs, theirs))
+    }
+
+    /** oref0 suggests nothing, for the reason [says], and the port, which reads Harmonic's forecast there, suggests a bolus. */
+    private fun onlyOref0Stops(says: String, inputs: Oref0Inputs) = runBlocking {
+        val theirs = oref0.suggest(inputs)
+        assertEquals(theirs.reason, 0.0, theirs.smbUnits, 0.0)
+        assertTrue(theirs.reason, theirs.reason.contains(says))
+        val ours = ForecastSuggestion.at(inputs, theirs)
+        assertTrue("$ours", ours is ForecastAnswer.Amount)
+    }
+
+    @Test
+    fun aPlainRiseIsAllowedByBoth() = runBlocking {
+        val theirs = oref0.suggest(inputs())
+        assertTrue(theirs.reason, theirs.smbUnits > 0)
+        val ours = ForecastSuggestion.at(inputs(), theirs)
+        assertTrue("$ours", ours is ForecastAnswer.Amount)
+    }
+
+    /**
+     * Every reading is 38. After a reading of 39 or more, oref0's meal step has already averaged a 38
+     * into it by the time either looks, and the low forecasts stop both instead.
+     */
+    @Test
+    fun aSensorsErrorValue() = bothStop(Stop.SENSOR_ERROR, "CGM is calibrating", inputs(glucose(38.0, 38.0)))
+
+    @Test
+    fun aReadingThirteenMinutesOld() = bothStop(Stop.READING_AGE, "BG data is too old", inputs(RISE.later(-12)))
+
+    @Test
+    fun aReadingSixMinutesAhead() = bothStop(Stop.READING_AGE, "BG data is too old", inputs(RISE.later(7)))
+
+    @Test
+    fun unchangedGlucose() = bothStop(Stop.GLUCOSE_UNCHANGED, "CGM data is unchanged", inputs(glucose(200.0, 200.0)))
+
+    @Test
+    fun aRiseOverAFifth() = bothStop(Stop.GLUCOSE_JUMPED, "maxDelta", inputs(RISE.newest(270.0)))
+
+    @Test
+    fun glucoseUnderTheLowThreshold() = bothStop(Stop.GLUCOSE_LOW, "<75", inputs(glucose(50.0, 74.0)))
+
+    @Test
+    fun insulinOnBoardOverMaxOnBoard() =
+        bothStop(Stop.OVER_MAX_ON_BOARD, "> max_iob", inputs(boluses = listOf(Bolus(minutesAgo(90), 1.0)), maxOnBoard = 0.2))
+
+    @Test
+    fun aBolusTwoMinutesAgo() =
+        bothStop(Stop.JUST_BOLUSED, "to microbolus again", inputs(boluses = listOf(Bolus(minutesAgo(2), 0.3))))
+
+    /** Both count the age to a tenth of a minute, so this one is 3.0 minutes old. */
+    @Test
+    fun aBolusThreeMinutesAndTwoSecondsAgo() =
+        bothStop(Stop.JUST_BOLUSED, "to microbolus again", inputs(boluses = listOf(Bolus(minutesAgo(3).minusSeconds(2), 0.3))))
+
+    @Test
+    fun oref0sLowForecastDoesNotStopThePort() =
+        onlyOref0Stops("minGuardBG 58<75", inputs(glucose(140.0, 150.0), basal = controlIq(rate = 5.0, minutes = 120)))
+
+    @Test
+    fun oref0sEventualBgUnderTargetDoesNotStopThePort() =
+        onlyOref0Stops("Eventual BG 89 < 110", inputs(glucose(170.0, 180.0), basal = controlIq(rate = 5.0, minutes = 120)))
+}

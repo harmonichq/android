@@ -1,6 +1,7 @@
 // Harmonic: oref0 (OpenAPS) as an advisor that cannot dose. See docs/oref0.md.
 // A plain Kotlin/JVM module, so its tests run oref0 in the same QuickJS the app
 // uses: quickjs-kt resolves to its JVM build here and to its Android build in the app.
+// Suggested boluses are worked out from harmonic-forecast (docs/adr/adr-177-forecast-suggestions.md).
 plugins {
     id 'java-library'
     id 'org.jetbrains.kotlin.jvm'
@@ -18,6 +19,7 @@ kotlin {
 }
 
 dependencies {
+    implementation project(':harmonic-forecast')
     // The pump's clock, which dates what the pump delivered (#181).
     api project(path: ':harmonic-clock')
     implementation 'io.github.dokar3:quickjs-kt:1.1.3'
@@ -48,3 +50,6 @@ tasks.named('test') {
     }
     maxHeapSize = '2g'
 }
+
+// CI runs `testDebugUnitTest` across modules; a plain JVM module has only `test`.
+tasks.register('testDebugUnitTest') { dependsOn 'test' }

@@ -120,10 +120,21 @@ class Oref0Test {
         assertTrue(s.reason, s.reason.contains("BG data is too old"))
     }
 
+    /** The profile's segment at 15:00, and the newest reading with its changes, on a rise of 2 mg/dL every 5 minutes. */
+    @Test
+    fun saysWhatItWasGiven() = runBlocking {
+        val s = oref0.suggest(inputs(line(110.0, 182.0)))
+        assertEquals(0.9, s.currentBasal!!, 0.0)
+        assertEquals(45.0, s.correctionFactor!!, 0.0)
+        assertEquals(110.0, s.target!!, 0.0)
+        assertEquals(GlucoseStatus(182.0, 2.0, 2.0, 2.0, NOW), s.glucoseStatus)
+    }
+
     @Test
     fun saysSoWhenThereIsNoGlucose() = runBlocking {
         val s = oref0.suggest(inputs(emptyList()))
         assertEquals(0.0, s.smbUnits, 0.0)
         assertEquals("No glucose reading to work from", s.error)
+        assertNull(s.glucoseStatus)
     }
 }

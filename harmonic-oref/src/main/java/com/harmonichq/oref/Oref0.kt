@@ -6,6 +6,7 @@ import com.harmonichq.oref.Json.double
 import com.harmonichq.oref.Json.doubles
 import com.harmonichq.oref.Json.obj
 import com.harmonichq.oref.Json.string
+import java.time.Instant
 
 /**
  * OpenAPS oref0 v0.7.1, unmodified, as an advisor: inputs in, oref0's suggestion out.
@@ -28,7 +29,7 @@ class Oref0 private constructor(private val runtime: Oref0Runtime) : AutoCloseab
         suspend fun start(): Oref0 = Oref0(Oref0Runtime.start())
 
         private fun toJson(inputs: Oref0Inputs): String {
-            fun ms(i: java.time.Instant) = JsonPrimitive(i.toEpochMilli())
+            fun ms(i: Instant) = JsonPrimitive(i.toEpochMilli())
             val o = JsonObject()
             o.add("now", ms(inputs.now))
             o.add("glucose", Json.array(inputs.glucose.map { g ->
@@ -75,6 +76,7 @@ class Oref0 private constructor(private val runtime: Oref0Runtime) : AutoCloseab
         private fun read(answer: JsonObject, log: List<String>): Oref0Suggestion {
             val s = answer.obj("suggestion") ?: JsonObject()
             val preds = s.obj("predBGs")
+            val profile = answer.obj("profile")
             val rate = s.double("rate")
             val minutes = s.double("duration")
             return Oref0Suggestion(
@@ -97,6 +99,20 @@ class Oref0 private constructor(private val runtime: Oref0Runtime) : AutoCloseab
                 carbsReq = s.double("carbsReq")?.let { g ->
                     CarbsReq(Math.round(g).toInt(), CARBS_WITHIN.find(s.string("reason") ?: "")?.groupValues?.get(1)?.toInt())
                 },
+                currentBasal = profile?.double("current_basal"),
+                correctionFactor = profile?.double("sens"),
+                target = profile?.double("min_bg"),
+                glucoseStatus = answer.obj("glucoseStatus")?.let(::glucoseStatus),
+            )
+        }
+
+        private fun glucoseStatus(o: JsonObject): GlucoseStatus? {
+            return GlucoseStatus(
+                glucose = o.double("glucose") ?: return null,
+                delta = o.double("delta") ?: return null,
+                shortAvgDelta = o.double("short_avgdelta") ?: return null,
+                longAvgDelta = o.double("long_avgdelta") ?: return null,
+                time = Instant.ofEpochMilli((o.double("date") ?: return null).toLong()),
             )
         }
     }
