@@ -101,7 +101,7 @@ internal class ReadingStore(
         // Kept by SQLite for AUTOINCREMENT, and not lowered when rows are deleted. No row yet: none was given out.
         val highest = db.rawQuery("SELECT seq FROM sqlite_sequence WHERE name = '$TABLE'", null)
             .use { c -> if (c.moveToFirst()) c.getLong(0) else 0 }
-        // A mark from before the database started again, as after a restore: it says nothing about these numbers.
+        // A mark from before the database started again, as when Android deletes a damaged one: it says nothing about these numbers.
         val from = if (mark > highest) 0 else mark
         val now = clock()
         var next = highest

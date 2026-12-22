@@ -270,7 +270,7 @@ class PumpFirstTest {
     @Test fun `a mark higher than any number given out starts over`() {
         Glucose.fromPump(context, (1..9).map { reading(t0 - it * 5 * min, 100 + it) })
         val old = after(0).nextMark
-        // The database starts again, as after a restore from a backup, which leaves it out.
+        // The database starts again, as when Android deletes a damaged one.
         Glucose.useForTesting(null, null)
         context.deleteDatabase(DB)
         useStore()
