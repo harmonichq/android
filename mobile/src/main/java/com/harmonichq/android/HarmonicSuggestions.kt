@@ -27,8 +27,10 @@ import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose as Feed
 import com.harmonichq.glucose.GlucoseFeed
+import com.harmonichq.oref.CarbsAnswer
 import com.harmonichq.oref.CarbsChange
 import com.harmonichq.oref.CarbsLive
+import com.harmonichq.oref.CarbsRequired
 import com.harmonichq.oref.Change
 import com.harmonichq.oref.LastBolus
 import com.harmonichq.oref.ForecastAnswer
@@ -47,6 +49,7 @@ import com.harmonichq.oref.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Suggestion
+import com.harmonichq.ui.now.mgdlText
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.jwoglom.controlx2.Prefs
@@ -83,8 +86,8 @@ import kotlin.math.roundToInt
 /**
  * Suggested boluses on the phone, for as long as CommService runs: CommService starts it, hands it
  * every pump message, and stops it. At each new Dexcom reading it asks the pump whether Control-IQ's
- * Sleep is on, for its last bolus, its On board, its clock and whether a bolus is running, then asks
- * oref0 for Carbs needed and works the bolus out from Harmonic's own forecast ([Suggestions] decides what that does). A bolus
+ * Sleep is on, for its last bolus, its On board, its clock and whether a bolus is running, then works
+ * Carbs needed and the bolus out from Harmonic's own forecast ([Suggestions] decides what that does). A bolus
  * starting, from any source, withdraws the live suggestion at once (issue #85), and its reading is
  * worked out again when the pump turns out to have rejected it ([historyStored], issue #177). The
  * live suggestion shows on Now ([shown]) and in a notification that alerts once when it starts,
@@ -95,11 +98,11 @@ import kotlin.math.roundToInt
  * It never doses by itself: Deliver, on Now or the notification, sends one bolus through
  * Harmonic's bolus layer, only while that amount is still the live one.
  *
- * Carbs needed rides on the same answers ([shownCarbs]): oref0's carbs while its forecast goes low
+ * Carbs needed rides on the same readings ([shownCarbs]): the carbs to eat while the forecast goes low
  * even with the basal cut, on Now and in its own notification on the same channel, which alerts once
- * when it starts. Dismiss hides it until oref0 stops asking, or asks for well over that; it doses nothing.
+ * when it starts. Dismiss hides it until a reading asks for none, or for well over that; it doses nothing.
  *
- * oref0 is asked whatever the two switches say: a switch gates its own card and notification alone
+ * Both are worked out whatever the two switches say: a switch gates its own card and notification alone
  * (#166). What was last worked out stands for its row and page on Now ([standing]). An answer, and both
  * runs, end ten minutes after the reading they used, or once the pump is not connected,
  * at the next look ([expire]); an old one is off Now at once.
@@ -128,6 +131,7 @@ object HarmonicSuggestions {
         val log: (Context) -> PumpLog = AdvisorHistory::log,
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<Oref0Inputs> = AdvisorHistory::inputs,
         val ask: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
+        val carbsNeeded: (Oref0Inputs, Double?) -> CarbsAnswer = CarbsRequired::at,
         val workOut: (Oref0Inputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
     )
 
@@ -135,6 +139,7 @@ object HarmonicSuggestions {
     private var suggestions = suggestions()
     private fun suggestions() = Suggestions(
         ask = { outside.ask(it) },
+        carbsNeeded = { inputs, onBoard -> outside.carbsNeeded(inputs, onBoard) },
         workOut = { inputs, onBoard, carbsAsked -> outside.workOut(inputs, onBoard, carbsAsked) },
         goodFor = Duration.ofMillis(ForecastNow.GOOD_FOR_MS),
     )
@@ -153,7 +158,7 @@ object HarmonicSuggestions {
         Settings.forget()
     }
 
-    /** Held while oref0 is being asked, so [standing] never asks beside a reading. */
+    /** Held while an answer is being worked out, so [standing] never works one out beside a reading. */
     private var asking = Mutex()
 
     /** The last Sleep answer from the pump, and when it came. */
@@ -300,7 +305,7 @@ object HarmonicSuggestions {
         record(app, "dismissed", live)
     }
 
-    /** Dismiss on Carbs needed, from Now or the notification: hides it until oref0 stops asking, or asks for well over that. */
+    /** Dismiss on Carbs needed, from Now or the notification: hides it until a reading asks for none, or for well over that. */
     suspend fun dismissCarbs(context: Context, id: String) {
         val app = context.applicationContext
         val live = lock.withLock { if (suggestions.dismissCarbs(id)) suggestions.carbs else null } ?: return
@@ -415,7 +420,7 @@ object HarmonicSuggestions {
 
     private fun cannot(why: String) = Result.failure<Oref0Suggestion>(IllegalStateException(why))
 
-    /** The pump's clock, measured since [asked] (#86); null without an answer, and oref0 is not asked. */
+    /** The pump's clock, measured since [asked] (#86); null without an answer, and nothing is worked out. */
     private fun clock(app: Context, asked: Long) =
         HarmonicData.pumpClock(app).takeIf { clock -> clock.measuredAt?.let { it.toEpochMilli() >= asked } == true }
 
@@ -547,12 +552,12 @@ object HarmonicSuggestions {
 
     /** Shows the live Carbs needed on Now and in its notification, or takes both away, as [show] does. */
     private fun showCarbs(app: Context, alert: Boolean = false) {
-        val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.headingTo, it.lowInMinutes) }
+        val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.needed.headingTo, it.needed.lowInMinutes) }
         drawnCarbs = c
         val nm = NotificationManagerCompat.from(app)
         if (c == null) return nm.cancel(CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val detail = listOfNotNull(c.headingTo?.let { "Heading to $it" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
+        val detail = listOfNotNull(c.headingTo?.let { "Heading to ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.bolus_icon)
             .setContentTitle("Carbs needed ${c.grams} g")
@@ -572,9 +577,9 @@ object HarmonicSuggestions {
         nm.notify(CARBS_NOTIFICATION_ID, n)
     }
 
-    /** One line of Carbs needed's record, beside the suggestions': what happened, the grams, and oref0's answer. */
+    /** One line of Carbs needed's record, beside the suggestions': what happened, the grams, and what they came from. */
     private fun recordCarbs(app: Context, kind: String, live: CarbsLive) = runCatching {
-        val a = live.answer
+        val n = live.needed
         SuggestionRecord.append(app, JSONObject().apply {
             put("t", outside.now().toEpochMilli())
             put("what", "carbs")
@@ -582,16 +587,21 @@ object HarmonicSuggestions {
             put("id", live.id)
             put("kind", kind)
             put("grams", live.grams)
-            put("lowInMinutes", live.lowInMinutes)
-            put("bg", a.bg)
-            put("iob", a.iob)
-            put("cob", a.cob)
-            put("eventualBg", a.eventualBg)
-            put("reason", a.reason)
+            put("lowInMinutes", n.lowInMinutes)
+            put("headingTo", n.headingTo)
+            put("bloodSugar", n.bloodSugar)
+            put("onBoard", n.onBoard)
+            put("carbsOnBoard", n.carbsOnBoard)
+            put("carbsEntered", n.carbsEntered)
+            put("line", JSONArray(n.line))
+            put("lowThreshold", n.lowThreshold)
+            put("basalRate", n.basalRate)
+            put("correctionFactor", n.correctionFactor)
+            put("carbRatio", n.carbRatio)
         })
     }.onFailure { Timber.e(it, "HarmonicSuggestions: carbs needed not recorded") }
 
-    /** A pre-bolus was sent (#54): oref0's answer and its suggestions end now, and none is offered while it is pending. */
+    /** A pre-bolus was sent (#54): the answer and its suggestions end now, and none is offered while it is pending. */
     fun preBolusSent(context: Context) = end(context.applicationContext, suggestions::end)
 
     /** Ends [what] now, as a reading that suggests nothing would. */

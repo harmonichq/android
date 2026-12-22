@@ -161,7 +161,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
         }
 
         /** Dexcom gives no number under 40 or over 400. */
-        fun numberOf(r: GlucoseReading) = r.mgdl?.toString() ?: if (r.bound == Bound.BELOW) "<40" else ">400"
+        fun numberOf(r: GlucoseReading) = r.mgdl?.toString() ?: if (r.bound == Bound.BELOW) UNDER_40 else ">400"
 
         /** The arrow's turn from pointing right, in degrees clockwise; null with no trend. */
         fun arrowDegrees(trend: Trend?): Float? = when (trend) {

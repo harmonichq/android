@@ -85,7 +85,7 @@ private fun Said(s: Shown) = HarmonicCard {
         HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
         Row(Modifier.padding(top = 12.dp)) {
             if (a.carbsNeeded > 0) {
-                Figure("Heading to", a.headingTo?.toString(), "mg/dL", Modifier.weight(1f))
+                Figure("Heading to", a.headingTo?.let(::mgdlText), "mg/dL", Modifier.weight(1f))
                 Figure("Low in", a.lowInMinutes?.toString(), "min", Modifier.weight(1f))
             } else {
                 Figure("Lowest in the next 2 h", a.lowest?.toString(), "mg/dL", Modifier.weight(1f))

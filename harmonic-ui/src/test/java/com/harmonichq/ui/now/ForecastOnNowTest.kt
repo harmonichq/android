@@ -165,7 +165,7 @@ class ForecastOnNowTest {
         }
     }
 
-    /** With no forecast yet, its figures are blank and oref0's carbs still stand. */
+    /** With no forecast yet, its figures are blank and Carbs needed still stands. */
     @Test
     fun missingFiguresAreLeftBlank() {
         open(inRange().copy(forecast = needingCarbs().copy(lowest = null, stillNeeded = null, bolusInsulinActing = null, line = null), forecastOnChart = true))
@@ -191,6 +191,18 @@ class ForecastOnNowTest {
         open(inRange().copy(readings = day(62).dropLast(1) + low, forecast = noBolus().copy(bloodSugar = 40, lowest = 20)))
         openPage()
         shown("Heading below target"); shown("<40 mg/dL"); none("40 mg/dL")
+    }
+
+    /** The page behind the Carbs needed card says its Heading to as the card does. */
+    @Test
+    fun headingToUnder40ReadsUnder40OnThePage() {
+        open(inRange().copy(forecast = needingCarbs().copy(headingTo = 40)))
+        openPage()
+        shown("40 mg/dL")
+        for (under in listOf(39, -50)) {
+            show(inRange().copy(forecast = needingCarbs().copy(headingTo = under)))
+            shown("<40 mg/dL"); none("$under mg/dL")
+        }
     }
 
     /** Ten minutes after the reading it used, an answer is off Now and off its page, with its forecast. */

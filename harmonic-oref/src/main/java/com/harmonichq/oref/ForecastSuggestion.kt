@@ -48,7 +48,7 @@ sealed interface ForecastAnswer {
     }
 
     enum class Cause {
-        /** Working it out threw, or asking oref0 whether carbs are needed did. */
+        /** Working it out, or whether carbs are needed, threw. */
         FAILED,
         /** There is no On board figure, no reading, or no usable profile segment for the time of day. */
         VALUE_MISSING,
@@ -63,7 +63,7 @@ sealed interface ForecastAnswer {
  * The bolus to suggest at a reading, worked out from Harmonic's own forecast
  * (docs/adr/adr-177-forecast-suggestions.md). It cannot dose: only his Deliver sends one.
  *
- * It reads nothing of oref0's but whether carbs are asked for. oref0's refusals are ported here, each beside its line in the
+ * It reads nothing of oref0's answer. oref0's refusals are ported here, each beside its line in the
  * vendored `determine-basal.js`. Not ported:
  * - Sensor noise and the calibration record (lines 174 and 189): Harmonic sends oref0 neither.
  * - The two exits for a temp basal that does not match its history (lines 380 to 391): they check
@@ -86,7 +86,7 @@ object ForecastSuggestion {
     /**
      * The answer for [inputs], with the pump's last bolus counted in them. [onBoard] is the pump's own
      * On board figure at the reading, in units, or null when it is not known; [carbsAsked] whether
-     * carbs are needed at this same reading, dismissed or not.
+     * carbs are needed at this same reading ([CarbsRequired]), dismissed or not.
      */
     fun at(inputs: Oref0Inputs, onBoard: Double?, carbsAsked: Boolean): ForecastAnswer = try {
         answer(inputs, onBoard, carbsAsked)
@@ -95,58 +95,84 @@ object ForecastSuggestion {
     }
 
     private fun answer(inputs: Oref0Inputs, onBoard: Double?, carbsAsked: Boolean): ForecastAnswer {
-        val missing = ForecastAnswer.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
-        if (onBoard == null) return missing
-        val status = GlucoseStatus.of(inputs.glucose) ?: return missing
-        val scheduled = Scheduled.at(inputs.now, inputs.profile) ?: return missing
+        val basis = basis(inputs, onBoard) { return ForecastAnswer.NoAnswer(it) }
+        val status = basis.status
+        val scheduled = basis.scheduled
         val correctionFactor = scheduled.correctionFactor
         val target = scheduled.target
-        if (correctionFactor <= 0) return ForecastAnswer.NoAnswer(ForecastAnswer.Cause.CORRECTION_FACTOR)
-        val forecast = forecast(inputs)
-        if (forecast == null || !forecast.warmedUp) return ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP)
 
         val maxOnBoard = inputs.settings.maxIob
-        val lowest = forecast.ahead.min()
+        val lowest = basis.line.min()
         val acting = inputs.boluses.sumOf { it.units * shareStillToAct(minutes(it.time, inputs.now)) }
         val needed = (lowest - target) / correctionFactor - acting
         // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
-        val capped = round(min(needed, maxOnBoard - onBoard), 1000)
+        val capped = round(min(needed, maxOnBoard - basis.onBoard), 1000)
         val amount = min(capped / 2, largest(scheduled.basalRate, inputs.settings))
         val hundredths = floor(amount * 20).toInt() * 5
 
         val bolusWait = inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
-        val figures = ForecastAnswer.Figures(lowest, max(0.0, needed), acting, forecast.ahead, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait)
+        val figures = ForecastAnswer.Figures(lowest, max(0.0, needed), acting, basis.line, status.glucose, target, correctionFactor, basis.onBoard >= maxOnBoard, bolusWait)
             .takeUnless { lowest.isNaN() }
 
         val glucose = status.glucose
-        val newest = inputs.glucose.maxBy { it.time }
-        val readingAge = round(minutes(status.time, inputs.now), 10)
-        val lowThreshold = target - 0.5 * (target - 40) // line 329
-        val stop = when {
-            // Line 174, the newest reading itself, and a newest reading with no value.
-            inputs.newestHasNoValue || isSensorError(glucose) || isSensorError(newest.mgdl) -> ForecastAnswer.Stop.SENSOR_ERROR
-            // Lines 150 and 187.
-            readingAge > 12 || readingAge < -5 -> ForecastAnswer.Stop.READING_AGE
-            // Line 178.
-            glucose > 60 && status.delta == 0.0 && status.shortAvgDelta > -1 && status.shortAvgDelta < 1 &&
-                status.longAvgDelta > -1 && status.longAvgDelta < 1 -> ForecastAnswer.Stop.GLUCOSE_UNCHANGED
+        val stop = basis.unusable ?: when {
             // Lines 166 and 870 to 879.
             maxOf(status.delta, status.shortAvgDelta, status.longAvgDelta) > 0.2 * glucose -> ForecastAnswer.Stop.GLUCOSE_JUMPED
             // Not oref0's: it is not told what the pump rejected.
-            !newest.accepted -> ForecastAnswer.Stop.READING_REJECTED
+            !inputs.glucose.maxBy { it.time }.accepted -> ForecastAnswer.Stop.READING_REJECTED
             // Not oref0's: insulin and carbs are never offered together.
             carbsAsked -> ForecastAnswer.Stop.CARBS_ASKED
             // Line 1076.
-            glucose <= lowThreshold -> ForecastAnswer.Stop.GLUCOSE_LOW
+            glucose <= scheduled.lowThreshold -> ForecastAnswer.Stop.GLUCOSE_LOW
             // In place of lines 862 and 930. No figures: the lowest is not a number.
-            figures == null || lowest < lowThreshold -> ForecastAnswer.Stop.FORECAST_LOW
+            figures == null || lowest < scheduled.lowThreshold -> ForecastAnswer.Stop.FORECAST_LOW
             // Line 1045.
-            onBoard > maxOnBoard -> ForecastAnswer.Stop.OVER_MAX_ON_BOARD
+            basis.onBoard > maxOnBoard -> ForecastAnswer.Stop.OVER_MAX_ON_BOARD
             bolusWait -> ForecastAnswer.Stop.JUST_BOLUSED
             hundredths < Suggestions.MIN_HUNDREDTHS -> ForecastAnswer.Stop.TOO_SMALL
             else -> null
         }
         return if (stop != null) ForecastAnswer.None(stop, figures) else ForecastAnswer.Amount(hundredths, figures!!)
+    }
+
+    /**
+     * What Carbs needed and a suggested bolus are both worked out from. [unusable] is why the reading
+     * says nothing about glucose, null when it does: oref0 stops there before it works out either.
+     */
+    internal class Basis(
+        /** The pump's own On board, in units. */
+        val onBoard: Double,
+        val status: GlucoseStatus,
+        val scheduled: Scheduled,
+        /** Harmonic's forecasts 5, 10 and so on to 120 minutes ahead, in mg/dL. */
+        val line: List<Double>,
+        val unusable: ForecastAnswer.Stop?,
+    )
+
+    /** The [Basis] for [inputs]; [none] is told why there is none. */
+    internal inline fun basis(inputs: Oref0Inputs, onBoard: Double?, none: (ForecastAnswer.Cause) -> Nothing): Basis {
+        if (onBoard == null) none(ForecastAnswer.Cause.VALUE_MISSING)
+        val status = GlucoseStatus.of(inputs.glucose) ?: none(ForecastAnswer.Cause.VALUE_MISSING)
+        val scheduled = Scheduled.at(inputs.now, inputs.profile) ?: none(ForecastAnswer.Cause.VALUE_MISSING)
+        if (scheduled.correctionFactor <= 0) none(ForecastAnswer.Cause.CORRECTION_FACTOR)
+        val forecast = forecast(inputs)
+        if (forecast == null || !forecast.warmedUp) none(ForecastAnswer.Cause.NOT_WARMED_UP)
+        return Basis(onBoard, status, scheduled, forecast.ahead, unusable(inputs, status))
+    }
+
+    private fun unusable(inputs: Oref0Inputs, status: GlucoseStatus): ForecastAnswer.Stop? {
+        val glucose = status.glucose
+        val readingAge = round(minutes(status.time, inputs.now), 10)
+        return when {
+            // Line 174, the newest reading itself, and a newest reading with no value.
+            inputs.newestHasNoValue || isSensorError(glucose) || isSensorError(inputs.glucose.maxBy { it.time }.mgdl) -> ForecastAnswer.Stop.SENSOR_ERROR
+            // Lines 150 and 187.
+            readingAge > 12 || readingAge < -5 -> ForecastAnswer.Stop.READING_AGE
+            // Line 178.
+            glucose > 60 && status.delta == 0.0 && status.shortAvgDelta > -1 && status.shortAvgDelta < 1 &&
+                status.longAvgDelta > -1 && status.longAvgDelta < 1 -> ForecastAnswer.Stop.GLUCOSE_UNCHANGED
+            else -> null
+        }
     }
 
     /** 38 is how some sensors' software writes a failure. */
@@ -216,7 +242,7 @@ object ForecastSuggestion {
         profile.basalRateAt(time.atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute })!!
 
     /** The share of a bolus still to act this many [minutes] after it was given. */
-    private fun shareStillToAct(minutes: Double): Double {
+    internal fun shareStillToAct(minutes: Double): Double {
         val next = CURVE.indexOfFirst { it.first > minutes }
         if (next == -1) return 0.0
         val (startMinute, startShare) = CURVE[next - 1]
@@ -224,10 +250,10 @@ object ForecastSuggestion {
         return startShare + (endShare - startShare) * (minutes - startMinute) / (endMinute - startMinute)
     }
 
-    private fun minutes(from: Instant, to: Instant): Double = Duration.between(from, to).toMillis() / 60_000.0
+    internal fun minutes(from: Instant, to: Instant): Double = Duration.between(from, to).toMillis() / 60_000.0
 
     /** To one part in [scale], a half up, as oref0's JavaScript rounds. */
-    private fun round(value: Double, scale: Int): Double = Math.round(value * scale) / scale.toDouble()
+    internal fun round(value: Double, scale: Int): Double = Math.round(value * scale) / scale.toDouble()
 
     /** One run of the pump's controller. */
     private val CYCLE: Duration = Duration.ofMinutes(5)

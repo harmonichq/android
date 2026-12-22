@@ -350,7 +350,7 @@ private fun SuggestionCard(s: Suggestion, deliverable: Boolean, link: NowLink, p
 }
 
 /**
- * Carbs needed, in the Suggested card's place and shape: "Carbs needed" over oref0's grams,
+ * Carbs needed, in the Suggested card's place and shape: "Carbs needed" over its grams,
  * Dismiss and Log, teal, which opens Log carbs with the grams in; under them Heading to and Low in.
  */
 @Composable
@@ -358,7 +358,7 @@ private fun CarbsCard(c: CarbsNeeded, link: NowLink, panels: NowPanels, onForeca
     title = "Carbs needed", amount = c.grams.toString(), unit = "g",
     onDismiss = { link.dismiss(c) }, action = "Log", kind = ButtonKind.MealTinted, enabled = true, onAction = { panels.openLog(c) }, onForecast = onForecast,
 ) {
-    Figure("Heading to", c.headingTo?.toString(), "mg/dL", Modifier.weight(1f))
+    Figure("Heading to", c.headingTo?.let(::mgdlText), "mg/dL", Modifier.weight(1f))
     Figure("Low in", c.lowInMinutes?.toString(), "min", Modifier.weight(1f))
 }
 
