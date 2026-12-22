@@ -230,12 +230,12 @@ object HarmonicSuggestions {
     fun historyStored() {
         scope?.launch {
             val app = appContext ?: return@launch
-            runCatching { asking.withLock { workOutRejected(app) } }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }
+            runCatching {
+                // The next reading may be being worked out, for seconds: what this ends does not wait for it.
+                lock.withLock { endRejected(app) }
+                asking.withLock { if (lock.withLock { endRejected(app) }) onReading(app) }
+            }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }
         }
-    }
-
-    private suspend fun workOutRejected(app: Context) {
-        if (lock.withLock { endRejected(app) }) onReading(app)
     }
 
     /**

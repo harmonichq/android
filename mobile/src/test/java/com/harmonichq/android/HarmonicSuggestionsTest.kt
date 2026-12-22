@@ -745,6 +745,21 @@ class HarmonicSuggestionsTest {
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
     }
 
+    @Test fun `a rejected reading's suggestion is gone while the next reading is worked out`() {
+        reading()
+        val shown = HarmonicSuggestions.shown!!
+        val rejected = pumpTime()
+        later(0, 30)
+        onBoard = null // the pump keeps the next reading waiting
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("the pump asked again") { pumpAsked.get() == 2 }
+        fetchRejection(1, rejected)
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.shown == null }
+        assertNull(deliver(shown))
+        assertEquals("still waiting", 1, asked.get())
+        assertTrue(bolusesSent.isEmpty())
+    }
+
     @Test fun `a rejected reading's suggestion is gone though it cannot be worked out again`() {
         reading()
         val shown = HarmonicSuggestions.shown!!
