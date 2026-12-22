@@ -91,28 +91,45 @@ data class OutcomePattern(
 
 data class Analyze(val basal: List<BasalSlot> = emptyList(), val icBlocks: List<IcBlock> = emptyList())
 
-/** One `analyze.basal` half-hour slot: [slot] is its index, start minute ÷ 30. */
+/**
+ * One `analyze.basal` half-hour slot: [slot] is its index, start minute ÷ 30. [assertsMove] is whether it stages
+ * a move to [recommended]; without one, it may still disagree with [current]. [estimate] is null only with a move:
+ * recurring lows lower a slot that has too few nights to measure.
+ */
 data class BasalSlot(
     val slot: Int,
     val current: Double,
-    val recommended: Double,
+    val recommended: Double?,
     val days: Int,
-    val estimate: Estimate,
+    val assertsMove: Boolean,
+    val estimate: Estimate?,
     val nightRoster: List<Night>,
 )
 
-data class Estimate(val value: Double, val lo: Double, val hi: Double, val wide: Boolean = false)
+/**
+ * A value in its range. [margin] is how far the range reaches either way, in percent of the value:
+ * half its width, unless whoever worked the range out knows better. None when the value is nothing.
+ */
+data class Estimate(
+    val value: Double,
+    val lo: Double,
+    val hi: Double,
+    val margin: Double? = if (value > 0) (hi - lo) / 2 / value * 100 else null,
+) {
+    fun includes(programmed: Double) = programmed in lo..hi
+}
 
 /** One night the slot's estimate counts: `evidence.night_roster`. */
 data class Night(val date: String, val deliveredRate: Double)
 
-/** One `analyze.ic_blocks` carb-ratio block. Its runs are `evidence.counted_runs`. */
+/** One `analyze.ic_blocks` carb-ratio block with an estimate, [assertsMove] as a [BasalSlot]'s. Its runs are `evidence.counted_runs`. */
 data class IcBlock(
     val blockId: Int,
     val startMin: Int,
     val endMin: Int,
     val currentValues: List<Double>,
-    val recommended: Double,
+    val recommended: Double?,
+    val assertsMove: Boolean,
     val estimate: Estimate,
     val countedRuns: List<MealRun>,
 )

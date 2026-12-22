@@ -7,6 +7,7 @@ import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.Glucose as Feed
+import com.harmonichq.suggestions.CapturedProfile
 import com.harmonichq.suggestions.Glucose
 import com.harmonichq.suggestions.SuggestionHistory
 import com.harmonichq.suggestions.SuggestionInputs
@@ -50,6 +51,13 @@ object AdvisorHistory {
     } catch (e: Exception) {
         Timber.e(e, "AdvisorHistory: the history could not be read")
         Result.failure(IllegalStateException("Could not read the pump's history"))
+    }
+
+    /** The pump's active profile as last captured, or null when there is none to read. It reads a database: call it off the main thread. */
+    fun profile(app: Context): CapturedProfile? = HarmonicData.storeFile(app).takeIf { it.exists() }?.let { file ->
+        runCatching {
+            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db -> SuggestionHistory.latestProfile { sql, args -> rows(db, sql, args) } }
+        }.onFailure { Timber.w(it, "AdvisorHistory: the profile could not be read") }.getOrNull()
     }
 
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */

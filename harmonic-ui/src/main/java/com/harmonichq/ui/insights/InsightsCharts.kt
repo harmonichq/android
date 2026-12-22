@@ -119,21 +119,21 @@ internal fun PatternChart(traces: Traces, tone: Tone, modifier: Modifier = Modif
 }
 
 /**
- * An open setting's evidence: one dot per night (or meal run), stacked where they meet, the
+ * An open setting's evidence: one dot per night (or meal run, or test), stacked where they meet, the
  * estimate's range as a band with the estimate on it, and the programmed value dotted.
  */
 @Composable
-internal fun EstimatePlot(s: SettingSuggestion, modifier: Modifier = Modifier) {
+internal fun EstimatePlot(s: SettingSuggestion, estimate: Estimate, modifier: Modifier = Modifier) {
     val text = rememberTextMeasurer()
     Canvas(modifier) {
         val dp = density
-        val top = (s.dots + s.current + s.estimate.hi).max() * 1.05
-        val step = listOf(0.5, 1.0, 2.0, 5.0, 10.0, 20.0).first { top / it < 4 }
+        val top = (s.dots + s.current + estimate.hi).max() * 1.05
+        val step = listOf(0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0).first { top / it < 4 }
         val x = { v: Double -> (6 * dp + (size.width - 12 * dp) * v / top).toFloat() }
-        drawRoundRect(HarmonicColors.Primary.copy(alpha = 0.2f), Offset(x(s.estimate.lo), 34 * dp), Size(x(s.estimate.hi) - x(s.estimate.lo), 34 * dp), CornerRadius(6 * dp))
-        drawLine(HarmonicColors.Primary, Offset(x(s.estimate.value), 24 * dp), Offset(x(s.estimate.value), 68 * dp), 2 * dp)
+        drawRoundRect(HarmonicColors.Primary.copy(alpha = 0.2f), Offset(x(estimate.lo), 34 * dp), Size(x(estimate.hi) - x(estimate.lo), 34 * dp), CornerRadius(6 * dp))
+        drawLine(HarmonicColors.Primary, Offset(x(estimate.value), 24 * dp), Offset(x(estimate.value), 68 * dp), 2 * dp)
         drawLine(HarmonicColors.Meta, Offset(x(s.current), 24 * dp), Offset(x(s.current), 68 * dp), 1.5f * dp, pathEffect = PathEffect.dashPathEffect(floatArrayOf(2 * dp, 4 * dp)))
-        textAt(text, "Estimate", x(s.estimate.value), 16 * dp, label(13, HarmonicColors.Primary, FontWeight.Medium))
+        textAt(text, "Estimate", x(estimate.value), 16 * dp, label(13, HarmonicColors.Primary, FontWeight.Medium))
         textAt(text, "Current", x(s.current), 16 * dp, label(13))
         // Each dot takes the lowest place no earlier dot within its width holds.
         val placed = mutableListOf<Pair<Float, Int>>()
@@ -142,7 +142,7 @@ internal fun EstimatePlot(s: SettingSuggestion, modifier: Modifier = Modifier) {
             var level = 0
             while (placed.any { it.second == level && kotlin.math.abs(it.first - cx) < 8 * dp }) level++
             placed += cx to level
-            val inRange = v in s.estimate.lo..s.estimate.hi
+            val inRange = v in estimate.lo..estimate.hi
             drawCircle(if (inRange) HarmonicColors.Ink else DotOut, 4 * dp, Offset(cx, (58 - 11 * level) * dp))
         }
         drawLine(HarmonicColors.Rule, Offset(0f, 68 * dp), Offset(size.width, 68 * dp), dp)

@@ -26,6 +26,7 @@ import logging
 import os
 import uuid
 from contextlib import ExitStack, contextmanager
+from typing import Optional
 
 from fastapi import BackgroundTasks, HTTPException, Request
 
@@ -108,26 +109,35 @@ def _row(r: dict) -> dict:
     }
 
 
-def _estimate(e: dict) -> dict:
-    return {"value": e["value"], "lo": e["lo"], "hi": e["hi"], "wide": bool(e.get("wide"))}
+# The nights or meal runs an estimate needs: the engine prints no carb ratio from fewer
+# (``IcConfig.min_runs``), and the range of one or two is no measure of how well it is known.
+# From here up the engine's ``wide`` says only that a range is broad, as its own width does.
+_MIN_SAMPLES = 3
+
+
+def _estimate(b: dict, samples: int) -> Optional[dict]:
+    """The engine's estimate for this slot or block, from its ``samples``; none from too few."""
+    e = {k: b["estimate"][k] for k in ("value", "lo", "hi")}
+    return e if samples >= _MIN_SAMPLES and None not in e.values() else None
 
 
 def _slot(b: dict) -> dict:
-    """``stagedSlots``: a basal slot the engine stages a move for, with its nights."""
+    """A basal slot, with its estimate if it has one, its nights, and whether it stages a move.
+    Recurring lows stage one with no estimate: one step down where there are no clean nights."""
     return {
         "slot": b["slot"], "current": b["current"], "recommended": b["recommended"], "days": b["days"],
-        "estimate": _estimate(b["estimate"]),
+        "asserts_move": b["asserts_move"], "estimate": _estimate(b, b["days"]),
         "night_roster": [{"date": n["date"], "delivered_rate": n["delivered_rate"]}
                          for n in b["evidence"]["night_roster"]],
     }
 
 
 def _block(b: dict) -> dict:
-    """``icBlocks``: a carb-ratio block the engine stages a move for, with its runs."""
+    """A carb-ratio block, with its estimate if it has one, its runs, and whether it stages a move."""
     return {
         "block_id": b["block_id"], "start_min": b["start_min"], "end_min": b["end_min"],
         "current_values": b["current_values"], "recommended": b["recommended"],
-        "estimate": _estimate(b["estimate"]),
+        "asserts_move": b["asserts_move"], "estimate": _estimate(b, b["n_runs"]),
         "counted_runs": [{"true_ic": run["true_ic"]} for run in b["evidence"]["counted_runs"]],
     }
 
@@ -197,7 +207,7 @@ def _digest(store_path: str) -> str:
     store's revision and not its recorded data's, so the difference counts them."""
     with kept.snapshot(store_path) as store:
         follow_up = store.input_data_revision() - store.recorded_data_revision()
-        return f"insights-v1 {kept.Finished(store_path, store).all()} {follow_up}"
+        return f"insights-v2 {kept.Finished(store_path, store).all()} {follow_up}"
 
 
 def saved(store_path: str) -> str:
@@ -320,8 +330,11 @@ def _parts(routes, made: dict):
                      "outcome_patterns": [{"key": p["key"], "title": p["title"], "collapse": p.get("collapse"),
                                            "action": p.get("action"), "wide": bool(p.get("wide"))}
                                           for p in found["outcome_patterns"]]},
-        "analyze": {"basal": [_slot(b) for b in analysis["basal"] if b.get("asserts_move")],
-                    "ic_blocks": [_block(b) for b in analysis["ic_blocks"] if b.get("asserts_move")]},
+        # A part with neither an estimate nor a move says nothing; one with no programmed value has nothing to hold it to.
+        "analyze": {"basal": [s for s in map(_slot, analysis["basal"])
+                              if s["current"] is not None and (s["asserts_move"] or s["estimate"])],
+                    # A carb ratio's move always has its estimate (``ic_asserts_move``).
+                    "ic_blocks": [b for b in map(_block, analysis["ic_blocks"]) if b["current_values"] and b["estimate"]]},
         "cases": cases,
         "changes": {
             "active_id": admission.get("active_id"), "active_kind": admission.get("active_kind"),

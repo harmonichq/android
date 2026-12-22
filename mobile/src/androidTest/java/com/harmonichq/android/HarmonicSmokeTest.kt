@@ -89,8 +89,8 @@ class HarmonicSmokeTest {
             open("Overview", "98.6", "Climb by meal size", "Basal estimate", engine = true)
             // Day opens on the store's latest day, 30 June 2024: its insulin total and its meal.
             open("Day", "Sun 30 Jun", "19.56", "48 g", engine = true)
-            // Insights: the trial in progress and the open basal question.
-            open("Insights", "I:C", "Basal", engine = true)
+            // Insights: the trial in progress, and Tuning with the basal suggestion's Done.
+            open("Insights", "I:C", "Overnight basal", "Done", engine = true)
             open("Devices", "Not connected")
             // A failed answer is logged on the engine's thread; give a late one time to land.
             Thread.sleep(2_000)

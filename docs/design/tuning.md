@@ -13,7 +13,7 @@ Under the watched change, when there is one, Insights has two sections. This cha
 - **A setting's suggestion** is one line under its bar: its hours, old → new and a small tinted **Done** ("4 to 7:30 AM", "1.80 → 1.62 U/h"). With more than one, each has its line, in the order they are ranked today. Every basal suggestion sits under Overnight basal; one for daytime hours reads "Basal 2 to 5 PM". One for the whole day has no hours.
 - **A tap on the line** opens its evidence in its place, as the suggestion's card has it today: the plot, Estimate, Range, the count and Done, with a chevron that closes it. Lines start closed. An open one has the only filled button.
 - **Swiping it left** snoozes it, with the bar and Undo, and a screen reader offers Snooze, as rows do today. Done means what it does today: he has entered it on the pump.
-- **A suggestion from everyday history** (basal and carb ratio) shows only when its own range excludes the programmed value. Its amount is as today.
+- **A suggestion from everyday history** (basal and carb ratio) shows when its own range excludes the programmed value, or when lows recur at hours with too few nights to measure: the engine then lowers basal one step, on the lows alone. That one has its line and Done like any other, and opened it has the count and Done, with no plot, Estimate or Range. Where only some of its hours were measured, its amounts and evidence are the first measured half hour's. Its amount is as today, and while it shows the setting reads Suggested, not Looks right. (Amended 2026-12-22, #229; coordinator's call, not put to Connor. It was the range alone.)
 - A tap anywhere else on the card opens the Tuning page.
 - The card stands even while Insights has no other answers yet, above the ring.
 
@@ -30,6 +30,12 @@ Opened from the section; Back returns to Insights, whose tab stays selected. One
 - **Offer rounds**, a switch, off until he turns it on: on Overnight basal and Correction factor only. Carb ratio has none, because the app never offers its round.
 - **Start**, tinted: on Correction factor and Carb ratio. It opens the start panel. A Start or a switch appears once the round behind it is built; Correction factor's switch waits for the overnight correction round (#225). The picture shows the page with all of them.
 - With no readings: the empty bar, "No data" and Programmed; no measured value, range or Looks right.
+- **One card for a whole setting, from everyday history** (amended 2026-12-22, #229; coordinator's call, not put to Connor). Overnight basal is its half hours from midnight to 6 AM. Carb ratio is all of its meal blocks.
+  - The measured value is one figure where the programmed value is the same throughout: the mean of the parts, by how long each is, or by meals for carb ratio. Where programmed values differ, it reads low to high, as Programmed does, with one figure for each.
+  - The ± is that of the least precise part, so the bar never claims too much. The range is the measured figure less and plus that ±, rounded outward; for low to high, the low figure less it and the high one plus it. A setting with one part shows that part's own range. Suggestions still go by each part's own range. The count is the nights or meals behind all the parts.
+  - It reads Looks right when no part asks for a change and the value programmed at each part's hours is in that part's range and in the range shown. A part that disagrees but is held, for want of meals say, leaves the card with neither word.
+  - A part with fewer than 3 nights or meals has no estimate, because a range from one or two says nothing of how well the value is known. It has no share in the figure, the ± or the count. A setting with no estimate in any part reads No data. (Added 2026-12-22, #229; coordinator's call, not put to Connor.)
+  - A part measured as zero has no ± to give. Among several, the range is then all that the parts' ranges cover, and the bar is empty with no ±. (Added 2026-12-22, #229; coordinator's call, not put to Connor.)
 - Every Start is dark from Start until Control-IQ is on, and while a report is not answered.
 
 ## The start panel

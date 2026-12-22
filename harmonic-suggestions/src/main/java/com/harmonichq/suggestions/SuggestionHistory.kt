@@ -162,8 +162,7 @@ class SuggestionHistory private constructor(
             }
             val carbs = boluses.mapNotNull { b -> given[b.seq]?.let { carbsWithBolus(b.at, it) } } + logged
 
-            // The engine stamps each capture after the one before it, so the last one is the newest whatever the zone did.
-            val pumps = store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { profile(it[0]) } ?: return cannot(NOT_READ)
+            val pumps = latestProfile(store)?.profile ?: return cannot(NOT_READ)
             val profile = pumps.onPhoneClock(ahead)
             // Each basal row counts against the rate scheduled at its time of day, as the phone reads that
             // time. Daylight saving or a set pump clock can put a row from before it in another segment.
@@ -186,6 +185,11 @@ class SuggestionHistory private constructor(
             )
         }
 
+        /** The active profile as the pump last gave it, by its own time of day; null when it never has. */
+        fun latestProfile(store: Store): CapturedProfile? =
+            // The engine stamps each capture after the one before it, so the last one is the newest whatever the zone did.
+            store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { CapturedProfile(profile(it[0]), it[1] as String) }
+
         // Every bolus that delivered insulin, Control-IQ's automatic ones included; `insulin` is
         // what was delivered, so a stopped bolus counts what it gave. A cancelled bolus's carbs
         // are entered again with the next one, so they go uncounted.
@@ -202,7 +206,7 @@ class SuggestionHistory private constructor(
         // Carbs logged on the watch or phone.
         private const val LOGGED_CARBS = "select t, grams from carb_entries where t >= ? and t <= ? and grams > 0 order by t"
 
-        private const val LATEST_PROFILE = "select segments_json from profile_settings where idp = active_idp order by captured_at desc limit 1"
+        private const val LATEST_PROFILE = "select segments_json, captured_at from profile_settings where idp = active_idp order by captured_at desc limit 1"
 
         /** The pump's answer about its last bolus and its record of it are this close on its clock. */
         private const val SAME_BOLUS_SEC = 120L

@@ -68,7 +68,7 @@ Every bolus and every basal change against glucose, for any day in the pump's hi
 
 ## Insights
 
-Patterns that keep happening, ranked by how often: highs after meals, lows after corrections. Insights suggests pump setting changes, and after you make one it follows the next two weeks to see whether it helped.
+Patterns that keep happening, ranked by how often: highs after meals, lows after corrections. Insights suggests pump setting changes, and after you make one it follows the next two weeks to see whether it helped. Tuning shows how closely your basal, carb ratio and correction factor are known.
 
 <div class="screens" markdown="0">
 {% include screen.html file="InsightsPictureTests/insights_patternOpen.png" alt="Insights" caption="Sample values." %}

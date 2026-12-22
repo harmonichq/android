@@ -10,10 +10,12 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -38,15 +40,14 @@ class InsightsScreensTest {
     }
 
     @Test
-    fun theSuggestionsFollowTheEnginesOrderAndLeaveOutWhatItDidNotQueue() {
-        val titles = InsightsModel.of(Made.settingFirst).suggestions.map { it.title }
-        assertEquals(listOf("Basal", "Highs after meals", "Highs after treating lows", "Lows after meals", "Lows after correcting highs"), titles)
-        // The engine did not queue Basal here, so the pattern it ranks next leads.
-        assertEquals("Highs after meals", InsightsModel.of(Made.patternFirst).suggestions.first().title)
+    fun thePatternsFollowTheEnginesOrderAndLeaveOutWhatItDidNotQueue() {
+        val titles = InsightsModel.of(Made.settingFirst).patterns.map { it.title }
+        assertEquals(listOf("Highs after meals", "Highs after treating lows", "Lows after meals", "Lows after correcting highs"), titles)
+        assertEquals(listOf("Highs after meals", "Highs after treating lows", "Lows after correcting highs"), InsightsModel.of(Made.withLists).patterns.map { it.title })
     }
 
     @Test
-    fun theFirstSuggestionIsOpenAndARowOpensInItsPlace() {
+    fun theFirstPatternIsOpenAndARowOpensInItsPlace() {
         open(FakeInsights(Made.patternFirst))
         rule.onNodeWithText("43 of 137 meals").assertExists()
         rule.onNodeWithText("Lows after meals").performClick()
@@ -112,7 +113,7 @@ class InsightsScreensTest {
     }
 
     @Test
-    fun swipingASuggestionLeftSnoozesItAndUndoRestoresIt() {
+    fun swipingAPatternLeftSnoozesItAndUndoRestoresIt() {
         val link = FakeInsights(Made.patternFirst)
         open(link)
         rule.onNodeWithText("Lows after meals").performTouchInput { swipeLeft() }
@@ -139,7 +140,8 @@ class InsightsScreensTest {
     @Test
     fun previousListsEveryEarlierTrialNewestFirstWithItsResult() {
         open(FakeInsights(Made.withLists))
-        rule.onNodeWithText("Previous").performScrollTo().performClick()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Previous"))
+        rule.onNodeWithText("Previous").performClick()
         val dates = listOf("0.95 → 0.85 U/h · Oct 14", "9.0 → 8.0 g/U · Sep 20", "1.25 → 1.40 U/h · Sep 2")
         val tops = dates.map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
@@ -150,7 +152,8 @@ class InsightsScreensTest {
     fun restoreSendsTheSuggestionBackAndLeavesAnEmptySnoozedPage() {
         val link = FakeInsights(Made.withLists)
         open(link)
-        rule.onNodeWithText("Snoozed").performScrollTo().performClick()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Snoozed"))
+        rule.onNodeWithText("Snoozed").performClick()
         rule.onNodeWithText("Until Dec 31").assertExists()
         rule.onNodeWithText("Restore").performClick()
         assertEquals(listOf("restore pattern:lows_after_meals"), link.writes)

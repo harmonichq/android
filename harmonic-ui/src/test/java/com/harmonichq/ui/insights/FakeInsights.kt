@@ -3,6 +3,8 @@ package com.harmonichq.ui.insights
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.harmonichq.ui.pump.ProfileSegment
+import java.time.LocalDate
 import kotlin.math.exp
 
 /** An engine for tests: it serves what it is told and records every write the screens make. */
@@ -33,6 +35,29 @@ class FakeInsights(answers: InsightsAnswers? = Made.patternFirst) : InsightsLink
     }
     override fun done(subject: String) { writes += "done $subject" }
     override fun endTrial(trialId: String) { writes += "end $trialId" }
+}
+
+/** The rounds' side of Tuning for tests: it serves what it is told and records every write. */
+class FakeTuning(state: TuningState = Made.rounds()) : TuningLink {
+    override var state by mutableStateOf(state)
+    val writes = mutableListOf<String>()
+
+    override fun snooze(subject: String) {
+        writes += "snooze $subject"
+        val (gone, left) = state.suggestions.partition { it.subject == subject }
+        state = state.copy(suggestions = left, snoozed = state.snoozed + gone.map { SnoozedSuggestion(it, LocalDate.of(2026, 12, 31)) })
+    }
+
+    override fun restore(subject: String) {
+        writes += "restore $subject"
+        val (back, left) = state.snoozed.partition { it.suggestion.subject == subject }
+        state = state.copy(suggestions = (state.suggestions + back.map { it.suggestion as SettingSuggestion }).sortedBy { it.startMin }, snoozed = left)
+    }
+
+    override fun done(subject: String) {
+        writes += "done $subject"
+        state = state.copy(suggestions = state.suggestions.filter { it.subject != subject })
+    }
 }
 
 /**
@@ -90,10 +115,22 @@ object Made {
         current = 1.8,
         recommended = 1.44,
         days = 25,
-        estimate = Estimate(0.9635, 0.7875, 1.514, wide = true),
+        assertsMove = true,
+        estimate = Estimate(0.9635, 0.7875, 1.514),
         nightRoster = listOf(.12, .2, .2, .31, .45, .58, .7, .82, .9, .96, .96, 1.0, 1.3, 1.36, 1.42, 1.5, 1.62, 1.7, 1.78, 1.86, 1.95, 2.05, 2.05, 2.12, 2.3)
             .mapIndexed { i, rate -> Night("2026-11-%02d".format(i + 1), rate) },
     )
+
+    /** The other half hours of the night, as the engine serves them: each agrees with the pump, and asks for no move. */
+    private val agreeing = List(12) { slot ->
+        BasalSlot(slot, 1.8, 1.8, 30, assertsMove = false, Estimate(1.76, 1.62, 1.9), List(30) { Night("2026-11-%02d".format(it + 1), 1.5 + it * 0.02) })
+    }
+
+    /** A night of which 4 AM on asks for [move]. */
+    private fun night(move: BasalSlot) = agreeing.take(8) + (8..14).map { move.copy(slot = it) }
+
+    /** One carb ratio all day, from 34 meals: 9.6 in 8.6 to 10.6, which holds the programmed 10.0. */
+    private val ratioAgrees = IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.6, 8.6, 10.6), List(34) { MealRun(7.9 + it * 0.1) })
 
     private fun answers(basalFirst: Boolean, highsAfterMealsCount: Pair<Int, Int>, watched: Boolean) = InsightsAnswers(
         guidance = Guidance(
@@ -122,7 +159,7 @@ object Made {
                 OutcomePattern("lows_after_correcting_highs", "Lows after correcting highs"),
             ),
         ),
-        analyze = Analyze(basal = listOf(basalSlot)),
+        analyze = Analyze(basal = night(basalSlot), icBlocks = listOf(ratioAgrees)),
         // Lows after correcting highs has no case file, so its row prints no Nadir.
         cases = mapOf(
             "highs_after_meals" to highsAfterMeals,
@@ -198,4 +235,91 @@ object Made {
     val matured = patternFirst.copy(
         changes = watching.copy(canFinishTrial = true, trials = listOf(trial.copy(state = "complete", maturing = Maturing(16, 14)))),
     )
+
+    /** The same answers with a daytime basal suggestion, 2 to 5 PM, in place of the night's. */
+    val daytimeBasal = settingFirst.copy(
+        findings = settingFirst.findings.copy(rows = settingFirst.findings.rows.map { if (it.kind == "setting") it.copy(span = Span(840, 1020)) else it }),
+        analyze = Analyze(basal = agreeing + (28..33).map { basalSlot.copy(slot = it) }, icBlocks = listOf(ratioAgrees)),
+    )
+
+    private fun InsightsAnswers.queued(subject: String, queued: Boolean) =
+        copy(guidance = Guidance(guidance.candidates.map { if (it.subject == subject) it.copy(queued = queued, admitted = queued) else it }))
+
+    /** Every estimate agrees with the pump, so the engine queues no setting and finds none to list. */
+    val allAgrees = settingFirst.queued("setting:basal_rate", false).copy(
+        findings = settingFirst.findings.copy(rows = settingFirst.findings.rows.filter { it.kind != "setting" }),
+        analyze = Analyze(basal = agreeing, icBlocks = listOf(ratioAgrees)),
+    )
+
+    private val noNights = basalSlot.copy(days = 0, estimate = null, nightRoster = emptyList())
+
+    /** Lows recur from 4 AM, where there are no clean nights: the engine queues its one full step down, with no estimate. */
+    val lowerForLows = settingFirst.copy(analyze = settingFirst.analyze.copy(basal = night(noNights)))
+
+    /** That one marked Done or snoozed: the half hours still ask for the move. */
+    val lowerForLowsAnswered = lowerForLows.queued("setting:basal_rate", false)
+
+    /** The same run, whose nights begin at 4:30. */
+    val lowerPartMeasured = settingFirst.copy(analyze = settingFirst.analyze.copy(basal = night(basalSlot).map { if (it.slot == 8) noNights else it }))
+
+    /** No clean nights at all, and nothing else measured. */
+    val onlyLows = settingFirst.copy(analyze = Analyze(basal = List(7) { noNights.copy(slot = 8 + it) }))
+
+    /** Half an hour in which every night delivered nothing: its estimate is 0. */
+    val oneHalfHourAtZero = allAgrees.copy(analyze = allAgrees.analyze.copy(basal = agreeing.map { if (it.slot == 0) it.copy(estimate = Estimate(0.0, 0.0, 0.1)) else it }))
+
+    /** A carb ratio range that excludes the programmed 10.0, held for want of meals. */
+    val heldForMeals = allAgrees.copy(
+        analyze = allAgrees.analyze.copy(icBlocks = listOf(IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.1093, 8.403, 9.8888), List(16) { MealRun(8.0 + it * 0.15) }))),
+    )
+
+    /** [threeSegments]' two carb ratios, 10.0 past midnight and 8.0 by day: 9.8 from 10 meals, and 8.3 from 30, the less precise. */
+    val twoRatios = allAgrees.copy(
+        analyze = allAgrees.analyze.copy(
+            icBlocks = listOf(
+                IcBlock(0, 1080, 450, listOf(10.0), 10.0, assertsMove = false, Estimate(9.8, 9.2, 10.4), List(10) { MealRun(9.3 + it * 0.1) }),
+                IcBlock(1, 450, 1080, listOf(8.0), 8.0, assertsMove = false, Estimate(8.3, 7.3, 9.3), List(30) { MealRun(7.0 + it * 0.09) }),
+            ),
+        ),
+    )
+
+    /** The basal suggestion snoozed on 17 Dec, so until 31 Dec. */
+    val basalSnoozed = settingFirst.copy(
+        guidance = Guidance(settingFirst.guidance.candidates.map { if (it.subject == "setting:basal_rate") it.copy(queued = false, setAside = true, decidedAt = "2026-12-17 08:40:00") else it }),
+    )
+
+    /** And a carb ratio one, all day: 8.6 in 7.4 to 9.8 from 31 meals, for the programmed 10.0. */
+    val bothSettings = settingFirst.copy(
+        guidance = Guidance(settingFirst.guidance.candidates.map { if (it.subject == "setting:carb_ratio") it.copy(queued = true, admitted = true, priority = 95) else it }),
+        analyze = settingFirst.analyze.copy(
+            icBlocks = listOf(IcBlock(0, 0, 1440, listOf(10.0), 9.0, assertsMove = true, Estimate(8.6, 7.4, 9.8), List(31) { MealRun(7.0 + it * 0.11) })),
+        ),
+    )
+
+    // --- What the rounds measured: a profile of one segment, or of three ---
+
+    val oneSegment = listOf(ProfileSegment(0, 1_800, 10_000, 34))
+    val threeSegments = listOf(ProfileSegment(0, 1_800, 10_000, 30), ProfileSegment(450, 950, 8_000, 38), ProfileSegment(1080, 950, 10_000, 30))
+
+    /** Three tests: 38 in 30 to 46, which holds the programmed 34. */
+    fun rounds(programmed: List<ProfileSegment> = oneSegment) =
+        TuningState(programmed, Estimate(38.0, 30.0, 46.0, margin = 19.63), tests = 3)
+
+    private fun correction(start: Int, end: Int, from: Int, to: Int, e: Estimate, tests: List<Double>) = SettingSuggestion(
+        "setting:correction_factor:$start:$from>$to", "Correction factor", start, end, from.toDouble(), to.toDouble(), e, "mg/dL/U", 0, "Tests", tests.size, tests,
+    )
+
+    /** Five tests: 45 in 38 to 52, over the programmed 34. */
+    val correctionSuggested = Estimate(45.0, 38.0, 52.0, margin = 15.2).let { e ->
+        TuningState(oneSegment, e, 5, listOf(correction(0, 1440, 34, 37, e, listOf(41.0, 43.0, 45.0, 48.0, 51.0))))
+    }
+
+    /** The same five tests over a profile of three segments: the middle one's 38 is in the range. */
+    val correctionTwice = correctionSuggested.copy(
+        programmed = threeSegments,
+        suggestions = listOf(0 to 450, 1080 to 1440).map { (start, end) -> correction(start, end, 30, 33, correctionSuggested.correctionFactor!!, listOf(41.0, 43.0, 45.0, 48.0, 51.0)) },
+    )
+
+    /** No round has counted. */
+    val noRounds = TuningState(oneSegment)
 }
