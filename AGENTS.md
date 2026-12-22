@@ -27,7 +27,7 @@ This document summarizes the structure, design, and common workflows inside the 
   - `./gradlew :<module>:testDebugUnitTest --tests '*SomeTest'` runs the tests a change touches, while you work on it.
   - `./gradlew :mobile:connectedDebugAndroidTest` runs instrumentation tests; requires an attached device/emulator with the service enabled.
 - **Before a push:** commit, then run `scripts/full-suite.sh` once. It runs the release build, every module's tests, the engine's Python tests and the picture check on that commit, and refuses a tree with uncommitted changes. Put its last line (`FULL SUITE PASSED on <commit>: ...`) in the pull request.
-  - A pull request's own checks are only the release build, plus the pictures when `harmonic-ui` or a module it is built on changes. **They do not run the tests**, so green there does not mean the tests passed.
+  - **GitHub runs nothing on a pull request.** That line is the only proof its build and tests passed: check that its commit is the pull request's latest.
   - `main` runs the same script after every merge. A red `main` is a missed local run or an unreliable test: fix it before the next merge.
 - Command-line prerequisites when running inside the Codex container (fixes `SDK location not found` failures), for Codex runtime environment (repo-local, non-root):
   - `.codex/setup.sh`: installs command-line tools + SDK packages, accepts licenses, writes `local.properties`.
