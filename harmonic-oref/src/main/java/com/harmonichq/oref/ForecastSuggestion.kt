@@ -123,8 +123,8 @@ object ForecastSuggestion {
         val readingAge = round(minutes(status.time, inputs.now), 10)
         val lowThreshold = target - 0.5 * (target - 40) // line 329
         val stop = when {
-            // Line 174, and the newest reading itself.
-            isSensorError(glucose) || isSensorError(newest.mgdl) -> ForecastAnswer.Stop.SENSOR_ERROR
+            // Line 174, the newest reading itself, and a newest reading with no value.
+            inputs.newestHasNoValue || isSensorError(glucose) || isSensorError(newest.mgdl) -> ForecastAnswer.Stop.SENSOR_ERROR
             // Lines 150 and 187.
             readingAge > 12 || readingAge < -5 -> ForecastAnswer.Stop.READING_AGE
             // Line 178.

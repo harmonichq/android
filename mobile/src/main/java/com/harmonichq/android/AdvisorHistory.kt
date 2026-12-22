@@ -37,15 +37,15 @@ object AdvisorHistory {
         val file = HarmonicData.storeFile(app)
         check(file.exists()) { "no store yet" }
         check(HarmonicData.pumpHistoryReady) { "the pump's history is not ready" }
-        val glucose = Feed.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
-            .mapNotNull { r -> r.mgdl?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
+        val readings = Feed.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
+        val glucose = readings.mapNotNull { r -> r.mgdl?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             Oref0History.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, Oref0Settings(0.0, 0.0))
         }.map { inputs ->
             val maxBasal = MAX_BASAL_TIMES * (inputs.profile.segments.maxOfOrNull { it.basalRate } ?: 0.0)
             val prefs = Oref0Settings.ADVISOR + mapOf("maxSMBBasalMinutes" to s.largestMinutes, "maxUAMSMBBasalMinutes" to s.largestMinutes)
             val rejected = rejected(app, now, clock)
-            inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, settings = Oref0Settings(s.maxOnBoardHundredths / 100.0, maxBasal, prefs))
+            inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.mgdl == null, settings = Oref0Settings(s.maxOnBoardHundredths / 100.0, maxBasal, prefs))
         }.onFailure { Timber.w("AdvisorHistory: %s", it.message) }
     } catch (e: Exception) {
         Timber.e(e, "AdvisorHistory: the history could not be read")

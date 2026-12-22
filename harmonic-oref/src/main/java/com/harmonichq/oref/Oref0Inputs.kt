@@ -22,6 +22,8 @@ data class Oref0Inputs(
     val carbs: List<Carbs>,
     val profile: PumpProfile,
     val settings: Oref0Settings,
+    /** The sensor's newest reading has no value (LOW or HIGH), so the newest in [glucose] is not what Now shows. oref0 is not given it. */
+    val newestHasNoValue: Boolean = false,
 )
 
 /** [accepted] is false for a reading the pump rejected. oref0 is given it either way. */
