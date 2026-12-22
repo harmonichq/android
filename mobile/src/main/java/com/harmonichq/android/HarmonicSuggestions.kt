@@ -230,6 +230,8 @@ object HarmonicSuggestions {
         val live = suggestions.live ?: return
         if (!withContext(Dispatchers.IO) { AdvisorHistory.wasRejected(app, live.reading, HarmonicData.pumpClock(app)) }) return
         record(app, "readRejected", live)
+        // Ended before the pump is asked again: until then it could still be delivered.
+        settled(app, lock.withLock { Reading(suggestions.readingRejected(), CarbsChange.Nothing) })
         onReading(app)
     }
 

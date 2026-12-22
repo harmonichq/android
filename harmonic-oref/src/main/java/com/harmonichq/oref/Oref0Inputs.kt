@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  */
 data class Oref0Inputs(
     val now: Instant,
-    /** CGM readings with a value. A reading with no value is a gap, and is left out. */
+    /** CGM readings with a value. A reading with no value is a gap, and is left out; the phone passes the sensor's LOW as 40. */
     val glucose: List<Glucose>,
     /** Every bolus delivered: Connor's own and Control-IQ's automatic ones. */
     val boluses: List<Bolus>,
@@ -22,7 +22,7 @@ data class Oref0Inputs(
     val carbs: List<Carbs>,
     val profile: PumpProfile,
     val settings: Oref0Settings,
-    /** The sensor's newest reading has no value (LOW or HIGH), so the newest in [glucose] is not what Now shows. oref0 is not given it. */
+    /** The sensor's newest reading has no value and is left out (HIGH), so the newest in [glucose] is not what Now shows. oref0 is not given it. */
     val newestHasNoValue: Boolean = false,
 )
 

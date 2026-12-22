@@ -147,9 +147,10 @@ class ForecastSuggestionTest {
         assertEquals(Stop.SENSOR_ERROR, at(10.0))
         assertEquals(Stop.SENSOR_ERROR, at(38.0))
         assertEquals(Stop.GLUCOSE_LOW, at(60.0)) // the low threshold itself
+        assertEquals("the sensor's LOW, as the phone passes it", Stop.GLUCOSE_LOW, at(40.0))
     }
 
-    /** The sensor says LOW or HIGH: the last reading with a value is not where glucose is. */
+    /** The sensor says HIGH: the last reading with a value is not where glucose is. */
     @Test
     fun aNewestReadingWithNoValueIsASensorError() {
         assertTrue(at(inputs()) is ForecastAnswer.Amount)

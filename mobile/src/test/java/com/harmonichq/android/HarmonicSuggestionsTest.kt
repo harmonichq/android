@@ -660,19 +660,41 @@ class HarmonicSuggestionsTest {
         assertEquals(answers, asked.get())
         fetchRejection(2, pumpTime())
         until("the suggestion gone") { dose == null }
+        until("worked out again") { asked.get() == answers + 1 }
         drawn()
         assertNull(HarmonicSuggestions.shown)
-        assertEquals(answers + 1, asked.get())
         assertNotNull("Carbs needed is oref0's", carbs)
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
         assertEquals(setOf(run), lines().map { it.getString("run") }.toSet())
     }
 
+    /** Working the reading out again asks the pump first, for up to five seconds, and may fail: the suggestion is gone before that. */
+    @Test fun `a rejected reading's suggestion cannot be delivered while the pump is asked again`() {
+        reading()
+        val shown = HarmonicSuggestions.shown!!
+        val answers = asked.get()
+        onBoard = null // the pump is slow to answer
+        fetchRejection(1, pumpTime())
+        until("the suggestion ended") { "lapsed" in kinds() }
+        assertEquals("still waiting for the pump", answers, asked.get())
+        assertNull(deliver(shown))
+        assertEquals(0, bolusesSent.size)
+        HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 2_000, 1))
+        until("oref0 asked") {
+            ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            asked.get() > answers
+        }
+        drawn()
+        assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
+    }
+
     /** The phone's storage fills up just after the rejection is kept (#179): the fetch ends early, and the rejection still counts. */
     @Test fun `a rejection counts though the fetch could not store the rest`() {
         reading()
+        val answers = asked.get()
         fetchRejection(1, pumpTime()) { runCatching { HistoryFile.writing { throw SQLiteFullException("made up") } } }
         until("the suggestion gone") { dose == null }
+        until("worked out again") { asked.get() == answers + 1 }
         drawn()
         assertNull(HarmonicSuggestions.shown)
     }

@@ -169,15 +169,16 @@ class AdvisorHistoryTest {
 
     private fun accepted() = inputs().getOrThrow().glucose.map { it.accepted }
 
-    /** Dexcom's LOW and HIGH have no value: the advisor is told, and is not left with the last value as the newest. */
+    /** Dexcom's LOW has no value: it is passed as 40, which the rule's low check stops at. HIGH is left out, and said. */
     @Test
-    fun aNewestReadingWithNoValueIsToldToTheAdvisor() {
+    fun lowIsPassedAsFortyAndHighIsSaidToHaveNoValue() {
         keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
-        Glucose.fromPump(app, listOf(GlucoseReading(min(-10).toEpochMilli(), 150, null), GlucoseReading(min(-5).toEpochMilli(), 60, null)))
+        Glucose.fromPump(app, listOf(GlucoseReading(min(-10).toEpochMilli(), 150, null), GlucoseReading(min(-5).toEpochMilli(), null, null, com.harmonichq.glucose.Bound.BELOW)))
+        assertEquals(listOf(150.0, 40.0), inputs().getOrThrow().glucose.map { it.mgdl })
         assertEquals(false, inputs().getOrThrow().newestHasNoValue)
-        Glucose.fromPump(app, listOf(GlucoseReading(min(0).toEpochMilli(), null, null, com.harmonichq.glucose.Bound.BELOW)))
+        Glucose.fromPump(app, listOf(GlucoseReading(min(0).toEpochMilli(), null, null, com.harmonichq.glucose.Bound.ABOVE)))
+        assertEquals(listOf(150.0, 40.0), inputs().getOrThrow().glucose.map { it.mgdl })
         assertEquals(true, inputs().getOrThrow().newestHasNoValue)
-        assertEquals(listOf(150.0, 60.0), inputs().getOrThrow().glucose.map { it.mgdl })
     }
 
     /** The pump's record of a rejection names the sensor's time, at most 150 seconds from the phone's. */

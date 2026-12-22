@@ -56,7 +56,7 @@ Connor decided on 2026-12-21 that the low check reads Harmonic's forecast: oref0
 | Nothing is suggested when | `determine-basal.js` |
 |---|---|
 | Glucose, or the newest reading itself, is 10 or under, or 38 (a sensor's error values) | line 174; the newest reading itself is Harmonic's own |
-| The sensor's newest reading has no value (it says LOW or HIGH) | Harmonic's own: the last reading with a value is not where glucose is, and Now shows LOW or HIGH |
+| The sensor's newest reading says HIGH and has no value | Harmonic's own: the last reading with a value is not where glucose is. The sensor's LOW is passed to the rule and to oref0 as 40, which stops at the low threshold below |
 | The reading is over 12 minutes old or over 5 minutes ahead, to a tenth of a minute | lines 150 and 187 |
 | Glucose has not changed (a stuck sensor) | line 178 |
 | Glucose rose by over a fifth, in the largest of oref0's three changes | lines 166 and 870 to 879 |
