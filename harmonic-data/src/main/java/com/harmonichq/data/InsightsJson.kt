@@ -107,7 +107,7 @@ internal object InsightsJson {
         recommended = o.number("recommended"),
         days = o.getInt("days"),
         assertsMove = assertsMove(o),
-        estimate = estimate(o.getJSONObject("estimate")),
+        estimate = o.optJSONObject("estimate")?.let(::estimate),
         nightRoster = o.getJSONArray("night_roster").objects()
             .map { Night(it.getString("date"), it.getDouble("delivered_rate")) },
     )
@@ -128,8 +128,7 @@ internal object InsightsJson {
 
     private fun JSONObject.number(name: String) = if (isNull(name)) null else getDouble(name)
 
-    private fun estimate(o: JSONObject) =
-        Estimate(o.getDouble("value"), o.getDouble("lo"), o.getDouble("hi"), o.getBoolean("wide"))
+    private fun estimate(o: JSONObject) = Estimate(o.getDouble("value"), o.getDouble("lo"), o.getDouble("hi"))
 
     private fun case(o: JSONObject): CaseFile {
         val traces = o.getJSONObject("traces")

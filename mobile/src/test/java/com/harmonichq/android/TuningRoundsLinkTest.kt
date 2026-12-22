@@ -108,6 +108,24 @@ class TuningRoundsLinkTest {
     }
 
     @Test
+    fun `a segment the pump's lead moves past midnight is in force on both sides of it`() {
+        pumpClockIsAhead(Duration.ofHours(3)) // the pump's midnight is 9 PM on the phone: 10.0 from then
+        val link = link()
+        test(5.0, hour = 22)
+        assertEquals(50.0, link.state.correctionFactor!!.value, 0.0)
+        test(5.0, hour = 1)
+        assertEquals(50.0, link.state.correctionFactor!!.value, 0.0)
+    }
+
+    @Test
+    fun `behind the phone, the pump is still in the day before's last segment after midnight`() {
+        pumpClockIsAhead(Duration.ofHours(-3)) // the pump's midnight is 3 AM on the phone: 8.0 until then
+        val link = link()
+        test(5.0, hour = 2)
+        assertEquals(40.0, link.state.correctionFactor!!.value, 0.0)
+    }
+
+    @Test
     fun `a clock change since the test does not move its hour`() {
         now = Instant.parse("2026-07-20T20:00:00Z") // summer time; the test was in winter, and the pump was set with the phone
         pumpClockIsAhead(Duration.ZERO)

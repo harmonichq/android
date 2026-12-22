@@ -107,10 +107,12 @@ private fun SuggestionLine(s: SettingSuggestion, heading: String?, open: Boolean
             if (open) Chevron(up = true, onClick = onClose) else HarmonicButton("Done", onDone, kind = ButtonKind.Tinted, small = true)
         }
         if (open) Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp)) {
-            EstimatePlot(s, Modifier.padding(top = 10.dp).fillMaxWidth().height(92.dp).semantics { contentDescription = "${s.countLabel}, against the estimate" })
+            if (s.estimate != null) EstimatePlot(s, s.estimate, Modifier.padding(top = 10.dp).fillMaxWidth().height(92.dp).semantics { contentDescription = "${s.countLabel}, against the estimate" })
             Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Cell("Estimate", format(s.estimate.value, s.decimals))
-                Cell("Range", s.estimate.range(s.decimals))
+                if (s.estimate != null) {
+                    Cell("Estimate", format(s.estimate.value, s.decimals))
+                    Cell("Range", s.estimate.range(s.decimals))
+                }
                 Cell(s.countLabel, "${s.count}")
             }
             HarmonicButton("Done", onDone, Modifier.fillMaxWidth())

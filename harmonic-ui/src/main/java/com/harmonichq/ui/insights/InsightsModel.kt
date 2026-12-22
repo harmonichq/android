@@ -31,10 +31,10 @@ data class InsightsModel(
     }
 }
 
-/** What the engine reads from everyday history for a setting: every part of the day it has an estimate for, and its suggestion. */
+/** What the engine reads from everyday history for a setting: every part of the day it measured or asks to move, and its suggestion. */
 data class Everyday(val parts: List<Part> = emptyList(), val suggestion: SettingSuggestion? = null) {
-    /** One part of the day, [programmed] to one value: its [estimate], from the nights or meals in [seen]. */
-    data class Part(val startMin: Int, val endMin: Int, val programmed: Double, val estimate: Estimate, val assertsMove: Boolean, val seen: Set<String>)
+    /** One part of the day, [programmed] to one value: its [estimate], if it has one, from the nights or meals in [seen]. */
+    data class Part(val startMin: Int, val endMin: Int, val programmed: Double, val estimate: Estimate?, val assertsMove: Boolean, val seen: Set<String>)
 }
 
 /** How long a snooze lasts: the website's Snoozed list dates each one fourteen days after it was made. */
@@ -96,7 +96,8 @@ data class Impact(val peak: Boolean, val own: Double, val typical: Double) {
 
 /**
  * A setting suggestion on its block: the programmed value → the suggestion, the estimate in its
- * range (the engine's, or what tuning rounds measured), and the evidence it counts, one dot each.
+ * range (the engine's, or what tuning rounds measured; none when it rests on lows alone), and the evidence
+ * it counts, one dot each.
  */
 data class SettingSuggestion(
     override val subject: String,
@@ -105,7 +106,7 @@ data class SettingSuggestion(
     val endMin: Int,
     val current: Double,
     val suggested: Double,
-    val estimate: Estimate,
+    val estimate: Estimate?,
     val units: String,
     val decimals: Int,
     val countLabel: String,
@@ -183,7 +184,7 @@ private fun carbRatio(a: InsightsAnswers) = Everyday(
     suggested(a, "setting:carb_ratio"),
 )
 
-/** The suggestion the engine queued for a setting: its range excludes the programmed value, or it is a lower basal for recurring lows, whatever its range. */
+/** The suggestion the engine queued for a setting: its range excludes the programmed value, or it is a lower basal for recurring lows where nothing was measured. */
 private fun suggested(a: InsightsAnswers, subject: String): SettingSuggestion? =
     a.guidance.candidates.firstOrNull { it.subject == subject && it.queued }?.let { suggestion(a, it) as? SettingSuggestion }
 
@@ -229,12 +230,13 @@ private fun impact(t: Traces, tone: Tone): Impact? {
     return Impact(peak, own, typical)
 }
 
-/** Basal opens on its admitted block, the earliest in the day; every number is that slot's. */
+/** Basal opens on its admitted block, the earliest in the day; every number is that of its first slot that was measured, or its first. */
 private fun basal(a: InsightsAnswers, c: Candidate): SettingSuggestion? {
     val rows = a.findings.rows.filter { it.kind == "setting" && it.parameter == "basal_rate" && !it.members.isNullOrEmpty() && it.span != null }
     val row = rows.minByOrNull { it.span!!.startMin } ?: return null
     val span = row.span!!
-    val slot = a.analyze.basal.firstOrNull { it.assertsMove && it.slot == span.startMin / 30 } ?: return null
+    val run = a.analyze.basal.filter { it.assertsMove && it.slot * 30 in span.startMin until span.endMin }
+    val slot = run.firstOrNull { it.estimate != null } ?: run.firstOrNull() ?: return null
     val (units, decimals) = SettingFormats.getValue("basal_rate")
     return SettingSuggestion(
         c.subject, c.title, span.startMin, span.endMin, slot.current, slot.recommended ?: return null, slot.estimate,

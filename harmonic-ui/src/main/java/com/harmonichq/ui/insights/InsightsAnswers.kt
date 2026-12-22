@@ -92,8 +92,9 @@ data class OutcomePattern(
 data class Analyze(val basal: List<BasalSlot> = emptyList(), val icBlocks: List<IcBlock> = emptyList())
 
 /**
- * One `analyze.basal` half-hour slot the engine has an estimate for: [slot] is its index, start minute ÷ 30.
- * [assertsMove] is whether it stages a move to [recommended]; without one, it may still disagree with [current].
+ * One `analyze.basal` half-hour slot: [slot] is its index, start minute ÷ 30. [assertsMove] is whether it stages
+ * a move to [recommended]; without one, it may still disagree with [current]. [estimate] is null only with a move:
+ * recurring lows lower a slot that has too few nights to measure.
  */
 data class BasalSlot(
     val slot: Int,
@@ -101,7 +102,7 @@ data class BasalSlot(
     val recommended: Double?,
     val days: Int,
     val assertsMove: Boolean,
-    val estimate: Estimate,
+    val estimate: Estimate?,
     val nightRoster: List<Night>,
 )
 
@@ -113,7 +114,6 @@ data class Estimate(
     val value: Double,
     val lo: Double,
     val hi: Double,
-    val wide: Boolean = false,
     val margin: Double? = if (value > 0) (hi - lo) / 2 / value * 100 else null,
 ) {
     fun includes(programmed: Double) = programmed in lo..hi

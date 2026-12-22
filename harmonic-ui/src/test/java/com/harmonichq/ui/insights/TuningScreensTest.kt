@@ -63,14 +63,54 @@ class TuningScreensTest {
     }
 
     @Test
-    fun aLowerBasalForRecurringLowsShowsThoughItsRangeIncludesTheProgrammedRate() {
-        assertTrue(settings(Made.lowerForLows)[0].suggestions.single().let { it.estimate.includes(it.current) })
+    fun aLowerBasalForRecurringLowsShowsWithNoNightsToMeasure() {
+        val basal = settings(Made.lowerForLows)[0]
+        val answered = settings(Made.lowerForLowsAnswered)[0]
+        assertTrue(answered.suggestions.isEmpty())
+        assertFalse("the other half hours agree, but these still ask for a move", basal.looksRight || answered.looksRight)
+        assertEquals("a half hour with no nights has no share in the figure", listOf("1.76", "30 nights"), listOf(basal.measuredText, basal.evidence))
+        assertEquals(listOf(1.62, 1.9), listOf(basal.range!!.lo, basal.range!!.hi))
         open(FakeInsights(Made.lowerForLows))
+        rule.onNodeWithText("1.44 U/h", substring = true).assertExists()
         rule.onNodeWithText("4 to 7:30 AM").performClick()
-        rule.onNodeWithText("1.30 to 1.90").assertExists()
+        rule.onNodeWithContentDescription("Nights, against the estimate").assertDoesNotExist()
+        listOf("Estimate", "Range").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
+        rule.onNodeWithText("Nights").assertExists()
+        rule.onNodeWithText("Done").assertExists()
         rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
         rule.onNodeWithText("Suggested 1.44").assertExists()
-        assertFalse(settings(Made.lowerForLows)[0].looksRight)
+    }
+
+    @Test
+    fun aRunWhoseFirstHalfHourHasNoNightsShowsTheEvidenceOfOneThatHas() {
+        val s = settings(Made.lowerPartMeasured)[0].suggestions.single()
+        assertEquals(listOf(240, 450, 25), listOf(s.startMin, s.endMin, s.count))
+        assertEquals(0.9635, s.estimate!!.value, 0.0)
+    }
+
+    @Test
+    fun aSuggestionWithNothingMeasuredStandsOverNoData() {
+        val basal = settings(Made.onlyLows)[0]
+        assertEquals(1, basal.suggestions.size)
+        assertTrue(basal.range == null && basal.measuredText == null && !basal.looksRight)
+    }
+
+    @Test
+    fun aPartWithTooFewMealsIsNotServedAndASettingWithNoOtherReadsNoData() {
+        open(FakeInsights(Made.allAgrees.copy(analyze = Made.allAgrees.analyze.copy(icBlocks = emptyList()))))
+        rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("No data").assertExists()
+    }
+
+    @Test
+    fun aPartMeasuredAsZeroAmongOthersShowsTheirWholeSpanAndAnEmptyBar() {
+        val basal = settings(Made.oneHalfHourAtZero)[0]
+        assertEquals(listOf(0.0, 1.9), listOf(basal.range!!.lo, basal.range!!.hi))
+        assertEquals(0f, barFill(basal.range!!.margin))
+        open(FakeInsights(Made.oneHalfHourAtZero))
+        rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+        rule.onNodeWithText("0.00 to 1.90").assertExists()
+        rule.onNodeWithText("30 nights").assertExists() // with no ± before it
     }
 
     @Test

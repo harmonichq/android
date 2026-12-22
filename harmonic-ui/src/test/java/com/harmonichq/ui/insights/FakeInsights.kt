@@ -116,7 +116,7 @@ object Made {
         recommended = 1.44,
         days = 25,
         assertsMove = true,
-        estimate = Estimate(0.9635, 0.7875, 1.514, wide = true),
+        estimate = Estimate(0.9635, 0.7875, 1.514),
         nightRoster = listOf(.12, .2, .2, .31, .45, .58, .7, .82, .9, .96, .96, 1.0, 1.3, 1.36, 1.42, 1.5, 1.62, 1.7, 1.78, 1.86, 1.95, 2.05, 2.05, 2.12, 2.3)
             .mapIndexed { i, rate -> Night("2026-11-%02d".format(i + 1), rate) },
     )
@@ -251,8 +251,22 @@ object Made {
         analyze = Analyze(basal = agreeing, icBlocks = listOf(ratioAgrees)),
     )
 
-    /** A lower basal the engine queues for recurring lows, though its range still holds the programmed 1.80. */
-    val lowerForLows = settingFirst.copy(analyze = settingFirst.analyze.copy(basal = night(basalSlot.copy(estimate = Estimate(1.6, 1.3, 1.9)))))
+    private val noNights = basalSlot.copy(days = 0, estimate = null, nightRoster = emptyList())
+
+    /** Lows recur from 4 AM, where there are no clean nights: the engine queues its one full step down, with no estimate. */
+    val lowerForLows = settingFirst.copy(analyze = settingFirst.analyze.copy(basal = night(noNights)))
+
+    /** That one marked Done or snoozed: the half hours still ask for the move. */
+    val lowerForLowsAnswered = lowerForLows.queued("setting:basal_rate", false)
+
+    /** The same run, whose nights begin at 4:30. */
+    val lowerPartMeasured = settingFirst.copy(analyze = settingFirst.analyze.copy(basal = night(basalSlot).map { if (it.slot == 8) noNights else it }))
+
+    /** No clean nights at all, and nothing else measured. */
+    val onlyLows = settingFirst.copy(analyze = Analyze(basal = List(7) { noNights.copy(slot = 8 + it) }))
+
+    /** Half an hour in which every night delivered nothing: its estimate is 0. */
+    val oneHalfHourAtZero = allAgrees.copy(analyze = allAgrees.analyze.copy(basal = agreeing.map { if (it.slot == 0) it.copy(estimate = Estimate(0.0, 0.0, 0.1)) else it }))
 
     /** A carb ratio range that excludes the programmed 10.0, held for want of meals. */
     val heldForMeals = allAgrees.copy(

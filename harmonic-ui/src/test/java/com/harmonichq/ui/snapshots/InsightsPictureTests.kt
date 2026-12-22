@@ -46,6 +46,8 @@ class InsightsPictureTests {
     @Test fun insights_settingSuggested() = insights(Made.settingFirst)
     /** The same suggestion opened in its place: its evidence, and the filled Done. */
     @Test fun insights_settingOpen() = insights(Made.settingFirst) { rule.onNodeWithText("4 to 7:30 AM").performClick() }
+    /** One for recurring lows has no estimate: opened, only its count and Done. */
+    @Test fun insights_recurringLowsOpen() = insights(Made.lowerForLows) { rule.onNodeWithText("4 to 7:30 AM").performClick() }
     /** A daytime basal suggestion is under Overnight basal by name, whose own bar is the night's. */
     @Test fun insights_daytimeBasal() = insights(Made.daytimeBasal)
     /** A correction factor the rounds put outside the pump's, in two of three segments. */
@@ -65,7 +67,7 @@ class InsightsPictureTests {
     @Test fun insights_tuningLooksRight() = tuning(Made.allAgrees, Made.rounds())
     /** Each part of the day has its own carb ratio, and its own measured one. */
     @Test fun insights_tuningTwoRatios() = tuning(Made.twoRatios, Made.rounds(Made.threeSegments))
-    /** A lower basal for recurring lows, whose range includes the pump's rate: Suggested all the same. */
+    /** A lower basal for recurring lows, at hours with no nights to measure: Suggested over the other hours' figure. */
     @Test fun insights_tuningRecurringLows() = tuning(Made.lowerForLows, Made.rounds())
     /** A carb ratio range that excludes the pump's, with nothing suggested: neither word. */
     @Test fun insights_tuningHeld() = tuning(Made.heldForMeals, Made.rounds())

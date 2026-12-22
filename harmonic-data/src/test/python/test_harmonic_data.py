@@ -8,6 +8,7 @@ hold, written by real_shapes.py) in HARMONIC_TEST_STORE. Every row here is synth
 
 import collections
 import contextlib
+import copy
 import io
 import json
 import os
@@ -21,6 +22,7 @@ from unittest import mock
 from ciq_autotune import watched_change
 from ciq_autotune.events import CarbEntry
 from ciq_autotune.store import Store
+from ciq_autotune.uncertainty import Estimate
 
 from harmonic_data import answers, feed, move, server
 
@@ -687,6 +689,56 @@ class Server(Folder):
         (block,) = analyze["ic_blocks"]
         self.assertEqual((False, [10.0], 16), (block["asserts_move"], block["current_values"], len(block["counted_runs"])))
         self.assertLess(block["estimate"]["hi"], 10.0)
+
+    def analyzed(self, change):
+        """What Insights is served of the engine's analysis once ``change`` has edited it."""
+        call = server._call
+
+        def edited(route, *args, **kwargs):
+            answer = call(route, *args, **kwargs)
+            if isinstance(answer, dict) and "ic_blocks" in answer:
+                answer = copy.deepcopy(answer)
+                change(answer)
+            return answer
+
+        with mock.patch.object(server, "_call", edited):
+            return json.loads(server.read(self.store()))["analyze"]
+
+    def test_a_slot_that_asks_for_a_move_is_served_with_no_estimate_when_it_has_too_few_nights(self):
+        # Lows recur at 4 AM: the engine takes one full step down with no clean nights there, and
+        # goes by the median when there is one night, whose range is that night alone.
+        def lows(analysis):
+            for slot, nights in ((8, 0), (9, 1)):
+                b = analysis["basal"][slot]
+                value = 0.4 if nights else None
+                b.update(recommended=0.48, asserts_move=True, direction="lower", days=nights,
+                         estimate={**b["estimate"], "value": value, "lo": value, "hi": value, "n": nights, "wide": True})
+        slots = {s["slot"]: s for s in self.analyzed(lows)["basal"]}
+        self.assertEqual([(True, 0.48, 0, None), (True, 0.48, 1, None)],
+                         [(s["asserts_move"], s["recommended"], s["days"], s["estimate"]) for s in (slots[8], slots[9])])
+        self.assertNotIn(10, slots)  # no nights, and no move
+
+    def test_a_part_with_fewer_than_three_nights_or_meal_runs_has_no_estimate(self):
+        def thin(count):
+            def change(analysis):
+                slot, block = analysis["basal"][0], analysis["ic_blocks"][0]
+                slot["days"] = count
+                block["n_runs"] = count
+                for part in (slot, block):
+                    part["estimate"].update(lo=part["estimate"]["value"], hi=part["estimate"]["value"], n=count, wide=count < 3)
+                # Beside it, a block with meals enough.
+                analysis["ic_blocks"].append({**copy.deepcopy(block), "block_id": 720, "n_runs": 16})
+            analyze = self.analyzed(change)
+            return 0 in [s["slot"] for s in analyze["basal"]], [b["block_id"] for b in analyze["ic_blocks"]]
+        self.assertEqual((False, [720]), thin(1))
+        self.assertEqual((False, [720]), thin(2))
+        self.assertEqual((True, [0, 720]), thin(3))
+
+    def test_past_three_samples_the_engine_calls_only_a_broad_range_wide(self):
+        # So a range's own width says all that ``wide`` does, and the phone is not served it.
+        for n in (3, 30):
+            self.assertEqual((False, True), tuple(Estimate(10.0, 10.0 - half, 10.0 + half, n, n_clusters=n).wide for half in (2.5, 2.6)))
+        self.assertTrue(Estimate(10.0, 10.0, 10.0, 2).wide)
 
     def test_a_trial_with_no_comparison_is_served_without_one(self):
         # The test store's Trial has no comparison context, so the engine's comparison is

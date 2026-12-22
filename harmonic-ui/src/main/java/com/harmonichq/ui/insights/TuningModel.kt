@@ -69,22 +69,23 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
 
 /**
  * A setting as [parts] of the day measure it. One figure for each programmed value, the mean of its parts by how
- * long they are (all half hours, for basal) or how many meals they had, in their [rangeOf]. It agrees when no part
- * asks for a move and what [profile] has at each one's hours is in that part's own range and in the one shown:
- * the engine also asks for none while it has too little to go on.
+ * long they are (all half hours, for basal) or how many meals they had, in their [rangeOf]; a part with no estimate
+ * has no share in either. It agrees when no part asks for a move and what [profile] has at each one's hours is in
+ * that part's own range and in the one shown: the engine also asks for none while it has too little to go on.
  */
 private fun everyday(
     name: String, units: String, decimals: Int, noun: String, parts: List<Everyday.Part>, profile: List<ProfileSegment>, value: (ProfileSegment) -> Double,
     covered: List<ProfileSegment>, suggestion: SettingSuggestion?, byDay: String? = null, weigh: (Everyday.Part) -> Int = { 1 },
 ): SettingTuning {
-    val measured = parts.groupBy { it.programmed }.values.map { same -> same.sumOf { it.estimate.value * weigh(it) } / same.sumOf { weigh(it) } }
-    val range = rangeOf(measured, parts.map { it.estimate }, decimals)
+    val known = parts.mapNotNull { p -> p.estimate?.let { p to it } }
+    val measured = known.groupBy { (p, _) -> p.programmed }.values.map { same -> same.sumOf { (p, e) -> e.value * weigh(p) } / same.sumOf { (p, _) -> weigh(p) } }
+    val range = rangeOf(measured, known.map { it.second }, decimals)
     return SettingTuning(
         name, units, decimals, measured, range,
-        evidence = counted(parts.flatMap { it.seen }.toSet().size, noun),
+        evidence = counted(known.flatMap { it.first.seen }.toSet().size, noun),
         programmed = covered.map(value),
-        agrees = range != null && profile.isNotEmpty() && parts.all { p ->
-            !p.assertsMove && profile.during(p.startMin, p.endMin).map(value).all { p.estimate.includes(it) && range.includes(it) }
+        agrees = range != null && profile.isNotEmpty() && parts.none { it.assertsMove } && known.all { (p, e) ->
+            profile.during(p.startMin, p.endMin).map(value).all { e.includes(it) && range.includes(it) }
         },
         listOfNotNull(suggestion), byDay,
     )
