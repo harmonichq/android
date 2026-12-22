@@ -174,6 +174,7 @@ data class Oref0Answer(
  * What the confirm step stands on, kept with the bolus it sends (#123): the pump's [quote] as it
  * stood at the entry step's Next, the dose the panel [offered] (hundredths), the dose he [typed]
  * (null when he typed none), and oref0's answer as the compare step showed it at its Next (its
- * error, or null when it had not answered).
+ * error, or null when it had not answered). [quote] is the pump's whole answer whatever the
+ * Correction switch says; with [correction] off (#165) its blood sugar and on board parts were not used.
  */
-data class Compared(val quote: Quote, val offered: Int, val typed: Int?, val oref0: Oref0Answer?)
+data class Compared(val quote: Quote, val offered: Int, val typed: Int?, val oref0: Oref0Answer?, val correction: Boolean)

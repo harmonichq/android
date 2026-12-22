@@ -187,7 +187,7 @@ The Bolus panel shows the pump's calculator beside oref0 before he types the dos
   - Waiting: a small turning ring in each of the four oref0 cells. Next stays offered.
   - Error: the four oref0 cells empty, and oref0's error text in amber on one line under the table, right-aligned, wrapping if long. Next stays offered.
 - Confirm: today's recap, unchanged except that with Correction off Blood sugar and On board are 0.00 U with the amounts not used (amended 2026-12-21, #165), as the Bolus panel and the Pre-bolus section have it: Carbs for a bolus or Finish, Blood sugar (correction), Below target for a pre-bolus, On board (what the calculator took off), Pre-bolus for a Finish, Adjusted for a typed dose, adding up to the dose; then Deliver. Then the bolus states locked above.
-- Kept with each bolus sent from the panel, in the phone's store: oref0's whole answer as the compare step last showed it (or its error, or none if it had not answered), beside the pump's quote and the typed dose.
+- Kept with each bolus sent from the panel, in the phone's store: oref0's whole answer as the compare step last showed it (or its error, or none if it had not answered), beside the pump's quote and the typed dose, and whether Correction was off: then the quote's blood sugar and on board parts are the amounts not used (#165).
 - Words: Pump, oref0, Blood sugar, target, heading to, On board, Carbs, on board, Insulin, required, Next, and oref0's own error text. Amounts in hundredths of a unit; carbs whole grams; glucose mg/dL.
 
 ## Carbs needed (issue #97), locked 2026-12-17

@@ -108,6 +108,8 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
         /** A reading turns old after 10 minutes and counts as no reading after 30, as on the watch. */
         const val OLD_AFTER_MS = 10 * 60_000L
         const val NONE_AFTER_MS = 30 * 60_000L
+        /** A reading under this, mg/dL, is low. */
+        const val LOW_UNDER = 70
         /** The last bolus shows for five hours, as on the watch. */
         const val BOLUS_FOR_MS = 5 * 60 * 60_000L
         /** A reading stamped a little ahead of the phone's clock still counts. */
@@ -115,7 +117,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
 
         fun rangeOf(r: GlucoseReading): Level {
             val v = r.mgdl ?: return if (r.bound == Bound.BELOW) Level.Low else Level.High
-            return if (v < 70) Level.Low else if (v > 180) Level.High else Level.InRange
+            return if (v < LOW_UNDER) Level.Low else if (v > 180) Level.High else Level.InRange
         }
 
         /** Dexcom gives no number under 40 or over 400. */

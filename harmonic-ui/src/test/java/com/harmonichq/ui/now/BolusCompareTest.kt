@@ -245,7 +245,7 @@ class BolusCompareTest {
     fun aPreBolusComparesItsOwnTargetAndNoCarbs() {
         val link = open()
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         settle()
         rule.onNodeWithText("Next").performClick()
         settle()

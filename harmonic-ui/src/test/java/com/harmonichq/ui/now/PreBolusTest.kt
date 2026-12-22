@@ -60,7 +60,7 @@ class PreBolusTest {
     fun startDosesTheCorrectionDownToTheTargetAndSendsIt() {
         val link = open(inRange().copy(readings = day(212)))
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         field("Target").assertExists()
         field("Carbs").assertDoesNotExist()
         rule.onNodeWithText("80").assertIsDisplayed()
@@ -85,7 +85,7 @@ class PreBolusTest {
     fun aTypedTargetLastsForThatPreBolusOnly() {
         open(inRange().copy(readings = day(212)))
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         field("Target").performTextClearance()
         field("Target").performTextInput("90")
         settle()
@@ -97,7 +97,7 @@ class PreBolusTest {
             rule.waitForIdle()
         }
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         rule.onNodeWithText("80").assertIsDisplayed()
     }
 
@@ -106,7 +106,7 @@ class PreBolusTest {
         // 100 is under the pump's target: nothing to correct, and 100 down to 99 is 0.02 U.
         open(inRange().copy(readings = day(100)))
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         field("Target").performTextClearance()
         field("Target").performTextInput("99")
         settle()
@@ -125,7 +125,7 @@ class PreBolusTest {
         rule.onNodeWithText("Bolus").assertDoesNotExist()
         rule.onNodeWithText("Finish").performClick()
         // The switch is not offered while one is pending.
-        rule.onNode(isToggleable()).assertDoesNotExist()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).assertDoesNotExist()
         field("Carbs").assertExists()
     }
 
@@ -203,7 +203,7 @@ class PreBolusTest {
     fun aPreBolusSendsTheAmountTyped() {
         val link = open(inRange().copy(readings = day(212)))
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         settle()
         compare()
         field("Pre-bolus").assert(hasText("3.08"))
@@ -244,7 +244,7 @@ class PreBolusTest {
     fun startIsFilledFromTheSettingsTarget() {
         open(inRange().copy(readings = day(212), preBolusTarget = 90))
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         field("Target").assert(hasText("90"))
     }
 
@@ -278,7 +278,7 @@ class PreBolusTest {
     fun typingGoesAfterTheFilledTarget() {
         open(inRange().copy(readings = day(212)))
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         field("Target").performTextInput("5")
         field("Target").assert(hasText("805"))
     }
@@ -288,7 +288,7 @@ class PreBolusTest {
         open(inRange().copy(readings = day(212)))
         rule.onNodeWithText("Bolus").performClick()
         rule.assertNoAutofillFields()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         rule.assertNoAutofillFields()
     }
 

@@ -219,7 +219,7 @@ class NowPictureTests {
 
     private fun preBolus() {
         rule.onNodeWithText("Bolus").performClick()
-        rule.onNode(isToggleable()).performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         rule.mainClock.advanceTimeBy(300)
     }
 

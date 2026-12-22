@@ -148,6 +148,8 @@ class ControlX2Now(
             put("firstOutcome", answer.outcome.wire)
             put("offered", compared.offered)
             put("typed", compared.typed ?: JSONObject.NULL)
+            // Off, the quote's forBloodSugar and onBoard are the amounts not used (#165).
+            put("correction", compared.correction)
             put("quote", JSONObject().apply {
                 put("carbs", q.carbs)
                 put("bloodSugar", q.bloodSugar ?: JSONObject.NULL)
