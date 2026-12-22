@@ -26,7 +26,7 @@ class SuggestionsTest {
     private fun moment(
         boluses: Boolean = true,
         carbs: Boolean = true,
-        sleep: Boolean = false,
+        sleep: Boolean? = false,
         connected: Boolean = true,
         busy: Boolean = false,
         lastBolus: LastBolus = LastBolus.None,
@@ -116,6 +116,35 @@ class SuggestionsTest {
         units = 0.3
         val again = at() as Change.Started
         assertTrue(!again.live.dismissed)
+    }
+
+    /** Ended for want of an answer, oref0 has not stopped: what was dismissed comes back dismissed, until it answers with none (#166). */
+    @Test fun dismissOutlastsARunThatEndedWithNoAnswer() {
+        val ends = listOf<Pair<String, () -> Unit>>(
+            "old" to { s.expire(later(11), pumpConnected = true) },
+            "not connected" to { s.expire(now, pumpConnected = false) },
+            "an error" to { error = "made up"; read(); error = null },
+            "a bolus" to { s.bolusStarted() },
+        )
+        for ((how, end) in ends) {
+            carbs = CarbsReq(15, 25)
+            units = 0.3
+            read()
+            s.dismiss(s.live!!.id)
+            s.dismissCarbs(s.carbs!!.id)
+            end()
+            read()
+            assertTrue(how, s.live!!.dismissed)
+            assertTrue(how, s.carbs!!.dismissed)
+            carbs = null
+            units = 0.0
+            read(moment(boluses = false, carbs = false))
+            carbs = CarbsReq(15, 25)
+            units = 0.3
+            read()
+            assertFalse("$how, then none", s.live!!.dismissed)
+            assertFalse("$how, then none", s.carbs!!.dismissed)
+        }
     }
 
     @Test fun deliverTakesOnlyTheAmountOnScreen() {
@@ -479,5 +508,8 @@ class SuggestionsTest {
         assertTrue(answered().sleep)
         read(moment(sleep = false))
         assertFalse(answered().sleep)
+        read(moment(sleep = null))
+        assertFalse("the pump has not said", answered().sleep)
+        assertTrue("but nothing notifies until it does", s.live!!.quiet)
     }
 }

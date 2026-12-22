@@ -19,11 +19,14 @@ import org.json.JSONObject
 import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.bolus.Answer
+import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.bolus.ControlX2PumpLink as BolusPump
 import com.harmonichq.bolus.Outcome
+import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose as Feed
+import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.oref.Bolus
 import com.harmonichq.oref.CarbsChange
 import com.harmonichq.oref.CarbsLive
@@ -34,6 +37,7 @@ import com.harmonichq.oref.Live
 import com.harmonichq.oref.Moment
 import com.harmonichq.oref.Oref0
 import com.harmonichq.oref.Oref0History
+import com.harmonichq.oref.Oref0Inputs
 import com.harmonichq.oref.Oref0Settings
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.clock.PumpClock
@@ -96,18 +100,45 @@ import java.util.UUID
  */
 object HarmonicSuggestions {
     /** The live suggestion as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
-    val shown: Suggestion? get() = drawn?.takeIf { suggestions.good(Instant.now()) }
+    val shown: Suggestion? get() = drawn?.takeIf { suggestions.good(outside.now()) }
     private var drawn by mutableStateOf<Suggestion?>(null)
 
     /** Carbs needed as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
-    val shownCarbs: CarbsNeeded? get() = drawnCarbs?.takeIf { suggestions.good(Instant.now()) }
+    val shownCarbs: CarbsNeeded? get() = drawnCarbs?.takeIf { suggestions.good(outside.now()) }
     private var drawnCarbs by mutableStateOf<CarbsNeeded?>(null)
 
     private val lock = Mutex()
     private var scope: CoroutineScope? = null
     private var oref0: Oref0? = null
     private var appContext: Context? = null
-    private val suggestions = Suggestions(ask = { inputs -> oref0().suggest(inputs) }, goodFor = Duration.ofMillis(Oref0Now.GOOD_FOR_MS))
+
+    /** What this works from: the app's own, or a test's after [useForTesting]. */
+    internal class Sources(
+        val now: () -> Instant = Instant::now,
+        val feed: (Context) -> GlucoseFeed = Feed::feed,
+        val pump: PumpLink = BolusPump,
+        val askPump: (Context, List<Message>) -> Unit = { app, messages -> pumpCommands(app)(SendType.BUST_CACHE, messages) },
+        val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
+        val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Oref0Inputs? = ::inputs,
+        val oref0: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
+    )
+
+    private var outside = Sources()
+    private var suggestions = suggestions()
+    private fun suggestions() = Suggestions(ask = { outside.oref0(it) }, goodFor = Duration.ofMillis(Oref0Now.GOOD_FOR_MS))
+
+    /** Stops it and forgets everything, then works from [sources]. */
+    internal fun useForTesting(sources: Sources) {
+        stop()
+        outside = sources
+        suggestions = suggestions()
+        sleep = null
+        lastBolus = null
+        pumpBolusing = null
+        notifiedRun = null
+        Settings.forget()
+    }
+
     /** Held while oref0 is being asked, so [standing] never asks beside a reading. */
     private val asking = Mutex()
 
@@ -125,7 +156,7 @@ object HarmonicSuggestions {
         appContext = app
         channel(app)
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope = it }
-        val feed = Feed.feed(app)
+        val feed = outside.feed(app)
         s.launch {
             while (true) {
                 delay(EXPIRE_EVERY_MS)
@@ -148,18 +179,20 @@ object HarmonicSuggestions {
     fun onPumpMessage(message: Message) {
         when (message) {
             is ControlIQInfoAbstractResponse ->
-                sleep = (message.currentUserModeType == ControlIQInfoAbstractResponse.UserModeType.SLEEP) to System.currentTimeMillis()
+                sleep = (message.currentUserModeType == ControlIQInfoAbstractResponse.UserModeType.SLEEP) to outside.now().toEpochMilli()
             is LastBolusStatusAbstractResponse -> lastBolus = message.takeIf { it.timestamp > 0 && it.deliveredVolume > 0 }
-                ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0) } to System.currentTimeMillis()
+                ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0) } to outside.now().toEpochMilli()
             is CurrentBolusStatusResponse -> {
                 val running = message.status == CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING ||
                     message.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING
-                pumpBolusing = running to System.currentTimeMillis()
+                pumpBolusing = running to outside.now().toEpochMilli()
                 if (running) onBolusStarted()
             }
             is BolusPermissionResponse -> if (message.isPermissionGranted) onBolusStarted()
             is InitiateBolusResponse -> if (message.wasBolusInitiated()) onBolusStarted()
         }
+        // The 30-second look stops while the phone sleeps, so what has turned old also goes when the pump is heard from.
+        if (!suggestions.good(outside.now())) appContext?.let { app -> scope?.launch { expire(app) } }
     }
 
     /** A bolus started, from the phone, the watch or the pump: the live suggestion goes at once. */
@@ -188,12 +221,12 @@ object HarmonicSuggestions {
      */
     suspend fun deliver(context: Context, suggestion: Suggestion, from: String): Answer? {
         val app = context.applicationContext
-        val requests = HarmonicBolus.requests(app) ?: return null
-        if (!Prefs(app).insulinDeliveryActions() || !BolusPump.connected || busy(app)) return null
-        val live = lock.withLock { suggestions.take(suggestion.id, Instant.now()) } ?: return null
+        val requests = outside.requests(app) ?: return null
+        if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app)) return null
+        val live = lock.withLock { suggestions.take(suggestion.id, outside.now()) } ?: return null
         withContext(Dispatchers.Main) { show(app) }
         val id = UUID.randomUUID().toString()
-        val answer = withContext(Dispatchers.IO) { requests.bolus(id, System.currentTimeMillis() / 1000, live.hundredths, 0) }
+        val answer = withContext(Dispatchers.IO) { requests.bolus(id, outside.now().epochSecond, live.hundredths, 0) }
         record(app, "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
         return answer
     }
@@ -236,7 +269,7 @@ object HarmonicSuggestions {
     fun standing(context: Context): Standing {
         val app = context.applicationContext
         val s = scope
-        if (s != null && BolusPump.connected && !busy(app) && !asking.isLocked && suggestions.wanted(Instant.now())) {
+        if (s != null && outside.pump.connected && !busy(app) && !asking.isLocked && suggestions.wanted(outside.now())) {
             s.launch {
                 runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m) } } } }
                     .onFailure { Timber.e(it, "HarmonicSuggestions: the row was not worked out") }
@@ -246,15 +279,15 @@ object HarmonicSuggestions {
     }
 
     /** Ends what has turned old, or all of it with the pump not connected. */
-    private suspend fun expire(app: Context) = ended(app, lock.withLock { suggestions.expire(Instant.now(), BolusPump.connected) })
+    private suspend fun expire(app: Context) = ended(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
 
     /** The pump asked, then what [Suggestions] needs to know: read from the store only when it would be used. */
     private suspend fun moment(app: Context): Moment {
         val settings = Settings.of(app).settings
         val startsBefore = suggestions.bolusesStarted
-        val asked = System.currentTimeMillis()
+        val asked = outside.now().toEpochMilli()
         askPump(app, asked)
-        val now = Instant.now()
+        val now = outside.now()
         val clock = clock(app, now)
         val last = lastBolusSince(asked, clock)
         val running = pumpBolusing?.takeIf { it.second >= asked }?.first
@@ -262,8 +295,8 @@ object HarmonicSuggestions {
             now = now,
             boluses = settings.boluses,
             carbs = settings.carbs,
-            sleep = sleep?.takeIf { now.toEpochMilli() - it.second <= SLEEP_GOOD_FOR_MS }?.first ?: true,
-            pumpConnected = BolusPump.connected,
+            sleep = sleep?.takeIf { now.toEpochMilli() - it.second <= SLEEP_GOOD_FOR_MS }?.first,
+            pumpConnected = outside.pump.connected,
             // Requested through delivered, from any source.
             bolusBusy = busy(app) || running == true,
             lastBolus = last,
@@ -279,7 +312,7 @@ object HarmonicSuggestions {
             bolusesStarted = startsBefore,
         ).let { m ->
             // The store is read only when its inputs would be used.
-            if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { inputs(app, now, settings, clock) }) else m
+            if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }) else m
         }
     }
 
@@ -292,14 +325,14 @@ object HarmonicSuggestions {
     suspend fun compare(context: Context, grams: Int): Result<Oref0Suggestion> {
         val app = context.applicationContext
         val settings = Settings.of(app).settings
-        val asked = System.currentTimeMillis()
+        val asked = outside.now().toEpochMilli()
         askPump(app, asked)
-        val now = Instant.now()
+        val now = outside.now()
         val clock = clock(app, now) ?: return cannot(NO_CLOCK)
         val last = lastBolusSince(asked, clock)
         if (last == LastBolus.Unknown) return cannot(NO_LAST_BOLUS)
-        val inputs = withContext(Dispatchers.IO) { inputs(app, now, settings, clock) } ?: return cannot("Could not read the pump's history")
-        val moment = Moment(now, settings.boluses, settings.carbs, sleep = false, pumpConnected = BolusPump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
+        val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) } ?: return cannot("Could not read the pump's history")
+        val moment = Moment(now, settings.boluses, settings.carbs, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
         val answer = lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams) } }
         return answer?.let { Result.success(it) } ?: cannot("Could not read the pump's history")
     }
@@ -325,10 +358,10 @@ object HarmonicSuggestions {
      * and gives it a few seconds to answer all four.
      */
     private suspend fun askPump(app: Context, asked: Long) {
-        if (!BolusPump.connected) return
-        val api = BolusPump.apiVersion
-        pumpCommands(app)(
-            SendType.BUST_CACHE,
+        if (!outside.pump.connected) return
+        val api = outside.pump.apiVersion
+        outside.askPump(
+            app,
             listOf(ControlIQInfoRequestBuilder.create(api), LastBolusStatusRequestBuilder.create(api), TimeSinceResetRequest(), CurrentBolusStatusRequest()),
         )
         repeat(10) {
@@ -357,7 +390,7 @@ object HarmonicSuggestions {
                     }
                 }
             }
-            val dexcom = Feed.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
+            val dexcom = outside.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
                 .mapNotNull { r -> r.mgdl?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
             val history = Oref0History.read(store, clock.zone, now, now)
             val inputs = history.inputsAt(now, Oref0Settings(0.0, 0.0), dexcom) ?: return@runCatching null
@@ -371,7 +404,7 @@ object HarmonicSuggestions {
 
     /** A bolus is running, being sent or canceled, or has no answer. */
     private fun busy(app: Context): Boolean {
-        val b = HarmonicBolus.requests(app)?.current() ?: return false
+        val b = outside.requests(app)?.current() ?: return false
         return b.running || b.outcome in setOf(Outcome.SENDING, Outcome.NO_ANSWER, Outcome.CANCELING, Outcome.CANCEL_NO_ANSWER)
     }
 
@@ -427,7 +460,7 @@ object HarmonicSuggestions {
     private fun record(app: Context, kind: String, live: Live, more: JSONObject.() -> Unit = {}) = runCatching {
         val a = live.answer
         SuggestionRecord.append(app, JSONObject().apply {
-            put("t", System.currentTimeMillis())
+            put("t", outside.now().toEpochMilli())
             put("run", live.runId)
             put("id", live.id)
             put("kind", kind)
@@ -483,7 +516,7 @@ object HarmonicSuggestions {
     private fun recordCarbs(app: Context, kind: String, live: CarbsLive) = runCatching {
         val a = live.answer
         SuggestionRecord.append(app, JSONObject().apply {
-            put("t", System.currentTimeMillis())
+            put("t", outside.now().toEpochMilli())
             put("what", "carbs")
             put("run", live.runId)
             put("id", live.id)
@@ -581,6 +614,7 @@ object HarmonicSuggestions {
         companion object {
             private var instance: Settings? = null
             fun of(app: Context) = instance ?: Settings(app).also { instance = it }
+            fun forget() { instance = null }
         }
     }
 
@@ -589,7 +623,7 @@ object HarmonicSuggestions {
 
     private const val NO_CLOCK = "Could not read the pump's clock"
     private const val NO_LAST_BOLUS = "Could not read the pump's last bolus"
-    /** How often what has turned old is looked for. */
+    /** How often what has turned old is looked for while the phone is awake. */
     private const val EXPIRE_EVERY_MS = 30_000L
     private const val CHANNEL = "harmonic-suggestions"
     private const val NOTIFICATION_ID = 5301

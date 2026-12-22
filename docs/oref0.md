@@ -93,8 +93,10 @@ runs them while CommService runs.
   eventual BG. It gives that last one, with the cause only in its reason, for flat, noisy, late or
   just-calibrated readings. Each ends a live suggestion.
 - An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
-  oref0 used, or once the pump is not connected; the phone looks every 30 seconds. Deliver checks
-  the ten minutes again before it sends.
+  oref0 used, or once the pump is not connected. The screen drops an old one at once. The notifications go
+  at the next look: every 30 seconds while the phone is awake, and at each pump message and reading.
+  With the phone asleep and neither coming in, an old notification stays until it wakes; no alarm is
+  set for it. Deliver checks the ten minutes again before it sends, so an old one sends nothing.
 - Between readings, with no answer standing and nothing known to stop it, oref0 is asked again for
   its row alone while the app is open, at most every 30 seconds (after a bolus ends, or the pump comes
   back). That starts, changes and ends no suggestion, and notifies nothing.
@@ -102,7 +104,8 @@ runs them while CommService runs.
   withdraws the live suggestion at once, from Now and the notification; an answer oref0 is
   working out at that moment is thrown away.
 - A suggestion starts at 0.05 U; back-to-back readings with one are one run, updated in
-  place; it ends when oref0 suggests nothing. Dismiss hides the run until it ends. Deliver
+  place; it ends when oref0 suggests nothing. Dismiss hides it until oref0 answers
+  with no suggestion: a run that ends for want of an answer comes back dismissed. Deliver
   sends only the amount on screen, and ends the run.
 - The notification alerts when a run starts, updates silently, and goes when the run ends,
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
