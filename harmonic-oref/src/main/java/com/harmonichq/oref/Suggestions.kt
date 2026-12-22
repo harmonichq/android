@@ -153,7 +153,8 @@ class Suggestions(
         val answer = if (moment.clear && inputs != null) ask(inputs.counting(moment.lastBolus)) else null
         return synchronized(this) {
             taken = null
-            val goesOn = lapsed?.takeIf { used != null && Duration.between(it.reading, used) <= ONE_MISSED }
+            val before = lapsed ?: reading?.let { Lapsed(live?.runId, carbs?.runId, it) }
+            val goesOn = before?.takeIf { used != null && Duration.between(it.reading, used) <= ONE_MISSED }
             lapsed = null
             if (bolusStarts.get() != started) return Reading(Change.Nothing, CarbsChange.Nothing)
             reading = used
@@ -189,20 +190,20 @@ class Suggestions(
         return ask(meal.counting(moment.lastBolus))
     }
 
-    private fun settleCarbs(answer: Oref0Suggestion?, lapsedRun: String? = null): CarbsChange {
+    private fun settleCarbs(answer: Oref0Suggestion?, run: String? = null): CarbsChange {
         val said = answer?.takeIf { it.error == null }
         val req = said?.carbsReq?.takeIf { it.grams >= 1 }
         // Asking for well over what he dismissed starts a new one, which alerts (Connor, 2026-12-21).
         val risen = req != null && dismissedGrams?.let { req.grams >= it + DISMISSED_RISE_GRAMS } == true
         if (said != null && req == null || risen) dismissedGrams = null
-        val was = carbs.takeIf { !risen }
-        val run = was?.runId ?: lapsedRun.takeIf { !risen }
+        val was = carbs
+        val goesOn = run.takeIf { !risen }
         if (req == null) {
             carbs = null
             return if (was != null) CarbsChange.Ended(was) else CarbsChange.Nothing
         }
         val next = CarbsLive(
-            runId = run ?: newId(),
+            runId = goesOn ?: newId(),
             id = newId(),
             grams = req.grams,
             headingTo = said.eventualBg?.roundToInt(),
@@ -211,7 +212,7 @@ class Suggestions(
             answer = answer,
         )
         carbs = next
-        return if (run == null) CarbsChange.Started(next) else CarbsChange.Updated(next)
+        return if (goesOn == null) CarbsChange.Started(next) else CarbsChange.Updated(next)
     }
 
     /**
@@ -233,12 +234,13 @@ class Suggestions(
     fun bolusStarted(permitted: Boolean = false): Change = synchronized(this) {
         bolusStarts.incrementAndGet()
         if (!permitted) taken = null
+        lapsed = lapsed?.let { Lapsed(null, it.carbsRun, it.reading) }
         val was = live ?: return Change.Nothing
         live = null
         Change.Ended(was)
     }
 
-    private fun settle(answer: Oref0Suggestion?, quiet: Boolean, lapsedRun: String? = null): Change {
+    private fun settle(answer: Oref0Suggestion?, quiet: Boolean, run: String? = null): Change {
         val said = answer?.takeIf { it.error == null }
         val hundredths = said?.let { (it.smbUnits * 100).roundToInt() } ?: 0
         if (said != null && hundredths < MIN_HUNDREDTHS) dismissed = false
@@ -247,7 +249,6 @@ class Suggestions(
             live = null
             return if (was != null) Change.Ended(was) else Change.Nothing
         }
-        val run = was?.runId ?: lapsedRun
         val next = Live(
             runId = run ?: newId(),
             id = newId(),

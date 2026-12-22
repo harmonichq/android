@@ -263,6 +263,18 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
+    /** CommService stopped and started again in one process. */
+    @Test fun `a restart does not post an old suggestion again`() {
+        reading()
+        HarmonicSuggestions.stop()
+        manager.cancelAll()
+        later(20)
+        feed.changes.value = null
+        HarmonicSuggestions.start(app)
+        assertNull(dose)
+        assertNull(carbs)
+    }
+
     /** The pump's history was read just before the bolus, so its insulin would not be counted. */
     @Test fun `a bolus starting while the store is read suggests nothing`() {
         whileStoreRead = { HarmonicSuggestions.onPumpMessage(InitiateBolusResponse(0, 150, 0)) }

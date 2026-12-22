@@ -197,6 +197,31 @@ class SuggestionsTest {
         assertTrue(late.carbs is CarbsChange.Started)
     }
 
+    /** The phone slept through it: nothing ended either in between, and they are no less new. */
+    @Test fun aLongGapStartsBothAnewWithNothingEndedMeanwhile() {
+        carbs = CarbsReq(15, 25)
+        read(readingAt(0))
+        val late = read(readingAt(30))
+        assertTrue(late.bolus is Change.Started)
+        assertTrue(late.carbs is CarbsChange.Started)
+        units = 0.0
+        carbs = null
+        val none = read(readingAt(60))
+        assertTrue("what shows still goes", none.bolus is Change.Ended)
+        assertTrue(none.carbs is CarbsChange.Ended)
+    }
+
+    /** A bolus ends a suggestion that had lapsed, as it does a live one; Carbs needed goes on. */
+    @Test fun aSuggestionAfterABolusIsNewThoughTheLastHadLapsed() {
+        carbs = CarbsReq(15, 25)
+        read(readingAt(0))
+        s.expire(later(1), pumpConnected = false)
+        s.bolusStarted()
+        val next = read(readingAt(5))
+        assertTrue(next.bolus is Change.Started)
+        assertTrue(next.carbs is CarbsChange.Updated)
+    }
+
     /** One that comes back for asking more is a new one, whatever ended meanwhile. */
     @Test fun carbsNeededRisenAfterAMissedReadingIsNew() {
         carbs = CarbsReq(15, 25)

@@ -155,7 +155,8 @@ object HarmonicSuggestions {
         appContext = app
         channel(app)
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope = it }
-        // What an earlier process left up is no longer live here.
+        // What stood when it stopped may have turned old, and what an earlier process left up is not live here.
+        settled(app, suggestions.expire(outside.now(), outside.pump.connected))
         show(app)
         showCarbs(app)
         val feed = outside.feed(app)
