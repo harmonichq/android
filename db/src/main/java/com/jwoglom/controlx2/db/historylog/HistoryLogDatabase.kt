@@ -21,11 +21,13 @@ abstract class HistoryLogDatabase : RoomDatabase() {
 
         fun getDatabase(context: Context): HistoryLogDatabase {
             return INSTANCE ?: synchronized(this) {
+                INSTANCE?.let { return it } // Harmonic (#179): one opener for the file, whichever thread asks first
                 val instance = Room.databaseBuilder(
                         context.applicationContext,
                         HistoryLogDatabase::class.java,
                         HistoryLogTable
                     ).addMigrations(*HistoryLogMigrations)
+                    .openHelperFactory(com.harmonichq.history.HistoryFile) // Harmonic (#179): a file that cannot open is not a crash
                     .build()
                 INSTANCE = instance
                 return instance

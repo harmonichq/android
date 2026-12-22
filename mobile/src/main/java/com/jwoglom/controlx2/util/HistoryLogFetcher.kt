@@ -2,6 +2,7 @@ package com.jwoglom.controlx2.util
 
 import android.util.LruCache
 import com.harmonichq.android.PumpForecastRecord
+import com.harmonichq.history.HistoryFile
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.controlx2.db.historylog.headerTypeId
@@ -92,17 +93,18 @@ class HistoryLogFetcher(
      */
     suspend fun fetchRange(startLog: Long, endLog: Long) = triggerRange(startLog, endLog)
 
-    private suspend fun triggerRange(startLog: Long, endLog: Long) {
+    private suspend fun triggerRange(startLog: Long, endLog: Long, failedBefore: Int = HistoryFile.failedWrites) {
         triggerRangeMutex.withLock {
             Timber.i("HistoryLogFetcher.triggerRange<lock>")
-            triggerRangeInternal(startLog, endLog)
+            triggerRangeInternal(startLog, endLog, failedBefore)
             Timber.i("HistoryLogFetcher.triggerRange<unlock>")
         }
     }
 
     private suspend fun triggerRangeInternal(
         startLog: Long,
-        endLog: Long
+        endLog: Long,
+        failedBefore: Int
     )  {
         if (!shouldContinue()) {
             Timber.i("HistoryLogFetcher.triggerRange skipped $startLog - $endLog")
@@ -122,6 +124,8 @@ class HistoryLogFetcher(
                 Timber.i("HistoryLogFetcher.triggerRange stopping early at $i")
                 return
             }
+            // Harmonic (#179): a full disk takes none of them, so the rest wait for the pump's next status.
+            if (HistoryFile.failedWrites != failedBefore) return
             val count = min(chunkSize.toLong(), i - startLog + 1).toInt()
             val startI = i - count + 1
             Timber.i("HistoryLogFetcher.triggerRangeStart $startI - $i ($count)")
@@ -203,6 +207,7 @@ class HistoryLogFetcher(
         
         Timber.i("HistoryLogFetcher.onStatusResponse: missingIds=${missingIdsTotal} $missingIds")
 
+        val failedBefore = HistoryFile.failedWrites
         scope.launch {
             if (!shouldContinue()) {
                 Timber.i("HistoryLogFetcher.onStatusResponse: cancelled before launch")
@@ -214,16 +219,33 @@ class HistoryLogFetcher(
                     Timber.i("HistoryLogFetcher.onStatusResponse: cancelled during launch")
                     return@launch
                 }
-                triggerRange(it.first, it.last)
+                triggerRange(it.first, it.last, failedBefore)
             }
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, fetched $missingIdsTotal")
+            com.harmonichq.android.HarmonicSuggestions.historyStored() // Harmonic (#177): the pump may have rejected the reading a live suggestion stands on, also when the rest could not be stored
+            // Harmonic (#179): a fetch that could not store a record has not asked for them all; one that could says whether history is whole.
+            if (HistoryFile.failedWrites != failedBefore) return@launch
+            if (shouldContinue()) {
+                val newestGap = getMissingIds(historyLogRepo.getAllIds(pumpSid, startId, message.lastSequenceNum), startId, message.lastSequenceNum).lastOrNull()
+                HistoryFile.fetched(lacking = newestGap != null, recent = newestGap != null && mayBeRecent(newestGap, message.lastSequenceNum), failedBefore)
+            }
             // Harmonic (#175): the pump's records are not trusted to be readable, and must not stop the fetch.
             // One cut off has not asked for every missing record; the next connection's will.
             try { if (shouldContinue()) forecastRecord?.update(askedFrom = startId) } catch (e: Exception) { Timber.e(e, "HistoryLogFetcher: forecast record failed") }
-            com.harmonichq.android.HarmonicSuggestions.historyStored() // Harmonic (#177): the pump may have rejected the reading a live suggestion stands on
             val finalDbCount = historyLogRepo.getCount(pumpSid).firstOrNull() ?: 0
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, ${finalDbCount - dbCount} actual: $dbCount -> $finalDbCount")
         }
+    }
+
+    /**
+     * Harmonic (#179): by how far [gap] is below the pump's [last] record, or by the record above it, which
+     * is no older than those in it. With none stored, they may be of just now.
+     */
+    private suspend fun mayBeRecent(gap: LongRange, last: Long): Boolean {
+        if (last - gap.last < HistoryFile.RECENT_RECORDS) return true
+        val above = historyLogRepo.getRange(pumpSid, gap.last + 1, gap.last + 1).firstOrNull()?.firstOrNull() ?: return true
+        val newest = historyLogRepo.getLatest(pumpSid).firstOrNull() ?: return true
+        return newest.pumpTimeSec - above.pumpTimeSec < HistoryFile.RECENT_SEC
     }
 
     override suspend fun onStreamResponse(log: HistoryLog) {

@@ -287,6 +287,7 @@ class CommService : Service(), CommServiceCallbacks {
         // which reaches the pump through this service while it runs.
         ControlX2PumpLink.attach(applicationContext, ::isPumpReadyForHistoryFetch, ::sendPumpCommMessages, ::sendPumpCommBolusMessage) { pumpCommHandler?.getPumpSid() }
         HarmonicBolus.requests(applicationContext)
+        scope.launch { com.harmonichq.android.HistoryNotice(applicationContext).follow() } // Harmonic (#179): says when pump history is unavailable
         com.harmonichq.watch.HarmonicWatch.start(applicationContext, historyLogRepo) // Harmonic (#8): the watch's messages
         com.harmonichq.android.HarmonicSuggestions.start(applicationContext) // Harmonic (#53): suggested boluses
         com.harmonichq.data.HarmonicData.start(applicationContext, historyLogRepo, readSettings = { tandemSourceUpload?.readSettings() ?: error("pump reads not ready") }) { pumpCommHandler?.getPumpSid() ?: Prefs(applicationContext).currentPumpSid().takeIf { it >= 0 } } // Harmonic (#11, #58): the engine's store, the pump's settings included

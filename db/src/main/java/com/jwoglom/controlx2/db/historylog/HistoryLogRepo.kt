@@ -67,7 +67,7 @@ class HistoryLogRepo(private val historyLogDao: HistoryLogDao) {
     @WorkerThread
     suspend fun insert(historyLogItem: HistoryLogItem) {
         Timber.d("HistoryLogRepo.insert(${historyLogItem.seqId}, ${historyLogItem.pumpSid}, ${historyLogItem.typeId})")
-        historyLogDao.insert(historyLogItem)
+        com.harmonichq.history.HistoryFile.writing { historyLogDao.insert(historyLogItem) } // Harmonic (#179)
     }
 
     @Suppress("DEPRECATION")

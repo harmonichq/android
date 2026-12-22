@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.database.sqlite.SQLiteFullException
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.Answer
@@ -15,6 +16,8 @@ import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
+import com.harmonichq.history.BadHistory
+import com.harmonichq.history.HistoryFile
 import com.harmonichq.oref.Bolus
 import com.harmonichq.oref.CarbsReq
 import com.harmonichq.oref.ForecastAnswer
@@ -57,6 +60,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -158,7 +162,7 @@ class HarmonicSuggestionsTest {
     private fun pumpTime() = 900_000_000L + Duration.between(FIRST, now).seconds
 
     @Before fun setUp() {
-        forgetDatabase()
+        BadHistory.newProcess()
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Prefs(app).setInsulinDeliveryActions(true)
         requests = BolusRequests.open(folder.newFolder(), pump)
@@ -202,13 +206,7 @@ class HarmonicSuggestionsTest {
         requests.onPumpMessage(noBolus())
         HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
         drawn()
-        forgetDatabase()
-    }
-
-    /** The app keeps one open database for its life; each test has its own files. */
-    private fun forgetDatabase() = HistoryLogDatabase::class.java.getDeclaredField("INSTANCE").apply { isAccessible = true }.let { field ->
-        (field.get(null) as HistoryLogDatabase?)?.close()
-        field.set(null, null)
+        BadHistory.newProcess()
     }
 
     private fun until(what: String, met: () -> Boolean) {
@@ -446,6 +444,45 @@ class HarmonicSuggestionsTest {
 
     private val notSent get() = posted("Not sent")
 
+    @Test fun `the pump history notice and Not sent stand side by side, and each goes alone`() {
+        val bad = BadHistory(app)
+        fun open() = runBlocking { HistoryLogRepo(HistoryLogDatabase.getDatabase(app).historyLogDao()).getCount(BadHistory.SID).first() }
+        val following = CoroutineScope(Dispatchers.Main).launch { HistoryNotice(app).follow() }
+        try {
+            refuses = true
+            reading()
+            press(dose!!, "Deliver")
+            until("Not sent said") { notSent != null }
+            BadHistory.newProcess()
+            bad.file.delete() // the reading opened one, to look for its rejection
+            bad.newer()
+            open()
+            until("history said") { posted("Pump history is unavailable") != null }
+            assertNotNull(notSent)
+
+            BadHistory.newProcess()
+            bad.file.delete()
+            open()
+            until("history's gone") { posted("Pump history is unavailable") == null }
+            assertNotNull("history opening leaves it", notSent)
+
+            BadHistory.newProcess()
+            bad.file.delete()
+            bad.newer()
+            open()
+            until("history said again") { posted("Pump history is unavailable") != null }
+            refuses = false
+            requests.onPumpMessage(noBolus())
+            press(dose!!, "Deliver")
+            until("Not sent gone") { notSent == null }
+            assertNotNull("delivering leaves it", posted("Pump history is unavailable"))
+            until("the second bolus sent") { bolusesSent.size == 2 }
+        } finally {
+            following.cancel()
+            BadHistory.newProcess()
+        }
+    }
+
     /** The ledger's F21 (#162): a refused bolus is said, and the suggestion is still his to deliver. */
     @Test fun `a refused Deliver on the notification says Not sent and keeps the suggestion`() {
         refuses = true
@@ -592,7 +629,7 @@ class HarmonicSuggestionsTest {
     }
 
     /** Fetches a made-up pump's one new record: that it rejected the reading its sensor took at [sensor] on its clock. */
-    private fun fetchRejection(seq: Long, sensor: Long) = runBlocking(Dispatchers.IO) {
+    private fun fetchRejection(seq: Long, sensor: Long, afterwards: suspend () -> Unit = {}) = runBlocking(Dispatchers.IO) {
         val sid = Prefs(app).currentPumpSid()
         val record = ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN).putShort(428).putInt(pumpTime().toInt()).putInt(seq.toInt())
             .putShort(16, 200).putInt(18, sensor.toInt()).array()
@@ -600,7 +637,10 @@ class HarmonicSuggestionsTest {
         fetcher = HistoryLogFetcher(
             historyLogRepo = HistoryLogRepo(HistoryLogDatabase.getDatabase(app).historyLogDao()),
             pumpSid = sid,
-            commandSender = { _, _ -> fetcher.onStreamResponse(HistoryLogParser.parse(record)) },
+            commandSender = { _, _ ->
+                fetcher.onStreamResponse(HistoryLogParser.parse(record))
+                afterwards()
+            },
             requestDelayMs = 0,
             pollIntervalMs = 1,
         )
@@ -626,6 +666,15 @@ class HarmonicSuggestionsTest {
         assertNotNull("Carbs needed is oref0's", carbs)
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
         assertEquals(setOf(run), lines().map { it.getString("run") }.toSet())
+    }
+
+    /** The phone's storage fills up just after the rejection is kept (#179): the fetch ends early, and the rejection still counts. */
+    @Test fun `a rejection counts though the fetch could not store the rest`() {
+        reading()
+        fetchRejection(1, pumpTime()) { runCatching { HistoryFile.writing { throw SQLiteFullException("made up") } } }
+        until("the suggestion gone") { dose == null }
+        drawn()
+        assertNull(HarmonicSuggestions.shown)
     }
 
     private companion object {
