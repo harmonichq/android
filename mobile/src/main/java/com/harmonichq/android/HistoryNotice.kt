@@ -62,7 +62,7 @@ class HistoryNotice(private val context: Context) {
     private fun post(title: String, text: String): Boolean {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(CHANNEL, "Pump history", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CHANNEL, "Pump history", NotificationManager.IMPORTANCE_LOW),
         )
         manager.notify(ID, NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.pump_notif_1d)

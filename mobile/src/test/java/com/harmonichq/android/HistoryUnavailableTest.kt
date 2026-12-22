@@ -398,6 +398,7 @@ class HistoryUnavailableTest {
         bad.newer()
         startAndRead()
         assertEquals(listOf("Pump history is unavailable"), notice())
+        assertEquals("in the shade, with no sound or vibration", NotificationManager.IMPORTANCE_LOW, context.getSystemService(NotificationManager::class.java).getNotificationChannel("harmonic-history").importance)
 
         // Swiped away; the next start fails the same way and does not say it again.
         context.getSystemService(NotificationManager::class.java).cancelAll()
