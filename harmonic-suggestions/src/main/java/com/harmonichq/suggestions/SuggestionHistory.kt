@@ -34,7 +34,7 @@ fun interface PumpLog {
  * Harmonic's history as the rules read it: glucose, boluses, Control-IQ's basal, carbs and
  * the pump's profile. The app takes its inputs from [inputsNow], which dates what doses by the
  * pump's own records. [read] and [inputsAt] are for the replay of a store's past (ForecastReplayTest):
- * they take the store's times as one zone's. docs/oref0.md names each mapping.
+ * they take the store's times as one zone's. docs/suggestions.md names each mapping.
  */
 class SuggestionHistory private constructor(
     private val glucose: List<Glucose>,
@@ -69,7 +69,7 @@ class SuggestionHistory private constructor(
     }
 
     companion object {
-        /** How far back the rules are given history: the forecast needs some 7.5 h of it to warm up, and carbs count for 6 h. */
+        /** How far back the rules are given history: the forecast warms up on some 7.5 h, and carbs count for 6 h, each judged with the bolus insulin before it. */
         val LOOKBACK: Duration = Duration.ofHours(12)
 
         /** How far a pump time may be ahead of the phone's, or behind the record before it, and still be the clock's wobble. */

@@ -132,7 +132,7 @@ data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val t
 }
 
 /**
- * A suggested bolus (docs/oref0.md), good until the next reading. [hundredths] is the amount on
+ * A suggested bolus (docs/suggestions.md), good until the next reading. [hundredths] is the amount on
  * show; [lowest] is the lowest point of Harmonic's forecast in mg/dL and [stillNeeded] the insulin
  * that point still calls for, in hundredths.
  */
@@ -149,7 +149,7 @@ internal const val UNDER_40 = "<40"
 fun mgdlText(mgdl: Int): String = if (mgdl < 40) UNDER_40 else mgdl.toString()
 
 /**
- * Carbs needed: the carbs to eat (docs/oref0.md) while Harmonic's forecast goes low even with the
+ * Carbs needed: the carbs to eat (docs/suggestions.md) while Harmonic's forecast goes low even with the
  * basal cut to zero, good until the next reading. [grams] is the amount on show; [headingTo] is
  * where the insulin on board alone would take glucose, in mg/dL, which can be under 0 ([mgdlText]), and [lowInMinutes] how soon it is low.
  */

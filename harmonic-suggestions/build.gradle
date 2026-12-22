@@ -1,5 +1,5 @@
 // Harmonic: suggested boluses and Carbs needed, worked out from harmonic-forecast
-// (docs/adr/adr-177-forecast-suggestions.md). See docs/oref0.md. It cannot dose.
+// (docs/adr/adr-177-forecast-suggestions.md). See docs/suggestions.md. It cannot dose.
 // A plain Kotlin/JVM module.
 plugins {
     id 'java-library'

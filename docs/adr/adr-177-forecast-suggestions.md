@@ -86,7 +86,7 @@ Before any of these, there is no answer at all, rather than an answer of none, w
 
 **A time no segment covers** gives no answer, as does a profile with a value that is not a finite number. oref0 falls back to its last segment for the basal rate. The profile Harmonic gives always starts at midnight on the phone's clock (`PumpProfile.onPhoneClock`), so no reading should meet the first.
 
-**The test this owes.** Each case gives the vendored oref0 and Harmonic's rule the same made-up inputs. "Allowed" means oref0 suggests a microbolus.
+**The test this owes.** Each case gives Harmonic's rule the made-up inputs oref0 was given, and holds it to what oref0 answered. "Allowed" means oref0 suggests a microbolus.
 
 | Reading | oref0 | Harmonic's rule |
 |---|---|---|
@@ -255,7 +255,7 @@ ADR 177 left oref0 two jobs at a reading: Carbs needed, which also decides wheth
 
 ## Decision
 
-At each reading Harmonic works out Carbs needed, then the bolus, both from its own forecast. The Bolus panel's comparison column shows Harmonic's own figure too. Nothing in the running app asks oref0.
+At each reading Harmonic works out Carbs needed, then the bolus, both from its own forecast. The Bolus panel's comparison column shows Harmonic's own figure too. Nothing asks oref0, and it is removed ("oref0 is removed", below).
 
 ### Carbs needed
 
@@ -288,6 +288,14 @@ The same figure is on the Forecast row and page and in the record.
 The column's figure is the carbs entered over the carb ratio in force, plus Still needed as the bolus rule works it out when the step opens, with the pump's On board asked for then. The carbs are only priced: they are not given to the forecast or to `CarbsOnBoard`. Its other figures are what the rule used: the blood sugar, the lowest point of the line, the bolus insulin still acting, and the carbs on board from earlier meals. With no reading in the last ten minutes, or no answer from the rule, the column gives the reason and no number.
 
 The column is display only. It never fills, changes or sends a dose.
+
+### oref0 is removed
+
+oref0 v0.7.1, its libraries, the QuickJS engine that ran it, Harmonic's glue between them and oref0's own tests are out of the repository and the app. The module that held them, `harmonic-oref`, is now `harmonic-suggestions`.
+
+**What was kept from it:** the formulas copied into `CarbsRequired`, `CarbsOnBoard`, `ForecastSuggestion`, `GlucoseStatus` and `Scheduled`, each beside its oref0 lines; the answers oref0 gave on the made-up inputs of the comparison tests, written into those tests after a last run against it; and its license, in `licenses/oref0-LICENSE.txt`. [`suggestions.md`](../suggestions.md) lists each formula with where it came from.
+
+**The release app is 4.0 MB smaller:** 66.8 MB before, 62.8 MB after. QuickJS's native library for four kinds of processor was 3.7 MB of it.
 
 ### What is not carried over
 

@@ -48,3 +48,4 @@ Correction · not used · Below 70, 2.22 U not taken off
 - 2026-12-21 Connor, shown the entry step on, off and below 70 and the recap below 70: "Looks right".
 - 2026-12-21 Connor, on Finish with Correction off still taking off what the pre-bolus gave: "yes, still take it off".
 - 2026-12-21 Not put to Connor in chat: the compare step's "not used", and recording these boluses as all food, which is what every bolus does today.
+- 2026-12-22 (#190) oref0 is removed from the app. The module that held it, `harmonic-oref`, is now `harmonic-suggestions`, and `docs/oref0.md` is now [suggestions.md](../suggestions.md).

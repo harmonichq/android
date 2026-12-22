@@ -11,7 +11,7 @@ The store keeps the phone's wall clock with no offset, and the app reads it in t
 1. **`PumpClock` also keeps the pump's offset from UTC**, with the first and last time it was measured, and the phone's offset the same way. `inSequence` dates a pump time by the pump's offset, whatever zone the phone is in.
 2. **The advisor takes bolus and basal from the connected pump's own records**, dated that way. Each store row must have its record: the same sequence number and the same amount. Neither the store's times nor its basal lengths count: a move west shortens those lengths.
 3. **An offset counts only for the time the pump can have had it**, from the last measurement of the one before to the first of the one after. The pump's own order settles the rest (`PumpClock.inSequence`). A record that can still be newer than it is dated is not guessed.
-4. **What cannot be dated gives no suggestion**, with a reason. `docs/oref0.md` lists each case.
+4. **What cannot be dated gives no suggestion**, with a reason. `docs/suggestions.md` lists each case.
 5. **What the pump recorded before the update is dated as it was before it**, and suggestions go on. It is read through the old drifts, in the zone the phone was in when the offset was first measured. A change of zone or daylight saving after that does not move it.
 6. **The store is written as before**, byte for byte. `StoredTimesTest` pins it.
 
@@ -23,7 +23,7 @@ The store keeps the phone's wall clock with no offset, and the app reads it in t
 
 ## Costs and limits
 
-Each of these stops suggestions, and none makes a dose larger. `docs/oref0.md` says when.
+Each of these stops suggestions, and none makes a dose larger. `docs/suggestions.md` says when.
 
 * A basal record that would count against another hour's scheduled rate, for up to 12 hours. A trip, a set clock or daylight saving can cause it when the profile has more than one basal rate.
 * A new phone, for up to 12 hours: it cannot tell when the pump's clock was last set.

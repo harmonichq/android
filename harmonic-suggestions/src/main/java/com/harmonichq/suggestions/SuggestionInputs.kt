@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
 
 /**
  * What the rules work from at one moment. [SuggestionHistory] builds it from Harmonic's
- * store; docs/oref0.md says where each part comes from.
+ * store; docs/suggestions.md says where each part comes from.
  *
  * Times of day (the profile's segments) are read on this process's clock zone:
  * [PumpProfile.onPhoneClock] moves the pump's onto it.
