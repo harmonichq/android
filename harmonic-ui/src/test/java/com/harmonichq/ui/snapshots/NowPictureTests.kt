@@ -25,7 +25,7 @@ import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
-import com.harmonichq.ui.now.Oref0Answer
+import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
 import com.harmonichq.ui.now.inRange
@@ -142,7 +142,7 @@ class NowPictureTests {
         toRecap()
     }
 
-    // The compare step (#123), as in bc4-final: the pump beside oref0, then the dose.
+    // The compare step (#123), as in bc4-final: the pump beside Harmonic, then the dose.
     @Test fun compare_answered() = now(high(), pumpHigh) {
         bolus()
         next()
@@ -154,23 +154,23 @@ class NowPictureTests {
         field("Bolus").performTextInput("5.50")
     }
     @Test fun compare_waiting() = now(high(), pumpHigh) { link ->
-        link.oref0Hold = CompletableDeferred()
+        link.harmonicHold = CompletableDeferred()
         bolus()
         next()
     }
     @Test fun compare_error() = now(high(), pumpHigh) { link ->
-        link.oref0 = { Oref0Answer("o1", error = "Could not read the pump's basal") }
+        link.harmonic = { HarmonicAnswer("o1", error = "Could not read the pump's basal") }
         bolus()
         next()
     }
     @Test fun compare_preBolus() = now(high(), pumpHigh) { link ->
-        link.oref0 = { Oref0Answer("o1", bg = 212, headingTo = 176, onBoard = 112, carbsOnBoard = 12, required = 210) }
+        link.harmonic = { HarmonicAnswer("o1", bloodSugar = 212, lowest = 176, bolusInsulinActing = 112, carbsOnBoard = 12, required = 210) }
         preBolus()
         next()
     }
     @Test fun compare_finish() = now(pendingNow(), pumpPending) { link ->
         link.onBoard = 3.40
-        link.oref0 = { Oref0Answer("o1", bg = 142, headingTo = 128, onBoard = 365, carbsOnBoard = 0, required = 40) }
+        link.harmonic = { HarmonicAnswer("o1", bloodSugar = 142, lowest = 128, bolusInsulinActing = 365, carbsOnBoard = 0, required = 40) }
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         rule.mainClock.advanceTimeBy(300)
@@ -234,7 +234,7 @@ class NowPictureTests {
         rule.mainClock.advanceTimeBy(300)
     }
 
-    /** Next on the first step: the compare step, oref0 answered unless a test holds it. */
+    /** Next on the first step: the compare step, Harmonic answered unless a test holds it. */
     private fun next() {
         rule.onNodeWithText("Next").performClick()
         rule.mainClock.advanceTimeBy(300)
@@ -282,7 +282,7 @@ class NowPictureTests {
         rule.setContent { HarmonicApp(pump = FakePump(pump), now = link) }
         act(link)
         // A request still with the pump: move on until its ring shows an arc.
-        if (link.hold != null || link.oref0Hold != null) rule.mainClock.advanceTimeBy(600)
+        if (link.hold != null || link.harmonicHold != null) rule.mainClock.advanceTimeBy(600)
         rule.waitForIdle()
         val name = Throwable().stackTrace.first { it.className == javaClass.name && (it.methodName.contains('_') || it.methodName == "logCarbs") }.methodName
         val path = "src/test/snapshots/roborazzi/NowPictureTests/$name.png"

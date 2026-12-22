@@ -33,7 +33,7 @@ internal enum class Kind(val word: String) { Bolus("Bolus"), PreBolus("Pre-bolus
 internal sealed interface Step {
     /** Bolus, first step: carbs and blood sugar. */
     data object Enter : Step
-    /** Bolus, second step (#123): the pump beside oref0, then the dose, which he can type over. */
+    /** Bolus, second step (#123): the pump beside Harmonic, then the dose, which he can type over. */
     data object Compare : Step
     /** Bolus, third step: the recap, the dose, and Deliver. */
     data object Recap : Step
@@ -56,7 +56,7 @@ internal sealed interface Step {
  * The blood sugar follows the reading while the panel is open, until he types one. Next on the first
  * step fixes the quote, the blood sugar and the Correction switch for the compare step and the recap. The dose follows the
  * calculator until he types one; then it is his until the panel is opened again. Each time the
- * compare step opens, oref0 is asked afresh; its answer is shown beside the pump's, never read into
+ * compare step opens, Harmonic's own answer is asked for afresh; it is shown beside the pump's, never read into
  * the dose, and kept with the bolus as the compare step showed it at its Next.
  */
 @Stable
@@ -97,8 +97,8 @@ internal class NowPanels(
     /** The dose the panel offers, hundredths, as the quote gave it at the first step's Next. */
     var calculated by mutableIntStateOf(0)
         private set
-    /** oref0's answer on the compare step; null while it works. */
-    var oref0 by mutableStateOf<Oref0Answer?>(null)
+    /** Harmonic's answer on the compare step; null while it works. */
+    var harmonic by mutableStateOf<HarmonicAnswer?>(null)
         private set
     /** Counts the compare step's openings, so an answer to an earlier one is never shown. */
     private var asking = 0
@@ -303,22 +303,22 @@ internal class NowPanels(
         if (d < BolusRequests.MIN_HUNDREDTHS) return
         dose = d
         recapAdjusted = d - calculated
-        compared = Compared(q, calculated, if (typedDose == null) null else d, oref0, correction = !recapCorrectionOff)
+        compared = Compared(q, calculated, if (typedDose == null) null else d, harmonic, correction = !recapCorrectionOff)
         show(Step.Recap)
     }
 
     /**
-     * The compare step opens, and oref0 is asked afresh with the frozen quote's carbs, so its insulin
+     * The compare step opens, and Harmonic is asked afresh with the frozen quote's carbs, so its insulin
      * required covers the same meal; an answer that comes after the step has closed is not shown.
      */
     private fun compare() {
         show(Step.Compare)
-        oref0 = null
+        harmonic = null
         val n = ++asking
         val grams = recap?.carbs ?: 0
         scope.launch {
-            val answer = link.askOref0(grams)
-            if (n == asking && step === Step.Compare) oref0 = answer
+            val answer = link.askHarmonic(grams)
+            if (n == asking && step === Step.Compare) harmonic = answer
         }
     }
 

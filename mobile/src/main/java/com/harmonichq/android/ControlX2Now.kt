@@ -15,8 +15,8 @@ import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.oref.CarbsAnswer
+import com.harmonichq.oref.Comparison
 import com.harmonichq.oref.ForecastAnswer
-import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.oref.Standing
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
@@ -26,7 +26,7 @@ import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.PreBolus
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.Compared
-import com.harmonichq.ui.now.Oref0Answer
+import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -37,7 +37,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import timber.log.Timber
 import java.util.UUID
@@ -54,8 +53,8 @@ import kotlin.math.roundToInt
  * Harmonic's carb log ([carbLog], the engine's store on the phone); and quotes are
  * ControlX2's calculator's ([ControlX2Quotes]). A pre-bolus and its Finish are kept by
  * [preBoluses], the one the watch shares ([HarmonicPreBolus]), once the pump takes them. The
- * Bolus panel's compare step asks oref0 through [oref0] ([HarmonicSuggestions.compare]), and
- * each bolus the panel sends keeps oref0's whole answer, the pump's quote and the typed dose in the
+ * Bolus panel's compare step asks for Harmonic's own figure through [harmonic] ([HarmonicSuggestions.compare]), and
+ * each bolus the panel sends keeps that whole answer, the pump's quote and the typed dose in the
  * suggestions' record ([keep], #123). What was last worked out, for the Forecast row and page, is [standing] (#166).
  *
  * Build it on the main thread.
@@ -70,7 +69,7 @@ class ControlX2Now(
     private val preBoluses: PreBoluses = HarmonicPreBolus.make(context, clockMs),
     private val carbLog: suspend (timeMs: Long, grams: Int) -> Unit = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val oref0: suspend (grams: Int) -> Result<Oref0Suggestion> = { HarmonicSuggestions.compare(context, it) },
+    private val harmonic: suspend (grams: Int) -> Comparison = { HarmonicSuggestions.compare(context, it) },
     private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
 ) : NowLink, BolusQuotes by quotes {
@@ -170,41 +169,46 @@ class ControlX2Now(
 
     private fun hundredths(units: Double) = (units * 100).roundToInt()
 
-    /** oref0's whole answers, or why it could not answer, by the id the compare step shows them under; the last few only. */
-    private val answers = object : LinkedHashMap<String, Result<Oref0Suggestion>>() {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Result<Oref0Suggestion>>?) = size > KEEP_ANSWERS
+    /** Harmonic's whole answers, by the id the compare step shows them under; the last few only. */
+    private val answers = object : LinkedHashMap<String, Comparison.Answer>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Comparison.Answer>?) = size > KEEP_ANSWERS
     }
 
-    /** oref0 asked afresh for the compare step; its whole answer is kept under the id it is shown with. */
-    override suspend fun askOref0(carbs: Int): Oref0Answer {
+    /** Harmonic's own figure worked out afresh for the compare step; its whole answer is kept under the id it is shown with. */
+    override suspend fun askHarmonic(carbs: Int): HarmonicAnswer {
         val id = UUID.randomUUID().toString()
-        val asked = try {
-            oref0(carbs)
+        val said = try {
+            harmonic(carbs)
         } catch (e: Exception) {
-            Timber.e(e, "Harmonic: oref0 could not answer the compare step")
-            Result.failure(e)
+            Comparison.NoAnswer(ForecastAnswer.Cause.FAILED, e)
         }
-        synchronized(answers) { answers[id] = asked }
-        val a = asked.getOrElse { return Oref0Answer(id, error = it.message ?: "oref0 could not answer") }
-        if (a.error != null) return Oref0Answer(id, error = a.error)
-        return Oref0Answer(
+        val a = when (said) {
+            is Comparison.Answer -> said
+            is Comparison.Failed -> return HarmonicAnswer(id, error = said.why)
+            is Comparison.NoAnswer -> {
+                Timber.w(said.error, "Harmonic: no answer for the compare step: %s", said.cause)
+                return HarmonicAnswer(id, error = why(said.cause))
+            }
+        }
+        synchronized(answers) { answers[id] = a }
+        return HarmonicAnswer(
             id,
-            bg = a.bg?.roundToInt(),
-            headingTo = a.eventualBg?.roundToInt(),
-            onBoard = a.iob?.let { (it * 100).roundToInt() },
-            carbsOnBoard = a.cob?.roundToInt(),
-            required = a.insulinReq?.let { (it * 100).roundToInt() },
+            bloodSugar = a.figures.bloodSugar.roundToInt(),
+            lowest = a.figures.lowest.roundToInt(),
+            bolusInsulinActing = hundredths(a.figures.bolusInsulinActing),
+            carbsOnBoard = a.carbsOnBoard.roundToInt(),
+            required = hundredths(a.required),
         )
     }
 
     /**
      * One line in the suggestions' record for a bolus sent from the panel (#123): the pump's first
-     * answer to it, the quote, the dose offered and typed, and oref0's whole answer as the compare
+     * answer to it, the quote, the dose offered and typed, and Harmonic's whole answer as the compare
      * step showed it. A line not written is logged; the bolus goes on regardless.
      */
     private fun kept(kind: String, compared: Compared, answer: Answer) = runCatching {
         val q = compared.quote
-        val o = compared.oref0
+        val h = compared.harmonic
         keep(JSONObject().apply {
             put("t", clockMs())
             put("what", "panel")
@@ -226,42 +230,26 @@ class ControlX2Now(
                 put("target", q.target)
                 put("correctionFactor", q.correctionFactor)
             })
-            put("oref0", if (o == null) JSONObject.NULL else oref0Json(o))
+            put("harmonic", if (h == null) JSONObject.NULL else harmonicJson(h))
         })
     }.onFailure { Timber.e(it, "Harmonic: the bolus's compare was not recorded") }
 
-    /** oref0's whole answer for [shown], or why it could not answer; what was shown if it is no longer kept. */
-    private fun oref0Json(shown: Oref0Answer): JSONObject {
-        val asked = synchronized(answers) { answers[shown.id] }
-        val a = asked?.getOrNull() ?: return JSONObject().apply {
-            put("error", shown.error ?: asked?.exceptionOrNull()?.message ?: JSONObject.NULL)
-            if (asked == null) {
-                put("bg", shown.bg ?: JSONObject.NULL)
-                put("eventualBg", shown.headingTo ?: JSONObject.NULL)
-                put("iob", shown.onBoard?.let { it / 100.0 } ?: JSONObject.NULL)
-                put("cob", shown.carbsOnBoard ?: JSONObject.NULL)
-                put("insulinReq", shown.required?.let { it / 100.0 } ?: JSONObject.NULL)
-            }
-        }
-        fun list(v: List<Double>?): Any = v?.let { JSONArray(it) } ?: JSONObject.NULL
-        return JSONObject().apply {
-            put("smbUnits", a.smbUnits)
-            put("reason", a.reason)
-            put("eventualBg", a.eventualBg ?: JSONObject.NULL)
-            put("predictions", JSONObject().apply {
-                put("iob", list(a.predictions.iob))
-                put("zeroTemp", list(a.predictions.zeroTemp))
-                put("cob", list(a.predictions.cob))
-                put("uam", list(a.predictions.uam))
-            })
-            put("insulinReq", a.insulinReq ?: JSONObject.NULL)
-            put("bg", a.bg ?: JSONObject.NULL)
-            put("iob", a.iob ?: JSONObject.NULL)
-            put("cob", a.cob ?: JSONObject.NULL)
-            put("informationalTempBasal", a.informationalTempBasal?.let { JSONObject().put("unitsPerHour", it.unitsPerHour).put("minutes", it.minutes) } ?: JSONObject.NULL)
-            put("error", a.error ?: JSONObject.NULL)
-            put("log", JSONArray(a.log))
-            put("carbsReq", a.carbsReq?.let { JSONObject().put("grams", it.grams).put("withinMinutes", it.withinMinutes ?: JSONObject.NULL) } ?: JSONObject.NULL)
+    /** Harmonic's whole answer for [shown], or why there was none; what was shown if it is no longer kept. */
+    private fun harmonicJson(shown: HarmonicAnswer) = JSONObject().apply {
+        val a = synchronized(answers) { answers[shown.id] }
+        if (shown.error != null) {
+            put("error", shown.error)
+        } else if (a != null) {
+            put("required", a.required)
+            put("carbRatio", a.carbRatio)
+            put("carbsOnBoard", a.carbsOnBoard)
+            with(HarmonicSuggestions) { putFigures(a.figures) }
+        } else {
+            put("required", shown.required?.let { it / 100.0 } ?: JSONObject.NULL)
+            put("carbsOnBoard", shown.carbsOnBoard ?: JSONObject.NULL)
+            put("lowest", shown.lowest ?: JSONObject.NULL)
+            put("bolusInsulinActing", shown.bolusInsulinActing?.let { it / 100.0 } ?: JSONObject.NULL)
+            put("bloodSugar", shown.bloodSugar ?: JSONObject.NULL)
         }
     }
 
@@ -332,7 +320,7 @@ class ControlX2Now(
         }
 
         const val DAY_MS = 24 * 60 * 60_000L
-        /** oref0's answers kept for the compare step: enough for the openings of one bolus. */
+        /** Harmonic's answers kept for the compare step: enough for the openings of one bolus. */
         private const val KEEP_ANSWERS = 8
         /** Enough of the pump's bolus history for a day's chart, automatic boluses included. */
         const val BOLUSES = 80

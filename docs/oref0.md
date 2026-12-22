@@ -1,9 +1,9 @@
 # oref0 as an advisor
 
-Issue #53. Harmonic runs OpenAPS oref0 on the phone as an advisor while Control-IQ keeps running
-the pump. A suggested bolus is worked out from Harmonic's own forecast, not oref0's
-([ADR 177](adr/adr-177-forecast-suggestions.md)), and so are Carbs needed and carbs on board (ADR 190, in the
-same file). oref0 is asked only by the Bolus panel's compare step. This page covers oref0
+Issue #53. OpenAPS oref0 is in the app, but nothing in the running app asks it. A suggested bolus is worked
+out from Harmonic's own forecast, not oref0's ([ADR 177](adr/adr-177-forecast-suggestions.md)), and so are
+Carbs needed, carbs on board and the Bolus panel's comparison (ADR 190, in the
+same file). Only the tests ask oref0, to set Harmonic's rules beside it. This page covers oref0
 in the app, the inputs Harmonic gives it, and how the phone makes suggested boluses of them. oref0 cannot dose:
 nothing in `:harmonic-oref` can reach the pump or the bolus layer. Only his tap on Deliver
 sends a bolus, through the bolus layer like any other.
@@ -35,7 +35,7 @@ temp basal comes back as `informationalTempBasal`: the pump takes no temp basal 
 Harmonic, so it is shown for understanding only.
 
 `Oref0History.inputsNow(store, log, clock, now, glucose, settings)` gives oref0's inputs now, or a
-failure whose message says why there are none. The app asks this one. `read(store, zone, from, to)`
+failure whose message says why there are none. The app reads its own rules' inputs with this one. `read(store, zone, from, to)`
 with `inputsAt(now, settings, dexcom)` is the replay's: it takes the store's times as one zone's.
 
 ## Where each input comes from
@@ -187,6 +187,12 @@ runs them while CommService runs.
   dismissed comes back, alerting, when a reading asks for 10 g more than he dismissed. Its lines in
   `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `headingTo`, `bloodSugar`,
   `onBoard`, `carbsOnBoard`, `carbsEntered`, `line`, `lowThreshold`, `basalRate`, `correctionFactor` and `carbRatio`.
+- The Bolus panel's compare step (#123, #190) shows Harmonic's own figure beside the pump's: the carbs entered
+  over the carb ratio in force, plus Still needed, worked out afresh with the pump's On board asked for as the step
+  opens. The carbs are only priced; the forecast and the carbs on board never see them. With no answer the step gives
+  the reason and no number. A bolus sent from the panel keeps it in `runs.jsonl` (`"what": "panel"`) under
+  `harmonic`: `required`, `carbRatio`, `carbsOnBoard` and the figures an offer keeps, or `error`. Until #190 that
+  was oref0's answer, under `oref0`.
 
 ## What oref0 needs that Harmonic cannot supply
 
@@ -226,8 +232,7 @@ runs them while CommService runs.
 
 One suggestion takes about 1 s of one core on an M-series Mac in QuickJS (Node takes 25 ms
 for the same call). Most of it is oref0's IOB step, which walks every 5-minute Control-IQ row
-for each of its 48 forecast steps. The app asks only when the Bolus panel's compare step opens. The S22
-is not measured yet.
+for each of its 48 forecast steps. The app never asks, so the phone does not pay it.
 
 ## The sanity check (piece 3)
 

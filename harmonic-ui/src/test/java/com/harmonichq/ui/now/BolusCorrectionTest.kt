@@ -223,13 +223,13 @@ class BolusCorrectionTest {
     // --- Compare and the recap ---
 
     @Test
-    fun offTheDoseIsTheCarbsAndOref0sColumnDoesNotChange() {
+    fun offTheDoseIsTheCarbsAndHarmonicsColumnDoesNotChange() {
         val link = open()
         start()
         turn()
         tap("Next")
-        assertEquals("oref0 is asked as ever", listOf(45), link.asked)
-        // The reading behind the panel, the pump's column and oref0's.
+        assertEquals("Harmonic is asked as ever", listOf(45), link.asked)
+        // The reading behind the panel, the pump's column and Harmonic's.
         rule.onAllNodesWithText("212").assertCountEquals(3)
         // Now's own cell behind the panel, and the pump's column.
         rule.onAllNodesWithText("0.80 U").assertCountEquals(2)

@@ -34,12 +34,11 @@ interface NowLink : BolusQuotes {
     suspend fun logCarbs(grams: Int): Answer
 
     /**
-     * oref0's answer now, for the Bolus panel's compare step (#123): asked fresh, whatever the
-     * Suggestions switch says and also while a pre-bolus is pending, with the panel's [carbs] as a
-     * meal eaten now. It never throws: when oref0 cannot be asked or cannot answer, the answer
-     * carries the error.
+     * Harmonic's own answer now, for the Bolus panel's compare step (#123): worked out fresh, whatever the
+     * Suggestions switch says and also while a pre-bolus is pending, with the panel's [carbs] at the
+     * carb ratio. It never throws: when it cannot be worked out, the answer carries the error.
      */
-    suspend fun askOref0(carbs: Int): Oref0Answer
+    suspend fun askHarmonic(carbs: Int): HarmonicAnswer
 
     /**
      * Deliver on a suggestion: sends a bolus of its units only if [suggestion] is still the live
@@ -81,7 +80,7 @@ interface NowLink : BolusQuotes {
         override suspend fun check(bolusId: String) = error("no pump")
         override suspend fun cancel(bolusId: String) = error("no pump")
         override suspend fun logCarbs(grams: Int) = error("no pump")
-        override suspend fun askOref0(carbs: Int) = Oref0Answer("none", error = "No oref0")
+        override suspend fun askHarmonic(carbs: Int) = HarmonicAnswer("none", error = "No pump")
         override suspend fun deliver(suggestion: Suggestion): Answer? = null
         override fun dismiss(suggestion: Suggestion) {}
         override fun dismiss(carbs: CarbsNeeded) {}
@@ -248,17 +247,18 @@ sealed interface ForecastNow {
 }
 
 /**
- * oref0's answer as the Bolus panel's compare step shows it (#123). [id] names oref0's whole answer,
- * which the app keeps with a bolus sent after it. [bg] is the reading oref0 used and [headingTo] its
- * eventual BG, mg/dL; [onBoard] its insulin on board and [required] its insulin required, in
- * hundredths; [carbsOnBoard] its carbs on board, whole grams. [error] is set, and the rest null, when
- * oref0 could not be asked or could not answer. Display only: none of it is ever a dose.
+ * Harmonic's own answer as the Bolus panel's compare step shows it (#123, #190). [id] names the whole
+ * answer, which the app keeps with a bolus sent after it. [bloodSugar] is the one it was worked out from
+ * and [lowest] the lowest point of Harmonic's forecast, mg/dL; [bolusInsulinActing] and [required], the
+ * panel's carbs at the carb ratio plus Still needed, are hundredths; [carbsOnBoard] is from earlier meals,
+ * whole grams. [error] is set, and the rest null, when it could not be worked out. Display only: none of
+ * it is ever a dose.
  */
-data class Oref0Answer(
+data class HarmonicAnswer(
     val id: String,
-    val bg: Int? = null,
-    val headingTo: Int? = null,
-    val onBoard: Int? = null,
+    val bloodSugar: Int? = null,
+    val lowest: Int? = null,
+    val bolusInsulinActing: Int? = null,
     val carbsOnBoard: Int? = null,
     val required: Int? = null,
     val error: String? = null,
@@ -267,8 +267,8 @@ data class Oref0Answer(
 /**
  * What the confirm step stands on, kept with the bolus it sends (#123): the pump's [quote] as it
  * stood at the entry step's Next, the dose the panel [offered] (hundredths), the dose he [typed]
- * (null when he typed none), and oref0's answer as the compare step showed it at its Next (its
+ * (null when he typed none), and Harmonic's answer as the compare step showed it at its Next (its
  * error, or null when it had not answered). [quote] is the pump's whole answer whatever the
  * Correction switch says; with [correction] off (#165) its blood sugar and on board parts were not used.
  */
-data class Compared(val quote: Quote, val offered: Int, val typed: Int?, val oref0: Oref0Answer?, val correction: Boolean)
+data class Compared(val quote: Quote, val offered: Int, val typed: Int?, val harmonic: HarmonicAnswer?, val correction: Boolean)
