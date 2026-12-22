@@ -10,6 +10,13 @@ import kotlin.math.max
  *
  * One [cycle] is one run of the pump's controller, about every five minutes. Give every cycle in
  * order: the model carries the smoothed glucose and the insulin and carbs still acting between them.
+ *
+ * A new instance knows of no insulin or carbs given before its first cycle, so its forecasts leave
+ * them out. Feed it the [WARM_UP_CYCLES] cycles before the one wanted (about seven and a half
+ * hours); until then [Forecast.warmedUp] is false and the forecasts are not to be relied on. The
+ * model's closeness to the pump was measured only on warmed-up cycles.
+ *
+ * Use one instance for one pump, from one thread at a time.
  */
 class PumpForecast {
     /**
@@ -19,12 +26,22 @@ class PumpForecast {
      */
     class Reading(val mgdl: Double, val accepted: Boolean, val steps: Int)
 
-    /** [smoothed] glucose in mg/dL, its [trend] in mg/dL per minute, and the two forecasts in mg/dL. */
-    class Forecast(val smoothed: Double, val trend: Double, val in30: Double, val in15: Double)
+    /**
+     * [smoothed] glucose in mg/dL, its [trend] in mg/dL per minute, and the two forecasts in mg/dL.
+     * [warmedUp] is false until the model has been fed more than [WARM_UP_CYCLES] cycles.
+     */
+    class Forecast(
+        val smoothed: Double,
+        val trend: Double,
+        val in30: Double,
+        val in15: Double,
+        val warmedUp: Boolean,
+    )
 
     private var glucose: Double? = null // smoothed, less TARGET
     private var trend = 0.0
     private var spread = STEADY.spread
+    private var cycles = 0
     private val insulinStages = DoubleArray(INSULIN_POLES.size)
     private val carbStages = DoubleArray(CARB_POLES.size)
 
@@ -58,7 +75,8 @@ class PumpForecast {
         trend = d
         cascade(insulinStages, INSULIN_POLES, insulin)
         cascade(carbStages, CARB_POLES, carbs / 10.0)
-        return Forecast(g + TARGET, d, weigh(IN_30, g, d), weigh(IN_15, g, d))
+        cycles++
+        return Forecast(g + TARGET, d, weigh(IN_30, g, d), weigh(IN_15, g, d), warmedUp = cycles > WARM_UP_CYCLES)
     }
 
     /** Each stage takes up part of the one before it, so an amount acts late and fades slowly. */
@@ -97,6 +115,9 @@ class PumpForecast {
     companion object {
         /** A gap between readings longer than this many five-minute steps counts as this many. */
         const val MAX_STEPS = 60
+
+        /** A forecast is warmed up once this many cycles came before it. */
+        const val WARM_UP_CYCLES = 90
 
         // Fitted values, from docs/research/control-iq-forecast-model/constants.json. Refit there, not here.
         private const val TARGET = 110.0

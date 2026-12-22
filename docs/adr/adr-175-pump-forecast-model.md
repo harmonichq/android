@@ -20,5 +20,7 @@ A model fitted to those records reproduces them. On 623 controller cycles it was
 
 * The model was fitted on four days of one pump's history and scored on the two after. Connor decided against a separate test on a new week (2026-12-21); point 2 is the check instead.
 * No Exercise session and no firmware update is in the data it was fitted on.
-* It is least close in the three cycles after the pump rejects a reading (typical 0.69, nine in ten within 2.9). The app learns of a rejection only from the pump's history; a rejected reading taken for a missing one puts one forecast in ten more than 21 off.
+* It is least close in the three cycles after the pump rejects a reading (typical 0.69, nine in ten within 2.9). The app learns of a rejection only from the pump's history. With boluses of the last 150 seconds not yet counted and a rejected reading taken for a missing one, one forecast in ten is more than 21 off (`fitting/spike_live.py`).
+* The figures may be optimistic: the two scored days were not used to fit the values, but their scores were in view while the model's structure was chosen.
+* A model started fresh leaves out insulin and carbs given before its first cycle. The figures are for a model fed at least 90 earlier cycles (about seven and a half hours); `PumpForecast` says in each result whether it is warmed up. Whatever restarts the model must feed it those cycles first.
 * It is a fit to one pump's records, not Tandem's code.

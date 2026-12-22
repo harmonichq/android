@@ -15,8 +15,10 @@ Fitted on four days of one pump's history and scored on the 623 cycles of the tw
 
 * It is least close in the three cycles after the pump rejects a reading (typical 0.69, nine in ten within 2.9).
 * With boluses that finished in the last 150 seconds not yet counted, the 30-minute gap is a typical 0.16, nine in ten within 1.1.
-* If a rejected reading is treated as a missing one, nine in ten stretches to 21.6.
+* In that same run (`fitting/spike_live.py`), if a rejected reading is also taken for a missing one, nine in ten stretches to 21.6. That figure is for both changes together.
 * No new week, firmware update or Exercise session has been scored.
+* These figures may be optimistic. The two scored days were not used to fit the values, but the fitting scripts printed the score on them for each candidate structure, and the final structure was chosen with those scores in view.
+* Every figure is for a warmed-up model: the first 90 cycles of the history (about seven and a half hours) were left out of the scores. A model started fresh knows of no insulin or carbs given before its first cycle and leaves them out of its forecasts until they have worn off.
 
 ## Files
 
@@ -24,7 +26,7 @@ Fitted on four days of one pump's history and scored on the 623 cycles of the tw
 * `constants.json`: the fitted values `model.py` reads.
 * `fixture.json`: 400 made-up cycles and what `model.py` gives for each. No real reading, dose or time is in it.
 * `gen_fixture.py`: writes `fixture.json`.
-* `fitting/`: the scripts that fitted the constants from a copy of the phone's history table. They need numpy and scipy (`uv run --with numpy --with scipy python <script>`) and a path to that copy in `rawcycle2.py`, `fc_428.py` and `fc_build.py`. Order: `rawcycle2`, `fc_428`, `fc_build`, `fc_kf`, `fc_kf2`, `fc_nor`, `fc_final_eval`. `check_model.py` compares `model.py` with them and `spike_live.py` is the live-input test above. They are research scripts, kept as run.
+* `fitting/`: the scripts that fitted the constants from a copy of the phone's history table. They need numpy and scipy (`uv run --with numpy --with scipy python <script>`) and a path to that copy in `rawcycle2.py`, `fc_428.py` and `fc_build.py`. Order, from a folder with no saved results: `rawcycle2`, `fc_build`, `fc_428`, `fc_kf`, `fc_kf2`, `fc_nor`, `fc_final_eval`, then `spike_live`, which runs the live-input test above and writes `constants.json` (copy it up one folder). `check_model.py` compares `model.py` with them. This order was run from a clean folder and wrote the same `constants.json`. They are research scripts, kept as run.
 
 ## How a cycle's inputs are built
 
