@@ -15,6 +15,7 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
+from ciq_autotune.events import CarbEntry
 from ciq_autotune.store import Store
 
 import made_up_history
@@ -93,11 +94,15 @@ class SameAnswers(MadeUp):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        cls.engine = cls.engine_alone(cls.whole)
+
+    @classmethod
+    def engine_alone(cls, store: str) -> dict:
         copy, out = os.path.join(cls.folder, "alone.sqlite"), os.path.join(cls.folder, "alone.json")
-        shutil.copyfile(cls.whole, copy)
+        shutil.copyfile(store, copy)
         subprocess.run([sys.executable, "-m", "engine_alone", copy, out], check=True)
         with open(out) as f:
-            cls.engine = json.load(f)
+            return json.load(f)
 
     def assert_same(self, engine: dict, phone: dict):
         self.assertEqual(engine.keys(), phone.keys())
@@ -109,6 +114,30 @@ class SameAnswers(MadeUp):
         self.assertTrue(any(phone[f"day {day(n)}"]["findings"] for n in range(DAYS)))
         self.assertTrue(any(phone[f"day {day(n)}"]["timeline"]["false_low_exclusion_spans"] for n in range(DAYS)))
         self.assert_same(self.engine, phone)
+
+    def test_an_answer_and_past_carbs_count_once_the_readings_pass_them(self):
+        # Given at 14:03, after the newest reading (14:00): the engine leaves them out until the next.
+        given = END + timedelta(minutes=3)
+        with Store.open(self.path) as store:
+            answered = {r["anchor_t"] for r in store.prompt_responses()}
+            for back in range(1, 15):
+                night = f"{day(back)} 02:00"
+                low = store.conn.execute("SELECT t FROM cgm_readings WHERE t LIKE ? AND bg < 60", (night + "%",)).fetchone()
+                if low and not any(a.startswith(night) for a in answered):
+                    store.record_prompt_response(detector="low", anchor_t=datetime.fromisoformat(low[0]), answer="no", answered_at=given)
+                store.upsert_carb_entry(CarbEntry(t=datetime.fromisoformat(f"{day(back)} 03:00:00"), grams=40.0,
+                                               certainty="estimate", source="manual", created_at=given))
+        fill(self.path)
+        before = every_answer(self.path)
+        self.assertEqual(["basal", "insights"], self.is_current("basal", "insights"))
+        self.reading("2025-03-20 14:05:00")
+        self.assertEqual([], self.is_current("basal", "insights"))
+        fill(self.path)
+        after, engine = every_answer(self.path), self.engine_alone(self.path)
+        self.assert_same(engine, after)
+        changed = {name for name in after if after[name] != before[name]}
+        self.assertTrue(changed & {f"day {day(n)}" for n in range(1, 15)}, "no answer changed a finished day")
+        self.assertLessEqual({"basal 30", "insights"}, changed)
 
     def test_a_day_kept_as_the_history_grew_is_what_the_engine_says_at_the_end(self):
         # The store as it was three days ago is filled, then the rest arrives half a day at a time.
@@ -213,6 +242,23 @@ class Once(MadeUp):
             entries = load(answers.day(self.path, day(10)))["answer"]["carb_entries"]
         self.assertIn(30.0, [e["grams"] for e in entries])
 
+    def test_yesterday_reads_this_morning_three_hours_at_a_time_until_noon(self):
+        self.reading("2025-03-21 02:00:00")
+        yesterday = END.date().isoformat()
+        answers.day(self.path, yesterday)
+        for wall, current in (("02:59:00", True), ("03:05:00", False), ("05:55:00", True), ("06:00:00", False),
+                              ("11:59:00", False), ("12:00:00", False), ("15:00:00", True), ("23:00:00", True)):
+            self.reading(f"2025-03-21 {wall}")
+            self.assertEqual([yesterday] if current else [], self.is_current(yesterday), wall)
+            answers.day(self.path, yesterday)
+
+    def test_a_deleted_reading_makes_the_days_near_it_older(self):
+        self.fill()
+        with Store.open(self.path) as store:
+            stored = store.conn.execute("SELECT t FROM cgm_readings WHERE t LIKE ?", (f"{day(10)} 12:%",)).fetchone()[0]
+        self.assertEqual(1, feed.forget_glucose(self.path, json.dumps([stored])))
+        self.assertEqual([day(3), day(17)], self.is_current(day(3), day(10), day(17)))
+
     def test_a_follow_up_write_makes_insights_older_and_no_day(self):
         self.fill()
         server.read(self.path)
@@ -278,6 +324,27 @@ class Stopping(MadeUp):
         running.join(20)
         self.assertLess(stopped[0] - left, 1.0)
         self.assertEqual({"answer": None, "current": False}, load(answers.basal(self.path, 90, saved=True)))
+
+    def test_leaving_just_as_a_calculation_starts_stops_it(self):
+        starting, left, calculated = threading.Event(), threading.Event(), []
+        run = stopping._Calculation.run
+
+        def slow_to_start(calculation):
+            starting.set()
+            left.wait(10)
+            run(calculation)
+
+        def leave():
+            starting.wait(10)
+            stopping.allow(False)
+            left.set()
+
+        leaving = threading.Thread(target=leave)
+        leaving.start()
+        with mock.patch.object(stopping._Calculation, "run", slow_to_start):
+            self.assertRaises(stopping.Stopped, stopping.stoppable, lambda: calculated.append(True))
+        leaving.join()
+        self.assertEqual([], calculated)
 
     def test_leaving_just_as_a_calculation_ends_never_holds_up_the_next(self):
         # Threads change places far more often than on the phone, to hit every moment of the end.

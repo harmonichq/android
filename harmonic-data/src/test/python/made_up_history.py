@@ -1,6 +1,6 @@
 """Writes a store of made-up history at the volume of a real one, for measuring the engine:
 a reading and a basal delivery every five minutes, meals, corrections and Control-IQ boluses,
-lows, half of them answered on Day, and the pump's settings captured every hour with a change.
+lows, some treated into a high, half of them answered on Day, and the pump's settings captured every hour with a change.
 Nothing in it is anyone's.
 
     python3 -m made_up_history <out harmonic.sqlite> <days> <end, "YYYY-MM-DD HH:MM">
@@ -67,8 +67,9 @@ def history(days: int, end: datetime):
             delivered = 0.0 if glucose < 80 else round(programmed * min(2.0, max(0.2, 1 + (glucose - 118) / 160)), 3)
             basal.append({"seq_num": seq, "time": _text(t), "delivery_type": "algorithmDelivery", "duration_mins": 5.0,
                           "basal_rate": delivered, "profile_basal_rate": programmed})
+            shown = _overtreated(slot * 5) if day.toordinal() % 5 == 4 and 60 <= slot * 5 < 300 else glucose
             if rng.random() > 0.01:
-                cgm.append({"EventDateTime": _text(t), "Readings (CGM / BGM)": float(round(glucose)), "Description": "EGV"})
+                cgm.append({"EventDateTime": _text(t), "Readings (CGM / BGM)": float(round(shown)), "Description": "EGV"})
     seq = 1
     out = []
     for at, carbs, units, option, description in sorted(bolus):
@@ -82,6 +83,16 @@ def history(days: int, end: datetime):
     last = _text(end)
     return ([r for r in cgm if r["EventDateTime"] <= last], [r for r in basal if r["time"] <= last],
             [r for r in out if r["request_time"] <= last])
+
+
+_NIGHT = ((60, 115), (120, 52), (180, 215), (300, 120))
+
+
+def _overtreated(minute: int) -> float:
+    """Every fifth night from 01:00 to 05:00: down to a low at 02:00, and up to a high at 03:00."""
+    for (at, low), (then, high) in zip(_NIGHT, _NIGHT[1:]):
+        if at <= minute < then:
+            return low + (high - low) * (minute - at) / (then - at)
 
 
 def _rate(minutes: float, peak: float) -> float:
@@ -106,18 +117,24 @@ def captures(conn, days: int, end: datetime) -> None:
 
 
 def answer_lows(store) -> None:
-    """Every other low's question answered: with carbs, or as a false low, in turn."""
+    """Every other low's question answered 20 minutes later: as a false low, with carbs or with
+    No, in turn. The answers are stamped inside the history, as the engine counts one only once
+    the readings have passed it."""
     last, n = None, 0
     for (text,) in store.conn.execute("SELECT t FROM cgm_readings WHERE bg < 60 ORDER BY t").fetchall():
         t = datetime.fromisoformat(text)
         if last is not None and t - last < timedelta(hours=9):
             continue
         last, n = t, n + 1
+        at = t + timedelta(minutes=20)
         if n % 4 == 1:
-            store.record_prompt_response(detector="low", anchor_t=t, answer="false-low")
-        elif n % 4 == 3:
+            store.record_prompt_response(detector="low", anchor_t=t, answer="false-low", answered_at=at)
+        elif n % 8 == 3:
             store.record_carb_entry_with_response(
-                CarbEntry(t=t, grams=15.0, certainty="estimate", source="low-prompt"), detector="low", anchor_t=t)
+                CarbEntry(t=t, grams=15.0, certainty="estimate", source="low-prompt", created_at=at),
+                detector="low", anchor_t=t, answered_at=at)
+        elif n % 8 == 7:
+            store.record_prompt_response(detector="low", anchor_t=t, answer="no", answered_at=at)
 
 
 def write(out: str, days: int, end: datetime) -> None:

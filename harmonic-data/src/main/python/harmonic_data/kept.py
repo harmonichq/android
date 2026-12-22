@@ -107,6 +107,10 @@ def snapshot(store_path: str):
 # --- Digests ----------------------------------------------------------------------------
 
 
+def _text(at) -> str:
+    return at.strftime("%Y-%m-%d %H:%M:%S")
+
+
 def _hash(*parts) -> str:
     return hashlib.sha256(repr(parts).encode()).hexdigest()
 
@@ -200,8 +204,19 @@ class Finished:
         return digest
 
     def _all(self) -> str:
+        # Each of the three instants the engine takes for the newest data in one analysis or another.
+        bolus = self.conn.execute("SELECT max(t) FROM bolus_events").fetchone()[0]
+        ends = (_text(self.newest), max(_text(self.newest), bolus or ""), _text(self.store.latest_data_instant())) if self.newest else ()
         return _hash("all", sorted(self._dates.items()), self._settings,
-                     _rows(self.conn, "SELECT * FROM prompt_responses ORDER BY id"))
+                     _rows(self.conn, "SELECT * FROM prompt_responses ORDER BY id"),
+                     [(self._answers_after(end), _rows(self.conn, "SELECT id FROM carb_entries WHERE created_at > ? AND t < ? ORDER BY id",
+                                                       (end, f"{self.today} 00:00:00"))) for end in ends])
+
+    def _answers_after(self, end: str) -> list:
+        """The answers given after ``end``. The engine leaves out an answer, or a carb entry, given
+        after the newest data it reads, and counts it once later data has arrived: so which ones
+        those are is part of what an answer was worked out from."""
+        return _rows(self.conn, "SELECT id FROM prompt_responses WHERE answered_at > ? ORDER BY id", (end,))
 
     def _low_at_edge(self, first: date, last: date, order: str) -> bool:
         row = self.conn.execute(f"SELECT bg FROM cgm_readings WHERE t >= ? AND t < ? ORDER BY t {order} LIMIT 1",
@@ -222,9 +237,11 @@ class Finished:
             low = last < self.today and self._low_at_edge(last, last, "DESC")
         lo, hi = f"{first} 00:00:00", f"{last + _DAY} 00:00:00"
         dates = [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
+        after = {row[0] for row in self._answers_after(_text(self.newest))}
         return ([self._dates.get(d) for d in dates],
                 [change for change in self._settings if change[0] < hi],
-                _rows(self.conn, "SELECT * FROM prompt_responses WHERE anchor_t >= ? AND anchor_t < ? ORDER BY id", (lo, hi)),
+                [(row, row[0] in after) for row in
+                 _rows(self.conn, "SELECT id, * FROM prompt_responses WHERE anchor_t >= ? AND anchor_t < ? ORDER BY id", (lo, hi))],
                 self._programmed_before(first))
 
     def _programmed_before(self, first: date):

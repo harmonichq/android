@@ -62,7 +62,10 @@ class _Calculation(threading.Thread):
         try:
             self._may_stop.append(None)
             try:
-                answer, failure = self._calculate(*self._args), None
+                if _allowed:
+                    answer, failure = self._calculate(*self._args), None
+                else:  # Harmonic left before the line above, when there was nothing to stop yet
+                    answer, failure = None, Stopped()
             except Stopped:
                 return
             except BaseException as e:  # raised again where the answer is waited for
