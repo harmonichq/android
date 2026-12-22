@@ -243,7 +243,7 @@ internal class NowPanels(
 
     fun openLog() = openLog("")
 
-    /** Log on Carbs needed: Log carbs with oref0's grams in. */
+    /** Log on Carbs needed: Log carbs with its grams in. */
     fun openLog(carbs: CarbsNeeded) = openLog(carbs.grams.toString())
 
     private fun openLog(filled: String) {
@@ -387,7 +387,7 @@ internal class NowPanels(
     fun log() {
         val g = grams.toIntOrNull() ?: return
         if (g <= 0) return
-        // Carbs logged while Carbs needed shows answer it: it is dismissed until oref0 stops asking.
+        // Carbs logged while Carbs needed shows answer it: it is dismissed until a reading asks for none.
         run(Wait.Logging, "$g g", 0, g) {
             link.logCarbs(g).also { a -> if (a.outcome == Outcome.LOGGED) link.state.carbsNeeded?.let(link::dismiss) }
         }

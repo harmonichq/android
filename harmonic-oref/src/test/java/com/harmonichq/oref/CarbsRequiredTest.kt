@@ -84,7 +84,7 @@ class CarbsRequiredTest {
     @Test
     fun aLineThatStaysAboveIsNeverLow() {
         assertEquals(240, minutes(90.0, 85.0, 80.0))
-        assertEquals(CarbsAnswer.None, CarbsRequired.at(inputs(readings(120.0, 140.0)), onBoard = 3.0))
+        assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(inputs(readings(120.0, 140.0)), onBoard = 3.0))
     }
 
     /** 74.5 is a whole 75, which is not under it. */
@@ -101,6 +101,14 @@ class CarbsRequiredTest {
         val eaten = needed(inputs(carbs = listOf(Carbs(ago(10), 20.0))), onBoard = 3.0)
         assertEquals(listOf(20.0, 20.0), listOf(eaten.carbsOnBoard, eaten.carbsEntered))
         assertEquals(needed(onBoard = 3.0).grams - 15, eaten.grams)
+    }
+
+    /** The Forecast page shows them whether or not carbs are needed. */
+    @Test
+    fun carbsOnBoardAreGivenWhenNoneAreNeeded() {
+        val eaten = listOf(Carbs(ago(10), 20.0))
+        assertEquals(CarbsAnswer.None(20.0), CarbsRequired.at(inputs(carbs = eaten), onBoard = 1.0))
+        assertEquals("the reading is too old", CarbsAnswer.None(20.0), CarbsRequired.at(inputs(carbs = eaten).copy(now = newest.plusSeconds(726)), onBoard = 3.0))
     }
 
     // No Carbs needed.
@@ -139,7 +147,7 @@ class CarbsRequiredTest {
     /** oref0 stops at these before it works carbs out: the reading does not say where glucose is. */
     @Test
     fun aReadingThatDoesNotSayWhereGlucoseIsAsksForNone() {
-        fun none(inputs: Oref0Inputs) = assertEquals(CarbsAnswer.None, CarbsRequired.at(inputs, onBoard = 3.0))
+        fun none(inputs: Oref0Inputs) = assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(inputs, onBoard = 3.0))
         needed(onBoard = 3.0)
         none(inputs(falling.dropLast(1) + falling.last().copy(mgdl = 38.0)))
         none(inputs().copy(newestHasNoValue = true))

@@ -14,6 +14,7 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
+import com.harmonichq.oref.CarbsAnswer
 import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.oref.Standing
@@ -96,7 +97,7 @@ class ControlX2Now(
             bolus = requests?.current(),
             suggestion = HarmonicSuggestions.shown,
             carbsNeeded = HarmonicSuggestions.shownCarbs,
-            // Not asked for while a pre-bolus is pending: Now pauses it, and oref0 would have no answer.
+            // Not asked for while a pre-bolus is pending: Now pauses it, and there would be no answer.
             forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings.boluses),
             forecastOnChart = settings.forecast,
             preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
@@ -126,7 +127,7 @@ class ControlX2Now(
 
     private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
         val f = s.forecast
-        val asks = s.answer.carbsAsked
+        val asks = s.carbs as? CarbsAnswer.Needed
         // Carbs needed stands without a forecast: its card is up, and opens the page.
         if (f is ForecastAnswer.NoAnswer && asks == null) return ForecastNow.NoAnswer(s.at.toEpochMilli(), s.reading.toEpochMilli(), why(f.cause))
         val used = when (f) {
@@ -139,15 +140,19 @@ class ControlX2Now(
             readingMs = s.reading.toEpochMilli(),
             suggested = (f as? ForecastAnswer.Amount)?.hundredths ?: 0,
             carbsNeeded = asks?.grams ?: 0,
-            lowInMinutes = asks?.withinMinutes,
-            headingTo = asks?.let { s.answer.eventualBg?.roundToInt() },
+            lowInMinutes = asks?.lowInMinutes,
+            headingTo = asks?.headingTo,
             lowest = used?.lowest?.roundToInt(),
             stillNeeded = used?.stillNeeded?.let(::hundredths),
             bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
             bloodSugar = used?.bloodSugar?.roundToInt(),
             target = used?.target?.roundToInt(),
             correctionFactor = used?.correctionFactor?.roundToInt(),
-            carbsOnBoard = s.answer.cob?.roundToInt(),
+            carbsOnBoard = when (val c = s.carbs) {
+                is CarbsAnswer.Needed -> c.carbsOnBoard.roundToInt()
+                is CarbsAnswer.None -> c.carbsOnBoard.roundToInt()
+                is CarbsAnswer.NoAnswer -> null
+            },
             maxOnBoardReached = used?.atMaxOnBoard == true,
             bolusJustGiven = used?.bolusWait == true,
             quiet = s.sleep && boluses,

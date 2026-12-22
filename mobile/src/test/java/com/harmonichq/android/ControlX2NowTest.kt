@@ -8,10 +8,10 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
+import com.harmonichq.oref.CarbsAnswer
 import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.oref.Predictions
-import com.harmonichq.oref.CarbsReq
 import com.harmonichq.oref.Standing
 import com.harmonichq.oref.TempBasal
 import com.harmonichq.ui.now.Compared
@@ -318,10 +318,10 @@ class ControlX2NowTest {
         bloodSugar = 187.7, target = 100.0, correctionFactor = 39.6, atMaxOnBoard = false, bolusWait = false,
     )
 
-    private fun answered(f: ForecastAnswer, answer: Oref0Suggestion = suggestion(), sleep: Boolean = false) =
-        Instant.ofEpochMilli(clockMs).let { Standing.Answered(it, it.minusSeconds(60), f, answer, sleep) }
+    private fun answered(f: ForecastAnswer, carbs: CarbsAnswer = CarbsAnswer.None(12.4), sleep: Boolean = false) =
+        Instant.ofEpochMilli(clockMs).let { Standing.Answered(it, it.minusSeconds(60), f, carbs, sleep) }
 
-    /** The figures are the forecast's, rounded for the screen. Of oref0's answer only carbs on board shows. */
+    /** The figures are the forecast's and Harmonic's carbs on board, rounded for the screen. */
     @Test
     fun theForecastsFiguresReachNow() {
         val boluses = HarmonicSuggestions.settings(context)
@@ -360,17 +360,17 @@ class ControlX2NowTest {
             ForecastAnswer.Cause.VALUE_MISSING to "Could not read the pump's On board or profile",
             ForecastAnswer.Cause.CORRECTION_FACTOR to "The pump's correction factor is 0",
             ForecastAnswer.Cause.NOT_WARMED_UP to "Not enough blood sugar history yet",
-        )) assertEquals(ForecastNow.NoAnswer(clockMs, clockMs - 60_000, why), standsAs(answered(ForecastAnswer.NoAnswer(cause))))
+        )) assertEquals(ForecastNow.NoAnswer(clockMs, clockMs - 60_000, why), standsAs(answered(ForecastAnswer.NoAnswer(cause), CarbsAnswer.NoAnswer(cause))))
     }
 
     /** Carbs needed's card opens the page, so carbs are the answer even when the forecast has none. */
     @Test
     fun carbsNeededShowsWithOrWithoutAForecast() {
-        val carbs = suggestion().copy(carbsReq = CarbsReq(15, 25))
+        val carbs = CarbsAnswer.Needed(15, 38, 25, 90.0, 1.3, 7.6, 10.0, figures.line, 75.0, 1.0, 40.0, 8.0)
         val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.CARBS_ASKED, figures), carbs)) as ForecastNow.Answer
-        assertEquals(listOf(0, 15, 25, 168, 164), listOf(a.suggested, a.carbsNeeded, a.lowInMinutes, a.headingTo, a.lowest))
+        assertEquals(listOf(0, 15, 25, 38, 8, 164), listOf(a.suggested, a.carbsNeeded, a.lowInMinutes, a.headingTo, a.carbsOnBoard, a.lowest))
         val without = standsAs(answered(ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP), carbs)) as ForecastNow.Answer
-        assertEquals(listOf(15, 25, 168, null), listOf(without.carbsNeeded, without.lowInMinutes, without.headingTo, without.lowest))
+        assertEquals(listOf(15, 25, 38, null), listOf(without.carbsNeeded, without.lowInMinutes, without.headingTo, without.lowest))
     }
 
     @Test
@@ -382,7 +382,7 @@ class ControlX2NowTest {
 
     /** Each time it is asked for with nothing standing, the pump is asked too (#166). */
     @Test
-    fun oref0IsNotAskedForWhileAPreBolusIsPending() {
+    fun noAnswerIsAskedForWhileAPreBolusIsPending() {
         now.refresh()
         assertEquals(1, standingAsked)
         PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)

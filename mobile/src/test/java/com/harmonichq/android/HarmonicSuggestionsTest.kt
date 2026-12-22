@@ -21,7 +21,8 @@ import com.harmonichq.glucose.Trend
 import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.oref.Bolus
-import com.harmonichq.oref.CarbsReq
+import com.harmonichq.oref.CarbsAnswer
+import com.harmonichq.oref.CarbsRequired
 import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.ForecastSuggestion
 import com.harmonichq.oref.Glucose
@@ -93,7 +94,7 @@ import kotlin.math.roundToInt
 
 /**
  * The two cards and their notifications as the app runs them: readings in, notifications and boluses
- * out, over a pump, an oref0 and a forecast that exist only in this test. Every value is made up.
+ * out, over a pump, a Carbs needed and a forecast that exist only in this test. Every value is made up.
  */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -109,19 +110,23 @@ class HarmonicSuggestionsTest {
         override fun latest() = changes.value
         override fun since(sinceMs: Long) = listOfNotNull(changes.value)
     }
-    private val asked = AtomicInteger()
+    /** Readings Carbs needed was worked out for, and times oref0 was asked. */
+    private val workedOut = AtomicInteger()
+    private val oref0Asked = AtomicInteger()
     private val pumpAsked = AtomicInteger()
     @Volatile private var hold: CompletableDeferred<Unit>? = null
     private var whilePumpAsked: () -> Unit = {}
     @Volatile private var whileStoreRead: () -> Unit = {}
     private lateinit var sources: HarmonicSuggestions.Sources
-    /** What oref0 offers, and the forecast with it unless [forecast] says otherwise. */
+    /** What the forecast offers, unless [forecast] says otherwise. */
     @Volatile private var units = 0.3
     /** The pump's On board, in thousandths; null and it does not answer. */
     @Volatile private var onBoard: Long? = 2_345L
     /** In place of [forecast], given the inputs and the On board handed on. */
     @Volatile private var rule: ((Oref0Inputs, Double?) -> ForecastAnswer)? = null
     @Volatile private var throws = false
+    /** The readings to the one at this time; with them, the app's own rules in place of the made-up answers. */
+    @Volatile private var history: ((Instant) -> List<Glucose>)? = null
     @Volatile private var handed: Double? = null
     private val figures = ForecastAnswer.Figures(151.6, 0.617, 0.4, listOf(170.0, 151.6), 200.0, 110.0, 40.0, atMaxOnBoard = false, bolusWait = false)
     @Volatile private var forecast: () -> ForecastAnswer = {
@@ -185,19 +190,25 @@ class HarmonicSuggestionsTest {
             log = { PumpLog { emptyMap() } },
             inputs = { _, at, _, clock ->
                 whileStoreRead()
-                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(Oref0Inputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
+                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(Oref0Inputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
                     PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0, 3.4)))
             },
             ask = {
-                counted = it.boluses
-                asked.incrementAndGet()
-                hold?.await()
-                check(!throws) { "made up" }
-                Oref0Suggestion(units, "made up", 172.0, Predictions(null, null, null, null), 0.62, 200.0, 0.8, 12.0, null, null, emptyList(), if (grams > 0) CarbsReq(grams, 25) else null)
+                oref0Asked.incrementAndGet()
+                Oref0Suggestion(0.0, "made up", 172.0, Predictions(null, null, null, null), 0.62, 200.0, 0.8, 12.0, null, null, emptyList())
             },
-            workOut = workOut@{ inputs, onBoard, _ ->
+            carbsNeeded = carbsNeeded@{ inputs, onBoard ->
+                counted = inputs.boluses
+                workedOut.incrementAndGet()
+                hold?.let { runBlocking { it.await() } }
+                if (throws) return@carbsNeeded CarbsAnswer.NoAnswer(ForecastAnswer.Cause.FAILED, IllegalStateException("made up"))
+                if (history != null) return@carbsNeeded CarbsRequired.at(inputs, onBoard)
+                if (grams > 0) CarbsAnswer.Needed(grams, 172, 25, 200.0, 2.0, 12.0, 20.0, listOf(120.0, 60.5), 75.0, 0.9, 40.0, 8.0) else CarbsAnswer.None(12.0)
+            },
+            workOut = workOut@{ inputs, onBoard, carbsAsked ->
                 handed = onBoard
                 rule?.let { return@workOut it(inputs, onBoard) }
+                if (history != null) return@workOut ForecastSuggestion.at(inputs, onBoard, carbsAsked)
                 if (inputs.glucose.last().accepted) forecast() else ForecastAnswer.None(ForecastAnswer.Stop.READING_REJECTED, figures)
             },
         )
@@ -237,9 +248,9 @@ class HarmonicSuggestionsTest {
 
     /** A new reading taken now, and all it sets off. */
     private fun reading() {
-        val before = asked.get()
+        val before = workedOut.get()
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
-        until("oref0 answered") { asked.get() > before && HarmonicSuggestions.standing(app).let { (it as? Standing.Answered)?.at ?: (it as? Standing.Failed)?.at } == now }
+        until("worked out") { workedOut.get() > before && HarmonicSuggestions.standing(app).let { (it as? Standing.Answered)?.at ?: (it as? Standing.Failed)?.at } == now }
         drawn()
     }
 
@@ -276,7 +287,7 @@ class HarmonicSuggestionsTest {
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
         until("the history read") { read.get() > 0 }
         drawn()
-        assertEquals(0, asked.get())
+        assertEquals(0, workedOut.get())
         assertNull(dose)
         until("the row says why") { (HarmonicSuggestions.standing(app) as? Standing.Failed)?.why == unread }
     }
@@ -320,7 +331,7 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
-    /** A reading reaches the phone some seconds after its time, so both have gone when it comes; oref0 never stopped suggesting. */
+    /** A reading reaches the phone some seconds after its time, so both have gone when it comes; neither had stopped being asked for. */
     @Test fun `the reading after a missed one brings both back silently`() {
         reading()
         later(10, 1)
@@ -359,7 +370,7 @@ class HarmonicSuggestionsTest {
         whileStoreRead = { HarmonicSuggestions.onPumpMessage(InitiateBolusResponse(0, 150, 0)) }
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
         repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
-        assertEquals(0, asked.get())
+        assertEquals(0, workedOut.get())
         assertBothGone()
     }
 
@@ -370,7 +381,7 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
-    /** #166: ending for want of a reading is not oref0 stopping. */
+    /** #166: ending for want of a reading is not having nothing to ask for. */
     @Test fun `dismissed ones stay dismissed through a missed reading`() = staysDismissed { later(10, 1); look() }
 
     @Test fun `dismissed ones stay dismissed through a dropped pump link`() = staysDismissed { pump.connected = false; look(); pump.connected = true; later(5) }
@@ -384,7 +395,7 @@ class HarmonicSuggestionsTest {
         assertBothGone()
         reading()
         assertBothGone()
-        // oref0 stops, then starts again: new ones, which alert.
+        // Neither asked for, then both again: new ones, which alert.
         later(5)
         units = 0.0
         grams = 0
@@ -423,21 +434,21 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
-    /** oref0 is asked all the same, for its row. */
+    /** It is worked out all the same, for its row. */
     @Test fun `switches turned off while the pump is asked suggest nothing`() {
         whilePumpAsked = { switches(false) }
         reading()
         assertBothGone()
     }
 
-    /** The switch waits for oref0's answer: the answer must not put back what the switch then ends. */
-    @Test fun `switches turned off while oref0 works leave nothing behind`() {
+    /** The switch waits for the answer: it must not put back what the switch then ends. */
+    @Test fun `switches turned off while a reading is worked out leave nothing behind`() {
         hold = CompletableDeferred()
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
-        until("oref0 asked") { asked.get() == 1 }
+        until("being worked out") { workedOut.get() == 1 }
         switches(false)
         hold!!.complete(Unit)
-        until("oref0 answered") { HarmonicSuggestions.standing(app) is Standing.Answered }
+        until("worked out") { HarmonicSuggestions.standing(app) is Standing.Answered }
         drawn()
         assertBothGone()
     }
@@ -559,8 +570,7 @@ class HarmonicSuggestionsTest {
     private fun kinds() = lines().map { it.getString("kind") }
     private fun text(n: Notification) = n.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
 
-    /** A suggestion's figures are the forecast's; Carbs needed's stay oref0's. */
-    @Test fun `the suggestion says Lowest and Carbs needed says Heading to`() {
+        @Test fun `the suggestion says Lowest and Carbs needed says Heading to`() {
         reading()
         assertEquals(Suggestion(HarmonicSuggestions.shown!!.id, 30, lowest = 152, stillNeeded = 62), HarmonicSuggestions.shown)
         assertEquals("Lowest 152 · Still needed 0.62 U", text(dose!!))
@@ -578,15 +588,27 @@ class HarmonicSuggestionsTest {
         assertTrue("nothing of oref0's", listOf("bg", "iob", "cob", "eventualBg", "insulinReq", "reason").none(line::has))
     }
 
+    @Test fun `Carbs needed is kept with what it came from`() {
+        reading()
+        val line = SuggestionRecord.file(app).readLines().map { JSONObject(it) }.single { it.optString("what") == "carbs" }
+        assertEquals(listOf(15, 25, 172), listOf("grams", "lowInMinutes", "headingTo").map(line::getInt))
+        assertEquals(
+            listOf(200.0, 2.0, 12.0, 20.0, 75.0, 0.9, 40.0, 8.0),
+            listOf("bloodSugar", "onBoard", "carbsOnBoard", "carbsEntered", "lowThreshold", "basalRate", "correctionFactor", "carbRatio").map(line::getDouble),
+        )
+        assertEquals("[120,60.5]", line.getJSONArray("line").toString())
+        assertTrue("nothing of oref0's", listOf("bg", "iob", "cob", "eventualBg", "reason").none(line::has))
+    }
+
     /** Max on board is held against the pump's own figure, asked at this reading: one from before the ask is not known. */
     @Test fun `the pump's On board counts only when it answers at this reading`() {
         HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 1_000, 1))
         later(5)
         onBoard = null
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
-        until("oref0 asked") {
+        until("being worked out") {
             ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS) // the wait for its answers
-            asked.get() > 0
+            workedOut.get() > 0
         }
         drawn()
         assertNull(handed)
@@ -608,12 +630,12 @@ class HarmonicSuggestionsTest {
         onBoard = null
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
         repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
-        assertEquals("not without it", 0, asked.get())
+        assertEquals("not without it", 0, workedOut.get())
         ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
         HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 2_000, 1))
-        until("oref0 asked") {
+        until("being worked out") {
             ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
-            asked.get() > 0
+            workedOut.get() > 0
         }
         drawn()
         assertEquals(2.0, handed!!, 0.0)
@@ -637,9 +659,11 @@ class HarmonicSuggestionsTest {
         assertNull(dose)
     }
 
-    /** The old suggestion must not stay there to deliver. */
-    @Test fun `oref0 throwing ends what was shown`() {
+    /** Whether carbs are needed is then not known: the old suggestion must not stay there to deliver, and no new one is offered. */
+    @Test fun `a Carbs needed that throws ends what was shown and keeps a dismissal`() {
         reading()
+        press(carbs!!, "Dismiss")
+        until("Carbs needed gone") { carbs == null }
         val shown = HarmonicSuggestions.shown!!
         later(5)
         throws = true
@@ -647,6 +671,51 @@ class HarmonicSuggestionsTest {
         assertBothGone()
         assertNull(deliver(shown))
         assertTrue(bolusesSent.isEmpty())
+        later(5)
+        throws = false
+        reading()
+        assertNotNull(dose)
+        assertNull("dismissed", carbs)
+    }
+
+    @Test fun `a reading never asks oref0, and the compare step does`() {
+        reading()
+        assertEquals(0, oref0Asked.get())
+        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, 0) }
+        until("compared") { result.isCompleted }
+        assertTrue(runBlocking { result.await() }.isSuccess)
+        assertEquals(1, oref0Asked.get())
+    }
+
+    /** [count] readings, level at [from] and then in a straight line to [to] over the last hour. */
+    private fun straight(from: Double, to: Double, count: Int = 100) = { newest: Instant ->
+        (count - 1 downTo 0).map { Glucose(newest - Duration.ofMinutes(5L * it), to + (from - to) * minOf(it, 12) / 12.0) }
+    }
+
+    /** The app's own rules, over made-up readings: a rise with little on board is offered a bolus, a fall asks for carbs in its place. */
+    @Test fun `a reading that asks for carbs offers no bolus`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        reading()
+        assertNotNull(dose)
+        assertNull(carbs)
+        later(5)
+        history = straight(150.0, 90.0)
+        onBoard = 1_000
+        reading()
+        until("the dose gone") { dose == null }
+        assertNull(HarmonicSuggestions.shown)
+        assertEquals("Heading to 56", text(carbs!!).substringBefore(" ·"))
+        val standing = HarmonicSuggestions.standing(app) as Standing.Answered
+        assertEquals(ForecastAnswer.Stop.CARBS_ASKED, (standing.forecast as ForecastAnswer.None).stop)
+    }
+
+    @Test fun `a forecast that is not warmed up asks for no carbs`() {
+        history = straight(150.0, 90.0, count = 90)
+        onBoard = 1_000
+        reading()
+        assertBothGone()
+        assertEquals(CarbsAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP), (HarmonicSuggestions.standing(app) as Standing.Answered).carbs)
     }
 
     /** Fetches a made-up pump's one new record: that it rejected the reading its sensor took at [sensor] on its clock. */
@@ -674,17 +743,17 @@ class HarmonicSuggestionsTest {
     @Test fun `a fetch that brings the pump's rejection of its reading ends the suggestion`() {
         reading()
         val run = lines().single().getString("run")
-        val answers = asked.get()
+        val answers = workedOut.get()
         fetchRejection(1, pumpTime() - 300)
         drawn()
         assertNotNull("the reading before it", dose)
-        assertEquals(answers, asked.get())
+        assertEquals(answers, workedOut.get())
         fetchRejection(2, pumpTime())
         until("the suggestion gone") { dose == null }
-        until("worked out again") { asked.get() == answers + 1 }
+        until("worked out again") { workedOut.get() == answers + 1 }
         drawn()
         assertNull(HarmonicSuggestions.shown)
-        assertNotNull("Carbs needed is oref0's", carbs)
+        assertNotNull("Carbs needed stays", carbs)
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
         assertEquals(setOf(run), lines().map { it.getString("run") }.toSet())
     }
@@ -717,7 +786,7 @@ class HarmonicSuggestionsTest {
         assertNull(dose)
         assertNull(deliver(shown))
         until("the pump asked again") { pumpAsked.get() == 2 }
-        assertEquals("still waiting", 1, asked.get())
+        assertEquals("still waiting", 1, workedOut.get())
         ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
         until("the new answer") { (HarmonicSuggestions.standing(app) as Standing.Answered).rejected }
         assertEquals(listOf("offered", "notSent", "readRejected", "lapsed"), kinds())
@@ -728,17 +797,17 @@ class HarmonicSuggestionsTest {
     @Test fun `a rejected reading's suggestion cannot be delivered while the pump is asked again`() {
         reading()
         val shown = HarmonicSuggestions.shown!!
-        val answers = asked.get()
+        val answers = workedOut.get()
         onBoard = null // the pump is slow to answer
         fetchRejection(1, pumpTime())
         until("the suggestion ended") { "lapsed" in kinds() }
-        assertEquals("still waiting for the pump", answers, asked.get())
+        assertEquals("still waiting for the pump", answers, workedOut.get())
         assertNull(deliver(shown))
         assertEquals(0, bolusesSent.size)
         HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 2_000, 1))
-        until("oref0 asked") {
+        until("being worked out") {
             ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
-            asked.get() > answers
+            workedOut.get() > answers
         }
         drawn()
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
@@ -755,7 +824,7 @@ class HarmonicSuggestionsTest {
         fetchRejection(1, rejected)
         until("the suggestion gone") { dose == null && HarmonicSuggestions.shown == null }
         assertNull(deliver(shown))
-        assertEquals("still waiting", 1, asked.get())
+        assertEquals("still waiting", 1, workedOut.get())
         assertTrue(bolusesSent.isEmpty())
     }
 
@@ -781,15 +850,15 @@ class HarmonicSuggestionsTest {
         assertEquals(ForecastAnswer.Amount(30, figures), (HarmonicSuggestions.standing(app) as Standing.Answered).forecast)
         fetchRejection(1, pumpTime())
         until("worked out again") { (HarmonicSuggestions.standing(app) as Standing.Answered).forecast is ForecastAnswer.None }
-        val answers = asked.get()
+        val answers = workedOut.get()
         fetchRejection(2, pumpTime())
         drawn()
-        assertEquals("not at every fetch", answers, asked.get())
+        assertEquals("not at every fetch", answers, workedOut.get())
         assertBothGone()
         assertEquals(emptyList<String>(), kinds())
     }
 
-    @Test fun `with nothing standing the row asks oref0 for itself alone, at most every 30 seconds`() {
+    @Test fun `with nothing standing the row is worked out for itself alone, at most every 30 seconds`() {
         feed.changes.value = null
         HarmonicSuggestions.stop()
         HarmonicSuggestions.start(app)
@@ -798,38 +867,38 @@ class HarmonicSuggestionsTest {
         look()
         assertBothGone()
         pump.connected = true
-        val before = asked.get()
+        val before = workedOut.get()
         until("the row's answer") { HarmonicSuggestions.standing(app) is Standing.Answered }
-        assertEquals(before + 1, asked.get())
+        assertEquals(before + 1, workedOut.get())
         assertBothGone()
         HarmonicSuggestions.onPumpMessage(InitiateBolusResponse(0, 150, 0))
         repeat(5) { HarmonicSuggestions.standing(app); Thread.sleep(20); ShadowLooper.idleMainLooper() }
-        assertEquals("not again so soon", before + 1, asked.get())
+        assertEquals("not again so soon", before + 1, workedOut.get())
         later(0, 30)
         until("the row's next answer") { HarmonicSuggestions.standing(app) is Standing.Answered }
-        assertEquals(before + 2, asked.get())
+        assertEquals(before + 2, workedOut.get())
         assertBothGone()
     }
 
-    @Test fun `the row never asks oref0 beside a reading`() {
+    @Test fun `the row is never worked out beside a reading`() {
         hold = CompletableDeferred()
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
-        until("oref0 asked") { asked.get() == 1 }
+        until("being worked out") { workedOut.get() == 1 }
         later(0, 31)
         repeat(5) { HarmonicSuggestions.standing(app); ShadowLooper.idleMainLooper() }
         hold!!.complete(Unit)
         until("the dose shown") { dose != null }
-        assertEquals(1, asked.get())
+        assertEquals(1, workedOut.get())
         assertEquals("nor the pump", 1, pumpAsked.get())
     }
 
     /** The phone's storage fills up just after the rejection is kept (#179): the fetch ends early, and the rejection still counts. */
     @Test fun `a rejection counts though the fetch could not store the rest`() {
         reading()
-        val answers = asked.get()
+        val answers = workedOut.get()
         fetchRejection(1, pumpTime()) { runCatching { HistoryFile.writing { throw SQLiteFullException("made up") } } }
         until("the suggestion gone") { dose == null }
-        until("worked out again") { asked.get() == answers + 1 }
+        until("worked out again") { workedOut.get() == answers + 1 }
         drawn()
         assertNull(HarmonicSuggestions.shown)
     }

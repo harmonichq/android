@@ -50,7 +50,7 @@ interface NowLink : BolusQuotes {
     /** Dismiss: hides [suggestion] until the suggestions stop. */
     fun dismiss(suggestion: Suggestion)
 
-    /** Dismiss on Carbs needed: hides [carbs] until oref0 stops asking for carbs. */
+    /** Dismiss on Carbs needed: hides [carbs] until a reading asks for none. */
     fun dismiss(carbs: CarbsNeeded)
 
     /**
@@ -98,7 +98,7 @@ interface NowLink : BolusQuotes {
  * [readings] are the day's Dexcom readings, oldest first. [bolusAllowed] is ControlX2's "actions
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
  * in progress. [bolusTimesMs] are the pump's boluses, for the chart's dots. [suggestion] is
- * the suggested bolus while one is live and not dismissed, [carbsNeeded] oref0's carbs needed
+ * the suggested bolus while one is live and not dismissed, [carbsNeeded] Carbs needed
  * likewise. [forecast] is the last answer worked out, whatever their switches say, and [forecastOnChart]
  * Settings' switch for its line (#166). [preBolus] is the pre-bolus
  * pending; [preBolusTarget] is Settings' Pre-bolus target, mg/dL.
@@ -145,9 +145,9 @@ data class Suggestion(
 )
 
 /**
- * Carbs needed: the carbs oref0 asks for (docs/oref0.md) while its forecast goes low even with the
+ * Carbs needed: the carbs to eat (docs/oref0.md) while Harmonic's forecast goes low even with the
  * basal cut to zero, good until the next reading. [grams] is the amount on show; [headingTo] is
- * oref0's eventual BG in mg/dL and [lowInMinutes] how soon oref0 says they are needed.
+ * where the insulin on board alone would take glucose, in mg/dL, and [lowInMinutes] how soon it is low.
  */
 data class CarbsNeeded(
     val id: String,
@@ -187,16 +187,16 @@ sealed interface ForecastNow {
         val readingMs: Long
     }
 
-    /** oref0 failed, or its inputs or the forecast could not be read: [why] is oref0's error, or what could not be read. */
+    /** What it is worked out from could not be read, or it could not be worked out: [why]. */
     data class NoAnswer(override val ranMs: Long, override val readingMs: Long, val why: String) : Said
 
     /**
      * The answer. [suggested] is the bolus suggested, hundredths, 0 for none; [carbsNeeded] the grams
-     * oref0 asks for, 0 for none, with its [lowInMinutes] and [headingTo], mg/dL. [lowest] is the lowest
+     * needed, 0 for none, with their [lowInMinutes] and [headingTo], mg/dL. [lowest] is the lowest
      * point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL; [stillNeeded], never under 0, and
      * [bolusInsulinActing] are hundredths. All three are null when the forecast could not be worked out.
      * It used [bloodSugar] and [target], mg/dL, and [correctionFactor], mg/dL per unit. [carbsOnBoard]
-     * is oref0's, grams, until issue #190. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
+     * is in grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
      * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
      * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
      */

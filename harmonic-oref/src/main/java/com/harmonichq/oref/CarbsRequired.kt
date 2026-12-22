@@ -33,8 +33,8 @@ sealed interface CarbsAnswer {
         val carbRatio: Double,
     ) : CarbsAnswer
 
-    /** Worked out, and no carbs are needed; or the reading says nothing about glucose. */
-    data object None : CarbsAnswer
+    /** Worked out, and no carbs are needed, or the reading says nothing about glucose. [carbsOnBoard] is in grams. */
+    data class None(val carbsOnBoard: Double) : CarbsAnswer
 
     /** It could not be worked out. [error] is set for [ForecastAnswer.Cause.FAILED]. */
     data class NoAnswer(val cause: ForecastAnswer.Cause, val error: Exception? = null) : CarbsAnswer
@@ -60,14 +60,14 @@ object CarbsRequired {
         val basis = ForecastSuggestion.basis(inputs, onBoard) { return CarbsAnswer.NoAnswer(it) }
         val carbs = CarbsOnBoard.of(inputs)
         if (carbs == null || basis.line.any { it.isNaN() }) return CarbsAnswer.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
-        if (basis.unusable != null) return CarbsAnswer.None
+        if (basis.unusable != null) return CarbsAnswer.None(carbs.grams)
 
         val glucose = basis.status.glucose
         val scheduled = basis.scheduled
         val startingFigure = round(glucose - basis.onBoard * scheduled.correctionFactor, 1) // line 412
         val minutes = minutesToLow(glucose, basis.line, scheduled.lowThreshold)
         val required = required(startingFigure, round(basis.line.min(), 1), minutes, scheduled, carbs)
-        if (!required.asked) return CarbsAnswer.None
+        if (!required.asked) return CarbsAnswer.None(carbs.grams)
         return CarbsAnswer.Needed(
             required.grams, required.headingTo, minutes, glucose, basis.onBoard, carbs.grams, carbs.entered,
             basis.line, scheduled.lowThreshold, scheduled.basalRate, scheduled.correctionFactor, scheduled.carbRatio,

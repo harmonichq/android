@@ -350,7 +350,7 @@ private fun SuggestionCard(s: Suggestion, deliverable: Boolean, link: NowLink, p
 }
 
 /**
- * Carbs needed, in the Suggested card's place and shape: "Carbs needed" over oref0's grams,
+ * Carbs needed, in the Suggested card's place and shape: "Carbs needed" over its grams,
  * Dismiss and Log, teal, which opens Log carbs with the grams in; under them Heading to and Low in.
  */
 @Composable
