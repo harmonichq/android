@@ -202,9 +202,13 @@ object HarmonicData {
     }
 
     /** The last whole [insights] read, and whether it is for the finished days and follow-up state as they are now. */
-    internal suspend fun savedInsights(context: Context): Engine.Answer = withContext(Dispatchers.IO) {
-        Engine.forgetOtherEngines(context)
-        Engine.Answer.of(server(context).callAttr("saved", storeFile(context).path).toString())
+    internal suspend fun savedInsights(context: Context): Engine.Answer<InsightsJson.Read> {
+        val json = withContext(Dispatchers.IO) {
+            Engine.forgetOtherEngines(context)
+            server(context).callAttr("saved", storeFile(context).path).toString()
+        }
+        // One that cannot be read is as none kept.
+        return Engine.Answer.of(json) { o: JSONObject -> runCatching { InsightsJson.read(o) }.getOrNull() }
     }
 
     /** One of Insights' writes ([write]: snooze, restore, done, end_trial) through the server's own route. */

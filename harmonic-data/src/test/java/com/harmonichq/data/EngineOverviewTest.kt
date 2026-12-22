@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,6 +20,7 @@ import java.io.File
 @OptIn(ExperimentalCoroutinesApi::class)
 class EngineOverviewTest {
     private val dir = File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"))
+    private fun read(name: String) = File(dir, name).readText()
     private val scope = CoroutineScope(UnconfinedTestDispatcher())
 
     @After fun stop() {
@@ -30,12 +33,11 @@ class EngineOverviewTest {
     private inner class Fake(vararg kept: String, val nothingKept: Boolean = false) : OverviewEngine {
         val current = kept.toMutableSet()
         val computed = mutableListOf<String>()
-        override suspend fun overview(saved: Boolean) = answer("light", "overview.json", saved)
-        override suspend fun basal(days: Int, saved: Boolean) = answer("basal $days", "basal-$days.json", saved)
-        private fun answer(name: String, file: String, saved: Boolean): Engine.Answer {
+        override suspend fun overview(saved: Boolean) = answer("light", EngineJson.overview(JSONObject(read("overview.json"))), saved)
+        override suspend fun basal(days: Int, saved: Boolean) = answer("basal $days", EngineJson.basal(JSONArray(read("basal-$days.json"))), saved)
+        private fun <T : Any> answer(name: String, value: T, saved: Boolean): Engine.Answer<T> {
             if (!saved) { computed += name; current += name }
-            val nothing = if (name == "light") """{"14":null,"30":null,"90":null}""" else "null"
-            return Engine.Answer(if (saved && nothingKept) nothing else File(dir, file).readText(), name in current)
+            return Engine.Answer(value.takeUnless { saved && nothingKept }, name in current)
         }
     }
 

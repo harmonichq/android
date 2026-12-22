@@ -26,6 +26,9 @@ import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 import com.harmonichq.ui.components.Tab
+import com.harmonichq.ui.day.DayAnswer
+import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * The engine's answers on the phone (`harmonic_data/answers.py`). A saved answer is read at once,
@@ -42,19 +45,40 @@ internal class Engine(context: Context) : OverviewEngine {
     private val answers by lazy { HarmonicData.python(app).getModule("harmonic_data.answers") }
     private val store: String get() = HarmonicData.storeFile(app).path
 
-    /** One answer, and whether it is for the store as it is now. */
-    class Answer(val json: String, val current: Boolean) {
+    /** One answer as a screen's own type, null when it holds none, and whether it is for the store as it is now. */
+    class Answer<out T : Any>(val value: T?, val current: Boolean) {
         companion object {
-            /** `harmonic_data`'s `{"answer": ..., "current": ...}`. */
-            fun of(json: String): Answer = JSONObject(json).let { Answer(it.get("answer").toString(), it.getBoolean("current")) }
+            /**
+             * `harmonic_data`'s `{"answer": ..., "current": ...}`, its answer (an [A]) read by [read].
+             * It is unpacked once, in the background: the callers are on the screen's thread.
+             * An older answer that cannot be read is none, so its caller goes on to work out a new one.
+             */
+            suspend fun <A : Any, T : Any> of(json: String, read: (A) -> T?): Answer<T> = withContext(Dispatchers.Default) {
+                val reply = JSONObject(json)
+                val current = reply.getBoolean("current")
+                val value = try {
+                    @Suppress("UNCHECKED_CAST")
+                    if (reply.isNull("answer")) null else read(reply.get("answer") as A)
+                } catch (e: Exception) {
+                    if (current) throw e
+                    Timber.w(e, "Harmonic engine: an older answer could not be read")
+                    null
+                }
+                Answer(value, current)
+            }
         }
     }
 
-    override suspend fun overview(saved: Boolean) = read(Turns.OVERVIEW, saved) { answers.callAttr("overview", store, it) }!!
-    override suspend fun basal(days: Int, saved: Boolean) = read(Turns.basal(days), saved) { answers.callAttr("basal", store, days, it) }
-    suspend fun status(saved: Boolean) = read(Turns.DAY_FRAME, saved) { answers.callAttr("status", store, it) }!!
-    suspend fun day(iso: String, saved: Boolean) = read(Turns.DAY, saved) { answers.callAttr("day", store, iso, it) }!!
-    suspend fun navigator(month: String, saved: Boolean) = read(Turns.MONTH, saved) { answers.callAttr("navigator", store, month, it) }!!
+    override suspend fun overview(saved: Boolean) =
+        read(Turns.OVERVIEW, saved, { o: JSONObject -> EngineJson.overview(o).ifEmpty { null } }) { answers.callAttr("overview", store, it) }!!
+    override suspend fun basal(days: Int, saved: Boolean) =
+        read(Turns.basal(days), saved, EngineJson::basal) { answers.callAttr("basal", store, days, it) }
+    suspend fun status(saved: Boolean) = read(Turns.DAY_FRAME, saved, EngineJson::frame) { answers.callAttr("status", store, it) }!!
+    /** [mark] adds the phone's own marks to the day, in the background too. */
+    suspend fun day(date: LocalDate, saved: Boolean, mark: (DayAnswer) -> DayAnswer) =
+        read(Turns.DAY, saved, { o: JSONObject -> mark(EngineJson.day(date, o)) }) { answers.callAttr("day", store, date.toString(), it) }!!
+    suspend fun navigator(month: YearMonth, saved: Boolean) =
+        read(Turns.MONTH, saved, EngineJson::navigator) { answers.callAttr("navigator", store, month.toString(), it) }!!
 
     /**
      * Works out every finished day and past month that is not kept yet, the newest first, so Day
@@ -71,13 +95,13 @@ internal class Engine(context: Context) : OverviewEngine {
         }
     }
 
-    private suspend fun read(piece: Turns.Piece, saved: Boolean, call: (Kwarg) -> PyObject): Answer? {
+    private suspend fun <A : Any, T : Any> read(piece: Turns.Piece, saved: Boolean, read: (A) -> T?, call: (Kwarg) -> PyObject): Answer<T>? {
         val json = if (saved) {
             withContext(Dispatchers.IO) { forgetOtherEngines(app); call(Kwarg("saved", true)).toString() }
         } else {
             Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); onScreen { call(Kwarg("saved", false)) }.toString() } } ?: return null
         }
-        return Answer.of(json)
+        return Answer.of(json, read)
     }
 
     companion object {
@@ -334,14 +358,13 @@ internal class Held<T : Any> {
      * [answer], read once the store had [writes] writes, replaces the held value when it holds one.
      * An older answer lands only where nothing is held yet: it would undo a [change].
      */
-    fun land(answer: Engine.Answer, writes: Long, read: (String) -> T?) {
+    fun land(answer: Engine.Answer<T>, writes: Long) {
         asked(writes)
         if (!answer.current && value != null) {
             currentAt = null
             return
         }
-        val landed = read(answer.json) ?: return
-        value = landed
+        value = answer.value ?: return
         currentAt = if (answer.current) writes else null
     }
 }

@@ -3,6 +3,7 @@ package com.harmonichq.data
 import com.harmonichq.ui.insights.InsightsModel
 import com.harmonichq.ui.insights.PatternSuggestion
 import com.harmonichq.ui.insights.SettingSuggestion
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -16,7 +17,7 @@ import java.io.File
  */
 class InsightsJsonTest {
     private val dir = File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"))
-    private val read = InsightsJson.read(File(dir, "insights.json").readText())
+    private val read = InsightsJson.read(JSONObject(File(dir, "insights.json").readText()))
     private val model = InsightsModel.of(read.answers)
 
     @Test
@@ -45,7 +46,7 @@ class InsightsJsonTest {
 
     @Test
     fun aTrialWithNoComparisonIsWatchedWithoutOne() {
-        val watched = InsightsModel.of(InsightsJson.read(File(dir, "real-shapes/insights.json").readText()).answers).watched!!
+        val watched = InsightsModel.of(InsightsJson.read(JSONObject(File(dir, "real-shapes/insights.json").readText())).answers).watched!!
         assertEquals("carb_ratio-all-20240616080000", watched.trialId)
         assertEquals(12.0 to 10.0, watched.before to watched.after)
         assertTrue(watched.rows.isEmpty())

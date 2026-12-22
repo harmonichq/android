@@ -57,10 +57,8 @@ internal object EngineJson {
     // --- Overview ----------------------------------------------------------------------------
 
     /** `answers.overview`: each window answered, without its basal estimate ([basal]), which is empty here. */
-    fun overview(json: String): Map<Window, OverviewAnswer> {
-        val o = JSONObject(json)
-        return Window.entries.mapNotNull { w -> o.optJSONObject(w.days.toString())?.let { w to overviewAnswer(it) } }.toMap()
-    }
+    fun overview(o: JSONObject): Map<Window, OverviewAnswer> =
+        Window.entries.mapNotNull { w -> o.optJSONObject(w.days.toString())?.let { w to overviewAnswer(it) } }.toMap()
 
     private fun overviewAnswer(o: JSONObject) = OverviewAnswer(
         outcomes = outcomes(o.getJSONObject("outcomes")),
@@ -70,8 +68,8 @@ internal object EngineJson {
         insulin = insulin(o.getJSONObject("insulin")),
     )
 
-    /** `answers.basal`: one window's 48 basal slots, or null when none is saved. */
-    fun basal(json: String): List<BasalSlot>? = if (json == "null") null else JSONArray(json).objects().map(::basalSlot)
+    /** `answers.basal`: one window's 48 basal slots. */
+    fun basal(slots: JSONArray): List<BasalSlot> = slots.objects().map(::basalSlot)
 
     private fun outcomes(o: JSONObject): Outcomes {
         val p = o.getJSONObject("previous")
@@ -154,8 +152,7 @@ internal object EngineJson {
     /** `answers.status`: Day's frame, and its prompts (null when none are saved yet). */
     class Frame(val first: YearMonth?, val latest: LocalDate?, val targetRange: TargetRange, val prompts: List<Prompt>?)
 
-    fun frame(json: String): Frame {
-        val o = JSONObject(json)
+    fun frame(o: JSONObject): Frame {
         val range = o.getJSONObject("target_range")
         return Frame(
             first = o.str("earliest_data_day")?.let { YearMonth.from(LocalDate.parse(it)) },
@@ -165,10 +162,8 @@ internal object EngineJson {
         )
     }
 
-    /** `answers.day`, or null when it holds none. */
-    fun day(date: LocalDate, json: String): DayAnswer? {
-        if (json == "null") return null
-        val o = JSONObject(json)
+    /** `answers.day`. */
+    fun day(date: LocalDate, o: JSONObject): DayAnswer {
         val t = o.getJSONObject("timeline")
         return DayAnswer(
             date = date,
@@ -201,10 +196,8 @@ internal object EngineJson {
         )
     }
 
-    /** `answers.navigator`, or null when it holds none. */
-    fun navigator(json: String): DayNavigator? {
-        if (json == "null") return null
-        val o = JSONObject(json)
+    /** `answers.navigator`. */
+    fun navigator(o: JSONObject): DayNavigator {
         return DayNavigator(YearMonth.parse(o.getString("month")), o.getJSONArray("days").objects().map {
             NavigatorDay(
                 LocalDate.parse(it.getString("iso")), it.getBoolean("has_data"), it.getInt("lows"), it.getInt("highs"),

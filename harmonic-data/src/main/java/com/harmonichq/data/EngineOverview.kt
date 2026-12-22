@@ -15,9 +15,9 @@ import kotlinx.coroutines.SupervisorJob
 
 /** What Overview reads from the engine ([Engine] on the phone; a fake in tests): `saved` reads what is kept at once. */
 internal interface OverviewEngine {
-    suspend fun overview(saved: Boolean): Engine.Answer
+    suspend fun overview(saved: Boolean): Engine.Answer<Map<Window, OverviewAnswer>>
     /** A window's basal analysis; null when its turn came after Overview closed ([Turns.Piece.onlyWhileOpen]). */
-    suspend fun basal(days: Int, saved: Boolean): Engine.Answer?
+    suspend fun basal(days: Int, saved: Boolean): Engine.Answer<List<BasalSlot>>?
 }
 
 /**
@@ -48,12 +48,11 @@ class EngineOverview internal constructor(
         basal.filterValues { !it.current }.keys.forEach { readBasal(it, since, saved = false) }
     }
 
-    private suspend fun readLight(since: Long, saved: Boolean) =
-        light.land(engine.overview(saved), since) { EngineJson.overview(it).ifEmpty { null } }
+    private suspend fun readLight(since: Long, saved: Boolean) = light.land(engine.overview(saved), since)
 
     private suspend fun readBasal(window: Window, since: Long, saved: Boolean) {
         val answer = engine.basal(window.days, saved) ?: return
-        basal.getValue(window).land(answer, since) { EngineJson.basal(it) }
+        basal.getValue(window).land(answer, since)
     }
 
     override fun answer(window: Window): OverviewAnswer? =
