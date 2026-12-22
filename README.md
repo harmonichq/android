@@ -33,14 +33,7 @@ A phone app for a Tandem t:slim X2 running Control-IQ. Live glucose, bolusing fr
 
 ## Docs
 
-| | |
-|---|---|
-| [The app](https://harmonichq.github.io/android/screens.html) | Every screen, with pictures |
-| [How it works](https://harmonichq.github.io/android/how-it-works.html) | The pump link, glucose sources and what runs at each reading |
-| [The forecast](https://harmonichq.github.io/android/forecast.html) | The model, its fitted values and how close it is |
-| [Suggestions](https://harmonichq.github.io/android/suggestions.html) | The bolus rule, Carbs needed, carbs on board and the insulin curve |
-| [Safety](https://harmonichq.github.io/android/safety.html) | What can deliver insulin and what stops a suggestion |
-| [Build and install](https://harmonichq.github.io/android/build.html) | Building from source |
+[The app](https://harmonichq.github.io/android/screens.html) · [How it works](https://harmonichq.github.io/android/how-it-works.html) · [The forecast](https://harmonichq.github.io/android/forecast.html) · [Suggestions](https://harmonichq.github.io/android/suggestions.html) · [Safety](https://harmonichq.github.io/android/safety.html) · [Build and install](https://harmonichq.github.io/android/build.html)
 
 The pictures are drawn by the app's own screens from real pump and sensor history, with the dates changed.
 

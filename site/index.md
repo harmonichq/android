@@ -32,15 +32,4 @@ Experimental software that can deliver insulin. It is not a medical device, has 
 - **Day, Insights and Overview**: every day's glucose and insulin, recurring patterns, and 14, 30 and 90 day numbers, worked out on the phone.
 - **A standing notification** with the reading and the last three hours.
 
-## Where to go next
-
-| | |
-|---|---|
-| [The app]({% link screens.md %}) | Every screen, with pictures |
-| [How it works]({% link how-it-works.md %}) | The pump link, glucose sources and what runs when |
-| [The forecast]({% link forecast.md %}) | The model, its fitted values and how close it is |
-| [Suggestions]({% link suggestions.md %}) | The bolus rule, Carbs needed, carbs on board and the insulin curve |
-| [Safety]({% link safety.md %}) | What can deliver insulin, and what stops a suggestion |
-| [Build and install]({% link build.md %}) | Building the app from source |
-
 The pictures are drawn by the app's own screens from real pump and sensor history, with the dates changed.
