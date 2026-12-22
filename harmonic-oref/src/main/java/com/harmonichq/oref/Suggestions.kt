@@ -359,6 +359,9 @@ class Suggestions(
         Change.Ended(was)
     }
 
+    /** The pump turned out to have rejected the live suggestion's reading: it ends now, before the reading is worked out again. A dismissal is kept. */
+    fun readingRejected(): Change = synchronized(this) { settle(null, on = false, quiet = false) }
+
     /** An amount is a suggestion while Boluses is [on], and nothing to suggest clears a dismissal. No [forecast], or one that could not be worked out, keeps it. */
     private fun settle(forecast: ForecastAnswer?, on: Boolean, quiet: Boolean, run: String? = null): Change {
         if (forecast is ForecastAnswer.None) dismissed = false

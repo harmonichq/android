@@ -681,11 +681,9 @@ class HarmonicSuggestionsTest {
         assertEquals(answers, asked.get())
         fetchRejection(2, pumpTime())
         until("the suggestion gone") { dose == null }
+        until("worked out again") { asked.get() == answers + 1 }
         drawn()
         assertNull(HarmonicSuggestions.shown)
-        until("worked out again") { asked.get() > answers }
-        drawn()
-        assertEquals(answers + 1, asked.get())
         assertNotNull("Carbs needed is oref0's", carbs)
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
         assertEquals(setOf(run), lines().map { it.getString("run") }.toSet())
@@ -726,22 +724,23 @@ class HarmonicSuggestionsTest {
         assertEquals(1, bolusesSent.size)
     }
 
-    /** Working the reading out again asks the pump, then oref0, for seconds: Deliver has nothing to send meanwhile. */
-    @Test fun `a rejected reading's suggestion is gone before the reading is worked out again`() {
+    /** Working the reading out again asks the pump first, for up to five seconds, and may fail: the suggestion is gone before that. */
+    @Test fun `a rejected reading's suggestion cannot be delivered while the pump is asked again`() {
         reading()
         val shown = HarmonicSuggestions.shown!!
-        onBoard = null // the pump keeps the second look waiting
+        val answers = asked.get()
+        onBoard = null // the pump is slow to answer
         fetchRejection(1, pumpTime())
-        until("the pump asked again") { pumpAsked.get() == 2 }
-        assertNull(HarmonicSuggestions.shown)
-        assertNull(dose)
+        until("the suggestion ended") { "lapsed" in kinds() }
+        assertEquals("still waiting for the pump", answers, asked.get())
         assertNull(deliver(shown))
-        assertTrue(bolusesSent.isEmpty())
-        assertNotNull("Carbs needed waits for the answer", carbs)
-        assertEquals("still waiting", 1, asked.get())
-        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
-        until("the new answer") { (HarmonicSuggestions.standing(app) as Standing.Answered).rejected }
-        assertNull(dose)
+        assertEquals(0, bolusesSent.size)
+        HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 2_000, 1))
+        until("oref0 asked") {
+            ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            asked.get() > answers
+        }
+        drawn()
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
     }
 
@@ -827,8 +826,10 @@ class HarmonicSuggestionsTest {
     /** The phone's storage fills up just after the rejection is kept (#179): the fetch ends early, and the rejection still counts. */
     @Test fun `a rejection counts though the fetch could not store the rest`() {
         reading()
+        val answers = asked.get()
         fetchRejection(1, pumpTime()) { runCatching { HistoryFile.writing { throw SQLiteFullException("made up") } } }
         until("the suggestion gone") { dose == null }
+        until("worked out again") { asked.get() == answers + 1 }
         drawn()
         assertNull(HarmonicSuggestions.shown)
     }

@@ -10,7 +10,7 @@ import kotlin.math.roundToInt
 
 /**
  * Suggested boluses' record on the phone: one JSON line per offer, delivery, dismissal and lapse,
- * with oref0's answer at that moment (docs/oref0.md). The phone writes it; Day reads which
+ * with the forecast's figures at that moment (docs/oref0.md). The phone writes it; Day reads which
  * boluses were delivered suggestions, to name them "Suggested" and count them apart from Correction.
  */
 object SuggestionRecord {
