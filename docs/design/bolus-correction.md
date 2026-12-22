@@ -2,7 +2,7 @@
 Status: locked 2026-12-21 by Connor
 Embodiment: shipped (revise). It changes the Bolus panel in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `mockups/now/cr1-correction.png` (the set); each state at full size in `harmonic-ui/src/test/snapshots/roborazzi/BolusCorrectionDesign/`, drawn by the design-only `BolusCorrectionDesign.kt`. Every value is made up: 45 g, 1 U per 10 g, target 110, 1 U per 34, 0.80 U on board (3.40 U for Finish).
+Pictures: `mockups/now/cr1-correction.png` (the set, as locked); each state of the built panel at full size in `harmonic-ui/src/test/snapshots/roborazzi/BolusCorrectionPictureTests/`. Every value is made up: 45 g, 1 U per 10 g, target 110, 1 U per 34, 0.80 U on board (3.40 U for Finish).
 
 ## What it does
 Correction off gives carbs ÷ carb ratio. The blood sugar part and On board go together; the pump's calculator cannot drop one alone.

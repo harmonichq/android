@@ -54,7 +54,7 @@ internal sealed interface Step {
  * is still offered, read just before; otherwise the panel closes to Now.
  *
  * The blood sugar follows the reading while the panel is open, until he types one. Next on the first
- * step fixes the quote and the blood sugar for the compare step and the recap. The dose follows the
+ * step fixes the quote, the blood sugar and the Correction switch for the compare step and the recap. The dose follows the
  * calculator until he types one; then it is his until the panel is opened again. Each time the
  * compare step opens, oref0 is asked afresh; its answer is shown beside the pump's, never read into
  * the dose, and kept with the bolus as the compare step showed it at its Next.
@@ -72,6 +72,8 @@ internal class NowPanels(
     /** The Pre-bolus switch. */
     var preBolusOn by mutableStateOf(false)
         private set
+    /** The Correction switch as he left it (#165): on each time the panel opens, and kept while it takes no tap. */
+    private var correctionOn by mutableStateOf(true)
     /** A pre-bolus's target, mg/dL, as typed; filled from Settings each time the switch turns on. */
     var target by mutableStateOf("")
     /** The pending pre-bolus this panel finishes, as it stood when the panel opened; null for any other bolus. */
@@ -115,6 +117,12 @@ internal class NowPanels(
         private set
     var recapPreBolusLine by mutableIntStateOf(0)
         private set
+    /** Whether the compare step and the recap stand on the carbs alone, as the Correction switch stood at the first step's Next. */
+    var recapCorrectionOff by mutableStateOf(false)
+        private set
+    /** Below 70 with Correction off: the hundredths not taken off, as they stood at the first step's Next; 0 for none. */
+    var recapNotTakenOff by mutableIntStateOf(0)
+        private set
     /** What the recap works out, as it stood at Next. */
     var recapKind by mutableStateOf(Kind.Bolus)
         private set
@@ -147,6 +155,7 @@ internal class NowPanels(
         quote = null
         compared = null
         preBolusOn = false
+        correctionOn = true
         finishing = link.state.preBolus
         show(Step.Enter)
     }
@@ -165,6 +174,31 @@ internal class NowPanels(
         if (on) target = link.state.preBolusTarget.toString()
     }
 
+    /** Whether the Correction switch takes a tap: there is a blood sugar to correct. */
+    val correctable get() = asked.second != null
+
+    /** The Correction switch as it shows: off while there is no blood sugar. */
+    val correction get() = correctionOn && correctable
+
+    fun switchCorrection(on: Boolean) {
+        if (correctable) correctionOn = on
+    }
+
+    /** He turned Correction off, for a bolus that would have one. A pre-bolus is all correction. */
+    private val correctionOff get() = !correctionOn && correctable && kind != Kind.PreBolus
+
+    /** The correction in the last quote, hundredths: its Blood sugar and On board, as the recap shows them. */
+    val correctionEffect get() = quote?.takeIf { it.bloodSugar != null }?.let { it.forBloodSugar + it.onBoard }
+
+    /** Below 70 with Correction off, how much more the dose is than with it on, hundredths; 0 for no red line. */
+    private fun notTakenOff(q: Quote): Int {
+        if (!correctionOff || (q.bloodSugar ?: return 0) >= NowModel.LOW_UNDER) return 0
+        return (doseOf(q, correctionOff = true) ?: 0) - (doseOf(q, correctionOff = false) ?: 0)
+    }
+
+    /** The first step's red line, by the last quote. */
+    val notTakenOff get() = quote?.let(::notTakenOff) ?: 0
+
     /**
      * Below target, hundredths: from the lower of [q]'s blood sugar and the pump's target down to
      * the pre-bolus target, at the pump's correction factor, rounded down; none without a blood
@@ -181,15 +215,21 @@ internal class NowPanels(
         return PreBoluses.line(q, WaitingPreBolus(p.id, p.sentMs, p.hundredths, p.target, p.belowTarget), pumpOnBoard)
     }
 
-    /** The dose [q] gives for what the panel works out; null when there is none to give. */
-    private fun doseOf(q: Quote): Int? = when (kind) {
-        Kind.Bolus -> q.hundredths
-        Kind.PreBolus -> belowTarget(q)?.let { q.hundredths + it }
-        Kind.Finish -> PreBoluses.finishDose(q, preBolusLine(q, finishing!!))
+    /**
+     * The dose [answer] gives for what the panel works out, for its carbs alone with [correctionOff];
+     * null when there is none to give.
+     */
+    private fun doseOf(answer: Quote, correctionOff: Boolean = this.correctionOff): Int? {
+        val q = if (correctionOff) answer.carbsOnly() else answer
+        return when (kind) {
+            Kind.Bolus -> q.hundredths
+            Kind.PreBolus -> belowTarget(q)?.let { q.hundredths + it }
+            Kind.Finish -> PreBoluses.finishDose(q, preBolusLine(q, finishing!!))
+        }
     }
 
     /** The dose the last quote gives on the first step; null when there is none to give. */
-    private val offered get() = quote?.let(::doseOf)
+    private val offered get() = quote?.let { doseOf(it) }
 
     /** The dose in its box on the compare step: what he typed, or the one offered. */
     val doseText get() = typedDose ?: NowModel.hundredths(calculated)
@@ -250,7 +290,9 @@ internal class NowPanels(
         recapKind = kind
         recapTarget = target.toIntOrNull() ?: 0
         recapBelowTarget = belowTarget(q) ?: 0
-        recapPreBolusLine = finishing?.let { preBolusLine(q, it) } ?: 0
+        recapCorrectionOff = correctionOff
+        recapNotTakenOff = notTakenOff(q)
+        recapPreBolusLine = finishing?.let { preBolusLine(if (correctionOff) q.carbsOnly() else q, it) } ?: 0
         compare()
     }
 
@@ -261,7 +303,7 @@ internal class NowPanels(
         if (d < BolusRequests.MIN_HUNDREDTHS) return
         dose = d
         recapAdjusted = d - calculated
-        compared = Compared(q, calculated, if (typedDose == null) null else d, oref0)
+        compared = Compared(q, calculated, if (typedDose == null) null else d, oref0, correction = !recapCorrectionOff)
         show(Step.Recap)
     }
 

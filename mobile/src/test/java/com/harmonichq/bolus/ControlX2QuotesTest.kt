@@ -25,9 +25,9 @@ class ControlX2QuotesTest {
     private val quotes = ControlX2Quotes(ds, { _, messages -> asked += messages }, { clockMs }, waitMs = 1_000)
 
     /** The pump's bolus settings: 1 U per 10 g, target 110, 1 U per 34 mg/dL, [onBoard] milliunits on board. */
-    private fun pumpAnswers(onBoard: Long = 800) {
+    private fun pumpAnswers(onBoard: Long = 800, carbRatio: Long = 10_000) {
         ds.bolusCalcDataSnapshot.value = BolusCalcDataSnapshotResponse(
-            false, 0, onBoard, 120, 110, 34, true, 10_000, 25_000, 0, false, false, false,
+            false, 0, onBoard, 120, 110, 34, true, carbRatio, 25_000, 0, false, false, false,
         )
         ds.bolusCalcLastBG.value = LastBGResponse(0, 0, 0)
     }
@@ -81,6 +81,23 @@ class ControlX2QuotesTest {
 
         // A correction of 1.0 that 3.0 on board covers: the dose is the carbs', and 1.0 of it was taken off.
         assertEquals(listOf(450, 100, -100, 450), q.lines())
+    }
+
+    /** The Bolus panel's Correction switch off (#165): the calculator's own answer for a cleared blood sugar, whatever it was. */
+    @Test
+    fun theCarbsOnlyQuoteIsTheOneAClearedBloodSugarGives() = runTest {
+        for (carbRatio in listOf(3_300L, 7_500L, 10_000L, 12_000L)) for (onBoard in listOf(0L, 800L, 12_000L)) {
+            pumpAnswers(onBoard, carbRatio)
+            for (carbs in listOf(0, 1, 7, 20, 45, 150)) {
+                val cleared = quotes.quote(carbs, null)!!
+                for (bloodSugar in listOf(40, 62, 69, 70, 96, 110, 130, 212, 400)) {
+                    val q = quotes.quote(carbs, bloodSugar)!!.carbsOnly()
+                    assertEquals("$carbs g at $bloodSugar, 1 U per $carbRatio, $onBoard on board", cleared, q.copy(bloodSugar = null))
+                }
+            }
+        }
+        pumpAnswers()
+        assertEquals("45 g at 1 U per 10 g", 450, quotes.quote(45, 62)!!.carbsOnly().hundredths)
     }
 
     @Test

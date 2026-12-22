@@ -40,6 +40,13 @@ data class Quote(
     val target: Int,
     val correctionFactor: Int,
 ) {
+    /**
+     * This quote with its correction left out (#165): the calculator's own units for the carbs, with
+     * nothing for the blood sugar and nothing taken off for insulin on board. It is the dose the
+     * calculator gives for the same carbs with no blood sugar.
+     */
+    fun carbsOnly() = copy(hundredths = forCarbs, forBloodSugar = 0, onBoard = 0)
+
     companion object {
         /**
          * The quote for the calculator's answer: [total] units, [fromCarbs] for

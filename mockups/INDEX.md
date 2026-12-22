@@ -1,7 +1,7 @@
 # Surfaces
 
 - harmonic-app · shipped · various · docs/design/harmonic-app.md · mockups/now/
-- bolus-correction · locked · #165 · docs/design/bolus-correction.md · mockups/now/cr1-correction.png
+- bolus-correction · shipped · #165 · docs/design/bolus-correction.md · mockups/now/cr1-correction.png
 - glucose-sources · shipped · #124 · docs/design/harmonic-app.md#glucose-sources-issue-124-locked-2026-12-20 · mockups/now/gs2-*.png
 - notification-chart · shipped · #137 · docs/design/harmonic-app.md#notification-chart-issue-137-locked-2026-12-20 · mockups/now/nc1-*.png
 - oref0-on-now · locked · #166 · docs/design/oref0-on-now.md · mockups/now/on1-now.png, on2-page.png

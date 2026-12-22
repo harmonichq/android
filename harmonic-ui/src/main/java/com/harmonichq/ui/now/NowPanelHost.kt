@@ -33,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
@@ -112,7 +113,8 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink) {
 
 /**
  * Bolus, first step: the Pre-bolus switch, unless one is pending; Carbs and Blood sugar side by
- * side, or for a pre-bolus Blood sugar and Target; then Next.
+ * side, or for a pre-bolus Blood sugar and Target; the Correction switch, but not for a pre-bolus
+ * (#165); then Next.
  */
 @Composable
 private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
@@ -130,17 +132,7 @@ private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
     // An old reading's age goes beside it, and its box widens to hold both, as in the design.
     val old = !panels.bloodSugarTyped && reading.level == Level.Old
     if (panels.finishing == null) {
-        Row(
-            Modifier
-                .padding(top = 4.dp)
-                .fillMaxWidth()
-                .height(48.dp)
-                .toggleable(value = pre, role = Role.Switch, onValueChange = panels::switchPreBolus),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(Kind.PreBolus.word, style = HarmonicType.Body, modifier = Modifier.weight(1f))
-            HarmonicSwitch(pre)
-        }
+        SwitchRow(Kind.PreBolus.word, pre, panels::switchPreBolus)
     }
     Row(Modifier.padding(top = if (panels.finishing == null) 6.dp else 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!pre) NumberBox("Carbs", panels.carbs, { panels.carbs = it }, "g", HarmonicColors.Primary, Modifier.weight(1f).focusRequester(focus))
@@ -153,13 +145,55 @@ private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
         )
         if (pre) NumberBox("Target", panels.target, { panels.target = it }, null, HarmonicColors.Primary, Modifier.weight(1f).focusRequester(focus))
     }
-    HarmonicButton("Next", onClick = panels::next, enabled = panels.offersNext, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp).fillMaxWidth())
+    if (!pre) {
+        val on = panels.correction
+        SwitchRow(
+            "Correction", on, panels::switchCorrection, Modifier.padding(top = 6.dp),
+            enabled = panels.correctable, amount = panels.correctionEffect?.takeIf { on }?.let(::signed),
+        )
+        NotTakenOff(panels.notTakenOff, Modifier.padding(bottom = 4.dp))
+    }
+    HarmonicButton("Next", onClick = panels::next, enabled = panels.offersNext, modifier = Modifier.padding(top = if (pre) 12.dp else 6.dp, bottom = 16.dp).fillMaxWidth())
+}
+
+/** A switch with its name, and [amount] units beside it; dimmed and taking no tap unless [enabled]. */
+@Composable
+private fun SwitchRow(name: String, on: Boolean, onSwitch: (Boolean) -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, amount: String? = null) {
+    Row(
+        modifier
+            .padding(top = 4.dp)
+            .fillMaxWidth()
+            .height(48.dp)
+            .toggleable(value = on, enabled = enabled, role = Role.Switch, onValueChange = onSwitch)
+            .alpha(if (enabled) 1f else 0.45f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f))
+        if (amount != null) {
+            Text(units(amount, "U", 23.5.sp), style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(end = 14.dp))
+        }
+        HarmonicSwitch(on)
+    }
+}
+
+/** Below 70 with Correction off: how much more he gets than with it on, in red with its icon; nothing for none. */
+@Composable
+private fun NotTakenOff(hundredths: Int, modifier: Modifier) {
+    if (hundredths <= 0) return
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(HarmonicIcons.Warn, contentDescription = null, tint = HarmonicColors.GlucoseLow, modifier = Modifier.size(20.dp))
+        Text(
+            "Below ${NowModel.LOW_UNDER}, ${NowModel.hundredths(hundredths)} U not taken off",
+            style = HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.GlucoseLow),
+        )
+    }
 }
 
 /**
  * Bolus, second step (#123): the pump beside oref0, four rows, as the first step's Next left them;
  * oref0's cells turn while it works, and its error goes under the table. Then the dose, which he
- * can type over, and Next. Nothing of oref0's is ever the dose.
+ * can type over, and Next. Nothing of oref0's is ever the dose. With Correction off, the pump's Blood
+ * sugar and On board read "not used", in red below 70 (#165).
  */
 @Composable
 private fun ColumnScope.Compare(panels: NowPanels) {
@@ -175,9 +209,11 @@ private fun ColumnScope.Compare(panels: NowPanels) {
         Text("oref0", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(CompareColumn))
     }
     val target = if (panels.recapKind == Kind.PreBolus) panels.recapTarget else q.target
-    CompareRow("Blood sugar", Figure(panels.recapBloodSugar.orEmpty(), null, "target $target"), waiting,
+    val notUsed = "not used".takeIf { panels.recapCorrectionOff }
+    val low = notUsed != null && (q.bloodSugar ?: NowModel.LOW_UNDER) < NowModel.LOW_UNDER
+    CompareRow("Blood sugar", Figure(panels.recapBloodSugar.orEmpty(), null, notUsed ?: "target $target", low), waiting,
         answered?.let { a -> Figure(a.bg?.toString().orEmpty(), null, a.headingTo?.let { "heading to $it" }) })
-    CompareRow("On board", Figure(panels.recapOnBoard?.let { NowModel.decimal(it, 2) }.orEmpty(), "U"), waiting,
+    CompareRow("On board", Figure(panels.recapOnBoard?.let { NowModel.decimal(it, 2) }.orEmpty(), "U", notUsed, low), waiting,
         answered?.let { a -> Figure(a.onBoard?.let(NowModel::hundredths).orEmpty(), "U") })
     CompareRow("Carbs", Figure(q.carbs.toString(), "g"), waiting,
         answered?.let { a -> Figure(a.carbsOnBoard?.toString().orEmpty(), "g", "on board") })
@@ -200,8 +236,8 @@ private fun ColumnScope.Compare(panels: NowPanels) {
 /** The compare table's two value columns. */
 private val CompareColumn = 104.dp
 
-/** One value in the compare table: its number, its unit quieter, and a word under it. */
-private class Figure(val number: String, val unit: String?, val under: String? = null)
+/** One value in the compare table: its number, its unit quieter, and a word under it, red when it is a [warning]. */
+private class Figure(val number: String, val unit: String?, val under: String? = null, val warning: Boolean = false)
 
 /** One row of the compare table: what, the pump's figure, and oref0's, or a turning ring while it works. */
 @Composable
@@ -230,14 +266,18 @@ private fun FigureCell(f: Figure) {
             style = HarmonicType.Body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold),
             maxLines = 1,
         )
-        if (f.under != null) Text(f.under, style = HarmonicType.Label, maxLines = 1)
+        if (f.under != null) {
+            val style = if (f.warning) HarmonicType.Label.copy(fontWeight = FontWeight.SemiBold, color = HarmonicColors.GlucoseLow) else HarmonicType.Label
+            Text(f.under, style = style, maxLines = 1)
+        }
     }
 }
 
 /**
  * Bolus, second step: carbs plus correction minus on board, the dose, Deliver. A pre-bolus has no
  * carbs and adds Below target; a Finish takes off its Pre-bolus line. A dose he typed adds
- * Adjusted, so the lines still add up to it.
+ * Adjusted, so the lines still add up to it. With Correction off (#165), Blood sugar and On board
+ * are 0.00 U and say what was not used, with the red line above Deliver below 70.
  */
 @Composable
 private fun ColumnScope.Recap(panels: NowPanels) {
@@ -245,7 +285,10 @@ private fun ColumnScope.Recap(panels: NowPanels) {
     val kind = panels.recapKind
     if (kind != Kind.PreBolus) Line("Carbs", "${q.carbs} g, 1 U per ${grams(q.carbRatio)} g", signed(q.forCarbs, plus = false))
     val bg = q.bloodSugar
-    if (bg != null) {
+    if (bg != null && panels.recapCorrectionOff) {
+        Line("Blood sugar", "${panels.recapBloodSugar}, target ${q.target}, ${signed(q.forBloodSugar)} U not used", signed(0), quiet = true)
+        Line("On board", "${signed(q.onBoard)} U not used", signed(0), quiet = true)
+    } else if (bg != null) {
         Line("Blood sugar", "${panels.recapBloodSugar}, target ${q.target}, 1 U per ${q.correctionFactor}", signed(q.forBloodSugar))
         if (kind == Kind.PreBolus) {
             Line("Below target", "${minOf(bg, q.target)} to ${panels.recapTarget}, 1 U per ${q.correctionFactor}", signed(panels.recapBelowTarget))
@@ -260,6 +303,7 @@ private fun ColumnScope.Recap(panels: NowPanels) {
         Text(kind.word, style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
         Text(units(panels.dose, 44.sp), style = hero(44.sp), maxLines = 1)
     }
+    NotTakenOff(panels.recapNotTakenOff, Modifier.padding(bottom = 12.dp))
     HarmonicButton("Deliver", onClick = panels::deliver, modifier = Modifier.fillMaxWidth())
     Spacer(Modifier.height(16.dp))
 }
@@ -389,15 +433,18 @@ private fun Button(text: String, kind: ButtonKind, onClick: () -> Unit) {
     HarmonicButton(text, onClick = onClick, kind = kind, modifier = Modifier.padding(top = 24.dp).fillMaxWidth())
 }
 
-/** One recap line: what, how, and its units. */
+/** One recap line: what, how, and its units, grey when [quiet]. */
 @Composable
-private fun Line(name: String, how: String?, amount: String) {
+private fun Line(name: String, how: String?, amount: String, quiet: Boolean = false) {
     Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(name, style = HarmonicType.Body)
             if (how != null) Text(how, style = HarmonicType.Secondary.copy(fontSize = 14.sp), modifier = Modifier.padding(top = 3.dp))
         }
-        Text(units(amount, "U", 22.sp), style = HarmonicType.Body.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold))
+        Text(
+            units(amount, "U", 22.sp),
+            style = HarmonicType.Body.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = if (quiet) HarmonicColors.Meta else HarmonicColors.Ink),
+        )
     }
     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
 }

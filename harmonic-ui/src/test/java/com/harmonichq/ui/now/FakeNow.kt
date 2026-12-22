@@ -46,6 +46,8 @@ class FakeNow(state: NowState) : NowLink {
     override var state by mutableStateOf(state)
     val sent = mutableListOf<String>()
     val quotes = mutableListOf<Pair<Int, Int?>>()
+    /** Holds each quote back until it is let through. */
+    var quoteHold: CompletableDeferred<Unit>? = null
     var answer: (kind: String, id: String) -> Answer = { _, id -> Answer(id, Outcome.SENT, running = true) }
     var hold: CompletableDeferred<Unit>? = null
     var refreshes = 0
@@ -73,6 +75,7 @@ class FakeNow(state: NowState) : NowLink {
 
     override suspend fun quote(carbs: Int, bloodSugar: Int?): Quote {
         quotes += carbs to bloodSugar
+        quoteHold?.await()
         val forCarbs = carbs / 10.0
         val forBloodSugar = bloodSugar?.let { (it - 110) / 34.0 } ?: 0.0
         // As the pump's calculator: a correction that what is on board covers is held back.

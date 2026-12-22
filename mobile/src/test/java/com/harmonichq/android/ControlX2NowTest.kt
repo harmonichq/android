@@ -77,7 +77,7 @@ class ControlX2NowTest {
 
     /** The design's bolus as the compare step leaves it: 45 g at 212, 6.70 U offered. */
     private fun compared(oref0: Oref0Answer?, typed: Int? = null) =
-        Compared(Quote.of(45, 212, 6.7, 4.5, 3.0, 10_000, 110, 34), 670, typed, oref0)
+        Compared(Quote.of(45, 212, 6.7, 4.5, 3.0, 10_000, 110, 34), 670, typed, oref0, correction = true)
 
     @Test
     fun oneNowOutlivesRotation() {
@@ -227,6 +227,7 @@ class ControlX2NowTest {
         assertEquals("notSent", line.getString("firstOutcome"))
         assertEquals(670, line.getInt("offered"))
         assertEquals(550, line.getInt("typed"))
+        assertTrue(line.getBoolean("correction"))
         val quote = line.getJSONObject("quote")
         assertEquals(listOf(45, 212, 670, 450, 300, -80), listOf("carbs", "bloodSugar", "hundredths", "forCarbs", "forBloodSugar", "onBoard").map(quote::getInt))
         val o = line.getJSONObject("oref0")
@@ -237,6 +238,18 @@ class ControlX2NowTest {
         assertEquals(12.0, o.getDouble("cob"), 0.0)
         assertEquals(190.0, o.getJSONObject("predictions").getJSONArray("cob").getDouble(1), 0.0)
         assertEquals(1.5, o.getJSONObject("informationalTempBasal").getDouble("unitsPerHour"), 0.0)
+    }
+
+    /** Correction off (#165): the line says so, and the pump's whole quote still holds the two amounts not used. */
+    @Test
+    fun aBolusWithCorrectionOffKeepsThatAndTheAmountsNotUsed() = runBlocking {
+        now.bolus(450, 45, compared(null).copy(offered = 450, correction = false))
+
+        val line = kept.single()
+        assertFalse(line.getBoolean("correction"))
+        assertEquals(450, line.getInt("offered"))
+        val quote = line.getJSONObject("quote")
+        assertEquals(listOf(300, -80), listOf("forBloodSugar", "onBoard").map(quote::getInt))
     }
 
     @Test
