@@ -37,4 +37,4 @@ Read in Android 37's source (`FullBackup.BackupScheme`, `BackupAgent`) and seen 
 * A transfer to an iPhone (Android 16 QPR2 and later) has a section of its own, which these rules do not have. Android 37's source then follows `backup_rules.xml`, so nothing goes; Android's documentation says that a missing section lets everything go. This was not run.
 * Copies in the cloud from before this change. With Android's test transport, the next backup is refused as empty and the old copy can no longer be restored. Google's own was not checked.
 * The settings that go include the pump's pairing (`PumpState`), and a Nightscout or debug API password if one is set (`WearX2`), as they did before.
-* The website's export and the move's report go too, where a move left them in the app's external files. So does a debug build's dry run of the Tandem Source upload.
+* The rules also let the website's export and the move's report go, where a move left them in the app's external files, and a debug build's dry run of the Tandem Source upload. On the emulator Android took the move's report but did not put it back. The other two were not tried.
