@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Harmonic mark for the status bar and notifications: the launcher icon's disc and H
-     (harmonic_launcher_foreground), which Android tints to the phone's theme. -->
+<!-- The Harmonic mark for the status bar and notifications: a capital H cut out of a disc
+     which Android tints to the phone's theme. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
