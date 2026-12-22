@@ -1,0 +1,27 @@
+// Harmonic: a fitted model of the pump's own 15-minute and 30-minute glucose forecasts (issue #175).
+// See docs/research/control-iq-forecast-model. A plain Kotlin/JVM module that depends on no other;
+// it is for viewing, and nothing that doses may depend on it.
+plugins {
+    id 'java-library'
+    id 'org.jetbrains.kotlin.jvm'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    // The made-up cycles and the reference's answers are a JSON file.
+    testImplementation 'com.google.code.gson:gson:2.11.0'
+}
+
+// CI runs `testDebugUnitTest` across modules; a plain JVM module has only `test`.
+tasks.register('testDebugUnitTest') { dependsOn 'test' }

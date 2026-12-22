@@ -1,0 +1,147 @@
+package com.harmonichq.forecast
+
+import kotlin.math.exp
+import kotlin.math.max
+
+/**
+ * The pump's own 15-minute and 30-minute glucose forecasts, from a model fitted to the forecasts
+ * Control-IQ writes to its history (docs/research/control-iq-forecast-model). It says what the pump
+ * expects, not where glucose will go, and nothing may calculate a dose from it.
+ *
+ * One [cycle] is one run of the pump's controller, about every five minutes. Give every cycle in
+ * order: the model carries the smoothed glucose and the insulin and carbs still acting between them.
+ */
+class PumpForecast {
+    /**
+     * A reading the pump recorded since the last cycle. For one the pump rejected, [mgdl] is the
+     * last accepted value again. [steps] is the sensor five-minute steps since the reading before
+     * it: 1 with no gap, and no more than [MAX_STEPS] are counted.
+     */
+    class Reading(val mgdl: Double, val accepted: Boolean, val steps: Int)
+
+    /** [smoothed] glucose in mg/dL, its [trend] in mg/dL per minute, and the two forecasts in mg/dL. */
+    class Forecast(val smoothed: Double, val trend: Double, val in30: Double, val in15: Double)
+
+    private var glucose: Double? = null // smoothed, less TARGET
+    private var trend = 0.0
+    private var spread = STEADY.spread
+    private val insulinStages = DoubleArray(INSULIN_POLES.size)
+    private val carbStages = DoubleArray(CARB_POLES.size)
+
+    /**
+     * Advances one cycle. [readings] are in sensor-time order, one per sensor minute. [insulin] is
+     * the units delivered since the last cycle less the profile's over the same time, with every
+     * bolus that completed in the cycle. [carbs] is the grams on the request of each bolus that
+     * completed in the cycle, times its delivered over requested units.
+     */
+    fun cycle(readings: List<Reading>, insulin: Double, carbs: Double): Forecast {
+        var g = glucose ?: (readings.firstOrNull()?.let { it.mgdl - TARGET } ?: 0.0)
+        var d = trend
+        for (reading in readings) {
+            repeat(minOf(reading.steps, MAX_STEPS)) {
+                g = A * g + B * d + C
+                d *= D
+                spread = spread.ahead()
+            }
+            val miss = reading.mgdl - TARGET - g
+            if (reading.accepted) {
+                // The longer since an accepted reading, the more of the miss is taken up.
+                g += spread.glucoseGain * miss
+                d += spread.trendGain * miss
+                spread = STEADY.spread
+            } else {
+                g += STEADY.glucoseGain * miss
+                d += STEADY.trendGain * miss
+            }
+        }
+        glucose = g
+        trend = d
+        cascade(insulinStages, INSULIN_POLES, insulin)
+        cascade(carbStages, CARB_POLES, carbs / 10.0)
+        return Forecast(g + TARGET, d, weigh(IN_30, g, d), weigh(IN_15, g, d))
+    }
+
+    /** Each stage takes up part of the one before it, so an amount acts late and fades slowly. */
+    private fun cascade(stages: DoubleArray, poles: DoubleArray, amount: Double) {
+        var x = amount
+        for (j in stages.indices) {
+            stages[j] = poles[j] * stages[j] + (1 - poles[j]) * x
+            x = stages[j]
+        }
+    }
+
+    private fun weigh(w: DoubleArray, g: Double, d: Double): Double {
+        var sum = w[0] * g + w[1] * d
+        for (j in insulinStages.indices) sum += w[2 + j] * insulinStages[j]
+        for (j in carbStages.indices) sum += w[2 + insulinStages.size + j] * carbStages[j]
+        return max(FLOOR, sum + w.last())
+    }
+
+    /** How unsure the smoothed glucose and trend are: it grows each step and falls at a reading. */
+    private class Spread(val gg: Double, val gd: Double, val dd: Double) {
+        val glucoseGain get() = gg / (gg + 1)
+        val trendGain get() = gd / (gg + 1)
+
+        fun ahead(): Spread {
+            val t0 = A * gg + B * gd
+            val t1 = A * gd + B * dd
+            return Spread(A * t0 + B * t1 + NOISE_GG, D * t1 + NOISE_GD, D * D * dd + NOISE_DD)
+        }
+
+        fun afterReading() = Spread(gg * (1 - glucoseGain), gd * (1 - glucoseGain), dd - trendGain * gd)
+    }
+
+    /** Where [Spread] settles with a reading every step, and the gains there. */
+    private class Steady(val spread: Spread, val glucoseGain: Double, val trendGain: Double)
+
+    companion object {
+        /** A gap between readings longer than this many five-minute steps counts as this many. */
+        const val MAX_STEPS = 60
+
+        // Fitted values, from docs/research/control-iq-forecast-model/constants.json. Refit there, not here.
+        private const val TARGET = 110.0
+        private const val FLOOR = 20.0
+        private const val A = 0.9310835263666083
+        private const val B = 5.0
+        private const val C = 0.4836616759486575
+        private const val D = 0.9309375546937958
+        private val L0 = exp(-1.1569817540439493)
+        private const val Q1 = 0.11456401618706073
+        private val L2 = exp(-2.8266603063202593)
+        private val NOISE_GG = L0 * L0
+        private val NOISE_GD = L0 * Q1
+        private val NOISE_DD = Q1 * Q1 + L2 * L2
+
+        /** Per-cycle carry-over of each stage, from its fitted rate per minute. */
+        private val INSULIN_POLES =
+            doubleArrayOf(-4.250508070695817, -3.907797701667908, -2.605874906659254, -2.606105779352859).poles()
+        private val CARB_POLES =
+            doubleArrayOf(-2.3162210776659666, -3.4177188681270287, -4.904284450357615).poles()
+
+        private fun DoubleArray.poles() = DoubleArray(size) { exp(-5 * exp(this[it])) }
+
+        // Weights: smoothed glucose, trend, the four insulin stages, the three carb stages, constant.
+        private val IN_30 = doubleArrayOf(
+            0.6360909810559845, 27.10533493894566,
+            -5.148632002818803, 139.51364458296294, -552.347370323659, 392.5463246487602,
+            -3.442311567795881, 39.20533575766983, -16.201105938612052,
+            111.5703675037705,
+        )
+        private val IN_15 = doubleArrayOf(
+            0.8049186213186257, 14.659021041450732,
+            -6.774196025372174, 126.56893140327693, -319.3181413636138, 185.13330048079146,
+            -1.5877901793702567, 20.346086438658855, 2.539991745746832,
+            110.48918569642933,
+        )
+
+        private val STEADY: Steady = run {
+            var spread = Spread(1.0, 0.0, 0.1)
+            var ahead = spread
+            repeat(150) {
+                ahead = spread.ahead()
+                spread = ahead.afterReading()
+            }
+            Steady(spread, ahead.glucoseGain, ahead.trendGain)
+        }
+    }
+}
