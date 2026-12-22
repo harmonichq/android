@@ -52,7 +52,8 @@ jobs:
 
       # CI=true runs Robolectric offline (harmonic-ui/build.gradle), so its framework jar
       # must already be in ~/.robolectric. Every picture test pins sdk = [35]; the jar is
-      # Robolectric 4.16.1's for API 35, as in android.yml.
+      # Robolectric 4.16.1's for API 35 and API 30, as in android.yml: the picture tasks run the
+      # screens' other tests too, and two of those run before Android 12.
       - name: Cache Robolectric jar
         uses: actions/cache@v4
         with:
@@ -61,7 +62,7 @@ jobs:
 
       - name: Download Robolectric jar
         timeout-minutes: 10
-        run: .github/scripts/robolectric-jars.sh 15-robolectric-13954326
+        run: .github/scripts/robolectric-jars.sh 15-robolectric-13954326 11-robolectric-6757853
 
       # A manual run takes the push path, so a change to it can be proved on its branch.
       - name: Record snapshots (push to main/dev)
