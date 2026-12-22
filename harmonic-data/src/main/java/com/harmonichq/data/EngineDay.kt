@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.day.DayLink
+import com.harmonichq.ui.day.DayNavigator
 import com.harmonichq.ui.day.DayState
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
@@ -27,13 +28,12 @@ import java.time.YearMonth
  * otherwise the engine computes in its turn.
  */
 internal interface DayEngine {
-    suspend fun status(saved: Boolean): Engine.Answer
-    suspend fun day(iso: String, saved: Boolean): Engine.Answer
-    suspend fun navigator(month: String, saved: Boolean): Engine.Answer
+    suspend fun status(saved: Boolean): Engine.Answer<EngineJson.Frame>
+    /** One day, with the phone's own marks: which boluses were suggestions and pre-boluses. */
+    suspend fun day(date: LocalDate, saved: Boolean): Engine.Answer<DayAnswer>
+    suspend fun navigator(month: YearMonth, saved: Boolean): Engine.Answer<DayNavigator>
     /** Works out ahead every finished day and past month that is not kept ([Engine.fill]). */
     suspend fun fill()
-    /** [day] with the phone's own marks: which boluses were suggestions and pre-boluses. */
-    fun mark(day: DayAnswer): DayAnswer
     suspend fun answer(prompt: Prompt, answer: PromptAnswer)
 }
 
@@ -41,11 +41,11 @@ internal interface DayEngine {
 internal class PhoneDayEngine(private val context: Context) : DayEngine {
     private val engine = Engine(context)
     override suspend fun status(saved: Boolean) = engine.status(saved)
-    override suspend fun day(iso: String, saved: Boolean) = engine.day(iso, saved)
-    override suspend fun navigator(month: String, saved: Boolean) = engine.navigator(month, saved)
+    override suspend fun day(date: LocalDate, saved: Boolean) = engine.day(date, saved, ::mark)
+    override suspend fun navigator(month: YearMonth, saved: Boolean) = engine.navigator(month, saved)
     override suspend fun fill() = engine.fill()
 
-    override fun mark(day: DayAnswer): DayAnswer {
+    private fun mark(day: DayAnswer): DayAnswer {
         val zone = runCatching { ZoneId.of(HarmonicData.pumpZone()) }.getOrNull()
         val suggested = runCatching { SuggestionRecord.mark(day, SuggestionRecord.delivered(context), zone!!) }.getOrDefault(day)
         return runCatching { PreBolusRecord.mark(suggested, PreBolusRecord.read(context), zone!!) }.getOrDefault(suggested)
@@ -108,16 +108,16 @@ class EngineDay internal constructor(
         val wanted = (months + listOfNotNull(month ?: state.latest?.let(YearMonth::from))).filter { monthAt[it] != at }
         months.clear()
         // What is kept first, at once; what is kept for the store as it is now is not computed again.
-        if (day != null && dayCurrent[day] != true) showDay(day, engine.day(day.toString(), saved = true))
-        wanted.filter { monthCurrent[it] != true }.forEach { showMonth(it, engine.navigator(it.toString(), saved = true)) }
+        if (day != null && dayCurrent[day] != true) showDay(day, engine.day(day, saved = true))
+        wanted.filter { monthCurrent[it] != true }.forEach { showMonth(it, engine.navigator(it, saved = true)) }
         // What reads today is older after every reading, so it is computed only for Day to show.
         if (day != null && (dayCurrent[day] == true || Turns.open == Tab.Day || day !in state.days)) {
-            if (dayCurrent[day] != true) showDay(day, engine.day(day.toString(), saved = false))
+            if (dayCurrent[day] != true) showDay(day, engine.day(day, saved = false))
             dayAt[day] = at
         }
         if (!frameCurrent) showFrame(engine.status(saved = false))
         wanted.filter { monthCurrent[it] == true || Turns.open == Tab.Day || it !in state.navigator }.forEach {
-            if (monthCurrent[it] != true) showMonth(it, engine.navigator(it.toString(), saved = false))
+            if (monthCurrent[it] != true) showMonth(it, engine.navigator(it, saved = false))
             monthAt[it] = at
         }
         // A day opened meanwhile goes first: it has asked, and its neighbours follow it.
@@ -136,7 +136,7 @@ class EngineDay internal constructor(
         missing.forEach { kept(it) }
         for (day in missing) {
             if (opened != date) return // Day has moved on, and asks for the day it shows
-            if (day !in state.days) showDay(day, engine.day(day.toString(), saved = false))
+            if (day !in state.days) showDay(day, engine.day(day, saved = false))
         }
     }
 
@@ -157,7 +157,7 @@ class EngineDay internal constructor(
     /** Shows what is kept for [date] at once, unless an answer lands first. */
     private suspend fun kept(date: LocalDate) {
         val at = writes
-        val answer = runCatching { engine.day(date.toString(), saved = true) }.getOrNull() ?: return
+        val answer = runCatching { engine.day(date, saved = true) }.getOrNull() ?: return
         if (date in state.days) return
         showDay(date, answer)
         if (at != writes) dayCurrent -= date // read before a write that has been noticed since
@@ -167,7 +167,7 @@ class EngineDay internal constructor(
         this.month = month
         if (month !in state.navigator) scope.launch {
             val at = writes
-            val answer = runCatching { engine.navigator(month.toString(), saved = true) }.getOrNull() ?: return@launch
+            val answer = runCatching { engine.navigator(month, saved = true) }.getOrNull() ?: return@launch
             if (month in state.navigator) return@launch
             showMonth(month, answer)
             if (at != writes) monthCurrent -= month // as in kept()
@@ -189,8 +189,8 @@ class EngineDay internal constructor(
         }
     }
 
-    private fun showFrame(answer: Engine.Answer) {
-        val frame = EngineJson.frame(answer.json)
+    private fun showFrame(answer: Engine.Answer<EngineJson.Frame>) {
+        val frame = answer.value ?: return
         state = state.copy(
             today = today(), first = frame.first, latest = frame.latest, targetRange = frame.targetRange,
             prompts = frame.prompts ?: state.prompts,
@@ -198,15 +198,15 @@ class EngineDay internal constructor(
         if (frame.prompts != null) frameCurrent = answer.current
     }
 
-    private fun showDay(date: LocalDate, answer: Engine.Answer) {
-        EngineJson.day(date, answer.json)?.let { served ->
-            state = state.copy(days = state.days + (date to engine.mark(served)))
+    private fun showDay(date: LocalDate, answer: Engine.Answer<DayAnswer>) {
+        answer.value?.let {
+            state = state.copy(days = state.days + (date to it))
             dayCurrent[date] = answer.current
         }
     }
 
-    private fun showMonth(month: YearMonth, answer: Engine.Answer) {
-        EngineJson.navigator(answer.json)?.let {
+    private fun showMonth(month: YearMonth, answer: Engine.Answer<DayNavigator>) {
+        answer.value?.let {
             state = state.copy(navigator = state.navigator + (month to it))
             monthCurrent[month] = answer.current
         }

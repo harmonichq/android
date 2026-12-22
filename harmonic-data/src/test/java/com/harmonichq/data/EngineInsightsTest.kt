@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,7 +16,7 @@ import java.io.File
 /** Insights reads again only when its kept read is older, and never takes back a write he made. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EngineInsightsTest {
-    private val json = File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"), "insights.json").readText()
+    private val kept = InsightsJson.read(JSONObject(File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"), "insights.json").readText()))
     private val scope = CoroutineScope(UnconfinedTestDispatcher())
     private val basal = "setting:basal_rate"
 
@@ -25,8 +26,8 @@ class EngineInsightsTest {
     private inner class Fake(var current: Boolean, val refuses: Boolean = false) : InsightsEngine {
         val writing = CompletableDeferred<Unit>()
         var reads = 0
-        override suspend fun saved() = Engine.Answer(json, current)
-        override suspend fun read(): String { reads++; current = true; return json }
+        override suspend fun saved() = Engine.Answer(kept, current)
+        override suspend fun read(): InsightsJson.Read { reads++; current = true; return kept }
         override suspend fun write(name: String, vararg args: String) {
             writing.await()
             current = false

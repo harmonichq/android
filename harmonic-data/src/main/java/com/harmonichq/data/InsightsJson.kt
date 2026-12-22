@@ -41,8 +41,7 @@ import org.json.JSONObject
 internal object InsightsJson {
     class Read(val answers: InsightsAnswers, val tokens: Map<String, String>)
 
-    fun read(json: String): Read {
-        val o = JSONObject(json)
+    fun read(o: JSONObject): Read {
         val candidates = o.getJSONObject("guidance").getJSONArray("candidates").objects()
         val findings = o.getJSONObject("findings")
         val analyze = o.getJSONObject("analyze")

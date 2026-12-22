@@ -1,7 +1,6 @@
 package com.harmonichq.data
 
 import com.harmonichq.ui.components.Tab
-import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
 import kotlinx.coroutines.CompletableDeferred
@@ -9,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,7 +25,7 @@ import java.time.YearMonth
 @OptIn(ExperimentalCoroutinesApi::class)
 class EngineDayTest {
     private val dir = File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"))
-    private fun read(name: String) = File(dir, name).readText()
+    private fun read(name: String) = JSONObject(File(dir, name).readText())
     private val latest = LocalDate.of(2024, 6, 30)
     private val scope = CoroutineScope(UnconfinedTestDispatcher())
 
@@ -39,18 +39,17 @@ class EngineDayTest {
     private inner class Fake(val keptCurrent: Boolean, val nothingKept: Boolean = false) : DayEngine {
         val computing = CompletableDeferred<Unit>()
         val computed = mutableListOf<String>()
-        override suspend fun status(saved: Boolean) = answer(saved, "status", read("status.json"), current = keptCurrent)
-        override suspend fun day(iso: String, saved: Boolean) = answer(saved, "day $iso", read("day.json"), keptCurrent)
-        override suspend fun navigator(month: String, saved: Boolean) = answer(saved, "month $month", read("navigator.json"), keptCurrent)
-        private suspend fun answer(saved: Boolean, name: String, json: String, current: Boolean): Engine.Answer {
-            if (saved) return Engine.Answer(if (nothingKept && name != "status") "null" else json, current)
+        override suspend fun status(saved: Boolean) = answer(saved, "status", EngineJson.frame(read("status.json")), keptCurrent)
+        override suspend fun day(date: LocalDate, saved: Boolean) = answer(saved, "day $date", EngineJson.day(date, read("day.json")), keptCurrent)
+        override suspend fun navigator(month: YearMonth, saved: Boolean) = answer(saved, "month $month", EngineJson.navigator(read("navigator.json")), keptCurrent)
+        private suspend fun <T : Any> answer(saved: Boolean, name: String, value: T, current: Boolean): Engine.Answer<T> {
+            if (saved) return Engine.Answer(value.takeUnless { nothingKept && name != "status" }, current)
             computing.await()
             computed += name
-            return Engine.Answer(json, true)
+            return Engine.Answer(value, true)
         }
         override suspend fun fill() { filled++ }
         var filled = 0
-        override fun mark(day: DayAnswer) = day
         override suspend fun answer(prompt: Prompt, answer: PromptAnswer) {}
     }
 
