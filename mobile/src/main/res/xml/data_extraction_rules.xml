@@ -1,34 +1,50 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
--->
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Harmonic (#187, docs/adr/adr-187-backup.md): Android 12 and later. backup_rules.xml is for earlier versions. -->
 <data-extraction-rules>
+    <!-- Nothing of the app's. Each domain is named: a rule for "root" does not reach the others. -->
     <cloud-backup>
-        <!-- Harmonic: never back up or transfer the Dexcom or Tandem Source sign-in or the glucose readings. -->
-        <exclude domain="root" path="no_backup/dexcom-share-login.bin"/>
-        <exclude domain="root" path="no_backup/g7-sensor.bin"/>
-        <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
-        <exclude domain="root" path="no_backup/tandem-source-account.json"/>
-        <exclude domain="database" path="harmonic-glucose.db"/>
-        <exclude domain="file" path="harmonic-forecast/"/>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="root" path="."/>
+        <exclude domain="file" path="."/>
+        <exclude domain="database" path="."/>
+        <exclude domain="sharedpref" path="."/>
+        <exclude domain="external" path="."/>
+        <exclude domain="device_root" path="."/>
+        <exclude domain="device_file" path="."/>
+        <exclude domain="device_database" path="."/>
+        <exclude domain="device_sharedpref" path="."/>
     </cloud-backup>
+    <!--
+        Straight to a new phone: everything but these. The history, the marks that say how far it was
+        read and the settings go together, so a new file goes too unless it is named here. A name must
+        be the file's whole name: Android matches no patterns.
+    -->
     <device-transfer>
+        <!-- The sign-ins. -->
         <exclude domain="root" path="no_backup/dexcom-share-login.bin"/>
         <exclude domain="root" path="no_backup/g7-sensor.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-account.json"/>
+        <!-- The phone's glucose readings, and the mark of how far they were handed to the engine. Android adds the -wal and -journal files itself, not the -shm. -->
         <exclude domain="database" path="harmonic-glucose.db"/>
+        <exclude domain="database" path="harmonic-glucose.db-shm"/>
+        <exclude domain="sharedpref" path="harmonic-glucose-mark.xml"/>
+        <exclude domain="sharedpref" path="harmonic-glucose-mark.xml.bak"/>
+        <!-- ControlX2's last pump and glucose values. A .bak is there while Android writes the file. -->
+        <exclude domain="sharedpref" path="LocalStateSyncBus.xml"/>
+        <exclude domain="sharedpref" path="LocalStateSyncBus.xml.bak"/>
+        <exclude domain="sharedpref" path="MobileClientState.xml"/>
+        <exclude domain="sharedpref" path="MobileClientState.xml.bak"/>
+        <!-- The record of the pump's forecasts, which no screen reads. Those of suggestions and pre-boluses go: Day reads them. -->
         <exclude domain="file" path="harmonic-forecast/"/>
+        <!-- The problem report, and the debug logs of each setupTimber that writes a file. A .tmp is there while a full log is trimmed. -->
+        <exclude domain="file" path="harmonic-problem-report.zip"/>
+        <exclude domain="file" path="debugLog-MUA.txt"/>
+        <exclude domain="file" path="debugLog-MUA.txt.tmp"/>
+        <exclude domain="file" path="debugLog-MUA-pumpx2L.txt"/>
+        <exclude domain="file" path="debugLog-MUA-pumpx2L.txt.tmp"/>
+        <exclude domain="file" path="debugLog-MWC.txt"/>
+        <exclude domain="file" path="debugLog-MWC.txt.tmp"/>
+        <exclude domain="file" path="debugLog-MWC-pumpx2L.txt"/>
+        <exclude domain="file" path="debugLog-MWC-pumpx2L.txt.tmp"/>
     </device-transfer>
-    <!--
-    <device-transfer>
-        <include .../>
-        <exclude .../>
-    </device-transfer>
-    -->
 </data-extraction-rules>

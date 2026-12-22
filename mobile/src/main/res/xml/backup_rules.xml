@@ -1,20 +1,18 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older that API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Harmonic (#187, docs/adr/adr-187-backup.md): Android 11 and earlier. One set of rules for a cloud
+    backup and for a move to a new phone, so nothing of the app's goes either way.
+
+    Each domain is named: a rule for "root" does not reach the others.
 -->
 <full-backup-content>
-    <!-- Harmonic: never back up the Dexcom or Tandem Source sign-in or the glucose readings. -->
-    <exclude domain="root" path="no_backup/dexcom-share-login.bin"/>
-    <exclude domain="root" path="no_backup/g7-sensor.bin"/>
-    <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
-    <exclude domain="root" path="no_backup/tandem-source-account.json"/>
-    <exclude domain="database" path="harmonic-glucose.db"/>
-    <exclude domain="file" path="harmonic-forecast/"/>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <exclude domain="root" path="."/>
+    <exclude domain="file" path="."/>
+    <exclude domain="database" path="."/>
+    <exclude domain="sharedpref" path="."/>
+    <exclude domain="external" path="."/>
+    <exclude domain="device_root" path="."/>
+    <exclude domain="device_file" path="."/>
+    <exclude domain="device_database" path="."/>
+    <exclude domain="device_sharedpref" path="."/>
 </full-backup-content>
