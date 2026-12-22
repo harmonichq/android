@@ -17,6 +17,7 @@ class SuggestionsTest {
     private val inputs = Oref0Inputs(now, listOf(Glucose(now.minusSeconds(60), 142.0)), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList(), 5.0), Oref0Settings(10.0, 4.0))
     private var units = 0.3
     private var error: String? = null
+    private var eventual: Double? = 172.0
     private var carbs: CarbsReq? = null
     private var asked = 0
     private var askedWith: Oref0Inputs? = null
@@ -36,18 +37,21 @@ class SuggestionsTest {
     private fun amount(hundredths: Int) = ForecastAnswer.Amount(hundredths, figures)
 
     private fun moment(
-        on: Boolean = true,
-        sleep: Boolean = false,
+        boluses: Boolean = true,
+        carbs: Boolean = true,
+        sleep: Boolean? = false,
         connected: Boolean = true,
         busy: Boolean = false,
         lastBolus: LastBolus = LastBolus.None,
         inputs: Oref0Inputs? = this.inputs,
         preBolus: Boolean = false,
+        unread: String? = null,
+        started: Int? = null,
         now: Instant = this.now,
         onBoard: Double? = 2.5,
-    ) = Moment(now, on, sleep, connected, busy, lastBolus, inputs, preBolus, onBoard)
+    ) = Moment(now, boluses, carbs, sleep, connected, busy, lastBolus, inputs, preBolus, unread, started, onBoard)
 
-    private fun at(m: Moment = moment()) = runBlocking { s.at(m) }
+    private fun at(m: Moment = moment()) = read(m).bolus
 
     @Test fun aSuggestionStartsAtTheSmallestStepAndUpdatesInPlace() {
         units = 0.05
@@ -81,7 +85,6 @@ class SuggestionsTest {
         val live = (read.bolus as Change.Started).live
         assertEquals(45, live.hundredths)
         assertEquals(amount(45), live.forecast)
-        assertEquals(now.minusSeconds(60), live.reading)
         assertEquals(listOf(Triple(askedWith!!, 2.5, false)), workedOut)
         assertEquals(listOf(b), workedOut.single().first.boluses)
         assertEquals(live.forecast, read.forecast)
@@ -194,7 +197,7 @@ class SuggestionsTest {
     @Test fun aMomentIsClearWhenOnlyItsInputsAreLeft() {
         assertTrue(moment(inputs = null).clear)
         val stopped = listOf(
-            moment(on = false), moment(connected = false), moment(busy = true), moment(preBolus = true), moment(lastBolus = LastBolus.Unknown),
+            moment(connected = false), moment(busy = true), moment(preBolus = true), moment(lastBolus = LastBolus.Unknown), moment(unread = "x"),
         )
         for (m in stopped) {
             assertFalse(m.clear)
@@ -204,7 +207,7 @@ class SuggestionsTest {
     }
 
     @Test fun nothingIsAskedWhileSomethingStopsASuggestion() {
-        for (m in listOf(moment(on = false), moment(connected = false), moment(busy = true), moment(inputs = null))) {
+        for (m in listOf(moment(connected = false), moment(busy = true), moment(inputs = null))) {
             assertEquals(Change.Nothing, at(m))
         }
         assertEquals(0, asked)
@@ -246,7 +249,7 @@ class SuggestionsTest {
             "not connected" to { s.expire(now, pumpConnected = false) },
             "an error" to { error = "made up"; read(); error = null },
             "a bolus" to { s.bolusStarted(); read(moment(busy = true)) },
-            "the switch" to { read(moment(on = false)) },
+            "the switches" to { s.endBoluses(); s.endCarbs() },
         )
         for ((how, end) in ends) {
             carbs = CarbsReq(15, 25)
@@ -376,11 +379,13 @@ class SuggestionsTest {
     /** F21: a bolus the pump refused leaves the suggestion to deliver again, itself and not a new one. */
     @Test fun aSuggestionNotSentIsLiveAgain() {
         val live = (at() as Change.Started).live
+        val stood = s.standing
         s.take(live.id, now)
         s.bolusStarted(permitted = true) // The pump's permission, which it can still go back on.
         assertFalse(s.notSent("another"))
         assertTrue(s.notSent(live.id))
         assertEquals(live, s.live)
+        assertEquals("the answer it came from", stood, s.standing)
         assertEquals(live, s.take(live.id, now))
     }
 
@@ -468,7 +473,7 @@ class SuggestionsTest {
     }
 
     private fun answer(units: Double, error: String?) = Oref0Suggestion(
-        smbUnits = units, reason = "", eventualBg = 172.0, predictions = Predictions(null, null, null, null),
+        smbUnits = units, reason = "", eventualBg = eventual, predictions = Predictions(null, null, null, null),
         insulinReq = 0.62, bg = 142.0, iob = 2.45, cob = 0.0, informationalTempBasal = null, error = error, log = emptyList(),
         carbsReq = carbs,
     )
@@ -495,12 +500,12 @@ class SuggestionsTest {
     @Test fun carbsNeededPausesAsSuggestionsDo() {
         units = 0.0
         carbs = CarbsReq(15, 25)
-        for (m in listOf(moment(on = false), moment(connected = false), moment(busy = true), moment(preBolus = true), moment(lastBolus = LastBolus.Unknown), moment(inputs = null))) {
+        for (m in listOf(moment(connected = false), moment(busy = true), moment(preBolus = true), moment(lastBolus = LastBolus.Unknown), moment(inputs = null))) {
             assertTrue(read().carbs is CarbsChange.Started)
             assertTrue("$m", read(m).carbs is CarbsChange.Ended)
         }
         error = "BG data is too old"
-        read(moment().copy(on = true))
+        read(moment())
         assertNull(s.carbs)
     }
 
@@ -555,7 +560,7 @@ class SuggestionsTest {
         val live = (at() as Change.Started).live
         carbs = CarbsReq(15, 25)
         val delivered = Bolus(now.minusSeconds(90), 0.3)
-        val off = moment(on = false, sleep = true, busy = true, preBolus = true, lastBolus = LastBolus.Delivered(delivered))
+        val off = moment(boluses = false, carbs = false, sleep = true, busy = true, preBolus = true, lastBolus = LastBolus.Delivered(delivered))
         val before = asked
         val answer = compare(off)!!
         assertEquals(before + 1, asked)
@@ -586,5 +591,225 @@ class SuggestionsTest {
         assertNull(compare(moment(inputs = null)))
         assertNull(compare(moment(lastBolus = LastBolus.Unknown)))
         assertEquals(0, asked)
+    }
+
+    // --- What stands for the row and page on Now (#166) ---
+
+    private fun answered() = s.standing as Standing.Answered
+
+    /** The switches gate the card and its notification alone: oref0 is asked, and its answer stands, with both off. */
+    @Test fun withBothSwitchesOffOref0IsAskedAndNothingIsSuggested() {
+        carbs = CarbsReq(15, 25)
+        val r = read(moment(boluses = false, carbs = false))
+        assertEquals(Reading(Change.Nothing, CarbsChange.Nothing, amount(30)), r)
+        assertEquals(1, asked)
+        assertEquals(amount(30), answered().forecast)
+        assertEquals(now.minusSeconds(60), answered().reading)
+        assertNull(s.live)
+        assertNull(s.carbs)
+    }
+
+    @Test fun eachSwitchGatesItsOwnRunAlone() {
+        carbs = CarbsReq(15, 25)
+        val bolusesOnly = read(moment(carbs = false))
+        assertTrue(bolusesOnly.bolus is Change.Started && bolusesOnly.carbs == CarbsChange.Nothing)
+        assertTrue(s.endBoluses() is Change.Ended)
+        assertTrue("the answer stands on", s.standing is Standing.Answered)
+        val carbsOnly = read(moment(boluses = false))
+        assertTrue(carbsOnly.bolus == Change.Nothing && carbsOnly.carbs is CarbsChange.Started)
+        assertTrue(s.endCarbs() is CarbsChange.Ended)
+        assertTrue(s.standing is Standing.Answered)
+    }
+
+    @Test fun whatStopsOref0IsWhatStands() {
+        for ((m, stands) in listOf(
+            moment(connected = false) to Standing.None,
+            moment(preBolus = true) to Standing.None,
+            moment(busy = true) to Standing.BolusRunning,
+            moment(unread = "Could not read the pump's clock") to Standing.Failed(now, "Could not read the pump's clock"),
+            moment(inputs = null) to Standing.Failed(now, "Could not read the pump's history"),
+        )) {
+            read()
+            assertTrue(s.live != null)
+            assertTrue(read(m).bolus is Change.Ended)
+            assertEquals(stands, s.standing)
+        }
+    }
+
+    /** oref0's error, and a failure of its own code: whether carbs are needed is then not known. */
+    @Test fun oref0sFailuresStandAsNoAnswerAndEndTheLiveOne() {
+        read()
+        error = "BG data is too old"
+        assertTrue(read().bolus is Change.Ended)
+        assertEquals(Standing.Failed(now, "BG data is too old"), s.standing)
+        error = null
+        read()
+        val fault = IllegalStateException("oref0 broke")
+        whileAsking = { throw fault }
+        assertTrue(read().bolus is Change.Ended)
+        assertEquals(Standing.Failed(now, "oref0 broke", fault), s.standing)
+    }
+
+    /** oref0 refuses unchanged glucose with no eventual BG. The forecast's own answer stands: it is not a failure. */
+    @Test fun anOref0AnswerWithNoEventualBgIsAnAnswer() {
+        eventual = null
+        val unchanged = ForecastAnswer.None(ForecastAnswer.Stop.GLUCOSE_UNCHANGED, figures)
+        forecast = { unchanged }
+        read()
+        assertEquals(unchanged, answered().forecast)
+    }
+
+    /** What the forecast says stands with both switches off, and in a look, with whether the pump had rejected the reading. */
+    @Test fun theForecastStandsWhateverTheSwitchesSay() {
+        read(moment(boluses = false, carbs = false))
+        assertEquals(amount(30), answered().forecast)
+        assertFalse(answered().rejected)
+        s.bolusStarted()
+        forecast = { none }
+        look(moment(inputs = inputs.copy(glucose = inputs.glucose.map { it.copy(accepted = false) })))
+        assertEquals(none, answered().forecast)
+        assertTrue(answered().rejected)
+    }
+
+    /** Dexcom's LOW has no number: with none in ten minutes, oref0 has nothing current to answer about. */
+    @Test fun oref0IsNotAskedAboutAnOldNumber() {
+        val old = inputs.copy(glucose = listOf(Glucose(now.minusSeconds(601), 55.0)))
+        assertEquals(Change.Nothing, at(moment(inputs = old)))
+        assertEquals(0, asked)
+        assertEquals(Standing.Failed(now, "No recent blood sugar number"), s.standing)
+    }
+
+    /** Ten minutes after its reading, an answer, its card and its notification are gone, and Deliver sends nothing. */
+    @Test fun everythingEndsTenMinutesAfterTheReading() {
+        carbs = CarbsReq(15, 25)
+        read()
+        val id = s.live!!.id
+        val none = Reading(Change.Nothing, CarbsChange.Nothing)
+        assertEquals(none, s.expire(later(9), pumpConnected = true))
+        assertTrue(s.standing is Standing.Answered)
+        val past = later(9).plusSeconds(1)
+        assertNull("Deliver, before the clock is next looked at", s.take(id, past))
+        val r = s.expire(past, pumpConnected = true)
+        assertTrue(r.bolus is Change.Ended && r.carbs is CarbsChange.Ended)
+        assertEquals(Standing.None, s.standing)
+        assertEquals(none, s.expire(past, pumpConnected = true))
+    }
+
+    @Test fun everythingEndsWithThePumpNotConnected() {
+        read()
+        val id = s.live!!.id
+        assertTrue(s.expire(now, pumpConnected = false).bolus is Change.Ended)
+        assertEquals(Standing.None, s.standing)
+        assertNull("a pump that comes back does not bring it back", s.take(id, now))
+    }
+
+    @Test fun aBolusStartingDropsTheAnswerAndLeavesCarbsNeededUntilItsReadingIsOld() {
+        carbs = CarbsReq(15, 25)
+        read()
+        s.bolusStarted()
+        assertEquals(Standing.BolusRunning, s.standing)
+        assertEquals(15, s.carbs!!.grams)
+        look(moment(now = later(5), inputs = inputsAt(later(5))))
+        assertTrue(s.standing is Standing.Answered)
+        assertTrue("a look does not make it last longer", s.expire(later(10), pumpConnected = true).carbs is CarbsChange.Ended)
+        assertTrue("the look's own answer is still good", s.standing is Standing.Answered)
+    }
+
+    /** A switch turned off ends what had lapsed too: turned on again, it starts a new one. */
+    @Test fun aLapsedRunDoesNotGoOnPastItsSwitch() {
+        carbs = CarbsReq(15, 25)
+        read(readingAt(0))
+        s.expire(later(10), pumpConnected = true)
+        s.endBoluses()
+        val next = read(readingAt(10))
+        assertTrue(next.bolus is Change.Started)
+        assertTrue(next.carbs is CarbsChange.Updated)
+        s.expire(later(20), pumpConnected = true)
+        s.endCarbs()
+        assertTrue(read(readingAt(20)).carbs is CarbsChange.Started)
+    }
+
+    /** A reading while the pump is not connected has no answer, so the next one starts anew. */
+    @Test fun aReadingWhileThePumpIsNotConnectedMakesTheNextOneNew() {
+        carbs = CarbsReq(15, 25)
+        read(readingAt(0))
+        s.expire(later(1), pumpConnected = false)
+        read(readingAt(5).copy(pumpConnected = false))
+        val next = read(readingAt(10))
+        assertTrue(next.bolus is Change.Started)
+        assertTrue(next.carbs is CarbsChange.Started)
+    }
+
+    /** The bolus is counted from before the pump and the store were read, not from when oref0 is asked. */
+    @Test fun aBolusStartingWhileTheInputsAreReadDropsTheAnswer() {
+        val m = moment(started = s.bolusesStarted)
+        s.bolusStarted()
+        assertEquals(Change.Nothing, at(m))
+        assertEquals(Standing.BolusRunning, s.standing)
+        look(m)
+        assertEquals(Standing.BolusRunning, s.standing)
+    }
+
+    private fun look(m: Moment = moment()) = runBlocking { s.look(m) }
+    private fun inputsAt(t: Instant) = inputs.copy(now = t, glucose = listOf(Glucose(t, 142.0)))
+
+    /** Between readings, for the row alone: no suggestion and no Carbs needed starts, changes or ends. */
+    @Test fun aLookGivesTheRowItsAnswerAndChangesNoRun() {
+        carbs = CarbsReq(15, 25)
+        look()
+        assertEquals(amount(30), answered().forecast)
+        assertNull(s.live)
+        assertNull(s.carbs)
+        look()
+        assertEquals("one standing answer is enough", 1, asked)
+    }
+
+    /** A reading worked out while a look waited on oref0 is the newer: the look gives way. */
+    @Test fun aLookNeverReplacesAReadingsAnswer() {
+        units = 0.0
+        whileAsking = { whileAsking = {}; units = 0.4; read(); units = 0.0 }
+        look()
+        assertEquals(amount(40), answered().forecast)
+        assertEquals(40, s.live!!.hundredths)
+    }
+
+    @Test fun aLookIsWantedAtMostEveryThirtySecondsAndOnlyWithNoAnswer() {
+        assertTrue(s.wanted(now))
+        assertFalse(s.wanted(now.plusSeconds(29)))
+        assertTrue(s.wanted(now.plusSeconds(30)))
+        read()
+        assertFalse(s.wanted(later(5)))
+        s.bolusStarted()
+        assertTrue(s.wanted(later(6)))
+        read(moment(unread = "Could not read the pump's clock"))
+        assertFalse("No answer waits for the next reading", s.wanted(later(7)))
+    }
+
+    /** The pump, asked at a reading, says a bolus is running: that starts it here too, and Carbs needed still ends. */
+    @Test fun aBolusFoundRunningWhileThePumpIsAskedEndsCarbsNeeded() {
+        carbs = CarbsReq(15, 25)
+        read()
+        val before = s.bolusesStarted
+        s.bolusStarted()
+        assertTrue(read(moment(now = later(5), busy = true, started = before)).carbs is CarbsChange.Ended)
+        assertNull(s.carbs)
+        assertEquals(Standing.BolusRunning, s.standing)
+    }
+
+    /** What is shown goes at ten minutes, whenever [Suggestions.expire] is next called. */
+    @Test fun theRunsAreGoodForTenMinutesOfTheirReading() {
+        read()
+        assertTrue(s.good(later(9)))
+        assertFalse(s.good(later(11)))
+    }
+
+    @Test fun anAnswerSaysWhetherSleepWasOn() {
+        read(moment(sleep = true))
+        assertTrue(answered().sleep)
+        read(moment(sleep = false))
+        assertFalse(answered().sleep)
+        read(moment(sleep = null))
+        assertFalse("the pump has not said", answered().sleep)
+        assertTrue("but nothing notifies until it does", s.live!!.quiet)
     }
 }

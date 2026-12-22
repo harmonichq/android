@@ -47,7 +47,7 @@ UTC as the phone measured it (`PumpClock.inSequence`; `docs/adr/adr-181-advisor-
 
 | oref0 input | Harmonic's data | Mapping |
 | --- | --- | --- |
-| Glucose | the glucose feed's readings, which hold instants (the pump's, the sensor's and Dexcom Share's) | A reading with no value is a gap and is left out, as is Dexcom's LOW or HIGH with no number. Two readings within 150 s are one reading seen by both sources; the earlier is kept. |
+| Glucose | the glucose feed's readings, which hold instants (the pump's, the sensor's and Dexcom Share's) | A reading with no value is a gap and is left out, as is Dexcom's HIGH, which has no number; its LOW, which has none either, is passed as 40 (#177). Two readings within 150 s are one reading seen by both sources; the earlier is kept. |
 | Pump history: boluses | the pump's bolus records with insulin above 0; `bolus_events` must agree with them | Every bolus that delivered insulin, Control-IQ's automatic corrections included. The amount is what was delivered, so a stopped bolus counts what it gave. Given to oref0 as its `Bolus` record. |
 | Pump history: basal | the pump's basal records, one every five minutes; `basal_events` must agree with them | Each record (`delivery_type`: Control-IQ's `algorithmDelivery`, its suspensions, `profileDelivery`, a manual `tempDelivery`) becomes a Nightscout-style `Temp Basal` at the rate the pump ran (the commanded rate) until the next record, 10 minutes at most. The store's `duration_mins` is not used: a move west shortens it. oref0 subtracts the profile's rate at that time, so each row counts as `basal_rate − profile rate`, which is `commandedRate − profileBasalRate` while the pump's profile matches. A user suspension shows as rows at 0, so oref0 needs no suspend records. Gaps in the rows count as profile basal, as oref0 assumes. |
 | Pump profile | `profile_settings` where `idp = active_idp` | The latest capture. `segments_json` gives each segment's start, basal rate, ISF, carb ratio and target; `dia_min` / 60 is oref0's `dia`. oref0 reads the segment of a time of day on the phone's clock and the pump runs it on its own, so the segments are moved by the difference between the two. |
@@ -110,18 +110,19 @@ After a new pump or a history import it takes 38 hours and the phone's offset fr
   (the pump's smallest step), the `rapid-acting` curve. Everything else is oref0's default,
   including `maxSMBBasalMinutes` and `maxUAMSMBBasalMinutes` of 30, which cap one SMB at
   30 minutes of the current profile basal, and the 3-minute wait after any bolus.
-- Settings → Suggested boluses gives Max on board (`max_iob`, 10.00 U until changed) and
+- Settings → Suggestions gives Max on board (`max_iob`, 10.00 U until changed) and
   Largest (`maxSMBBasalMinutes` and `maxUAMSMBBasalMinutes`, 30). The phone sets
   `max_basal` to four times the profile's highest rate; it shapes only the temp basal,
   which is never sent.
 
 ## Suggested boluses on the phone
 
-The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses").
+The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses"), and its row and page
+on Now in `docs/design/oref0-on-now.md`.
 `Suggestions` (in `:harmonic-oref`) holds the rules; `HarmonicSuggestions` (in `:mobile`)
 runs them while CommService runs.
 
-- At each new reading the phone asks the pump for Control-IQ's mode, its last bolus,
+- At each new reading, whatever the switches say, the phone asks the pump for Control-IQ's mode, its last bolus,
   its On board, its clock and whether a bolus is running, waits up to 5 seconds, then asks oref0
   whether carbs are needed and works the bolus out (`ForecastSuggestion`). The
   pump's last bolus, moved onto the phone's clock, is added when the store's history (synced
@@ -129,12 +130,29 @@ runs them while CommService runs.
 - While Control-IQ's Sleep is on, or the pump has given no Sleep answer in 15 minutes, a
   suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
   still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
-- Nothing is suggested while Suggestions is off, the pump is not connected, a bolus is requested and
+- Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
+  notification alone, and ends a live one; oref0 is still asked, for the Forecast row on Now (#166).
+- oref0 is not asked while the pump is not connected, a bolus is requested and
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
-  it did not tell its clock's time when asked for this reading, the history cannot be dated (above), the reading
-  is over ten minutes old, the pump did not give its On board when asked for this reading, oref0
-  fails or returns an error, carbs are needed, dismissed or not, or the bolus cannot be worked out. Issue #85.
+  it did not tell its clock's time when asked for this reading, the history cannot be dated (above), or the
+  newest reading with a number is over ten minutes old. Issue #85.
+- No bolus is worked out from an oref0 answer that failed or is an error, or without the pump's own On board
+  asked for at this reading. Nor is one offered while carbs are needed, dismissed or not.
+- The Forecast row and page read No answer, with the cause, when oref0 fails or could not be asked, or the
+  forecast could not be worked out. Unchanged glucose, a jump and the other refusals of `ForecastSuggestion` are No bolus.
+- An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
+  they stand on, or once the pump is not connected. The screen drops an old one at once. The notifications go
+  at the next look: every 30 seconds while the phone is awake, and at each pump message and reading.
+  With the phone asleep and neither coming in, an old notification stays until it wakes; no alarm is
+  set for it. Deliver checks the ten minutes again before it sends, so an old one sends nothing.
+- Within 12 minutes of the last reading (one missed) both go on, silently; later they alert anew.
+  They also alert anew after any reading with no answer, which ends both: one that came
+  while the pump was not connected, however short the drop, or during a bolus, or an oref0 error.
+- A dismissal is kept in memory: it is lost when Android restarts the app.
+- Between readings, with no answer standing and nothing known to stop it, the answer is worked out again for
+  the row alone while the app is open, at most every 30 seconds (after a bolus ends, or the pump comes
+  back). That starts, changes and ends no suggestion, and notifies nothing.
 - A bolus starting (the pump granting a bolus, starting one, or reporting one running)
   withdraws the live suggestion at once, from Now and the notification; an answer oref0 is
   working out at that moment is thrown away.
@@ -143,14 +161,8 @@ runs them while CommService runs.
   suggest: a run that ends for want of an answer comes back dismissed. Deliver sends only the
   amount on screen, and ends the run.
 - The pump writes that it rejected a reading some minutes after the phone has it. When a fetch of its
-  history brings that for the reading a live suggestion stands on, a `readRejected` line is kept and the
-  reading is worked out again, which ends the suggestion.
-- A suggestion and Carbs needed end ten minutes after the reading they stand on, or once the
-  pump is not connected. Now drops an old one at once. The notifications go at the next look:
-  every 30 seconds while the phone is awake, and at each pump message and reading. With the
-  phone asleep and neither coming in, an old notification stays until it wakes; no alarm is set
-  for it. Deliver checks the ten minutes again before it sends, so an old one sends nothing.
-  Within 12 minutes of the last reading (one missed) both go on, silently; later they alert anew.
+  history brings that for the reading the standing answer came from, the answer is worked out again, so the row
+  and the chart do not keep it. That ends a live suggestion, with a `readRejected` line kept.
 - A bolus that came back Not sent (the pump refused it, or the bolus layer did) leaves the
   suggestion live to deliver again, unless a reading or another bolus came meanwhile. Sent from
   the notification, it is said in a notification of its own.
@@ -160,9 +172,13 @@ runs them while CommService runs.
   `files/harmonic-suggestions/runs.jsonl` on the phone, with the
   forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
   points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
-- A suggestion's Lowest is the lowest point of that forecast; Still needed is the insulin it calls for.
-  Carbs needed's Heading to is oref0's eventual BG. Now's chart draws no
-  forecast (see the lock's amendment of 2026-12-17).
+- The Forecast row on Now (#177) shows the bolus suggested, or the carbs oref0 asks for, with Lowest
+  (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead) and carbs on board: oref0's until #190. A live card takes its place.
+- The Forecast page behind it adds a short reason, Still needed (the insulin Lowest calls for), or for carbs
+  oref0's Heading to and Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
+  the bolus insulin acting and the carbs on board. oref0's reason text is not shown.
+- With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast as one dashed line. None of
+  oref0's forecasts is drawn.
 - Carbs needed (#97) is oref0's carbsReq from the same answer, a run of its own with the same
   pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). One he
   dismissed comes back, alerting, when oref0 asks for 10 g more than he dismissed. Its lines in

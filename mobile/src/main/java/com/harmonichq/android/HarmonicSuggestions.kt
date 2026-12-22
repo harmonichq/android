@@ -42,8 +42,10 @@ import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.oref.PumpLog
 import com.harmonichq.oref.Reading
+import com.harmonichq.oref.Standing
 import com.harmonichq.oref.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
+import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Suggestion
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.harmonichq.ui.settings.SuggestionsLink
@@ -73,6 +75,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import kotlin.math.roundToInt
@@ -96,8 +99,10 @@ import kotlin.math.roundToInt
  * even with the basal cut, on Now and in its own notification on the same channel, which alerts once
  * when it starts. Dismiss hides it until oref0 stops asking, or asks for well over that; it doses nothing.
  *
- * Both go ten minutes after the reading they stand on, or once the pump is not connected, at the next
- * look ([expire]); an old one is off Now at once.
+ * oref0 is asked whatever the two switches say: a switch gates its own card and notification alone
+ * (#166). What was last worked out stands for its row and page on Now ([standing]). An answer, and both
+ * runs, end ten minutes after the reading they used, or once the pump is not connected,
+ * at the next look ([expire]); an old one is off Now at once.
  */
 object HarmonicSuggestions {
     /** The live suggestion as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
@@ -128,13 +133,18 @@ object HarmonicSuggestions {
 
     private var outside = Sources()
     private var suggestions = suggestions()
-    private fun suggestions() = Suggestions(ask = { outside.ask(it) }, workOut = { inputs, onBoard, carbsAsked -> outside.workOut(inputs, onBoard, carbsAsked) })
+    private fun suggestions() = Suggestions(
+        ask = { outside.ask(it) },
+        workOut = { inputs, onBoard, carbsAsked -> outside.workOut(inputs, onBoard, carbsAsked) },
+        goodFor = Duration.ofMillis(ForecastNow.GOOD_FOR_MS),
+    )
 
     /** Stops it and forgets everything, then works from [sources]. */
     internal fun useForTesting(sources: Sources) {
         stop()
         outside = sources
         suggestions = suggestions()
+        asking = Mutex() // what was stopped may never run again to let go of it
         sleep = null
         lastBolus = null
         pumpBolusing = null
@@ -143,8 +153,8 @@ object HarmonicSuggestions {
         Settings.forget()
     }
 
-    /** Held while a reading is worked out. */
-    private val asking = Mutex()
+    /** Held while oref0 is being asked, so [standing] never asks beside a reading. */
+    private var asking = Mutex()
 
     /** The last Sleep answer from the pump, and when it came. */
     @Volatile private var sleep: Pair<Boolean, Long>? = null
@@ -154,8 +164,6 @@ object HarmonicSuggestions {
     @Volatile private var pumpBolusing: Pair<Boolean, Long>? = null
     /** The pump's own On board, in units, and when it answered. */
     @Volatile private var onBoard: Pair<Double, Long>? = null
-    /** Boluses seen starting, so a reading during which one started suggests nothing. */
-    @Volatile private var bolusStarts = 0
 
     /** Starts it. Call it on the main thread. Nothing it does can stop the pump service starting. */
     fun start(context: Context) = try {
@@ -210,29 +218,37 @@ object HarmonicSuggestions {
 
     /** A bolus started, from the phone, the watch or the pump: the live suggestion goes at once. */
     private fun onBolusStarted(permitted: Boolean = false) {
-        bolusStarts++
         val change = suggestions.bolusStarted(permitted)
         if (change is Change.Ended) scope?.launch { record(appContext ?: return@launch, "withdrawn", change.live); show(appContext ?: return@launch) }
     }
 
     /**
      * A fetch of the pump's history has stored what it brought. The pump can write that it rejected a
-     * reading after a suggestion was worked out from it: the reading is then worked out again.
+     * reading after an answer was worked out from it: the reading is then worked out again, whether or
+     * not it led to a suggestion, so the row and the chart do not keep it.
      */
     fun historyStored() {
         scope?.launch {
             val app = appContext ?: return@launch
-            runCatching { asking.withLock { endRejected(app) } }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }
+            runCatching {
+                // The next reading may be being worked out, for seconds: what this ends does not wait for it.
+                lock.withLock { endRejected(app) }
+                asking.withLock { if (lock.withLock { endRejected(app) }) onReading(app) }
+            }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }
         }
     }
 
-    private suspend fun endRejected(app: Context) {
-        val live = suggestions.live ?: return
-        if (!withContext(Dispatchers.IO) { AdvisorHistory.wasRejected(app, live.reading, HarmonicData.pumpClock(app)) }) return
-        record(app, "readRejected", live)
-        // Ended before the pump is asked again: until then it could still be delivered.
-        settled(app, lock.withLock { Reading(suggestions.readingRejected(), CarbsChange.Nothing) })
-        onReading(app)
+    /**
+     * Whether the pump has rejected the reading behind the standing answer, which was worked out without
+     * knowing it. The suggestion from it ends at once: working the reading out again takes seconds, and may
+     * fail. Call it on the main thread, holding [lock].
+     */
+    private suspend fun endRejected(app: Context): Boolean {
+        val stands = suggestions.standing as? Standing.Answered ?: return false
+        if (stands.rejected || !withContext(Dispatchers.IO) { AdvisorHistory.wasRejected(app, stands.reading, HarmonicData.pumpClock(app)) }) return false
+        suggestions.live?.let { record(app, "readRejected", it) }
+        settled(app, Reading(suggestions.readingRejected(), CarbsChange.Nothing))
+        return true
     }
 
     /** A bolus as the pump dates it: seconds since 2008 on its own wall clock. */
@@ -246,7 +262,7 @@ object HarmonicSuggestions {
         drawnCarbs = null
     }
 
-    /** Settings' link: the switch and its two values, kept in the app's preferences. */
+    /** Settings' link: the switches and their values, kept in the app's preferences. */
     fun settings(context: Context): SuggestionsLink = Settings.of(context.applicationContext)
 
     /**
@@ -265,7 +281,14 @@ object HarmonicSuggestions {
         val answer = withContext(Dispatchers.IO) { requests.bolus(id, outside.now().epochSecond, live.hundredths, 0) }
         val notSent = answer.outcome == Outcome.NOT_SENT
         record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
-        if (notSent && lock.withLock { suggestions.notSent(live.id) }) withContext(Dispatchers.Main) { show(app) }
+        if (notSent) withContext(Dispatchers.Main) {
+            // A rejection fetched while the pump had the bolus found no answer: it ends this before it is shown.
+            val rejected = lock.withLock {
+                suggestions.notSent(live.id) && runCatching { endRejected(app) }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }.getOrDefault(false)
+            }
+            show(app)
+            if (rejected) historyStored()
+        }
         return answer
     }
 
@@ -286,34 +309,13 @@ object HarmonicSuggestions {
     }
 
     private suspend fun onReading(app: Context) {
-        val settings = Settings.of(app).settings
-        val startsBefore = bolusStarts
-        val asked = outside.now().toEpochMilli()
-        if (settings.on) askPump(app, asked)
-        val now = outside.now()
-        val clock = clock(app, asked)
-        val moment = Moment(
-            now = now,
-            on = settings.on,
-            sleep = sleep?.takeIf { now.toEpochMilli() - it.second <= SLEEP_GOOD_FOR_MS }?.first ?: true,
-            pumpConnected = outside.pump.connected,
-            // Requested through delivered, from any source; or one started while the pump was asked.
-            bolusBusy = busy(app) || pumpBolusing?.takeIf { it.second >= asked }?.first != false || bolusStarts != startsBefore,
-            lastBolus = lastBolusSince(app, asked, clock, now),
-            inputs = null,
-            preBolus = withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, now.toEpochMilli()) }.getOrNull() } != null,
-            onBoard = onBoard?.takeIf { it.second >= asked }?.first,
-        ).let { m ->
-            // The store is read only when its inputs would be used.
-            if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrNull()) else m
+        val moment = moment(app)
+        val reading = lock.withLock {
+            // The switches as they stand now: one turned off while the pump was asked has ended its run.
+            val s = Settings.of(app).settings
+            withContext(Dispatchers.Default) { suggestions.read(moment.copy(boluses = s.boluses, carbs = s.carbs)) }
         }
-        settled(app, lock.withLock {
-            // The switch as it stands now: turned off while the pump was asked, it has ended both runs.
-            val on = Settings.of(app).settings.on
-            // A bolus started while the store was read is not in its inputs.
-            val busy = moment.bolusBusy || bolusStarts != startsBefore
-            withContext(Dispatchers.Default) { suggestions.read(moment.copy(on = on, bolusBusy = busy)) }
-        })
+        settled(app, reading)
     }
 
     /** What became of the two runs, recorded and shown. */
@@ -329,6 +331,22 @@ object HarmonicSuggestions {
     }
 
     /**
+     * What was last worked out, for the Forecast row and page on Now (#166), read each second while the app
+     * is open. With nothing standing and nothing known to stop it, it is worked out again, for this alone.
+     */
+    fun standing(context: Context): Standing {
+        val app = context.applicationContext
+        val s = scope
+        if (s != null && outside.pump.connected && !busy(app) && !asking.isLocked && suggestions.wanted(outside.now())) {
+            s.launch {
+                runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m) } } } }
+                    .onFailure { Timber.e(it, "HarmonicSuggestions: the row was not worked out") }
+            }
+        }
+        return suggestions.standing
+    }
+
+    /**
      * Ends what has turned old, or all of it with the pump not connected. Not while a reading is
      * worked out: it settles both itself.
      */
@@ -336,9 +354,47 @@ object HarmonicSuggestions {
         if (!asking.isLocked) settled(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
     }
 
+    /** The pump asked, then what [Suggestions] needs to know: read from the store only when it would be used. */
+    private suspend fun moment(app: Context): Moment {
+        val settings = Settings.of(app).settings
+        val startsBefore = suggestions.bolusesStarted
+        val asked = outside.now().toEpochMilli()
+        askPump(app, asked)
+        val now = outside.now()
+        val clock = clock(app, asked)
+        val last = lastBolusSince(app, asked, clock, now)
+        val running = pumpBolusing?.takeIf { it.second >= asked }?.first
+        return Moment(
+            now = now,
+            boluses = settings.boluses,
+            carbs = settings.carbs,
+            sleep = sleep?.takeIf { now.toEpochMilli() - it.second <= SLEEP_GOOD_FOR_MS }?.first,
+            pumpConnected = outside.pump.connected,
+            // Requested through delivered, from any source.
+            bolusBusy = busy(app) || running == true,
+            lastBolus = last,
+            inputs = null,
+            preBolus = withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, now.toEpochMilli()) }.getOrNull() } != null,
+            unread = when {
+                clock == null -> NO_CLOCK
+                last == LastBolus.Unknown -> NO_LAST_BOLUS
+                running == null -> "Could not read whether a bolus is running"
+                else -> null
+            },
+            // One started while the pump and the store were read throws the answer away.
+            bolusesStarted = startsBefore,
+            onBoard = onBoard?.takeIf { it.second >= asked }?.first,
+        ).let { m ->
+            // The store is read only when its inputs would be used.
+            if (!m.clear || clock == null) return@let m
+            withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }
+                .fold({ m.copy(inputs = it) }, { m.copy(unread = it.message ?: "Could not read the pump's history") })
+        }
+    }
+
     /**
      * oref0's answer now, for the Bolus panel's compare step (#123): the pump asked first, as at a
-     * reading, whatever the Suggestions switch says and also while a pre-bolus is pending, with the
+     * reading, whatever the Suggestions switches say and also while a pre-bolus is pending, with the
      * pump's last bolus counted and the panel's [grams] eaten now. It shows nothing and records nothing. A failure says, in its
      * message, what could not be read; oref0's own error comes back in its answer.
      */
@@ -348,11 +404,11 @@ object HarmonicSuggestions {
         val asked = outside.now().toEpochMilli()
         askPump(app, asked)
         val now = outside.now()
-        val clock = clock(app, asked) ?: return cannot("Could not read the pump's clock")
+        val clock = clock(app, asked) ?: return cannot(NO_CLOCK)
         val last = lastBolusSince(app, asked, clock, now)
-        if (last == LastBolus.Unknown) return cannot("Could not read the pump's last bolus")
+        if (last == LastBolus.Unknown) return cannot(NO_LAST_BOLUS)
         val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrElse { return Result.failure(it) }
-        val moment = Moment(now, settings.on, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
+        val moment = Moment(now, settings.boluses, settings.carbs, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
         val answer = lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams) } }
         return answer?.let { Result.success(it) } ?: cannot("Could not read the pump's history")
     }
@@ -535,14 +591,12 @@ object HarmonicSuggestions {
         })
     }.onFailure { Timber.e(it, "HarmonicSuggestions: carbs needed not recorded") }
 
-    /** A pre-bolus was sent (#54): a live suggestion ends now, and none is offered while it is pending. */
-    fun preBolusSent(context: Context) = end(context.applicationContext)
+    /** A pre-bolus was sent (#54): oref0's answer and its suggestions end now, and none is offered while it is pending. */
+    fun preBolusSent(context: Context) = end(context.applicationContext, suggestions::end)
 
-    /** Ends a live suggestion now, as a reading that suggests nothing would. */
-    private fun end(app: Context) {
-        scope?.launch {
-            settled(app, lock.withLock { suggestions.read(Moment(outside.now(), false, false, false, false, LastBolus.Unknown, null)) })
-        }
+    /** Ends [what] now, as a reading that suggests nothing would. */
+    private fun end(app: Context, what: () -> Reading) {
+        scope?.launch { settled(app, lock.withLock { what() }) }
     }
 
     /** The notification's Deliver and Dismiss. */
@@ -573,22 +627,38 @@ object HarmonicSuggestions {
         }
     }
 
-    /** The switch and its values, in the app's preferences. Off until he turns it on. */
-    private class Settings(private val app: Context) : SuggestionsLink {
+    /**
+     * The switches and their values, in the app's preferences. Off until he turns them on; Boluses and
+     * Carbs start as the one switch they replace ("on", #166) was left.
+     */
+    internal class Settings(private val app: Context) : SuggestionsLink {
         private val prefs = app.getSharedPreferences("harmonic-suggestions", Context.MODE_PRIVATE)
         override var settings by mutableStateOf(
             SuggestionSettings(
-                on = prefs.getBoolean("on", false),
+                boluses = prefs.getBoolean("boluses", prefs.getBoolean("on", false)),
+                carbs = prefs.getBoolean("carbs", prefs.getBoolean("on", false)),
                 maxOnBoardHundredths = prefs.getInt("maxOnBoardHundredths", 1_000),
                 largestMinutes = prefs.getInt("largestMinutes", 30),
+                forecast = prefs.getBoolean("forecast", false),
             ),
         )
             private set
 
-        override fun turn(on: Boolean) {
-            prefs.edit().putBoolean("on", on).apply()
-            settings = settings.copy(on = on)
-            if (!on) end(app)
+        override fun turnBoluses(on: Boolean) {
+            prefs.edit().putBoolean("boluses", on).apply()
+            settings = settings.copy(boluses = on)
+            if (!on) end(app) { Reading(suggestions.endBoluses(), CarbsChange.Nothing) }
+        }
+
+        override fun turnCarbs(on: Boolean) {
+            prefs.edit().putBoolean("carbs", on).apply()
+            settings = settings.copy(carbs = on)
+            if (!on) end(app) { Reading(Change.Nothing, suggestions.endCarbs()) }
+        }
+
+        override fun turnForecast(on: Boolean) {
+            prefs.edit().putBoolean("forecast", on).apply()
+            settings = settings.copy(forecast = on)
         }
 
         companion object {
@@ -601,12 +671,14 @@ object HarmonicSuggestions {
     /** Hundredths of a unit: 30 is "0.30". */
     private fun units(h: Int) = java.math.BigDecimal(h).movePointLeft(2).setScale(2).toPlainString()
 
+    private const val NO_CLOCK = "Could not read the pump's clock"
+    private const val NO_LAST_BOLUS = "Could not read the pump's last bolus"
+    /** How often what has turned old is looked for while the phone is awake. */
+    private const val EXPIRE_EVERY_MS = 30_000L
     private const val CHANNEL = "harmonic-suggestions"
     private const val NOTIFICATION_ID = 5301
     private const val CARBS_NOTIFICATION_ID = 5302
     private const val NOT_SENT_NOTIFICATION_ID = 5303
-    /** How often what has turned old is looked for while the phone is awake. */
-    private const val EXPIRE_EVERY_MS = 30_000L
-    /** A Sleep answer older than this counts as none: with no answer, nothing is suggested. */
+    /** A Sleep answer older than this counts as none: with no answer, a suggestion is quiet. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
 }

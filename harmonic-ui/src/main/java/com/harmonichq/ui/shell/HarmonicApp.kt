@@ -61,6 +61,7 @@ import com.harmonichq.ui.insights.PreviousPage
 import com.harmonichq.ui.insights.SnoozedPage
 import com.harmonichq.ui.insights.WatchedChangePage
 import com.harmonichq.ui.now.KeepNowCurrent
+import com.harmonichq.ui.now.ForecastPage
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowPage
 import com.harmonichq.ui.now.NowPanelHost
@@ -75,7 +76,7 @@ import com.harmonichq.ui.settings.GlossaryPage
 import com.harmonichq.ui.settings.SettingsPage
 import com.harmonichq.ui.settings.PreBolusTargetLink
 import com.harmonichq.ui.settings.PreBolusTargetPage
-import com.harmonichq.ui.settings.SuggestedBolusesPage
+import com.harmonichq.ui.settings.SuggestionsPage
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.harmonichq.ui.settings.SettingsStatus
 import com.harmonichq.ui.tandemsource.TandemSourceLink
@@ -96,7 +97,8 @@ private const val WATCHED = "watched-change"
 private const val PREVIOUS = "insights-previous"
 private const val SNOOZED = "insights-snoozed"
 private const val TANDEM_SOURCE = "tandem-source"
-private const val SUGGESTED_BOLUSES = "suggested-boluses"
+private const val SUGGESTIONS = "suggestions"
+private const val FORECAST = "forecast"
 private const val PRE_BOLUS_TARGET = "pre-bolus-target"
 
 /**
@@ -115,6 +117,7 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  *
  * [now] feeds Now with [pump], and its Bolus and Log carbs panels, which slide up over the tabs too.
  * Now's reading and its "Pump not connected" each switch to the Devices tab, so Back returns to Now.
+ * Its Forecast row, and the suggestion's and Carbs needed's cards, open the Forecast page.
  *
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
@@ -125,7 +128,7 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * Settings reads [settings] when it opens and each time the app comes back to it. Its Dexcom Share
  * row, first and shown with [dexcom], reads Share's newest reading's age or the account's state and
  * opens the Dexcom Share page. Its Tandem Source
- * row follows [tandemSource] the same way, its Suggested boluses row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
+ * row follows [tandemSource] the same way, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
  * [onProblemReport]. [onTab] hears which tab is on screen (the Day chart counts as Day; a page of
  * no tab, such as Settings, is null).
  *
@@ -199,6 +202,7 @@ fun HarmonicApp(
                                     when (t) {
                                         Tab.Now -> NowPage(
                                             now, pump, panels, onSettings, onDevices = { navController.selectTab(Tab.Devices) },
+                                            onForecast = { navController.navigate(FORECAST) },
                                         )
                                         Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
                                         Tab.Overview -> OverviewPage(overview, onSettings)
@@ -218,6 +222,7 @@ fun HarmonicApp(
                                     }
                                 }
                             }
+                            page(FORECAST) { ForecastPage(now, pump, onBack = { navController.popBackStack() }) }
                             page(BEFORE_YOU_PAIR) {
                                 BeforeYouPairPage(onBack = { navController.popBackStack() }, onNext = { navController.navigate(PAIR_PUMP) })
                             }
@@ -257,7 +262,7 @@ fun HarmonicApp(
                                     tandemSource = tandemSource?.account?.tandemSourceState(Instant.ofEpochMilli(now.state.nowMs)),
                                     onTandemSource = { navController.navigate(TANDEM_SOURCE) },
                                     suggestions = suggestions?.settings,
-                                    onSuggestions = { navController.navigate(SUGGESTED_BOLUSES) },
+                                    onSuggestions = { navController.navigate(SUGGESTIONS) },
                                     preBolusTarget = preBolusTarget?.target,
                                     onPreBolusTarget = { navController.navigate(PRE_BOLUS_TARGET) },
                                     onGlossary = { navController.navigate(GLOSSARY) },
@@ -291,8 +296,8 @@ fun HarmonicApp(
                                 }
                             }
                             if (suggestions != null) {
-                                page(SUGGESTED_BOLUSES) {
-                                    SuggestedBolusesPage(suggestions, onBack = { navController.popBackStack() })
+                                page(SUGGESTIONS) {
+                                    SuggestionsPage(suggestions, onBack = { navController.popBackStack() })
                                 }
                             }
                             if (preBolusTarget != null) {
@@ -342,6 +347,7 @@ private class Place(val tab: Tab?, val depth: Int)
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
     WATCHED, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
     DAY_CHART -> Place(Tab.Day, 1)
+    FORECAST -> Place(Tab.Now, 1)
     BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)
     PAIR_PUMP -> Place(Tab.Devices, 2)
     PAIR_SENSOR -> Place(Tab.Devices, 1)

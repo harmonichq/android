@@ -8,10 +8,14 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
+import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.oref.Predictions
+import com.harmonichq.oref.CarbsReq
+import com.harmonichq.oref.Standing
 import com.harmonichq.oref.TempBasal
 import com.harmonichq.ui.now.Compared
+import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Oref0Answer
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
@@ -28,6 +32,7 @@ import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import java.time.Instant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -57,6 +62,8 @@ class ControlX2NowTest {
     private var carbLogFails = false
 
     private var oref0: suspend () -> Result<Oref0Suggestion> = { Result.success(suggestion()) }
+    private var standing: Standing = Standing.None
+    private var standingAsked = 0
     private val askedGrams = mutableListOf<Int>()
     private val kept = mutableListOf<JSONObject>()
     private var keepFails = false
@@ -64,7 +71,7 @@ class ControlX2NowTest {
     private val now by lazy {
         ControlX2Now(context, boluses, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
-            oref0 = { askedGrams += it; oref0() }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
+            oref0 = { askedGrams += it; oref0() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
     }
 
     /** oref0's answer, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
@@ -295,5 +302,105 @@ class ControlX2NowTest {
         override fun latest() = readings.lastOrNull()
         override fun since(sinceMs: Long) = readings.also { askedSince = sinceMs }
         override val changes = MutableStateFlow<GlucoseReading?>(null)
+    }
+
+    // --- The Forecast row and page (#166, #177) ---
+
+    private fun standsAs(s: Standing): ForecastNow {
+        standing = s
+        now.refresh()
+        return now.state.forecast
+    }
+
+    /** Made up: 24 points falling from 230.4 to the lowest, 163.6. */
+    private val figures = ForecastAnswer.Figures(
+        lowest = 163.6, stillNeeded = 0.896, bolusInsulinActing = 0.704, line = List(23) { 230.4 - it } + 163.6,
+        bloodSugar = 187.7, target = 100.0, correctionFactor = 39.6, atMaxOnBoard = false, bolusWait = false,
+    )
+
+    private fun answered(f: ForecastAnswer, answer: Oref0Suggestion = suggestion(), sleep: Boolean = false) =
+        Instant.ofEpochMilli(clockMs).let { Standing.Answered(it, it.minusSeconds(60), f, answer, sleep) }
+
+    /** The figures are the forecast's, rounded for the screen. Of oref0's answer only carbs on board shows. */
+    @Test
+    fun theForecastsFiguresReachNow() {
+        val boluses = HarmonicSuggestions.settings(context)
+        boluses.turnBoluses(true)
+        val shown = standsAs(answered(ForecastAnswer.Amount(30, figures), sleep = true))
+        assertEquals(
+            ForecastNow.Answer(
+                ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, lowest = 164, stillNeeded = 90, bolusInsulinActing = 70,
+                bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, quiet = true, line = List(23) { 230 - it } + 164,
+            ),
+            shown,
+        )
+        now.refresh()
+        assertSame("the same answer is not worked out again each second", shown, now.state.forecast)
+        boluses.turnBoluses(false)
+        now.refresh()
+        assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.forecast as ForecastNow.Answer).quiet)
+    }
+
+    /** Whatever stops a bolus, the forecast's figures and line still show, over No bolus. */
+    @Test
+    fun aReadingWithNothingToSuggestIsNoBolus() {
+        for (stop in ForecastAnswer.Stop.entries) {
+            val a = standsAs(answered(ForecastAnswer.None(stop, figures.copy(atMaxOnBoard = true, bolusWait = true)))) as ForecastNow.Answer
+            assertEquals("$stop", listOf(0, 0, 164, 24), listOf(a.suggested, a.carbsNeeded, a.lowest, a.line!!.size))
+            assertTrue(a.maxOnBoardReached && a.bolusJustGiven)
+        }
+        val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.FORECAST_LOW, null))) as ForecastNow.Answer
+        assertEquals(listOf(null, null, null), listOf(a.lowest, a.stillNeeded, a.line))
+    }
+
+    @Test
+    fun aForecastThatCannotBeWorkedOutIsNoAnswerWithItsCause() {
+        for ((cause, why) in mapOf(
+            ForecastAnswer.Cause.FAILED to "Could not work out the forecast",
+            ForecastAnswer.Cause.VALUE_MISSING to "Could not read the pump's On board or profile",
+            ForecastAnswer.Cause.CORRECTION_FACTOR to "The pump's correction factor is 0",
+            ForecastAnswer.Cause.NOT_WARMED_UP to "Not enough blood sugar history yet",
+        )) assertEquals(ForecastNow.NoAnswer(clockMs, clockMs - 60_000, why), standsAs(answered(ForecastAnswer.NoAnswer(cause))))
+    }
+
+    /** Carbs needed's card opens the page, so carbs are the answer even when the forecast has none. */
+    @Test
+    fun carbsNeededShowsWithOrWithoutAForecast() {
+        val carbs = suggestion().copy(carbsReq = CarbsReq(15, 25))
+        val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.CARBS_ASKED, figures), carbs)) as ForecastNow.Answer
+        assertEquals(listOf(0, 15, 25, 168, 164), listOf(a.suggested, a.carbsNeeded, a.lowInMinutes, a.headingTo, a.lowest))
+        val without = standsAs(answered(ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP), carbs)) as ForecastNow.Answer
+        assertEquals(listOf(15, 25, 168, null), listOf(without.carbsNeeded, without.lowInMinutes, without.headingTo, without.lowest))
+    }
+
+    @Test
+    fun withoutAnAnswerNowGetsWhy() {
+        assertEquals(ForecastNow.Working, standsAs(Standing.None))
+        assertEquals(ForecastNow.Paused(ForecastNow.Cause.BolusRunning), standsAs(Standing.BolusRunning))
+        assertEquals(ForecastNow.NoAnswer(clockMs, clockMs, "Could not read the pump's history"), standsAs(Standing.Failed(Instant.ofEpochMilli(clockMs), "Could not read the pump's history")))
+    }
+
+    /** Each time it is asked for with nothing standing, the pump is asked too (#166). */
+    @Test
+    fun oref0IsNotAskedForWhileAPreBolusIsPending() {
+        now.refresh()
+        assertEquals(1, standingAsked)
+        PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)
+        now.refresh()
+        assertEquals(1, standingAsked)
+    }
+
+    /** At the update both switches take the old one's value; after it, each is its own (#166). */
+    @Test
+    fun theTwoSwitchesStartAsTheOneTheyReplace() {
+        val prefs = context.getSharedPreferences("harmonic-suggestions", android.content.Context.MODE_PRIVATE)
+        fun settings() = HarmonicSuggestions.Settings(context).settings
+        prefs.edit().clear().apply()
+        assertEquals(listOf(false, false, false), settings().run { listOf(boluses, carbs, forecast) })
+        prefs.edit().putBoolean("on", true).apply()
+        assertEquals(listOf(true, true, false), settings().run { listOf(boluses, carbs, forecast) })
+        HarmonicSuggestions.Settings(context).apply { turnBoluses(false); turnForecast(true) }
+        assertEquals(listOf(false, true, true), settings().run { listOf(boluses, carbs, forecast) })
+        prefs.edit().clear().apply()
     }
 }

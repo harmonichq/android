@@ -14,9 +14,12 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
+import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.Oref0Suggestion
+import com.harmonichq.oref.Standing
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
+import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.PreBolus
@@ -52,7 +55,7 @@ import kotlin.math.roundToInt
  * [preBoluses], the one the watch shares ([HarmonicPreBolus]), once the pump takes them. The
  * Bolus panel's compare step asks oref0 through [oref0] ([HarmonicSuggestions.compare]), and
  * each bolus the panel sends keeps oref0's whole answer, the pump's quote and the typed dose in the
- * suggestions' record ([keep], #123).
+ * suggestions' record ([keep], #123). What was last worked out, for the Forecast row and page, is [standing] (#166).
  *
  * Build it on the main thread.
  */
@@ -67,6 +70,7 @@ class ControlX2Now(
     private val carbLog: suspend (timeMs: Long, grams: Int) -> Unit = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val oref0: suspend (grams: Int) -> Result<Oref0Suggestion> = { HarmonicSuggestions.compare(context, it) },
+    private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
@@ -84,13 +88,18 @@ class ControlX2Now(
 
     override fun refresh() {
         val requests = requests()
+        val settings = HarmonicSuggestions.settings(context).settings
+        val waiting = runCatching { preBoluses.waiting() }.getOrNull()
         state = state.copy(
             nowMs = clockMs(),
             bolusAllowed = requests != null && Prefs(context).insulinDeliveryActions(),
             bolus = requests?.current(),
             suggestion = HarmonicSuggestions.shown,
             carbsNeeded = HarmonicSuggestions.shownCarbs,
-            preBolus = runCatching { preBoluses.waiting() }.getOrNull()?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
+            // Not asked for while a pre-bolus is pending: Now pauses it, and oref0 would have no answer.
+            forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings.boluses),
+            forecastOnChart = settings.forecast,
+            preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
             preBolusTarget = PreBolusTarget.of(context).target,
         )
     }
@@ -104,6 +113,57 @@ class ControlX2Now(
 
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
         sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
+
+    /** What was last worked out with Boluses on or off, and as Now shows it: turned into it once for each. */
+    private var said: Triple<Standing, Boolean, ForecastNow>? = null
+
+    private fun forecastNow(s: Standing, boluses: Boolean): ForecastNow = said?.takeIf { it.first === s && it.second == boluses }?.third ?: when (s) {
+        Standing.None -> ForecastNow.Working
+        Standing.BolusRunning -> ForecastNow.Paused(ForecastNow.Cause.BolusRunning)
+        is Standing.Failed -> ForecastNow.NoAnswer(s.at.toEpochMilli(), s.at.toEpochMilli(), s.why)
+        is Standing.Answered -> answered(s, boluses)
+    }.also { said = Triple(s, boluses, it) }
+
+    private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
+        val f = s.forecast
+        val asks = s.answer.carbsAsked
+        // Carbs needed stands without a forecast: its card is up, and opens the page.
+        if (f is ForecastAnswer.NoAnswer && asks == null) return ForecastNow.NoAnswer(s.at.toEpochMilli(), s.reading.toEpochMilli(), why(f.cause))
+        val used = when (f) {
+            is ForecastAnswer.Amount -> f.figures
+            is ForecastAnswer.None -> f.figures
+            is ForecastAnswer.NoAnswer -> null
+        }
+        return ForecastNow.Answer(
+            ranMs = s.at.toEpochMilli(),
+            readingMs = s.reading.toEpochMilli(),
+            suggested = (f as? ForecastAnswer.Amount)?.hundredths ?: 0,
+            carbsNeeded = asks?.grams ?: 0,
+            lowInMinutes = asks?.withinMinutes,
+            headingTo = asks?.let { s.answer.eventualBg?.roundToInt() },
+            lowest = used?.lowest?.roundToInt(),
+            stillNeeded = used?.stillNeeded?.let(::hundredths),
+            bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
+            bloodSugar = used?.bloodSugar?.roundToInt(),
+            target = used?.target?.roundToInt(),
+            correctionFactor = used?.correctionFactor?.roundToInt(),
+            carbsOnBoard = s.answer.cob?.roundToInt(),
+            maxOnBoardReached = used?.atMaxOnBoard == true,
+            bolusJustGiven = used?.bolusWait == true,
+            quiet = s.sleep && boluses,
+            line = used?.line?.map { it.roundToInt() },
+        )
+    }
+
+    /** Why the forecast gave no answer, as the page says it. */
+    private fun why(cause: ForecastAnswer.Cause) = when (cause) {
+        ForecastAnswer.Cause.FAILED -> "Could not work out the forecast"
+        ForecastAnswer.Cause.VALUE_MISSING -> "Could not read the pump's On board or profile"
+        ForecastAnswer.Cause.CORRECTION_FACTOR -> "The pump's correction factor is 0"
+        ForecastAnswer.Cause.NOT_WARMED_UP -> "Not enough blood sugar history yet"
+    }
+
+    private fun hundredths(units: Double) = (units * 100).roundToInt()
 
     /** oref0's whole answers, or why it could not answer, by the id the compare step shows them under; the last few only. */
     private val answers = object : LinkedHashMap<String, Result<Oref0Suggestion>>() {

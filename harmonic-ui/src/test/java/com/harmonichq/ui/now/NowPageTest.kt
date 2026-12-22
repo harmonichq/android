@@ -723,9 +723,9 @@ class NowPageTest {
     fun aSuggestionShowsLowestAndStillNeeded() {
         open(inRange().copy(suggestion = suggested()))
         rule.onNodeWithText("Lowest").assertIsDisplayed()
-        rule.onNode(hasText("172 mg/dL")).assertIsDisplayed()
+        rule.onNode(hasText("164 mg/dL")).assertIsDisplayed()
         rule.onNodeWithText("Still needed").assertIsDisplayed()
-        rule.onNode(hasText("0.62 U")).assertIsDisplayed()
+        rule.onNode(hasText("0.90 U")).assertIsDisplayed()
         rule.onNodeWithText("Heading to").assertDoesNotExist()
     }
 

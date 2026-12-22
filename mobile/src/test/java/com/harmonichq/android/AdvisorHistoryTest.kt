@@ -106,7 +106,7 @@ class AdvisorHistoryTest {
         item(sid, seq, 428, min(0), b)
     }
 
-    private fun inputs() = AdvisorHistory.inputs(app, now, SuggestionSettings(on = true), clock())
+    private fun inputs() = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true, carbs = true), clock())
 
     /** The pump's clock as the phone last saved it, read in the zone the phone is in now. */
     private fun clock() = PumpClock.unmeasured(ZoneId.of(pacific)).measured(wall(min(-780)), min(-780)).let { PumpClock.decode(ZoneId.systemDefault(), it.encode()) }

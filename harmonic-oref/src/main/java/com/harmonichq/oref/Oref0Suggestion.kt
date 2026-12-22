@@ -31,7 +31,10 @@ data class Oref0Suggestion(
     val log: List<String>,
     /** The carbs oref0 asks for to stay out of a low its zero-basal forecast still reaches; null when it asks for none. */
     val carbsReq: CarbsReq? = null,
-)
+) {
+    /** The carbs it asks for, of 1 g or more: Carbs needed is live for them, and no bolus is suggested with them. */
+    val carbsAsked: CarbsReq? get() = carbsReq?.takeIf { it.grams >= 1 }
+}
 
 /**
  * oref0's `carbsReq`: [grams] to eat, served only when its forecast falls below its low threshold

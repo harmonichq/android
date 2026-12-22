@@ -164,8 +164,8 @@ fun answered(id: String = "o1") = Oref0Answer(id, bg = 212, headingTo = 168, onB
 /** The design's pre-bolus: 3.08 U at 2:15, down to 80, 0.88 U of it below the pump's target. */
 fun pending(sentMinAgo: Int = 15) = PreBolus("p1", NOW_MS - sentMinAgo * 60_000L, 308, 80, 88)
 
-/** The design's suggestion: 0.30 U, lowest 172 with 0.62 U still needed. */
-fun suggested(hundredths: Int = 30) = Suggestion("s1", hundredths, lowest = 172, stillNeeded = 62)
+/** The design's suggestion: 0.30 U, Lowest 164 with 0.90 U still needed. */
+fun suggested(hundredths: Int = 30) = Suggestion("s1", hundredths, lowest = 164, stillNeeded = 90)
 
 /** The design's Now: 142 and rising, with Bolus allowed. */
 fun inRange() = NowState(
@@ -174,6 +174,7 @@ fun inRange() = NowState(
     readings = day(142),
     bolusAllowed = true,
     bolusTimesMs = listOf(NOW_MS - 40 * 60_000L, NOW_MS - 150 * 60_000L, NOW_MS - 7 * 3_600_000L),
+    forecast = noBolus(),
 )
 
 /** The design's pump: connected, 2.45 U on board after 3.15 U 40 minutes ago, 0.85 U/h. */
@@ -185,3 +186,24 @@ fun connected(onBoard: Double? = 2.45) = Made.connected.copy(
 
 /** Carbs needed, made up: 15 g, heading to 62, low in 25 minutes. */
 fun carbsNeeded(grams: Int = 15) = CarbsNeeded("n1", grams, headingTo = 62, lowInMinutes = 25)
+
+/** The answer as the row and page are drawn, made up: No bolus, Lowest 104, 12 g on board, Nothing needed. */
+fun noBolus() = ForecastNow.Answer(
+    ranMs = NOW_MS - 3 * 60_000L, readingMs = NOW_MS - 3 * 60_000L, lowest = 104, stillNeeded = 0, bolusInsulinActing = 70,
+    carbsOnBoard = 12, bloodSugar = 142, target = 100, correctionFactor = 40,
+    line = curve(142, 104),
+)
+
+/** That answer with [suggested]'s 0.30 U, at 188: (164 - 100) / 40 - 0.70 = 0.90 U still needed. */
+fun suggesting() = noBolus().copy(
+    suggested = 30, lowest = 164, stillNeeded = 90, bloodSugar = 188, line = curve(188, 164),
+)
+
+/** That answer with [carbsNeeded]'s 15 g, at 96 and falling. */
+fun needingCarbs() = noBolus().copy(
+    carbsNeeded = 15, headingTo = 62, lowInMinutes = 25, lowest = 58, bloodSugar = 96, carbsOnBoard = 0,
+    line = curve(96, 58),
+)
+
+/** Two made-up hours of a forecast after the reading at [from], down or up to [to]. */
+fun curve(from: Int, to: Int) = (1..24).map { (from + (to - from) * (1 - Math.pow(1 - it / 24.0, 1.6))).toInt() }

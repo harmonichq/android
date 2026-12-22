@@ -2,7 +2,7 @@
 Status: locked 2026-12-21 by Connor; #177's changes locked the same day
 Embodiment: shipped (revise). It changes Now in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in `harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign/`, drawn by the design-only `OrefOnNowDesign.kt`. With Harmonic's forecast (#177): `mockups/now/on3-forecast.png` and `.../ForecastOnNowDesign/`. A state drawn only for #166 keeps its layout and takes the names below. Every value is made up: the target, correction factor and basal rate in the #177 pictures were picked for them and come from no pump; they show no carb ratio.
+Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in [OrefOnNowDesign](https://github.com/harmonichq/android/tree/39be7fd8/harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign), at a commit on main. With Harmonic's forecast (#177): `mockups/now/on3-forecast.png` and [ForecastOnNowDesign](https://github.com/harmonichq/android/tree/39be7fd8/harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowDesign). A state drawn only for #166 keeps its layout and takes the names below. Every value is made up: the target, correction factor and basal rate in the #177 pictures were picked for them and come from no pump; they show no carb ratio.
 
 ## What the figures are (#177)
 Suggestions are worked out from Harmonic's own forecast, no longer oref0's.
@@ -70,3 +70,4 @@ Left out: every oref0 line, and any mark for Lowest.
 - 2026-12-21 (#177) Connor, relayed by the coordinator, shown the row, a suggestion, the page and the chart with Harmonic's forecast: "I like this", then "I'm cool with that lowest number, that's great. I say lock those designs."
 - 2026-12-21 (#177) The coordinator's reading, not Connor's words: asked "Locked, with oref0's text dropped from screen 3?", his answer is taken to cover dropping that text.
 - 2026-12-21 (#177) The coordinator, after the lock: the page's "On board 2.45 U" became "Bolus insulin acting", because the dose is not worked from Now's figure, and Still needed now takes it off. The made-up target, correction factor, basal rate and the figures worked from them were changed too. Connor has not been shown these changes.
+- 2026-12-21 (#177) The coordinator, after the lock: the page has no "From oref0". Carbs on board is the last row of Used, and stays oref0's figure until #190. Notifications, Off for Sleep, is not shown with Carbs needed, which notifies in Sleep too.

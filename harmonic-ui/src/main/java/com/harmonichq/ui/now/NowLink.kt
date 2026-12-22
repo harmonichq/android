@@ -47,7 +47,7 @@ interface NowLink : BolusQuotes {
      */
     suspend fun deliver(suggestion: Suggestion): Answer?
 
-    /** Dismiss: hides [suggestion] until oref0 stops suggesting. */
+    /** Dismiss: hides [suggestion] until the suggestions stop. */
     fun dismiss(suggestion: Suggestion)
 
     /** Dismiss on Carbs needed: hides [carbs] until oref0 stops asking for carbs. */
@@ -98,8 +98,9 @@ interface NowLink : BolusQuotes {
  * [readings] are the day's Dexcom readings, oldest first. [bolusAllowed] is ControlX2's "actions
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
  * in progress. [bolusTimesMs] are the pump's boluses, for the chart's dots. [suggestion] is
- * oref0's suggested bolus while one is live and not dismissed, [carbsNeeded] its carbs needed
- * likewise. [preBolus] is the pre-bolus
+ * the suggested bolus while one is live and not dismissed, [carbsNeeded] oref0's carbs needed
+ * likewise. [forecast] is the last answer worked out, whatever their switches say, and [forecastOnChart]
+ * Settings' switch for its line (#166). [preBolus] is the pre-bolus
  * pending; [preBolusTarget] is Settings' Pre-bolus target, mg/dL.
  */
 data class NowState(
@@ -111,6 +112,8 @@ data class NowState(
     val bolusTimesMs: List<Long> = emptyList(),
     val suggestion: Suggestion? = null,
     val carbsNeeded: CarbsNeeded? = null,
+    val forecast: ForecastNow = ForecastNow.Working,
+    val forecastOnChart: Boolean = false,
     val preBolus: PreBolus? = null,
     val preBolusTarget: Int = PreBolus.DEFAULT_TARGET,
 )
@@ -152,6 +155,92 @@ data class CarbsNeeded(
     val headingTo: Int?,
     val lowInMinutes: Int?,
 )
+
+/**
+ * What the Forecast row and page on Now show (#166, #177, docs/design/oref0-on-now.md). Read only: none
+ * of it is ever a dose, and only a [Suggestion] can be delivered.
+ */
+sealed interface ForecastNow {
+    companion object {
+        /** An answer is good for this long after the reading it used: until that reading turns old. */
+        const val GOOD_FOR_MS = 10 * 60_000L
+    }
+
+    /** No answer stands, and one is being worked out. */
+    data object Working : ForecastNow
+
+    /** No answer is worked out, for [cause]. */
+    data class Paused(val cause: Cause) : ForecastNow
+
+    /** What stops it, in the page's words. */
+    enum class Cause(val words: String) {
+        PumpNotConnected("Pump not connected"),
+        OldReading("Old reading"),
+        NoReading("No reading"),
+        BolusRunning("Bolus running"),
+        BolusNotAnswered("Bolus not answered"),
+    }
+
+    /** What was worked out at [ranMs] from the reading of [readingMs]. */
+    sealed interface Said : ForecastNow {
+        val ranMs: Long
+        val readingMs: Long
+    }
+
+    /** oref0 failed, or its inputs or the forecast could not be read: [why] is oref0's error, or what could not be read. */
+    data class NoAnswer(override val ranMs: Long, override val readingMs: Long, val why: String) : Said
+
+    /**
+     * The answer. [suggested] is the bolus suggested, hundredths, 0 for none; [carbsNeeded] the grams
+     * oref0 asks for, 0 for none, with its [lowInMinutes] and [headingTo], mg/dL. [lowest] is the lowest
+     * point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL; [stillNeeded], never under 0, and
+     * [bolusInsulinActing] are hundredths. All three are null when the forecast could not be worked out.
+     * It used [bloodSugar] and [target], mg/dL, and [correctionFactor], mg/dL per unit. [carbsOnBoard]
+     * is oref0's, grams, until issue #190. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
+     * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
+     * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
+     */
+    data class Answer(
+        override val ranMs: Long,
+        override val readingMs: Long,
+        val suggested: Int = 0,
+        val carbsNeeded: Int = 0,
+        val lowInMinutes: Int? = null,
+        val headingTo: Int? = null,
+        val lowest: Int? = null,
+        val stillNeeded: Int? = null,
+        val bolusInsulinActing: Int? = null,
+        val bloodSugar: Int? = null,
+        val target: Int? = null,
+        val correctionFactor: Int? = null,
+        val carbsOnBoard: Int? = null,
+        val maxOnBoardReached: Boolean = false,
+        val bolusJustGiven: Boolean = false,
+        val quiet: Boolean = false,
+        val line: List<Int>? = null,
+    ) : Said {
+        /** The first of the lock's short reasons that fits, or none. */
+        val reason: Reason? get() = when {
+            carbsNeeded > 0 -> Reason.HeadingLow
+            lowest != null && target != null && lowest < target -> Reason.HeadingBelowTarget
+            suggested > 0 -> Reason.HeadingAboveTarget
+            maxOnBoardReached -> Reason.MaxOnBoardReached
+            bolusJustGiven -> Reason.BolusJustGiven
+            stillNeeded == 0 -> Reason.NothingNeeded
+            else -> null
+        }
+    }
+
+    /** The short reasons, in the page's words. */
+    enum class Reason(val words: String) {
+        HeadingLow("Heading low"),
+        HeadingBelowTarget("Heading below target"),
+        HeadingAboveTarget("Heading above target"),
+        MaxOnBoardReached("Max on board reached"),
+        BolusJustGiven("Bolus just given"),
+        NothingNeeded("Nothing needed"),
+    }
+}
 
 /**
  * oref0's answer as the Bolus panel's compare step shows it (#123). [id] names oref0's whole answer,
