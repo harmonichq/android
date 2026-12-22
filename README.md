@@ -1,147 +1,81 @@
-# ControlX2
+# Harmonic for Android
 
-Android app for phones and Wear OS watches which controls a Tandem t:slim X2 or Mobi pump with [PumpX2](https://github.com/jwoglom/pumpx2). 
+A phone app for a Tandem t:slim X2 running Control-IQ. Live glucose, bolusing from the phone, a two-hour forecast, and small corrections suggested for you to approve with one tap.
 
-> **Warning**\
-> **This application is for EXPERIMENTAL USE ONLY and can be used to MODIFY ACTIVE INSULIN DELIVERY ON YOUR INSULIN PUMP.**\
-> There is NO WARRANTY IMPLIED OR EXPRESSED DUE TO USE OF THIS SOFTWARE.\
-> YOU ASSUME ALL RISK FOR ANY MALFUNCTIONS, BUGS, OR INSULIN DELIVERY ACTIONS.\
-> \
-> It is NOT AFFILIATED WITH OR SUPPORTED by Tandem, Dexcom, or any other manufacturer.\
-> **It has not been officially approved for use and is provided as a RESEARCH TOOL ONLY.**
+**[Read the docs →](https://harmonichq.github.io/android/)**
 
-<div>
-<img src="https://user-images.githubusercontent.com/192620/213893870-9a3954db-7482-458f-955a-16e2f13a99d1.png" alt="Bolus from phone" title="Bolus from phone" width=300 />
-<img src="https://user-images.githubusercontent.com/192620/213893894-a2e63958-3934-47cc-86f2-6eaa6d1212c9.png" alt="Bolus delivery from phone" title="Bolus delivery from phone" width=300 />
-</div>
+<p>
+<img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/now_suggested.png" alt="Now with a suggested bolus and the forecast on the chart" width="240">
+<img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/day_real.png" alt="Day: glucose, boluses and basal" width="240">
+<img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/overview_real.png" alt="Overview of 14 days" width="240">
+</p>
 
-<div>
-<img src="https://user-images.githubusercontent.com/192620/213893946-4aba8e56-cfa5-4166-9e7b-2cd570bd6e2a.png" alt="Bolus from watch" title="Bolus from watch" height=300 />
-<img src="https://user-images.githubusercontent.com/192620/206879740-0f0b2a03-8b9d-4c63-b806-a19b23c44675.png" alt="Bolus delivery from watch" title="Bolus delivery from watch" height=300 />
-</div>
+> [!WARNING]
+> Experimental software that can deliver insulin. It is not a medical device, has no regulatory approval and is not affiliated with or supported by Tandem or Dexcom. You carry the risk of using it.
 
-**Supported features:**
+## What it does
 
-* Viewing pump status information (IOB, cartridge amount, battery, basal rate) 
-* Viewing connected CGM information (current reading, arrow trend, sensor and transmitter status)
-* Delivering a bolus (with units, carbs, and BG amounts) from wearable
-* Delivering a bolus (with units, carbs, and BG amounts) from phone
-* Accepting/rejecting insulin corrections 
-* Bolus calculator (to compute units based on entered carbs and BG)
-* Bolus cancellation
-* Temp Basal and Profile settings (Tandem Mobi only)
+**See where glucose is going.** Now's chart carries on past the newest reading. The first 30 minutes are Control-IQ's own forecast, reproduced on the phone to within a fraction of a mg/dL. Harmonic takes the same model on to two hours. [The forecast →](https://harmonichq.github.io/android/forecast.html)
 
-**Work in progress features:**
+**Get a nudge before it gets there.** When the forecast stays above target, Harmonic suggests a small bolus. When it heads low, it asks for carbs. Deliver is one tap, on the phone or from the notification, and nothing is sent without it. [Suggestions →](https://harmonichq.github.io/android/suggestions.html)
 
-* CGM history graph
-* Watch face complications
-* App background service stability
-* Mobile UI
+<p>
+<img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/page_suggested.png" alt="The figures behind a suggestion" width="240">
+<img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/now_carbsNeeded.png" alt="Carbs needed" width="240">
+<img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/notification_high.png" alt="The notification, pulled down" width="300">
+</p>
 
-**Planned features:**
+**Bolus from your phone.** The pump's calculator and Harmonic's own figure sit side by side before you confirm. Pre-bolus doses the correction early and finishes at the meal.
 
-* Watch tile
-* Send pump alerts/alarms as notifications
-* Upload data to Nightscout
+**Glucose that keeps arriving.** Readings come from the pump, from a Dexcom G7 read directly, or from Dexcom Share, whichever has the newest.
 
+**Your history, on the phone.** Day shows every bolus and basal change against glucose. Insights ranks recurring patterns. Overview gives time in range, GMI and a glucose profile over 14, 30 and 90 days. All of it is worked out on the phone.
 
-<table border=0><tr valign=top>
-<td>
-<a href="https://www.youtube.com/watch?v=FybrFaLCs9Y">
-<b>Demo video from phone:</b>
-<br />
-<img src="https://img.youtube.com/vi/FybrFaLCs9Y/0.jpg" width=300 alt="PumpX2 Alpha for Android - December 2022" title="PumpX2 Alpha for Android - December 2022" />
-</a>
-</td>
-<td>
-<a href="https://www.youtube.com/watch?v=jUUlqxDBQdQ">
-<b>Demo video from watch:</b>
-<br />
-<img src="https://img.youtube.com/vi/jUUlqxDBQdQ/0.jpg" width=300 alt="PumpX2 Alpha for Wear OS - December 2022" title="PumpX2 Alpha for Wear OS - December 2022" />
-</a>
-</td>
-</tr></table>
+## Docs
 
-### Phone Screenshots
-<div>
-<img src="https://user-images.githubusercontent.com/192620/213893772-d1fcd8e7-7e7f-41d3-ad47-3e856dfdeb93.png" alt="App home screen" title="App home screen" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893867-2e08401f-ca06-4cdc-8a32-9ac2a0cc1d3b.png" alt="Bolus window" title="Bolus window" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893870-9a3954db-7482-458f-955a-16e2f13a99d1.png" alt="Bolus correction" title="Bolus correction" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893894-a2e63958-3934-47cc-86f2-6eaa6d1212c9.png" alt="Bolus delivery" title="Bolus delivery" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893904-13b715cf-2bfa-46fb-b527-b641a4691ffa.png" alt="Bolus notification" title="Bolus notification" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893911-fac52b14-50f3-40ab-96ea-aacd9fedd63f.png" alt="Bolus cancellation" title="Bolus cancellation" height=450 />
-<img src="https://user-images.githubusercontent.com/192620/213893923-152b07c7-3de3-45c0-b9d5-0c0d83a8af8b.png" alt="Bolus cancelled" title="Bolus cancelled" height=450 />
-</div>
+| | |
+|---|---|
+| [The app](https://harmonichq.github.io/android/screens.html) | Every screen, with pictures |
+| [How it works](https://harmonichq.github.io/android/how-it-works.html) | The pump link, glucose sources and what runs at each reading |
+| [The forecast](https://harmonichq.github.io/android/forecast.html) | The model, its fitted values and how close it is |
+| [Suggestions](https://harmonichq.github.io/android/suggestions.html) | The bolus rule, Carbs needed, carbs on board and the insulin curve |
+| [Safety](https://harmonichq.github.io/android/safety.html) | What can deliver insulin and what stops a suggestion |
+| [Build and install](https://harmonichq.github.io/android/build.html) | Building from source |
 
-### Wear OS Screenshots
+The pictures are drawn by the app's own screens from real pump and sensor history, with the dates changed.
 
-![App home screen](https://user-images.githubusercontent.com/192620/206879718-91b90287-dbad-4a9d-9905-a43144025a0c.png)
-![Selecting bolus units](https://user-images.githubusercontent.com/192620/206879726-5c13adad-0c05-4786-8e1a-b4bd63faae7f.png)
-![Selecting bolus carbs](https://user-images.githubusercontent.com/192620/206879731-cc83616b-d4f2-4f06-97ae-0577ebe30d94.png)
-![Delivering a bolus](https://user-images.githubusercontent.com/192620/206879740-0f0b2a03-8b9d-4c63-b806-a19b23c44675.png)
-![Delivering a bolus](https://user-images.githubusercontent.com/192620/206879749-5b6f6e32-2573-4f7d-acb4-b18448a5d880.png)
-![Delivering a bolus](https://user-images.githubusercontent.com/192620/206879759-6ec60327-8d6a-45ae-9f94-4900dbbbc6cd.png)
-
-
-## Setup
-
-### Installing APK via GitHub Releases
-
-**This is the recommended installation option.**
-
-1. On the right-hand side of the GitHub page for ControlX2, select ["Releases"](https://github.com/jwoglom/controlX2/releases)
-2. Under the most recent release, download the `mobile-release.apk` file for the phone application, and optional `wear-release.apk` file for the Wear OS application.
-3. Install the APK file on your device(s).
-
-### Installing APK via GitHub Actions
-
-1. [Open this link to view the most recent GitHub Actions runs to the `main` branch.](https://github.com/jwoglom/controlX2/actions?query=branch%3Amain)
-2. Select the most recent entry from the list.
-3. Download the `mobile-release.apk` file for the phone application, and optional `wear-release.apk` file for the Wear OS application.
-<img width="400" alt="image" src="https://user-images.githubusercontent.com/192620/213935162-84dc8b92-4131-497c-8c0b-bdd6a08df8f0.png">
-4. Install the APK file on your device(s).
-
-### Building from source
-Clone the repo, open in Android Studio, and build the module for:
-
-* `mobile` - Android phone application (Harmonic; the Wear OS app was removed, see `docs/HARMONIC.md`)
-
-Enable ADB debugging on your phone or watch and then select "Run" using the correct module:
-<img width="350" alt="Screenshot of Android Studio" src="https://user-images.githubusercontent.com/192620/213927714-8338cda1-0b36-4023-9f21-8b84cf8fc7a5.png">
-
-### Building with local PumpX2
-Clone the PumpX2 repository and publish it to the local Maven repository. You can do this with:
+## Build
 
 ```bash
-$ git clone https://github.com/jwoglom/pumpx2
-$ cd pumpx2
-$ ./gradlew build
-$ ./gradlew publishToMavenLocal 
+git clone https://github.com/harmonichq/android
+cd android
+./gradlew :mobile:installDebug
 ```
 
-The PumpX2 library files will be published to `$HOME/.m2/repository/com/jwoglom/pumpx2/`.
+You need JDK 17 or later, the Android SDK and a phone on Android 8 or later. More in [Build and install](https://harmonichq.github.io/android/build.html).
 
-Then, set the `use_local_pumpx2` Gradle property `true` in either your command-line execution with `./gradlew build -Duse_local_pumpx2=true`,
-or edit your `local.properties` file for it to be reflected in Android Studio.
+## Building with a local PumpX2
 
-If the PumpX2 libraries are rebuilt, either bump the version number in both PumpX2 and ControlX2's gradle
-configurations or run `./gradlew build --refresh-dependencies` in ControlX2. Otherwise, if the version
-number was not bumped, rebuilding ControlX2 may still use a cached version of the old code from that version.
-
-## Roborazzi snapshot baselines
-
-Harmonic's screens in `harmonic-ui` use Roborazzi and write golden images under `harmonic-ui/src/test/snapshots/roborazzi/`.
-
-Record snapshots with:
+Publish PumpX2 to your local Maven repository, then build with `use_local_pumpx2` set:
 
 ```bash
-./gradlew :harmonic-ui:recordRoborazziDebug
+git clone https://github.com/jwoglom/pumpx2 && cd pumpx2 && ./gradlew build publishToMavenLocal
 ```
 
-When UI changes are intentional, update baselines in the same PR:
+```bash
+./gradlew build -Duse_local_pumpx2=true
+```
 
-1. Re-run the record tasks.
-2. Review changed snapshot PNG files.
-3. Commit updated baselines together with the UI/code changes.
+Or set `use_local_pumpx2=true` in `local.properties` for Android Studio. After rebuilding PumpX2 at the same version, run `./gradlew build --refresh-dependencies` so the cached copy is replaced.
 
-Roborazzi diff/actual report artifacts should remain untracked; `.gitignore` is configured for that.
+## For contributors
+
+- [`docs/HARMONIC.md`](docs/HARMONIC.md): how this fork stays compatible with ControlX2, and the working rules.
+- [`AGENTS.md`](AGENTS.md): the repository guide.
+- [`docs/adr/`](docs/adr): decision records. [`docs/research/`](docs/research): the forecast research.
+- The docs site is in [`site/`](site) and publishes from `main`.
+- Screen pictures are Roborazzi baselines under `harmonic-ui/src/test/snapshots/roborazzi/`. Record them with `./gradlew :harmonic-ui:recordRoborazziDebug` and commit changed pictures with the change that caused them.
+
+## Credits and licence
+
+GPLv3. Harmonic is a fork of [ControlX2](https://github.com/jwoglom/controlX2) and talks to the pump through [PumpX2](https://github.com/jwoglom/pumpx2), both by jwoglom. The G7 sign-on is ported from [xDrip+](https://github.com/NightscoutFoundation/xDrip). Parts of the suggestion rule are copied from [OpenAPS oref0](https://github.com/openaps/oref0).

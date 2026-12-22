@@ -1,0 +1,48 @@
+---
+title: Safety
+nav_order: 6
+---
+
+# Safety
+
+{: .warning }
+Harmonic is experimental. It is not a medical device and has no regulatory approval. It can deliver insulin through a real pump. Use it only if you understand it and accept the risk.
+
+## What can deliver insulin
+
+Three things, each started by a tap:
+
+- **Bolus**, on Now: you type the dose and confirm it.
+- **Deliver**, on a suggestion: sends the amount shown, on Now or from the notification.
+- **Pre-bolus and Finish**: the Bolus panel with a lower target.
+
+Nothing else sends insulin. Harmonic sets no temp basal and changes no pump setting. Control-IQ keeps running on the pump as it always does.
+
+## What cannot
+
+The forecast and the suggestion rules live in two modules that cannot reach the pump or the bolus layer. They take readings and history and return numbers. Nothing that sends a pump command depends on either.
+
+## One bolus, sent once
+
+- A request goes to the pump at most once. Try again is a new request.
+- One bolus at a time across the whole pump. A new one is refused while another is sending, running or unanswered.
+- A result reads Sent only when the pump accepted the bolus or shows it running. Anything uncertain reads No answer, with Check again, which only reads the pump.
+- A request older than 60 seconds is dropped before the message that delivers insulin.
+- Every request is written to disk before the pump is asked anything, so a crash cannot repeat one.
+
+## Limits on a suggestion
+
+- **Max on board**: no suggestion once the pump's insulin on board reaches it (10 U until changed).
+- **Largest**: one suggestion is at most this many minutes of basal (30 until changed).
+- **Half at a time**: a suggestion is half of what is missing.
+- **Ten minutes**: Deliver sends nothing once its reading is over ten minutes old.
+- **Still current**: if a new reading changed the amount, Deliver shows the new amount and sends nothing.
+- **Sleep**: while Control-IQ's Sleep is on, suggestions show on Now and send no notification.
+
+The full list of what stops a suggestion is under [Suggestions]({% link suggestions.md %}#when-nothing-is-suggested).
+
+## What Harmonic does not do
+
+- No glucose alarms. The pump's own alerts stay your alarms.
+- No dosing without a tap, with any setting.
+- No changes to the pump's profile.
