@@ -222,6 +222,7 @@ class HistoryLogFetcher(
                 triggerRange(it.first, it.last, failedBefore)
             }
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, fetched $missingIdsTotal")
+            com.harmonichq.android.HarmonicSuggestions.historyStored() // Harmonic (#177): the pump may have rejected the reading a live suggestion stands on, also when the rest could not be stored
             // Harmonic (#179): a fetch that could not store a record has not asked for them all; one that could says whether history is whole.
             if (HistoryFile.failedWrites != failedBefore) return@launch
             if (shouldContinue()) {
@@ -231,7 +232,6 @@ class HistoryLogFetcher(
             // Harmonic (#175): the pump's records are not trusted to be readable, and must not stop the fetch.
             // One cut off has not asked for every missing record; the next connection's will.
             try { if (shouldContinue()) forecastRecord?.update(askedFrom = startId) } catch (e: Exception) { Timber.e(e, "HistoryLogFetcher: forecast record failed") }
-            com.harmonichq.android.HarmonicSuggestions.historyStored() // Harmonic (#177): the pump may have rejected the reading a live suggestion stands on
             val finalDbCount = historyLogRepo.getCount(pumpSid).firstOrNull() ?: 0
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, ${finalDbCount - dbCount} actual: $dbCount -> $finalDbCount")
         }

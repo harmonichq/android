@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.database.sqlite.SQLiteFullException
 import android.os.Handler
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
@@ -18,6 +19,7 @@ import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.history.BadHistory
+import com.harmonichq.history.HistoryFile
 import com.harmonichq.oref.Bolus
 import com.harmonichq.oref.CarbsReq
 import com.harmonichq.oref.ForecastAnswer
@@ -167,7 +169,7 @@ class HarmonicSuggestionsTest {
     private fun pumpTime() = 900_000_000L + Duration.between(FIRST, now).seconds
 
     @Before fun setUp() {
-        forgetDatabase()
+        BadHistory.newProcess()
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Prefs(app).setInsulinDeliveryActions(true)
         requests = BolusRequests.open(folder.newFolder(), pump)
@@ -212,13 +214,7 @@ class HarmonicSuggestionsTest {
         requests.onPumpMessage(noBolus())
         HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
         drawn()
-        forgetDatabase()
-    }
-
-    /** The app keeps one open database for its life; each test has its own files. */
-    private fun forgetDatabase() = HistoryLogDatabase::class.java.getDeclaredField("INSTANCE").apply { isAccessible = true }.let { field ->
-        (field.get(null) as HistoryLogDatabase?)?.close()
-        field.set(null, null)
+        BadHistory.newProcess()
     }
 
     private fun switches(on: Boolean) = HarmonicSuggestions.settings(app).run { turnBoluses(on); turnCarbs(on) }
@@ -479,7 +475,7 @@ class HarmonicSuggestionsTest {
             press(dose!!, "Deliver")
             until("Not sent said") { notSent != null }
             BadHistory.newProcess()
-            bad.file.delete() // the reading opened one
+            bad.file.delete() // the reading opened one, to look for its rejection
             bad.newer()
             open()
             until("history said") { posted("Pump history is unavailable") != null }
@@ -654,7 +650,7 @@ class HarmonicSuggestionsTest {
     }
 
     /** Fetches a made-up pump's one new record: that it rejected the reading its sensor took at [sensor] on its clock. */
-    private fun fetchRejection(seq: Long, sensor: Long) = runBlocking(Dispatchers.IO) {
+    private fun fetchRejection(seq: Long, sensor: Long, afterwards: suspend () -> Unit = {}) = runBlocking(Dispatchers.IO) {
         val sid = Prefs(app).currentPumpSid()
         val record = ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN).putShort(428).putInt(pumpTime().toInt()).putInt(seq.toInt())
             .putShort(16, 200).putInt(18, sensor.toInt()).array()
@@ -662,7 +658,10 @@ class HarmonicSuggestionsTest {
         fetcher = HistoryLogFetcher(
             historyLogRepo = HistoryLogRepo(HistoryLogDatabase.getDatabase(app).historyLogDao()),
             pumpSid = sid,
-            commandSender = { _, _ -> fetcher.onStreamResponse(HistoryLogParser.parse(record)) },
+            commandSender = { _, _ ->
+                fetcher.onStreamResponse(HistoryLogParser.parse(record))
+                afterwards()
+            },
             requestDelayMs = 0,
             pollIntervalMs = 1,
         )
@@ -766,6 +765,15 @@ class HarmonicSuggestionsTest {
         until("the dose shown") { dose != null }
         assertEquals(1, asked.get())
         assertEquals("nor the pump", 1, pumpAsked.get())
+    }
+
+    /** The phone's storage fills up just after the rejection is kept (#179): the fetch ends early, and the rejection still counts. */
+    @Test fun `a rejection counts though the fetch could not store the rest`() {
+        reading()
+        fetchRejection(1, pumpTime()) { runCatching { HistoryFile.writing { throw SQLiteFullException("made up") } } }
+        until("the suggestion gone") { dose == null }
+        drawn()
+        assertNull(HarmonicSuggestions.shown)
     }
 
     private companion object {

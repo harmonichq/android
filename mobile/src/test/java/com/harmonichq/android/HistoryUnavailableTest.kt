@@ -309,11 +309,11 @@ class HistoryUnavailableTest {
         val now = Instant.now()
         val file = HarmonicData.storeFile(context)
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            db.execSQL("create table bolus_events (seq_num integer, t text, insulin real, carbs real)")
-            db.execSQL("create table basal_events (seq_num integer, t text, duration_mins real, basal_rate real)")
+            db.execSQL("create table bolus_events (seq_num integer, t text, insulin real, carbs real, requested_insulin real)")
+            db.execSQL("create table basal_events (seq_num integer, t text, duration_mins real, basal_rate real, profile_basal_rate real)")
             db.execSQL("create table carb_entries (t text, grams real)")
             db.execSQL("create table profile_settings (captured_at text, segments_json text, dia_min real, idp integer, active_idp integer)")
-            db.execSQL("insert into bolus_events values (5, ?, 2.0, 0)", arrayOf(wall(now - Duration.ofHours(3))))
+            db.execSQL("insert into bolus_events values (5, ?, 2.0, 0, 2.0)", arrayOf(wall(now - Duration.ofHours(3))))
             db.execSQL("insert into profile_settings values (?, '[[0, 1.0, 50, 10, 120]]', 300, 1, 1)", arrayOf(wall(now - Duration.ofDays(1))))
         }
         // Measured all along since before the oldest record oref0 counts, so each can be dated.

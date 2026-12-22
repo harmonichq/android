@@ -75,7 +75,7 @@ class AdvisorHistoryTest {
     private fun synced(yes: Boolean) = HarmonicData::class.java.getDeclaredField("pumpHistoryStoredAt").apply { isAccessible = true }
         .set(HarmonicData, if (yes) HistoryFile.failedWrites else null)
 
-    /** The same for the glucose feed's store. */
+    /** The glucose feed keeps one open store for its life; each test has its own. */
     private fun forgetReadings() = Glucose::class.java.getDeclaredField("store").apply { isAccessible = true }.set(null, null)
 
     private fun store(write: (SQLiteDatabase) -> Unit) = SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(app), null).use(write)

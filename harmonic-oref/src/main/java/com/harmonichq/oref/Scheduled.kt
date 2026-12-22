@@ -18,9 +18,11 @@ internal data class Scheduled(
         /**
          * By the whole minute of the day in this process's zone. Null when no segment covers it, or the
          * day's last one has no basal, which oref0 takes for a broken schedule (profile/basal.js lines 15 to 19).
+         * Null too when any segment has a value that is not a finite number: the profile is the pump's data.
          */
         fun at(time: Instant, profile: PumpProfile): Scheduled? {
             val s = profile.segmentAt(time.atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute }) ?: return null
+            if (profile.segments.any { !it.basalRate.isFinite() || !it.isf.isFinite() || !it.targetBg.isFinite() }) return null
             if (profile.segments.last().basalRate == 0.0) return null
             // profile/targets.js lines 70 to 81: a target under 20 is taken for mmol/L.
             val target = if (s.targetBg < 20) s.targetBg * 18 else s.targetBg

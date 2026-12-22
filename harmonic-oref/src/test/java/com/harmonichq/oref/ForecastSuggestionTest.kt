@@ -149,6 +149,23 @@ class ForecastSuggestionTest {
         assertEquals(Stop.GLUCOSE_LOW, at(60.0)) // the low threshold itself
     }
 
+    /** To a tenth of a minute: 12.0 old and 5.0 ahead are allowed. */
+    @Test
+    fun aReadingOverTwelveMinutesOldOrOverFiveAheadIsStopped() {
+        fun aged(seconds: Long) = inputs().copy(now = newest.plusSeconds(seconds))
+        amount(aged(720))
+        assertEquals(Stop.READING_AGE, stop(aged(726)))
+        amount(aged(-300))
+        assertEquals(Stop.READING_AGE, stop(aged(-306)))
+    }
+
+    @Test
+    fun aRiseOverAFifthOfGlucoseIsAJump() {
+        fun risenFrom(mgdl: Double) = inputs(readings(100).map { it.copy(mgdl = if (it.time == newest) 200.0 else mgdl) })
+        amount(risenFrom(160.0)) // 40 is a fifth of 200
+        assertEquals(Stop.GLUCOSE_JUMPED, stop(risenFrom(159.0)))
+    }
+
     /** After the reading's own checks, and before what the forecast says. */
     @Test
     fun aReadingThatAsksForCarbsStopsIt() {
