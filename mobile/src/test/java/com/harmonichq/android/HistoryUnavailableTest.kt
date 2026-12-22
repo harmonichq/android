@@ -359,7 +359,8 @@ class HistoryUnavailableTest {
             assertEquals("Could not read the pump's history", ask().exceptionOrNull()?.message)
             bad.diskFull(db, false)
             runBlocking { repo.insert(record(1, 26)) }
-            assertEquals(State.Open(written = true), HistoryFile.state.value)
+            BadHistory.fetched()
+            assertEquals(State.Open(), HistoryFile.state.value)
             assertEquals("Could not read the pump's history", ask().exceptionOrNull()?.message)
             stored(true)
             assertNull(ask().exceptionOrNull())
@@ -423,9 +424,9 @@ class HistoryUnavailableTest {
         assertEquals(emptyList<String>(), notice())
     }
 
-    /** The file opens at each start while the disk is full, so only a stored record ends it. */
+    /** The file opens at each start while the disk is full, so only a fetch that stores every record ends it. */
     @Test
-    fun itSaysAFullDiskOnceAcrossRestartsUntilARecordIsStored() {
+    fun itSaysAFullDiskOnceAcrossRestartsUntilEveryRecordIsStored() {
         fun failToStore(seqId: Long) {
             bad.diskFull(HistoryLogDatabase.getDatabase(context), true)
             assertThrows(SQLiteException::class.java) { runBlocking { repo.insert(record(seqId, 200_000)) } }
@@ -443,12 +444,14 @@ class HistoryUnavailableTest {
 
         bad.diskFull(HistoryLogDatabase.getDatabase(context), false)
         runBlocking { repo.insert(record(1, 26)) }
+        BadHistory.fetched()
         settle(300)
         failToStore(2)
         assertEquals("a failure after it worked is a new one", listOf("Pump history is unavailable"), notice())
 
         bad.diskFull(HistoryLogDatabase.getDatabase(context), false)
         runBlocking { repo.insert(record(2, 26)) }
+        BadHistory.fetched()
         settle(300)
         assertEquals("taken away while the app runs", emptyList<String>(), notice())
     }

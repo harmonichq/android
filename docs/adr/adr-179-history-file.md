@@ -14,9 +14,10 @@ History is a record. Nothing in front of a bolus reads it, and the pump can be a
 2. **A damaged file is renamed beside itself, with its journals, and an empty one starts.** No build can read it, and the ordinary history fetch fills the new one from the pump. It is never deleted. A newly opened file is checked once (`quick_check`), because Android notices damage only where it reads (21 to 36 ms for 200,000 records on an emulator). A check that fails for any other reason is not damage.
 3. **Any other file that will not open is left as it is, and history is kept in memory until the app starts again.** A newer version's file, a failed upgrade and a full disk are not damage: another build, or the same one with room, can open the file. Setting it aside would split a good history over two files that something would later have to merge.
 4. **The file is tried once per start.** There is no retry while the app runs.
-5. **A record that cannot be written marks history unavailable** until every record that failed is stored. The history fetch asks the pump for them again. The pump service logs the failure and goes on.
-6. **The advisor suggests nothing unless history is ready** (`HarmonicData.pumpHistoryReady`): the file is open, it has records, the last sync wrote them to the engine's store, and no record has failed to be stored since. The advisor reads that store, which looks the same when nothing new can reach it, so without this it would work from an old record of boluses.
-7. **The app says it once**, in a notification ("Pump history notice" in `docs/design/harmonic-app.md`).
+5. **A record that cannot be written marks history unavailable** until a history fetch has asked the pump for every missing record and has them. The pump service logs the failure and goes on, and that fetch asks for no more: the next one starts at the pump's next status. Records still missing after three such fetches are taken as gone from the pump.
+6. **That records are missing is remembered across restarts**, also when history was kept in memory or a damaged file was set aside. The mark is the name of an empty file beside the history, `.whole` or `.missing`: a full disk takes no more data, so a changed preference would be lost, but it still renames a file (checked on an emulator with its disk filled).
+7. **The advisor suggests nothing unless history is ready** (`HarmonicData.pumpHistoryReady`): the file is open, it has records and is not known to lack any, the last finished sync wrote them to the engine's store, and no record has failed to be stored since. The advisor reads that store, which looks the same when nothing new can reach it, so without this it would work from an old record of boluses.
+8. **The app says it once**, in a notification ("Pump history notice" in `docs/design/harmonic-app.md`).
 
 The pairing is in the app's preferences and Android's Bluetooth settings, not in this file.
 
@@ -25,5 +26,5 @@ The pairing is in the app's preferences and Android's Bluetooth settings, not in
 * While history is in memory, each start asks the pump for its recent records again, and records older than the pump keeps are not shown.
 * A failed upgrade keeps the advisor off until a fixed build is installed. That is the safe side.
 * Damage that appears while the file is open ends the query that meets it, which can end the process once. The file is set aside at that moment, so the next start is clean.
-* Suggestions wait for the first sync after a start.
+* Suggestions wait for the first sync after a start. After a full disk, a run in memory or a damaged file they also wait for the pump's missing records and a sync after them.
 * Files set aside stay until someone removes them.

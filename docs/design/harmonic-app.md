@@ -586,7 +586,7 @@ Pump history is a record the pump connection and boluses do not need. When the p
 - Channel: its own, named Pump history, of low importance: it shows in the shade with no sound or vibration, and he can raise it himself. On this phone only, so it never reaches the watch.
 - Once per failure, remembered across restarts; with notifications off, it is said once they are on and the app starts again. The same failure after history worked in between is a new one.
 - He can swipe it away. Tap opens the app. No buttons.
-- Unavailable goes as soon as history is available again, also while the app runs: for a full disk, when the records it could not store are stored (after a restart, when any record is). Damaged goes at the next start.
+- Unavailable goes as soon as history is available again, also while the app runs: for a full disk, when a fetch has the pump's missing records, also after a restart. Damaged goes at the next start.
 
 ### Approved screens
 - The notification, every case under Words — locked 2026-12-21

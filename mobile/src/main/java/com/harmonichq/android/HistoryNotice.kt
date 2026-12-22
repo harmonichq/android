@@ -18,7 +18,7 @@ import com.jwoglom.controlx2.R
  * Says once that pump history is unavailable, or that a damaged one was started again (#179). What
  * it said is remembered across restarts, so the same failure is not said at every start. An
  * unavailable history is forgotten, and its notification taken away, when history works again: when
- * it opens, or for a full disk when records are stored again, since the file opens at every start.
+ * it opens, or for a full disk when the pump's records are all stored, since the file opens at every start.
  */
 class HistoryNotice(private val context: Context) {
     private val prefs = context.getSharedPreferences("harmonic-history", Context.MODE_PRIVATE)
@@ -38,7 +38,7 @@ class HistoryNotice(private val context: Context) {
                     prefs.edit().putString(DAMAGE_SAID, damaged).apply()
                     damageShown = true
                 }
-                if (prefs.getString(SAID, null) == Why.CANNOT_WRITE.name && !state.written) return
+                if (prefs.getString(SAID, null) == Why.CANNOT_WRITE.name && !state.whole) return
                 prefs.edit().remove(SAID).apply()
                 if (!damageShown) manager.cancel(ID)
             }
@@ -78,7 +78,7 @@ class HistoryNotice(private val context: Context) {
 
     private companion object {
         const val CHANNEL = "harmonic-history"
-        const val ID = 5303
+        const val ID = 5304 // 5301 to 5303 are the suggestions' own
         const val SAID = "said"
         const val DAMAGE_SAID = "damageSaid"
         const val STILL_WORKS = "The pump connection and boluses still work. Suggested boluses are off until history is back."

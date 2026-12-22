@@ -83,7 +83,7 @@ class HistoryFileTest {
 
         BadHistory.newProcess()
         assertEquals(3L, repo.getCount(SID).first())
-        assertEquals(State.Open(), HistoryFile.state.value)
+        assertEquals("what was kept in memory is not in the file", State.Open(whole = false), HistoryFile.state.value)
     }
 
     private fun assertSetAsideAndStartedAgain() {
@@ -91,11 +91,13 @@ class HistoryFileTest {
         assertStartsEmptyAndWorks()
         val kept = bad.setAside.single()
         assertTrue("kept whole", kept.length() >= size)
-        assertEquals(State.Open(damaged = kept, written = true), HistoryFile.state.value)
+        assertEquals(State.Open(damaged = kept, whole = false), HistoryFile.state.value)
 
         BadHistory.newProcess()
         runBlocking { assertEquals(7L, repo.getLatest(SID).first()!!.seqId) }
-        assertEquals("the kept file is still named", State.Open(damaged = kept), HistoryFile.state.value)
+        assertEquals("the kept file is still named", State.Open(damaged = kept, whole = false), HistoryFile.state.value)
+        BadHistory.fetched()
+        assertEquals(State.Open(damaged = kept), HistoryFile.state.value)
     }
 
     @Test
@@ -108,21 +110,58 @@ class HistoryFileTest {
 
     @Test fun aFileWithADamagedPageIsSetAside() { bad.damagedPage(); assertSetAsideAndStartedAgain() }
 
-    @Test
-    fun historyIsUnavailableUntilEveryRecordThatFailedIsStored(): Unit = runBlocking {
-        repo.insert(record(1))
-        assertEquals(State.Open(written = true), HistoryFile.state.value)
-        val failed = HistoryFile.failedWrites
+    private fun failToStore(seqId: Long) {
         bad.diskFull(db, true)
-        assertThrows(SQLiteException::class.java) { runBlocking { repo.insert(record(2, ByteArray(200_000))) } }
+        assertThrows(SQLiteException::class.java) { runBlocking { repo.insert(record(seqId, ByteArray(200_000))) } }
+        bad.diskFull(db, false)
+    }
+
+    @Test
+    fun historyIsUnavailableUntilAFetchHasEveryRecord(): Unit = runBlocking {
+        repo.insert(record(1))
+        assertEquals(State.Open(), HistoryFile.state.value)
+        val failed = HistoryFile.failedWrites
+        failToStore(2)
         assertEquals(State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
         assertEquals(failed + 1, HistoryFile.failedWrites)
 
-        bad.diskFull(db, false)
         repo.insert(record(3))
+        BadHistory.fetched(lacking = true)
         assertEquals("record 2 is still missing", State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
         repo.insert(record(2))
-        assertEquals(State.Open(written = true), HistoryFile.state.value)
+        HistoryFile.fetched(lacking = false, failedBefore = failed)
+        assertEquals("a fetch in which a record failed", State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
+        BadHistory.fetched()
+        assertEquals(State.Open(), HistoryFile.state.value)
+    }
+
+    @Test
+    fun missingRecordsAreRememberedAcrossRestarts(): Unit = runBlocking {
+        repo.insert(record(1))
+        failToStore(2)
+        repeat(2) {
+            BadHistory.newProcess()
+            assertEquals(1L, repo.getCount(SID).first())
+            assertEquals(State.Open(whole = false), HistoryFile.state.value)
+        }
+        BadHistory.fetched()
+        assertEquals(State.Open(), HistoryFile.state.value)
+        BadHistory.newProcess()
+        repo.getCount(SID).first()
+        assertEquals(State.Open(), HistoryFile.state.value)
+    }
+
+    /** A record the pump no longer has must not keep history from being used for good. */
+    @Test
+    fun recordsAskedForThreeTimesInVainAreGone(): Unit = runBlocking {
+        repo.insert(record(1))
+        failToStore(2)
+        repeat(2) {
+            BadHistory.fetched(lacking = true)
+            assertEquals(State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
+        }
+        BadHistory.fetched(lacking = true)
+        assertEquals(State.Open(), HistoryFile.state.value)
     }
 
     /** As when a query meets damage while the app runs, and the next one starts the file again. */
@@ -133,14 +172,14 @@ class HistoryFileTest {
             override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
         }).build())
         helper.writableDatabase
-        assertThrows(SQLiteException::class.java) { runBlocking { HistoryFile.writing(1) { throw SQLiteException("made up") } } }
+        assertThrows(SQLiteException::class.java) { runBlocking { HistoryFile.writing { throw SQLiteException("made up") } } }
 
         helper.close()
         helper.writableDatabase
         assertEquals(State.Unavailable(Why.CANNOT_WRITE), HistoryFile.state.value)
 
-        HistoryFile.writing(1) {}
-        assertEquals(State.Open(written = true), HistoryFile.state.value)
+        BadHistory.fetched()
+        assertEquals(State.Open(), HistoryFile.state.value)
         helper.close()
     }
 }

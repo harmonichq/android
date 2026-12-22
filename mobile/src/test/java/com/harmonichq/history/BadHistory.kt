@@ -70,6 +70,9 @@ class BadHistory(context: Context) {
     }
 
     companion object {
+        /** A fetch asked the pump for every missing record, and has them all or is still [lacking] some. */
+        fun fetched(lacking: Boolean = false) = HistoryFile.fetched(lacking, HistoryFile.failedWrites)
+
         /** The made-up pump's number: "tslim X2 ***12345". */
         const val SID = 12345
 
@@ -82,8 +85,7 @@ class BadHistory(context: Context) {
             @Suppress("UNCHECKED_CAST")
             (HistoryFile::class.java.getDeclaredField("current").apply { isAccessible = true }.get(HistoryFile) as MutableStateFlow<HistoryFile.State>)
                 .value = HistoryFile.State.NotOpened
-            @Suppress("UNCHECKED_CAST")
-            (HistoryFile::class.java.getDeclaredField("unwritten").apply { isAccessible = true }.get(HistoryFile) as MutableSet<Long>).clear()
+            HistoryFile::class.java.getDeclaredField("inVain").apply { isAccessible = true }.setInt(HistoryFile, 0)
         }
     }
 }

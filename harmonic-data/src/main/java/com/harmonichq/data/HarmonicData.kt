@@ -141,11 +141,16 @@ object HarmonicData {
                 try {
                     pumpSid()?.let { sid ->
                         prefs(app).edit().putInt("pumpSid", sid).apply()
-                        val failedWrites = HistoryFile.failedWrites // before the state, which changes first
-                        val readable = HistoryFile.state.value !is HistoryFile.State.Unavailable
-                        pumpHistoryStoredAt = null
-                        syncPumpHistory(app, historyLogRepo, sid)
-                        if (readable && historyLogRepo.getLatest(sid).first() != null) pumpHistoryStoredAt = failedWrites
+                        try {
+                            val hasRecords = historyLogRepo.getLatest(sid).first() != null // first: it opens the file
+                            val failedWrites = HistoryFile.failedWrites // before the state, which changes first
+                            val whole = (HistoryFile.state.value as? HistoryFile.State.Open)?.whole == true
+                            syncPumpHistory(app, historyLogRepo, sid)
+                            pumpHistoryStoredAt = failedWrites.takeIf { hasRecords && whole }
+                        } catch (e: Exception) {
+                            pumpHistoryStoredAt = null
+                            throw e
+                        }
                         captureSettings(app, historyLogRepo, sid, readSettings)
                     }
                     syncGlucose(app)
@@ -157,14 +162,14 @@ object HarmonicData {
         }
     }
 
-    /** [HistoryFile.failedWrites] as the last sync began, if it wrote the pump's history to the store; null if it did not. */
+    /** [HistoryFile.failedWrites] as the last finished sync began, if it wrote a whole pump history to the store; null if it did not. */
     @Volatile private var pumpHistoryStoredAt: Int? = null
 
     /**
-     * Whether the store holds the pump's history as the last sync found it (#179): the history file
-     * is open, has records, that sync wrote them, and no record has failed to be stored since. What
-     * suggests a dose works from history only while it is, since the store looks the same when
-     * nothing new can reach it.
+     * Whether the store holds the pump's history as the last finished sync found it (#179): the
+     * history file is open, has records and is not known to lack any, that sync wrote them, and no
+     * record has failed to be stored since. What suggests a dose works from history only while it is,
+     * since the store looks the same when nothing new can reach it.
      */
     val pumpHistoryReady: Boolean
         get() = HistoryFile.state.value is HistoryFile.State.Open && pumpHistoryStoredAt == HistoryFile.failedWrites
