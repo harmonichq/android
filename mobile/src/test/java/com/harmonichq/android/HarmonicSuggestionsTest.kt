@@ -15,6 +15,8 @@ import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
+import com.harmonichq.history.BadHistory
+import com.harmonichq.oref.Bolus
 import com.harmonichq.oref.CarbsReq
 import com.harmonichq.oref.Glucose
 import com.harmonichq.oref.Oref0Inputs
@@ -22,9 +24,12 @@ import com.harmonichq.oref.Oref0Settings
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.oref.Predictions
 import com.harmonichq.oref.ProfileSegment
+import com.harmonichq.oref.PumpLog
 import com.harmonichq.oref.PumpProfile
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
+import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
+import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.models.ApiVersion
 import com.jwoglom.pumpx2.pump.messages.models.KnownApiVersion
@@ -45,6 +50,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
@@ -92,6 +98,10 @@ class HarmonicSuggestionsTest {
     private lateinit var sources: HarmonicSuggestions.Sources
     @Volatile private var units = 0.3
     @Volatile private var grams = 15
+    /** Why the history could not be read, or null when it can. */
+    @Volatile private var unread: String? = null
+    @Volatile private var counted = emptyList<Bolus>()
+    @Volatile private var last = LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
     private val toPump = CopyOnWriteArrayList<Message>()
@@ -123,7 +133,9 @@ class HarmonicSuggestionsTest {
     private val pump = FakePump()
 
     private fun noBolus() = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
-    private fun lastBolus() = LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)
+    private fun lastBolus() = last
+    /** The pump's clock, which runs with the phone's across every test here. */
+    private fun pumpTime() = 900_000_000L + Duration.between(FIRST, now).seconds
 
     @Before fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
@@ -134,15 +146,17 @@ class HarmonicSuggestionsTest {
             askPump = { _, _ ->
                 whilePumpAsked()
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
-                HarmonicData.pumpClockRead(app, 900_000_000L, now)
+                HarmonicData.pumpClockRead(app, pumpTime(), now)
                 listOf(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus()).forEach(HarmonicSuggestions::onPumpMessage)
             },
+            log = { PumpLog { emptyMap() } },
             inputs = { _, at, _, _ ->
                 whileStoreRead()
-                Oref0Inputs(at, listOf(Glucose(Instant.ofEpochMilli(feed.latest()!!.timeMs), 200.0)), emptyList(), emptyList(), emptyList(),
-                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0, 3.4))
+                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(Oref0Inputs(at, listOf(Glucose(Instant.ofEpochMilli(feed.latest()!!.timeMs), 200.0)), emptyList(), emptyList(), emptyList(),
+                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0, 3.4)))
             },
             ask = {
+                counted = it.boluses
                 asked.incrementAndGet()
                 hold?.await()
                 Oref0Suggestion(units, "made up", 172.0, Predictions(null, null, null, null), 0.62, 200.0, 0.8, 12.0, null, null, emptyList(), if (grams > 0) CarbsReq(grams, 25) else null)
@@ -201,6 +215,27 @@ class HarmonicSuggestionsTest {
         until("both notifications gone") { dose == null && carbs == null }
         assertNull(HarmonicSuggestions.shown)
         assertNull(HarmonicSuggestions.shownCarbs)
+    }
+
+    /** The clocks agree to within ten seconds, so a bolus that just ended can be dated a few seconds ahead (#181). */
+    @Test fun `a bolus the pump dates seconds ahead is counted`() {
+        last = LastBolusStatusV2Response(1, 77, pumpTime() + 5, 4_000, 3, 0, 0, 0, 4_000)
+        reading()
+        assertEquals(listOf(Bolus(now, 4.0)), counted)
+    }
+
+    @Test fun `history that cannot be dated suggests nothing, and compare says why`() {
+        unread = "Could not date the pump's history"
+        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, 0) }
+        until("compared") { result.isCompleted }
+        assertEquals(unread, runBlocking { result.await() }.exceptionOrNull()?.message)
+        val read = AtomicInteger()
+        whileStoreRead = { read.incrementAndGet() }
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("the history read") { read.get() > 0 }
+        drawn()
+        assertEquals(0, asked.get())
+        assertNull(dose)
     }
 
     @Test fun `each alerts once when it starts, then updates silently`() {
@@ -377,6 +412,44 @@ class HarmonicSuggestionsTest {
 
     private val notSent get() = posted("Not sent")
 
+    @Test fun `the pump history notice and Not sent stand side by side, and each goes alone`() {
+        val bad = BadHistory(app)
+        fun open() = runBlocking { HistoryLogRepo(HistoryLogDatabase.getDatabase(app).historyLogDao()).getCount(BadHistory.SID).first() }
+        val following = CoroutineScope(Dispatchers.Main).launch { HistoryNotice(app).follow() }
+        try {
+            refuses = true
+            reading()
+            press(dose!!, "Deliver")
+            until("Not sent said") { notSent != null }
+            BadHistory.newProcess()
+            bad.newer()
+            open()
+            until("history said") { posted("Pump history is unavailable") != null }
+            assertNotNull(notSent)
+
+            BadHistory.newProcess()
+            bad.file.delete()
+            open()
+            until("history's gone") { posted("Pump history is unavailable") == null }
+            assertNotNull("history opening leaves it", notSent)
+
+            BadHistory.newProcess()
+            bad.file.delete()
+            bad.newer()
+            open()
+            until("history said again") { posted("Pump history is unavailable") != null }
+            refuses = false
+            requests.onPumpMessage(noBolus())
+            press(dose!!, "Deliver")
+            until("Not sent gone") { notSent == null }
+            assertNotNull("delivering leaves it", posted("Pump history is unavailable"))
+            until("the second bolus sent") { bolusesSent.size == 2 }
+        } finally {
+            following.cancel()
+            BadHistory.newProcess()
+        }
+    }
+
     /** The ledger's F21 (#162): a refused bolus is said, and the suggestion is still his to deliver. */
     @Test fun `a refused Deliver on the notification says Not sent and keeps the suggestion`() {
         refuses = true
@@ -427,5 +500,9 @@ class HarmonicSuggestionsTest {
         deliver(HarmonicSuggestions.shown!!)
         val kinds = SuggestionRecord.file(app).readLines().map { JSONObject(it) }.filter { it.optString("what") != "carbs" }.map { it.getString("kind") }
         assertEquals(listOf("offered", "notSent"), kinds)
+    }
+
+    private companion object {
+        val FIRST: Instant = Instant.now()
     }
 }

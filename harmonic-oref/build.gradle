@@ -18,6 +18,8 @@ kotlin {
 }
 
 dependencies {
+    // The pump's clock, which dates what the pump delivered (#181).
+    api project(path: ':harmonic-clock')
     implementation 'io.github.dokar3:quickjs-kt:1.1.3'
     implementation 'com.google.code.gson:gson:2.11.0'
     // The version quickjs-kt is built against.
