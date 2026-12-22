@@ -172,8 +172,18 @@ class HistoryUnavailableTest {
         settle()
     }
 
-    private fun send(path: String, data: ByteArray) {
+    /** The service's own thread, where it handles what it sends on to the pump. */
+    private val pumpThread get() = CommService::class.java.getDeclaredField("serviceLooper").apply { isAccessible = true }.get(service) as Looper
+
+    /** [refused] is for a message the service refuses before its own thread sees it. */
+    private fun send(path: String, data: ByteArray, refused: Boolean = false) {
         service.handleMessageReceived(path, data, "test-node")
+        if (!refused) {
+            // Until the service's thread has handled it, however slow the machine: a fixed wait was too short on GitHub (#195).
+            val handled = java.util.concurrent.CountDownLatch(1)
+            android.os.Handler(pumpThread).post { handled.countDown() }
+            assertTrue("the service's thread never handled $path", handled.await(30, java.util.concurrent.TimeUnit.SECONDS))
+        }
         settle(500)
     }
 
@@ -261,9 +271,9 @@ class HistoryUnavailableTest {
         assertBolusesWritten(false)
     }
 
-    private fun sendSigned(signedWith: String) {
+    private fun sendSigned(signedWith: String, refused: Boolean = false) {
         prefs.edit().putString("initiateBolusSecret", "0102030405").commit()
-        send(MessagePaths.TO_SERVER_INITIATE_CONFIRMED_BOLUS, InitiateConfirmedBolusSerializer.toBytes(signedWith, bolus))
+        send(MessagePaths.TO_SERVER_INITIATE_CONFIRMED_BOLUS, InitiateConfirmedBolusSerializer.toBytes(signedWith, bolus), refused)
     }
 
     @Test
@@ -288,7 +298,7 @@ class HistoryUnavailableTest {
         connectWithoutHistory()
         prefs.edit().putBoolean("insulin-delivery-actions", false).commit()
         sendSigned("0102030405")
-        assertTrue(bus.hasMessage(MessagePaths.TO_CLIENT_BOLUS_NOT_ENABLED))
+        assertTrue(why(), bus.hasMessage(MessagePaths.TO_CLIENT_BOLUS_NOT_ENABLED))
         assertBolusesWritten(false)
     }
 
@@ -305,7 +315,7 @@ class HistoryUnavailableTest {
         while (BolusOwner.process.who() != BolusOwner.Who.HARMONIC) { assertTrue(System.currentTimeMillis() < until); Thread.sleep(10) }
 
         assertEquals(Outcome.NOT_SENT, runBlocking { requests.bolus("second-179", now, 5, 0) }.outcome)
-        sendSigned("0102030405")
+        sendSigned("0102030405", refused = true)
         assertBolusesWritten(false)
 
         com.harmonichq.bolus.ControlX2PumpLink.detach()
