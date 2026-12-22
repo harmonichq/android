@@ -83,7 +83,7 @@ runs them while CommService runs.
   suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
   still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
 - Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
-  notification alone, and ends a live one; oref0 is still asked, for its row on Now (#166).
+  notification alone, and ends a live one; oref0 is still asked, for the Forecast row on Now (#166).
 - oref0 is not asked while the pump is not connected, a bolus is requested and
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
@@ -118,10 +118,13 @@ runs them while CommService runs.
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
 - Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
   `files/harmonic-suggestions/runs.jsonl` on the phone, with oref0's answer at that moment.
-- Heading to is oref0's eventual BG; Still needed is its insulinReq. Now's chart draws its
-  insulin-only, carbs and unannounced-meal forecasts, never its zero-basal one, with Forecast on chart on.
-- Its page on Now gives the settings it used, which `Oref0Suggestion.used` carries, and its reason word
-  for word.
+- The Forecast row on Now (#177) shows the bolus suggested, or the carbs oref0 asks for, with Lowest
+  (Harmonic's forecast, 5 to 120 minutes ahead) and oref0's carbs on board. A live card takes its place.
+- The Forecast page behind it adds a short reason, Still needed (or oref0's Heading to and Low in for
+  carbs), and what the answer used: blood sugar, Lowest, target, correction factor and the bolus insulin
+  acting. Of oref0's own it shows only carbs on board; its reason text is not shown.
+- With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast as one dashed line. None of
+  oref0's forecasts is drawn.
 - Carbs needed (#97) is oref0's carbsReq from the same answer, a run of its own with the same
   pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). One he
   dismissed comes back, alerting, when oref0 asks for 10 g more than he dismissed. Its lines in
