@@ -7,7 +7,7 @@ Frames: 360 x 780 dp (Samsung S22), dark theme. The pictures are the dark theme;
 ## Navigation
 - Now — live glucose and pump state; the start destination.
 - Day — one day.
-- Insights — patterns, setting suggestions and changes (the website's Queue and Changes).
+- Insights — tuning, with the setting suggestions; patterns; and changes (the website's Queue and Changes) (amended 2026-12-22, #218: [tuning.md](tuning.md)).
 - Overview — 14, 30 and 90 days.
 - Devices — the sensor and the pump, each with its state and pairing; the pump's details (#139; was Pump, pump status and pairing).
 - Settings — not a tab; an icon in the top app bar.
@@ -15,7 +15,7 @@ Frames: 360 x 780 dp (Samsung S22), dark theme. The pictures are the dark theme;
 ## Screens
 - Now — owns: live glucose (amended 2026-12-20, #124: from the pump, the sensor or Dexcom Share; tapping the reading opens the Devices tab, amended 2026-12-20, #139), insulin on board, the last bolus, the basal rate, starting and canceling a bolus, logging carbs. Not here: pump details and other pump control, which live on Devices; a badge on the Devices tab says something needs him (#139).
 - Day — owns: one day's glucose, insulin and carbs, and the Lows and Rises prompts. Not here: logging carbs, which lives on Now.
-- Insights — owns: ranked patterns and setting suggestions, snoozed items, the change being watched, previous changes.
+- Insights — owns: Tuning, with each setting's suggestions under its bar, and ranked patterns (amended 2026-12-22, #218: [tuning.md](tuning.md); was one ranked list of both), snoozed items, the change being watched, previous changes.
 - Overview — owns: the 14, 30 and 90 day numbers. Nothing to act on.
 - Devices — owns (#139; was Pump): where the reading came from; the sensor's link, session and pairing; the pump's alerts, insulin left, battery, Control-IQ, site and cartridge, active profile, connection and pairing. See Devices below. Read only for the pump: Connor's pump is a t:slim X2, and the app offers it remote bolus and nothing else (`sections/Actions.kt:218`). Not here: bolus, which lives on Now.
 - Settings — owns: app settings, accounts, glossary.
@@ -84,7 +84,7 @@ Amended 2026-12-17 (#59). Each move says where he went.
 - 2026-12-16 Connor, light pass on Day: "I like it". Chart first, then Lows and Rises, Insulin as a card, then the day's list. No key above the chart, no percentages beside the insulin amounts, no basal scale numbers. Sensor gaps, the pattern mark, sleep, suspends and the count on the tab stay. Picture: `mockups/now/d1-day.png`, right.
 - 2026-12-16 Connor, on the Day chart: "have a way to full screen the chart and it includes the key"; upright, not sideways; "you also get the event log along with it", without the insulin stats and the Lows row; "the event log scrolls independently of the chart". Picture: `mockups/now/d2-full.png`.
 - 2026-12-16 Connor, the Day chart opened up: "I like it". A button in the chart's corner opens it; chart and key stay put, the log scrolls under them; X or Back closes it. Picture: `mockups/now/d2-full.png`, right.
-- 2026-12-16 Connor, light pass on Queue with Changes folded in: "I like it". The watched change is a card at the top (setting, old to new, day n of 14), gone when nothing is watched; suggestions follow in rank order, the first open; previous changes and snoozed at the bottom of the list. Glossary words kept. Picture: `mockups/now/u1-queue.png`, right.
+- 2026-12-16 Connor, light pass on Queue with Changes folded in: "I like it". The watched change is a card at the top (setting, old to new, day n of 14), gone when nothing is watched; suggestions follow in rank order, the first open (amended 2026-12-22, #218: setting suggestions sit inside the Tuning section, and the ranked list under it, titled Patterns, holds only patterns: [tuning.md](tuning.md)); previous changes and snoozed at the bottom of the list. Glossary words kept. Picture: `mockups/now/u1-queue.png`, right.
 - 2026-12-16 Connor, an open setting suggestion and the watched change: "I like them". The change shows In range, Below 70, Above 180 and Mean; GMI and the reading count are left out. Done still means he made the change on the pump; it changes nothing itself. Picture: `mockups/now/u2-open.png`.
 - 2026-12-16 Connor, on the name Queue: "let's go with insights in the light bulb". The tab and its title are Insights, with a light bulb icon. Pictures drawn earlier may still say Queue. Picture: `mockups/now/n1-name.png`, left.
 - 2026-12-16 Connor, light pass on Overview: "I like it". In range leads with its bar and ranges in one card; Mean, GMI and CV; no separate Below 70 and Above 180; no key or meal bars on the glucose profile. Basal estimate, Meal size, Insulin summary and Bolus review follow in the same cards. Picture: `mockups/now/o1-overview.png`, right.
