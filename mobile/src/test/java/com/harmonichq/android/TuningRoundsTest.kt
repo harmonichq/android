@@ -110,7 +110,7 @@ class TuningRoundsTest {
     /** As the app has them after each start. */
     private fun newProcess() {
         controlIq = ControlIqWatch(ControlIqWatch.file(app), { connected }, { now }, { Duration.between(present - Duration.ofDays(3), now) + clockSetBack }, { HarmonicData.pumpClock(app) }, {})
-        rounds = TuningRounds(app, controlIq, { at, grams, note -> asCarbsAreLogged(); log(at, grams, note) }, { asClockIsRead(); now })
+        rounds = TuningRounds(app, controlIq, { at, grams, note -> asCarbsAreLogged(); log(at, grams, note) }, { store("delete from carb_entries where id = ?", it) }, { asClockIsRead(); now })
         field(TuningRounds::class.java, "instance").set(null, rounds)
     }
 
@@ -231,6 +231,51 @@ class TuningRoundsTest {
         later(1)
         assertTrue(rounds.start(CARB_RISE_TEST) is Start.Started)
         assertEquals(2, rounds.record.value.rounds.size)
+    }
+
+    // Its own carbs, and an end of its own
+
+    @Test
+    fun `its own carbs can be logged at an earlier time, and taken out again`() = runBlocking {
+        start()
+        later(20)
+        val eaten = now
+        later(10)
+        assertEquals(TuningRounds.Eaten.LOGGED, rounds.logCarbs(15.0, eaten))
+        assertEquals(listOf(eaten to 15.0), round.ownCarbs.map { it.at to it.grams })
+        rounds.takeOutCarbs()
+        follow()
+        assertEquals(emptyList<OwnCarbs>(), round.ownCarbs)
+        assertNull(round.ending)
+        val asKept = rounds.record.value
+        newProcess()
+        assertEquals("the same after a restart", asKept, rounds.record.value)
+    }
+
+    @Test
+    fun `one that ran its course ends then, also when something came after`() {
+        start()
+        later(90)
+        val over = now
+        later(5); answers(on = true); follow()
+        assertEquals(CONTROL_IQ_ON, round.ending?.by)
+        runBlocking { rounds.finish(round.id, over) }
+        endedAt(EndedBy.FINISHED, over)
+        runBlocking { rounds.finish(round.id, now) }
+        endedAt(EndedBy.FINISHED, over)
+    }
+
+    @Test
+    fun `carbs from before Control-IQ went off end it as it starts, when he had been told they would`() {
+        val told = now
+        later(3); log(now, 12.0, null)
+        assertEquals(Ending(CARBS, now), runBlocking { rounds.firstSince(told) })
+        assertNull(runBlocking { rounds.firstSince(now + Duration.ofMinutes(1)) })
+        later(5); answers(on = false)
+        runBlocking { rounds.start(CARB_RISE_TEST, since = told) }
+        follow()
+        endedAt(CARBS, round.startedAt)
+        assertEquals(told, round.since)
     }
 
     // What ends one while the app watches

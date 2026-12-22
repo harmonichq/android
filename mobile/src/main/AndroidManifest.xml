@@ -87,6 +87,10 @@
         <receiver
             android:name="com.harmonichq.android.HarmonicSuggestions$Actions"
             android:exported="false" />
+        <!-- Harmonic (#221): a tuning round's Done and Dismiss, from its notification, and its alarm. -->
+        <receiver
+            android:name="com.harmonichq.android.CarbRiseTest$Actions"
+            android:exported="false" />
         <receiver
             android:name=".BolusNotificationBroadcastReceiver"
             android:exported="false">

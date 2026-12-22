@@ -87,6 +87,9 @@ import com.harmonichq.ui.tandemsource.TandemSourcePage
 import com.harmonichq.ui.tandemsource.settingsState as tandemSourceState
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicTheme
+import com.harmonichq.ui.tuning.RoundLink
+import com.harmonichq.ui.tuning.RoundPanelHost
+import com.harmonichq.ui.tuning.RoundPanels
 import java.time.Instant
 
 private const val SETTINGS = "settings"
@@ -129,6 +132,10 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * Back. [tuning] feeds Tuning with [insights], and [carbRiseTest] is Start on its correction factor, there once
  * the carb-rise test is.
  *
+ * [rounds] feeds the carb-rise test (#221): its start panel and report, which [roundPanels] opens over everything, and the 1 on
+ * Now's tab while the test waits for him. Nothing starts one until [carbRiseTest] is
+ * `RoundStart(rounds.state.startable, roundPanels::openStart)`.
+ *
  * [overview] feeds Overview with the engine's answers for each window.
  *
  * Settings reads [settings] when it opens and each time the app comes back to it. Its Dexcom Share
@@ -157,6 +164,8 @@ fun HarmonicApp(
     tandemSource: TandemSourceLink? = null,
     suggestions: SuggestionsLink? = null,
     preBolusTarget: PreBolusTargetLink? = null,
+    rounds: RoundLink = RoundLink.None,
+    roundPanels: RoundPanels = remember { RoundPanels() },
     settings: () -> SettingsStatus = { SettingsStatus() },
     onProblemReport: () -> Unit = {},
     onTab: (Tab?) -> Unit = {},
@@ -187,7 +196,8 @@ fun HarmonicApp(
         val onSelect: (Tab) -> Unit = { navController.selectTab(it) }
         val pumpShown = if (pump.status.needsAttention) badges + (Tab.Devices to Badge.Alert) else badges - Tab.Devices
         val questions = day.state.prompts.count { it.answer == null }
-        val shown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
+        val dayShown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
+        val shown = if (rounds.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
         val panels = remember(now, pump) { NowPanels.of(now, pump) }
         Box(Modifier.fillMaxSize()) {
@@ -332,6 +342,7 @@ fun HarmonicApp(
                 }
             }
             NowPanelHost(panels, now)
+            RoundPanelHost(roundPanels, rounds, now, pump, onStarted = { navController.selectTab(Tab.Now) })
             DayHost(dayScreen, day)
         }
     }

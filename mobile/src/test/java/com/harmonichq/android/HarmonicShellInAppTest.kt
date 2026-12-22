@@ -1,5 +1,6 @@
 package com.harmonichq.android
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Color
 import androidx.core.view.WindowCompat
@@ -15,6 +16,7 @@ import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -56,6 +58,23 @@ class HarmonicShellInAppTest {
             rule.onNodeWithContentDescription("Settings").performClick()
             rule.onNodeWithText("Send a problem report").assertExists()
             rule.onNodeWithText("ControlX2").assertDoesNotExist()
+        }
+    }
+
+    /** Until a round has its place on Now, nothing in the app starts one (#221). */
+    @Test
+    fun nothingStartsATuningRound() {
+        setUpAsPaired()
+        ActivityScenario.launch(MainActivity::class.java).use {
+            rule.onNodeWithContentDescription("Insights").performClick()
+            rule.onNodeWithText("Start").assertDoesNotExist()
+            rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+            rule.onNodeWithText("Correction factor").assertExists()
+            rule.onNodeWithText("Start").assertDoesNotExist()
+            val test = CarbRiseTest.of(context)
+            assertNull(test.state.round)
+            assertFalse(test.pausesBoluses)
+            assertEquals(0, context.getSystemService(NotificationManager::class.java).activeNotifications.count { it.notification.channelId == "harmonic-rounds" })
         }
     }
 

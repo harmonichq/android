@@ -112,6 +112,12 @@ class DayPageTest {
         rule.onNodeWithText("Insulin").assertExists()
     }
 
+    @Test fun aRoundsCarbsAreItsOwn() {
+        val day = sunday(logged = true)
+        open(dayState(day = day.copy(carbEntries = day.carbEntries.map { it.copy(note = CarbEntry.ROUND_NOTE + "r1") })))
+        rule.onNodeWithText("Carb-rise test").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun aPreBolusIsItsOwnRowWithTheMinutesToItsMeal() {
         open(dayState(day = sunday(preBolus = 18)))
         rule.onNodeWithText("Pre-bolus").performScrollTo().assertIsDisplayed()

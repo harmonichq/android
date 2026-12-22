@@ -246,3 +246,9 @@ def log_carbs(store_path: str, tz: str, wall_time: str, grams: float, note: str 
                       certainty="exact", source="manual", note=note)
     with Store.open(store_path) as store:
         return store.upsert_carb_entry(entry)
+
+
+def take_out_carbs(store_path: str, entry: int) -> int:
+    """Take one entry out of the carb log again; returns how many were there (0 or 1)."""
+    with Store.open(store_path) as store:
+        return store.delete_carb_entry(entry)

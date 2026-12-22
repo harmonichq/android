@@ -1,0 +1,657 @@
+package com.harmonichq.android
+
+import android.Manifest
+import android.app.AlarmManager
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationManager
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.data.HarmonicData
+import com.harmonichq.glucose.Bound
+import com.harmonichq.glucose.GlucoseFeed
+import com.harmonichq.glucose.GlucoseReading
+import com.harmonichq.history.BadHistory
+import com.harmonichq.suggestions.Carbs
+import com.harmonichq.suggestions.ProfileSegment
+import com.harmonichq.suggestions.PumpProfile
+import com.harmonichq.suggestions.SuggestionInputs
+import com.harmonichq.suggestions.SuggestionLimits
+import com.harmonichq.ui.tuning.ControlIq
+import com.harmonichq.ui.tuning.InTheWay
+import com.harmonichq.ui.tuning.RoundStep
+import com.jwoglom.controlx2.Prefs
+import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
+import com.jwoglom.controlx2.db.historylog.HistoryLogItem
+import com.jwoglom.controlx2.db.historylog.itemLruCache
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog.BolusSource
+import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+
+/**
+ * The carb-rise test as the app runs it, over the app's own rounds and stores: a made-up pump and sensor in,
+ * the card, the notification, the report and the kept reading out. Every value is made up.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], application = Application::class)
+class CarbRiseTestTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val manager = app.getSystemService(NotificationManager::class.java)
+    private val present = Instant.ofEpochSecond(Instant.now().epochSecond)
+    private var now = present - Duration.ofHours(12)
+    private var seq = 100L
+    private var lastBasal: Instant? = null
+
+    private val readings = mutableListOf<GlucoseReading>()
+    private val feed = object : GlucoseFeed {
+        override val changes = MutableStateFlow<GlucoseReading?>(null)
+        override fun latest() = readings.lastOrNull()
+        override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
+    }
+    private var connected = true
+    private var bolusUnderWay = false
+    private var carbsAsked = 0
+    private var placeTaken = false
+    private var onBoard: Double? = 0.0
+    private var eaten = listOf<Carbs>()
+    private var historyRead = true
+    private var suggestionsEnded = 0
+    private var carbLogFails = false
+    /** What the pump says when it is asked: null for nothing. */
+    private var pumpSays: Boolean? = null
+
+    private lateinit var controlIq: ControlIqWatch
+    private lateinit var rounds: TuningRounds
+    private lateinit var test: CarbRiseTest
+
+    @Before
+    fun setUp() {
+        mockk<Runnable>() // before the first database: the tests after this could not attach mockk to this JVM
+        BadHistory.newProcess()
+        itemLruCache.evictAll()
+        field(HarmonicData::class.java, "pumpClock").set(HarmonicData, null)
+        Prefs(app).setCurrentPumpSid(SID)
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(app), null).use {
+            it.execSQL("create table carb_entries (id integer primary key, t text not null, grams real, certainty text not null, source text not null, note text, created_at text not null)")
+        }
+        basal()
+        newProcess()
+        answers(on = true)
+        reads(120)
+    }
+
+    @After
+    fun tearDown() {
+        ShadowLooper.idleMainLooper()
+        BadHistory.newProcess()
+        listOf(TuningRounds::class.java, CarbRiseTest::class.java).forEach { field(it, "instance").set(null, null) }
+    }
+
+    private fun field(of: Class<*>, name: String) = of.getDeclaredField(name).apply { isAccessible = true }
+
+    private fun newProcess() {
+        controlIq = ControlIqWatch(ControlIqWatch.file(app), { connected }, { now }, { Duration.between(present - Duration.ofDays(3), now) }, { HarmonicData.pumpClock(app) }, { pumpSays?.let(::answers) })
+        rounds = TuningRounds(
+            app, controlIq, { at, grams, note -> check(!carbLogFails) { "made up" }; log(at, grams, note) },
+            { store("delete from carb_entries where id = ?", it) }, { now },
+        )
+        field(TuningRounds::class.java, "instance").set(null, rounds)
+        test = CarbRiseTest(
+            app, rounds, controlIq,
+            CarbRiseTest.Sources(
+                feed, { connected }, { bolusUnderWay }, { carbsAsked }, { placeTaken }, { onBoard },
+                history = { at -> if (historyRead) SuggestionInputs(at, emptyList(), emptyList(), emptyList(), eaten, PumpProfile(listOf(ProfileSegment(0, 0.8, 40.0, 10.0, 110.0))), SuggestionLimits(10.0)) else null },
+                watchCarbs = { null }, endSuggestion = { suggestionsEnded++ },
+                // Made up: the more readings, the closer.
+                plusMinus = { it.size.takeIf { n -> n > 0 }?.let { n -> 30 / n } },
+            ),
+        ) { now }
+        field(CarbRiseTest::class.java, "instance").set(null, test)
+    }
+
+    private fun log(at: Instant, grams: Double, note: String?) =
+        store("insert into carb_entries (t, grams, certainty, source, note, created_at) values (?, ?, 'exact', 'manual', ?, '')", wall(at), grams, note)
+
+    private fun store(sql: String, vararg values: Any?) =
+        SQLiteDatabase.openDatabase(HarmonicData.storeFile(app).path, null, SQLiteDatabase.OPEN_READWRITE).use { it.execSQL(sql, values) }
+
+    private fun logged() = SQLiteDatabase.openDatabase(HarmonicData.storeFile(app).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        db.rawQuery("select t, grams from carb_entries", null).use { c -> buildList { while (c.moveToNext()) add(c.getString(0) to c.getDouble(1)) } }
+    }
+
+    private fun wall(at: Instant) = LocalDateTime.ofInstant(at, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+    private fun pumpTime(at: Instant) = LocalDateTime.ofInstant(at, ZoneId.systemDefault()).toEpochSecond(ZoneOffset.UTC) - 1199145600L
+
+    private fun answers(on: Boolean) {
+        HarmonicData.pumpClockRead(app, pumpTime(now), now)
+        controlIq.onPumpMessage(ControlIQInfoV2Response(on, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0))
+    }
+
+    private fun keep(item: HistoryLogItem) = runBlocking { HistoryLogDatabase.getDatabase(app).historyLogDao().insert(item) }
+
+    /** The pump's basal record, one every five minutes. */
+    private fun basal() = ByteArray(26).let { b ->
+        fun put(i: Int, v: Long, n: Int) = repeat(n) { b[i + it] = (v shr (8 * it)).toByte() }
+        put(0, 279, 2); put(2, pumpTime(now), 4); put(6, seq, 4); put(14, 1000, 2); put(16, 1000, 2)
+        keep(HistoryLogItem(seq, SID, 279, b, pumpTime(now), LocalDateTime.now(), LocalDateTime.now())); seq++
+    }
+
+    private fun pumpGaveBolus(by: BolusSource = BolusSource.GUI) {
+        val bolus = BolusDeliveryHistoryLog(pumpTime(now), seq, 7, 0, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2), by, 0, 1_000, 0, 0, 0, 1_000)
+        keep(HistoryLogItem(seq, SID, 280, bolus.cargo, pumpTime(now), LocalDateTime.now(), LocalDateTime.now())); seq++
+    }
+
+    private fun reads(mgdl: Int) {
+        readings += GlucoseReading(now.toEpochMilli(), mgdl.takeIf { it >= 40 }, null, if (mgdl < 40) Bound.BELOW else Bound.NONE)
+        feed.changes.value = readings.last()
+    }
+
+    /** What the pump last said Control-IQ was, which it says again at each reading. */
+    private var on = true
+
+    /** Five minutes on: a reading, the pump's answer, its history, and a look. */
+    private fun five(mgdl: Int?) {
+        now += Duration.ofMinutes(5)
+        if (connected) { answers(on); basal() }
+        if (mgdl != null) reads(mgdl)
+        look()
+    }
+
+    private fun readings(vararg mgdl: Int) = mgdl.forEach { five(it) }
+    private fun turns(controlIqOn: Boolean) { now += Duration.ofMinutes(1); on = controlIqOn; answers(on); look() }
+    private fun fetch() { runBlocking { TuningRounds.historyStored() }; look() }
+    private val card get() = test.state.round
+    private val report get() = test.state.report
+    private fun start(grams: Int = 15) = runBlocking { test.start(grams) }
+    private fun inTheWay() = runBlocking { test.check(); test.state.check!!.inTheWay }
+    /** [what] he did, and all it sets off: a look on the main thread takes the test's lock after it. */
+    private fun did(what: () -> Unit) { what(); ShadowLooper.idleMainLooper(); look() }
+
+    private fun look() {
+        val after = CoroutineScope(Dispatchers.Main).launch { test.look() }
+        val end = System.nanoTime() + 10_000_000_000
+        while (!after.isCompleted) {
+            check(System.nanoTime() < end) { "never looked" }
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(1)
+        }
+    }
+
+    private val posted: Notification? get() = manager.activeNotifications.singleOrNull()?.notification
+    private val title get() = posted?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+    private val text get() = posted?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+    private val actions get() = posted?.actions.orEmpty().map { it.title.toString() }
+    private fun Notification.alerts() = flags and Notification.FLAG_ONLY_ALERT_ONCE == 0
+    private fun press(action: String) = did { posted!!.actions.single { it.title == action }.actionIntent.send() }
+
+    /** Started, Control-IQ turned off, and flat for the half hour: "Eat 15 g now". */
+    private fun toldToEat() {
+        assertTrue(start())
+        turns(controlIqOn = false)
+        readings(120, 121, 120, 119, 120, 121, 120)
+        assertEquals("Eat 15 g now", card!!.says)
+    }
+
+    /** From there to the report: he eats, and glucose goes 57 up and stays. */
+    private fun levelledOff() {
+        toldToEat()
+        did(test::done)
+        readings(120, 126, 136, 147, 157, 165, 171, 174, 176, 177, 177, 177, 177, 177, 177, 177, 177, 177)
+        assertEquals(RoundStep.ControlIqOn, card!!.step)
+    }
+
+    // Starting
+
+    @Test
+    fun `nothing in the way of a start says what is on board`() {
+        assertNull(inTheWay())
+        assertEquals(0.0, test.state.check!!.onBoard!!, 0.0)
+        assertFalse(test.pausesBoluses)
+    }
+
+    @Test
+    fun `what stands in the way is named, and nothing starts`() {
+        fun blocked(by: InTheWay, set: () -> Unit, undo: () -> Unit) {
+            set()
+            assertEquals(by, inTheWay())
+            assertFalse(start())
+            assertNull(card)
+            undo()
+            assertNull(inTheWay())
+        }
+        blocked(InTheWay("Carbs needed", "15 g"), { carbsAsked = 15 }, { carbsAsked = 0 })
+        blocked(InTheWay("On board", "1.20 U"), { onBoard = 1.2 }, { onBoard = 0.3 })
+        blocked(InTheWay("Last carbs", "40 min ago"), { eaten = listOf(Carbs(now - Duration.ofMinutes(40), 20.0)) }, { eaten = listOf(Carbs(now - Duration.ofHours(4), 20.0)) })
+        blocked(InTheWay("Last carbs", "No data"), { historyRead = false }, { historyRead = true })
+        blocked(InTheWay("Pump not connected"), { connected = false }, { connected = true; answers(true) })
+        blocked(InTheWay("Bolus running"), { bolusUnderWay = true }, { bolusUnderWay = false })
+        blocked(InTheWay("Blood sugar", "64"), { reads(64) }, { readings.removeLast() })
+        blocked(InTheWay("Blood sugar", "<40"), { reads(39) }, { readings.removeLast() })
+        blocked(InTheWay("Old reading"), { now += Duration.ofMinutes(14) }, { now -= Duration.ofMinutes(14) })
+        blocked(InTheWay("No reading"), { now += Duration.ofMinutes(40) }, { now -= Duration.ofMinutes(40) })
+        blocked(InTheWay("Notifications off"), { shadowOf(manager).setNotificationsEnabled(false) }, { shadowOf(manager).setNotificationsEnabled(true) })
+    }
+
+    @Test
+    fun `the pump has to have said what is on board`() {
+        onBoard = null
+        assertFalse(start())
+        assertNull(card)
+    }
+
+    // The steps
+
+    @Test
+    fun `it goes from Start to a counted reading`() {
+        assertTrue(start())
+        assertEquals("a live suggestion goes at Start", 1, suggestionsEnded)
+        assertTrue(test.pausesBoluses)
+        assertEquals(listOf("Carb-rise test · 1 of 5", "Turn Control-IQ off"), listOf(card!!.title, card!!.says))
+        assertEquals("Turn Control-IQ off" to "Carb-rise test · 1 of 5", title to text)
+        assertTrue(posted!!.alerts())
+
+        turns(controlIqOn = false)
+        assertEquals("Waiting for steady glucose", card!!.says)
+        assertEquals("Carb-rise test · 2 of 5 · Control-IQ Off", text)
+        assertFalse(posted!!.alerts())
+        readings(120, 121, 119)
+        assertEquals(10, card!!.flatMinutes)
+        assertFalse(card!!.canLog)
+        readings(120, 121, 120, 121)
+        assertEquals("Eat 15 g now", card!!.says)
+        assertEquals("Eat 15 g now", title)
+        assertTrue(posted!!.alerts())
+        assertEquals(listOf("Done"), actions)
+
+        press("Done")
+        assertEquals(listOf(wall(now) to 15.0), logged())
+        assertEquals("Wait to level off", card!!.says)
+        assertTrue(card!!.undo)
+        readings(121, 126, 136, 147, 157, 165, 171, 174)
+        assertEquals(40, card!!.sinceCarbs)
+        assertEquals(54.0, card!!.rise!!.toDouble(), 2.0)
+        readings(176, 177, 177, 177, 177, 177, 177, 177, 177)
+        assertEquals("90 minutes at the soonest", RoundStep.Level, card!!.step)
+        five(177)
+        assertEquals("Turn Control-IQ on", card!!.says)
+        assertEquals(ControlIq.Off, card!!.controlIq)
+        assertEquals("the pump's history is still to be read", false, report!!.ready)
+        assertTrue(posted!!.alerts())
+        assertEquals(listOf("Dismiss"), actions)
+
+        five(177); fetch()
+        val measured = report!!.measured!!
+        assertEquals(57.0, measured.rise.toDouble(), 3.0)
+        assertEquals(measured.rise / 15.0, measured.perGram, 0.05)
+        assertEquals(measured.perGram * 10, measured.correctionFactor.toDouble(), 0.51)
+        assertEquals(null to 30, report!!.before to report!!.after)
+        assertEquals("New", report!!.word)
+
+        turns(controlIqOn = true)
+        assertNull(card)
+        assertNull(posted)
+        assertFalse(test.pausesBoluses)
+        assertTrue("the report still waits", test.state.waiting && !test.state.startable)
+        did { test.save(otherCarbs = false) }
+        assertTrue(test.state.startable)
+        val kept = rounds.record.value.readings(TuningSetting.CORRECTION_FACTOR).single()
+        assertEquals(ReadingSource.CARB_RISE_TEST, kept.source)
+        assertEquals(ReadingUnit.MGDL_PER_GRAM, kept.unit)
+        assertEquals(measured.perGram, kept.value, 1e-9)
+        assertEquals("the carb ratio programmed then", 10.0, kept.carbRatio!!, 0.0)
+        newProcess()
+        assertEquals(kept, rounds.record.value.readings.single())
+    }
+
+    @Test
+    fun `the drift glucose had before the carbs is taken off`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        // 1 mg/dL each five minutes by itself, all through.
+        readings(120, 121, 122, 123, 124, 125, 126)
+        did(test::done)
+        val byCarbs = listOf(2, 10, 20, 30, 38, 44, 48, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50)
+        byCarbs.forEachIndexed { i, up -> five(127 + i + up) }
+        five(195); fetch()
+        assertEquals(50.0, report!!.measured!!.rise.toDouble(), 1.0)
+    }
+
+    @Test
+    fun `it goes on where it was after a restart`() {
+        assertTrue(start())
+        newProcess(); look()
+        assertEquals("Turn Control-IQ off", card!!.says)
+        assertTrue("no second alert", !posted!!.alerts())
+        assertTrue(test.pausesBoluses)
+        turns(controlIqOn = false)
+        readings(120, 121, 120, 119)
+        newProcess(); answers(on = false); look()
+        readings(120, 121, 120)
+        assertEquals("Eat 15 g now", card!!.says)
+        did(test::done)
+        val ate = now
+        newProcess(); now += Duration.ofMinutes(130); answers(on = false); look()
+        assertEquals("over at two hours, though the app was away", ate + Duration.ofMinutes(120), rounds.record.value.rounds.single().ending!!.at)
+        assertEquals("Turn Control-IQ on", card!!.says)
+        assertTrue(posted!!.alerts())
+    }
+
+    @Test
+    fun `step 3 goes back while something it needs is missing, and does not alert again in the same flat stretch`() {
+        toldToEat()
+        fun back(set: () -> Unit, undo: () -> Unit) {
+            set(); look()
+            assertEquals("Waiting for steady glucose", card!!.says)
+            assertTrue("Done stays", card!!.canLog)
+            undo(); look()
+            assertEquals("Eat 15 g now", card!!.says)
+            assertFalse(posted!!.alerts())
+        }
+        back({ carbsAsked = 15 }, { carbsAsked = 0 })
+        back({ bolusUnderWay = true }, { bolusUnderWay = false })
+        back({ connected = false }, { connected = true })
+        five(110)
+        assertEquals("falling", "Waiting for steady glucose", card!!.says)
+        readings(110, 110, 110, 111, 110, 110, 110, 110)
+        assertEquals("Eat 15 g now", card!!.says)
+        assertTrue("a new flat stretch", rounds.record.value.running != null)
+    }
+
+    @Test
+    fun `it never asks him to eat while low`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(66, 67, 66, 67, 66, 67, 66, 66)
+        assertEquals("Waiting for steady glucose", card!!.says)
+        assertEquals(35, card!!.flatMinutes)
+    }
+
+    @Test
+    fun `a gap starts the flat count again, and two hours without is Not today, once`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(120, 121, 120, 121)
+        five(null); five(null); five(120)
+        assertEquals(0, card!!.flatMinutes)
+        repeat(20) { five(if (it % 2 == 0) 100 else 140) }
+        assertTrue(card!!.notToday)
+        assertTrue(test.state.waiting)
+        assertTrue(posted!!.alerts())
+        five(100)
+        assertNotNull("it still waits", card)
+        newProcess(); look()
+        assertFalse(posted!!.alerts())
+    }
+
+    @Test
+    fun `a rise before Done reads Ate, holds, and Done logs when it began`() {
+        toldToEat()
+        val began = now
+        readings(126, 137, 148)
+        assertEquals("Ate the 15 g", card!!.says)
+        assertEquals("Ate the 15 g", title)
+        connected = false; look()
+        assertEquals("it never goes back", "Ate the 15 g", card!!.says)
+        connected = true; answers(on = false)
+        did(test::done)
+        assertEquals(listOf(wall(began) to 15.0), logged())
+        assertEquals(15, card!!.sinceCarbs)
+        did(test::undo)
+        assertEquals(emptyList<Any>(), logged())
+        assertEquals("Ate the 15 g", card!!.says)
+        assertEquals(emptyList<OwnCarbs>(), rounds.record.value.running!!.ownCarbs)
+    }
+
+    @Test
+    fun `undo before a rise asks him to eat again`() {
+        toldToEat()
+        did(test::done)
+        did(test::undo)
+        assertEquals("Eat 15 g now", card!!.says)
+        did(test::done)
+        assertEquals(1, logged().size)
+        did(test::undoOver)
+        assertFalse(card!!.undo)
+    }
+
+    @Test
+    fun `carbs that could not be logged say so, and Done can be tapped again`() {
+        toldToEat()
+        carbLogFails = true
+        did(test::done)
+        assertTrue(card!!.notLogged && card!!.canLog)
+        carbLogFails = false
+        did(test::done)
+        assertEquals(RoundStep.Level, card!!.step)
+        assertFalse(card!!.notLogged)
+    }
+
+    @Test
+    fun `Done after it went back to step 2 ends it at once, spoiled, and asks for Control-IQ`() {
+        toldToEat()
+        carbsAsked = 15; look()
+        assertEquals("Waiting for steady glucose", card!!.says)
+        did(test::done)
+        val at = now
+        assertEquals(listOf(wall(at) to 15.0), logged())
+        assertEquals("Turn Control-IQ on", card!!.says)
+        assertFalse(card!!.undo)
+        assertEquals(false, report!!.ready)
+        carbsAsked = 0
+        newProcess(); answers(on = false); look()
+        five(120); fetch()
+        assertEquals(listOf("Not level", at.toEpochMilli(), RoundStep.Flat), report!!.spoiled!!.let { listOf(it.reason, it.at, it.step) })
+        did { test.save(otherCarbs = null) }
+        assertEquals(Verdict.Spoiled(SpoiledBy.NOT_LEVEL), rounds.record.value.rounds.single().verdict)
+        assertEquals(emptyList<Reading>(), rounds.record.value.readings)
+    }
+
+    @Test
+    fun `a bolus of Control-IQ's own at step 1 changes nothing, and his ends it`() {
+        assertTrue(start())
+        now += Duration.ofMinutes(2)
+        pumpGaveBolus(BolusSource.CONTROL_IQ_AUTO_BOLUS); look()
+        assertEquals("Turn Control-IQ off", card!!.says)
+        turns(controlIqOn = false)
+        five(120); fetch()
+        assertEquals("Waiting for steady glucose", card!!.says)
+        assertNull(rounds.record.value.rounds.single().ending)
+        did(test::end); turns(controlIqOn = true); fetch()
+        did { test.save(otherCarbs = null) }
+        reads(120)
+        assertTrue(start())
+        now += Duration.ofMinutes(2)
+        pumpGaveBolus(); pumpSays = true; look()
+        assertNull(card)
+    }
+
+    @Test
+    fun `with none started, nothing it is told begins one, posts or pauses`() {
+        val began = test.state
+        listOf(CarbRiseTest.Actions.DONE, CarbRiseTest.Actions.DISMISS, CarbRiseTest.Actions.SWIPED, CarbRiseTest.Actions.LOOK).forEach {
+            app.sendBroadcast(android.content.Intent(app, CarbRiseTest.Actions::class.java).setAction(it)); look()
+        }
+        did(test::done); did(test::undo); did(test::end)
+        turns(controlIqOn = false)
+        readings(120, 121, 120, 121, 120, 121, 120, 121)
+        assertEquals(began, test.state)
+        assertFalse(test.pausesBoluses)
+        assertNull(posted)
+        assertFalse(CarbRiseTest.file(app).exists())
+        assertEquals(emptyList<Round>(), rounds.record.value.rounds)
+    }
+
+    // Endings
+
+    @Test
+    fun `ended at step 1 with Control-IQ still on, it goes, with no report`() {
+        assertTrue(start())
+        pumpSays = true
+        did(test::end)
+        assertNull(card); assertNull(report); assertNull(posted)
+        assertFalse(test.pausesBoluses)
+        assertTrue(test.state.startable)
+    }
+
+    @Test
+    fun `ended at step 1 with no answer from the pump, it asks for Control-IQ until the pump says on`() {
+        assertTrue(start())
+        did(test::end)
+        assertNull("the pump has a moment", card)
+        assertTrue(test.pausesBoluses)
+        now += Duration.ofSeconds(11); look()
+        assertEquals("Turn Control-IQ on" to ControlIq.Unknown, card!!.says to card!!.controlIq)
+        assertTrue(posted!!.alerts())
+        assertEquals("Carb-rise test · 5 of 5 · Control-IQ Unknown", text)
+        newProcess(); look()
+        assertEquals("Turn Control-IQ on", card!!.says)
+        turns(controlIqOn = true)
+        assertNull(card); assertNull(report)
+    }
+
+    @Test
+    fun `carbs logged at step 1 end it`() {
+        assertTrue(start())
+        now += Duration.ofMinutes(2)
+        log(now, 20.0, null)
+        pumpSays = true
+        look()
+        assertNull(card); assertNull(report)
+        assertEquals(emptyList<Round>(), rounds.record.value.rounds)
+    }
+
+    @Test
+    fun `a bolus spoils it, and Control-IQ is asked for`() {
+        toldToEat()
+        did(test::done)
+        five(125)
+        pumpGaveBolus()
+        val at = now
+        five(130); fetch(); look()
+        assertEquals("Turn Control-IQ on", card!!.says)
+        assertEquals(listOf("Bolus", at.toEpochMilli(), RoundStep.Level), report!!.spoiled!!.let { listOf(it.reason, it.at, it.step) })
+        assertNull(report!!.measured)
+        did { test.save(otherCarbs = null) }
+        assertEquals("Spoiled", report!!.word)
+        assertEquals(Verdict.Spoiled(SpoiledBy.ENDED_TOO_SOON), rounds.record.value.rounds.single().verdict)
+        assertEquals(emptyList<Reading>(), rounds.record.value.readings)
+        turns(controlIqOn = true)
+        assertNull(report)
+    }
+
+    @Test
+    fun `glucose still moving at two hours is Not level, and no sensor is No reading`() {
+        toldToEat(); did(test::done)
+        repeat(24) { five(120 + 5 * it) }
+        five(240); fetch()
+        assertEquals("Not level", report!!.spoiled!!.reason)
+    }
+
+    @Test
+    fun `a lost sensor ends at two hours with No reading`() {
+        toldToEat(); did(test::done)
+        readings(125, 140, 160)
+        repeat(21) { five(null) }
+        five(null); fetch()
+        assertEquals("No reading", report!!.spoiled!!.reason)
+    }
+
+    @Test
+    fun `other carbs eaten spoil it by his word`() {
+        levelledOff()
+        five(177); fetch()
+        did { test.save(otherCarbs = null) }
+        assertFalse("he has not said", report!!.answered)
+        did { test.save(otherCarbs = true) }
+        assertEquals("Other carbs", report!!.spoiled!!.reason)
+        assertEquals(emptyList<Reading>(), rounds.record.value.readings)
+    }
+
+    @Test
+    fun `Control-IQ not confirmed off all through does not count`() {
+        toldToEat(); did(test::done)
+        readings(120, 126, 136)
+        connected = false
+        readings(147, 157, 165)
+        connected = true
+        readings(171, 174, 176, 177, 177, 177, 177, 177, 177, 177, 177, 177)
+        five(177); fetch()
+        assertEquals("Control-IQ unknown", report!!.spoiled!!.reason)
+    }
+
+    // The notification
+
+    @Test
+    fun `Turn Control-IQ on alerts every 15 minutes until Dismiss, and a swipe is not Dismiss`() {
+        levelledOff()
+        assertTrue(posted!!.alerts())
+        val alarms = shadowOf(app.getSystemService(AlarmManager::class.java))
+        assertEquals("woken for the next", (now + Duration.ofMinutes(15)).toEpochMilli(), alarms.peekNextScheduledAlarm()!!.triggerAtMs)
+        manager.cancelAll()
+        runBlocking { test.swiped() }
+        assertEquals("Turn Control-IQ on", title)
+        assertFalse(posted!!.alerts())
+        now += Duration.ofMinutes(15); look()
+        assertTrue(posted!!.alerts())
+        press("Dismiss")
+        manager.cancelAll(); runBlocking { test.swiped() }
+        now += Duration.ofMinutes(30); look()
+        assertFalse(posted!!.alerts())
+        assertNotNull(card)
+    }
+
+    @Test
+    fun `notifications turned off in a round show on the card, and what they would have said comes once they are on`() {
+        assertTrue(start())
+        shadowOf(manager).setNotificationsEnabled(false)
+        turns(controlIqOn = false)
+        assertTrue(card!!.notificationsOff)
+        did(test::end)
+        assertTrue(card!!.notificationsOff)
+        shadowOf(manager).setNotificationsEnabled(true)
+        look()
+        assertFalse(card!!.notificationsOff)
+        assertEquals("Turn Control-IQ on", title)
+        assertTrue(posted!!.alerts())
+    }
+
+    @Test
+    fun `while another card has its place it is one line, and only step 5 alerts`() {
+        toldToEat()
+        placeTaken = true; carbsAsked = 15; look()
+        assertEquals("Carb-rise test · 2 of 5" to "Control-IQ Off", title to text)
+        assertEquals(emptyList<String>(), actions)
+        assertFalse(card!!.canLog)
+        did(test::end)
+        assertEquals("Carb-rise test · 5 of 5" to "Turn Control-IQ on", title to text)
+        assertTrue(posted!!.alerts())
+        assertEquals(listOf("Dismiss"), actions)
+    }
+
+    private companion object {
+        const val SID = 90_001
+    }
+}

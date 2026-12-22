@@ -199,6 +199,14 @@ object HarmonicData {
                 .toLong().also { wrote() }
         }
 
+    /** Takes [entry] out of the carb log again. */
+    suspend fun takeOutCarbs(context: Context, entry: Long) {
+        withContext(writer) {
+            feed(context).callAttr("take_out_carbs", storeFile(context).path, entry)
+            wrote()
+        }
+    }
+
     /**
      * Records his [answer] (the engine's word: carbs, no, false-low, not-sure) to the
      * [detector]'s prompt at [anchorT], the pump's wall clock ("YYYY-MM-DD HH:MM:SS"),

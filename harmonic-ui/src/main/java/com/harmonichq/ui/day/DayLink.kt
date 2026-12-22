@@ -135,8 +135,16 @@ data class InsulinTotals(
     val suggested: Double = 0.0,
 )
 
-/** A carb log entry; [grams] is null when he did not know how much. */
-data class CarbEntry(val id: Long, val t: LocalDateTime, val grams: Double?, val certainty: String, val source: String)
+/** A carb log entry; [grams] is null when he did not know how much. [note] says who asked for it, or nothing. */
+data class CarbEntry(val id: Long, val t: LocalDateTime, val grams: Double?, val certainty: String, val source: String, val note: String? = null) {
+    /** A tuning round's own carbs. */
+    val ofRound: Boolean get() = note?.startsWith(ROUND_NOTE) == true
+
+    companion object {
+        /** What the note on a round's own carbs begins with; the round's id follows. */
+        const val ROUND_NOTE = "round:"
+    }
+}
 
 /** A moment of the day the engine counted toward one or more habits. */
 data class Finding(val t: LocalDateTime, val kind: String, val bg: Double?, val levers: List<Lever>)
