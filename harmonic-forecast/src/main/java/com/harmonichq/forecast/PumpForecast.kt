@@ -6,7 +6,10 @@ import kotlin.math.max
 /**
  * The pump's own 15-minute and 30-minute glucose forecasts, from a model fitted to the forecasts
  * Control-IQ writes to its history (docs/research/control-iq-forecast-model). It says what the pump
- * expects, not where glucose will go, and nothing may calculate a dose from it.
+ * expects, not where glucose will go. [Forecast.ahead] carries it on to two hours, where no pump value
+ * exists to check it. A suggestion Connor approves by hand may read that line, under
+ * docs/adr/adr-177-forecast-suggestions.md. Nothing may use it to convert a glucose gap into units of
+ * insulin: it gives insulin far less effect than the correction factor does.
  *
  * One [cycle] is one run of the pump's controller, about every five minutes. Give every cycle in
  * order: the model carries the smoothed glucose and the insulin and carbs still acting between them.
@@ -28,7 +31,9 @@ class PumpForecast {
 
     /**
      * [smoothed] glucose in mg/dL, its [trend] in mg/dL per minute, and the two forecasts in mg/dL.
-     * [warmedUp] is false until the model has been fed more than [WARM_UP_CYCLES] cycles.
+     * [warmedUp] is false until the model has been fed more than [WARM_UP_CYCLES] cycles. [ahead] is
+     * the forecasts 5, 10 and so on to 120 minutes ahead, in mg/dL, with no bolus or carbs to come and
+     * basal at the profile rate.
      */
     class Forecast(
         val smoothed: Double,
@@ -36,6 +41,7 @@ class PumpForecast {
         val in30: Double,
         val in15: Double,
         val warmedUp: Boolean,
+        val ahead: List<Double>,
     )
 
     private var glucose: Double? = null // smoothed, less TARGET
@@ -76,7 +82,30 @@ class PumpForecast {
         cascade(insulinStages, INSULIN_POLES, insulin)
         cascade(carbStages, CARB_POLES, carbs / 10.0)
         cycles++
-        return Forecast(g + TARGET, d, weigh(IN_30, g, d), weigh(IN_15, g, d), warmedUp = cycles > WARM_UP_CYCLES)
+        return Forecast(
+            g + TARGET,
+            d,
+            in30 = max(FLOOR, weigh(IN_30, g, d, insulinStages, carbStages)),
+            in15 = max(FLOOR, weigh(IN_15, g, d, insulinStages, carbStages)),
+            warmedUp = cycles > WARM_UP_CYCLES,
+            ahead = ahead(g, d),
+        )
+    }
+
+    /** Steps a copy of the state on, with nothing new given. */
+    private fun ahead(glucose: Double, trend: Double): List<Double> {
+        var g = glucose
+        var d = trend
+        val insulin = insulinStages.copyOf()
+        val carbs = carbStages.copyOf()
+        return List(AHEAD_STEPS) {
+            val next = weigh(STEP_GLUCOSE, g, d, insulin, carbs)
+            d = weigh(STEP_TREND, g, d, insulin, carbs)
+            g = next
+            cascade(insulin, INSULIN_POLES, 0.0)
+            cascade(carbs, CARB_POLES, 0.0)
+            max(FLOOR, g + TARGET)
+        }
     }
 
     /** Each stage takes up part of the one before it, so an amount acts late and fades slowly. */
@@ -88,11 +117,11 @@ class PumpForecast {
         }
     }
 
-    private fun weigh(w: DoubleArray, g: Double, d: Double): Double {
+    private fun weigh(w: DoubleArray, g: Double, d: Double, insulin: DoubleArray, carbs: DoubleArray): Double {
         var sum = w[0] * g + w[1] * d
-        for (j in insulinStages.indices) sum += w[2 + j] * insulinStages[j]
-        for (j in carbStages.indices) sum += w[2 + insulinStages.size + j] * carbStages[j]
-        return max(FLOOR, sum + w.last())
+        for (j in insulin.indices) sum += w[2 + j] * insulin[j]
+        for (j in carbs.indices) sum += w[2 + insulin.size + j] * carbs[j]
+        return sum + w.last()
     }
 
     /** How unsure the smoothed glucose and trend are: it grows each step and falls at a reading. */
@@ -118,6 +147,8 @@ class PumpForecast {
 
         /** A forecast is warmed up once this many cycles came before it. */
         const val WARM_UP_CYCLES = 90
+
+        private const val AHEAD_STEPS = 24
 
         // Fitted values, from docs/research/control-iq-forecast-model/constants.json. Refit there, not here.
         private const val TARGET = 110.0
@@ -153,6 +184,20 @@ class PumpForecast {
             -6.774196025372174, 126.56893140327693, -319.3181413636138, 185.13330048079146,
             -1.5877901793702567, 20.346086438658855, 2.539991745746832,
             110.48918569642933,
+        )
+
+        // One five-minute step of the smoothed glucose (less TARGET) and of the trend, weighted the same way.
+        private val STEP_GLUCOSE = doubleArrayOf(
+            0.9318305545094617, 5.151570500923155,
+            -5.4260334488731505, 61.656067550468805, -116.02407445509643, 54.49282917623383,
+            -0.38396374109206716, 6.738477515643259, 3.5903795318249405,
+            0.0911351064271078,
+        )
+        private val STEP_TREND = doubleArrayOf(
+            -0.00028295823318466237, 1.015898017978752,
+            0.0534927721312374, 3.2568755164254966, -8.949732967212869, 5.6449163371702475,
+            -0.19336123307965722, 0.2840140576861292, -0.47539755809463546,
+            0.015417908900973647,
         )
 
         private val STEADY: Steady = run {
