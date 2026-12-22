@@ -19,23 +19,47 @@ Harmonic's forecast replaces oref0's as what a suggested bolus is worked out fro
 Only at a reading where all of these hold:
 
 1. oref0 gave an answer for the reading, with no error.
-2. oref0 did not refuse a microbolus for any reason other than its own low forecast.
+2. oref0 reached its microbolus decision and did not refuse one, other than by the two checks replaced below.
 3. Glucose is above the low threshold.
 4. The lowest point of Harmonic's line, from 5 to 120 minutes, is at or above the low threshold.
 5. The forecast is present and its model is warmed up, insulin on board is known, and the correction factor is a number above zero.
 
 The low threshold is oref0's own: `target − 0.5 × (target − 40)`, with the target oref0 was given for that reading (`determine-basal.js` line 329).
 
-Check 4 replaces oref0's `minGuardBG < threshold` (lines 862 to 865) and nothing else. Connor decided this on 2026-12-21: oref0's forecast runs low on his history and silences corrections he then gives by hand.
+"Target" is also oref0's `min_bg`, the value that line uses. Harmonic gives oref0 one target for both ends of its range (`advise.js` lines 54 to 56) and holds its sensitivity adjustment at 1 (line 104), so oref0 never moves one from the other.
 
-**How oref0's refusals are read.** From oref0's own output, with no change to oref0:
+Check 4 needs the lowest point to be **at or above** the low threshold. A value that is not a number fails it.
 
-* An error stops a suggestion.
-* Every log line that begins `SMB disabled` stops a suggestion.
-* The line that begins `maxDelta` and ends `- disabling SMB` (glucose jumped by more than a fifth) stops a suggestion.
-* The line that begins `minGuardBG` and ends `- disabling SMB` (oref0's low forecast) is ignored, because check 4 replaces it.
+**Two of oref0's checks are replaced by the same check on Harmonic's forecast, and nothing else is:**
 
-The change that builds the rule pins this with a test against the vendored oref0: one reading that draws each line, and the outcome for each.
+* **Its low forecast**: `minGuardBG` under the threshold (`determine-basal.js` lines 862 to 865, and the exit at 912 to 920 that reads the same value). Check 4 does this now.
+* **Its eventual BG**: no microbolus when that is under target (line 930). It reads the same low-running forecast. Harmonic's rule already offers nothing when its own lowest point is at or under target, because the insulin still needed is then zero or less.
+
+Connor decided on 2026-12-21 that the low check reads Harmonic's forecast: oref0's runs low on his history and silences corrections he then gives by hand.
+
+**How oref0's refusals are read.** From oref0's own output, with no change to oref0. oref0 counts as having allowed a microbolus only when all of these hold:
+
+1. Its answer has no error.
+2. Its answer carries an eventual BG.
+3. Its log has no line that begins `SMB disabled`.
+4. Its log has no line that begins `maxDelta` and ends `- disabling SMB` (glucose jumped by more than a fifth).
+
+Point 2 is there because oref0 can leave early with no error and no such line. It does so when the sensor is calibrating or noisy, when the reading is older than 12 minutes and when glucose has not changed (lines 174 to 221), and when the running basal does not match its history (lines 380 to 391). Without point 2, a stuck sensor would read as allowed. oref0 first puts an eventual BG in its answer at line 432, after the last of these early exits, and updates it at line 698.
+
+The log line that begins `minGuardBG` is ignored, because check 4 replaces it.
+
+**The test this owes.** The change that builds the rule pins it against the vendored oref0, with one reading for each of these:
+
+| Reading | Outcome |
+|---|---|
+| A calibrating or noisy sensor | Nothing |
+| A reading older than 12 minutes | Nothing |
+| A stuck sensor | Nothing |
+| A basal that does not match its history | Nothing |
+| Each `SMB disabled` line | Nothing |
+| The `maxDelta` line | Nothing |
+| The `minGuardBG` line | Carries on to Harmonic's own check |
+| An eventual BG under target | Carries on to Harmonic's own check |
 
 ### How much is suggested
 
@@ -49,15 +73,33 @@ Steps 2 to 5 follow oref0 (`determine-basal.js` lines 1058 to 1100). Target, cor
 
 **Bolus insulin still acting** is every bolus (his, Control-IQ's automatic ones and delivered suggestions), counted in full on the insulin curve the pump's own controller uses, without basal above or below profile. It is not the On board figure Now shows. That one also counts basal against profile, on a slower curve, and is about three and a half times larger at the median.
 
+The curve, as the share of a bolus still to act by minutes since it was given, with straight lines between the points:
+
+| Minutes since given | Share still to act |
+|---|---|
+| 0 | 0.99 |
+| 15 | 0.92 |
+| 30 | 0.78 |
+| 45 | 0.62 |
+| 60 | 0.48 |
+| 90 | 0.27 |
+| 120 | 0.14 |
+| 150 | 0.07 |
+| 180 | 0.03 |
+| 220 | 0.005 |
+| 225 and after | 0 |
+
+The research fitted this curve from the pump's own records. The maker does not publish it.
+
 Why this figure: every delivered suggestion is a bolus and counts in full at once, so repeated suggestions cannot outrun what was just given. The replay below cannot measure that for the choices that take off less.
 
-**The line never converts a gap into units.** The line says where glucose is heading. The correction factor does the converting. The model gives insulin far less effect than the pump's correction factor does, so a dose worked out as "what brings this line to target" would come out several times too large. The line must never be used to convert a glucose gap into units of insulin.
+**The line never converts a gap into units.** The line says where glucose is heading. The correction factor does the converting. The model gives insulin far less effect than the pump's correction factor does, so a dose worked out as "what brings this line to target" would come out far too large. The line must never be used to convert a glucose gap into units of insulin.
 
 **The hours past two** are covered by bolus insulin still acting, counted in full at the correction factor, and by oref0's remaining refusals. The model gives no forecast past 120 minutes.
 
 ### Limits kept as they are
 
-* oref0's refusals other than the low forecast: its sensor checks, its reading-age limit, its jump cutoff and its low threshold on glucose.
+* oref0's refusals other than the two replaced above: its sensor checks, its reading-age limit, its basal-history check, its jump cutoff and its low threshold on glucose.
 * Largest, Max on board, the 3-minute wait after a bolus, and every pause in `Suggestions`.
 
 ### No shadow period
@@ -66,7 +108,7 @@ Connor decided on 2026-12-21 that there is none: these are not automated doses, 
 
 ### What stays oref0's
 
-* Its refusals, other than the low forecast.
+* Its refusals, other than the two replaced above.
 * Its insulin on board, which caps the suggestion against Max on board.
 * Its carbs on board.
 * Carbs needed.
@@ -109,6 +151,8 @@ oref0 runs 13 to 39 low at every one of these; Harmonic's line stays within 10 e
 | The rule with oref0's low check | 29.9% | 20.7 | 47% | 8.4% | 56% |
 | **The rule with the low check on Harmonic's line (decided)** | 30.9% | 21.2 | 47% | 8.5% | 61% |
 
+The replay already required oref0 to have reached its decision, so requiring an eventual BG in its answer leaves these figures unchanged. With oref0's eventual-BG check kept instead of replaced, the rule suggests on 27.5% of readings against 30.9%, and 8.8% would go under 70 against 8.5%.
+
 **The window**, with oref0's low check and all of oref0's insulin on board taken off (the first draft of the rule):
 
 | | Readings with a suggestion | Room | Would go under 70 |
@@ -120,7 +164,7 @@ oref0 runs 13 to 39 low at every one of these; Harmonic's line stays within 10 e
 | Second half: oref0 | 29.7% | 43% | 10.9% |
 | Second half: lowest 5 to 120 minutes | 15.1% | 53% | 8.5% |
 
-**What is taken off the gap**, with every oref0 refusal kept, its low check included, second half (the last column again over all 51 days):
+**What is taken off the gap**, with oref0's low check and its other refusals kept, though not its eventual-BG check, second half (the last column again over all 51 days):
 
 | Taken off the gap | Readings with a suggestion | Units a day if all taken | Room | Would go under 70 | Offered before his own correction |
 |---|---|---|---|---|---|

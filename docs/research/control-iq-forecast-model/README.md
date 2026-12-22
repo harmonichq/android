@@ -37,7 +37,7 @@ Fitted on four days of one pump's history and scored on the 623 cycles of the tw
 | 90 | 37 mg/dL |
 | 120 | 43 mg/dL |
 
-**The line must never be used to convert a glucose gap into units of insulin.** One unit just given lowers it by 0.3 mg/dL at 30 minutes, 2.6 at 60 and 8.2 at 120, and carried on past two hours the effect would peak at about 9. A unit already acting lowers some point of the line by about 10 at most. The pump's own correction factor gives a unit far more effect than that, so a dose worked out as "what brings this line to target" would come out several times too large. Theory: the model was fitted at 15 and 30 minutes, where insulin has barely begun to act, so nothing in the fit pins its later effect. The line may say where glucose is heading; the correction factor does the converting.
+**The line must never be used to convert a glucose gap into units of insulin.** One unit just given lowers it by 0.3 mg/dL at 30 minutes, 2.6 at 60 and 8.2 at 120, and carried on past two hours the effect would peak at about 9. A unit already acting lowers some point of the line by about 10 at most. That is not what a correction factor says a unit does, so a dose worked out as "what brings this line to target" would come out far too large. Theory: the model was fitted at 15 and 30 minutes, where insulin has barely begun to act, so nothing in the fit pins its later effect. The line may say where glucose is heading; the correction factor does the converting.
 
 ## Files
 
