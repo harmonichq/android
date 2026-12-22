@@ -162,6 +162,7 @@ class CommService : Service(), CommServiceCallbacks {
         }
         if (connected != null && connected != pumpConnected) {
             pumpConnected = connected
+            if (!connected) com.harmonichq.android.ControlIqWatch.of(applicationContext).onDisconnected() // Harmonic (#219)
             updateNotification()
         }
     }

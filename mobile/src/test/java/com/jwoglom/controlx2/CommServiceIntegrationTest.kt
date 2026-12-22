@@ -891,7 +891,11 @@ class CommServiceIntegrationTest {
         capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
         assertEquals(com.harmonichq.android.ControlIqWatch.State.UNKNOWN, watch.status().state)
 
-        // Back at once: the answer from before does not count, and the pump is asked for another.
+        // Back at once: the answer from before does not count, from the moment it connects, and the pump is asked for another.
+        service.simulateConnectedPump(mockPeripheral)
+        assertTrue(service.isPumpReadyForHistoryFetch())
+        assertEquals(com.harmonichq.android.ControlIqWatch.State.UNKNOWN, watch.status().state)
+        capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
         capturedPump!!.onPumpConnected(mockPeripheral)
         assertEquals(com.harmonichq.android.ControlIqWatch.State.UNKNOWN, watch.status().state)
         asked(2)

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
+import java.io.FileOutputStream
 import java.time.Duration
 import java.time.Instant
 import com.harmonichq.bolus.ControlX2PumpLink as BolusPump
@@ -58,8 +59,11 @@ class ControlIqWatch internal constructor(
      * The pump did not answer after [from] until [until], over [GOOD_FOR] later; null while it still has
      * not. Control-IQ can have been switched and switched back in it. [closedLoopAt] is when in it the
      * pump's history first shows the closed loop starting, so Control-IQ was on then; null shows nothing.
-     * [from] equals [until] when the phone's clock was set back while the app was not running, which
-     * hides how long it was.
+     *
+     * [from] is after [until] when the phone's clock was set back between two answers: it would have read
+     * [from], and read [until]. What came later can then be dated before what came earlier, so [gaps]
+     * gives this one for any time before [from]. It says nothing of how long the pump was silent: over
+     * [GOOD_FOR], and there is a gap for that as well.
      */
     data class Gap(val from: Instant, val until: Instant?, val closedLoopAt: Instant? = null) : Entry
 
@@ -72,7 +76,9 @@ class ControlIqWatch internal constructor(
 
     /**
      * Each change as it is found, on or off only: that the state has become unknown is for [status] to
-     * say, and a gap for [gaps]. One found in the pump's history comes late, with its own time.
+     * say, and a gap for [gaps]. One found in the pump's history comes late, with its own time, and is
+     * followed by one back to off at its gap's end, whatever Control-IQ is now: ask [status] for that,
+     * never the last change told.
      */
     val changes: SharedFlow<Change> = told.asSharedFlow()
 
@@ -84,7 +90,7 @@ class ControlIqWatch internal constructor(
     /** Lines the phone could not write yet. */
     private val unwritten = mutableListOf<String>()
 
-    /** When the pump last answered, for the next process: the record says what. */
+    /** When the pump last answered, by the clock and since the phone started, for the next process: the record says what. */
     private val confirmed = File(file.parentFile, "confirmed")
 
     /** The state now: unknown until the pump answers on the connection there is, and once that answer is over [GOOD_FOR] old. */
@@ -104,17 +110,26 @@ class ControlIqWatch internal constructor(
         return all.flatMapIndexed { i, e -> if (e is Gap) ran(all, i) else listOf(e as Change) }
     }
 
-    /** Every gap that reaches past [since], oldest first, the one there is now included. Before the first answer ever is one too. */
+    /**
+     * Every gap that reaches past [since], in the order they came, the one there is now included. Before
+     * the first answer ever is one too. After the clock was set back, a [since] by the new clock has the
+     * gap for that until it reads what it had.
+     */
     @Synchronized
     fun gaps(since: Instant): List<Gap> {
         val all = entries()
         val first = all.firstOrNull()?.let { if (it is Gap) it.from else (it as Change).at } ?: return listOf(Gap(since, null))
         return listOfNotNull(Gap(since, first).takeIf { since < first }) +
-            all.filterIsInstance<Gap>().filter { it.until!! > since } +
-            listOfNotNull(silentSince(clock())?.let { Gap(it, null) })
+            all.filterIsInstance<Gap>().filter { maxOf(it.from, it.until!!) > since } +
+            listOfNotNull(silence(clock())?.let { s -> s.setBackFrom ?: s.since.takeIf { s.long } }?.let { Gap(it, null) })
     }
 
-    /** The pump connected. What it answered before no longer counts: Control-IQ can have been switched since. */
+    /** The pump is gone. What it answered no longer counts, also once it is back: Control-IQ can be switched meanwhile. */
+    fun onDisconnected() {
+        fresh = false
+    }
+
+    /** The pump connected, after a loss that is not always reported. */
     fun onConnected() {
         fresh = false
         ask()
@@ -134,13 +149,14 @@ class ControlIqWatch internal constructor(
     private fun answered(on: Boolean) {
         val now = clock()
         val all = entries()
-        val before = lastAnswer(now)
-        silentSince(now)?.let { add(Gap(it, now)) }
-        answer = Answer(on, now, elapsed())
+        val silence = silence(now)
+        silence?.setBackFrom?.let { add(Gap(it, now)) }
+        silence?.takeIf { it.long }?.let { add(Gap(it.since, now)) }
+        val answer = Answer(on, now, elapsed()).also { answer = it }
         fresh = true
-        if (all.filterIsInstance<Change>().lastOrNull()?.on != on) Change(now, on, before).let { add(it); told.tryEmit(it) }
+        if (all.filterIsInstance<Change>().lastOrNull()?.on != on) Change(now, on, silence?.since).let { add(it); told.tryEmit(it) }
         write()
-        confirmed.writeText("${now.toEpochMilli()}")
+        confirmed.writeText("${now.toEpochMilli()} ${answer.elapsed.toMillis()}")
     }
 
     /**
@@ -152,17 +168,18 @@ class ControlIqWatch internal constructor(
         val now = clock()
         val open = synchronized(this) { entries().filterIsInstance<Gap>().filter { it.closedLoopAt == null && it.until!! > now - LOOKED_FOR } }
         val from = open.minOfOrNull { it.from } ?: return
-        val modes = repo.getItemsForTypesSince(pumpSid, listOf(MODE), (from - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first()
-        val starts = modes.zip(pumpClock().inSequence(modes.map { it.pumpTimeSec }, now)).mapNotNull { (item, dated) ->
-            dated?.at?.takeIf { (item.parse() as? ControlIQPcmChangeHistoryLog)?.currentPcm == ControlIQPcmChangeHistoryLog.PCM.CLOSED_LOOP }
+        val records = repo.getItemsForTypesSince(pumpSid, listOf(MODE) + OFTEN, (from - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first()
+        val starts = records.zip(pumpClock().inSequence(records.map { it.pumpTimeSec }, now)).mapNotNull { (item, dated) ->
+            dated?.takeIf { item.typeId == MODE && (item.parse() as? ControlIQPcmChangeHistoryLog)?.currentPcm == ControlIQPcmChangeHistoryLog.PCM.CLOSED_LOOP }
         }
-        for (gap in open) starts.filter { it > gap.from + CLOCKS_AGREE && it < gap.until }.minOrNull()?.let { closedLoopIn(gap, it) }
+        for (gap in open) starts.filter { it.at > gap.from + CLOCKS_AGREE && it.latest < gap.until }.minOfOrNull { it.at }?.let { closedLoopIn(gap, it) }
     }
 
     @Synchronized
     private fun closedLoopIn(gap: Gap, at: Instant) {
         val all = entries()
         val i = all.indexOf(gap)
+        if (i < 0) return // another fetch found it meanwhile
         if (all.take(i).filterIsInstance<Change>().lastOrNull()?.on != false) return // on before it: nothing new
         all[i] = gap.copy(closedLoopAt = at)
         unwritten += line(all[i])
@@ -178,17 +195,28 @@ class ControlIqWatch internal constructor(
         return listOf(Change(on, true, gap.from), Change(gap.until!!, false, on))
     }
 
-    /** When the pump last answered, when that is over [GOOD_FOR] ago; null when it is not, or it never has. */
-    private fun silentSince(now: Instant): Instant? {
-        val last = lastAnswer(now) ?: return null
-        return if (last > now) now else last.takeIf { Duration.between(it, now) > GOOD_FOR }
+    /**
+     * The time since the pump last answered: [since] by the clock as it is now set, whether it is too
+     * [long] for the answer to stand, and what the clock would read had it not been set back, or null.
+     */
+    private class Silence(val since: Instant, val long: Boolean, val setBackFrom: Instant?)
+
+    /** Null when the pump never answered. */
+    private fun silence(now: Instant): Silence? {
+        val (at, length) = answer?.let { it.at to elapsed() - it.elapsed } ?: lastProcess() ?: return null
+        // From an earlier process the length is the least it can be. The clock may know of more, unless it was set.
+        val most = if (answer != null) length else maxOf(length, Duration.between(at, now))
+        return Silence(now - most, most > GOOD_FOR, (at + length).takeIf { it > now + CLOCKS_AGREE })
     }
 
-    /** When the pump last answered, in this process or one before, by the phone's clock as it is [now] set; null when it never has. */
-    private fun lastAnswer(now: Instant): Instant? = answer?.let { now - (elapsed() - it.elapsed) }
-        ?: runCatching { Instant.ofEpochMilli(confirmed.readText().toLong()) }.getOrNull()
+    /** When the pump last answered an earlier process, and at least how long ago; null when it never has. */
+    private fun lastProcess(): Pair<Instant, Duration>? = runCatching {
+        val (at, then) = confirmed.readText().split(" ").map { it.toLong() }
+        // Less now than then, and the phone has started again since: it was silent at least this long.
+        Instant.ofEpochMilli(at) to elapsed().let { if (it.toMillis() < then) it else it - Duration.ofMillis(then) }
+    }.getOrNull()
         // Not there, or cut off as it was written: it did answer when the record's last line was added.
-        ?: entries().lastOrNull()?.let { if (it is Gap) it.until else (it as Change).at }
+        ?: entries().lastOrNull()?.let { (if (it is Gap) it.until!! else (it as Change).at) to Duration.ZERO }
 
     private fun add(entry: Entry) {
         entries() += entry
@@ -201,7 +229,10 @@ class ControlIqWatch internal constructor(
         file.parentFile?.mkdirs()
         // A last line cut off mid-write is closed, so these stand alone.
         val cutOff = file.exists() && !file.readText().endsWith("\n")
-        file.appendText((if (cutOff) "\n" else "") + unwritten.joinToString("") { "$it\n" })
+        FileOutputStream(file, true).use {
+            it.write(((if (cutOff) "\n" else "") + unwritten.joinToString("") { line -> "$line\n" }).toByteArray())
+            it.fd.sync() // on the disk before [confirmed] says there is nothing more to tell
+        }
         unwritten.clear()
     }
 
@@ -235,10 +266,16 @@ class ControlIqWatch internal constructor(
         /** The pump's record of a new control mode: closed loop, open loop, no sensor or no control. */
         private const val MODE = 230
 
+        /**
+         * The pump's bolus and basal records, seldom over 15 minutes apart. With them [PumpClock.inSequence]
+         * can tell that the pump's clock was not set and set back, and so date a [MODE] for certain.
+         */
+        private val OFTEN = listOf(20, 279)
+
         /** How long after a gap its history is still looked for: a fetch can take several goes. */
         private val LOOKED_FOR: Duration = Duration.ofDays(1)
 
-        /** The most the pump's clock and the phone's are off once one is moved onto the other. */
+        /** The most two clocks nobody set differ: the pump's moved onto the phone's, or the phone's own before and after the network puts it right. */
         private val CLOCKS_AGREE: Duration = Duration.ofMinutes(1)
 
         /** The most the pump's wall clock is from UTC. */
