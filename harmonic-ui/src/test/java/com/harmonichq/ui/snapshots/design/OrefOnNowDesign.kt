@@ -231,7 +231,7 @@ internal class PageDrawing(
     val sleep: Boolean = false,
     val title: String = "oref0",
     val usedTitle: String = "Used by oref0",
-    /** #177: oref0's carbs on board, in one card with its text. */
+    /** #177: oref0's carbs on board, the one thing of its still on the page. */
     val fromOref0: String? = null,
 )
 
@@ -269,16 +269,17 @@ internal fun OrefPageDrawing(p: PageDrawing) {
                     }
                 }
             }
+            if (p.fromOref0 != null) HarmonicCard {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text("From oref0", style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
+                    Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Carbs on board", style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+                        Text(amount(p.fromOref0, "g", 13), style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+                    }
+                }
+            }
             if (p.words != null) HarmonicCard {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    if (p.fromOref0 != null) {
-                        Text("From oref0", style = HarmonicType.Secondary.copy(fontSize = 13.sp))
-                        Row(Modifier.fillMaxWidth().height(40.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Carbs on board", style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
-                            Text(amount(p.fromOref0, "g", 13), style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
-                        }
-                        HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
-                    }
                     Text("oref0's own text, advice only", style = HarmonicType.Secondary.copy(fontSize = 13.sp))
                     Text(p.words, style = HarmonicType.Secondary.copy(fontSize = 14.sp, lineHeight = 20.sp, color = HarmonicColors.InkBody), modifier = Modifier.padding(top = 6.dp))
                 }

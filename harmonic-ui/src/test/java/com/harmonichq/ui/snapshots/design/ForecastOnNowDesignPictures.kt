@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** DESIGN ONLY, issue #177: Now with Harmonic's own forecast named in place of oref0's. Every value is made up. */
+/** DESIGN ONLY, issue #177: the pictures docs/design/oref0-on-now.md is locked against for Harmonic's own forecast. Every value is made up. Delete when #177 is built. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
@@ -40,11 +40,11 @@ class ForecastOnNowDesignPictures {
 
     @Test fun now_noBolus() = save("now_noBolus") { NowDrawing(NowModel(inRange(), connected()), row) }
 
-    // Still needed is made up as (lowest - target) / correction factor: (164 - 110) / 34.
+    // Still needed: (164 - 110) / 34, less the 0.80 U of bolus insulin acting.
     @Test fun now_suggested() = save("now_suggested") {
         NowDrawing(
             NowModel(high, connected()),
-            Under.Card("Suggested", "0.30", "U", "Deliver", ButtonKind.Tinted, listOf(Triple("Lowest", "164", "mg/dL"), Triple("Still needed", "1.59", "U"))),
+            Under.Card("Suggested", "0.30", "U", "Deliver", ButtonKind.Tinted, listOf(Triple("Lowest", "164", "mg/dL"), Triple("Still needed", "0.79", "U"))),
         )
     }
 
@@ -52,13 +52,11 @@ class ForecastOnNowDesignPictures {
         OrefPageDrawing(
             PageDrawing(
                 "Suggested 0.30", "U", "Heading above target", "2:27 PM, 3 min ago",
-                figures = listOf(Triple("Lowest in the next 2 h", "164", "mg/dL"), Triple("Still needed", "1.59", "U")),
+                figures = listOf(Triple("Lowest in the next 2 h", "164", "mg/dL"), Triple("Still needed", "0.79", "U")),
                 used = listOf(
                     Triple("Blood sugar", "188", "mg/dL"), Triple("Lowest forecast", "164", "mg/dL"), Triple("Target", "110", "mg/dL"),
-                    Triple("Correction factor", "1 U per 34", null), Triple("On board", "2.45", "U"),
+                    Triple("Correction factor", "1 U per 34", null), Triple("Bolus insulin acting", "0.80", "U"),
                 ),
-                words = "COB: 12, Dev: 21, BGI: -1.8, ISF: 34, CR: 10, minPredBG 171, minGuardBG 166, IOBpredBG 168, COBpredBG 212, UAMpredBG 194; " +
-                    "Eventual BG 212 >= 110, insulinReq 1.79. Microbolusing 0.3U. ",
                 title = "Forecast", usedTitle = "Used", fromOref0 = "12",
             ),
         )
