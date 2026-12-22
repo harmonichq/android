@@ -24,6 +24,7 @@ wear/release/
 mobile/src/main/assets/paperwork.json
 wear/src/main/assets/paperwork.json
 .kotlin
+__pycache__/
 buildSrc/.kotlin
 buildSrc/build
 .android-sdk/

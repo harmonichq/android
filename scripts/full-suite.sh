@@ -22,6 +22,7 @@ status=$?
 
 if [ "$(git rev-parse --short=8 HEAD)" != "$commit" ] || [ -n "$(git status --porcelain)" ]; then
   echo "FULL SUITE VOID: the files or the commit changed while $commit was being tested."
+  git status --short
   exit 2
 fi
 
