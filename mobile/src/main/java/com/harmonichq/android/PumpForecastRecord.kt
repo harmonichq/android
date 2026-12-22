@@ -31,45 +31,85 @@ import kotlin.math.round
  */
 class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: Int, private val file: File) {
     private var lastWritten: Long? = null
+    private var lastSkipped = -1L
 
-    /** Writes a line for each cycle in the stored history newer than the last one written. */
-    suspend fun update() = withContext(Dispatchers.IO) {
+    /** How many fetches have asked for each missing stretch in vain, by the record just above it. */
+    private var inVain = mapOf<Long, Int>()
+
+    /**
+     * Writes a line for each cycle in the stored history newer than the last one written. Call it when
+     * a fetch has asked the pump for every record missing from [askedFrom] up, and was not cut off.
+     *
+     * A record still missing may come with a later fetch, so no cycle above it is written until then.
+     * It is taken as gone for good once it is older than the fetches ask for, or [ENOUGH_ASKS] of them
+     * have asked in vain.
+     */
+    suspend fun update(askedFrom: Long) = withContext(Dispatchers.IO) {
         writing.withLock {
             val newest = repo.getLatestForType(pumpSid, CYCLE).first()?.seqId ?: return@withLock
             val written = lastWritten ?: readLastWritten().also { lastWritten = it }
             if (written != null && newest <= written) return@withLock
-            val rows = repo.getRange(pumpSid, (written ?: newest) - LOOKBACK, Long.MAX_VALUE).first()
             val after = written ?: -1
+            val from = (written ?: newest) - LOOKBACK
+            val rows = settled(repo.getRange(pumpSid, from, Long.MAX_VALUE).first(), max(from, askedFrom), after, askedFrom)
             val runs = unbroken(rows)
             val lines = runs.flatMap { lines(it, ended = it !== runs.last(), after = after) }
             if (lines.isEmpty()) return@withLock
             file.parentFile?.mkdirs()
+            lastWritten = null // should the write fail partway, the file says how far it got
             file.appendText(lines.joinToString("") { "$it\n" })
             lastWritten = lines.last().getLong("seq")
         }
+    }
+
+    /** [rows], which should start by [first], up to the first missing stretch above [after] that may still be filled. */
+    private fun settled(rows: List<HistoryLogItem>, first: Long, after: Long, askedFrom: Long): List<HistoryLogItem> {
+        var before = first - 1
+        val above = rows.filter { row ->
+            val missing = row.seqId > before + 1 && row.seqId > after && row.seqId > askedFrom
+            before = row.seqId
+            missing
+        }.map { it.seqId }
+        inVain = above.associateWith { (inVain[it] ?: 0) + 1 }
+        val awaited = above.firstOrNull { inVain.getValue(it) < ENOUGH_ASKS } ?: return rows
+        return rows.takeWhile { it.seqId < awaited }
     }
 
     /** This pump's last cycle in the file. A last line cut off mid-write is closed, and its cycle written again. */
     private fun readLastWritten(): Long? {
         if (!file.exists()) return null
         var last: Long? = null
-        file.forEachLine { text ->
-            runCatching { JSONObject(text) }.getOrNull()
-                ?.takeIf { it.optInt("pump", -1) == pumpSid && it.has("seq") }?.let { last = it.getLong("seq") }
-        }
-        val cutOff = RandomAccessFile(file, "r").use { f ->
-            f.length() > 0 && run { f.seek(f.length() - 1); f.read() != '\n'.code }
+        var cutOff = false
+        RandomAccessFile(file, "r").use { f ->
+            var size = TAIL_BYTES
+            do { // from the end, further back only if another pump's lines fill it
+                val start = max(0, f.length() - size)
+                val tail = ByteArray((f.length() - start).toInt())
+                f.seek(start)
+                f.readFully(tail)
+                val text = String(tail)
+                cutOff = text.isNotEmpty() && !text.endsWith("\n")
+                last = text.lines().asReversed().firstNotNullOfOrNull { line ->
+                    runCatching { JSONObject(line) }.getOrNull()
+                        ?.takeIf { it.optInt("pump", -1) == pumpSid && it.has("seq") }?.getLong("seq")
+                }
+                size *= 2
+            } while (last == null && start > 0)
         }
         if (cutOff) file.appendText("\n")
         return last
     }
 
-    /** [rows] split where a record is missing or the pump's clock was set back: the model starts again at each. */
+    /**
+     * [rows] split where a record is missing or the pump's clock was set, back or ahead: the model
+     * starts again at each. With a cycle every five minutes, no two records are [CLOCK_AHEAD_SEC] apart.
+     */
     private fun unbroken(rows: List<HistoryLogItem>): List<List<HistoryLogItem>> {
         val runs = mutableListOf<MutableList<HistoryLogItem>>()
         rows.forEach { row ->
             val before = runs.lastOrNull()?.last()
-            if (before == null || row.seqId != before.seqId + 1 || row.pumpTimeSec <= before.pumpTimeSec - CYCLE_SEC) {
+            val passed = row.pumpTimeSec - (before?.pumpTimeSec ?: 0)
+            if (before == null || row.seqId != before.seqId + 1 || passed <= -CYCLE_SEC || passed >= CLOCK_AHEAD_SEC) {
                 runs += mutableListOf<HistoryLogItem>()
             }
             runs.last() += row
@@ -110,7 +150,8 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
                     if (!malformed) {
                         cycles += Cycle(row.seqId, time, row.short(4) / 100.0, early15?.takeIf { abs(it.first - time) < TOGETHER_SEC }?.second)
                         early15 = null
-                    } else if (row.seqId > after) {
+                    } else if (row.seqId > max(after, lastSkipped)) {
+                        lastSkipped = row.seqId
                         Timber.w("PumpForecastRecord: cycle ${row.seqId} skipped: a record could not be read")
                     }
                     malformed = false
@@ -220,6 +261,13 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         private const val RECORD_BYTES = 26
 
         private const val CYCLE_SEC = 300L
+        private const val CLOCK_AHEAD_SEC = 2 * CYCLE_SEC
+
+        /** Fetches are five minutes apart: a slow answer has had time to come, on one connection. */
+        private const val ENOUGH_ASKS = 3
+
+        /** Some 250 lines. */
+        private const val TAIL_BYTES = 64 * 1024L
 
         /** A cycle's two forecasts are recorded less than this many seconds apart. */
         private const val TOGETHER_SEC = 5

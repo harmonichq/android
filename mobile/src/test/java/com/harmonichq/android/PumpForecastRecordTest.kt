@@ -127,9 +127,12 @@ class PumpForecastRecordTest {
 
     // What the record makes of them
 
-    private fun update(stored: List<HistoryLogItem> = rows, pumpSid: Int = sid) = runBlocking {
-        PumpForecastRecord(HistoryLogRepo(HistoryLogDummyDao(stored.toMutableList())), pumpSid, file).update()
-    }
+    private fun record(stored: List<HistoryLogItem>, pumpSid: Int = sid) =
+        PumpForecastRecord(HistoryLogRepo(HistoryLogDummyDao(stored.toMutableList())), pumpSid, file)
+
+    private fun PumpForecastRecord.updateNow(askedFrom: Long = rows.first().seqId) = runBlocking { update(askedFrom) }
+
+    private fun update(stored: List<HistoryLogItem> = rows, pumpSid: Int = sid) = record(stored, pumpSid).updateNow()
 
     private fun lines() = file.readLines().map { JSONObject(it) }
 
@@ -179,9 +182,16 @@ class PumpForecastRecordTest {
     }
 
     @Test
-    fun theModelStartsAgainAfterAMissingRecord() {
+    fun aRecordThePumpNeverGivesHoldsTheCyclesAboveItForThreeFetches() {
         storeCycles()
-        update(rows.filter { it.seqId != cycleSeqs[20] - 1 })
+        val record = record(rows.filter { it.seqId != cycleSeqs[20] - 1 })
+        repeat(2) {
+            record.updateNow()
+            // Cycle 19 waits too: the missing record might have been its own.
+            assertEquals(cycleSeqs.take(19), lines().map { it.getLong("seq") })
+        }
+
+        record.updateNow()
 
         val lines = lines()
         assertEquals(cycleSeqs, lines.map { it.getLong("seq") })
@@ -189,16 +199,37 @@ class PumpForecastRecordTest {
     }
 
     @Test
-    fun theModelStartsAgainWhenThePumpsClockIsSetBack() {
+    fun aMissingRecordOlderThanTheFetchAsksForHoldsNothing() {
         storeCycles()
-        update(rows.map {
-            val time = if (it.seqId > cycleSeqs[20] + 1) it.pumpTimeSec - 3600 else it.pumpTimeSec
-            HistoryLogItem(it.seqId, sid, it.typeId, it.cargo, time, LocalDateTime.now())
-        })
+        record(rows.filter { it.seqId != cycleSeqs[20] - 1 }).updateNow(askedFrom = cycleSeqs[20])
 
+        assertEquals(cycleSeqs, lines().map { it.getLong("seq") })
+    }
+
+    /** The made-up rows with the pump's clock set by [seconds] just after cycle 20. */
+    private fun clockSet(seconds: Int) = rows.map {
+        val time = if (it.seqId > cycleSeqs[20] + 1) it.pumpTimeSec + seconds else it.pumpTimeSec
+        HistoryLogItem(it.seqId, sid, it.typeId, it.cargo, time, LocalDateTime.now())
+    }
+
+    private fun assertStartsAgainAtCycle21() {
         val lines = lines()
         assertEquals(cycleSeqs, lines.map { it.getLong("seq") })
         assertEquals((111 until 120).toList(), lines.indices.filter { lines[it].getBoolean("warmedUp") })
+    }
+
+    @Test
+    fun theModelStartsAgainWhenThePumpsClockIsSetBack() {
+        storeCycles()
+        update(clockSet(-3600))
+        assertStartsAgainAtCycle21()
+    }
+
+    @Test
+    fun theModelStartsAgainWhenThePumpsClockIsSetAhead() {
+        storeCycles()
+        update(clockSet(3600))
+        assertStartsAgainAtCycle21()
     }
 
     @Test
@@ -222,6 +253,18 @@ class PumpForecastRecordTest {
     }
 
     @Test
+    fun anUnreadableNewestCycleIsLoggedOnce() {
+        for (i in 0 until 3) cycle(i) { aReading(i) }
+        val record = record(rows.map {
+            if (it.seqId == cycleSeqs[2]) HistoryLogItem(it.seqId, sid, it.typeId, it.cargo.copyOf(15), it.pumpTimeSec, LocalDateTime.now()) else it
+        })
+        repeat(2) { record.updateNow() }
+
+        assertEquals(cycleSeqs.take(2), lines().map { it.getLong("seq") })
+        assertEquals(1, warnings.size)
+    }
+
+    @Test
     fun eachPumpCarriesOnFromItsOwnLastCycle() {
         storeCycles()
         update()
@@ -236,19 +279,31 @@ class PumpForecastRecordTest {
         assertEquals(before.size, lines().size)
     }
 
-    /** Fetches [rows] from a made-up pump that answers each request at once. */
-    private fun fetch(repo: HistoryLogRepo) = runBlocking {
+    /**
+     * Fetches [rows] from a made-up pump that answers each request at once, but for the records it
+     * does not [give]. The connection drops after [requests] requests.
+     */
+    private fun fetch(
+        repo: HistoryLogRepo,
+        record: PumpForecastRecord = PumpForecastRecord(repo, sid, file),
+        requests: Int = Int.MAX_VALUE,
+        give: (Long) -> Boolean = { true },
+    ) = runBlocking {
+        var asked = 0
         lateinit var fetcher: HistoryLogFetcher
         fetcher = HistoryLogFetcher(
             historyLogRepo = repo,
             pumpSid = sid,
             commandSender = { start, count ->
-                rows.filter { it.seqId in (start - count + 1)..start }
+                asked++
+                rows.filter { it.seqId in (start - count + 1)..start && give(it.seqId) }
                     .forEach { fetcher.onStreamResponse(HistoryLogParser.parse(it.cargo)) }
             },
+            canRequest = { asked < requests },
             requestDelayMs = 0,
             pollIntervalMs = 1,
-            forecastRecord = PumpForecastRecord(repo, sid, file),
+            fetchGroupTimeoutMs = 20,
+            forecastRecord = record,
         )
         val scope = CoroutineScope(Dispatchers.Default + Job())
         fetcher.onStatusResponse(HistoryLogStatusResponse(rows.size.toLong(), rows.first().seqId, rows.last().seqId), scope)
@@ -261,6 +316,32 @@ class PumpForecastRecordTest {
     fun aFetchFromThePumpBringsTheRecordUpToDate() {
         storeCycles()
         fetch(HistoryLogRepo(HistoryLogDummyDao(mutableListOf())))
+
+        assertExpected(lines())
+    }
+
+    @Test
+    fun recordsThatComeWithALaterFetchLoseNoCycle() {
+        storeCycles()
+        val repo = HistoryLogRepo(HistoryLogDummyDao(mutableListOf()))
+
+        fetch(repo) { it !in cycleSeqs[60]..cycleSeqs[70] } // no answer in time
+        assertEquals(cycleSeqs.take(60), lines().map { it.getLong("seq") })
+        fetch(repo)
+
+        assertExpected(lines())
+    }
+
+    @Test
+    fun fetchesCutOffDoNotCountAsAsking() {
+        storeCycles()
+        val repo = HistoryLogRepo(HistoryLogDummyDao(mutableListOf()))
+        val record = PumpForecastRecord(repo, sid, file)
+
+        fetch(repo, record, requests = 2)
+        repeat(3) { fetch(repo, record, requests = 1) { false } }
+        assertTrue(!file.exists())
+        fetch(repo, record)
 
         assertExpected(lines())
     }

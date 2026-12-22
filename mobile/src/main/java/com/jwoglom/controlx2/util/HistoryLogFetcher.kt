@@ -218,7 +218,8 @@ class HistoryLogFetcher(
             }
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, fetched $missingIdsTotal")
             // Harmonic (#175): the pump's records are not trusted to be readable, and must not stop the fetch.
-            try { forecastRecord?.update() } catch (e: Exception) { Timber.e(e, "HistoryLogFetcher: forecast record failed") }
+            // One cut off has not asked for every missing record; the next connection's will.
+            try { if (shouldContinue()) forecastRecord?.update(askedFrom = startId) } catch (e: Exception) { Timber.e(e, "HistoryLogFetcher: forecast record failed") }
             val finalDbCount = historyLogRepo.getCount(pumpSid).firstOrNull() ?: 0
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, ${finalDbCount - dbCount} actual: $dbCount -> $finalDbCount")
         }
