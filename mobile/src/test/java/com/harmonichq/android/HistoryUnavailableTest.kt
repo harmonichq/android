@@ -131,6 +131,9 @@ class HistoryUnavailableTest {
         // The process's one bolus in flight, held until a time on a clock the next test starts again.
         BolusOwner::class.java.getDeclaredField("controlX2Until").apply { isAccessible = true }.setLong(BolusOwner.process, Long.MIN_VALUE)
         HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
+        // The process's glucose readings and pump clock.
+        com.harmonichq.glucose.Glucose::class.java.getDeclaredField("store").apply { isAccessible = true }.set(com.harmonichq.glucose.Glucose, null)
+        HarmonicData::class.java.getDeclaredField("pumpClock").apply { isAccessible = true }.set(HarmonicData, null)
         newProcess()
     }
 
@@ -306,16 +309,25 @@ class HistoryUnavailableTest {
         val now = Instant.now()
         val file = HarmonicData.storeFile(context)
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            db.execSQL("create table cgm_readings (t text, bg integer)")
-            db.execSQL("create table bolus_events (t text, insulin real, carbs real)")
-            db.execSQL("create table basal_events (t text, duration_mins real, basal_rate real)")
+            db.execSQL("create table bolus_events (seq_num integer, t text, insulin real, carbs real)")
+            db.execSQL("create table basal_events (seq_num integer, t text, duration_mins real, basal_rate real)")
             db.execSQL("create table carb_entries (t text, grams real)")
             db.execSQL("create table profile_settings (captured_at text, segments_json text, dia_min real, idp integer, active_idp integer)")
-            for (i in 0..140) db.execSQL("insert into cgm_readings values (?, 200)", arrayOf(wall(now - Duration.ofMinutes(5L * i))))
-            db.execSQL("insert into bolus_events values (?, 2.0, 0)", arrayOf(wall(now - Duration.ofHours(3))))
+            db.execSQL("insert into bolus_events values (5, ?, 2.0, 0)", arrayOf(wall(now - Duration.ofHours(3))))
             db.execSQL("insert into profile_settings values (?, '[[0, 1.0, 50, 10, 120]]', 300, 1, 1)", arrayOf(wall(now - Duration.ofDays(1))))
         }
-        HarmonicData.pumpClockRead(context, LocalDateTime.ofInstant(now, zone).toEpochSecond(ZoneOffset.UTC) - 1199145600L, now)
+        // Measured all along since before the oldest record oref0 counts, so each can be dated.
+        for (min in 780L downTo 0 step 10) (now - Duration.ofMinutes(min)).let { HarmonicData.pumpClockRead(context, pumpTime(it), it) }
+        com.harmonichq.glucose.Glucose.fromPump(context, (0..140).map { com.harmonichq.glucose.GlucoseReading((now - Duration.ofMinutes(5L * it)).toEpochMilli(), 200, null) })
+    }
+
+    /** What the pump's clock reads. */
+    private fun pumpTime(at: Instant) = LocalDateTime.ofInstant(at, zone).toEpochSecond(ZoneOffset.UTC) - 1199145600L
+
+    /** The pump's own record of the store's bolus, which dates it. */
+    @Suppress("DEPRECATION")
+    private fun bolusRecord() = pumpTime(Instant.now() - Duration.ofHours(3)).let {
+        HistoryLogItem(5, BadHistory.SID, 20, com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog(it, 5, 3, 77, 2f, 2f, 2f).cargo, it, LocalDateTime.now())
     }
 
     /** oref0's engine does not load in these tests; a stand-in answers with the glucose it is given. */
@@ -325,10 +337,10 @@ class HistoryUnavailableTest {
         }))
     }
 
-    /** What the advisor answers the Bolus panel, with the pump saying it has given no bolus. */
+    /** What the advisor answers the Bolus panel, with the pump giving its time and saying it has given no bolus. */
     private fun ask() = runBlocking {
         val answer = async(Dispatchers.Default) { HarmonicSuggestions.compare(context, 0) }
-        repeat(4) { delay(100); HarmonicSuggestions.onPumpMessage(LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)) }
+        repeat(4) { delay(100); HarmonicData.pumpClockRead(context, pumpTime(Instant.now()), Instant.now()); HarmonicSuggestions.onPumpMessage(LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)) }
         answer.await()
     }
 
@@ -341,7 +353,8 @@ class HistoryUnavailableTest {
         bad.good()
         com.harmonichq.bolus.ControlX2PumpLink.attach(context, { true }, {}, {}) { BadHistory.SID }
         try {
-            runBlocking { repo.getCount(BadHistory.SID).first() }
+            Prefs(context).setCurrentPumpSid(BadHistory.SID)
+            runBlocking { repo.insert(bolusRecord()) }
             BadHistory.fetched()
             stored(true)
             oref0EchoesGlucose()

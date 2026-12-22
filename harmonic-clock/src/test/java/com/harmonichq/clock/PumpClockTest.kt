@@ -5,10 +5,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
+
+private fun PumpClock.moment(pumpTimeSec: Long) = inSequence(listOf(pumpTimeSec), measuredAt ?: Instant.EPOCH).single()?.at
 
 class PumpClockTest {
     private val denver = ZoneId.of("America/Denver")
@@ -112,5 +115,142 @@ class PumpClockTest {
     fun anUnreadableClockIsUnmeasured() {
         assertNull(PumpClock.decode(denver, "not a clock").measuredAt)
         assertNull(PumpClock.decode(denver, null).measuredAt)
+    }
+
+    /** A pump whose clock is [offset] from UTC, asked by a phone in each zone in turn. */
+    private class Asked(val offset: ZoneOffset, zone: ZoneId) {
+        var clock = PumpClock.unmeasured(zone)
+        fun pump(at: Instant) = at.epochSecond + offset.totalSeconds - 1199145600L
+        fun ask(at: Instant) = apply { clock = clock.measured(pump(at), at) }
+        /** The phone asks every five minutes. */
+        fun ask(from: Instant, until: Instant) = generateSequence(from) { it.plusSeconds(300) }.takeWhile { it < until }.fold(this) { a, at -> a.ask(at) }.ask(until)
+        /** The phone moves to [zone], and the clock is read back from what was saved. */
+        fun move(zone: ZoneId) = apply { clock = PumpClock.decode(zone, clock.encode()) }
+        fun age(event: Instant, now: Instant) = Duration.between(clock.moment(pump(event)), now).toMinutes()
+    }
+
+    private val pacific = ZoneId.of("America/Los_Angeles")
+    private fun Instant.min(m: Long) = plus(Duration.ofMinutes(m))
+
+    /** Issue #181: a bolus four minutes old read as three hours old, or as still to come. */
+    @Test
+    fun aPumpTimeKeepsItsMomentWhenThePhoneChangesZone() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        for (to in listOf("America/New_York", "Pacific/Honolulu", "Asia/Kolkata")) {
+            val moved = Asked(ZoneOffset.ofHours(-8), pacific).ask(now.min(-180)).move(ZoneId.of(to))
+            assertEquals("$to, before the pump is asked again", 4, moved.age(now.min(-4), now))
+            assertEquals("$to, after", 4, moved.ask(now).age(now.min(-4), now))
+        }
+    }
+
+    @Test
+    fun aPumpTimeKeepsItsMomentAcrossBothDaylightSavingChanges() {
+        val autumn = Instant.parse("2026-11-01T09:00:00Z")
+        val pdt = Asked(ZoneOffset.ofHours(-7), pacific).ask(autumn.min(-180)).ask(autumn.min(20))
+        assertEquals("the first 1:30, asked in the second hour", 34, pdt.age(autumn.min(-30), autumn.min(4)))
+        assertEquals("the second 1:30", 4, pdt.age(autumn.min(30), autumn.min(34)))
+        assertEquals("the second 1:30, an hour on", 60, pdt.ask(autumn.min(85)).age(autumn.min(30), autumn.min(90)))
+        val spring = Instant.parse("2026-03-08T10:00:00Z")
+        val pst = Asked(ZoneOffset.ofHours(-8), pacific).ask(spring.min(-180)).ask(spring.min(3))
+        assertEquals("before the change", 10, pst.age(spring.min(-5), spring.min(5)))
+        assertEquals("after it", 4, pst.age(spring.min(65), spring.min(69)))
+    }
+
+    @Test
+    fun aPumpInAnotherZoneThanThePhoneIsDatedByItsOwnOffset() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        val there = Asked(ZoneOffset.ofHours(-5), pacific).ask(now.min(-180))
+        assertEquals(4, there.age(now.min(-4), now))
+        assertEquals(Duration.ofHours(3), there.clock.aheadOfPhone(now))
+        assertEquals(Duration.ZERO, there.move(ZoneId.of("America/New_York")).clock.aheadOfPhone(now))
+    }
+
+    @Test
+    fun aTimeFromBeforeTheOffsetWasKeptIsDatedAsItWasThen() {
+        // What the phone holds at the update: drifts, and no offset.
+        val held = PumpClock.decode(denver, "1797883200000;${pump("2026-12-17T17:10:00")}:150")
+        assertEquals(phone("2026-12-17T17:19:30"), held.instant(pump("2026-12-17T17:17:00")))
+        assertNull(held.moment(pump("2026-12-17T17:17:00")))
+        assertNull(held.aheadOfPhone(phone("2026-12-17T18:00:00")))
+        val asked = held.measured(pump("2026-12-17T18:00:00"), phone("2026-12-17T18:02:30"))
+        for (clock in listOf(asked, PumpClock.decode(ZoneId.of("America/New_York"), asked.encode()))) {
+            assertEquals("${clock.zone}", phone("2026-12-17T17:19:30"), clock.moment(pump("2026-12-17T17:17:00")))
+            assertEquals("${clock.zone}", phone("2026-12-17T17:05:00"), clock.moment(pump("2026-12-17T17:05:00")))
+        }
+        assertEquals(phone("2026-12-17T18:12:30"), asked.moment(pump("2026-12-17T18:10:00")))
+        assertEquals(asked.encode(), PumpClock.decode(denver, asked.encode()).encode())
+    }
+
+    /** Clocks set by [hours]; the phone asks [after] minutes later, and the pump wrote a record every five minutes, some before it asked. */
+    @Test
+    fun recordsKeepTheOffsetFromTheirSideOfASetClock() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        for (hours in listOf(-12, -3, -1, 1, 3, 12)) for (after in listOf(0L, 7L, 300L)) {
+            val before = Asked(ZoneOffset.ofHours(2), pacific).ask(now.min(-3000), now.min(-2))
+            val records = (-600L..after step 5).map { now.min(it + 1) }
+            val times = records.map { if (it <= now) before.pump(it) else before.pump(it) + hours * 3600 }
+            val clock = before.clock.measured(before.pump(now.min(after)) + hours * 3600, now.min(after))
+            val dated = clock.inSequence(times, maxOf(records.last(), now.min(after)))
+            // With no record from after it yet, nothing shows where the clock was set.
+            if (records.last() <= now) continue
+            assertEquals("$hours h, asked $after min later", records, dated.map { it?.at })
+            assertEquals("$hours h, asked $after min later", records, dated.map { it?.latest })
+        }
+    }
+
+    @Test
+    fun aTimeAnOffsetFoundLaterMayMakeNewerSaysSo() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        // Another pump, an hour behind the first, whose clock the phone has only now asked.
+        val clock = Asked(ZoneOffset.ofHours(-8), pacific).ask(now.min(-900)).clock.let { it.measured(Asked(ZoneOffset.ofHours(-9), pacific).pump(now), now) }
+        val bolus = clock.inSequence(listOf(Asked(ZoneOffset.ofHours(-9), pacific).pump(now.min(-20))), now).single()!!
+        assertEquals(now.min(-80), bolus.at)
+        assertTrue(bolus.latest >= now.min(-20))
+    }
+
+    @Test
+    fun aPhoneTimeIsReadOnlyByTheOffsetThePhoneHadThen() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        val tokyo = ZoneId.of("Asia/Tokyo")
+        fun wall(at: Instant, zone: ZoneId) = LocalDateTime.ofInstant(at, zone)
+        for ((from, to) in listOf(pacific to tokyo, tokyo to pacific)) {
+            val clock = Asked(ZoneOffset.ofHours(-8), from).ask(now.min(-3000), now.min(-3)).move(to).ask(now, now.min(120)).clock
+            assertTrue(now.min(60) in clock.phoneRead(wall(now.min(60), to), now.min(120)))
+            assertTrue(now.min(-1200) in clock.phoneRead(wall(now.min(-1200), from), now.min(120)))
+        }
+        val west = Asked(ZoneOffset.ofHours(-8), tokyo).ask(now.min(-3000), now.min(-3)).move(pacific).ask(now).clock
+        val logged = wall(now.min(-120), tokyo)
+        assertEquals("the other reading is still to come", setOf(now.min(-120)), west.phoneRead(logged, now.min(60 * 14)))
+        assertEquals("eaten after the move, 17 h later than the clock first read it", 2, west.phoneRead(wall(now.min(60), pacific), now.min(120)).size)
+        assertEquals("the clock has read it twice", setOf(now.min(-120), now.min(60 * 15)), west.phoneRead(logged, now.min(60 * 15)))
+    }
+
+    /** The phone changes zone and does not ask the pump for 40 minutes: a time it read then can be in either zone. */
+    @Test
+    fun aPhoneTimeFromBeforeAChangeOfZoneWasFoundCanBeEither() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        val honolulu = ZoneId.of("Pacific/Honolulu")
+        val clock = Asked(ZoneOffset.ofHours(-8), pacific).ask(now.min(-3000), now.min(-180)).move(honolulu).ask(now).clock
+        assertEquals(setOf(now.min(-30), now.min(-150)), clock.phoneRead(LocalDateTime.ofInstant(now.min(-30), honolulu), now))
+    }
+
+    @Test
+    fun aPhoneClockSetBackForgetsWhatItMeasuredAheadOfIt() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        val asked = Asked(ZoneOffset.ofHours(-8), pacific).ask(now.min(-60), now)
+        val wrong = asked.clock.measured(asked.pump(now.min(5)), now.min(600))
+        // By the time the phone's clock is right the pump's has been set back an hour.
+        val set = Asked(ZoneOffset.ofHours(-9), pacific)
+        val right = wrong.measured(set.pump(now.min(10)), now.min(10)).measured(set.pump(now.min(15)), now.min(15))
+        assertEquals(now.min(12), right.inSequence(listOf(asked.pump(now.min(-2)), set.pump(now.min(12))), now.min(15)).last()?.at)
+    }
+
+    @Test
+    fun whatNoReaderLooksBackToIsNotKept() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        val asked = Asked(ZoneOffset.ofHours(-8), pacific)
+        for (h in -24L * 60..0L) asked.ask(now.min(60 * h)) // Each an absence: a stretch of its own.
+        assertTrue(asked.clock.encode().length < 10_000)
+        assertTrue(asked.clock.keptSince(now.min(-60L * 24 * 7)))
     }
 }
