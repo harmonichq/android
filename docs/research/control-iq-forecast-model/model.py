@@ -15,7 +15,7 @@ import math
 import os
 
 _C = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "constants.json")))
-P, ROWS = _C["p"], _C["rows"]
+P, ROWS, STEP = _C["p"], _C["rows"], _C["step"]
 NU, NC = _C["insulin_stages"], _C["carb_stages"]
 A, D_, Q0, Q1, Q2, C0 = P[NU + NC:NU + NC + 6]
 B = 5.0
@@ -48,6 +48,15 @@ def _steady():
 PSS, ALPHA, BETA = _steady()
 
 
+def _cascade(stages, poles, x):
+    for j, pole in enumerate(poles):
+        x = stages[j] = pole * stages[j] + (1 - pole) * x
+
+
+def _weigh(weights, g, d, ins, carb):
+    return sum(w * v for w, v in zip(weights, [g, d] + ins + carb + [1.0]))
+
+
 class Model:
     def __init__(self):
         self.g = None          # smoothed glucose minus 110
@@ -73,13 +82,18 @@ class Model:
             else:
                 self.g += ALPHA * e
                 self.d += BETA * e
-        x = insulin
-        for j, pole in enumerate(INS_POLES):
-            x = self.ins[j] = pole * self.ins[j] + (1 - pole) * x
-        x = carbs / 10.0
-        for j, pole in enumerate(CARB_POLES):
-            x = self.carb[j] = pole * self.carb[j] + (1 - pole) * x
-        feats = [self.g, self.d] + self.ins + self.carb + [1.0]
-        f = max(20.0, sum(w * v for w, v in zip(ROWS["F"], feats)))
-        k = max(20.0, sum(w * v for w, v in zip(ROWS["K"], feats)))
+        _cascade(self.ins, INS_POLES, insulin)
+        _cascade(self.carb, CARB_POLES, carbs / 10.0)
+        f = max(20.0, _weigh(ROWS["F"], self.g, self.d, self.ins, self.carb))
+        k = max(20.0, _weigh(ROWS["K"], self.g, self.d, self.ins, self.carb))
         return self.g + 110, self.d, f, k
+
+    def ahead(self):
+        """The 24 forecasts from 5 to 120 minutes after the last cycle, with no insulin or carbs to come."""
+        g, d, ins, carb, line = self.g, self.d, list(self.ins), list(self.carb), []
+        for _ in range(24):
+            g, d = _weigh(STEP[0], g, d, ins, carb), _weigh(STEP[1], g, d, ins, carb)
+            _cascade(ins, INS_POLES, 0.0)
+            _cascade(carb, CARB_POLES, 0.0)
+            line.append(max(20.0, g + 110))
+        return line
