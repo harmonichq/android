@@ -197,12 +197,13 @@ sealed interface ForecastNow {
     /**
      * The answer. [suggested] is the bolus suggested, hundredths, 0 for none; [carbsNeeded] the grams
      * needed, 0 for none, with their [lowInMinutes] and [headingTo], mg/dL. [lowest] is the lowest
-     * point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL; [stillNeeded], never under 0, and
-     * [bolusInsulinActing] are hundredths. All three are null when the forecast could not be worked out.
+     * point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL, [lowestInMinutes] after [readingMs]; [stillNeeded], never under 0, and
+     * [bolusInsulinActing] are hundredths. All four are null when the forecast could not be worked out.
      * It used [bloodSugar] and [target], mg/dL, and [correctionFactor], mg/dL per unit. [carbsOnBoard]
      * is in grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
      * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
      * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
+     * [pumps] is what the pump itself forecast from that reading, for the chart alone (#205); null until its history has it.
      */
     data class Answer(
         override val ranMs: Long,
@@ -212,6 +213,7 @@ sealed interface ForecastNow {
         val lowInMinutes: Int? = null,
         val headingTo: Int? = null,
         val lowest: Int? = null,
+        val lowestInMinutes: Int? = null,
         val stillNeeded: Int? = null,
         val bolusInsulinActing: Int? = null,
         val bloodSugar: Int? = null,
@@ -222,6 +224,7 @@ sealed interface ForecastNow {
         val bolusJustGiven: Boolean = false,
         val quiet: Boolean = false,
         val line: List<Int>? = null,
+        val pumps: Pumps? = null,
     ) : Said {
         /** The first of the lock's short reasons that fits, or none. */
         val reason: Reason? get() = when {
@@ -234,6 +237,9 @@ sealed interface ForecastNow {
             else -> null
         }
     }
+
+    /** The pump's own forecasts, mg/dL, 15 and 30 minutes after the reading they are from. */
+    data class Pumps(val in15: Int, val in30: Int)
 
     /** The short reasons, in the page's words. */
     enum class Reason(val words: String) {

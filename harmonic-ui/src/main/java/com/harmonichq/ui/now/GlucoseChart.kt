@@ -43,7 +43,10 @@ internal const val GAP_MS = 15 * 60_000L
  * and a dotted trail runs on to a hollow ring at now.
  *
  * With a forecast ([NowModel.onChart]), the 3 and 6 hour charts run [AHEAD_MS] past now, whose time
- * brightens, and its one dashed line starts at the reading, named above the plot (#177).
+ * brightens, and its one dashed line starts at the reading, named above the plot (#177). With the pump's
+ * own forecasts too ([NowModel.pumpsOnChart]), a solid blue line runs from the reading to their dots, 15
+ * and 30 minutes on, and Harmonic's goes on from there, fainter; both are named (#205). A ring, or a
+ * line pointing there from its value, marks the Forecast row's Lowest where Harmonic's forecast has it.
  */
 @Composable
 internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modifier) {
@@ -52,16 +55,19 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
     val state = model.state
     val now = state.nowMs
     val start = now - hours * 3_600_000L
-    val forecast = model.onChart?.takeIf { hours <= 6 }?.points().orEmpty()
+    val answer = model.onChart?.takeIf { hours <= 6 }
+    val pumps = answer?.let { model.pumpsOnChart?.points(it) }.orEmpty()
+    val forecast = answer?.points().orEmpty().let { line -> if (pumps.isEmpty()) line else listOf(pumps.last()) + line.filter { it.first > pumps.last().first } }
+    val lowest = answer?.lowestPoint()
     val end = if (forecast.isEmpty()) now else now + AHEAD_MS
-    Canvas(modifier.semantics { contentDescription = chartDescription(hours) + if (forecast.isEmpty()) "" else ", forecast" }) {
+    Canvas(modifier.semantics { contentDescription = chartDescription(hours) + when { forecast.isEmpty() -> ""; pumps.isEmpty() -> ", forecast"; else -> ", $PUMPS and $HARMONICS" } + lowest?.let { ", ${lowestText(it.second)}" }.orEmpty() }) {
         val dp = density
         val x1 = size.width - 34 * dp
         val y0 = (if (forecast.isEmpty()) 14 else 26) * dp
         val y1 = size.height - 44 * dp
         val shown = state.readings.filter { it.timeMs in (start - GAP_MS)..now }
         val range = chartRange(state.readings, start, now)
-        val ahead = forecast.map { it.second }
+        val ahead = (pumps + forecast).map { it.second }
         val lo = minOf(range.first, (ahead.minOrNull() ?: Int.MAX_VALUE) - 10f)
         val hi = maxOf(range.second, (ahead.maxOrNull() ?: 0) + 10f)
         fun x(t: Long) = x1 * (t - start) / (end - start).toFloat()
@@ -100,14 +106,48 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
             }
         }
 
-        // The forecast, then its name above the plot with a piece of its line.
+        // The forecast, and the pump's own ahead of it; then their names above the plot, each with a piece of its line.
         if (forecast.isNotEmpty()) {
-            clipRect(right = x1) { drawPath(smooth(forecast.map { (t, g) -> Offset(x(t), y(g)) }), HarmonicColors.InkBody, style = forecastStroke(dp)) }
-            val m = text.measure("Forecast", label.copy(color = HarmonicColors.InkBody))
-            val left = x1 + 6 * dp - m.size.width
-            drawText(m, topLeft = Offset(left, 0f))
-            val mid = m.size.height / 2f
-            drawPath(Path().apply { moveTo(left - 24 * dp, mid); lineTo(left - 6 * dp, mid) }, HarmonicColors.InkBody, style = forecastStroke(dp))
+            val dashes = if (pumps.isEmpty()) HarmonicColors.InkBody else HarmonicColors.InkBody.copy(alpha = 0.6f)
+            clipRect(right = x1) { drawPath(smooth(forecast.map { (t, g) -> Offset(x(t), y(g)) }), dashes, style = forecastStroke(dp)) }
+            pumps.zipWithNext { (t, g), (t2, g2) ->
+                drawLine(HarmonicColors.Primary, Offset(x(t), y(g)), Offset(x(t2), y(g2)), strokeWidth = 3 * dp, cap = StrokeCap.Round)
+            }
+            pumps.drop(1).forEach { (t, g) -> drawCircle(HarmonicColors.Primary, 4 * dp, Offset(x(t), y(g))) }
+
+            /** Writes [name] ending at [right], and gives where its piece of line starts. */
+            fun name(name: String, right: Float, piece: (from: Offset, to: Offset) -> Unit): Float {
+                val m = text.measure(name, label.copy(color = HarmonicColors.InkBody))
+                val left = right - m.size.width
+                drawText(m, topLeft = Offset(left, 0f))
+                piece(Offset(left - 24 * dp, m.size.height / 2f), Offset(left - 6 * dp, m.size.height / 2f))
+                return left - 24 * dp
+            }
+            val left = name(if (pumps.isEmpty()) "Forecast" else HARMONICS, x1 + 6 * dp) { from, to ->
+                drawPath(Path().apply { moveTo(from.x, from.y); lineTo(to.x, to.y) }, dashes, style = forecastStroke(dp))
+            }
+            if (pumps.isNotEmpty()) name(PUMPS, left - 14 * dp) { from, to ->
+                drawLine(HarmonicColors.Primary, from, to, strokeWidth = 3 * dp, cap = StrokeCap.Round)
+                drawCircle(HarmonicColors.Primary, 4 * dp, (from + to) / 2f)
+            }
+        }
+
+        // Lowest: a ring on the line where the forecast has it, its value under it. Where a dot is in the ring's way, a line points
+        // there from the value instead, as a map names a place too small for its name. The reading's dot is drawn over it.
+        lowest?.let { (t, g) ->
+            val at = Offset(x(t), y(g))
+            val m = text.measure(lowestText(g), label.copy(color = HarmonicColors.Ink))
+            val dots = pumps.drop(1).map { (t, g) -> Offset(x(t), y(g)) }
+            val inTheWay = dots.any { (at - it).getDistance() < 10 * dp } || model.latest?.let { (at - Offset(x(it.timeMs), y(chartValue(it)))).getDistance() < 16 * dp } == true
+            if (inTheWay) {
+                val end = at + Offset(10 * dp, 24 * dp)
+                drawLine(HarmonicColors.Ink, at, end, strokeWidth = 1.5f * dp, cap = StrokeCap.Round)
+                drawText(m, topLeft = Offset(end.x + 4 * dp, end.y - m.size.height / 2f))
+            } else {
+                drawCircle(HarmonicColors.Canvas, 5 * dp, at)
+                drawCircle(HarmonicColors.Ink, 5 * dp, at, style = Stroke(2 * dp))
+                drawText(m, topLeft = Offset((at.x - m.size.width / 2f).coerceAtMost(x1 + 6 * dp - m.size.width), at.y + 7 * dp))
+            }
         }
 
         // The end of the line: the latest reading, and with an old one, the trail to now.
@@ -168,6 +208,20 @@ private const val STEP_MS = 5 * 60_000L
 /** The forecast's line in time: from the reading it used, a value every [STEP_MS]. */
 private fun ForecastNow.Answer.points(): List<Pair<Long, Int>> =
     listOfNotNull(bloodSugar?.let { readingMs to it }) + line.orEmpty().mapIndexed { i, g -> readingMs + (i + 1) * STEP_MS to g }
+
+/** Where the forecast has its [ForecastNow.Answer.lowest], the Forecast row's figure. */
+private fun ForecastNow.Answer.lowestPoint(): Pair<Long, Int>? =
+    lowest?.let { g -> lowestInMinutes?.let { readingMs + it * 60_000L to g } }
+
+private fun lowestText(mgdl: Int) = "Lowest ${mgdlText(mgdl)}"
+
+/** The pump's own two in time, from the reading [answer] used. */
+private fun ForecastNow.Pumps.points(answer: ForecastNow.Answer): List<Pair<Long, Int>> =
+    listOfNotNull(answer.bloodSugar?.let { answer.readingMs to it }, answer.readingMs + 3 * STEP_MS to in15, answer.readingMs + 6 * STEP_MS to in30)
+
+/** The two forecasts' names on the chart. */
+private const val PUMPS = "Pump's forecast"
+private const val HARMONICS = "Harmonic's forecast"
 
 /** How the forecast's line is drawn, never filled. */
 private fun forecastStroke(dp: Float) =

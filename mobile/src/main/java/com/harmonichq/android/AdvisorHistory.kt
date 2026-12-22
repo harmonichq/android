@@ -62,7 +62,8 @@ object AdvisorHistory {
         return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::sensorTime).map(clock::instant)
     }
 
-    private fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= SAME_READING
+    /** Whether two times are of one reading. */
+    internal fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= SAME_READING
 
     /** The connected pump's bolus and basal records. It reads a database: call it off the main thread. */
     fun log(app: Context) = PumpLog { wall ->
