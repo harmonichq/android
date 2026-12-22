@@ -161,11 +161,11 @@ Amended 2026-12-17 (#59). Each move says where he went.
 
 ## Suggested boluses (issue #53), locked 2026-12-17
 oref0 (`docs/oref0.md`) suggests small boluses beside Control-IQ. The pump takes no temp basal from Harmonic, and nothing doses without his tap. Pictures: `mockups/now/sg4-final.png`, drawn by `mockups/suggest.py`; every value in them is made up.
-- When: oref0 runs on each new reading. A suggestion starts when it suggests 0.05 U or more. Back-to-back readings with a suggestion are one suggestion whose amount updates in place; it ends when oref0 suggests nothing.
-- None while: its switch is off, though oref0's row still shows on Now (amended 2026-12-21, #166: [oref0-on-now.md](oref0-on-now.md)), the pump is not connected, the reading is old or missing, a bolus is running or has no answer, a pre-bolus is pending (amended 2026-12-17, #54), or oref0 returned an error. A live one goes too: from Now as soon as its reading is over 10 minutes old, and its notification at the next look, every 30 seconds while the phone is awake and at each pump message or reading. After one missed reading it comes back silently; after more it alerts as a new one (amended 2026-12-21, #162).
-- Now: a card under On board, Bolus 40m ago and Basal, there only while a suggestion is live. "Suggested" over the units, Dismiss (an X) and Deliver (tinted, so Bolus stays the screen's one filled button); a second row, Lowest (the lowest point of Harmonic's own forecast over the next two hours, mg/dL) and Still needed (worked out from it, U) (amended 2026-12-21, #177: [oref0-on-now.md](oref0-on-now.md)). The chart is unchanged: it draws no forecast (amended 2026-12-17) unless Forecast on chart is on, and with no suggestion live oref0's row stands in the card's place (amended 2026-12-21, #166: [oref0-on-now.md](oref0-on-now.md)).
+- When: Harmonic works one out from its own forecast on each new reading (amended 2026-12-21, #177). A suggestion starts at 0.05 U or more. Back-to-back readings with a suggestion are one suggestion whose amount updates in place; it ends when there is nothing to suggest.
+- None while: its switch is off, though the Forecast row still shows on Now (amended 2026-12-21, #166: [oref0-on-now.md](oref0-on-now.md)), the pump is not connected, the reading is old or missing, a bolus is running or has no answer, a pre-bolus is pending (amended 2026-12-17, #54), or oref0 returned an error. A live one goes too: from Now as soon as its reading is over 10 minutes old, and its notification at the next look, every 30 seconds while the phone is awake and at each pump message or reading. After one missed reading it comes back silently; after more it alerts as a new one (amended 2026-12-21, #162).
+- Now: a card under On board, Bolus 40m ago and Basal, there only while a suggestion is live. "Suggested" over the units, Dismiss (an X) and Deliver (tinted, so Bolus stays the screen's one filled button); a second row, Lowest (the lowest point of Harmonic's own forecast over the next two hours, mg/dL) and Still needed (worked out from it, U) (amended 2026-12-21, #177: [oref0-on-now.md](oref0-on-now.md)). The chart is unchanged: it draws no forecast (amended 2026-12-17) unless Forecast on chart is on, and with no suggestion live the Forecast row stands in the card's place (amended 2026-12-21, #166: [oref0-on-now.md](oref0-on-now.md)).
 - Sleep: while Control-IQ's Sleep activity is on, a suggestion shows on Now as usual but posts no notification, so nothing reaches the watch. If Sleep ends while it is live, the notification comes then and alerts once (amended 2026-12-18).
-- Notification: it alerts once, when a suggestion starts. "Suggested 0.30 U", then "Heading to 172 · Still needed 0.62 U", then Deliver and Dismiss. Updated silently as the amount changes, removed when the suggestion ends or is dismissed. Garmin Connect mirrors it, buttons included, to the watch; the watch app gains no screen.
+- Notification: it alerts once, when a suggestion starts. "Suggested 0.30 U", then "Lowest 164 · Still needed 0.90 U" (amended 2026-12-21, #177), then Deliver and Dismiss. Updated silently as the amount changes, removed when the suggestion ends or is dismissed. Garmin Connect mirrors it, buttons included, to the watch; the watch app gains no screen.
 - Deliver, on the card or the notification: sends a bolus of the units shown, only if that suggestion is still current; if a new reading changed it, the new amount shows and nothing is sent. Then the bolus states locked above: sending, Sent to pump, Not sent (Try again), No answer (Check again), and Cancel bolus on Now while it runs. It sends nothing once the reading is over 10 minutes old. After Not sent the suggestion stays, to deliver again, while it is still current. Not sent from the notification posts a notification of its own, "Not sent" then "0.30 U", which alerts once and stays until he taps or clears it, or delivers again (amended 2026-12-21, #162).
 - Dismiss: hides the suggestion on Now and removes the notification until oref0 stops suggesting; the next one alerts again. It stays hidden when it ends for want of an answer (an old reading, the pump not connected): only an answer that suggests nothing clears it (amended 2026-12-21, #162).
 - Day: a delivered suggestion is a bolus on the chart and in the day's list, its row labelled "Suggested". Dismissed and lapsed ones are not drawn. The Insulin card counts it as Suggested, apart from Correction (amended 2026-12-17, #78).
@@ -567,6 +567,29 @@ On board, No reading, Pump not connected, U; the reading as Now prints it (`<40`
 Locked 2026-12-20 by the coordinator under Connor's delegation ("the notification thing is all your calls"); not Connor's own "locked".
 - Collapsed — nc1-usual, nc1-bounds, nc1-old-none, nc1-pump-gap, nc1-few-never — locked 2026-12-20; amended 2026-12-21: the collapsed card is the app's own view (number, arrow and a sparkline), not Android's standard template, checked against the notification pictures' `collapsed` frames.
 - Expanded — nc1-usual, nc1-low-high, nc1-bounds, nc1-old-none, nc1-pump-gap, nc1-few-never, nc1-lock — locked 2026-12-20
+
+## Pump history notice (issue #179), locked 2026-12-21
+Status: locked 2026-12-21 by the coordinator under Connor's delegation of notification decisions
+Embodiment: one Android notification, in Android's standard template. No screen changes.
+
+Pump history is a record the pump connection and boluses do not need. When the phone cannot use its history file, this says so once; everything else goes on.
+
+### Words
+- "Pump history is unavailable". The text says why, then what still works:
+  - Newer version: "It was saved by a newer version of Harmonic. Install that version to get it back."
+  - Cannot open: "Its file could not be opened, and has been left as it is."
+  - Cannot write: "It could not be saved. The phone may be out of storage."
+  - Then, for each: "The pump connection and boluses still work. Suggested boluses are off until history is back."
+- "Pump history was damaged": "The damaged file was kept, and history is being read from the pump again. The pump connection and boluses still work. Suggested boluses are off until history is back." (its last sentence added 2026-12-21, approved by the coordinator under the same delegation)
+
+### Behaviour
+- Channel: its own, named Pump history, of low importance: it shows in the shade with no sound or vibration, and he can raise it himself. On this phone only, so it never reaches the watch.
+- Once per failure, remembered across restarts; with notifications off, it is said once they are on and the app starts again. The same failure after history worked in between is a new one.
+- He can swipe it away. Tap opens the app. No buttons.
+- Unavailable goes as soon as history is available again, also while the app runs: for a full disk, when a fetch has the pump's missing records, also after a restart. Damaged goes at the next start.
+
+### Approved screens
+- The notification, every case under Words — locked 2026-12-21
 
 ## Review findings, 2026-12-16 (cold critique, one pass; 12 findings)
 Fixed in the pictures: the old-reading dot now sits at its number; Pump's 7:30 AM carb ratio matches the Bolus recap; the Open buttons are 48 dp.

@@ -51,6 +51,7 @@ import com.welie.blessed.BluetoothPeripheral
 import com.welie.blessed.ConnectionState
 import com.welie.blessed.HciStatus
 import com.welie.blessed.WriteType
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -305,7 +306,9 @@ class PumpCommHandler(
     }
 
     private inner class Pump(var tandemConfig: TandemConfig) : TandemPump(callbacks.getApplicationContext(), tandemConfig) {
-        private val scope = CoroutineScope(SupervisorJob(parent = callbacks.supervisorJob) + Dispatchers.IO)
+        private val scope = CoroutineScope(SupervisorJob(parent = callbacks.supervisorJob) + Dispatchers.IO +
+            // Harmonic (#179): only history runs here, and a failure to store it must not end the pump connection.
+            CoroutineExceptionHandler { _, e -> Timber.e(e, "pump history not stored") })
         var lastPeripheral: BluetoothPeripheral? = null
         var isConnected = false
         var pumpSid: Int? = null
