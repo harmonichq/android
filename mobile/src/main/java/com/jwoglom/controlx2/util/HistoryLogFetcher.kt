@@ -42,6 +42,8 @@ class HistoryLogFetcher(
     private val fetchFrom: () -> Long? = { null },
     /** Harmonic's forecasts beside the pump's (#175), brought up to date after each fetch, or null. */
     private val forecastRecord: PumpForecastRecord? = null,
+    /** Looks in what each fetch brought for Control-IQ running while the phone was away (#219), or null. */
+    private val controlIq: com.harmonichq.android.ControlIqWatch? = null,
 ) : PumpHistoryLogFetcher {
     private var recentSeqIds = LruCache<Long, Long>(256)
     private var latestSeqId: Long = 0
@@ -60,6 +62,7 @@ class HistoryLogFetcher(
         broadcastCallback: ((HistoryLogItem) -> Unit)? = null,
         fetchFrom: () -> Long? = { null },
         forecastRecord: PumpForecastRecord? = null,
+        controlIq: com.harmonichq.android.ControlIqWatch? = null,
     ) : this(
         historyLogRepo = historyLogRepo,
         pumpSid = pumpSid,
@@ -69,6 +72,7 @@ class HistoryLogFetcher(
         broadcastCallback = broadcastCallback,
         fetchFrom = fetchFrom,
         forecastRecord = forecastRecord,
+        controlIq = controlIq,
     )
 
     override fun cancel() {
@@ -223,6 +227,7 @@ class HistoryLogFetcher(
             }
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, fetched $missingIdsTotal")
             com.harmonichq.android.HarmonicSuggestions.historyStored() // Harmonic (#177): the pump may have rejected the reading a live suggestion stands on, also when the rest could not be stored
+            try { controlIq?.historyStored(historyLogRepo, pumpSid) } catch (e: Exception) { Timber.e(e, "HistoryLogFetcher: Control-IQ's gaps not looked at") } // Harmonic (#219)
             // Harmonic (#179): a fetch that could not store a record has not asked for them all; one that could says whether history is whole.
             if (HistoryFile.failedWrites != failedBefore) return@launch
             if (shouldContinue()) {
