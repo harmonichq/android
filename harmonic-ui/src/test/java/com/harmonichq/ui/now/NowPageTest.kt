@@ -742,6 +742,19 @@ class NowPageTest {
         rule.onNode(hasText("25 min")).assertIsDisplayed()
     }
 
+    /** It is arithmetic and can be under 0; the card says it as Now says a reading under 40. */
+    @Test
+    fun headingToUnder40ReadsUnder40() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded().copy(headingTo = 40)))
+        rule.onNode(hasText("40 mg/dL")).assertIsDisplayed()
+        for (under in listOf(39, -50)) {
+            link.state = inRange().copy(carbsNeeded = carbsNeeded().copy(headingTo = under))
+            rule.waitForIdle()
+            rule.onNode(hasText("<40 mg/dL")).assertIsDisplayed()
+            rule.onNode(hasText("$under mg/dL")).assertDoesNotExist()
+        }
+    }
+
     @Test
     fun dismissHidesCarbsNeeded() {
         val link = open(inRange().copy(carbsNeeded = carbsNeeded()))

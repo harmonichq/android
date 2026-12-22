@@ -133,6 +133,7 @@ class HarmonicSuggestionsTest {
         if (units < 0.05) ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures) else ForecastAnswer.Amount((units * 100).roundToInt(), figures)
     }
     @Volatile private var grams = 15
+    @Volatile private var headingTo = 172
     /** Why the history could not be read, or null when it can. */
     @Volatile private var unread: String? = null
     @Volatile private var counted = emptyList<Bolus>()
@@ -203,7 +204,7 @@ class HarmonicSuggestionsTest {
                 hold?.let { runBlocking { it.await() } }
                 if (throws) return@carbsNeeded CarbsAnswer.NoAnswer(ForecastAnswer.Cause.FAILED, IllegalStateException("made up"))
                 if (history != null) return@carbsNeeded CarbsRequired.at(inputs, onBoard)
-                if (grams > 0) CarbsAnswer.Needed(grams, 172, 25, 200.0, 2.0, 12.0, 20.0, listOf(120.0, 60.5), 75.0, 0.9, 40.0, 8.0) else CarbsAnswer.None(12.0)
+                if (grams > 0) CarbsAnswer.Needed(grams, headingTo, 25, 200.0, 2.0, 12.0, 20.0, listOf(120.0, 60.5), 75.0, 0.9, 40.0, 8.0) else CarbsAnswer.None(12.0)
             },
             workOut = workOut@{ inputs, onBoard, carbsAsked ->
                 handed = onBoard
@@ -575,6 +576,15 @@ class HarmonicSuggestionsTest {
         assertEquals(Suggestion(HarmonicSuggestions.shown!!.id, 30, lowest = 152, stillNeeded = 62), HarmonicSuggestions.shown)
         assertEquals("Lowest 152 · Still needed 0.62 U", text(dose!!))
         assertEquals("Heading to 172 · Low in 25 min", text(carbs!!))
+    }
+
+    @Test fun `Heading to under 40 reads under 40 in the notification`() {
+        for ((figure, words) in listOf(40 to "40", 39 to "<40", -50 to "<40")) {
+            headingTo = figure
+            reading()
+            assertEquals("Heading to $words · Low in 25 min", text(carbs!!))
+            later(5)
+        }
     }
 
     @Test fun `an offer is kept with the forecast it came from`() {

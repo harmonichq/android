@@ -49,6 +49,7 @@ import com.harmonichq.oref.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Suggestion
+import com.harmonichq.ui.now.mgdlText
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.jwoglom.controlx2.Prefs
@@ -556,7 +557,7 @@ object HarmonicSuggestions {
         val nm = NotificationManagerCompat.from(app)
         if (c == null) return nm.cancel(CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val detail = listOfNotNull(c.headingTo?.let { "Heading to $it" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
+        val detail = listOfNotNull(c.headingTo?.let { "Heading to ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.bolus_icon)
             .setContentTitle("Carbs needed ${c.grams} g")
