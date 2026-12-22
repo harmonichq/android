@@ -40,11 +40,11 @@ Connor decided on 2026-12-21 that the low check reads Harmonic's forecast: oref0
 
 **The wait after a bolus is Harmonic's own.** oref0 waits until more than 3 minutes have passed since the last bolus before another microbolus (`determine-basal.js` lines 1132 to 1150, the test at line 1143), and says so only in its reason text. Where one of the two replaced checks stops oref0 first, that code never runs. So check 6 applies the same wait itself, from the newest bolus given to oref0. The replay applied it.
 
-**Which oref0 refusals are ported.** They are checked in Harmonic's code, in this order, and the first that holds stops the suggestion. oref0's log and reason text are not read. The coordinator decided this on 2026-12-21, in place of reading the refusals from oref0's output, where it can leave early with no error and no log line. Glucose here is the value oref0 worked from, not the raw reading.
+**Which oref0 refusals are ported.** They are checked in Harmonic's code, in this order, and the first that holds stops the suggestion. oref0's log and reason text are not read. The coordinator decided this on 2026-12-21, in place of reading the refusals from oref0's output, where it can leave early with no error and no log line. Glucose here is the value oref0 worked from, except where the newest reading itself is named.
 
 | Nothing is suggested when | `determine-basal.js` |
 |---|---|
-| Glucose is 10 or under, or 38 (a sensor's error values) | line 174 |
+| Glucose, or the newest reading itself, is 10 or under, or 38 (a sensor's error values) | line 174; the newest reading itself is Harmonic's own |
 | The reading is over 12 minutes old or over 5 minutes ahead, to a tenth of a minute | lines 150 and 187 |
 | Glucose has not changed (a stuck sensor) | line 178 |
 | Glucose rose by over a fifth, in the largest of oref0's three changes | lines 166 and 870 to 879 |
@@ -64,7 +64,7 @@ Before any of these, there is no answer at all, rather than an answer of none, w
 * **oref0's low forecast and its eventual BG under target**. Replaced, as above.
 * **The four `SMB disabled` lines**. Harmonic's settings never draw three of them (lines 61, 64 and 124). The fourth (line 67) is for Bolus Wizard activity, and `advise.js` sends oref0 only `Bolus` and `Temp Basal` records (lines 74 to 80).
 
-**A sensor's error value on its own does not reach the first check as itself.** oref0's meal step averages a newest reading under 39 into the reading before it, and `advise.js` runs that step before it works out the glucose oref0 uses. So one 38 after ordinary readings reaches both oref0's check and Harmonic's as a much higher value. In every made-up case tried, the lowest point of Harmonic's line, which reads the 38 itself, was under the low threshold and nothing was suggested.
+**A departure from oref0: a sensor's error value on its own.** Harmonic's rule also checks the newest reading itself for 10 or under, or 38, and stops there. An error value is not a reading. oref0's meal step averages a newest reading under 39 into the reading before it, and `advise.js` runs that step before it works out the glucose oref0 uses, so oref0 misses a lone one. The coordinator decided this on 2026-12-21.
 
 **A reading the pump rejected** gives none when it is the newest. The coordinator decided this on 2026-12-21. The alternative, sizing from the last accepted value, would keep a suggestion alive on a reading the pump would not use. An earlier rejected reading is given to the model as the last accepted value again, marked rejected, as the pump's own records are.
 
@@ -73,6 +73,7 @@ Before any of these, there is no answer at all, rather than an answer of none, w
 | Reading | oref0 | Harmonic's rule |
 |---|---|---|
 | A sensor writing 38 | Nothing | Nothing: sensor error |
+| One 38 after a high reading | Nothing, but at its low forecast, not as a sensor error | Nothing: sensor error |
 | 13 minutes old | Nothing | Nothing: reading's age |
 | Dated 6 minutes ahead | Nothing | Nothing: reading's age |
 | Unchanged glucose | Nothing | Nothing: unchanged |
@@ -96,12 +97,12 @@ The model is fed from the same inputs oref0 is given, by a builder of its own, n
 ### How much is suggested
 
 1. Insulin still needed = (the lowest point of the line from 5 to 120 minutes, less target) ÷ correction factor, less bolus insulin still acting.
-2. Cap that at Max on board less oref0's insulin on board.
+2. Cap that at Max on board less oref0's insulin on board, and round it to 0.001 U, a half up, as oref0 does (line 1068).
 3. Halve it.
 4. Cap it at Largest (minutes of basal).
 5. Round down to 0.05 U. Under 0.05 U, suggest nothing.
 
-Steps 2 to 5 follow oref0 (`determine-basal.js` lines 1058 to 1100). Largest is rounded to 0.1 U, a half up, as oref0 rounds it; nothing else is rounded before step 5. Target, correction factor and basal rate are the values oref0 was given for that reading. Carbs on board is not added.
+Steps 2 to 5 follow oref0 (`determine-basal.js` lines 1058 to 1100). Largest is rounded to 0.1 U, a half up, as oref0 rounds it. Target, correction factor and basal rate are the values oref0 was given for that reading. Carbs on board is not added.
 
 **Bolus insulin still acting** is every bolus (his, Control-IQ's automatic ones and delivered suggestions), counted in full on the insulin curve the pump's own controller uses, without basal above or below profile. It is not the On board figure Now shows. That one also counts basal against profile, on a slower curve, and is about three and a half times larger at the median.
 

@@ -61,6 +61,10 @@ sealed interface ForecastAnswer {
  * - The four "SMB disabled" lines. Harmonic's settings never draw three of them (lines 61, 64 and
  *   124). The fourth (line 67) is for Bolus Wizard activity, and advise.js sends only Bolus and
  *   Temp Basal.
+ *
+ * One check goes further than oref0's: the newest reading itself is checked for a sensor's error
+ * value, which is not a reading. oref0's meal step averages a lone one into the reading before it,
+ * so oref0 misses it.
  */
 object ForecastSuggestion {
     /**
@@ -89,16 +93,18 @@ object ForecastSuggestion {
         val lowest = forecast.ahead.min()
         val acting = inputs.boluses.sumOf { it.units * shareStillToAct(minutes(it.time, inputs.now)) }
         val needed = (lowest - target) / correctionFactor - acting
-        // Lines 1058 to 1100. oref0 rounds along the way; this rounds only here, at the end.
-        val amount = min(min(needed, maxOnBoard - onBoard) / 2, largest(basal, inputs.settings))
+        // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
+        val capped = round(min(needed, maxOnBoard - onBoard), 1000)
+        val amount = min(capped / 2, largest(basal, inputs.settings))
         val hundredths = floor(amount * 20).toInt() * 5
 
         val glucose = status.glucose
-        val readingAge = toTenth(minutes(status.time, inputs.now))
+        val newest = inputs.glucose.maxBy { it.time }
+        val readingAge = round(minutes(status.time, inputs.now), 10)
         val lowThreshold = target - 0.5 * (target - 40) // line 329
         val stop = when {
-            // Line 174. 38 is how some sensors' software writes a failure.
-            glucose <= 10 || glucose == 38.0 -> ForecastAnswer.Stop.SENSOR_ERROR
+            // Line 174, and the newest reading itself.
+            isSensorError(glucose) || isSensorError(newest.mgdl) -> ForecastAnswer.Stop.SENSOR_ERROR
             // Lines 150 and 187.
             readingAge > 12 || readingAge < -5 -> ForecastAnswer.Stop.READING_AGE
             // Line 178.
@@ -107,7 +113,7 @@ object ForecastSuggestion {
             // Lines 166 and 870 to 879.
             maxOf(status.delta, status.shortAvgDelta, status.longAvgDelta) > 0.2 * glucose -> ForecastAnswer.Stop.GLUCOSE_JUMPED
             // Not oref0's: it is not told what the pump rejected.
-            !inputs.glucose.maxBy { it.time }.accepted -> ForecastAnswer.Stop.READING_REJECTED
+            !newest.accepted -> ForecastAnswer.Stop.READING_REJECTED
             // Line 1076.
             glucose <= lowThreshold -> ForecastAnswer.Stop.GLUCOSE_LOW
             // In place of lines 862 and 930. Written so that a lowest that is not a number stops it too.
@@ -115,7 +121,7 @@ object ForecastSuggestion {
             // Line 1045.
             onBoard > maxOnBoard -> ForecastAnswer.Stop.OVER_MAX_ON_BOARD
             // Lines 1072 and 1143.
-            inputs.boluses.any { toTenth(minutes(it.time, inputs.now)) <= 3 } -> ForecastAnswer.Stop.JUST_BOLUSED
+            inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } -> ForecastAnswer.Stop.JUST_BOLUSED
             hundredths < Suggestions.MIN_HUNDREDTHS -> ForecastAnswer.Stop.TOO_SMALL
             else -> null
         }
@@ -123,10 +129,13 @@ object ForecastSuggestion {
         return ForecastAnswer.Amount(hundredths, lowest, max(0.0, needed), acting, forecast.ahead)
     }
 
+    /** 38 is how some sensors' software writes a failure. */
+    private fun isSensorError(mgdl: Double) = mgdl <= 10 || mgdl == 38.0
+
     /** Largest: so many minutes of [basal], to a tenth of a unit (lines 1077 to 1095). */
     private fun largest(basal: Double, settings: Oref0Settings): Double {
         val minutes = (settings.preferences["maxSMBBasalMinutes"] as Number?)?.toDouble() ?: LARGEST_MINUTES
-        return toTenth(basal * minutes / 60)
+        return round(basal * minutes / 60, 10)
     }
 
     /**
@@ -198,8 +207,8 @@ object ForecastSuggestion {
 
     private fun minutes(from: Instant, to: Instant): Double = Duration.between(from, to).toMillis() / 60_000.0
 
-    /** To one decimal, a half up, as oref0's JavaScript rounds. */
-    private fun toTenth(value: Double): Double = Math.round(value * 10) / 10.0
+    /** To one part in [scale], a half up, as oref0's JavaScript rounds. */
+    private fun round(value: Double, scale: Int): Double = Math.round(value * scale) / scale.toDouble()
 
     /** One run of the pump's controller. */
     private val CYCLE: Duration = Duration.ofMinutes(5)

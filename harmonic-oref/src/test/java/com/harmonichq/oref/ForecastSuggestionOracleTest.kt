@@ -4,6 +4,7 @@ import com.harmonichq.oref.ForecastAnswer.Stop
 import kotlinx.coroutines.runBlocking
 import org.junit.AfterClass
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -79,12 +80,21 @@ class ForecastSuggestionOracleTest {
         assertTrue("$ours", ours is ForecastAnswer.Amount)
     }
 
-    /**
-     * Every reading is 38. After a reading of 39 or more, oref0's meal step has already averaged a 38
-     * into it by the time either looks, and the low forecasts stop both instead.
-     */
+    /** Every reading is 38: oref0 sees the value itself only with no real reading before it. */
     @Test
     fun aSensorsErrorValue() = bothStop(Stop.SENSOR_ERROR, "CGM is calibrating", inputs(glucose(38.0, 38.0)))
+
+    /** oref0's meal step has averaged the 38 into the 205 before it, so oref0 stops only at its low forecast. */
+    @Test
+    fun aLoneSensorsErrorValueIsNamedOnlyByThePort() = runBlocking {
+        val inputs = inputs(RISE.newest(38.0))
+        val theirs = oref0.suggest(inputs)
+        assertEquals(121.5, theirs.glucoseStatus!!.glucose, 0.0)
+        assertEquals(theirs.reason, 0.0, theirs.smbUnits, 0.0)
+        assertTrue(theirs.reason, theirs.reason.contains("minGuardBG -338<75"))
+        assertFalse(theirs.reason, theirs.reason.contains("CGM is calibrating"))
+        assertEquals(ForecastAnswer.None(Stop.SENSOR_ERROR), ForecastSuggestion.at(inputs, theirs))
+    }
 
     @Test
     fun aReadingThirteenMinutesOld() = bothStop(Stop.READING_AGE, "BG data is too old", inputs(RISE.later(-12)))

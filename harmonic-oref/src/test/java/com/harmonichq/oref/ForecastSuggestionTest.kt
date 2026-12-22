@@ -84,6 +84,12 @@ class ForecastSuggestionTest {
         assertEquals(2.0, a.stillNeeded, 1e-9)
     }
 
+    /** 3.0 less 2.7 is a hair under 0.3 in doubles; rounded to 3 places as oref0 does, half of it is 0.15 U. */
+    @Test
+    fun whatIsLeftIsRoundedToThreePlacesBeforeItIsHalved() {
+        assertEquals(15, amount(inputs(maxOnBoard = 3.0), answer(onBoard = 2.7, correctionFactor = factorFor(2.0))).hundredths)
+    }
+
     @Test
     fun insulinOnBoardAtMaxOnBoardLeavesNothing() {
         assertEquals(Stop.TOO_SMALL, stop(inputs(maxOnBoard = 3.0), answer(onBoard = 3.0)))
