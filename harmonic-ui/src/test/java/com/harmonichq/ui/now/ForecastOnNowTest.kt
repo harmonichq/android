@@ -215,7 +215,7 @@ class ForecastOnNowTest {
         open(inRange().copy(forecast = answer, forecastOnChart = true))
         rule.mainClock.advanceTimeBy(500)
         shown("No bolus")
-        rule.onNodeWithContentDescription("Glucose, 3 hours, forecast, Lowest 104").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 104").assertIsDisplayed()
         show(link.state.copy(nowMs = NOW_MS + 1))
         none("No bolus"); none("104 mg/dL")
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
@@ -285,7 +285,7 @@ class ForecastOnNowTest {
         open()
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
         show(inRange().copy(forecastOnChart = true))
-        for ((h, says) in listOf(3 to ", forecast, Lowest 104", 6 to ", forecast, Lowest 104", 12 to "", 24 to "")) {
+        for ((h, says) in listOf(3 to ", Pump's forecast and Harmonic's forecast, Lowest 104", 6 to ", Pump's forecast and Harmonic's forecast, Lowest 104", 12 to "", 24 to "")) {
             rule.onNodeWithText("${h}h").performClick()
             rule.onNodeWithContentDescription("Glucose, $h hours$says").assertIsDisplayed()
         }
@@ -296,39 +296,15 @@ class ForecastOnNowTest {
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
     }
 
-    /** The pump's own two are drawn only while they are of the reading the chart ends at (#205); the row and page never change. */
+    /** The pump's part shows as soon as the line does, and stays when a newer reading comes in before the next answer (#209). */
     @Test
-    fun thePumpsForecastsAreDrawnOnlyWithTheirReading() {
+    fun thePumpsPartIsDrawnWheneverTheLineIs() {
         val both = dip.now()
         open(both)
-        for ((h, says) in listOf(3 to ", Pump's forecast and Harmonic's forecast, Lowest 132", 6 to ", Pump's forecast and Harmonic's forecast, Lowest 132", 12 to "", 24 to "")) {
-            rule.onNodeWithText("${h}h").performClick()
-            rule.onNodeWithContentDescription("Glucose, $h hours$says").assertIsDisplayed()
-        }
-        rule.onNodeWithText("3h").performClick()
         shown("No bolus"); shown("132 mg/dL")
-
+        rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 132").assertIsDisplayed()
         show(both.copy(readings = both.readings + GlucoseReading(NOW_MS - 60_000L, 111, Trend.FLAT)))
-        rule.onNodeWithContentDescription("Glucose, 3 hours, forecast, Lowest 132").assertIsDisplayed()
-        show(both.copy(forecastOnChart = false))
-        rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
-    }
-
-    /** Where only the pump's line is drawn, Lowest is marked on it, 20 minutes on here, and keeps the row's figure (#205). */
-    @Test
-    fun lowestIsMarkedOnTheLineThatIsDrawn() {
-        open(apart())
-        shown("100 mg/dL")
-        rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 100").assertIsDisplayed()
-        val a = apart().forecast as ForecastNow.Answer
-        val pumps = a.pumps!!.points(a)
-        val at = a.lowestPoint(pumps)!!
-        assertEquals(a.readingMs + 20 * 60_000L, at.timeMs)
-        assertEquals(100, at.mgdl)
-        assertEquals("a third of the way from 112 to 114", 112.67f, at.drawnAt, 0.01f)
-        assertEquals("on the 30-minute dot", 114f, a.copy(lowestInMinutes = 30).lowestPoint(pumps)!!.drawnAt, 0f)
-        assertEquals("past it, on Harmonic's line", 100f, a.copy(lowestInMinutes = 35).lowestPoint(pumps)!!.drawnAt, 0f)
-        assertEquals("without the pump's", 100f, a.lowestPoint(emptyList())!!.drawnAt, 0f)
+        rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 132").assertIsDisplayed()
     }
 
     /** The chart's Lowest is the row's, wherever the forecast has it, and none is marked without one (#205). */
@@ -338,7 +314,7 @@ class ForecastOnNowTest {
         shown("108 mg/dL")
         rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 108").assertIsDisplayed()
         show(inRange().copy(forecastOnChart = true, forecast = noBolus().copy(lowest = 39, line = curve(142, 39))))
-        rule.onNodeWithContentDescription("Glucose, 3 hours, forecast, Lowest <40").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest <40").assertIsDisplayed()
         shown("39 mg/dL")
         rule.onNodeWithText("12h").performClick()
         rule.onNodeWithContentDescription("Glucose, 12 hours").assertIsDisplayed()

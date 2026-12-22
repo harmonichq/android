@@ -55,15 +55,13 @@ import kotlin.math.roundToInt
  * [preBoluses], the one the watch shares ([HarmonicPreBolus]), once the pump takes them. The
  * Bolus panel's compare step asks for Harmonic's own figure through [harmonic] ([HarmonicSuggestions.compare]), and
  * each bolus the panel sends keeps that whole answer, the pump's quote and the typed dose in the
- * suggestions' record ([keep], #123). The chart's own two forecasts from the pump are its newest
- * cycle's, in [cycles] ([PumpForecastRecord.newest], #205). What was last worked out, for the Forecast row and page, is [standing] (#166).
+ * suggestions' record ([keep], #123). What was last worked out, for the Forecast row and page, is [standing] (#166).
  *
  * Build it on the main thread.
  */
 class ControlX2Now(
     private val context: Context,
     boluses: LiveData<List<HistoryLogItem>>,
-    cycles: LiveData<List<HistoryLogItem>>,
     quotes: BolusQuotes,
     private val feed: GlucoseFeed = Glucose.feed(context),
     private val requests: () -> BolusRequests? = { HarmonicBolus.requests(context) },
@@ -78,18 +76,8 @@ class ControlX2Now(
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
         private set
 
-    /** What the pump forecast in its newest cycle. */
-    private var pumps: PumpForecastRecord.Pumps? = null
-
-    /** What was last worked out with Boluses on or off, and as Now shows it: turned into it once for each. */
-    private var said: Triple<Standing, Boolean, ForecastNow>? = null
-
     init {
         boluses.observeForever { items -> state = state.copy(bolusTimesMs = items.orEmpty().mapNotNull(::bolusTimeMs)) }
-        cycles.observeForever { items ->
-            pumps = PumpForecastRecord.newest(items.orEmpty())
-            said = null
-        }
         scope.launch {
             feed.changes.collect {
                 val readings = withContext(Dispatchers.IO) { feed.since(clockMs() - DAY_MS) }
@@ -125,6 +113,9 @@ class ControlX2Now(
 
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
         sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
+
+    /** What was last worked out with Boluses on or off, and as Now shows it: turned into it once for each. */
+    private var said: Triple<Standing, Boolean, ForecastNow>? = null
 
     private fun forecastNow(s: Standing, boluses: Boolean): ForecastNow = said?.takeIf { it.first === s && it.second == boluses }?.third ?: when (s) {
         Standing.None -> ForecastNow.Working
@@ -167,8 +158,6 @@ class ControlX2Now(
             bolusJustGiven = used?.bolusWait == true,
             quiet = s.sleep && boluses,
             line = used?.line?.map { it.roundToInt() },
-            pumps = pumps?.takeIf { p -> with(AdvisorHistory) { HarmonicData.pumpClock(context).instant(p.sensorTime).near(s.reading) } }
-                ?.let { ForecastNow.Pumps(it.in15.roundToInt(), it.in30.roundToInt()) },
         )
     }
 
@@ -327,9 +316,9 @@ class ControlX2Now(
         fun of(make: () -> ControlX2Now): ControlX2Now = instance ?: make().also { instance = it }
 
         /** The process's one Now, with quotes from ControlX2's calculator over [ds] and ControlX2's message bus. */
-        fun of(context: Context, ds: DataStore, boluses: LiveData<List<HistoryLogItem>>, cycles: LiveData<List<HistoryLogItem>>) = of {
+        fun of(context: Context, ds: DataStore, boluses: LiveData<List<HistoryLogItem>>) = of {
             val app = context.applicationContext
-            ControlX2Now(app, boluses, cycles, ControlX2Quotes(ds, pumpCommands(app)), preBoluses = HarmonicPreBolus.of(app))
+            ControlX2Now(app, boluses, ControlX2Quotes(ds, pumpCommands(app)), preBoluses = HarmonicPreBolus.of(app))
         }
 
         const val DAY_MS = 24 * 60 * 60_000L

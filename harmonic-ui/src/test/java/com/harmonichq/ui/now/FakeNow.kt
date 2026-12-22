@@ -217,9 +217,3 @@ fun bend(from: Int, lowest: Int, at: Int, to: Int) = (1..24).map {
 
 /** Two made-up hours that go on rising from [from], slower and slower, to [to]. */
 fun rise(from: Int, to: Int) = (1..24).map { 1 - it / 24.0 }.map { (from + (to - from) * (1 - it * it.pow(0.6))).roundToInt() }
-
-/** Made up: the pump sees a slow climb while Harmonic's forecast falls well under it, to 100 at 20 minutes. */
-fun apart() = inRange().copy(
-    readings = day(110, Trend.FLAT), forecastOnChart = true,
-    forecast = noBolus().copy(bloodSugar = 110, lowest = 100, lowestInMinutes = 20, line = bend(110, 100, at = 4, 125), pumps = ForecastNow.Pumps(in15 = 112, in30 = 114)),
-)

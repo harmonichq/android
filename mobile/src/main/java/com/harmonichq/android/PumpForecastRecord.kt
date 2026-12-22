@@ -25,8 +25,7 @@ import kotlin.math.round
  * of the pump's controller in its history, one JSON line in [file] with our forecasts beside the
  * pump's own. For viewing: nothing reads the file, and nothing may
  * calculate a dose from it. A suggested bolus comes from another run of the model, on the rules' inputs
- * (ForecastSuggestion, docs/adr/adr-177-forecast-suggestions.md). Now's chart draws the pump's own two
- * for its newest cycle, from the same records ([newest], #205).
+ * (ForecastSuggestion, docs/adr/adr-177-forecast-suggestions.md).
  *
  * Each [update] runs the model again over the [LOOKBACK] records before the last cycle written, so
  * a restart is no different from any other time. The rules for a cycle's inputs are those of
@@ -120,17 +119,62 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         return runs
     }
 
+    private class Cycle(val seq: Long, val time: Long, val in30: Double, var in15: Double? = null)
+    private class Sensed(val seq: Long, val sensorTime: Long, val mgdl: Double, val accepted: Boolean)
+    private class Bolus(val time: Long, val units: Double, val carbs: Double)
+
+    /** The basal rate from [time] until the next change, less the profile's, in units per hour. */
+    private class Basal(val time: Long, val aboveProfile: Double)
+
     /**
      * The lines for the cycles in one unbroken run of records whose sequence number is above [after].
      * Unless the run has [ended], a cycle waits until every record written with it must be stored.
      */
     private fun lines(rows: List<HistoryLogItem>, ended: Boolean, after: Long): List<JSONObject> {
-        val read = read(rows)
-        read.skipped.filter { it > max(after, lastSkipped) }.forEach {
-            lastSkipped = it
-            Timber.w("PumpForecastRecord: cycle $it skipped: a record could not be read")
+        val cycles = mutableListOf<Cycle>()
+        val sensed = mutableListOf<Sensed>()
+        val boluses = mutableListOf<Bolus>()
+        val basals = mutableListOf<Basal>()
+        val carbsAsked = mutableMapOf<Int, Int>() // by bolus ID
+        var early15: Pair<Long, Double>? = null // a 15-minute forecast recorded before its cycle
+        var malformed = false // a record since the last cycle could not be read
+
+        for (row in rows) {
+            if (row.typeId !in READ) continue
+            if (!row.readable()) {
+                malformed = true
+                if (row.typeId != CYCLE) continue
+            }
+            val time = row.pumpTimeSec
+            when (row.typeId) {
+                CYCLE -> {
+                    // Left out, a cycle's readings and basal go to the next one.
+                    if (!malformed) {
+                        cycles += Cycle(row.seqId, time, row.short(4) / 100.0, early15?.takeIf { abs(it.first - time) < TOGETHER_SEC }?.second)
+                        early15 = null
+                    } else if (row.seqId > max(after, lastSkipped)) {
+                        lastSkipped = row.seqId
+                        Timber.w("PumpForecastRecord: cycle ${row.seqId} skipped: a record could not be read")
+                    }
+                    malformed = false
+                }
+                FORECAST_15 -> {
+                    val in15 = row.short(4) / 100.0
+                    val cycle = cycles.lastOrNull()?.takeIf { abs(it.time - time) < TOGETHER_SEC && it.in15 == null }
+                    if (cycle != null) cycle.in15 = in15 else early15 = time to in15
+                }
+                ACCEPTED, REJECTED ->
+                    sensed += Sensed(row.seqId, row.int(SENSOR_TIME), row.short(6).toDouble(), row.typeId == ACCEPTED)
+                BASAL -> basals += Basal(time, (row.short(4) - row.short(6)) / 1000.0)
+                BOLUS_REQUEST -> carbsAsked[row.short(0)] = row.short(4)
+                BOLUS_COMPLETED -> {
+                    val delivered = row.float(8).toDouble()
+                    val requested = row.float(12).toDouble()
+                    val share = if (requested > 0) delivered / requested else 0.0
+                    boluses += Bolus(time, delivered, (carbsAsked[row.short(2)] ?: 0) * share)
+                }
+            }
         }
-        val (cycles, sensed, boluses, basals) = read
 
         val model = PumpForecast()
         val lines = mutableListOf<JSONObject>()
@@ -187,102 +231,19 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         return lines
     }
 
-    /** The pump's own two forecasts, mg/dL, from the reading the sensor took at [sensorTime], in seconds on the pump's clock. */
-    internal class Pumps(val sensorTime: Long, val in15: Double, val in30: Double)
+    /** Whether the record is whole, with numbers for a bolus's units: a NaN would stay in the model for good. */
+    private fun HistoryLogItem.readable() = cargo.size >= RECORD_BYTES &&
+        (typeId != BOLUS_COMPLETED || (float(8).isFinite() && float(12).isFinite()))
+
+    // Little-endian fields, by their place after the record's header.
+    private fun HistoryLogItem.short(at: Int) = body().getShort(HEADER_BYTES + at).toInt() and 0xFFFF
+    private fun HistoryLogItem.float(at: Int) = body().getFloat(HEADER_BYTES + at)
 
     companion object {
         fun file(context: Context) = File(context.filesDir, "harmonic-forecast/pump-forecast.jsonl")
 
-        /** The records [newest] reads. */
-        internal val PUMPS = arrayOf(CYCLE, FORECAST_15, ACCEPTED, REJECTED)
-
-        /** Enough of [PUMPS] for the newest cycle's: each cycle has about three. */
-        internal const val PUMPS_ITEMS = 12
-
-        /**
-         * The pump's forecasts for the newest cycle in [rows], for Now's chart (#205). Null unless both are
-         * there and came from a reading of the cycle's own that the pump accepted.
-         */
-        internal fun newest(rows: List<HistoryLogItem>): Pumps? {
-            val read = read(rows.sortedBy { it.seqId })
-            val cycle = read.cycles.lastOrNull()?.takeIf { it.seq > (read.skipped.lastOrNull() ?: -1) } ?: return null
-            val reading = read.sensed.filter { it.seq < cycle.seq }.maxByOrNull { it.sensorTime } ?: return null
-            // One a whole cycle old was the last cycle's: this one had none.
-            if (!reading.accepted || cycle.time - reading.sensorTime >= CYCLE_SEC) return null
-            return Pumps(reading.sensorTime, cycle.in15 ?: return null, cycle.in30)
-        }
-
         /** When the sensor took the reading in a [REJECTED] record, in seconds on the pump's clock; null when the record is cut short. */
         internal fun sensorTime(rejected: HistoryLogItem): Long? = rejected.takeIf { it.cargo.size >= RECORD_BYTES }?.int(SENSOR_TIME)
-
-        private class Cycle(val seq: Long, val time: Long, val in30: Double, var in15: Double? = null)
-        private class Sensed(val seq: Long, val sensorTime: Long, val mgdl: Double, val accepted: Boolean)
-        private class Bolus(val time: Long, val units: Double, val carbs: Double)
-
-        /** The basal rate from [time] until the next change, less the profile's, in units per hour. */
-        private class Basal(val time: Long, val aboveProfile: Double)
-
-        /** What [rows] hold, and the cycles [skipped] for a record that could not be read. */
-        private data class Read(
-            val cycles: List<Cycle>, val sensed: List<Sensed>, val boluses: List<Bolus>, val basals: List<Basal>, val skipped: List<Long>,
-        )
-
-        /** The one reader of the pump's records of its cycles: [rows] in the pump's order. */
-        private fun read(rows: List<HistoryLogItem>): Read {
-            val cycles = mutableListOf<Cycle>()
-            val sensed = mutableListOf<Sensed>()
-            val boluses = mutableListOf<Bolus>()
-            val basals = mutableListOf<Basal>()
-            val skipped = mutableListOf<Long>()
-            val carbsAsked = mutableMapOf<Int, Int>() // by bolus ID
-            var early15: Pair<Long, Double>? = null // a 15-minute forecast recorded before its cycle
-            var malformed = false // a record since the last cycle could not be read
-
-            for (row in rows) {
-                if (row.typeId !in READ) continue
-                if (!row.readable()) {
-                    malformed = true
-                    if (row.typeId != CYCLE) continue
-                }
-                val time = row.pumpTimeSec
-                when (row.typeId) {
-                    CYCLE -> {
-                        // Left out, a cycle's readings and basal go to the next one.
-                        if (!malformed) {
-                            cycles += Cycle(row.seqId, time, row.short(4) / 100.0, early15?.takeIf { abs(it.first - time) < TOGETHER_SEC }?.second)
-                            early15 = null
-                        } else {
-                            skipped += row.seqId
-                        }
-                        malformed = false
-                    }
-                    FORECAST_15 -> {
-                        val in15 = row.short(4) / 100.0
-                        val cycle = cycles.lastOrNull()?.takeIf { abs(it.time - time) < TOGETHER_SEC && it.in15 == null }
-                        if (cycle != null) cycle.in15 = in15 else early15 = time to in15
-                    }
-                    ACCEPTED, REJECTED ->
-                        sensed += Sensed(row.seqId, row.int(SENSOR_TIME), row.short(6).toDouble(), row.typeId == ACCEPTED)
-                    BASAL -> basals += Basal(time, (row.short(4) - row.short(6)) / 1000.0)
-                    BOLUS_REQUEST -> carbsAsked[row.short(0)] = row.short(4)
-                    BOLUS_COMPLETED -> {
-                        val delivered = row.float(8).toDouble()
-                        val requested = row.float(12).toDouble()
-                        val share = if (requested > 0) delivered / requested else 0.0
-                        boluses += Bolus(time, delivered, (carbsAsked[row.short(2)] ?: 0) * share)
-                    }
-                }
-            }
-            return Read(cycles, sensed, boluses, basals, skipped)
-        }
-
-        /** Whether the record is whole, with numbers for a bolus's units: a NaN would stay in the model for good. */
-        private fun HistoryLogItem.readable() = cargo.size >= RECORD_BYTES &&
-            (typeId != BOLUS_COMPLETED || (float(8).isFinite() && float(12).isFinite()))
-
-        // Little-endian fields, by their place after the record's header.
-        private fun HistoryLogItem.short(at: Int) = body().getShort(HEADER_BYTES + at).toInt() and 0xFFFF
-        private fun HistoryLogItem.float(at: Int) = body().getFloat(HEADER_BYTES + at)
 
         private fun HistoryLogItem.body() = ByteBuffer.wrap(cargo).order(ByteOrder.LITTLE_ENDIAN)
         private fun HistoryLogItem.int(at: Int) = body().getInt(HEADER_BYTES + at).toLong() and 0xFFFFFFFFL

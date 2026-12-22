@@ -203,7 +203,6 @@ sealed interface ForecastNow {
      * is in grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
      * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
      * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
-     * [pumps] is what the pump itself forecast from that reading, for the chart alone (#205); null until its history has it.
      */
     data class Answer(
         override val ranMs: Long,
@@ -224,7 +223,6 @@ sealed interface ForecastNow {
         val bolusJustGiven: Boolean = false,
         val quiet: Boolean = false,
         val line: List<Int>? = null,
-        val pumps: Pumps? = null,
     ) : Said {
         /** The first of the lock's short reasons that fits, or none. */
         val reason: Reason? get() = when {
@@ -237,9 +235,6 @@ sealed interface ForecastNow {
             else -> null
         }
     }
-
-    /** The pump's own forecasts, mg/dL, 15 and 30 minutes after the reading they are from. */
-    data class Pumps(val in15: Int, val in30: Int)
 
     /** The short reasons, in the page's words. */
     enum class Reason(val words: String) {
