@@ -907,6 +907,21 @@ class HarmonicSuggestionsTest {
         assertEquals(emptyList<String>(), kinds())
     }
 
+    /** #214: history that reached the phone during a bolus moves the chart's Lowest, so it moves the card's too. */
+    @Test fun `after a bolus Carbs needed is worked out again with the chart`() {
+        reading()
+        later(1)
+        HarmonicSuggestions.onPumpMessage(InitiateBolusResponse(0, 150, 0))
+        lowest = 63.0
+        grams = 2
+        until("worked out again") { HarmonicSuggestions.standing(app) is Standing.Answered }
+        until("the card") { HarmonicSuggestions.shownCarbs?.grams == 2 }
+        val stands = (HarmonicSuggestions.standing(app) as Standing.Answered).carbs as CarbsAnswer.Needed
+        assertEquals(stands.lowest.roundToInt(), HarmonicSuggestions.shownCarbs!!.lowest)
+        assertEquals("Lowest 63 · Low in 25 min", text(carbs!!))
+        assertFalse(alerts(carbs!!))
+    }
+
     @Test fun `with nothing standing the row is worked out for itself alone, at most every 30 seconds`() {
         feed.changes.value = null
         HarmonicSuggestions.stop()

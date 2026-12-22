@@ -97,8 +97,8 @@ import kotlin.math.roundToInt
  * It never doses by itself: Deliver, on Now or the notification, sends one bolus through
  * Harmonic's bolus layer, only while that amount is still the live one.
  *
- * Carbs needed rides on the same readings ([shownCarbs]): the carbs to eat while the forecast goes low
- * even with the basal cut, on Now and in its own notification on the same channel, which alerts once
+ * Carbs needed rides on the same readings ([shownCarbs]): the carbs to eat while Harmonic's forecast goes
+ * low within 45 minutes, on Now and in its own notification on the same channel, which alerts once
  * when it starts. Dismiss hides it until a reading asks for none, or for well over that; it doses nothing.
  *
  * Both are worked out whatever the two switches say: a switch gates its own card and notification alone
@@ -333,14 +333,15 @@ object HarmonicSuggestions {
 
     /**
      * What was last worked out, for the Forecast row and page on Now (#166), read each second while the app
-     * is open. With nothing standing and nothing known to stop it, it is worked out again, for this alone.
+     * is open. With nothing standing and nothing known to stop it, it is worked out again: for this, and for
+     * a Carbs needed still up, so its figures stay the chart's.
      */
     fun standing(context: Context): Standing {
         val app = context.applicationContext
         val s = scope
         if (s != null && outside.pump.connected && !busy(app) && !asking.isLocked && suggestions.wanted(outside.now())) {
             s.launch {
-                runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m) } } } }
+                runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m) } } }.let { carbs(app, it) } }
                     .onFailure { Timber.e(it, "HarmonicSuggestions: the row was not worked out") }
             }
         }

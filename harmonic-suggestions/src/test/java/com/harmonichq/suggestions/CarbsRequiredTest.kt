@@ -62,7 +62,7 @@ class CarbsRequiredTest {
         assertEquals(63, Math.round(n.lowest).toInt())
         assertEquals(chart(phone, onBoard = 3.39).lowest, n.lowest, 0.0)
         assertEquals("12 under the threshold, at 36 / 5.6 mg/dL a gram", 2, n.grams)
-        assertEquals(5 * (n.line.indexOfFirst { it < 75 } + 1), n.lowInMinutes)
+        assertEquals(45, n.lowInMinutes)
     }
 
     @Test

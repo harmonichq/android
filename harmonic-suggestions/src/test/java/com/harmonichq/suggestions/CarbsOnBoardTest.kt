@@ -1,7 +1,9 @@
 package com.harmonichq.suggestions
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Duration
 import java.time.Instant
@@ -108,6 +110,30 @@ class CarbsOnBoardTest {
     fun noneCountWithUnderFourRecentPoints() {
         assertCarbs(0.0, of(gap(50, 5, 10), listOf(Carbs(ago(60), 20.0))))
         assertCarbs(20.0, of(gap(50, 5, 10, 15), listOf(Carbs(ago(60), 20.0))))
+    }
+
+    /**
+     * Which gaps leave none to count on: each side of 45 minutes (the newest is a minute old), and of four points five
+     * minutes apart; a reading under 39 is a gap. Whether any count is what oref0 v0.7.1 gave for each.
+     */
+    @Test
+    fun noneCountAfterTheGapsOref0CountsNoneAfter() {
+        /** Level readings to a newest a minute old, with none for [next] minutes before it but those [kept], one of them [changed]. */
+        fun counts(level: Double, next: Long, vararg kept: Long, changed: Pair<Long, Double>? = null, newest: Double = level): Boolean {
+            val older = (420L downTo next + 1).filter { it % 5 == 0L } + next + kept.toList()
+            val glucose = older.map { Glucose(ago(it + 1), changed?.takeIf { c -> c.first == it }?.second ?: (level + 1)) } + Glucose(ago(1), newest)
+            return of(glucose, listOf(Carbs(ago(60), 40.0)), listOf(Bolus(ago(5), 2.0)), listOf(segment.copy(carbRatio = 10.0)))!! > 0
+        }
+        for ((next, counted) in listOf(15L to true, 20L to true, 44L to true, 45L to false)) assertEquals("$next", counted, counts(60.0, next))
+        for ((kept, counted) in listOf(
+            listOf(5L, 10L) to false, listOf(5L, 10L, 15L) to true,
+            listOf(10L) to false, listOf(15L) to false, listOf(16L) to true, listOf(20L) to true,
+            listOf(5L, 13L) to false, listOf(5L, 14L) to false,
+            listOf(2L, 5L, 10L) to false, listOf(3L, 6L, 9L) to true,
+        )) assertEquals("$kept", counted, counts(60.0, 50, *kept.toLongArray()))
+        assertFalse("a reading of 38 is a gap", counts(60.0, 50, 5, 10, 15, changed = 15L to 38.0))
+        assertTrue("and one of 39 is not", counts(60.0, 50, 5, 10, 15, changed = 15L to 39.0))
+        assertFalse("the newest is under 39", counts(40.0, 50, 5, 10, 15, newest = 12.0))
     }
 
     /** The rise of a reading the pump rejected is no rise. */

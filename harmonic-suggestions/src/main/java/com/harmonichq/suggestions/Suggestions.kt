@@ -155,7 +155,7 @@ sealed interface Change {
  * the reading it used, or once the pump is not connected, it and both runs end, when
  * [expire] is called; [good] tells of the first at once. Ending so is not having nothing to suggest: what was dismissed
  * comes back dismissed, and a run goes on at a reading with one missed before it. Between readings [look] asks for
- * [standing] alone, once [wanted].
+ * [standing], once [wanted], and brings a Carbs needed still up into line with it.
  *
  * The caller asks one thing at a time, except [bolusStarted], which may come from another thread
  * while [read] works a reading out.
@@ -236,13 +236,23 @@ class Suggestions(
         true
     }
 
-    /** The answer between readings, for [standing] alone: it changes no run, and gives way to a reading's answer. */
-    fun look(moment: Moment) {
+    /**
+     * The answer between readings, for [standing]. It gives way to a reading's answer, and starts no run.
+     * Carbs needed still up after a bolus is worked out again with it, or ended when it asks for none, so its
+     * figures are those of [standing]; it lasts no longer for it. No answer leaves it up until its reading turns old.
+     */
+    fun look(moment: Moment): CarbsChange {
         val started = bolusStarts.get()
         fun gaveWay() = bolusStarts.get() != started || standing is Standing.Answered || standing is Standing.Failed
-        if (gaveWay()) return
+        if (gaveWay()) return CarbsChange.Nothing
         val said = say(moment)
-        synchronized(this) { if (!gaveWay()) standing = said }
+        return synchronized(this) {
+            if (gaveWay()) return CarbsChange.Nothing
+            standing = said
+            val up = carbs
+            val answer = (said as? Standing.Answered)?.carbs
+            if (up == null || answer == null || answer is CarbsAnswer.NoAnswer) CarbsChange.Nothing else settleCarbs(answer, on = true, up.runId)
+        }
     }
 
     /** What is worked out at [m], or why nothing was. */

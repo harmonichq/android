@@ -768,8 +768,8 @@ class SuggestionsTest {
     private fun look(m: Moment = moment()) = s.look(m)
     private fun inputsAt(t: Instant) = inputs.copy(now = t, glucose = listOf(Glucose(t, 142.0)))
 
-    /** Between readings, for the row alone: no suggestion and no Carbs needed starts, changes or ends. */
-    @Test fun aLookGivesTheRowItsAnswerAndChangesNoRun() {
+    /** Between readings, with no card up: no suggestion and no Carbs needed starts. */
+    @Test fun aLookGivesTheRowItsAnswerAndStartsNoRun() {
         carbs = needed(15)
         look()
         assertEquals(amount(30), answered().forecast)
@@ -777,6 +777,37 @@ class SuggestionsTest {
         assertNull(s.carbs)
         look()
         assertEquals("one standing answer is enough", 1, readings)
+    }
+
+    /** #214: after a bolus the card and the chart are worked out from one history, whatever reached it meanwhile. */
+    @Test fun aLookAfterABolusBringsCarbsNeededIntoLineWithTheAnswer() {
+        carbs = needed(15)
+        val before = (read().carbs as CarbsChange.Started).live
+        s.bolusStarted()
+        carbs = needed(4, minutes = 40).copy(line = listOf(110.0, 63.0))
+        val after = (look() as CarbsChange.Updated).live
+        assertEquals("the same run, so no alert", before.runId, after.runId)
+        assertEquals(answered().carbs, s.carbs!!.needed)
+        assertEquals(63.0, s.carbs!!.needed.lowest, 0.0)
+        s.dismissCarbs(after.id)
+        s.bolusStarted()
+        assertTrue("a dismissal is kept", (look() as CarbsChange.Updated).live.dismissed)
+        s.bolusStarted()
+        carbs = noCarbs
+        assertTrue(look() is CarbsChange.Ended)
+        assertNull(s.carbs)
+    }
+
+    /** With no answer the chart has no line to disagree with, and a low that was asked about is not dropped for it. */
+    @Test fun aLookWithNoAnswerLeavesCarbsNeededUp() {
+        for (m in listOf(moment(unread = "Could not read the pump's clock"), moment())) {
+            carbs = needed(15)
+            read()
+            s.bolusStarted()
+            carbs = CarbsAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP)
+            assertEquals(CarbsChange.Nothing, look(m))
+            assertEquals(15, s.carbs!!.grams)
+        }
     }
 
     /** A reading worked out while a look was being so is the newer: the look gives way. */

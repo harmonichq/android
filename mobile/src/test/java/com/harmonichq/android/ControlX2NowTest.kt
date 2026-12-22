@@ -383,6 +383,7 @@ class ControlX2NowTest {
         assertEquals(listOf(0, 15, 25, 8, 164), listOf(a.suggested, a.carbsNeeded, a.lowInMinutes, a.carbsOnBoard, a.lowest))
         val without = standsAs(answered(ForecastAnswer.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING), carbs)) as ForecastNow.Answer
         assertEquals("no On board, which only the bolus needs", listOf(15, 25, 164, 120), listOf(without.carbsNeeded, without.lowInMinutes, without.lowest, without.lowestInMinutes))
+        assertEquals("what the page says it used, and where the chart's line starts", listOf(90, 40), listOf(without.bloodSugar, without.correctionFactor))
         assertEquals("the chart draws the line the grams came from", a.line, without.line)
     }
 

@@ -175,7 +175,8 @@ runs them while CommService runs.
 - With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).
 - Carbs needed (#97, #190, #214) is worked out from Harmonic's forecast alone, a run of its own with the same
   pauses. It asks when the forecast goes under the low threshold within 45 minutes, for the grams that lift its Lowest
-  back to it at the correction factor and carb ratio. Low in is when the forecast goes under the low threshold. One he
+  back to it at the correction factor and carb ratio. Low in is when the forecast goes under the low threshold.
+  One still up after a bolus is worked out again with the row and the chart, or goes when they ask for none, without alerting. One he
   dismissed comes back, alerting, when a reading asks for 10 g more than he dismissed. Its lines in
   `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `lowest`, `bloodSugar`,
   `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.

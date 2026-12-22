@@ -134,7 +134,7 @@ class ControlX2Now(
             is ForecastAnswer.None -> f.figures
             is ForecastAnswer.NoAnswer -> null
         }
-        // One line behind both answers: Carbs needed has it when the pump's On board, which only the bolus needs, is missing.
+        // Both answers come from one line and one profile: Carbs needed has them when the pump's On board, which only the bolus needs, is missing.
         val line = used?.line ?: asks?.line
         val lowest = used?.lowest ?: asks?.lowest
         return ForecastNow.Answer(
@@ -148,9 +148,9 @@ class ControlX2Now(
             lowestInMinutes = line?.let { (it.indexOf(lowest) + 1) * 5 },
             stillNeeded = used?.stillNeeded?.let(::hundredths),
             bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
-            bloodSugar = used?.bloodSugar?.roundToInt(),
+            bloodSugar = (used?.bloodSugar ?: asks?.bloodSugar)?.roundToInt(),
             target = used?.target?.roundToInt(),
-            correctionFactor = used?.correctionFactor?.roundToInt(),
+            correctionFactor = (used?.correctionFactor ?: asks?.correctionFactor)?.roundToInt(),
             carbsOnBoard = when (val c = s.carbs) {
                 is CarbsAnswer.Needed -> c.carbsOnBoard.roundToInt()
                 is CarbsAnswer.None -> c.carbsOnBoard.roundToInt()
