@@ -9,6 +9,8 @@ import com.harmonichq.ui.overview.BasalSlot
 import com.harmonichq.ui.overview.MealLine
 import com.harmonichq.ui.overview.MealSizeRow
 import com.harmonichq.ui.overview.Window
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -25,7 +27,7 @@ import java.time.YearMonth
  */
 class EngineJsonTest {
     private val dir = File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"))
-    private fun read(name: String) = File(dir, name).readText()
+    private fun read(name: String) = JSONObject(File(dir, name).readText())
 
     @Test
     fun overviewReadsEveryWindowWithTheEnginesNumbers() {
@@ -48,7 +50,7 @@ class EngineJsonTest {
         assertEquals(96, pooled.bins.size)
         assertEquals(124.0, pooled.bins[0].p90, 0.0)
 
-        val basal = EngineJson.basal(read("basal-30.json"))!!
+        val basal = EngineJson.basal(JSONArray(File(dir, "basal-30.json").readText()))
         assertEquals(48, basal.size)
         assertEquals(BasalSlot(0, 0.6, BasalEstimate(0.6, 0.6, 0.6), false, null), basal[0])
         assertEquals(BasalSlot(6, 0.6, BasalEstimate(0.48, 0.48, 0.48), true, "lower"), basal[6])
@@ -76,7 +78,7 @@ class EngineJsonTest {
         assertEquals(TargetRange(70, 180), frame.targetRange)
         assertEquals(emptyList<Any>(), frame.prompts)
 
-        val day = EngineJson.day(LocalDate.of(2024, 6, 30), read("day.json"))!!
+        val day = EngineJson.day(LocalDate.of(2024, 6, 30), read("day.json"))
         assertEquals(288, day.timeline.cgm.size)
         assertEquals(Cgm(LocalDateTime.of(2024, 6, 30, 0, 0), 122.7), day.timeline.cgm[0])
         assertEquals(
@@ -94,7 +96,7 @@ class EngineJsonTest {
         assertEquals(0.48, totals.controlIqBolus, 0.0)
         assertTrue(day.carbEntries.isEmpty() && day.findings.isEmpty())
 
-        val june = EngineJson.navigator(read("navigator.json"))!!
+        val june = EngineJson.navigator(read("navigator.json"))
         assertEquals(YearMonth.of(2024, 6), june.month)
         val fourth = june.days.single { it.iso == LocalDate.of(2024, 6, 4) }
         assertEquals(100, fourth.tir)
@@ -104,7 +106,7 @@ class EngineJsonTest {
     @Test
     fun aReadingWithNoValueIsAGapInTheDay() {
         // The test store's 8:00 slot holds two records that disagree, so the engine withholds its value.
-        val day = EngineJson.day(LocalDate.of(2024, 6, 30), File(dir, "real-shapes/day.json").readText())!!
+        val day = EngineJson.day(LocalDate.of(2024, 6, 30), read("real-shapes/day.json"))
         assertEquals(287, day.timeline.cgm.size)
         assertTrue(day.timeline.cgm.none { it.t == LocalDateTime.of(2024, 6, 30, 8, 0) })
         assertEquals(LocalDateTime.of(2024, 6, 30, 8, 5), day.timeline.cgm.first { it.t.hour == 8 }.t)
@@ -112,10 +114,7 @@ class EngineJsonTest {
 
     @Test
     fun anAnswerNotYetSavedIsNothing() {
-        assertNull(EngineJson.day(LocalDate.of(2024, 6, 30), "null"))
-        assertNull(EngineJson.navigator("null"))
-        assertTrue(EngineJson.overview("""{"14": null, "30": null, "90": null}""").isEmpty())
-        assertNull(EngineJson.basal("null"))
-        assertNull(EngineJson.frame("""{"earliest_data_day": null, "latest_data_day": null, "target_range": {"low": 70, "high": 180}, "prompts": null}""").prompts)
+        assertTrue(EngineJson.overview(JSONObject("""{"14": null, "30": null, "90": null}""")).isEmpty())
+        assertNull(EngineJson.frame(JSONObject("""{"earliest_data_day": null, "latest_data_day": null, "target_range": {"low": 70, "high": 180}, "prompts": null}""")).prompts)
     }
 }
