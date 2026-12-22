@@ -1,6 +1,5 @@
 package com.harmonichq.oref
 
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -77,18 +76,12 @@ class ScheduledTest {
 
     /** Each is what oref0 v0.7.1's `profile/basal.js` and `profile/targets.js` gave, called by themselves: oref0's meal step leaves an older basal rate in the profile. */
     @Test
-    fun itIsWhatOref0sOwnFilesSay() = runBlocking {
-        val runtime = Oref0Runtime.start()
-        val basals = profile.segments.mapIndexed { i, s -> "{i:$i,minutes:${s.startMinute},rate:${s.basalRate}}" }.joinToString(",", "[", "]")
+    fun itIsWhatOref0sOwnFilesGave() {
         for ((time, theirs) in listOf("00:00:00" to 0.618, "06:29:59" to 0.618, "06:30:00" to 0.876, "21:59:59" to 0.876, "22:00:00" to 1.1, "23:59:59" to 1.1)) {
-            val at = phoenix(time)
-            assertEquals(theirs, runtime.eval("String(__require('harmonic-oref/main.js', '../oref0/lib/profile/basal').basalLookup($basals, new Date(${at.toEpochMilli()})))").toDouble(), 0.0)
-            assertEquals(time, theirs, Scheduled.at(at, profile)!!.basalRate, 0.0)
+            assertEquals(time, theirs, Scheduled.at(phoenix(time), profile)!!.basalRate, 0.0)
         }
         for ((mgdl, theirs) in listOf(5.6 to 101.0, 19.9 to 200.0, 20.0 to 80.0, 70.0 to 80.0, 104.6 to 105.0, 113.4 to 113.0, 230.0 to 200.0)) {
-            assertEquals(theirs, runtime.eval("String(Math.round(__require('harmonic-oref/main.js', '../oref0/lib/profile/targets').bound_target_range({low:$mgdl,high:$mgdl}).min_bg))").toDouble(), 0.0)
             assertEquals("$mgdl", theirs, target(mgdl), 0.0)
         }
-        runtime.close()
     }
 }

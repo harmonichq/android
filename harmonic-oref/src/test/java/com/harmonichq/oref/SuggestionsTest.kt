@@ -1,6 +1,5 @@
 package com.harmonichq.oref
 
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -473,7 +472,7 @@ class SuggestionsTest {
         assertNull(s.live)
     }
 
-    private fun read(m: Moment = moment()) = runBlocking { s.read(m) }
+    private fun read(m: Moment = moment()) = s.read(m)
 
     /** Carbs needed: one run of back-to-back readings, its grams updating in place. */
     @Test fun carbsNeededStartsUpdatesAndEnds() {
@@ -766,7 +765,7 @@ class SuggestionsTest {
         assertEquals(Standing.BolusRunning, s.standing)
     }
 
-    private fun look(m: Moment = moment()) = runBlocking { s.look(m) }
+    private fun look(m: Moment = moment()) = s.look(m)
     private fun inputsAt(t: Instant) = inputs.copy(now = t, glucose = listOf(Glucose(t, 142.0)))
 
     /** Between readings, for the row alone: no suggestion and no Carbs needed starts, changes or ends. */

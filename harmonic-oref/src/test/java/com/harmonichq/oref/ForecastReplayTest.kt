@@ -1,5 +1,6 @@
 package com.harmonichq.oref
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import org.junit.Assume.assumeTrue
@@ -18,7 +19,7 @@ import java.util.TreeMap
  * It is asked just after each reading in the store, open loop, one JSON line per reading: the amount
  * and its figures, or why there is none. The store has no Carbs needed, so none is ever stopped for
  * carbs asked. The pump's On board is its latest figure in the store, and is not known when that is over
- * [ON_BOARD_GOOD_FOR] old. It runs only when given a store, with [Oref0ReplayTest]'s settings and properties:
+ * [ON_BOARD_GOOD_FOR] old. It runs only when given a store, so the normal build never reads real data:
  *
  *   ./gradlew :harmonic-oref:test --tests '*ForecastReplayTest' \
  *     -Pharmonic.orefReplayStore=<copy of harmonic.sqlite> -Pharmonic.orefReplayOut=<file.jsonl> \
@@ -93,9 +94,9 @@ class ForecastReplayTest {
             o.addProperty("correctionFactor", f.correctionFactor)
             o.addProperty("atMaxOnBoard", f.atMaxOnBoard)
             o.addProperty("bolusWait", f.bolusWait)
-            o.add("line", Json.array(f.line.map(::JsonPrimitive)))
+            o.add("line", JsonArray().also { a -> f.line.forEach { a.add(JsonPrimitive(it)) } })
         }
-        return Json.write(o)
+        return o.toString()
     }
 
     private companion object {

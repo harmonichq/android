@@ -1,6 +1,5 @@
 package com.harmonichq.oref
 
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -75,9 +74,8 @@ class GlucoseStatusTest {
 
     /** Each is what oref0 v0.7.1's `glucose-get-last.js` gave, called by itself: in oref0's whole run its meal step can change the newest reading first. */
     @Test
-    fun itIsWhatOref0sOwnFileSays() = runBlocking {
+    fun itIsWhatOref0sOwnFileGave() {
         val wobbling = (0 until 60).map { Glucose(now.minusSeconds(it * 290L + it * 13 % 40), 160.0 + it * 7 % 23) }
-        val runtime = Oref0Runtime.start()
         for ((readings, theirs) in listOf(
             steady to status(150.0, 0.0, 0.0, 0.0),
             rising to status(173.0, 8.0, 6.5, 3.59),
@@ -90,10 +88,6 @@ class GlucoseStatusTest {
             wobbling to status(160.0, -7.0, -7.0, -1.71),
             rising.reversed() to status(173.0, 8.0, 6.5, 3.59),
         )) {
-            val list = readings.sortedByDescending { it.time }.joinToString(",", "[", "]") { "{date:${it.time.toEpochMilli()},glucose:${it.mgdl}}" }
-            val live = Json.parse(runtime.eval("JSON.stringify(__require('harmonic-oref/main.js', '../oref0/lib/glucose-get-last')($list))"))
-            fun v(name: String) = live.get(name).asDouble
-            assertEquals(theirs, GlucoseStatus(v("glucose"), v("delta"), v("short_avgdelta"), v("long_avgdelta"), Instant.ofEpochMilli(v("date").toLong())))
             val ours = GlucoseStatus.of(readings)!!
             assertEquals(theirs.glucose, ours.glucose, 0.01)
             assertEquals(theirs.delta, ours.delta, 0.01)
@@ -101,6 +95,5 @@ class GlucoseStatusTest {
             assertEquals(theirs.longAvgDelta, ours.longAvgDelta, 0.01)
             assertEquals(theirs.time.toEpochMilli().toDouble(), ours.time.toEpochMilli().toDouble(), 1.0)
         }
-        runtime.close()
     }
 }

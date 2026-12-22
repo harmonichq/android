@@ -133,7 +133,7 @@ dependencies {
     implementation project(path: ':harmonic-bolus') // Harmonic: bolus requests (#7)
     implementation project(path: ':harmonic-watch') // Harmonic: the watch's messages (#8)
     implementation project(path: ':harmonic-data') // Harmonic: the engine's store (#11)
-    implementation project(path: ':harmonic-oref') // Harmonic: oref0 as an advisor that cannot dose
+    implementation project(path: ':harmonic-oref') // Harmonic: suggested boluses and Carbs needed; it cannot dose
     implementation project(path: ':harmonic-clock') // Harmonic: the pump's clock against the phone's (#86)
     implementation project(path: ':harmonic-forecast') // Harmonic: the pump's own forecast against ours, for viewing (#175)
 
@@ -230,7 +230,3 @@ android.sourceSets.androidTest.assets.srcDir(project(':harmonic-data').layout.bu
 tasks.configureEach { task ->
     if (task.name.contains('AndroidTestAssets')) task.dependsOn ':harmonic-data:testStore'
 }
-
-// Oref0DeviceTest reads harmonic-oref's made-up scenarios and Node's answers to them.
-android.sourceSets.androidTest.resources.srcDir(project(':harmonic-oref').file('src/test/resources'))
-

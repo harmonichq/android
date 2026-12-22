@@ -7,30 +7,6 @@ oref0 v0.7.1 (OpenAPS)
   licenses/oref0-LICENSE.txt
   Parts of oref0 v0.7.1 are copied, in Kotlin, into Harmonic's own code: CarbsRequired.kt, CarbsOnBoard.kt, ForecastSuggestion.kt, GlucoseStatus.kt and Scheduled.kt in harmonic-oref/src/main/java/com/harmonichq/oref/
 
-lodash 4.17.21
-  https://lodash.com/
-  MIT License, Copyright OpenJS Foundation and other contributors
-  harmonic-oref/src/main/resources/oref0/node_modules/lodash/LICENSE
-
-Moment.js 2.30.1
-  https://momentjs.com/
-  MIT License, Copyright (c) JS Foundation and other contributors
-  harmonic-oref/src/main/resources/oref0/node_modules/moment/LICENSE
-
-Moment Timezone 0.5.23
-  https://momentjs.com/timezone/
-  MIT License, Copyright (c) JS Foundation and other contributors
-  harmonic-oref/src/main/resources/oref0/node_modules/moment-timezone/LICENSE
-
-should.js 13.2.3 (tests only, not in the app)
-  https://github.com/shouldjs/should.js
-  MIT License
-  harmonic-oref/src/test/resources/oref0/node_modules/should/LICENSE
-
-quickjs-kt 1.1.3, with QuickJS
-  https://github.com/dokar3/quickjs-kt
-  Apache License 2.0
-
 ControlX2
   https://github.com/jwoglom/controlX2
   No license stated by its author; see docs/adr/adr-124-gplv3.md

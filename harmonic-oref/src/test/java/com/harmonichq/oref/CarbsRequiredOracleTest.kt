@@ -1,10 +1,6 @@
 package com.harmonichq.oref
 
-import kotlinx.coroutines.runBlocking
-import org.junit.AfterClass
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.BeforeClass
 import org.junit.Test
 import java.time.Duration
 import java.time.Instant
@@ -12,19 +8,11 @@ import java.time.Instant
 /**
  * [CarbsRequired]'s arithmetic against oref0 v0.7.1's own, on made-up inputs: given oref0's own
  * starting figure, low point, minutes and carbs, it must come to the same grams and ask or not as
- * oref0 did. Every [Theirs] here is what oref0 v0.7.1 gave: it logs them at `determine-basal.js`
+ * oref0 did. Every [Theirs] here is what oref0 v0.7.1 gave: it logged them at `determine-basal.js`
  * line 897, and its low point in its reason.
  */
 class CarbsRequiredOracleTest {
     companion object {
-        private lateinit var oref0: Oref0
-
-        @BeforeClass @JvmStatic
-        fun start() = runBlocking { oref0 = Oref0.start() }
-
-        @AfterClass @JvmStatic
-        fun stop() = oref0.close()
-
         private val NOW = Instant.parse("2026-03-10T22:00:00Z")
         private val ROUND = ProfileSegment(0, 1.0, 40.0, 8.0, 110.0)
 
@@ -32,10 +20,6 @@ class CarbsRequiredOracleTest {
         private val UNEVEN = ProfileSegment(0, 0.7384, 42.77, 7.3, 101.0)
 
         private fun minutesAgo(m: Long): Instant = NOW - Duration.ofMinutes(m)
-
-        private val CARBS = Regex("""COB: (\S+) / (\S+)""")
-        private val WORKED = Regex("""naive_eventualBG: (\S+) bgUndershoot: (\S+) zeroTempDuration: (\S+) zeroTempEffect: \S+ carbsReq: (\S+)""")
-        private val LOWEST = Regex("""minGuardBG (-?[\d.]+)""")
     }
 
     /** Glucose [to] now, having fallen [fall] over the last hour, with a bolus and carbs so many minutes ago. */
@@ -52,15 +36,6 @@ class CarbsRequiredOracleTest {
     /** What oref0 v0.7.1 worked its grams out from, what it came to, and whether it asked for them. */
     private data class Theirs(val start: Double, val undershoot: Double, val lowest: Double, val minutes: Int, val grams: Int, val carbs: CarbsOnBoard, val asked: Boolean)
 
-    private fun live(inputs: Oref0Inputs): Theirs = runBlocking {
-        val s = oref0.suggest(inputs)
-        fun find(what: Regex) = s.log.firstNotNullOf { what.find(it) }.groupValues.drop(1).map(String::toDouble)
-        val (start, undershoot, minutes, grams) = find(WORKED)
-        val (onBoard, entered) = find(CARBS)
-        s.carbsReq?.let { assertEquals(CarbsReq(grams.toInt(), minutes.toInt()), it) }
-        Theirs(start, undershoot, LOWEST.find(s.reason)!!.groupValues[1].toDouble(), minutes.toInt(), grams.toInt(), CarbsOnBoard(onBoard, entered), s.carbsReq != null)
-    }
-
     /** The port comes to oref0's grams from oref0's figures, and asks or not as it did. */
     private fun assertEqualGrams(theirs: Theirs, segment: ProfileSegment = ROUND) {
         val scheduled = Scheduled.at(NOW, PumpProfile(listOf(segment), 5.0))!!
@@ -73,46 +48,46 @@ class CarbsRequiredOracleTest {
     @Test
     fun aFallWithInsulinOnBoard() {
         // 80 after a fall of 30, 1 U 40 minutes ago.
-        assertEqualGrams(Theirs(45.0, 30.0, 34.0, 10, 5, CarbsOnBoard(0.0, 0.0), asked = true).also { assertEquals(it, live(inputs(80, 30, 1.0 to 40, emptyList()))) })
+        assertEqualGrams(Theirs(45.0, 30.0, 34.0, 10, 5, CarbsOnBoard(0.0, 0.0), asked = true))
     }
 
     @Test
     fun oneGramIsAskedForAndNoneIsNot() {
         // 110 after a fall of 60, 2 U 40 minutes ago; then 95, and 1 U.
-        assertEqualGrams(Theirs(40.0, 35.0, 23.0, 45, 1, CarbsOnBoard(0.0, 0.0), asked = true).also { assertEquals(it, live(inputs(110, 60, 2.0 to 40, emptyList()))) })
-        assertEqualGrams(Theirs(60.0, 15.0, 38.0, 25, 0, CarbsOnBoard(0.0, 0.0), asked = false).also { assertEquals(it, live(inputs(95, 60, 1.0 to 40, emptyList()))) })
+        assertEqualGrams(Theirs(40.0, 35.0, 23.0, 45, 1, CarbsOnBoard(0.0, 0.0), asked = true))
+        assertEqualGrams(Theirs(60.0, 15.0, 38.0, 25, 0, CarbsOnBoard(0.0, 0.0), asked = false))
     }
 
     @Test
     fun aLowInFortyFiveMinutesIsAskedForAndOneInFiftyIsNot() {
         // 110 after a fall of 30, 4 U 40 minutes ago; then a fall of 20, 5 U 30 minutes ago and 10 g 20 minutes ago.
-        assertEqualGrams(Theirs(-30.0, 105.0, -27.0, 45, 15, CarbsOnBoard(0.0, 0.0), asked = true).also { assertEquals(it, live(inputs(110, 30, 4.0 to 40, emptyList()))) })
-        assertEqualGrams(Theirs(-75.0, 150.0, -49.0, 50, 19, CarbsOnBoard(7.0, 10.0), asked = false).also { assertEquals(it, live(inputs(110, 20, 5.0 to 30, listOf(10.0 to 20L)))) })
+        assertEqualGrams(Theirs(-30.0, 105.0, -27.0, 45, 15, CarbsOnBoard(0.0, 0.0), asked = true))
+        assertEqualGrams(Theirs(-75.0, 150.0, -49.0, 50, 19, CarbsOnBoard(7.0, 10.0), asked = false))
     }
 
     /** The low point is lower in the first and higher in the second. */
     @Test
     fun aStartingFigureUnderFortyTakesTheForecastsLowPointWhenThatIsLower() {
         // 80 after a fall of 60, 2 U 40 minutes ago; then a fall of 30, and 4 U.
-        assertEqualGrams(Theirs(10.0, 82.0, -7.0, 10, 15, CarbsOnBoard(0.0, 0.0), asked = true).also { assertEquals(it, live(inputs(80, 60, 2.0 to 40, emptyList()))) })
-        assertEqualGrams(Theirs(-60.0, 135.0, -57.0, 10, 26, CarbsOnBoard(0.0, 0.0), asked = true).also { assertEquals(it, live(inputs(80, 30, 4.0 to 40, emptyList()))) })
+        assertEqualGrams(Theirs(10.0, 82.0, -7.0, 10, 15, CarbsOnBoard(0.0, 0.0), asked = true))
+        assertEqualGrams(Theirs(-60.0, 135.0, -57.0, 10, 26, CarbsOnBoard(0.0, 0.0), asked = true))
     }
 
     /** 40 itself is not under it, though the forecast's low point is 23. */
     @Test
     fun aStartingFigureOfFortyIsUsedAsItIs() {
         // 110 after a fall of 60, 2 U 40 minutes ago.
-        assertEqualGrams(Theirs(40.0, 35.0, 23.0, 45, 1, CarbsOnBoard(0.0, 0.0), asked = true).also { assertEquals(it, live(inputs(110, 60, 2.0 to 40, emptyList()))) })
+        assertEqualGrams(Theirs(40.0, 35.0, 23.0, 45, 1, CarbsOnBoard(0.0, 0.0), asked = true))
     }
 
     @Test
     fun carbsOnBoardComeOffLessAQuarterOfWhatWasEntered() {
         // 90 after a fall of 20, insulin 30 minutes ago: 3 U, and 5 U the third time.
-        assertEqualGrams(Theirs(-21.0, 96.0, 3.0, 35, 10, CarbsOnBoard(7.0, 10.0), asked = true).also { assertEquals(it, live(inputs(90, 20, 3.0 to 30, listOf(10.0 to 20L)))) })
-        assertEqualGrams(Theirs(-21.0, 96.0, 15.0, 35, 8, CarbsOnBoard(14.0, 30.0), asked = true).also { assertEquals(it, live(inputs(90, 20, 3.0 to 30, listOf(30.0 to 60L)))) })
-        assertEqualGrams(Theirs(-95.0, 170.0, 30.0, 35, 0, CarbsOnBoard(44.0, 60.0), asked = false).also { assertEquals(it, live(inputs(90, 20, 5.0 to 30, listOf(60.0 to 60L)))) })
+        assertEqualGrams(Theirs(-21.0, 96.0, 3.0, 35, 10, CarbsOnBoard(7.0, 10.0), asked = true))
+        assertEqualGrams(Theirs(-21.0, 96.0, 15.0, 35, 8, CarbsOnBoard(14.0, 30.0), asked = true))
+        assertEqualGrams(Theirs(-95.0, 170.0, 30.0, 35, 0, CarbsOnBoard(44.0, 60.0), asked = false))
         // Under a quarter is left: nothing comes off, and nothing is added.
-        assertEqualGrams(Theirs(-21.0, 96.0, -11.0, 30, 15, CarbsOnBoard(0.0, 10.0), asked = true).also { assertEquals(it, live(inputs(90, 20, 3.0 to 30, listOf(10.0 to 60L)))) })
+        assertEqualGrams(Theirs(-21.0, 96.0, -11.0, 30, 15, CarbsOnBoard(0.0, 10.0), asked = true))
     }
 
     /** Over a spread of falls of 35, boluses 35 minutes ago and carbs, with a profile that needs oref0's rounding. */
@@ -168,12 +143,7 @@ class CarbsRequiredOracleTest {
             Theirs(-41.0, 111.5, 6.0, 80, 5, CarbsOnBoard(11.0, 15.0), asked = false),
             Theirs(-41.0, 111.5, 25.0, 90, -1, CarbsOnBoard(22.0, 40.0), asked = false),
         )
-        var row = 0
-        for (to in listOf(65, 85, 105, 125)) for (bolus in listOf(1.0, 2.6, 4.3)) for (carbs in listOf(null, 15.0 to 25L, 40.0 to 75L)) {
-            assertEquals(theirs[row++], live(inputs(to, fall = 35, bolus = bolus to 35, carbs = listOfNotNull(carbs), segment = UNEVEN)))
-        }
         for (t in theirs) assertEqualGrams(t, UNEVEN)
-        assertTrue(theirs.count { it.asked } >= 10 && theirs.count { !it.asked } >= 10)
     }
 
     /** 40 g eaten an hour ago with 2 U on board, then a gap of [next] minutes before the newest reading, [to], but for the readings [kept]. */
@@ -196,7 +166,6 @@ class CarbsRequiredOracleTest {
     @Test
     fun carbsEatenBeforeAGapDoNotHoldBackTheAsking() {
         fun assertAsks(theirs: Theirs, harmonics: Int, inputs: Oref0Inputs) {
-            assertEquals(theirs, live(inputs))
             assertEquals(theirs.carbs, CarbsOnBoard.of(inputs))
             assertEqualGrams(theirs, ROUND.copy(carbRatio = 10.0))
             val ours = CarbsRequired.at(inputs, onBoard = 2.0) as CarbsAnswer.Needed
@@ -209,11 +178,7 @@ class CarbsRequiredOracleTest {
     /** Over 60 with no other reading in the last 45 minutes, oref0 v0.7.1 took glucose for unchanged ("CGM data is unchanged") and stopped before it got to carbs. */
     @Test
     fun aLoneReadingOver60AfterAGapAsksForNone() {
-        val inputs = afterAGap(70, 50)
-        val theirs = runBlocking { oref0.suggest(inputs) }
-        assertTrue(theirs.reason, theirs.reason.startsWith("CGM data is unchanged"))
-        assertEquals(null, theirs.carbsReq)
-        assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(inputs, onBoard = 2.0))
+        assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(afterAGap(70, 50), onBoard = 2.0))
     }
 
     /**
@@ -241,7 +206,6 @@ class CarbsRequiredOracleTest {
             afterAGap(60, 50, 5, 10, 15).reading(15, 39.0) to true,
             afterAGap(40, 50, 5, 10, 15).reading(0, 12.0) to false,
         )) {
-            assertEquals(theirs, live(inputs).carbs.grams > 0)
             assertEquals("${inputs.glucose.takeLast(5)}", theirs, CarbsOnBoard.of(inputs)!!.grams > 0)
         }
     }
@@ -252,7 +216,6 @@ class CarbsRequiredOracleTest {
         fun assertEntered(entered: Double, vararg carbs: Pair<Double, Long>, glucose: (Long) -> Double = { if (it > 60) 150.0 else 120.0 + it / 2 }) {
             val inputs = inputs(to = 120, fall = 0, bolus = 0.1 to 200, carbs = carbs.toList())
                 .let { i -> i.copy(glucose = i.glucose.map { it.copy(mgdl = glucose(Duration.between(it.time, NOW).toMinutes())) }) }
-            assertEquals("oref0", entered, live(inputs).carbs.entered, 0.0)
             assertEquals(entered, CarbsOnBoard.of(inputs)!!.entered, 0.0)
         }
         assertEntered(80.0, 60.0 to 60, 20.0 to 20)

@@ -27,7 +27,6 @@ import com.harmonichq.oref.Comparison
 import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.ForecastSuggestion
 import com.harmonichq.oref.Glucose
-import com.harmonichq.oref.Oref0
 import com.harmonichq.oref.Oref0Inputs
 import com.harmonichq.oref.Oref0Settings
 import com.harmonichq.oref.ProfileSegment
@@ -58,9 +57,6 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusR
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
-import io.mockk.coVerify
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -695,18 +691,12 @@ class HarmonicSuggestionsTest {
     }
 
     /** With the app's own rules, on 100 readings: 30 g at 10 g to the unit is 3.00 U, over what the bolus rule still needs. */
-    @Test fun `neither a reading nor the compare step asks oref0`() {
-        mockkObject(Oref0.Companion)
-        try {
-            history = straight(150.0, 250.0)
-            onBoard = 0
-            reading()
-            val stillNeeded = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).figures.stillNeeded
-            assertEquals(3.0 + stillNeeded, (compared(30) as Comparison.Answer).required, 1e-9)
-            coVerify(exactly = 0) { Oref0.start() }
-        } finally {
-            unmockkObject(Oref0.Companion)
-        }
+    @Test fun `the compare step prices the carbs and adds what a reading still needs`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        reading()
+        val stillNeeded = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).figures.stillNeeded
+        assertEquals(3.0 + stillNeeded, (compared(30) as Comparison.Answer).required, 1e-9)
     }
 
     /** The pump is asked again when the step opens: its On board from the reading before is not used. */
