@@ -1,6 +1,7 @@
 package com.jwoglom.controlx2.db.historylog
 
 import android.content.Context
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.jwoglom.controlx2.util.HistoryLogFetcher
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
@@ -61,7 +62,9 @@ class HistoryLogTypeIdTest {
             db.version = 3
         }
 
-        val db = HistoryLogDatabase.getDatabase(context)
+        // Not getDatabase: it keeps the first database any test in this JVM opened.
+        val db = Room.databaseBuilder(context, HistoryLogDatabase::class.java, HistoryLogTable)
+            .addMigrations(*HistoryLogMigrations).build()
         try {
             val upgraded = rows.map { it[1] }.distinct().flatMap { db.historyLogDao().getAll(it).first() }
 

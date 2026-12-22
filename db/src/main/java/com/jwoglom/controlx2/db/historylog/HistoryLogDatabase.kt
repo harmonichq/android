@@ -25,7 +25,7 @@ abstract class HistoryLogDatabase : RoomDatabase() {
                         context.applicationContext,
                         HistoryLogDatabase::class.java,
                         HistoryLogTable
-                    ).addMigrations(DbMigration1_2, DbMigration2_3, DbMigration3_4)
+                    ).addMigrations(*HistoryLogMigrations)
                     .build()
                 INSTANCE = instance
                 return instance
@@ -33,6 +33,8 @@ abstract class HistoryLogDatabase : RoomDatabase() {
         }
     }
 }
+
+val HistoryLogMigrations: Array<Migration> get() = arrayOf(DbMigration1_2, DbMigration2_3, DbMigration3_4)
 
 val DbMigration1_2: Migration = object : Migration(1, 2) {
     override fun migrate(database: SupportSQLiteDatabase) {
