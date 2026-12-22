@@ -152,6 +152,17 @@ class SuggestionsTest {
         assertNull(s.carbs)
     }
 
+    /** Carbs off hides Carbs needed and nothing more: a reading that asks for carbs still offers no bolus. */
+    @Test fun carbsSwitchedOffStillStopABolus() {
+        forecast = { if (workedOut.last().third) ForecastAnswer.None(ForecastAnswer.Stop.CARBS_ASKED, figures) else amount(30) }
+        assertTrue(read(moment(carbs = false)).bolus is Change.Started)
+        carbs = needed(15)
+        val asks = read(moment(carbs = false))
+        assertTrue(asks.bolus is Change.Ended)
+        assertEquals(CarbsChange.Nothing, asks.carbs)
+        assertNull(s.live)
+    }
+
     /** A fault in the forecast is no answer: Carbs needed goes on. */
     @Test fun carbsNeededGoesOnWhenTheForecastCannotBeWorkedOut() {
         carbs = needed(15)
