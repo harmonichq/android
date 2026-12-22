@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The Harmonic mark: Inter's capital H at weight 630, sized as in the website's favicon. -->
+<!-- The Harmonic mark: a capital H cut out of a disc. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
@@ -7,5 +7,6 @@
     android:viewportHeight="108">
     <path
         android:fillColor="#0D1522"
-        android:pathData="M41.09 69.55V38.45H46.90V51.22H61.10V38.45H66.91V69.55H61.10V56.09H46.90V69.55Z" />
+        android:fillType="evenOdd"
+        android:pathData="M54 27A27 27 0 1 1 54 81A27 27 0 1 1 54 27ZM43.5 40H49.5V51H58.5V40H64.5V68H58.5V57H49.5V68H43.5Z" />
 </vector>
