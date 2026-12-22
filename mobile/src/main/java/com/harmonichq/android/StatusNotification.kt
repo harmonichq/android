@@ -60,7 +60,7 @@ class StatusNotification(
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(open)
             .setDeleteIntent(dismissed)
-            .setSmallIcon(IconCompat.createWithResource(context, R.drawable.pump_notif_1d))
+            .setSmallIcon(IconCompat.createWithResource(context, R.drawable.harmonic_mark))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setOnlyAlertOnce(true)

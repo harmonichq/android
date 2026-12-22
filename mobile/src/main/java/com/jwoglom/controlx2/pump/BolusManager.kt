@@ -205,7 +205,7 @@ fun confirmBolusRequestBaseNotification(context: Context?, title: String, text: 
     )
         .setContentTitle(title)
         .setContentText(text)
-        .setSmallIcon(R.drawable.bolus_icon)
+        .setSmallIcon(R.drawable.harmonic_mark)
         .setTicker(title)
         .setPriority(NotificationCompat.PRIORITY_MAX)
         .setAutoCancel(true)

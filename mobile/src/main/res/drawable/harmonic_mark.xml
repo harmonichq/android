@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Harmonic mark for the status bar and notifications: a capital H cut out of a disc
+     which Android tints to the phone's theme. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.39"
+        android:scaleY="0.39"
+        android:translateX="-9.06"
+        android:translateY="-9.06">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M54 27A27 27 0 1 1 54 81A27 27 0 1 1 54 27ZM43.5 40H49.5V51H58.5V40H64.5V68H58.5V57H49.5V68H43.5Z" />
+    </group>
+</vector>

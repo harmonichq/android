@@ -111,7 +111,7 @@ fun notifyForUpdate(context: Context, description: String, newVersion: String) {
         PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE)
 
     val notif = NotificationCompat.Builder(context, notificationChannelId)
-        .setSmallIcon(R.drawable.pump)
+        .setSmallIcon(R.drawable.harmonic_mark)
         .setContentTitle("ControlX2 Update Available: $newVersion")
         .setTicker("ControlX2 Update Available: $newVersion")
         .setContentText(description)

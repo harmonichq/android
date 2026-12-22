@@ -65,7 +65,7 @@ class HistoryNotice(private val context: Context) {
             NotificationChannel(CHANNEL, "Pump history", NotificationManager.IMPORTANCE_LOW),
         )
         manager.notify(ID, NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.pump_notif_1d)
+            .setSmallIcon(R.drawable.harmonic_mark)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
