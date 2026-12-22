@@ -173,7 +173,7 @@ runs them while CommService runs.
 - The Forecast page behind it adds a short reason, Still needed (the insulin Lowest calls for), or for carbs
   Heading to and Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
   the bolus insulin acting and the carbs on board.
-- With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast as a dashed line and mark its Lowest. The pump's own 15 and 30 minute forecasts, once its history has them for the reading shown, are drawn in blue ahead of it (#205). They are for viewing: no suggestion uses them.
+- With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).
 - Carbs needed (#97, #190) is oref0's arithmetic on Harmonic's forecast, a run of its own with the same
   pauses. Heading to is glucose less what the pump's On board will take off it, or the forecast's lowest point
   when that is under 40 and lower, and reads "<40" under 40; Low in is when the forecast goes under the low threshold. One he

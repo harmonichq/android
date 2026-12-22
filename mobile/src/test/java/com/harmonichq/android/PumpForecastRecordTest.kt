@@ -279,41 +279,6 @@ class PumpForecastRecordTest {
         assertEquals(before.size, lines().size)
     }
 
-    // What Now's chart takes from the newest cycle (#205)
-
-    private fun newest(stored: List<HistoryLogItem> = rows) = PumpForecastRecord.newest(stored.reversed())?.let { Triple(it.sensorTime, it.in15, it.in30) }
-
-    @Test
-    fun theNewestCyclesPairComesWithItsReading() {
-        for (i in 0 until 3) cycle(i) { aReading(i) }
-        assertEquals(Triple(timeOf(2) - 150, 110.02, 120.02), newest())
-
-        // Only the next reading is in yet, not its cycle: the pair is still the last one's.
-        aReading(3)
-        assertEquals(Triple(timeOf(2) - 150, 110.02, 120.02), newest())
-    }
-
-    @Test
-    fun thereIsNoPairWithoutBothForecastsAndAReadingOfTheCyclesOwn() {
-        for (i in 0 until 3) cycle(i) { aReading(i) }
-        assertEquals("the 15-minute forecast is not stored", null, newest(rows.dropLast(1)))
-        assertEquals("the reading is not stored", null, newest(rows.filter { it.seqId != cycleSeqs[2] - 1 }))
-        cycle(3) {}
-        assertEquals("the cycle had no reading", null, newest())
-        cycle(4) { reading(timeOf(4) - 140, glucose(4), timeOf(4) - 150, typeId = 428) }
-        assertEquals("the pump rejected the reading", null, newest())
-        assertEquals(null, newest(emptyList()))
-    }
-
-    /** An older pair is never given for a newest cycle that cannot be read. */
-    @Test
-    fun aNewestCycleThatCannotBeReadHasNoPair() {
-        for (i in 0 until 3) cycle(i) { aReading(i) }
-        assertEquals(null, newest(rows.map {
-            if (it.seqId == cycleSeqs[2]) HistoryLogItem(it.seqId, sid, it.typeId, it.cargo.copyOf(15), it.pumpTimeSec, LocalDateTime.now()) else it
-        }))
-    }
-
     /**
      * Fetches [rows] from a made-up pump that answers each request at once, but for the records it
      * does not [give]. The connection drops after [requests] requests.

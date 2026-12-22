@@ -151,7 +151,7 @@ class MainActivity : ComponentActivity() {
         com.harmonichq.android.InsulinActionsOn.apply(applicationContext) // Harmonic: no ControlX2 setup screens; bolus on
         val pump = ControlX2PumpLink.of(this, dataStore, historyLogViewModel.latestItemsForType(CartridgeFilledHistoryLog::class.java, 1))
         val resumePairing = savedInstanceState == null && pump.pairing == Pairing.Connecting
-        val now = ControlX2Now.of(this, dataStore, historyLogViewModel.latestItemsForTypes(listOf(BolusDeliveryHistoryLog::class.java), ControlX2Now.BOLUSES), historyLogViewModel.latestItemsForTypes(com.harmonichq.android.PumpForecastRecord.PUMPS, com.harmonichq.android.PumpForecastRecord.PUMPS_ITEMS))
+        val now = ControlX2Now.of(this, dataStore, historyLogViewModel.latestItemsForTypes(listOf(BolusDeliveryHistoryLog::class.java), ControlX2Now.BOLUSES))
         setContent { HarmonicApp(openPairing = resumePairing,
             pump = pump, now = now, day = com.harmonichq.data.EngineDay.of(this), overview = com.harmonichq.data.EngineOverview.of(this), insights = com.harmonichq.data.EngineInsights.of(this), dexcom = GlucoseDexcomLink.of(this), glucose = com.harmonichq.android.GlucoseSourcesLink.of(this), tandemSource = TandemSourceAccountLink.of(this), suggestions = com.harmonichq.android.HarmonicSuggestions.settings(this), preBolusTarget = com.harmonichq.android.PreBolusTarget.of(this), onProblemReport = { shareProblemReport(this) }, onTab = { com.harmonichq.data.HarmonicData.open(it) }) }
 
