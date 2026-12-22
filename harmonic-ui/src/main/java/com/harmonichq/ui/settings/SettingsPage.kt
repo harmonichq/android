@@ -34,8 +34,8 @@ data class SettingsStatus(
  * [dexcomShare] is not null, reads Share's newest reading's age, "None yet" or "Not signed in", or an
  * amber refusal, and opens [onDexcomShare]. Watch's row, shown when [SettingsStatus.watch]
  * is not null, opens [onWatch];
- * Tandem Source's, shown when [tandemSource] is not null, opens the Tandem Source page; Suggested
- * boluses', shown when [suggestions] is not null, reads On or Off and opens its page; under it,
+ * Tandem Source's, shown when [tandemSource] is not null, opens the Tandem Source page; Suggestions',
+ * shown when [suggestions] is not null, reads which are on and opens its page; under it,
  * Pre-bolus target, shown when [preBolusTarget] is not null, reads it in mg/dL and opens its page.
  */
 @Composable
@@ -61,7 +61,7 @@ fun SettingsPage(
                 dexcomShare?.let { Triple("Dexcom Share", it, onDexcomShare) },
                 status.watch?.let { Triple("Watch", it, onWatch) },
                 tandemSource?.let { Triple("Tandem Source", it, onTandemSource) },
-                suggestions?.let { Triple("Suggested boluses", ServiceState.Working(if (it.on) "On" else "Off"), onSuggestions) },
+                suggestions?.let { Triple("Suggestions", ServiceState.Working(it.words), onSuggestions) },
                 preBolusTarget?.let { Triple("Pre-bolus target", ServiceState.Working("$it mg/dL"), onPreBolusTarget) },
             )
             if (services.isNotEmpty()) {

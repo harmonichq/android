@@ -41,21 +41,30 @@ internal const val GAP_MS = 15 * 60_000L
  * coloured by range over a soft fill, the pump's boluses as dots along the bottom, and four times.
  * The latest reading ends the line in a ringed dot. Once it is old, the line stops at a solid dot
  * and a dotted trail runs on to a hollow ring at now.
+ *
+ * With a forecast ([NowModel.forecast]), the 3 and 6 hour charts run [AHEAD_MS] past now, whose time
+ * brightens, and oref0's lines start at the reading, named above the plot (#166).
  */
 @Composable
 internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modifier) {
     val text = rememberTextMeasurer()
     val label = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = HarmonicColors.Meta, fontFeatureSettings = "tnum")
     val state = model.state
-    val end = state.nowMs
-    val start = end - hours * 3_600_000L
-    Canvas(modifier.semantics { contentDescription = chartDescription(hours) }) {
+    val now = state.nowMs
+    val start = now - hours * 3_600_000L
+    val reading = (model.oref0 as? Oref0Now.Answer)?.readingMs
+    val lines = if (hours <= 6 && reading != null) model.forecast?.lines(reading, now + AHEAD_MS).orEmpty() else emptyList()
+    val end = if (lines.isEmpty()) now else now + AHEAD_MS
+    Canvas(modifier.semantics { contentDescription = chartDescription(hours) + if (lines.isEmpty()) "" else ", forecast" }) {
         val dp = density
         val x1 = size.width - 34 * dp
-        val y0 = 14 * dp
+        val y0 = (if (lines.isEmpty()) 14 else 26) * dp
         val y1 = size.height - 44 * dp
-        val shown = state.readings.filter { it.timeMs in (start - GAP_MS)..end }
-        val (lo, hi) = chartRange(state.readings, start, end)
+        val shown = state.readings.filter { it.timeMs in (start - GAP_MS)..now }
+        val range = chartRange(state.readings, start, now)
+        val ahead = lines.flatMap { it.points }.map { it.second }
+        val lo = minOf(range.first, (ahead.minOrNull() ?: Int.MAX_VALUE) - 10f)
+        val hi = maxOf(range.second, (ahead.maxOrNull() ?: 0) + 10f)
         fun x(t: Long) = x1 * (t - start) / (end - start).toFloat()
         fun y(g: Number) = y1 - (g.toFloat() - lo) / (hi - lo) * (y1 - y0)
 
@@ -92,6 +101,19 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
             }
         }
 
+        // oref0's forecasts, then their names in a row above the plot, each with a piece of its line.
+        clipRect(right = x1) {
+            for (l in lines) drawPath(smooth(l.points.map { (t, g) -> Offset(x(t), y(g)) }), l.color, style = l.stroke(dp))
+        }
+        var right = x1 + 6 * dp
+        for (l in lines.reversed()) {
+            val m = text.measure(l.name, label.copy(color = HarmonicColors.InkBody))
+            drawText(m, topLeft = Offset(right - m.size.width, 0f))
+            val from = right - m.size.width - 24 * dp
+            drawPath(Path().apply { moveTo(from, m.size.height / 2f); lineTo(from + 18 * dp, m.size.height / 2f) }, l.color, style = l.stroke(dp))
+            right = from - 12 * dp
+        }
+
         // The end of the line: the latest reading, and with an old one, the trail to now.
         val latest = model.latest
         if (latest != null && latest.timeMs >= start) {
@@ -115,11 +137,11 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
 
         // The pump's boluses.
         for (t in state.bolusTimesMs) {
-            if (t in start..end) drawCircle(HarmonicColors.Primary, 5 * dp, Offset(x(t), y1 + 10 * dp))
+            if (t in start..now) drawCircle(HarmonicColors.Primary, 5 * dp, Offset(x(t), y1 + 10 * dp))
         }
 
         // The pending pre-bolus: a dotted line where it was given, under its name.
-        state.preBolus?.sentMs?.takeIf { it in start..end }?.let { t ->
+        state.preBolus?.sentMs?.takeIf { it in start..now }?.let { t ->
             val x = x(t)
             drawLine(
                 HarmonicColors.Primary, Offset(x, 8 * dp), Offset(x, y1), strokeWidth = 2 * dp,
@@ -132,14 +154,35 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
             drawText(m, topLeft = Offset(left + (pill.width - m.size.width) / 2, (pill.height - m.size.height) / 2))
         }
 
-        // Four times, the last at now.
-        for (i in 0..3) {
-            val t = start + (end - start) * i / 3
-            val m = text.measure(NowModel.at(t, state), label)
+        // Four times, the last at now; with a forecast the third is now, and brighter.
+        val times = if (lines.isEmpty()) (0..3).map { start + (now - start) * it / 3 } else listOf(start, (start + now) / 2, now, end)
+        for ((i, t) in times.withIndex()) {
+            val m = text.measure(NowModel.at(t, state), if (lines.isNotEmpty() && i == 2) label.copy(color = HarmonicColors.Ink) else label)
             val left = if (i == 0) 0f else x(t) - m.size.width / 2f
             drawText(m, topLeft = Offset(left, size.height - 6 * dp - m.firstBaseline))
         }
     }
+}
+
+/** How far past now the chart runs with a forecast. */
+private const val AHEAD_MS = 2 * 3_600_000L
+/** oref0 forecasts a value every five minutes. */
+private const val STEP_MS = 5 * 60_000L
+
+/** One forecast as the chart draws it: its name, colour, dash and width in dp, and its values in time. */
+private class Line(val name: String, val color: Color, private val dash: FloatArray, private val width: Float, val points: List<Pair<Long, Int>>) {
+    fun stroke(dp: Float) = Stroke(width * dp, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(FloatArray(dash.size) { dash[it] * dp }))
+}
+
+/** The lines oref0 gave, from the reading at [readingMs] to [endMs]. */
+private fun Forecast.lines(readingMs: Long, endMs: Long): List<Line> {
+    fun line(name: String, color: Color, dash: FloatArray, width: Float, values: List<Int>?) =
+        values?.mapIndexed { i, g -> readingMs + i * STEP_MS to g }?.filter { it.first <= endMs + STEP_MS }?.takeIf { it.size > 1 }?.let { Line(name, color, dash, width, it) }
+    return listOfNotNull(
+        line("Insulin only", HarmonicColors.Primary, floatArrayOf(0.01f, 5f), 3f, insulinOnly),
+        line("With carbs", HarmonicColors.Meal, floatArrayOf(9f, 6f), 2f, withCarbs),
+        line("On trend", HarmonicColors.InkBody, floatArrayOf(4f, 5f), 2f, onTrend),
+    )
 }
 
 /** Where a reading sits on the chart; Dexcom's bounds sit at 40 and 400. */

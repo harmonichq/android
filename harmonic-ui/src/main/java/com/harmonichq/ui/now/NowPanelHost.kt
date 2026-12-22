@@ -549,4 +549,4 @@ private fun signed(hundredths: Int, plus: Boolean = true) = when {
 }
 
 /** A carb ratio, from thousandths of a gram: 10000 is "10", 7500 is "7.5". */
-private fun grams(thousandths: Long) = java.math.BigDecimal(thousandths).movePointLeft(3).stripTrailingZeros().toPlainString()
+internal fun grams(thousandths: Long) = java.math.BigDecimal(thousandths).movePointLeft(3).stripTrailingZeros().toPlainString()

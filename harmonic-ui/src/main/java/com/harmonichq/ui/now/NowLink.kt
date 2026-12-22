@@ -99,7 +99,8 @@ interface NowLink : BolusQuotes {
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
  * in progress. [bolusTimesMs] are the pump's boluses, for the chart's dots. [suggestion] is
  * oref0's suggested bolus while one is live and not dismissed, [carbsNeeded] its carbs needed
- * likewise. [preBolus] is the pre-bolus
+ * likewise. [oref0] is what oref0 last said, whatever its switches say, and [forecastOnChart]
+ * Settings' switch for its forecast (#166). [preBolus] is the pre-bolus
  * pending; [preBolusTarget] is Settings' Pre-bolus target, mg/dL.
  */
 data class NowState(
@@ -111,6 +112,8 @@ data class NowState(
     val bolusTimesMs: List<Long> = emptyList(),
     val suggestion: Suggestion? = null,
     val carbsNeeded: CarbsNeeded? = null,
+    val oref0: Oref0Now = Oref0Now.Working,
+    val forecastOnChart: Boolean = false,
     val preBolus: PreBolus? = null,
     val preBolusTarget: Int = PreBolus.DEFAULT_TARGET,
 )
@@ -152,6 +155,78 @@ data class CarbsNeeded(
     val headingTo: Int?,
     val lowInMinutes: Int?,
 )
+
+/**
+ * oref0's word for its row and page on Now (#166, docs/design/oref0-on-now.md). Read only: none of it
+ * is ever a dose, and only a [Suggestion] can be delivered.
+ */
+sealed interface Oref0Now {
+    companion object {
+        /** An answer is good for this long after the reading it used: until that reading turns old. */
+        const val GOOD_FOR_MS = 10 * 60_000L
+    }
+
+    /** No answer stands, and one is being worked out. */
+    data object Working : Oref0Now
+
+    /** oref0 is not asked, for [cause]. */
+    data class Paused(val cause: Cause) : Oref0Now
+
+    /** What stops oref0, in the page's words. */
+    enum class Cause(val words: String) {
+        PumpNotConnected("Pump not connected"),
+        OldReading("Old reading"),
+        NoReading("No reading"),
+        BolusRunning("Bolus running"),
+        BolusNotAnswered("Bolus not answered"),
+        PreBolus("Pre-bolus"),
+    }
+
+    /** What oref0 said at [ranMs] about the reading of [readingMs]. */
+    sealed interface Said : Oref0Now {
+        val ranMs: Long
+        val readingMs: Long
+    }
+
+    /** oref0 failed, or its inputs could not be read: [why] is its error, or what could not be read. */
+    data class NoAnswer(override val ranMs: Long, override val readingMs: Long, val why: String) : Said
+
+    /**
+     * oref0's answer. [suggested] is the bolus it suggests, hundredths, 0 for none; [carbsNeeded] the
+     * grams it asks for, 0 for none, low in [lowInMinutes]. [headingTo] is its eventual BG, mg/dL, and
+     * [stillNeeded] its insulin still needed, hundredths. It used [bloodSugar] and [target], mg/dL,
+     * [onBoard], hundredths, [carbsOnBoard], grams, [carbRatio], thousandths of a gram per unit, and
+     * [correctionFactor]. [maxOnBoardReached] and [bolusJustGiven] say what held a bolus back.
+     * [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off. [text] is oref0's own.
+     */
+    data class Answer(
+        override val ranMs: Long,
+        override val readingMs: Long,
+        val suggested: Int = 0,
+        val carbsNeeded: Int = 0,
+        val lowInMinutes: Int? = null,
+        val headingTo: Int? = null,
+        val stillNeeded: Int? = null,
+        val bloodSugar: Int? = null,
+        val onBoard: Int? = null,
+        val carbsOnBoard: Int? = null,
+        val target: Int? = null,
+        val carbRatio: Long? = null,
+        val correctionFactor: Int? = null,
+        val maxOnBoardReached: Boolean = false,
+        val bolusJustGiven: Boolean = false,
+        val quiet: Boolean = false,
+        val text: String = "",
+        val forecast: Forecast = Forecast(),
+    ) : Said
+}
+
+/**
+ * oref0's forecasts, mg/dL, a value every 5 minutes from the reading it used, that reading first:
+ * with the insulin alone, with the carbs on board, and with the present unexplained rise or fall
+ * fading. One it does not give is null.
+ */
+data class Forecast(val insulinOnly: List<Int>? = null, val withCarbs: List<Int>? = null, val onTrend: List<Int>? = null)
 
 /**
  * oref0's answer as the Bolus panel's compare step shows it (#123). [id] names oref0's whole answer,

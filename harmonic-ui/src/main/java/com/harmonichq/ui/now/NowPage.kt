@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -83,10 +85,10 @@ private val HOURS = listOf(3, 6, 12, 24)
  * the basal rate, then Bolus and Log carbs side by side. On board, the last bolus, the basal
  * rate and the connection are [pump]'s, as the Devices tab reads them. [panels] opens Bolus and
  * Log carbs over it, and over the tabs. The reading and "Pump not connected" each open the Devices
- * tab, [onDevices].
+ * tab, [onDevices]. oref0's row, and its cards' figures, open its page, [onOref0] (#166).
  */
 @Composable
-internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onDevices: () -> Unit) {
+internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onDevices: () -> Unit, onOref0: () -> Unit) {
     // While the app is in front, as the Devices tab reads; not in the background. The clock and the
     // bolus in progress each second, the pump's values each minute.
     KeepNowCurrent(link)
@@ -110,12 +112,11 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
                 GlucoseChart(model, hours, Modifier.padding(top = 8.dp).fillMaxWidth().weight(1f))
                 HoursPicker(hours) { hours = it }
                 if (model.pump.connected) InsulinRow(model) else NotConnected(onDevices)
-                val pre = model.state.preBolus
-                val carbs = model.state.carbsNeeded
-                when {
-                    pre != null -> PreBolusCard(pre, model, panels)
-                    carbs != null -> CarbsCard(carbs, link, panels)
-                    else -> model.state.suggestion?.let { SuggestionCard(it, model.deliverable, link, panels) }
+                when (val u = model.under) {
+                    is Under.Pending -> PreBolusCard(u.preBolus, model, panels)
+                    is Under.Carbs -> CarbsCard(u.carbs, link, panels, onOref0)
+                    is Under.Suggested -> SuggestionCard(u.suggestion, model.deliverable, link, panels, onOref0)
+                    is Under.Row -> OrefRow(u.oref0, onOref0)
                 }
             }
             panels.ended?.let { Ended(it, panels, Modifier.align(Alignment.BottomCenter)) }
@@ -340,9 +341,9 @@ private fun InsulinRow(model: NowModel) {
  * Heading to and Still needed. Deliver goes dark where Bolus would.
  */
 @Composable
-private fun SuggestionCard(s: Suggestion, deliverable: Boolean, link: NowLink, panels: NowPanels) = OrefCard(
+private fun SuggestionCard(s: Suggestion, deliverable: Boolean, link: NowLink, panels: NowPanels, onOref0: () -> Unit) = OrefCard(
     title = "Suggested", amount = NowModel.hundredths(s.hundredths), unit = "U",
-    onDismiss = { link.dismiss(s) }, action = "Deliver", kind = ButtonKind.Tinted, enabled = deliverable, onAction = { panels.deliver(s) },
+    onDismiss = { link.dismiss(s) }, action = "Deliver", kind = ButtonKind.Tinted, enabled = deliverable, onAction = { panels.deliver(s) }, onOref0 = onOref0,
 ) {
     Figure("Heading to", s.headingTo?.toString(), "mg/dL", Modifier.weight(1f))
     Figure("Still needed", s.stillNeeded?.let(NowModel::hundredths), "U", Modifier.weight(1f))
@@ -353,15 +354,65 @@ private fun SuggestionCard(s: Suggestion, deliverable: Boolean, link: NowLink, p
  * Dismiss and Log, teal, which opens Log carbs with the grams in; under them Heading to and Low in.
  */
 @Composable
-private fun CarbsCard(c: CarbsNeeded, link: NowLink, panels: NowPanels) = OrefCard(
+private fun CarbsCard(c: CarbsNeeded, link: NowLink, panels: NowPanels, onOref0: () -> Unit) = OrefCard(
     title = "Carbs needed", amount = c.grams.toString(), unit = "g",
-    onDismiss = { link.dismiss(c) }, action = "Log", kind = ButtonKind.MealTinted, enabled = true, onAction = { panels.openLog(c) },
+    onDismiss = { link.dismiss(c) }, action = "Log", kind = ButtonKind.MealTinted, enabled = true, onAction = { panels.openLog(c) }, onOref0 = onOref0,
 ) {
     Figure("Heading to", c.headingTo?.toString(), "mg/dL", Modifier.weight(1f))
     Figure("Low in", c.lowInMinutes?.toString(), "min", Modifier.weight(1f))
 }
 
-/** oref0's card under the insulin row: its title over the amount, Dismiss (an X) and its action, its figures beneath. */
+/**
+ * oref0's row (#166), where its card stands while one is live: what it suggests, Heading to and its
+ * Carbs on board; "Paused"; "No answer"; or a turning ring while the first answer is worked out. It
+ * opens oref0's page, and has no button.
+ */
+@Composable
+private fun OrefRow(o: Oref0Now, onOref0: () -> Unit) {
+    Row(
+        Modifier
+            .padding(top = 12.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(HarmonicColors.Surface)
+            .clickable(role = Role.Button, onClick = onOref0)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        when (o) {
+            is Oref0Now.Answer -> {
+                val (value, unit) = when {
+                    o.carbsNeeded > 0 -> o.carbsNeeded.toString() to "g carbs"
+                    o.suggested > 0 -> NowModel.hundredths(o.suggested) to "U"
+                    else -> "No bolus" to ""
+                }
+                Figure("oref0", value, unit, Modifier.weight(0.95f))
+                Figure("Heading to", o.headingTo?.toString(), "mg/dL", Modifier.weight(1f))
+                Figure("Carbs on board", o.carbsOnBoard?.toString(), "g", Modifier.weight(1.05f))
+            }
+            is Oref0Now.Paused -> Figure("oref0", "Paused", "", Modifier.weight(1f), HarmonicColors.Meta)
+            is Oref0Now.NoAnswer -> Figure("oref0", "No answer", "", Modifier.weight(1f), HarmonicColors.Amber)
+            Oref0Now.Working -> Column(Modifier.weight(1f)) {
+                Text("oref0", style = HarmonicType.Label)
+                Box(Modifier.padding(top = 2.dp).height(21.dp), contentAlignment = Alignment.Center) { Ring(16.dp) }
+            }
+        }
+        Chevron()
+    }
+}
+
+/** oref0 at work, turning. It costs processor time while it turns: only for a first answer. */
+@Composable
+internal fun Ring(size: Dp) =
+    CircularProgressIndicator(Modifier.size(size), color = HarmonicColors.Meta, trackColor = HarmonicColors.Rule, strokeWidth = 2.dp)
+
+@Composable
+private fun Chevron() = Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
+
+/**
+ * oref0's card under the insulin row: its title over the amount, Dismiss (an X) and its action; its
+ * figures beneath, which open oref0's page.
+ */
 @Composable
 private fun OrefCard(
     title: String,
@@ -372,6 +423,7 @@ private fun OrefCard(
     kind: ButtonKind,
     enabled: Boolean,
     onAction: () -> Unit,
+    onOref0: () -> Unit,
     figures: @Composable RowScope.() -> Unit,
 ) {
     Column(
@@ -404,28 +456,34 @@ private fun OrefCard(
             ) { Text(action, style = HarmonicType.Button, maxLines = 1) }
         }
         HorizontalDivider(Modifier.padding(top = 10.dp, end = 8.dp), thickness = 1.dp, color = HarmonicColors.Rule)
-        Row(Modifier.padding(top = 10.dp), content = figures)
+        Row(
+            Modifier.clickable(role = Role.Button, onClick = onOref0).padding(top = 10.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            figures()
+            Chevron()
+        }
     }
 }
 
-/** One of the card's figures: its label over its value; nothing when oref0 gave none. */
+/** One of oref0's figures: its label over its value, with its [unit] unless it is empty; nothing when oref0 gave none. */
 @Composable
-private fun Figure(label: String, value: String?, unit: String, modifier: Modifier) {
+internal fun Figure(label: String, value: String?, unit: String, modifier: Modifier, color: Color = HarmonicColors.Ink) {
     Column(modifier) {
-        Text(label, style = HarmonicType.Label)
-        if (value != null) Amount(value, unit, 17, 13, Modifier.padding(top = 2.dp))
+        Text(label, style = HarmonicType.Label, maxLines = 1)
+        if (value != null) Amount(value, unit, 17, 13, Modifier.padding(top = 2.dp), color)
     }
 }
 
-/** A number with its unit after it, smaller and grey. */
+/** A number with its unit after it, smaller and grey; no unit when it is empty. */
 @Composable
-private fun Amount(value: String, unit: String, size: Int, unitSize: Int, modifier: Modifier = Modifier) {
+internal fun Amount(value: String, unit: String, size: Int, unitSize: Int, modifier: Modifier = Modifier, color: Color = HarmonicColors.Ink) {
     Text(
         buildAnnotatedString {
             append(value)
-            withStyle(SpanStyle(fontSize = unitSize.sp, fontWeight = FontWeight.Normal, color = HarmonicColors.Meta)) { append(" $unit") }
+            if (unit.isNotEmpty()) withStyle(SpanStyle(fontSize = unitSize.sp, fontWeight = FontWeight.Normal, color = HarmonicColors.Meta)) { append(" $unit") }
         },
-        style = HarmonicType.Body.copy(fontSize = size.sp, fontWeight = FontWeight.SemiBold),
+        style = HarmonicType.Body.copy(fontSize = size.sp, fontWeight = FontWeight.SemiBold, color = color),
         modifier = modifier,
         maxLines = 1,
     )

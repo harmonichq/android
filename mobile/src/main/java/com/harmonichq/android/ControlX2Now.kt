@@ -15,14 +15,18 @@ import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.oref.Oref0Suggestion
+import com.harmonichq.oref.Standing
+import com.harmonichq.oref.Suggestions
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
+import com.harmonichq.ui.now.Forecast
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.PreBolus
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.Oref0Answer
+import com.harmonichq.ui.now.Oref0Now
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -38,6 +42,7 @@ import org.json.JSONObject
 import timber.log.Timber
 import java.util.UUID
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /**
  * Now, from Dexcom Share and Harmonic's bolus layer. One per process ([of]): rotation and a
@@ -52,7 +57,7 @@ import kotlin.math.roundToInt
  * [preBoluses], the one the watch shares ([HarmonicPreBolus]), once the pump takes them. The
  * Bolus panel's compare step asks oref0 through [oref0] ([HarmonicSuggestions.compare]), and
  * each bolus the panel sends keeps oref0's whole answer, the pump's quote and the typed dose in the
- * suggestions' record ([keep], #123).
+ * suggestions' record ([keep], #123). What oref0 last said, for its row and page, is [standing] (#166).
  *
  * Build it on the main thread.
  */
@@ -67,6 +72,7 @@ class ControlX2Now(
     private val carbLog: suspend (timeMs: Long, grams: Int) -> Unit = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val oref0: suspend (grams: Int) -> Result<Oref0Suggestion> = { HarmonicSuggestions.compare(context, it) },
+    private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
@@ -90,6 +96,8 @@ class ControlX2Now(
             bolus = requests?.current(),
             suggestion = HarmonicSuggestions.shown,
             carbsNeeded = HarmonicSuggestions.shownCarbs,
+            oref0 = oref0Now(standing()),
+            forecastOnChart = HarmonicSuggestions.settings(context).settings.forecast,
             preBolus = runCatching { preBoluses.waiting() }.getOrNull()?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
             preBolusTarget = PreBolusTarget.of(context).target,
         )
@@ -104,6 +112,42 @@ class ControlX2Now(
 
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
         sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
+
+    /** What oref0 last said, and as Now shows it: worked out once for each thing it says. */
+    private var said: Pair<Standing, Oref0Now>? = null
+
+    private fun oref0Now(s: Standing): Oref0Now = said?.takeIf { it.first === s }?.second ?: when (s) {
+        Standing.None -> Oref0Now.Working
+        Standing.BolusRunning -> Oref0Now.Paused(Oref0Now.Cause.BolusRunning)
+        is Standing.Failed -> Oref0Now.NoAnswer(s.at.toEpochMilli(), s.at.toEpochMilli(), s.why)
+        is Standing.Answered -> {
+            val a = s.answer
+            val u = a.used
+            fun curve(v: List<Double>?) = v?.map { it.roundToInt() }
+            Oref0Now.Answer(
+                ranMs = s.at.toEpochMilli(),
+                readingMs = s.reading.toEpochMilli(),
+                suggested = hundredths(a.smbUnits).takeIf { it >= Suggestions.MIN_HUNDREDTHS } ?: 0,
+                carbsNeeded = a.carbsReq?.grams ?: 0,
+                lowInMinutes = a.carbsReq?.withinMinutes,
+                headingTo = a.eventualBg?.roundToInt(),
+                stillNeeded = a.insulinReq?.let(::hundredths),
+                bloodSugar = a.bg?.roundToInt(),
+                onBoard = a.iob?.let(::hundredths),
+                carbsOnBoard = a.cob?.roundToInt(),
+                target = u?.target?.roundToInt(),
+                carbRatio = u?.let { (it.carbRatio * 1_000).roundToLong() },
+                correctionFactor = u?.correctionFactor?.roundToInt(),
+                maxOnBoardReached = u != null && a.iob != null && hundredths(a.iob!!) >= hundredths(u.maxOnBoard),
+                bolusJustGiven = a.bolusJustGiven,
+                quiet = s.quiet,
+                text = a.reason,
+                forecast = Forecast(curve(a.predictions.iob), curve(a.predictions.cob), curve(a.predictions.uam)),
+            )
+        }
+    }.also { said = s to it }
+
+    private fun hundredths(units: Double) = (units * 100).roundToInt()
 
     /** oref0's whole answers, or why it could not answer, by the id the compare step shows them under; the last few only. */
     private val answers = object : LinkedHashMap<String, Result<Oref0Suggestion>>() {

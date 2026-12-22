@@ -2,7 +2,7 @@
 Status: locked 2026-12-21 by Connor
 Embodiment: shipped (revise). It changes Now in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size in `harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowDesign/`, drawn by the design-only `OrefOnNowDesign.kt`. Every value is made up.
+Pictures: `mockups/now/on1-now.png` and `on2-page.png` (the sets); each state at full size, drawn by the app, in `harmonic-ui/src/test/snapshots/roborazzi/OrefOnNowPictureTests/`. Every value is made up.
 
 ## The row on Now
 Under On board, Bolus and Basal: "oref0" over **No bolus**, **Heading to** (its eventual BG), **Carbs on board** (its cob), and a chevron. A tap opens the oref0 page. It takes about 73 dp from the chart's height and displaces nothing else. "No bolus" rather than "no change": oref0 often asks for a basal change, which Harmonic cannot make.

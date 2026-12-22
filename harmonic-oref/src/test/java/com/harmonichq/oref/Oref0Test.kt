@@ -126,4 +126,29 @@ class Oref0Test {
         assertEquals(0.0, s.smbUnits, 0.0)
         assertEquals("No glucose reading to work from", s.error)
     }
+
+    /** The page's "Used by oref0" (#166): the settings of the segment in force, and Max on board. */
+    @Test
+    fun givesWhatItUsedAndForecastsFromTheReading() = runBlocking {
+        val s = oref0.suggest(inputs(line(140.0, 210.0)))
+        assertEquals(Used(target = 110.0, carbRatio = 8.0, correctionFactor = 45.0, maxOnBoard = 6.0), s.used)
+        assertEquals(s.bg!!, s.predictions.iob!!.first(), 0.0)
+        assertTrue(!s.bolusJustGiven)
+    }
+
+    @Test
+    fun saysWhenABolusWasJustGiven() = runBlocking {
+        val s = oref0.suggest(inputs(line(140.0, 260.0), boluses = listOf(Bolus(minutesAgo(1), 0.1))))
+        assertTrue(s.reason, s.bolusJustGiven)
+        assertEquals(0.0, s.smbUnits, 0.0)
+    }
+
+    /** Flat readings: oref0 refuses in its reason alone, with no error and no eventual BG. */
+    @Test
+    fun refusesUnchangedReadingsWithNoEventualBg() = runBlocking {
+        val s = oref0.suggest(inputs(line(140.0, 140.0)))
+        assertNull(s.error)
+        assertNull(s.eventualBg)
+        assertTrue(s.reason, s.reason.startsWith("CGM data is unchanged"))
+    }
 }

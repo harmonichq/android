@@ -63,29 +63,41 @@ reading, goes through the same clock.
   (the pump's smallest step), the `rapid-acting` curve. Everything else is oref0's default,
   including `maxSMBBasalMinutes` and `maxUAMSMBBasalMinutes` of 30, which cap one SMB at
   30 minutes of the current profile basal, and the 3-minute wait after any bolus.
-- Settings → Suggested boluses gives Max on board (`max_iob`, 10.00 U until changed) and
+- Settings → Suggestions gives Max on board (`max_iob`, 10.00 U until changed) and
   Largest (`maxSMBBasalMinutes` and `maxUAMSMBBasalMinutes`, 30). The phone sets
   `max_basal` to four times the profile's highest rate; it shapes only the temp basal,
   which is never sent.
 
 ## Suggested boluses on the phone
 
-The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses").
+The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses"), and its row and page
+on Now in `docs/design/oref0-on-now.md`.
 `Suggestions` (in `:harmonic-oref`) holds the rules; `HarmonicSuggestions` (in `:mobile`)
 runs them while CommService runs.
 
-- At each new reading the phone asks the pump for Control-IQ's mode, its last bolus,
+- At each new reading, whatever the switches say, the phone asks the pump for Control-IQ's mode, its last bolus,
   its clock and whether a bolus is running, waits up to 5 seconds, then asks oref0. The
   pump's last bolus, moved onto the phone's clock, is added when the store's history (synced
   every 5 minutes) does not have it yet, so oref0's insulin on board always counts it.
 - While Control-IQ's Sleep is on, or the pump has given no Sleep answer in 15 minutes, a
   suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
   still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
-- Nothing is suggested while Suggestions is off, the pump is not connected, a bolus is requested and
+- Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
+  notification alone, and ends a live one; oref0 is still asked, for its row on Now (#166).
+- oref0 is not asked while the pump is not connected, a bolus is requested and
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
-  its clock was not measured in the last hour, the store has no profile, or oref0 returns
-  an error (an old reading is one). Issue #85.
+  its clock was not measured in the last hour, the store has no profile, or the newest reading
+  with a number is over ten minutes old. Issue #85.
+- No answer is all of oref0's refusals: an error, its own code failing, and an answer with no
+  eventual BG. It gives that last one, with the cause only in its reason, for flat, noisy, late or
+  just-calibrated readings. Each ends a live suggestion.
+- An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
+  oref0 used, or once the pump is not connected; the phone looks every 30 seconds. Deliver checks
+  the ten minutes again before it sends.
+- Between readings, with no answer standing and nothing known to stop it, oref0 is asked again for
+  its row alone while the app is open, at most every 30 seconds (after a bolus ends, or the pump comes
+  back). That starts, changes and ends no suggestion, and notifies nothing.
 - A bolus starting (the pump granting a bolus, starting one, or reporting one running)
   withdraws the live suggestion at once, from Now and the notification; an answer oref0 is
   working out at that moment is thrown away.
@@ -96,8 +108,10 @@ runs them while CommService runs.
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
 - Every offer, delivery, dismissal, withdrawal and lapse is a line in
   `files/harmonic-suggestions/runs.jsonl` on the phone, with oref0's answer at that moment.
-- Heading to is oref0's eventual BG; Still needed is its insulinReq. Now's chart draws no
-  forecast (see the lock's amendment of 2026-12-17).
+- Heading to is oref0's eventual BG; Still needed is its insulinReq. Now's chart draws its
+  insulin-only, carbs and unannounced-meal forecasts, never its zero-basal one, with Forecast on chart on.
+- Its page on Now gives the settings it used, which `Oref0Suggestion.used` carries, and its reason word
+  for word.
 - Carbs needed (#97) is oref0's carbsReq from the same answer, a run of its own with the same
   pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). Its lines
   in `runs.jsonl` carry `"what": "carbs"`.

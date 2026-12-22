@@ -3,17 +3,20 @@ package com.harmonichq.oref
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 /**
- * What the phone knows at a new reading, for [Suggestions.at]. [inputs] is null with no reading or
+ * What the phone knows at a new reading, for [Suggestions.read]. [inputs] is null with no reading or
  * no pump profile to work from.
  */
 data class Moment(
     val now: Instant,
-    /** Suggestions is on in Settings. */
-    val on: Boolean,
+    /** Boluses is on in Settings: a suggested bolus shows and notifies. oref0 is asked either way. */
+    val boluses: Boolean,
+    /** Carbs is on in Settings, the same way for Carbs needed. */
+    val carbs: Boolean,
     /** Control-IQ's Sleep activity is on: a suggestion is quiet ([Live.quiet]). */
     val sleep: Boolean,
     val pumpConnected: Boolean,
@@ -24,9 +27,13 @@ data class Moment(
     val inputs: Oref0Inputs?,
     /** A pre-bolus is pending: sent, and not yet finished, ended or lapsed (#54). */
     val preBolus: Boolean = false,
+    /** What could not be read from the pump or the store; null when all of it was. */
+    val unread: String? = null,
+    /** [Suggestions.bolusesStarted] before any of this was read; by default, as oref0 is asked. */
+    val bolusesStarted: Int? = null,
 ) {
-    /** Nothing but [inputs] stops a suggestion: oref0 is asked when they are there, so they are read only then. */
-    val clear: Boolean get() = on && pumpConnected && !bolusBusy && !preBolus && lastBolus != LastBolus.Unknown
+    /** Nothing but [inputs] stops oref0: it is asked when they are there, so they are read only then. */
+    val clear: Boolean get() = pumpConnected && !bolusBusy && !preBolus && lastBolus != LastBolus.Unknown && unread == null
 }
 
 /** The pump's answer, at this reading, about its last bolus. */
@@ -78,6 +85,21 @@ sealed interface CarbsChange {
     data object Nothing : CarbsChange
 }
 
+/** What oref0 last said, for its row and page on Now, whatever the switches say. */
+sealed interface Standing {
+    /** Nothing: no answer yet, or the last one was dropped. */
+    data object None : Standing
+
+    /** A bolus started, or the pump was running one, when oref0 was last to be asked. */
+    data object BolusRunning : Standing
+
+    /** At [at], oref0 failed or could not be asked: [why]. */
+    data class Failed(val at: Instant, val why: String) : Standing
+
+    /** oref0's [answer] at [at] to the reading of [reading]. [quiet]: Sleep keeps a suggested bolus from notifying. */
+    data class Answered(val at: Instant, val reading: Instant, val answer: Oref0Suggestion, val quiet: Boolean) : Standing
+}
+
 /** What one reading did to the suggestion and to Carbs needed, from one answer of oref0's. */
 data class Reading(val bolus: Change, val carbs: CarbsChange)
 
@@ -94,9 +116,9 @@ sealed interface Change {
 
 /**
  * oref0's suggested boluses, one run at a time (docs/design/harmonic-app.md, "Suggested boluses").
- * At each reading [at] asks oref0, unless something stops a suggestion: Suggestions off,
+ * At each reading [read] asks oref0, whatever the switches say, unless something stops it:
  * the pump not connected, a bolus requested and not yet delivered, a pre-bolus pending, no answer from
- * the pump about its last bolus, or nothing to work from. The pump's last bolus is always counted in
+ * the pump about its last bolus, or no numbered reading in the last [goodFor]. The pump's last bolus is always counted in
  * oref0's insulin on board, also before the store's history has it (issue #85). A bolus starting
  * ([bolusStarted]) withdraws the live suggestion at once. A suggestion starts when oref0 suggests 0.05 U or more; back-to-back readings with one are
  * one run whose amount updates in place; it ends when oref0 suggests nothing or returns an error.
@@ -106,13 +128,22 @@ sealed interface Change {
  * The same answer feeds Carbs needed ([carbs], [read]): a run while oref0 asks for carbs, with the
  * same pauses, dismissed the same way. A bolus starting does not withdraw it.
  *
+ * The answer itself stands in [standing] until the next one, a bolus, or [expire]: [goodFor] after
+ * the reading it used, or once the pump is not connected, it and both runs end (#166). Between
+ * readings [look] asks for [standing] alone, once [wanted].
+ *
  * The caller asks one thing at a time, except [bolusStarted], which may come from another thread
- * while [at] waits on oref0.
+ * while [read] waits on oref0.
  */
 class Suggestions(
     private val ask: suspend (Oref0Inputs) -> Oref0Suggestion,
     private val newId: () -> String = { UUID.randomUUID().toString() },
+    private val goodFor: Duration = Duration.ofMinutes(10),
 ) {
+    /** What oref0 last said, whatever the switches say. */
+    @Volatile var standing: Standing = Standing.None
+        private set
+
     @Volatile var live: Live? = null
         private set
 
@@ -123,17 +154,87 @@ class Suggestions(
     /** Counts boluses started, so an answer worked out while one started is thrown away. */
     private val bolusStarts = AtomicInteger()
 
-    suspend fun at(moment: Moment): Change = read(moment).bolus
+    /** Boluses started so far, for [Moment.bolusesStarted]. */
+    val bolusesStarted: Int get() = bolusStarts.get()
+
+    /** When the reading behind the two runs was taken. */
+    private var reading: Instant? = null
+    private var lookedAt: Instant? = null
 
     /** A new reading: the suggestion's change and Carbs needed's, from one answer. */
     suspend fun read(moment: Moment): Reading {
-        val inputs = moment.inputs
-        val started = bolusStarts.get()
-        val answer = if (moment.clear && inputs != null) ask(inputs.counting(moment.lastBolus)) else null
+        val started = moment.bolusesStarted ?: bolusStarts.get()
+        val said = say(moment)
         return synchronized(this) {
-            if (bolusStarts.get() != started) Reading(Change.Nothing, CarbsChange.Nothing) else Reading(settle(answer, moment.sleep), settleCarbs(answer))
+            if (bolusStarts.get() != started) return Reading(Change.Nothing, CarbsChange.Nothing)
+            standing = said
+            reading = (said as? Standing.Answered)?.reading
+            val answer = (said as? Standing.Answered)?.answer
+            Reading(settle(answer.takeIf { moment.boluses }, moment.sleep), settleCarbs(answer.takeIf { moment.carbs }))
         }
     }
+
+    /**
+     * Whether [look] is wanted at [now]: nothing stands, or a bolus was running, and the last look was
+     * a while ago. True counts as that look.
+     */
+    fun wanted(now: Instant): Boolean = synchronized(this) {
+        if (standing != Standing.None && standing != Standing.BolusRunning) return false
+        if (lookedAt?.let { Duration.between(it, now) < LOOK_EVERY } == true) return false
+        lookedAt = now
+        true
+    }
+
+    /** oref0's answer between readings, for [standing] alone: it changes no run, and gives way to a reading's answer. */
+    suspend fun look(moment: Moment) {
+        val started = moment.bolusesStarted ?: bolusStarts.get()
+        fun gaveWay() = bolusStarts.get() != started || standing is Standing.Answered || standing is Standing.Failed
+        if (gaveWay()) return
+        val said = say(moment)
+        synchronized(this) { if (!gaveWay()) standing = said }
+    }
+
+    /** What oref0 says at [m], or why it was not asked. */
+    private suspend fun say(m: Moment): Standing {
+        if (!m.pumpConnected || m.preBolus) return Standing.None
+        if (m.bolusBusy) return Standing.BolusRunning
+        val inputs = m.inputs
+        if (!m.clear || inputs == null) return Standing.Failed(m.now, m.unread ?: "Could not read the pump's history")
+        val used = inputs.glucose.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor }
+            ?: return Standing.Failed(m.now, "No recent blood sugar number")
+        val a = try {
+            ask(inputs.counting(m.lastBolus))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return Standing.Failed(m.now, e.message ?: "oref0 could not answer")
+        }
+        // oref0 refuses flat, noisy or late readings in its reason alone, with no eventual BG; what follows is its basal.
+        val why = a.error ?: a.reason.substringBefore(". ").takeIf { a.eventualBg == null } ?: return Standing.Answered(m.now, used, a, quiet = m.sleep && m.boluses)
+        return Standing.Failed(m.now, why)
+    }
+
+    /** Ends whatever stands on a reading over [goodFor] old, or all of it once the pump is not connected. */
+    fun expire(now: Instant, pumpConnected: Boolean): Reading = synchronized(this) {
+        if (!pumpConnected) return end()
+        val said = standing
+        if (said is Standing.Answered && old(said.reading, now) || said is Standing.Failed && old(said.at, now)) standing = Standing.None
+        if (old(reading, now)) Reading(endBoluses(), endCarbs()) else Reading(Change.Nothing, CarbsChange.Nothing)
+    }
+
+    private fun old(reading: Instant?, now: Instant) = reading != null && Duration.between(reading, now) > goodFor
+
+    /** Ends everything: both runs and [standing]. A pre-bolus was sent, for one. */
+    fun end(): Reading = synchronized(this) {
+        standing = Standing.None
+        Reading(endBoluses(), endCarbs())
+    }
+
+    /** Boluses was turned off: ends its run alone. */
+    fun endBoluses(): Change = synchronized(this) { settle(null, quiet = false) }
+
+    /** Carbs was turned off: ends its run alone. */
+    fun endCarbs(): CarbsChange = synchronized(this) { settleCarbs(null) }
 
     /**
      * The Bolus panel's compare step (#123): oref0's answer now, whatever the switch, Sleep, a bolus
@@ -150,7 +251,7 @@ class Suggestions(
     }
 
     private fun settleCarbs(answer: Oref0Suggestion?): CarbsChange {
-        val req = answer?.takeIf { it.error == null }?.carbsReq?.takeIf { it.grams >= 1 }
+        val req = answer?.carbsReq?.takeIf { it.grams >= 1 }
         val was = carbs
         if (req == null) {
             carbs = null
@@ -177,18 +278,20 @@ class Suggestions(
     }
 
     /**
-     * A bolus started, from the phone, the watch or the pump: the live suggestion is withdrawn, and
-     * an answer oref0 is working out now is thrown away.
+     * A bolus started, from the phone, the watch or the pump: the live suggestion is withdrawn, the
+     * answer dropped, and one oref0 is working out now is thrown away. Carbs needed stays, until its
+     * reading turns old.
      */
     fun bolusStarted(): Change = synchronized(this) {
         bolusStarts.incrementAndGet()
+        standing = Standing.BolusRunning
         val was = live ?: return Change.Nothing
         live = null
         Change.Ended(was)
     }
 
     private fun settle(answer: Oref0Suggestion?, quiet: Boolean): Change {
-        val hundredths = answer?.takeIf { it.error == null }?.let { (it.smbUnits * 100).roundToInt() } ?: 0
+        val hundredths = answer?.let { (it.smbUnits * 100).roundToInt() } ?: 0
         val was = live
         if (hundredths < MIN_HUNDREDTHS) {
             live = null
@@ -217,9 +320,11 @@ class Suggestions(
 
     /**
      * Deliver: the live suggestion if [id] still names it and it is not dismissed, which ends its
-     * run; null, and nothing changes, when a new reading changed or ended it.
+     * run; null, and nothing changes, when a new reading changed or ended it, or its reading is over
+     * [goodFor] old at [now].
      */
-    fun take(id: String): Live? = synchronized(this) {
+    fun take(id: String, now: Instant): Live? = synchronized(this) {
+        if (old(reading, now)) return null
         val l = live?.takeIf { it.id == id && !it.dismissed } ?: return null
         live = null
         l
@@ -235,6 +340,9 @@ class Suggestions(
     companion object {
         /** The pump's smallest bolus step: a suggestion is 0.05 U or more. */
         const val MIN_HUNDREDTHS = 5
+
+        /** How long after one [look] the next is wanted. */
+        private val LOOK_EVERY: Duration = Duration.ofSeconds(30)
 
         /** The pump's last bolus and a history row this close together are the same bolus. */
         private val SAME_BOLUS: Duration = Duration.ofSeconds(120)

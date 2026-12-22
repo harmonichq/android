@@ -52,7 +52,6 @@ import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.settings.GlossaryPage
 import com.harmonichq.ui.settings.ServiceState
 import com.harmonichq.ui.settings.SettingsStatus
-import com.harmonichq.ui.settings.SuggestedBolusesPage
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.harmonichq.ui.settings.FakePreBolusTarget
@@ -158,7 +157,7 @@ class HarmonicPictureTests {
     @Test fun settings_stopped() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(UploadFailure.CantReach))
     @Test fun settings_today() = settings(SettingsStatus(), DexcomAccount.SignedOut())
     // dv2-settings: Settings afterwards, and Dexcom Share refused.
-    @Test fun settings_dexcomShare() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(on = true)))
+    @Test fun settings_dexcomShare() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(boluses = true, carbs = true)))
     @Test fun settings_dexcomShareWrongPassword() = settings(SettingsStatus(ServiceState.Working("Connected")), DexcomAccount.WrongPassword(FakeDexcom.USERNAME), FakeTandemSource.synced())
     // No frame: the lock's row words; the nearest is dv2-settings' Dexcom Share refused.
     @Test fun settings_dexcomShareAccountLocked() = settings(SettingsStatus(ServiceState.Working("Connected")), DexcomAccount.AccountLocked(FakeDexcom.USERNAME), FakeTandemSource.synced())
@@ -298,13 +297,10 @@ class HarmonicPictureTests {
         save()
     }
 
-    /** Settings with its Suggested boluses row, as in sg4-final. */
-    @Test fun settings_suggestedBoluses() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(on = true)))
+    /** Settings with its Suggestions row. */
+    @Test fun settings_suggestions() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(boluses = true, carbs = true)))
     /** Settings → Pre-bolus target: its one row, 80 mg/dL as it starts. */
     @Test fun settings_preBolusTarget() = page { PreBolusTargetPage(FakePreBolusTarget(), onBack = {}) }
-    @Test fun settings_suggestedBolusesOn() = page { SuggestedBolusesPage(FakeSuggestions(SuggestionSettings(on = true)), onBack = {}) }
-    /** Off, as it starts: Max on board and Largest dimmed. */
-    @Test fun settings_suggestedBolusesOff() = page { SuggestedBolusesPage(FakeSuggestions(SuggestionSettings()), onBack = {}) }
 
     /** Settings, with Dexcom Share's account [dexcom] at Now's clock. */
     private fun settings(status: SettingsStatus, dexcom: DexcomAccount, tandemSource: TandemSourceAccount? = null, suggestions: SuggestionsLink? = null) {

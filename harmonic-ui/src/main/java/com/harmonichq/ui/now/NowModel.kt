@@ -75,6 +75,46 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     /** Deliver on a suggestion can be tapped only where Bolus could: offered, the pump connected, delivery on. */
     val deliverable: Boolean = offer == Offer.Bolus && pump.connected && state.bolusAllowed
 
+    /**
+     * oref0's word as it stands now (#166): paused by what Now itself shows, else what oref0 last
+     * said, until the reading it used turns old.
+     */
+    val oref0: Oref0Now = run {
+        val said = state.oref0
+        val cause = when {
+            !pump.connected -> Oref0Now.Cause.PumpNotConnected
+            level == Level.None -> Oref0Now.Cause.NoReading
+            level == Level.Old -> Oref0Now.Cause.OldReading
+            offer == Offer.CheckAgain -> Oref0Now.Cause.BolusNotAnswered
+            offer != Offer.Bolus -> Oref0Now.Cause.BolusRunning
+            state.preBolus != null -> Oref0Now.Cause.PreBolus
+            else -> null
+        }
+        when {
+            cause != null -> Oref0Now.Paused(cause)
+            said is Oref0Now.Said && state.nowMs - said.readingMs > Oref0Now.GOOD_FOR_MS -> Oref0Now.Working
+            else -> said
+        }
+    }
+
+    /**
+     * The one thing under the insulin row: the pending pre-bolus's card, else Carbs needed's or the
+     * suggestion's, else oref0's row. No card of oref0's stands without the pump or on an old reading;
+     * a bolus in progress takes the suggestion's away, and leaves Carbs needed.
+     */
+    val under: Under = run {
+        val current = pump.connected && level != Level.Old && level != Level.None
+        when {
+            state.preBolus != null -> Under.Pending(state.preBolus)
+            current && state.carbsNeeded != null -> Under.Carbs(state.carbsNeeded)
+            current && offer == Offer.Bolus && state.suggestion != null -> Under.Suggested(state.suggestion)
+            else -> Under.Row(oref0)
+        }
+    }
+
+    /** oref0's forecast for the chart: while Forecast on chart is on and an answer stands. */
+    val forecast: Forecast? = (oref0 as? Oref0Now.Answer)?.forecast?.takeIf { state.forecastOnChart }
+
     /** Whole minutes since the pending pre-bolus was sent. */
     val preBolusMinutes: Long = state.preBolus?.let { maxOf(0L, (state.nowMs - it.sentMs) / 60_000) } ?: 0
 
@@ -95,7 +135,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     private val drawn: List<Any?>
         get() = listOf(
             state.copy(nowMs = 0), pump, state.nowMs / 60_000,
-            latest, level, ageMinutes, preBolusMinutes, bolusCell,
+            latest, level, ageMinutes, preBolusMinutes, bolusCell, oref0,
             state.readings.count { it.timeMs <= state.nowMs }, state.bolusTimesMs.count { it <= state.nowMs },
         )
 
@@ -106,7 +146,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
         }
 
         /** A reading turns old after 10 minutes and counts as no reading after 30, as on the watch. */
-        const val OLD_AFTER_MS = 10 * 60_000L
+        const val OLD_AFTER_MS = Oref0Now.GOOD_FOR_MS
         const val NONE_AFTER_MS = 30 * 60_000L
         /** A reading under this, mg/dL, is low. */
         const val LOW_UNDER = 70
@@ -158,6 +198,14 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
 
         fun at12(ms: Long, state: NowState): String = clock12.format(Instant.ofEpochMilli(ms).atZone(state.zone))
     }
+}
+
+/** What stands under the insulin row on Now. */
+internal sealed interface Under {
+    data class Pending(val preBolus: PreBolus) : Under
+    data class Carbs(val carbs: CarbsNeeded) : Under
+    data class Suggested(val suggestion: Suggestion) : Under
+    data class Row(val oref0: Oref0Now) : Under
 }
 
 /** One cell of the insulin row. */
