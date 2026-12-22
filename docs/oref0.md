@@ -97,6 +97,10 @@ runs them while CommService runs.
   at the next look: every 30 seconds while the phone is awake, and at each pump message and reading.
   With the phone asleep and neither coming in, an old notification stays until it wakes; no alarm is
   set for it. Deliver checks the ten minutes again before it sends, so an old one sends nothing.
+- Within 12 minutes of the last reading (one missed) both go on, silently; later they alert anew.
+  They also alert anew after any reading oref0 gave no answer to, which ends both: one that came
+  while the pump was not connected, however short the drop, or during a bolus, or an error.
+- A dismissal is kept in memory: it is lost when Android restarts the app.
 - Between readings, with no answer standing and nothing known to stop it, oref0 is asked again for
   its row alone while the app is open, at most every 30 seconds (after a bolus ends, or the pump comes
   back). That starts, changes and ends no suggestion, and notifies nothing.
@@ -107,17 +111,21 @@ runs them while CommService runs.
   place; it ends when oref0 suggests nothing. Dismiss hides it until oref0 answers
   with no suggestion: a run that ends for want of an answer comes back dismissed. Deliver
   sends only the amount on screen, and ends the run.
+- A bolus that came back Not sent (the pump refused it, or the bolus layer did) leaves the
+  suggestion live to deliver again, unless a reading or another bolus came meanwhile. Sent from
+  the notification, it is said in a notification of its own.
 - The notification alerts when a run starts, updates silently, and goes when the run ends,
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
-- Every offer, delivery, dismissal, withdrawal and lapse is a line in
+- Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
   `files/harmonic-suggestions/runs.jsonl` on the phone, with oref0's answer at that moment.
 - Heading to is oref0's eventual BG; Still needed is its insulinReq. Now's chart draws its
   insulin-only, carbs and unannounced-meal forecasts, never its zero-basal one, with Forecast on chart on.
 - Its page on Now gives the settings it used, which `Oref0Suggestion.used` carries, and its reason word
   for word.
 - Carbs needed (#97) is oref0's carbsReq from the same answer, a run of its own with the same
-  pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). Its lines
-  in `runs.jsonl` carry `"what": "carbs"`.
+  pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). One he
+  dismissed comes back, alerting, when oref0 asks for 10 g more than he dismissed. Its lines in
+  `runs.jsonl` carry `"what": "carbs"`.
 
 ## What oref0 needs that Harmonic cannot supply
 

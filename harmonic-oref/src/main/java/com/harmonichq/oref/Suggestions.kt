@@ -122,15 +122,17 @@ sealed interface Change {
  * oref0's insulin on board, also before the store's history has it (issue #85). A bolus starting
  * ([bolusStarted]) withdraws the live suggestion at once. A suggestion starts when oref0 suggests 0.05 U or more; back-to-back readings with one are
  * one run whose amount updates in place; it ends when oref0 suggests nothing or returns an error.
- * Dismiss hides it until oref0 answers with none; Deliver takes it, which ends it. While Control-IQ's Sleep is on
+ * Dismiss hides it until oref0 answers with none; Deliver takes it, which ends it unless the bolus was [notSent]. While Control-IQ's Sleep is on
  * a suggestion is quiet: shown on Now with no notification.
  *
  * The same answer feeds Carbs needed ([carbs], [read]): a run while oref0 asks for carbs, with the
  * same pauses, dismissed the same way. A bolus starting does not withdraw it.
  *
  * The answer itself stands in [standing] until the next one, a bolus, or [expire]: [goodFor] after
- * the reading it used, or once the pump is not connected, it and both runs end (#166). Between
- * readings [look] asks for [standing] alone, once [wanted].
+ * the reading it used, or once the pump is not connected, it and both runs end, when
+ * [expire] is called; [good] tells of the first at once. Ending so is not oref0 stopping: what was dismissed
+ * comes back dismissed, and a run goes on at a reading with one missed before it. Between readings [look] asks for
+ * [standing] alone, once [wanted].
  *
  * The caller asks one thing at a time, except [bolusStarted], which may come from another thread
  * while [read] waits on oref0.
@@ -157,14 +159,18 @@ class Suggestions(
     /** Boluses started so far, for [Moment.bolusesStarted]. */
     val bolusesStarted: Int get() = bolusStarts.get()
 
-    /**
-     * Dismissed, and oref0 has not answered with no suggestion since. It outlasts the run: one that
-     * ends for want of an answer comes back dismissed, as oref0 never stopped suggesting.
-     */
+    /** Dismissed, and oref0 has not answered with no suggestion since. It outlasts the run. */
     private var dismissed = false
 
-    /** The same for Carbs needed. */
-    private var carbsDismissed = false
+    /** The grams of the Carbs needed he dismissed, the same way; null with none. */
+    private var dismissedGrams: Int? = null
+
+    /** The suggestion Deliver took, until a reading, a bolus or [expire] settles that it is no longer current. */
+    private var taken: Live? = null
+
+    /** The runs [expire] ended, for the next reading to go on with. */
+    private class Lapsed(val bolusRun: String?, val carbsRun: String?, val reading: Instant)
+    private var lapsed: Lapsed? = null
 
     /** When the reading behind the two runs was taken; null once [expire] has ended them. */
     private var reading: Instant? = null
@@ -175,11 +181,18 @@ class Suggestions(
         val started = bolusStarts.get()
         val said = say(moment)
         return synchronized(this) {
+            taken = null
+            val answered = said as? Standing.Answered
+            val before = lapsed ?: reading?.let { Lapsed(live?.runId, carbs?.runId, it) }
+            val goesOn = before?.takeIf { answered != null && Duration.between(it.reading, answered.reading) <= ONE_MISSED }
+            lapsed = null
             if (bolusStarts.get() != started) return Reading(Change.Nothing, CarbsChange.Nothing)
             standing = said
-            reading = (said as? Standing.Answered)?.reading
-            val answer = (said as? Standing.Answered)?.answer
-            Reading(settle(answer, moment.boluses, quiet = moment.sleep != false), settleCarbs(answer, moment.carbs))
+            reading = answered?.reading
+            Reading(
+                settle(answered?.answer, moment.boluses, quiet = moment.sleep != false, goesOn?.bolusRun),
+                settleCarbs(answered?.answer, moment.carbs, goesOn?.carbsRun),
+            )
         }
     }
 
@@ -225,12 +238,13 @@ class Suggestions(
 
     /** Ends whatever stands on a reading over [goodFor] old, or all of it once the pump is not connected. */
     fun expire(now: Instant, pumpConnected: Boolean): Reading = synchronized(this) {
-        if (!pumpConnected) return end()
         val said = standing
-        if (said is Standing.Answered && old(said.reading, now) || said is Standing.Failed && old(said.at, now)) standing = Standing.None
-        if (!old(reading, now)) return Reading(Change.Nothing, CarbsChange.Nothing)
+        if (!pumpConnected || said is Standing.Answered && old(said.reading, now) || said is Standing.Failed && old(said.at, now)) standing = Standing.None
+        if (pumpConnected && !old(reading, now)) return Reading(Change.Nothing, CarbsChange.Nothing)
+        reading?.let { lapsed = Lapsed(live?.runId, carbs?.runId, it) }
         reading = null
-        Reading(endBoluses(), endCarbs())
+        taken = null
+        Reading(settle(null, on = false, quiet = false), settleCarbs(null, on = false))
     }
 
     /** Whether the reading behind the two runs is still good at [now]: [expire] ends them, but only when it is called. */
@@ -246,10 +260,17 @@ class Suggestions(
     }
 
     /** Boluses was turned off: ends its run alone. */
-    fun endBoluses(): Change = synchronized(this) { settle(null, on = false, quiet = false) }
+    fun endBoluses(): Change = synchronized(this) {
+        taken = null
+        lapsed = lapsed?.let { Lapsed(null, it.carbsRun, it.reading) }
+        settle(null, on = false, quiet = false)
+    }
 
     /** Carbs was turned off: ends its run alone. */
-    fun endCarbs(): CarbsChange = synchronized(this) { settleCarbs(null, on = false) }
+    fun endCarbs(): CarbsChange = synchronized(this) {
+        lapsed = lapsed?.let { Lapsed(it.bolusRun, null, it.reading) }
+        settleCarbs(null, on = false)
+    }
 
     /**
      * The Bolus panel's compare step (#123): oref0's answer now, whatever the switch, Sleep, a bolus
@@ -265,32 +286,38 @@ class Suggestions(
         return ask(meal.counting(moment.lastBolus))
     }
 
-    private fun settleCarbs(answer: Oref0Suggestion?, on: Boolean): CarbsChange {
+    private fun settleCarbs(answer: Oref0Suggestion?, on: Boolean, run: String? = null): CarbsChange {
         val asks = answer?.carbsReq?.takeIf { it.grams >= 1 }
-        if (answer != null && asks == null) carbsDismissed = false
+        // Asking for well over what he dismissed starts a new one, which alerts (Connor, 2026-12-21).
+        val risen = asks != null && dismissedGrams?.let { asks.grams >= it + DISMISSED_RISE_GRAMS } == true
+        if (answer != null && asks == null || risen) dismissedGrams = null
         val req = asks.takeIf { on }
         val was = carbs
+        val goesOn = run.takeIf { !risen }
         if (req == null) {
             carbs = null
             return if (was != null) CarbsChange.Ended(was) else CarbsChange.Nothing
         }
         val next = CarbsLive(
-            runId = was?.runId ?: newId(),
+            runId = goesOn ?: newId(),
             id = newId(),
             grams = req.grams,
             headingTo = answer!!.eventualBg?.roundToInt(),
             lowInMinutes = req.withinMinutes,
-            dismissed = carbsDismissed,
+            dismissed = dismissedGrams != null,
             answer = answer,
         )
         carbs = next
-        return if (was == null) CarbsChange.Started(next) else CarbsChange.Updated(next)
+        return if (goesOn == null) CarbsChange.Started(next) else CarbsChange.Updated(next)
     }
 
-    /** Dismiss on Carbs needed: hides its run until oref0 stops asking. False when [id] is not the live one. */
+    /**
+     * Dismiss on Carbs needed: hides it until oref0 answers asking for none, or asks for
+     * [DISMISSED_RISE_GRAMS] more than the grams dismissed. False when [id] is not the live one.
+     */
     fun dismissCarbs(id: String): Boolean = synchronized(this) {
         val c = carbs?.takeIf { it.id == id } ?: return false
-        carbsDismissed = true
+        dismissedGrams = c.grams
         carbs = c.copy(dismissed = true)
         true
     }
@@ -298,17 +325,20 @@ class Suggestions(
     /**
      * A bolus started, from the phone, the watch or the pump: the live suggestion is withdrawn, the
      * answer dropped, and one oref0 is working out now is thrown away. Carbs needed stays, until its
-     * reading turns old.
+     * reading turns old. With [permitted] the pump has only allowed one, which it may yet refuse:
+     * then the one Deliver took can still come back ([notSent]).
      */
-    fun bolusStarted(): Change = synchronized(this) {
+    fun bolusStarted(permitted: Boolean = false): Change = synchronized(this) {
         bolusStarts.incrementAndGet()
+        if (!permitted) taken = null
+        lapsed = lapsed?.let { Lapsed(null, it.carbsRun, it.reading) }
         standing = Standing.BolusRunning
         val was = live ?: return Change.Nothing
         live = null
         Change.Ended(was)
     }
 
-    private fun settle(answer: Oref0Suggestion?, on: Boolean, quiet: Boolean): Change {
+    private fun settle(answer: Oref0Suggestion?, on: Boolean, quiet: Boolean, run: String? = null): Change {
         val hundredths = answer?.let { (it.smbUnits * 100).roundToInt() } ?: 0
         if (answer != null && hundredths < MIN_HUNDREDTHS) dismissed = false
         val was = live
@@ -317,7 +347,7 @@ class Suggestions(
             return if (was != null) Change.Ended(was) else Change.Nothing
         }
         val next = Live(
-            runId = was?.runId ?: newId(),
+            runId = run ?: newId(),
             id = newId(),
             hundredths = hundredths,
             headingTo = answer!!.eventualBg?.roundToInt(),
@@ -327,7 +357,7 @@ class Suggestions(
             quiet = quiet,
         )
         live = next
-        return if (was == null) Change.Started(next) else Change.Updated(next)
+        return if (run == null) Change.Started(next) else Change.Updated(next)
     }
 
     /** Dismiss: hides it until oref0 answers with no suggestion. False when [id] is not the live amount. */
@@ -347,7 +377,19 @@ class Suggestions(
         if (old(reading, now)) return null
         val l = live?.takeIf { it.id == id && !it.dismissed } ?: return null
         live = null
+        taken = l
         l
+    }
+
+    /**
+     * The bolus Deliver took [id] for was not sent: its suggestion is live again, as it was, unless
+     * something has settled since that it is no longer current. Whether it is.
+     */
+    fun notSent(id: String): Boolean = synchronized(this) {
+        val l = taken?.takeIf { it.id == id } ?: return false
+        taken = null
+        live = l
+        true
     }
 
     /** These inputs with the pump's last bolus, unless the store's history already has it. */
@@ -360,6 +402,12 @@ class Suggestions(
     companion object {
         /** The pump's smallest bolus step: a suggestion is 0.05 U or more. */
         const val MIN_HUNDREDTHS = 5
+
+        /** Readings this close, at five minutes each, have one missing between them at most. */
+        private val ONE_MISSED: Duration = Duration.ofMinutes(12)
+
+        /** Carbs needed that he dismissed comes back when oref0 asks for this many grams more. */
+        const val DISMISSED_RISE_GRAMS = 10
 
         /** How long after one [look] the next is wanted. */
         private val LOOK_EVERY: Duration = Duration.ofSeconds(30)

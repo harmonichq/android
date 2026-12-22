@@ -92,11 +92,12 @@ import java.util.UUID
  *
  * Carbs needed rides on the same answers ([shownCarbs]): oref0's carbs while its forecast goes low
  * even with the basal cut, on Now and in its own notification on the same channel, which alerts once
- * when it starts. Dismiss hides it until oref0 stops asking; it doses nothing.
+ * when it starts. Dismiss hides it until oref0 stops asking, or asks for well over that; it doses nothing.
  *
  * oref0 is asked whatever the two switches say: a switch gates its own card and notification alone
  * (#166). What it last said stands for its row and page on Now ([standing]). An answer, and both
- * runs, end ten minutes after the reading they used, or once the pump is not connected.
+ * runs, end ten minutes after the reading they used, or once the pump is not connected,
+ * at the next look ([expire]); an old one is off Now at once.
  */
 object HarmonicSuggestions {
     /** The live suggestion as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
@@ -120,12 +121,12 @@ object HarmonicSuggestions {
         val askPump: (Context, List<Message>) -> Unit = { app, messages -> pumpCommands(app)(SendType.BUST_CACHE, messages) },
         val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Oref0Inputs? = ::inputs,
-        val oref0: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
+        val ask: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
     )
 
     private var outside = Sources()
     private var suggestions = suggestions()
-    private fun suggestions() = Suggestions(ask = { outside.oref0(it) }, goodFor = Duration.ofMillis(Oref0Now.GOOD_FOR_MS))
+    private fun suggestions() = Suggestions(ask = { outside.ask(it) }, goodFor = Duration.ofMillis(Oref0Now.GOOD_FOR_MS))
 
     /** Stops it and forgets everything, then works from [sources]. */
     internal fun useForTesting(sources: Sources) {
@@ -156,6 +157,10 @@ object HarmonicSuggestions {
         appContext = app
         channel(app)
         val s = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scope = it }
+        // What stood when it stopped may have turned old, and what an earlier process left up is not live here.
+        settled(app, suggestions.expire(outside.now(), outside.pump.connected))
+        show(app)
+        showCarbs(app)
         val feed = outside.feed(app)
         s.launch {
             while (true) {
@@ -188,7 +193,7 @@ object HarmonicSuggestions {
                 pumpBolusing = running to outside.now().toEpochMilli()
                 if (running) onBolusStarted()
             }
-            is BolusPermissionResponse -> if (message.isPermissionGranted) onBolusStarted()
+            is BolusPermissionResponse -> if (message.isPermissionGranted) onBolusStarted(permitted = true)
             is InitiateBolusResponse -> if (message.wasBolusInitiated()) onBolusStarted()
         }
         // The 30-second look stops while the phone sleeps, so what has turned old also goes when the pump is heard from.
@@ -196,8 +201,8 @@ object HarmonicSuggestions {
     }
 
     /** A bolus started, from the phone, the watch or the pump: the live suggestion goes at once. */
-    private fun onBolusStarted() {
-        val change = suggestions.bolusStarted()
+    private fun onBolusStarted(permitted: Boolean = false) {
+        val change = suggestions.bolusStarted(permitted)
         if (change is Change.Ended) scope?.launch { record(appContext ?: return@launch, "withdrawn", change.live); show(appContext ?: return@launch) }
     }
 
@@ -217,7 +222,8 @@ object HarmonicSuggestions {
 
     /**
      * Deliver, from Now or the notification ([from]): one bolus of [suggestion]'s units, only if it
-     * is still the live amount and a bolus may be sent now. Null, with nothing sent, otherwise.
+     * is still the live amount and a bolus may be sent now. Null, with nothing sent, otherwise. One
+     * that came back Not sent leaves the suggestion live, to deliver again, while it is still current.
      */
     suspend fun deliver(context: Context, suggestion: Suggestion, from: String): Answer? {
         val app = context.applicationContext
@@ -225,9 +231,12 @@ object HarmonicSuggestions {
         if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app)) return null
         val live = lock.withLock { suggestions.take(suggestion.id, outside.now()) } ?: return null
         withContext(Dispatchers.Main) { show(app) }
+        NotificationManagerCompat.from(app).cancel(NOT_SENT_NOTIFICATION_ID)
         val id = UUID.randomUUID().toString()
         val answer = withContext(Dispatchers.IO) { requests.bolus(id, outside.now().epochSecond, live.hundredths, 0) }
-        record(app, "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
+        val notSent = answer.outcome == Outcome.NOT_SENT
+        record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
+        if (notSent && lock.withLock { suggestions.notSent(live.id) }) withContext(Dispatchers.Main) { show(app) }
         return answer
     }
 
@@ -239,7 +248,7 @@ object HarmonicSuggestions {
         record(app, "dismissed", live)
     }
 
-    /** Dismiss on Carbs needed, from Now or the notification: hides it until oref0 stops asking. */
+    /** Dismiss on Carbs needed, from Now or the notification: hides it until oref0 stops asking, or asks for well over that. */
     suspend fun dismissCarbs(context: Context, id: String) {
         val app = context.applicationContext
         val live = lock.withLock { if (suggestions.dismissCarbs(id)) suggestions.carbs else null } ?: return
@@ -254,12 +263,18 @@ object HarmonicSuggestions {
             val s = Settings.of(app).settings
             withContext(Dispatchers.Default) { suggestions.read(moment.copy(boluses = s.boluses, carbs = s.carbs)) }
         }
-        when (val change = reading.bolus) {
+        settled(app, reading)
+    }
+
+    /** What became of the two runs, recorded and shown. */
+    private fun settled(app: Context, r: Reading) {
+        carbs(app, r.carbs)
+        when (val change = r.bolus) {
             is Change.Started -> { record(app, "offered", change.live); show(app) }
             is Change.Updated -> { record(app, "offered", change.live); show(app) }
-            else -> ended(app, change)
+            is Change.Ended -> { record(app, "lapsed", change.live); show(app) }
+            Change.Nothing -> {}
         }
-        carbs(app, reading.carbs)
     }
 
     /**
@@ -279,11 +294,11 @@ object HarmonicSuggestions {
     }
 
     /**
-     * Ends what has turned old, or all of it with the pump not connected. Not while oref0 is being
-     * asked: a reading that comes just past ten minutes updates its run, which would alert as a new one.
+     * Ends what has turned old, or all of it with the pump not connected. Not while a reading is
+     * worked out: it settles both itself.
      */
     private suspend fun expire(app: Context) {
-        if (!asking.isLocked) ended(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
+        if (!asking.isLocked) settled(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
     }
 
     /** The pump asked, then what [Suggestions] needs to know: read from the store only when it would be used. */
@@ -450,6 +465,21 @@ object HarmonicSuggestions {
         nm.notify(NOTIFICATION_ID, n)
     }
 
+    /** The notification's Deliver came back Not sent: said once, in the Bolus panel's words, until he taps or clears it, or delivers again. */
+    private fun showNotSent(app: Context, s: Suggestion) {
+        if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val n = NotificationCompat.Builder(app, CHANNEL)
+            .setSmallIcon(R.drawable.bolus_icon)
+            .setContentTitle("Not sent")
+            .setContentText("${units(s.hundredths)} U")
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(app, 0, app.packageManager.getLaunchIntentForPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE))
+            .build()
+        NotificationManagerCompat.from(app).notify(NOT_SENT_NOTIFICATION_ID, n)
+    }
+
     private fun action(app: Context, what: String, s: Suggestion) = PendingIntent.getBroadcast(
         app, what.hashCode(),
         Intent(app, Actions::class.java).setAction(what).putExtra(Actions.ID, s.id).putExtra(Actions.HUNDREDTHS, s.hundredths),
@@ -490,7 +520,7 @@ object HarmonicSuggestions {
         }
     }
 
-    /** Shows Carbs needed as it is now, on Now and in its notification, or takes both away, as [show] does. */
+    /** Shows the live Carbs needed on Now and in its notification, or takes both away, as [show] does. */
     private fun showCarbs(app: Context, alert: Boolean = false) {
         val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.headingTo, it.lowInMinutes) }
         drawnCarbs = c
@@ -541,17 +571,7 @@ object HarmonicSuggestions {
 
     /** Ends [what] now, as a reading that suggests nothing would. */
     private fun end(app: Context, what: () -> Reading) {
-        scope?.launch { ended(app, lock.withLock { what() }) }
-    }
-
-    /** Records and takes away whichever run [r] ended. */
-    private fun ended(app: Context, r: Reading) {
-        ended(app, r.bolus)
-        carbs(app, r.carbs)
-    }
-
-    private fun ended(app: Context, change: Change) {
-        if (change is Change.Ended) { record(app, "lapsed", change.live); show(app) }
+        scope?.launch { settled(app, lock.withLock { what() }) }
     }
 
     /** The notification's Deliver and Dismiss. */
@@ -563,7 +583,7 @@ object HarmonicSuggestions {
             CoroutineScope(Dispatchers.Main).launch {
                 try {
                     when (intent.action) {
-                        DELIVER -> deliver(context, s, from = "notification")
+                        DELIVER -> if (deliver(context, s, from = "notification")?.outcome == Outcome.NOT_SENT) showNotSent(context, s)
                         DISMISS -> dismiss(context, id)
                         DISMISS_CARBS -> dismissCarbs(context, id)
                     }
@@ -633,6 +653,7 @@ object HarmonicSuggestions {
     private const val CHANNEL = "harmonic-suggestions"
     private const val NOTIFICATION_ID = 5301
     private const val CARBS_NOTIFICATION_ID = 5302
+    private const val NOT_SENT_NOTIFICATION_ID = 5303
     /** A Sleep answer older than this counts as none: with no answer, nothing is suggested. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
     /** The pump's clock drifts minutes a month: a measurement this old still places its times. */

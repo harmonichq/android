@@ -6,9 +6,12 @@ import android.app.Notification
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusRequests
+import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.HarmonicData
+import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -21,6 +24,7 @@ import com.harmonichq.oref.Predictions
 import com.harmonichq.oref.ProfileSegment
 import com.harmonichq.oref.PumpProfile
 import com.harmonichq.oref.Standing
+import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.models.ApiVersion
@@ -40,8 +44,11 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetRes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,8 +89,13 @@ class HarmonicSuggestionsTest {
     private val asked = AtomicInteger()
     private val pumpAsked = AtomicInteger()
     @Volatile private var hold: CompletableDeferred<Unit>? = null
+    private var whilePumpAsked: () -> Unit = {}
+    @Volatile private var whileStoreRead: () -> Unit = {}
+    private lateinit var sources: HarmonicSuggestions.Sources
     @Volatile private var units = 0.3
     @Volatile private var grams = 15
+    /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
+    @Volatile private var refuses = false
     private val toPump = CopyOnWriteArrayList<Message>()
     private lateinit var requests: BolusRequests
 
@@ -97,14 +109,17 @@ class HarmonicSuggestionsTest {
         override fun sendBolus(request: InitiateBolusRequest) = receive(request)
         private fun receive(message: Message) {
             toPump += message
-            requests.onPumpMessage(when (message) {
+            val answer = when (message) {
                 is BolusPermissionRequest -> BolusPermissionResponse(0, 200, 0)
                 is TimeSinceResetRequest -> TimeSinceResetResponse(500_000_000L, 1_000_000L)
                 is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0)
-                is InitiateBolusRequest -> InitiateBolusResponse(0, message.bolusID, 0)
+                is InitiateBolusRequest -> if (refuses) InitiateBolusResponse(1, message.bolusID, 1) else InitiateBolusResponse(0, message.bolusID, 0)
                 is CurrentBolusStatusRequest -> noBolus()
                 else -> lastBolus()
-            })
+            }
+            // As CommService hands every pump message to both.
+            HarmonicSuggestions.onPumpMessage(answer)
+            requests.onPumpMessage(answer)
         }
     }
     private val pump = FakePump()
@@ -116,32 +131,42 @@ class HarmonicSuggestionsTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         Prefs(app).setInsulinDeliveryActions(true)
         requests = BolusRequests.open(folder.newFolder(), pump)
-        HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources(
+        sources = HarmonicSuggestions.Sources(
             now = { now }, feed = { feed }, pump = pump, requests = { requests },
             askPump = { _, _ ->
                 pumpAsked.incrementAndGet()
-                HarmonicData.pumpClockRead(app, 500_000_000L, now)
+                whilePumpAsked()
+                // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
+                HarmonicData.pumpClockRead(app, 900_000_000L, now)
                 listOf(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus()).forEach(HarmonicSuggestions::onPumpMessage)
             },
             inputs = { _, at, _, _ ->
+                whileStoreRead()
                 Oref0Inputs(at, listOf(Glucose(Instant.ofEpochMilli(feed.latest()!!.timeMs), 200.0)), emptyList(), emptyList(), emptyList(),
                     PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0, 3.4))
             },
-            oref0 = {
+            ask = {
                 asked.incrementAndGet()
                 hold?.await()
                 Oref0Suggestion(units, "made up", 172.0, Predictions(null, null, null, null), 0.62, 200.0, 0.8, 12.0, null, null, emptyList(), if (grams > 0) CarbsReq(grams, 25) else null)
             },
-        ))
-        HarmonicSuggestions.settings(app).apply { turnBoluses(true); turnCarbs(true) }
+        )
+        HarmonicSuggestions.useForTesting(sources)
+        switches(true)
         HarmonicSuggestions.start(app)
     }
 
-    /** The bolus ends, so the process's one bolus in flight is free for the next test. */
+    /**
+     * The bolus ends, so the process's one bolus in flight is free for the next test, and what was
+     * stopped lets go of its locks before this test's main thread is gone.
+     */
     @After fun tearDown() {
         requests.onPumpMessage(noBolus())
         HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
+        drawn()
     }
+
+    private fun switches(on: Boolean) = HarmonicSuggestions.settings(app).run { turnBoluses(on); turnCarbs(on) }
 
     private fun until(what: String, met: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000
@@ -222,13 +247,47 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
-    /** The next reading's own pump messages come first; oref0 never stopped suggesting. */
-    @Test fun `a reading just past ten minutes after a missed one updates silently`() {
+    /** A reading reaches the phone some seconds after its time, so both have gone when it comes; oref0 never stopped suggesting. */
+    @Test fun `the reading after a missed one brings both back silently`() {
         reading()
         later(10, 1)
+        look()
+        assertBothGone()
         reading()
         assertFalse(alerts(dose!!))
         assertFalse(alerts(carbs!!))
+    }
+
+    /** The process died and CommService started again: nothing is live in the new one. */
+    @Test fun `notifications an earlier process left go at the start`() {
+        reading()
+        assertNotNull(dose)
+        HarmonicSuggestions.useForTesting(sources)
+        assertNotNull(dose)
+        feed.changes.value = null
+        HarmonicSuggestions.start(app)
+        assertBothGone()
+    }
+
+    /** CommService stopped and started again in one process. */
+    @Test fun `a restart does not post an old suggestion again`() {
+        reading()
+        HarmonicSuggestions.stop()
+        manager.cancelAll()
+        later(20)
+        feed.changes.value = null
+        HarmonicSuggestions.start(app)
+        assertNull(dose)
+        assertNull(carbs)
+    }
+
+    /** The pump's history was read just before the bolus, so its insulin would not be counted. */
+    @Test fun `a bolus starting while the store is read suggests nothing`() {
+        whileStoreRead = { HarmonicSuggestions.onPumpMessage(InitiateBolusResponse(0, 150, 0)) }
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
+        assertEquals(0, asked.get())
+        assertBothGone()
     }
 
     @Test fun `both go when the pump is not connected`() {
@@ -265,6 +324,22 @@ class HarmonicSuggestionsTest {
         assertTrue(alerts(carbs!!))
     }
 
+    @Test fun `dismissed Carbs needed alerts again when it asks for ten grams more`() {
+        reading()
+        press(carbs!!, "Dismiss")
+        until("Carbs needed gone") { carbs == null }
+        later(5)
+        grams = 20
+        reading()
+        assertNull(carbs)
+        later(5)
+        grams = 25
+        reading()
+        assertEquals("Carbs needed 25 g", carbs!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertTrue(alerts(carbs!!))
+        assertEquals(25, HarmonicSuggestions.shownCarbs!!.grams)
+    }
+
     @Test fun `a switch turned off takes away its own card and notification alone`() {
         reading()
         HarmonicSuggestions.settings(app).turnBoluses(false)
@@ -275,12 +350,19 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
+    /** oref0 is asked all the same, for its row. */
+    @Test fun `switches turned off while the pump is asked suggest nothing`() {
+        whilePumpAsked = { switches(false) }
+        reading()
+        assertBothGone()
+    }
+
     /** The switch waits for oref0's answer: the answer must not put back what the switch then ends. */
     @Test fun `switches turned off while oref0 works leave nothing behind`() {
         hold = CompletableDeferred()
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
         until("oref0 asked") { asked.get() == 1 }
-        HarmonicSuggestions.settings(app).apply { turnBoluses(false); turnCarbs(false) }
+        switches(false)
         hold!!.complete(Unit)
         until("oref0 answered") { HarmonicSuggestions.standing(app) is Standing.Answered }
         drawn()
@@ -306,6 +388,60 @@ class HarmonicSuggestionsTest {
         press(left, "Deliver")
         repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
         assertTrue(toPump.none { it is BolusPermissionRequest || it is InitiateBolusRequest })
+    }
+
+    private val notSent get() = posted("Not sent")
+
+    /** The ledger's F21 (#162): a refused bolus is said, and the suggestion is still his to deliver. */
+    @Test fun `a refused Deliver on the notification says Not sent and keeps the suggestion`() {
+        refuses = true
+        reading()
+        press(dose!!, "Deliver")
+        until("Not sent said") { notSent != null }
+        assertEquals("0.30 U", notSent!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
+        assertTrue(alerts(notSent!!))
+        assertEquals(1, bolusesSent.size)
+        assertEquals(30, HarmonicSuggestions.shown!!.hundredths)
+        assertFalse("it is the one he already knows", alerts(dose!!))
+        // The next reading changes the suggestion, and leaves what he has not seen.
+        // Seconds later, as the bolus layer has a clock of its own and turns down a request from the future.
+        later(0, 5)
+        reading()
+        assertNotNull(notSent)
+
+        refuses = false
+        press(dose!!, "Deliver")
+        until("sent the second time") { bolusesSent.size == 2 && dose == null }
+        assertNull("no longer true", notSent)
+    }
+
+    /** Now's panel says Not sent; its Try again must find the suggestion there to send. */
+    @Test fun `Try again on Now sends the refused suggestion again`() {
+        refuses = true
+        reading()
+        val shown = HarmonicSuggestions.shown!!
+        assertEquals(Outcome.NOT_SENT, deliver(shown)!!.outcome)
+        assertNull("the panel says it", notSent)
+        assertEquals(shown, HarmonicSuggestions.shown)
+        refuses = false
+        assertEquals(Outcome.SENT, deliver(shown)!!.outcome)
+        assertEquals(2, bolusesSent.size)
+        assertNull(HarmonicSuggestions.shown)
+    }
+
+    private fun deliver(s: Suggestion): Answer? {
+        val answer = CoroutineScope(Dispatchers.Main).async { HarmonicSuggestions.deliver(app, s, from = "phone") }
+        until("answered") { answer.isCompleted }
+        return runBlocking { answer.await() }
+    }
+
+    /** Only a sent one counts: Day marks its bolus Suggested. */
+    @Test fun `a refused one is kept as not sent, not as delivered`() {
+        refuses = true
+        reading()
+        deliver(HarmonicSuggestions.shown!!)
+        val kinds = SuggestionRecord.file(app).readLines().map { JSONObject(it) }.filter { it.optString("what") != "carbs" }.map { it.getString("kind") }
+        assertEquals(listOf("offered", "notSent"), kinds)
     }
 
     @Test fun `with nothing standing the row asks oref0 for itself alone, at most every 30 seconds`() {
