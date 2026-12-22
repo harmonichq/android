@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import java.time.Instant
 
-/** A made-up profile's basal rate, correction factor and target by time of day in Phoenix, the zone the tests run in. */
+/** A made-up profile's values by time of day in Phoenix, the zone the tests run in. */
 class ScheduledTest {
     private val profile = PumpProfile(
         listOf(ProfileSegment(0, 0.6184, 38.27, 8.0, 104.6), ProfileSegment(390, 0.8755, 41.04, 9.5, 113.4), ProfileSegment(1320, 1.1, 50.0, 9.0, 120.0)),
@@ -15,8 +15,8 @@ class ScheduledTest {
 
     private fun phoenix(time: String) = Instant.parse("2026-03-10T$time-07:00")
 
-    private val morning = Scheduled(0.876, 41.0, 113.0)
-    private val night = Scheduled(0.618, 38.3, 105.0)
+    private val morning = Scheduled(0.876, 41.0, 113.0, 9.5)
+    private val night = Scheduled(0.618, 38.3, 105.0, 8.0)
 
     @Test
     fun aSegmentRunsFromItsStartToTheNext() {
@@ -27,7 +27,7 @@ class ScheduledTest {
 
     @Test
     fun theDayStartsAgainAtMidnight() {
-        assertEquals(Scheduled(1.1, 50.0, 120.0), Scheduled.at(phoenix("23:59:59"), profile))
+        assertEquals(Scheduled(1.1, 50.0, 120.0, 9.0), Scheduled.at(phoenix("23:59:59"), profile))
         assertEquals(night, Scheduled.at(phoenix("00:00:00"), profile))
     }
 
@@ -49,8 +49,8 @@ class ScheduledTest {
         assertNull("the last segment has no basal", Scheduled.at(phoenix("12:00:00"), profile.copy(segments = offAtNight)))
     }
 
-    private fun assertNoneWith(broken: ProfileSegment.(Double) -> ProfileSegment) {
-        for (value in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) for (segment in profile.segments.indices) {
+    private fun assertNoneWith(values: List<Double> = listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY), broken: ProfileSegment.(Double) -> ProfileSegment) {
+        for (value in values) for (segment in profile.segments.indices) {
             val segments = profile.segments.mapIndexed { i, s -> if (i == segment) s.broken(value) else s }
             assertNull("$value in segment $segment", Scheduled.at(phoenix("12:00:00"), profile.copy(segments = segments)))
         }
@@ -64,6 +64,16 @@ class ScheduledTest {
 
     @Test
     fun aTargetThatIsNotAFiniteNumberIsNoAnswer() = assertNoneWith { copy(targetBg = it) }
+
+    @Test
+    fun aCarbRatioThatIsNotAFiniteNumberAboveZeroIsNoAnswer() =
+        assertNoneWith(listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 0.0, -8.0)) { copy(carbRatio = it) }
+
+    /** oref0 bounds and rounds none, so neither does this: a ratio out of `profile/carbs.js`'s bounds is used as it is. */
+    @Test
+    fun aCarbRatioIsUsedAsThePumpGivesIt() {
+        for (ratio in listOf(2.0, 7.123, 160.0)) assertEquals(ratio, Scheduled.at(phoenix("12:00:00"), PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, ratio, 110.0)), 5.0))!!.carbRatio, 0.0)
+    }
 
     /** `profile/basal.js` and `profile/targets.js` called by themselves: oref0's meal step leaves an older basal rate in the profile. */
     @Test
