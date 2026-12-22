@@ -85,12 +85,11 @@ def tuning(basal=None, ratio=None, cf=None, scroll=0):
 HEADS = lambda n: f'<div style="position:absolute;left:8px;right:8px;top:36px;filter:drop-shadow(0 8px 18px #000c)">{n}</div>'
 
 # What each view shows.
-BASAL_NOTE = note("Overnight basal", "118 · On board 0.00 U<br>Control-IQ off until 6 AM", "Start", "Dismiss")
-COR_NOTE = note("Overnight correction", f'236 · On board 0.10 U<br>Control-IQ off until 6 AM<br><span style="color:{AMBER}">Low alert: Pump, under 70</span>', "Start", "Dismiss")
+BASAL_NOTE = note("Overnight basal", "118 · On board 0.00 U<br>Control-IQ off overnight", "Start", "Dismiss")
+COR_NOTE = note("Overnight correction", f'236 · On board 0.10 U<br>Control-IQ off overnight<br><span style="color:{AMBER}">Low alert: Pump, under 70</span>', "Start", "Dismiss")
 CO = '<span style="white-space:nowrap">Control-IQ on</span>'
-UNTIL = '<div class="f"><span>Until</span>' + seg(("6 AM", "7 AM", "8 AM"), 0) + '</div>'
-def basal_start(until): return panel(now("bed"), "Overnight basal", row("Measures", "Overnight basal") + until + row("Control-IQ", "Off until the end") + row("Ends on", "Bolus, carbs, " + CO) + row("On board", "0.00 U"), "Start")
-def cor_start(low, am=False): return panel(now("high"), "Overnight correction", row("Measures", "Correction factor") + UNTIL + row("Correction", "Pump’s calculator") + row("Control-IQ", "Off until the end") + low + row("Ends on", "Second bolus, carbs, " + CO) + row("On board", "0.10 U"), "Start")
+def basal_start(): return panel(now("bed"), "Overnight basal", row("Measures", "Overnight basal") + row("Control-IQ", "Off overnight") + row("Ends on", "Bolus, carbs, " + CO) + row("On board", "0.00 U"), "Start")
+def cor_start(low, am=False): return panel(now("high"), "Overnight correction", row("Measures", "Correction factor") + row("Correction", "Pump’s calculator") + row("Control-IQ", "Off overnight") + low + row("Ends on", "Second bolus, carbs, " + CO) + row("On board", "0.10 U"), "Start")
 NIGHT = step("Overnight basal", 2, 3, "Waiting for morning", "", 42, "<em>3 of 7 h</em> · Drift +6 mg/dL")
 RES = lambda on: panel(now("low"), "Log carbs", f'<div style="display:flex;gap:12px;margin-top:4px"><div class="in on" style="border-color:{MEAL}"><i>Carbs</i><b><span>15<s style="display:inline-block;width:2px;height:30px;background:{MEAL};vertical-align:-5px;margin-left:2px"></s></span><u>g</u></b></div><div class="btn" style="height:auto;background:{MEAL};color:#071c1c">Log</div></div><div class="f" style="margin-top:8px"><span style="color:{INK};font-size:17px">Rescue</span><div>{sw(on)}</div></div>', "").replace('<div class="full"></div>', '')
 line = lambda n, c, v, off=False: f'<div style="{f"color:{META}" if off else ""}"><span>{n}{" · Not counted" if off else ""}</span><em>{c}</em><b style="{f"color:{META}" if off else ""}">{v}</b></div>'
@@ -100,14 +99,13 @@ ONE = f'<div class="src"><div style="height:44px;margin-bottom:-8px"><span>Readi
 HELD = card("Carb ratio", "Looks right", "9.6", "g/U", "10.0", 22, "7.4 to 11.8", "34 meals", START)
 Q = {
  "q1-bedtime-offer": (("A: notification only", now("bed", float_=HEADS(BASAL_NOTE))), ("B: also on Now", now("bed", offer("Overnight basal", "Test tonight"), 92, HEADS(BASAL_NOTE)))),
- "q2-night-ends": (("A: always 6 AM", basal_start(row("Until", "6 AM"))), ("B: picked at Start", basal_start(UNTIL))),
  "q3-low-alert": (("A: names who alerts", cor_start(row("Low alert", "Pump or sensor app", True))), ("B: shows pump’s setting", cor_start(row("Low alert", "Pump, under 70", True)))),
  "q4-carb-ratio-bar": (("A: meals alone", tuning()), ("B: held by correction", tuning(ratio=HELD))),
  "q5-rescue-mark": (("A: off until tapped", RES(False)), ("B: on when low", RES(True))),
  "q6-readings-by-source": (("A: rows on the card", tuning(cf=CFB(SRC), scroll=106)), ("B: behind one row", tuning(cf=CFB(ONE))))}
 CARBS = row("Checks", "Fast carbs only")
 O = {
- "basal": (("Offered at bedtime", Q["q1-bedtime-offer"][1][1]), ("Start", basal_start(UNTIL)), ("Overnight, step 2 of 3", now("night", NIGHT, 122)),
+ "basal": (("Offered at bedtime", Q["q1-bedtime-offer"][1][1]), ("Start", basal_start()), ("Overnight, step 2 of 3", now("night", NIGHT, 122)),
            ("Report in the morning", report(now("dawn"), "Overnight basal", (("Drift", "+12", "mg/dL"), ("Over", "6", "h"), ("This night", "0.90", "U/h")), "", "Overnight basal", 16, 14))),
  "carb-ratio": (("Tuning page", tuning(ratio=HELD)), ("Start", panel(tuning(ratio=HELD), "Carb ratio", row("Measures", "Carb ratio") + CARBS + row("Takes", "About 3 h 30 min") + '<div class="f"><span>Fast carbs</span>' + seg(("15 g", "20 g"), 1) + '</div>' + row("Control-IQ", "Off until the end") + row("Ends on", "Second bolus, other carbs, " + CO) + row("On board", "0.00 U"), "Start")),
                 ("Step 3 of 5", now("ratio", step("Carb ratio", 3, 5, "Bolus and eat 20 g"), 92)),
@@ -115,10 +113,42 @@ O = {
  "correction": (("Offered at bedtime", lockscreen("10:32", COR_NOTE)), ("Start", cor_start(row("Low alert", "Pump, under 70", True))), ("Step 1 of 4", now("high", step("Overnight correction", 1, 4, "Bolus the correction"), 92)),
                 ("Report in the morning", report(now("dawn"), "Overnight correction", (("Drop", "118", "mg/dL"), ("This night", "44", "mg/dL/U"), ("Carb-rise tests", "38", "mg/dL/U")), "", "Correction factor", 20, 17))),
  "weak-readings": (("Log carbs in a low", RES(True)), ("Readings by source", tuning(ratio=HELD, cf=CFB(SRC), scroll=106)))}
+# Q7: the Tuning card redrawn. The same three settings in both: barely measured, a suggestion, well measured and in agreement.
+CSS += f""".k{{background:{SURF};border-radius:16px;margin-bottom:12px;padding:14px 16px}}.k .hd7{{display:flex;justify-content:space-between;align-items:center}}.k .m7{{display:flex;align-items:baseline;gap:6px;font-size:20px;line-height:26px;font-weight:600;margin-top:2px;white-space:nowrap}}.k h4{{font-size:17px;font-weight:600;line-height:22px}}.go7{{height:36px;border-radius:18px;padding:0 16px;white-space:nowrap;display:grid;place-items:center;font-size:15px;font-weight:600;background:#2f4058;color:{BLUE}}}
+.k .sug{{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid {RULE};margin-top:8px;padding-top:9px;font-size:15px;color:{BLUE}}}.k .sug b{{font-size:20px;font-weight:600}}.k u{{text-decoration:none;font-size:13px;font-weight:400;color:{META}}}
+.k .c3{{display:grid;grid-template-columns:88px 1fr auto;margin-top:7px}}.k .c3 i{{font-style:normal;display:block;font-size:12px;line-height:16px;color:{META}}}.k .c3 b{{font-size:20px;line-height:26px;font-weight:600;white-space:nowrap}}.k .dt{{display:flex;align-items:center;gap:12px;font-size:13px;color:{META};margin-top:7px;height:18px}}.k .dt .br{{flex:1}}
+.k .do{{display:flex;align-items:center;justify-content:space-between;height:48px;font-size:15px;border-top:1px solid {RULE}}}.k .acts{{margin:10px 0 -14px}}"""
+SET7 = (("Overnight basal", "U/h", 0.85, 0.61, 1.21, "3 nights", 32, None, 2), ("Carb ratio", "g/U", 10.0, 7.1, 9.3, "34 meals", 13.5, "9.0", 1), ("Correction factor", "mg/dL/U", 36, 33, 41, "12 tests", 10, None, 0))
+TIME7 = {"Carb ratio": "3 h 30 min", "Correction factor": "2 h"}
+def strip7(on, lo, hi, d, sug, pm):   # the pump's value is the middle of every strip, 50 % either way; the less is known, the wider and fainter the band
+    x = lambda v: 144 + (v/on-1)/.5*144; a, b = x(lo), x(hi); c = BLUE if sug else INK; o = max(.16, min(.85, (10/pm)**1.5*.85))
+    dots = "".join(f'<circle cx="{x0}" cy="17" r="1" fill="{META}" opacity=".6"/>' for x0 in range(4, 288, 8))
+    return (f'<svg width="288" height="56" style="display:block;margin-top:10px">{dots}<rect x="{a}" y="6" width="{b-a}" height="22" rx="5" fill="{SURF}"/><rect x="{a}" y="6" width="{b-a}" height="22" rx="5" fill="{c}" opacity="{o:.2f}"/>'
+            f'<rect x="142" y="0" width="4" height="34" rx="2" fill="{OK}" stroke="{SURF}" stroke-width="3" paint-order="stroke"/><text x="144" y="51" text-anchor="middle" font-size="13" fill="{META}">On pump <tspan fill="{INK}" font-weight="600">{on:.{d}f}</tspan></text></svg>')
+def page7(body): return f'<div class="ph">{sb("2:30")}<div class="bar" style="padding-left:4px;justify-content:flex-start;gap:4px"><div class="ib">{icon("back", 24, INK)}</div>Tuning</div><div style="flex:1;overflow:hidden;padding:4px 20px 0">{body}</div>{nav("insights")}</div>'
+def a7():
+    o = ""
+    for n, u, on, lo, hi, ev, pm, sug, d in SET7:
+        go = '<div class="go7">Start test</div>' if n in TIME7 else ""
+        o += f'<div class="k"><div class="hd7" style="height:{32 if go else 24}px"><h4>{n}</h4>{go}</div><div class="m7"><u>Measured</u> {lo:.{d}f} to {hi:.{d}f} <u>{u}</u><u style="margin-left:auto">{ev}</u></div>{strip7(on, lo, hi, d, sug, pm)}' + (f'<div class="sug"><span>Suggested</span><b>{sug} <u>{u}</u></b></div>' if sug else "") + '</div>'
+    return page7(o + f'<div class="k" style="display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 16px;font-size:15px">Ask to test at bedtime{sw(True)}</div>')
+def b7():
+    o = ""
+    for n, u, on, lo, hi, ev, pm, sug, d in SET7:
+        f = lambda v: f"{v:.{d}f}"
+        cols = f'<div><i>On pump</i><b>{f(on)}</b></div><div><i>Measured</i><b style="font-weight:400">{f(lo)} to {f(hi)}</b></div>' + (f'<div style="text-align:right"><i style="color:{BLUE}">Suggested</i><b style="color:{BLUE}">{sug}</b></div>' if sug else "<div></div>")
+        acts = (f'<div class="do"><span>Test now <u>{TIME7[n]}</u></span><div class="go7">Start</div></div>' if n in TIME7 else "") + (f'<div class="do"><span>Ask to test at bedtime</span>{sw(n == "Overnight basal")}</div>' if n != "Carb ratio" else "")
+        o += f'<div class="k" style="padding-top:11px;margin-bottom:10px"><h4>{n} <u>{u}</u></h4><div class="c3">{cols}</div><div class="dt">Data<div style="flex:1">{bar(6, pm)}</div><span style="width:58px;text-align:right">{ev}</span></div><div class="acts">{acts}</div></div>'
+    return page7(o)
+Q["q7-tuning-card"] = (("A: range against pump", a7()), ("B: columns and rows", b7()))
 def shoot(name, items, cls):
     if WANT and name not in WANT: return
     w = 72 + len(items)*360 + (len(items)-1)*40; h = 28 + (56 if cls == "big" else 40) + 780 + 36; p = f"{OUT}/{name}"
     open(p+".html", "w").write(f'<!doctype html><meta charset="utf-8"><style>{CSS}</style><div class="wrap"><div class="cols">' + "".join(f'<div style="width:360px"><div class="{cls}">{c}</div>{b}</div>' for c, b in items) + '</div></div>')
-    subprocess.run([N.CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files", "--force-device-scale-factor=2", f"--window-size={w},{h}", "--virtual-time-budget=3000", f"--screenshot={p}.png", f"file://{p}.html"], check=True, capture_output=True, timeout=60); os.remove(p+".html")
+    if os.path.exists(p+".png"): os.remove(p+".png")
+    subprocess.run([N.CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files", "--force-device-scale-factor=2", f"--window-size={w},{h}", "--virtual-time-budget=3000", f"--screenshot={p}.png", f"file://{p}.html"], capture_output=True, timeout=60)   # Chrome can exit with an error after a good picture, so the picture is what is checked
+    if not (os.path.exists(p+".png") and open(p+".png", "rb").read()[-8:-4] == b"IEND"): raise SystemExit(f"Chrome could not draw {name}")
+    os.remove(p+".html")
 for n, items in Q.items(): shoot(f"rounds-{n}-A-vs-B", items, "big")
 for n, items in O.items(): shoot(f"rounds-{n}-overview", items, "mid2")
+for l, item in zip("AB", Q["q7-tuning-card"]): shoot(f"rounds-q7-{l}", (item,), "big")
