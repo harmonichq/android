@@ -52,8 +52,8 @@ data class Carbs(
 
 enum class CarbSource { WITH_BOLUS, LOGGED }
 
-/** The pump's active profile: its segments by start time, and its insulin duration. */
-data class PumpProfile(val segments: List<ProfileSegment>, val insulinHours: Double) {
+/** The pump's active profile: its segments by start time. */
+data class PumpProfile(val segments: List<ProfileSegment>) {
     /** This profile by the phone's time of day, when the pump, which runs it by its own, is [ahead] of the phone. */
     fun onPhoneClock(ahead: Duration): PumpProfile {
         val minutes = (ahead.seconds / 60.0).roundToInt()

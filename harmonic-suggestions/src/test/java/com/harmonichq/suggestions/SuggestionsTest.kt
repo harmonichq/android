@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 /** When a suggestion starts, updates, ends, is dismissed and is delivered, with Carbs needed's answers and the forecast's made up. */
 class SuggestionsTest {
     private val now = Instant.parse("2026-03-10T22:00:00Z")
-    private val inputs = SuggestionInputs(now, listOf(Glucose(now.minusSeconds(60), 142.0)), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList(), 5.0), SuggestionSettings(10.0))
+    private val inputs = SuggestionInputs(now, listOf(Glucose(now.minusSeconds(60), 142.0)), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList()), SuggestionSettings(10.0))
     private var units = 0.3
     private val noCarbs = CarbsAnswer.None(0.0)
     private var carbs: CarbsAnswer = noCarbs
@@ -535,7 +535,7 @@ class SuggestionsTest {
     }
 
     /** 10 g to the unit in the morning, 9 g from noon: it is 15:00. */
-    private val priced = inputs.copy(profile = PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 10.0, 110.0), ProfileSegment(720, 1.0, 40.0, 9.0, 110.0)), 5.0))
+    private val priced = inputs.copy(profile = PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 10.0, 110.0), ProfileSegment(720, 1.0, 40.0, 9.0, 110.0))))
 
     private fun compared(m: Moment, grams: Int = 0) = s.compare(m, grams) as Comparison.Answer
 

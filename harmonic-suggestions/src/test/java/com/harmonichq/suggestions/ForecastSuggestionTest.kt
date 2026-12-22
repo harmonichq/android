@@ -42,7 +42,7 @@ class ForecastSuggestionTest {
         target: Double = 80.0,
     ) = SuggestionInputs(
         now, glucose, boluses, basal, carbs,
-        PumpProfile(listOf(ProfileSegment(0, basalRate, correctionFactor, 9.0, target)), 5.0),
+        PumpProfile(listOf(ProfileSegment(0, basalRate, correctionFactor, 9.0, target))),
         SuggestionSettings(maxOnBoard, largestMinutes),
     )
 
@@ -210,7 +210,7 @@ class ForecastSuggestionTest {
     fun aMissingValueIsNoAnswer() {
         assertEquals("On board", Cause.VALUE_MISSING, cause(inputs(), onBoard = null))
         assertEquals("a reading", Cause.VALUE_MISSING, cause(inputs(glucose = emptyList())))
-        assertEquals("the profile", Cause.VALUE_MISSING, cause(inputs().copy(profile = PumpProfile(emptyList(), 5.0))))
+        assertEquals("the profile", Cause.VALUE_MISSING, cause(inputs().copy(profile = PumpProfile(emptyList()))))
     }
 
     @Test
@@ -280,7 +280,7 @@ class ForecastSuggestionTest {
     @Test
     fun basalWithNoProfileRateOfItsOwnTakesTheProfilesForThatTimeOfDay() {
         val rows = listOf(BasalDelivery(ago(205), 5.0, 2.0), BasalDelivery(ago(105), 5.0, 2.0))
-        val profile = PumpProfile(listOf(ProfileSegment(0, 0.8, 40.0, 9.0, 80.0), ProfileSegment(720, 1.2, 40.0, 9.0, 80.0)), 5.0)
+        val profile = PumpProfile(listOf(ProfileSegment(0, 0.8, 40.0, 9.0, 80.0), ProfileSegment(720, 1.2, 40.0, 9.0, 80.0)))
         assertLine(line(insulin = mapOf(40 to 1.2 / 12, 20 to 0.8 / 12)), inputs(basal = rows).copy(profile = profile))
     }
 

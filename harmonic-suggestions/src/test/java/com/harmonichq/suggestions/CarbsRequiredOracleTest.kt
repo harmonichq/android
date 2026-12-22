@@ -29,7 +29,7 @@ class CarbsRequiredOracleTest {
         listOf(Bolus(minutesAgo(bolus.second), bolus.first)),
         (600L downTo 5L step 5).map { BasalDelivery(minutesAgo(it), 5.0, segment.basalRate) },
         carbs.map { (grams, ago) -> Carbs(minutesAgo(ago), grams) },
-        PumpProfile(listOf(segment), 5.0),
+        PumpProfile(listOf(segment)),
         SuggestionSettings(10.0),
     )
 
@@ -38,7 +38,7 @@ class CarbsRequiredOracleTest {
 
     /** The port comes to oref0's grams from oref0's figures, and asks or not as it did. */
     private fun assertEqualGrams(theirs: Theirs, segment: ProfileSegment = ROUND) {
-        val scheduled = Scheduled.at(NOW, PumpProfile(listOf(segment), 5.0))!!
+        val scheduled = Scheduled.at(NOW, PumpProfile(listOf(segment)))!!
         val ours = CarbsRequired.required(theirs.start, theirs.lowest, theirs.minutes, scheduled, theirs.carbs)
         assertEquals("grams", theirs.grams, ours.grams)
         assertEquals("asked", theirs.asked, ours.asked)

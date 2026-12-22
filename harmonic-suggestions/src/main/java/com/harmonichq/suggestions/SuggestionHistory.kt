@@ -163,7 +163,7 @@ class SuggestionHistory private constructor(
             val carbs = boluses.mapNotNull { b -> given[b.seq]?.let { carbsWithBolus(b.at, it) } } + logged
 
             // The engine stamps each capture after the one before it, so the last one is the newest whatever the zone did.
-            val pumps = store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { profile(it[0], it[1]) } ?: return cannot(NOT_READ)
+            val pumps = store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { profile(it[0]) } ?: return cannot(NOT_READ)
             val profile = pumps.onPhoneClock(ahead)
             // Each basal row counts against the rate scheduled at its time of day, as the phone reads that
             // time. Daylight saving or a set pump clock can put a row from before it in another segment.
@@ -202,7 +202,7 @@ class SuggestionHistory private constructor(
         // Carbs logged on the watch or phone.
         private const val LOGGED_CARBS = "select t, grams from carb_entries where t >= ? and t <= ? and grams > 0 order by t"
 
-        private const val LATEST_PROFILE = "select segments_json, dia_min from profile_settings where idp = active_idp order by captured_at desc limit 1"
+        private const val LATEST_PROFILE = "select segments_json from profile_settings where idp = active_idp order by captured_at desc limit 1"
 
         /** The pump's answer about its last bolus and its record of it are this close on its clock. */
         private const val SAME_BOLUS_SEC = 120L
@@ -219,12 +219,11 @@ class SuggestionHistory private constructor(
             return Carbs(at, grams, CarbSource.WITH_BOLUS, if (requested > 0) num(row[2]) / requested else 0.0)
         }
 
-        private fun profile(segmentsJson: Any?, diaMin: Any?) = PumpProfile(
+        private fun profile(segmentsJson: Any?) = PumpProfile(
             JsonParser.parseString(segmentsJson as String).asJsonArray.map { s ->
                 val a = s.asJsonArray
                 ProfileSegment(a[0].asInt, a[1].asDouble, a[2].asDouble, a[3].asDouble, a[4].asDouble)
             },
-            num(diaMin) / 60.0,
         )
 
         /** Two readings this close are one reading seen by two sources (the pump's and Dexcom Share's). */
@@ -257,11 +256,11 @@ class SuggestionHistory private constructor(
             // The active profile as captured over time; a capture holds until the next.
             // The window's captures, and the last one before it.
             val profiles = store.rows(
-                "select captured_at, segments_json, dia_min from profile_settings where idp = active_idp " +
+                "select captured_at, segments_json from profile_settings where idp = active_idp " +
                     "and captured_at >= coalesce((select max(captured_at) from profile_settings " +
                     "where idp = active_idp and captured_at <= ?), '') and captured_at <= ? order by captured_at",
                 window,
-            ).map { row -> time(row[0]) to profile(row[1], row[2]) }
+            ).map { row -> time(row[0]) to profile(row[1]) }
             return SuggestionHistory(glucose, boluses, basal, carbs, profiles)
         }
 

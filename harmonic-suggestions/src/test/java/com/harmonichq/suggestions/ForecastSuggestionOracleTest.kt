@@ -16,7 +16,7 @@ import java.time.Instant
 class ForecastSuggestionOracleTest {
     companion object {
         private val NOW = Instant.parse("2026-03-10T22:00:00Z")
-        private val PROFILE = PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 8.0, 110.0)), insulinHours = 5.0)
+        private val PROFILE = PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 8.0, 110.0)))
 
         private fun minutesAgo(m: Long): Instant = NOW - Duration.ofMinutes(m)
 

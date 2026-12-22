@@ -190,7 +190,7 @@ class HarmonicSuggestionsTest {
             inputs = { _, at, _, clock ->
                 whileStoreRead()
                 unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
-                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), SuggestionSettings(10.0)))
+                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0))), SuggestionSettings(10.0)))
             },
             carbsNeeded = carbsNeeded@{ inputs, onBoard ->
                 counted = inputs.boluses

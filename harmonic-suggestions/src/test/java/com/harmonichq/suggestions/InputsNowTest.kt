@@ -635,6 +635,18 @@ class InputsNowTest {
 
     private fun Result<SuggestionInputs>.starts() = getOrThrow().profile.segments.map { it.startMinute to it.basalRate }
 
+    /** Nothing is worked out from the profile's insulin duration, so one missing or not a number stops nothing. */
+    @Test
+    fun aProfileWithNoUsableInsulinDurationIsStillAnswered() {
+        val pump = pump(winter)
+        val answered = answer(pump.inputs(winter))
+        assertTrue("$answered", answered is ForecastAnswer.Amount)
+        for (duration in listOf("null", "'unknown'")) {
+            run("update profile_settings set dia_min = $duration")
+            assertEquals(duration, answered, answer(pump.inputs(winter)))
+        }
+    }
+
     @Test
     fun theNewestProfileIsUsedThoughItsStampIsAheadAfterAMoveWest() {
         run("insert into profile_settings values ('2026-12-21 15:00:00', 2, 2, 240, '[[0, 2.0, 40, 8.0, 110]]')")

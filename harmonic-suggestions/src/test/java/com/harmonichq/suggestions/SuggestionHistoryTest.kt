@@ -97,7 +97,7 @@ class SuggestionHistoryTest {
         )
         assertEquals(listOf(Carbs(at("2026-03-10 09:30:00"), 40.0, CarbSource.WITH_BOLUS, 0.8), Carbs(at("2026-03-10 09:40:00"), 15.0)), inputs.carbs)
         assertEquals(
-            PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 8.0, 100.0), ProfileSegment(720, 0.7, 50.0, 10.0, 120.0)), 4.0),
+            PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 8.0, 100.0), ProfileSegment(720, 0.7, 50.0, 10.0, 120.0))),
             inputs.profile,
         )
     }
@@ -105,7 +105,7 @@ class SuggestionHistoryTest {
     @Test
     fun usesTheProfileActiveAtTheTime() {
         val history = SuggestionHistory.read(store, zone, at("2026-03-10 07:00:00"), at("2026-03-10 10:00:00"))
-        assertEquals(PumpProfile(listOf(ProfileSegment(0, 0.8, 45.0, 9.0, 110.0)), 5.0), history.inputsAt(at("2026-03-10 08:00:00"), settings)!!.profile)
+        assertEquals(PumpProfile(listOf(ProfileSegment(0, 0.8, 45.0, 9.0, 110.0))), history.inputsAt(at("2026-03-10 08:00:00"), settings)!!.profile)
         assertNull(history.inputsAt(at("2026-03-10 05:00:00"), settings))
     }
 

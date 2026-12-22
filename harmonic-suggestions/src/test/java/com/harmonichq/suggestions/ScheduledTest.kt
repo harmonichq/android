@@ -9,7 +9,6 @@ import java.time.Instant
 class ScheduledTest {
     private val profile = PumpProfile(
         listOf(ProfileSegment(0, 0.6184, 38.27, 8.0, 104.6), ProfileSegment(390, 0.8755, 41.04, 9.5, 113.4), ProfileSegment(1320, 1.1, 50.0, 9.0, 120.0)),
-        5.0,
     )
 
     private fun phoenix(time: String) = Instant.parse("2026-03-10T$time-07:00")
@@ -30,7 +29,7 @@ class ScheduledTest {
         assertEquals(night, Scheduled.at(phoenix("00:00:00"), profile))
     }
 
-    private fun target(mgdl: Double) = Scheduled.at(phoenix("12:00:00"), PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 8.0, mgdl)), 5.0))!!.target
+    private fun target(mgdl: Double) = Scheduled.at(phoenix("12:00:00"), PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 8.0, mgdl))))!!.target
 
     @Test
     fun aTargetIsHeldBetween80And200() {
@@ -42,7 +41,7 @@ class ScheduledTest {
 
     @Test
     fun aProfileThatCoversNothingNowIsNoAnswer() {
-        assertNull(Scheduled.at(phoenix("12:00:00"), PumpProfile(emptyList(), 5.0)))
+        assertNull(Scheduled.at(phoenix("12:00:00"), PumpProfile(emptyList())))
         assertNull(Scheduled.at(phoenix("06:00:00"), profile.copy(segments = profile.segments.drop(1))))
         val offAtNight = profile.segments.dropLast(1) + profile.segments.last().copy(basalRate = 0.0)
         assertNull("the last segment has no basal", Scheduled.at(phoenix("12:00:00"), profile.copy(segments = offAtNight)))
@@ -71,7 +70,7 @@ class ScheduledTest {
     /** oref0 bounds and rounds none, so neither does this: a ratio out of `profile/carbs.js`'s bounds is used as it is. */
     @Test
     fun aCarbRatioIsUsedAsThePumpGivesIt() {
-        for (ratio in listOf(2.0, 7.123, 160.0)) assertEquals(ratio, Scheduled.at(phoenix("12:00:00"), PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, ratio, 110.0)), 5.0))!!.carbRatio, 0.0)
+        for (ratio in listOf(2.0, 7.123, 160.0)) assertEquals(ratio, Scheduled.at(phoenix("12:00:00"), PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, ratio, 110.0))))!!.carbRatio, 0.0)
     }
 
     /** Each is what oref0 v0.7.1's `profile/basal.js` and `profile/targets.js` gave, called by themselves: oref0's meal step leaves an older basal rate in the profile. */

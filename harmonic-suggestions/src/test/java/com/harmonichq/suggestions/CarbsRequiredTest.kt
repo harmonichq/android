@@ -33,7 +33,7 @@ class CarbsRequiredTest {
         basal: List<BasalDelivery> = emptyList(),
         carbs: List<Carbs> = emptyList(),
         segments: List<ProfileSegment> = listOf(segment),
-    ) = SuggestionInputs(now, glucose, emptyList(), basal, carbs, PumpProfile(segments, 5.0), SuggestionSettings(10.0))
+    ) = SuggestionInputs(now, glucose, emptyList(), basal, carbs, PumpProfile(segments), SuggestionSettings(10.0))
 
     private fun needed(inputs: SuggestionInputs = inputs(), onBoard: Double = 1.0) = CarbsRequired.at(inputs, onBoard) as CarbsAnswer.Needed
 
