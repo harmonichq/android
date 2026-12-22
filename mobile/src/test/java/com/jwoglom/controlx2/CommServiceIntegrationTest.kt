@@ -897,6 +897,45 @@ class CommServiceIntegrationTest {
         asked(2)
     }
 
+    // Harmonic (#220): what ends a tuning round, with no activity alive
+
+    @Test
+    fun tuningRound_endsAtABolusThePumpDelivers() {
+        // The process's own, which Robolectric keeps across tests.
+        listOf(com.harmonichq.android.ControlIqWatch::class.java, com.harmonichq.android.TuningRounds::class.java)
+            .forEach { it.getDeclaredField("instance").apply { isAccessible = true }.set(null, null) }
+        val rounds = com.harmonichq.android.TuningRounds.of(context)
+        Prefs(context).setCheckForUpdates(false)
+        startServiceAndConnectPump()
+        capturedPump!!.onReceiveMessage(mockPeripheral, com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response(false, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0))
+        kotlinx.coroutines.runBlocking { rounds.start(com.harmonichq.android.RoundKind.OVERNIGHT_BASAL) }
+        assertNotNull(rounds.record.value.running)
+
+        capturedPump!!.onReceiveMessage(mockPeripheral, com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse(1, 7, 1L, 1_000L, 1, 1))
+        assertEquals(com.harmonichq.android.EndedBy.BOLUS, rounds.record.value.rounds.single().ending?.by)
+    }
+
+    @Test
+    fun tuningRound_endedWhileTheAppWasAway_endsAsTheServiceStarts() {
+        listOf(com.harmonichq.android.ControlIqWatch::class.java, com.harmonichq.android.TuningRounds::class.java)
+            .forEach { it.getDeclaredField("instance").apply { isAccessible = true }.set(null, null) }
+        Prefs(context).setCheckForUpdates(false)
+        val start = Instant.now().minusSeconds(3600).toEpochMilli()
+        com.harmonichq.android.TuningRounds.file(context).apply { parentFile!!.mkdirs() }
+            .writeText("{\"kind\":\"started\",\"id\":\"r\",\"round\":\"OVERNIGHT_BASAL\",\"t\":$start}\n")
+        com.harmonichq.android.ControlIqWatch.file(context).apply { parentFile!!.mkdirs() }
+            .writeText("{\"t\":${start - 1000},\"on\":false}\n{\"t\":${start + 60_000},\"on\":true}\n")
+        startServiceNormal()
+        val rounds = com.harmonichq.android.TuningRounds.of(context)
+        val ended = com.harmonichq.android.Ending(com.harmonichq.android.EndedBy.CONTROL_IQ_ON, Instant.ofEpochMilli(start + 60_000))
+        repeat(100) {
+            if (rounds.record.value.running == null) return@repeat
+            Thread.sleep(50)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals(ended, rounds.record.value.rounds.single().ending)
+    }
+
     // =========================================================================
     // PumpFinder Mode
     // =========================================================================

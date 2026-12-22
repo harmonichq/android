@@ -291,6 +291,7 @@ class CommService : Service(), CommServiceCallbacks {
         scope.launch { com.harmonichq.android.HistoryNotice(applicationContext).follow() } // Harmonic (#179): says when pump history is unavailable
         com.harmonichq.watch.HarmonicWatch.start(applicationContext, historyLogRepo) // Harmonic (#8): the watch's messages
         com.harmonichq.android.HarmonicSuggestions.start(applicationContext) // Harmonic (#53): suggested boluses
+        scope.launch { com.harmonichq.android.TuningRounds.of(applicationContext).follow() } // Harmonic (#220): what ends a tuning round
         com.harmonichq.data.HarmonicData.start(applicationContext, historyLogRepo, readSettings = { tandemSourceUpload?.readSettings() ?: error("pump reads not ready") }) { pumpCommHandler?.getPumpSid() ?: Prefs(applicationContext).currentPumpSid().takeIf { it >= 0 } } // Harmonic (#11, #58): the engine's store, the pump's settings included
 
         // Initialize and start HTTP Debug API service
@@ -549,6 +550,7 @@ class CommService : Service(), CommServiceCallbacks {
         com.harmonichq.watch.HarmonicWatch.onPumpMessage(message) // Harmonic (#8)
         com.harmonichq.android.HarmonicSuggestions.onPumpMessage(message) // Harmonic (#53)
         com.harmonichq.android.ControlIqWatch.of(applicationContext).onPumpMessage(message) // Harmonic (#219)
+        com.harmonichq.android.TuningRounds.of(applicationContext).onPumpMessage(message) // Harmonic (#220), after #219's
         com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, message)) // Harmonic (#124)
     }
 
