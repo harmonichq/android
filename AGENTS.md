@@ -24,8 +24,11 @@ This document summarizes the structure, design, and common workflows inside the 
   - `./gradlew :mobile:assembleDebug` produces an installable debug APK.
   - `./gradlew :mobile:installDebug` deploys directly to a connected device over ADB.
   - `./gradlew :shared:lintDebug` runs lint on the shared code; `:mobile:lintDebug` catches Compose/manifest issues in the app.
-  - `./gradlew testDebugUnitTest` executes JVM unit tests across modules (there are few today, but the task guards against regressions when new ones are added).
+  - `./gradlew :<module>:testDebugUnitTest --tests '*SomeTest'` runs the tests a change touches, while you work on it.
   - `./gradlew :mobile:connectedDebugAndroidTest` runs instrumentation tests; requires an attached device/emulator with the service enabled.
+- **Before a push:** commit, then run `scripts/full-suite.sh` once. It runs the release build, every module's tests, the engine's Python tests and the picture check on that commit, and refuses a tree with uncommitted changes. Put its last line (`FULL SUITE PASSED on <commit>: ...`) in the pull request.
+  - A pull request's own checks are only the release build, plus the pictures when `harmonic-ui` or a module it is built on changes. **They do not run the tests**, so green there does not mean the tests passed.
+  - `main` runs the same script after every merge. A red `main` is a missed local run or an unreliable test: fix it before the next merge.
 - Command-line prerequisites when running inside the Codex container (fixes `SDK location not found` failures), for Codex runtime environment (repo-local, non-root):
   - `.codex/setup.sh`: installs command-line tools + SDK packages, accepts licenses, writes `local.properties`.
   - `.codex/build.sh`: runs `./gradlew :shared:compileDebugKotlin :mobile:compileDebugKotlin --console=plain` with the same repo-local SDK env.
@@ -125,7 +128,7 @@ Then use the standard commands documented in the "Running & testing" section abo
 - This is an Android-only project — there is no web frontend, backend server, or Docker dependency. The "hello world" verification is a successful `assembleDebug` producing APK files, since running the app requires an Android device or emulator.
 - `compileSdk` is 36; ensure platform 36 is installed (the current `.codex/setup.sh` handles this automatically).
 - The root `build.gradle` reads `local.properties` eagerly at configuration time. If `local.properties` is missing, Gradle will fail immediately. Always run `.codex/setup.sh` first.
-- Roborazzi screenshot tests: record with `./gradlew :harmonic-ui:recordRoborazziDebug`, verify with `./gradlew :harmonic-ui:verifyRoborazziDebug`. Golden images are stored in `harmonic-ui/src/test/snapshots`.
+- Roborazzi screenshot tests: record with `./gradlew :harmonic-ui:recordRoborazziDebug`, verify alone with `./gradlew :harmonic-ui:verifyRoborazziDebug`. Golden images are stored in `harmonic-ui/src/test/snapshots`.
 
 ## Claude Code cloud sandbox specific instructions
 

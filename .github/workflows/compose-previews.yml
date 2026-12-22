@@ -1,11 +1,20 @@
 name: Compose Screenshot Snapshots
 
+# Only for a pull request that can change a picture. main's pictures are checked with
+# everything else, by scripts/full-suite.sh in android.yml.
 on:
-  push:
-    branches: ["main", "dev"]
   pull_request:
     branches: ["main", "dev"]
-  workflow_dispatch:
+    paths:
+      - 'harmonic-ui/**'
+      # The modules harmonic-ui is built on.
+      - 'harmonic-glucose/**'
+      - 'harmonic-bolus/**'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'gradle/**'
+      - '.github/workflows/compose-previews.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -13,7 +22,6 @@ concurrency:
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   snapshots:
@@ -29,53 +37,30 @@ jobs:
           distribution: temurin
           java-version: '21'
 
-      # Centralized Gradle caching: ~/.gradle/caches, ~/.gradle/wrapper,
-      # and the local build cache. Read-only on PRs to avoid unrelated PRs
-      # poisoning the main-branch cache; writes happen on push events.
+      # Read-only: main's run of android.yml writes the cache this one reads.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-read-only: true
           validate-wrappers: true
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: 'platform-tools build-tools;35.0.0 platforms;android-36'
-
-      - name: Generate local.properties
-        run: |
-          cat <<PROPS > local.properties
-          sdk.dir=${ANDROID_SDK_ROOT}
-          use_local_pumpx2=false
-          PROPS
+      - name: Create local.properties
+        run: touch local.properties
 
       # CI=true runs Robolectric offline (harmonic-ui/build.gradle), so its framework jar
       # must already be in ~/.robolectric. Every picture test pins sdk = [35]; the jar is
       # Robolectric 4.16.1's for API 35 and API 30, as in android.yml: the picture tasks run the
       # screens' other tests too, and two of those run before Android 12.
-      - name: Cache Robolectric jar
-        uses: actions/cache@v4
-        with:
-          path: ~/.robolectric
-          key: robolectric-snapshots-${{ runner.os }}-${{ hashFiles('.github/workflows/compose-previews.yml') }}
-
       - name: Download Robolectric jar
         timeout-minutes: 10
         run: .github/scripts/robolectric-jars.sh 15-robolectric-13954326 11-robolectric-6757853
 
-      # A manual run takes the push path, so a change to it can be proved on its branch.
-      - name: Record snapshots (push to main/dev)
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        run: ./gradlew --stacktrace :harmonic-ui:recordRoborazziDebug
-
       # A picture that no longer matches its golden fails the pull request.
-      - name: Verify snapshots (pull request)
-        if: github.event_name == 'pull_request'
+      - name: Verify snapshots
         run: ./gradlew --stacktrace :harmonic-ui:verifyRoborazziDebug
 
       - name: Upload comparison reports
-        if: always() && github.event_name == 'pull_request'
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: roborazzi-compare-reports

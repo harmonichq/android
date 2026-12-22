@@ -1,5 +1,8 @@
 name: Android CI
 
+# A pull request gets the release build alone. Its tests ran on the machine that pushed it
+# (scripts/full-suite.sh; AGENTS.md, "Before a push"). A push to main, a tag and a manual run get
+# that whole script, so what a local run missed shows on the merge that brought it.
 on:
   push:
     branches: [ "main", "dev" ]
@@ -7,7 +10,7 @@ on:
       - 'v*'
   pull_request:
     branches: [ "main", "dev" ]
-  # A manual run builds and tests any branch on demand.
+  # A manual run gives any branch the whole script.
   workflow_dispatch:
 
 # Tag-builds always run to completion (releases). Branch builds and PR builds
@@ -76,6 +79,7 @@ jobs:
       # Restored here and saved right after the download, not at the end of the job:
       # a job whose tests fail still keeps the jars for the next run.
       - name: Restore Robolectric jars
+        if: github.event_name != 'pull_request'
         id: robolectric-cache
         uses: actions/cache/restore@v4
         with:
@@ -85,6 +89,7 @@ jobs:
             robolectric-jars-${{ runner.os }}-
 
       - name: Download Robolectric jars
+        if: github.event_name != 'pull_request'
         # The unit tests set `robolectric.offline=true` on CI and read the framework
         # jars from ~/.robolectric/. One jar per API level any test pins with
         # @Config(sdk = [...]): keep the list in sync with them.
@@ -104,25 +109,13 @@ jobs:
           16-robolectric-13921718
 
       - name: Save Robolectric jars
-        if: steps.robolectric-cache.outputs.cache-hit != 'true'
+        if: github.event_name != 'pull_request' && steps.robolectric-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: ~/.robolectric
           key: ${{ steps.robolectric-cache.outputs.cache-primary-key }}
 
-      - name: Assemble Release & Test
-        # Single Gradle invocation:
-        #  - assembles only what's uploaded (the mobile release APK)
-        #  - runs debug unit tests in the same daemon (so the kotlin compile
-        #    output is reused across assemble + test).
-        # Drops the prior `gradle build assembleRelease` which also ran
-        # assembleDebug, testReleaseUnitTest, lintAnalyzeDebug, and
-        # lintVitalAnalyzeRelease — none of which the workflow ships.
-        #
-        # `--continue` so a packaging failure doesn't cancel testDebugUnitTest in
-        # the same invocation: a broken signing config used to hide every unit
-        # test result behind one Gradle error.
-        #
+      - name: Release build (pull request), or everything
         # The -D flags are omitted entirely when there's no release keystore, so
         # signingConfigs.release falls through to its debug.keystore defaults
         # instead of being handed empty strings.
@@ -141,9 +134,22 @@ jobs:
               -DRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
             )
           fi
-          ./gradlew --continue \
-            --stacktrace :mobile:assembleRelease testDebugUnitTest \
-            "${SIGNING_ARGS[@]}"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            ./gradlew --stacktrace :mobile:assembleRelease "${SIGNING_ARGS[@]}"
+          else
+            scripts/full-suite.sh "${SIGNING_ARGS[@]}"
+          fi
+
+      # Each failed test's whole output; the job's own log has only its message.
+      - name: Upload test reports
+        if: failure() && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            */build/test-results/**/*.xml
+            harmonic-ui/build/outputs/roborazzi/
+          if-no-files-found: ignore
 
       # Only publish APKs that carry the real release key. A debug-signed build
       # uploaded under the name `mobile-release.apk` looks installable but can
@@ -155,14 +161,6 @@ jobs:
           name: mobile-release.apk
           path: mobile/build/outputs/apk/release/mobile-release.apk
           if-no-files-found: error
-
-      - name: Android Test Report
-        uses: asadmansr/android-test-report-action@v1.2.0
-        if: ${{ always() }} # IMPORTANT: run Android Test Report regardless
-
-      - name: List Files
-        run: find .
-        if: ${{ always() }} 
 
       - name: version
         id: version
