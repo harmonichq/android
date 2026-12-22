@@ -33,7 +33,7 @@ class CarbsRequiredTest {
         basal: List<BasalDelivery> = emptyList(),
         carbs: List<Carbs> = emptyList(),
         segments: List<ProfileSegment> = listOf(segment),
-    ) = Oref0Inputs(now, glucose, emptyList(), basal, carbs, PumpProfile(segments, 5.0), Oref0Settings(10.0, 4.0))
+    ) = Oref0Inputs(now, glucose, emptyList(), basal, carbs, PumpProfile(segments, 5.0), Oref0Settings(10.0))
 
     private fun needed(inputs: Oref0Inputs = inputs(), onBoard: Double = 1.0) = CarbsRequired.at(inputs, onBoard) as CarbsAnswer.Needed
 

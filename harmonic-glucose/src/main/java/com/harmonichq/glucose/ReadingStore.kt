@@ -136,7 +136,7 @@ internal class ReadingStore(
 
         /**
          * Copies of one sensor reading closer than this, either side, are that one reading: half
-         * the 5-minute interval, oref0's own rule (Oref0History.SAME_READING).
+         * the 5-minute interval, as the suggestions take them (Oref0History.SAME_READING).
          */
         const val SAME_READING_MS = 150_000L
     }

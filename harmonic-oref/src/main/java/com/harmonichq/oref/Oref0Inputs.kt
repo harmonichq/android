@@ -5,11 +5,11 @@ import java.time.Instant
 import kotlin.math.roundToInt
 
 /**
- * What oref0 is asked at one moment. [Oref0History.inputsAt] builds it from Harmonic's
+ * What the rules work from at one moment. [Oref0History] builds it from Harmonic's
  * store; docs/oref0.md says where each part comes from.
  *
- * Times of day (the profile's segments) are read on this process's clock zone, as
- * oref0 itself reads them: [PumpProfile.onPhoneClock] moves the pump's onto it.
+ * Times of day (the profile's segments) are read on this process's clock zone:
+ * [PumpProfile.onPhoneClock] moves the pump's onto it.
  */
 data class Oref0Inputs(
     val now: Instant,
@@ -22,18 +22,18 @@ data class Oref0Inputs(
     val carbs: List<Carbs>,
     val profile: PumpProfile,
     val settings: Oref0Settings,
-    /** The sensor's newest reading has no value and is left out (HIGH), so the newest in [glucose] is not what Now shows. oref0 is not given it. */
+    /** The sensor's newest reading has no value and is left out (HIGH), so the newest in [glucose] is not what Now shows. */
     val newestHasNoValue: Boolean = false,
 )
 
-/** [accepted] is false for a reading the pump rejected. oref0 is given it either way. */
+/** [accepted] is false for a reading the pump rejected. */
 data class Glucose(val time: Instant, val mgdl: Double, val accepted: Boolean = true)
 
 data class Bolus(val time: Instant, val units: Double)
 
 /**
  * [unitsPerHour] ran from [start] for [minutes]. [profileUnitsPerHour] is the profile's rate recorded
- * with it, null when none was; oref0 is not given it.
+ * with it, null when none was.
  */
 data class BasalDelivery(
     val start: Instant,
@@ -42,10 +42,7 @@ data class BasalDelivery(
     val profileUnitsPerHour: Double? = null,
 )
 
-/**
- * [deliveredShare] is, for carbs [CarbSource.WITH_BOLUS], the bolus's delivered over requested units.
- * oref0 is given neither it nor the [source]: it counts every carb in full.
- */
+/** [deliveredShare] is, for carbs [CarbSource.WITH_BOLUS], the bolus's delivered over requested units. */
 data class Carbs(
     val time: Instant,
     val grams: Double,
@@ -88,28 +85,5 @@ data class ProfileSegment(
     val targetBg: Double,
 )
 
-/**
- * How oref0 is set up. [maxIob] and [maxBasal] have no safe default, so they are asked
- * for. [preferences] are oref0's own preference names over oref0's defaults; [ADVISOR]
- * holds what the advisor sets.
- */
-data class Oref0Settings(
-    /** oref0's `max_iob`: it suggests nothing that would take IOB above this. */
-    val maxIob: Double,
-    /** oref0's `max_basal`, for its informational temp basal only. */
-    val maxBasal: Double,
-    val preferences: Map<String, Any> = ADVISOR,
-) {
-    companion object {
-        /**
-         * Microboluses whenever oref0's own checks allow them, with unannounced-meal
-         * detection, in the pump's 0.05 U steps. The rest is oref0's defaults.
-         */
-        val ADVISOR: Map<String, Any> = mapOf(
-            "enableSMB_always" to true,
-            "enableUAM" to true,
-            "bolus_increment" to 0.05,
-            "curve" to "rapid-acting",
-        )
-    }
-}
+/** The limits a suggested bolus is held to: [maxOnBoard], the pump's On board it may go up to, in units, and Largest, in [largestMinutes] of basal. */
+data class Oref0Settings(val maxOnBoard: Double, val largestMinutes: Int = 30)

@@ -31,9 +31,9 @@ fun interface PumpLog {
 }
 
 /**
- * Harmonic's history as oref0 reads it: glucose, boluses, Control-IQ's basal, carbs and
- * the pump's profile. The advisor takes its inputs from [inputsNow], which dates what doses by the
- * pump's own records. [read] and [inputsAt] are for the replay of a store's past (Oref0ReplayTest):
+ * Harmonic's history as the rules read it: glucose, boluses, Control-IQ's basal, carbs and
+ * the pump's profile. The app takes its inputs from [inputsNow], which dates what doses by the
+ * pump's own records. [read] and [inputsAt] are for the replay of a store's past (ForecastReplayTest):
  * they take the store's times as one zone's. docs/oref0.md names each mapping.
  */
 class Oref0History private constructor(
@@ -49,9 +49,9 @@ class Oref0History private constructor(
     }
 
     /**
-     * oref0's inputs at [now], from the [LOOKBACK] before it, with [dexcom] (Dexcom
+     * The rules' inputs at [now], from the [LOOKBACK] before it, with [dexcom] (Dexcom
      * Share's readings, which arrive before the pump's) merged into the store's glucose.
-     * Null when no pump profile was captured at or before [now]: oref0 needs one.
+     * Null when no pump profile was captured at or before [now]: the rules need one.
      */
     fun inputsAt(now: Instant, settings: Oref0Settings, dexcom: List<Glucose> = emptyList()): Oref0Inputs? {
         val profile = profiles.lastOrNull { it.first <= now }?.second ?: return null
@@ -69,7 +69,7 @@ class Oref0History private constructor(
     }
 
     companion object {
-        /** How far back oref0 is given history: carbs count for 6 h, each judged with 5 h of insulin before it. */
+        /** How far back the rules are given history: the forecast needs some 7.5 h of it to warm up, and carbs count for 6 h. */
         val LOOKBACK: Duration = Duration.ofHours(12)
 
         /** How far a pump time may be ahead of the phone's, or behind the record before it, and still be the clock's wobble. */
@@ -113,13 +113,13 @@ class Oref0History private constructor(
         }
 
         /**
-         * oref0's inputs [now], whatever the phone's zone or daylight saving did since they were
+         * The rules' inputs [now], whatever the phone's zone or daylight saving did since they were
          * stored (issue #181), or a failure that says, in its message, why the history cannot be
          * placed. The store's own times carry no offset, so neither they nor the lengths worked out
          * from them are used for what the pump delivered: that comes from the pump's records in [log],
          * dated by its measured offset ([PumpClock.inSequence]). [glucose] comes with instants. A store row
          * whose record, by its sequence number, is missing or another pump's, a time still to come, one that can
-         * be newer than it is dated, and basal oref0 would count against another hour's rate all give no inputs.
+         * be newer than it is dated, and basal that would count against another hour's rate all give no inputs.
          */
         fun inputsNow(store: Store, log: PumpLog, clock: PumpClock, now: Instant, glucose: List<Glucose>, settings: Oref0Settings): Result<Oref0Inputs> {
             val from = now - LOOKBACK
@@ -165,7 +165,7 @@ class Oref0History private constructor(
             // The engine stamps each capture after the one before it, so the last one is the newest whatever the zone did.
             val pumps = store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { profile(it[0], it[1]) } ?: return cannot(NOT_READ)
             val profile = pumps.onPhoneClock(ahead)
-            // oref0 counts each basal row against the rate scheduled at its time of day, as the phone reads that
+            // Each basal row counts against the rate scheduled at its time of day, as the phone reads that
             // time. Daylight saving or a set pump clock can put a row from before it in another segment.
             val misread = inWindow.any { b ->
                 val phone = LocalDateTime.ofInstant(b.at, clock.zone).let { it.hour * 60 + it.minute }
@@ -192,7 +192,7 @@ class Oref0History private constructor(
         private const val BOLUSES = "select seq_num, t, insulin, carbs, requested_insulin from bolus_events where t >= ? and t <= ? and insulin > 0 order by t"
 
         // Every basal row at the rate the pump ran: Control-IQ's, its suspensions, profile basal and
-        // Connor's own temp rates. oref0 counts each against the profile's rate at that time, as a temp basal.
+        // Connor's own temp rates. Each counts against the profile's rate at that time.
         private const val BASAL = "select seq_num, t, duration_mins, basal_rate, profile_basal_rate from basal_events " +
             "where t >= ? and t <= ? and duration_mins > 0 and basal_rate is not null order by t"
 

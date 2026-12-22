@@ -13,8 +13,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
- * Harmonic's store read into oref0's inputs, on a made-up store with the engine's
- * columns for the tables the advisor reads.
+ * Harmonic's store read into the rules' inputs, on a made-up store with the engine's
+ * columns for the tables the rules read.
  */
 class Oref0HistoryTest {
     private val zone = ZoneId.of("America/Phoenix")
@@ -82,7 +82,7 @@ class Oref0HistoryTest {
         }
     }
 
-    private val settings = Oref0Settings(maxIob = 5.0, maxBasal = 3.0)
+    private val settings = Oref0Settings(maxOnBoard = 5.0)
 
     private fun read() = Oref0History.read(store, zone, at("2026-03-10 10:00:00"), at("2026-03-10 10:00:00"))
 

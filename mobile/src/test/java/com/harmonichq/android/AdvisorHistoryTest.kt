@@ -12,6 +12,7 @@ import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.oref.BasalDelivery
 import com.harmonichq.oref.Bolus
+import com.harmonichq.oref.Oref0Settings
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -34,7 +35,7 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.TimeZone
 
-/** The advisor's inputs from the phone's own databases. Every record is made up; no pump is reached. */
+/** The suggestions' inputs from the phone's own databases. Every record is made up; no pump is reached. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class AdvisorHistoryTest {
@@ -165,6 +166,17 @@ class AdvisorHistoryTest {
         keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
         Glucose.fromPump(app, listOf(GlucoseReading(min(-5).toEpochMilli(), 150, null), GlucoseReading(min(0).toEpochMilli(), 160, null)))
         assertEquals(listOf(min(-5) to 150.0, now to 160.0), inputs().getOrThrow().glucose.map { it.time to it.mgdl })
+    }
+
+    /** Max on board and Largest as he saved them before oref0 was removed: the keys are the app's own, and the rules get both. */
+    @Test
+    fun theSavedMaxOnBoardAndLargestReachTheRules() {
+        keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
+        val prefs = app.getSharedPreferences("harmonic-suggestions", Context.MODE_PRIVATE)
+        prefs.edit().putInt("maxOnBoardHundredths", 750).putInt("largestMinutes", 45).commit()
+        val saved = HarmonicSuggestions.Settings(app).settings
+        prefs.edit().clear().commit()
+        assertEquals(Oref0Settings(maxOnBoard = 7.5, largestMinutes = 45), AdvisorHistory.inputs(app, now, saved, clock()).getOrThrow().settings)
     }
 
     private fun accepted() = inputs().getOrThrow().glucose.map { it.accepted }

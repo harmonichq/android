@@ -190,7 +190,7 @@ class HarmonicSuggestionsTest {
             inputs = { _, at, _, clock ->
                 whileStoreRead()
                 unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(Oref0Inputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
-                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0, 3.4)))
+                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0)))
             },
             carbsNeeded = carbsNeeded@{ inputs, onBoard ->
                 counted = inputs.boluses
@@ -600,6 +600,19 @@ class HarmonicSuggestionsTest {
         assertTrue("nothing of oref0's", listOf("bg", "iob", "cob", "eventualBg", "insulinReq", "reason").none(line::has))
     }
 
+    /** Lines his phone kept while oref0 was in the app: Day still finds the suggestions the pump took among them, beside a new one. */
+    @Test fun `lines kept while oref0 was in the app are still read`() {
+        val old = """"bg":212,"iob":1.1,"cob":4,"eventualBg":180,"insulinReq":0.9,"reason":"made up""""
+        listOf(
+            """{"t":1000,"run":"r1","id":"a","kind":"offered","hundredths":30,$old}""",
+            """{"t":2000,"run":"r1","id":"a","kind":"delivered","hundredths":30,$old,"from":"phone","outcome":"sent","bolusId":"b1"}""",
+            """{"t":3000,"what":"carbs","run":"r2","id":"c","kind":"offered","grams":15,"lowInMinutes":25,"bg":90,"iob":1.1,"cob":0,"eventualBg":60,"reason":"made up"}""",
+            """{"t":4000,"what":"panel","kind":"bolus","bolusId":"b2","firstOutcome":"sent","offered":670,"typed":null,"oref0":{"smbUnits":0.3,"reason":"made up","error":null,"predictions":{"iob":[200,190]},"log":[]}}""",
+            """{"t":5000,"run":"r3","id":"d","kind":"delivered","hundredths":45,"lowest":151.6,"stillNeeded":0.617,"from":"notification","outcome":"sent","bolusId":"b3"}""",
+        ).forEach { SuggestionRecord.append(app, JSONObject(it)) }
+        assertEquals(listOf(2_000L to 30, 5_000L to 45), SuggestionRecord.delivered(app))
+    }
+
     @Test fun `Carbs needed is kept with what it came from`() {
         reading()
         val line = SuggestionRecord.file(app).readLines().map { JSONObject(it) }.single { it.optString("what") == "carbs" }
@@ -659,7 +672,7 @@ class HarmonicSuggestionsTest {
         rule = { inputs, onBoard ->
             val newest = inputs.glucose.single().time
             val history = (99 downTo 0).map { Glucose(newest - Duration.ofMinutes(5L * it), 200.0 + it % 7) }
-            ForecastSuggestion.at(inputs.copy(glucose = history, settings = Oref0Settings(3.0, 3.4)), onBoard, carbsAsked = false).also { said = it }
+            ForecastSuggestion.at(inputs.copy(glucose = history, settings = Oref0Settings(3.0)), onBoard, carbsAsked = false).also { said = it }
         }
         onBoard = 1_000
         reading()

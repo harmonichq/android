@@ -28,12 +28,12 @@ import java.time.Instant
 import java.time.ZoneOffset
 
 /**
- * The advisor's inputs on the phone: the engine's store, each row dated by the connected pump's own record
+ * The suggestions' inputs on the phone: the engine's store, each row dated by the connected pump's own record
  * in ControlX2's history log, and the glucose feed's readings ([Oref0History.inputsNow], issue #181),
  * with the ones the pump rejected marked.
  */
 object AdvisorHistory {
-    /** oref0's inputs [now], or a failure that says why there are none. It reads databases: call it off the main thread. */
+    /** The rules' inputs [now], or a failure that says why there are none. It reads databases: call it off the main thread. */
     fun inputs(app: Context, now: Instant, s: SuggestionSettings, clock: PumpClock): Result<Oref0Inputs> = try {
         val file = HarmonicData.storeFile(app)
         check(file.exists()) { "no store yet" }
@@ -42,12 +42,10 @@ object AdvisorHistory {
         // Dexcom's LOW is under 40 and has no value: it is passed as 40, as Now's chart draws it, so that the low check stops a bolus.
         val glucose = readings.mapNotNull { r -> (r.mgdl ?: LOW.takeIf { r.bound == Bound.BELOW })?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            Oref0History.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, Oref0Settings(0.0, 0.0))
+            Oref0History.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, Oref0Settings(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
         }.map { inputs ->
-            val maxBasal = MAX_BASAL_TIMES * (inputs.profile.segments.maxOfOrNull { it.basalRate } ?: 0.0)
-            val prefs = Oref0Settings.ADVISOR + mapOf("maxSMBBasalMinutes" to s.largestMinutes, "maxUAMSMBBasalMinutes" to s.largestMinutes)
             val rejected = rejected(app, now, clock)
-            inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false, settings = Oref0Settings(s.maxOnBoardHundredths / 100.0, maxBasal, prefs))
+            inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
         }.onFailure { Timber.w("AdvisorHistory: %s", it.message) }
     } catch (e: Exception) {
         Timber.e(e, "AdvisorHistory: the history could not be read")
@@ -102,9 +100,6 @@ object AdvisorHistory {
 
     /** Two times this close are of one reading: they come five minutes apart. */
     private val SAME_READING: Duration = Duration.ofSeconds(150)
-
-    /** oref0's max basal: four times the profile's highest rate, its own usual cap. Its temp basal is never sent. */
-    private const val MAX_BASAL_TIMES = 4.0
 
     /** What a reading Dexcom reports as LOW is passed as, in mg/dL. */
     private const val LOW = 40

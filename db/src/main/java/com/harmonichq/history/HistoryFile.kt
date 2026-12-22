@@ -206,7 +206,7 @@ object HistoryFile : SupportSQLiteOpenHelper.Factory {
     private const val DAMAGED = ".damaged-"
     private const val ENOUGH_ASKS = 3
 
-    /** As far back as the advisor counts insulin (Oref0History.LOOKBACK), by the pump's clock, which can be set ahead. */
+    /** As far back as the suggestions count insulin (Oref0History.LOOKBACK), by the pump's clock, which can be set ahead. */
     const val RECENT_SEC = 12 * 60 * 60L
 
     /** Some 18 hours of the pump's records, whatever its clock says. */

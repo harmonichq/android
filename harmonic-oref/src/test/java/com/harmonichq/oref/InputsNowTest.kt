@@ -16,7 +16,7 @@ import kotlin.math.abs
 import kotlin.random.Random
 
 /**
- * oref0's inputs when the phone's zone, daylight saving or the pump's clock changes (issue #181).
+ * The rules' inputs when the phone's zone, daylight saving or the pump's clock changes (issue #181).
  * A made-up pump, whose log and store fill as the phone's do: the store's times are the phone's
  * wall clock when each row was written, with nothing to say which zone that was.
  */
@@ -85,7 +85,7 @@ class InputsNowTest {
         fun carbsLogged(at: Instant, grams: Double) = run("insert into carb_entries (t, grams) values ('${stored(at)}', $grams)")
 
         fun inputs(now: Instant, log: PumpLog = PumpLog { this.log }) = Oref0History.inputsNow(
-            store, log, clock, now, (0..12).map { Glucose(now.min(-5L * it), 200.0 - it) }, Oref0Settings(maxIob = 10.0, maxBasal = 4.0),
+            store, log, clock, now, (0..12).map { Glucose(now.min(-5L * it), 200.0 - it) }, Oref0Settings(maxOnBoard = 10.0),
         )
 
         private fun stored(at: Instant) = LocalDateTime.ofInstant(at, phone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
@@ -116,7 +116,7 @@ class InputsNowTest {
         assertEquals(listOf(Carbs(winter.min(-4), 30.0, CarbSource.WITH_BOLUS)), inputs.carbs)
     }
 
-    /** What Harmonic's forecast is defined on, and oref0 is not given. */
+    /** What Harmonic's forecast is defined on. */
     @Test
     fun aStoppedBolusAndTheProfilesRateComeWithTheirRecords() {
         val pump = pump(winter)
@@ -573,9 +573,9 @@ class InputsNowTest {
         assertEquals(listOf(winter.min(-9)), pump.inputs(winter).getOrThrow().basal.map { it.start })
     }
 
-    /** oref0 reads the scheduled rate by the phone's time of day, which jumped an hour from the pump's in the night. */
+    /** The scheduled rate is read by the phone's time of day, which jumped an hour from the pump's in the night. */
     @Test
-    fun basalOref0WouldCountAgainstAnotherHoursRateGivesNoInputs() {
+    fun basalThatWouldCountAgainstAnotherHoursRateGivesNoInputs() {
         run("update profile_settings set segments_json = '[[0, 0.6, 40, 8.0, 110], [120, 1.2, 40, 8.0, 110]]'")
         val pump = pump(autumn)
         pump.basal(autumn.min(-30), rate = 0.6)

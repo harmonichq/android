@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 /** When a suggestion starts, updates, ends, is dismissed and is delivered, with Carbs needed's answers and the forecast's made up. */
 class SuggestionsTest {
     private val now = Instant.parse("2026-03-10T22:00:00Z")
-    private val inputs = Oref0Inputs(now, listOf(Glucose(now.minusSeconds(60), 142.0)), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList(), 5.0), Oref0Settings(10.0, 4.0))
+    private val inputs = Oref0Inputs(now, listOf(Glucose(now.minusSeconds(60), 142.0)), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList(), 5.0), Oref0Settings(10.0))
     private var units = 0.3
     private val noCarbs = CarbsAnswer.None(0.0)
     private var carbs: CarbsAnswer = noCarbs

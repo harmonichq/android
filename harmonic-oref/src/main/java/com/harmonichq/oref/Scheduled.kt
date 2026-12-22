@@ -36,8 +36,8 @@ internal data class Scheduled(
             return Scheduled(
                 basalRate = Math.round(s.basalRate * 1000) / 1000.0, // profile/basal.js line 29
                 correctionFactor = Math.round(s.isf * 10) / 10.0, // determine-basal.js line 340
-                target = Math.round(min(200.0, max(80.0, target))).toDouble(), // advise.js lines 54 and 55
-                carbRatio = s.carbRatio, // advise.js line 53: no bounds and no rounding
+                target = Math.round(min(200.0, max(80.0, target))).toDouble(), // bounded as profile/targets.js does, to a whole number
+                carbRatio = s.carbRatio, // as the pump gives it: no bounds and no rounding
             )
         }
     }

@@ -43,7 +43,7 @@ class ForecastSuggestionTest {
     ) = Oref0Inputs(
         now, glucose, boluses, basal, carbs,
         PumpProfile(listOf(ProfileSegment(0, basalRate, correctionFactor, 9.0, target)), 5.0),
-        Oref0Settings(maxOnBoard, 4.0, Oref0Settings.ADVISOR + mapOf("maxSMBBasalMinutes" to largestMinutes)),
+        Oref0Settings(maxOnBoard, largestMinutes),
     )
 
     private fun at(inputs: Oref0Inputs, onBoard: Double? = 0.0, carbsAsked: Boolean = false) = ForecastSuggestion.at(inputs, onBoard, carbsAsked)
@@ -102,7 +102,7 @@ class ForecastSuggestionTest {
 
     @Test
     fun largestIsThirtyMinutesOfBasalWhenTheSettingsNameNone() {
-        val plain = inputs(correctionFactor = factorFor(2.0)).let { it.copy(settings = Oref0Settings(10.0, 4.0)) }
+        val plain = inputs(correctionFactor = factorFor(2.0)).let { it.copy(settings = Oref0Settings(10.0)) }
         assertEquals(50, amount(plain).hundredths)
     }
 

@@ -63,17 +63,16 @@ sealed interface ForecastAnswer {
  * The bolus to suggest at a reading, worked out from Harmonic's own forecast
  * (docs/adr/adr-177-forecast-suggestions.md). It cannot dose: only his Deliver sends one.
  *
- * It reads nothing of oref0's answer. oref0's refusals are ported here, each beside its line in the
- * vendored `determine-basal.js`. Not ported:
- * - Sensor noise and the calibration record (lines 174 and 189): Harmonic sends oref0 neither.
+ * oref0 v0.7.1's refusals are ported here, each beside its line in oref0's `determine-basal.js`.
+ * Not ported:
+ * - Sensor noise and the calibration record (lines 174 and 189): Harmonic's readings have neither.
  * - The two exits for a temp basal that does not match its history (lines 380 to 391): they check
  *   oref0's own temp basal, and Harmonic sets none.
- * - `skip_neutral_temps` (line 925): off by default, never set here, and only about temp basals.
+ * - `skip_neutral_temps` (line 925): off by default in oref0, and only about temp basals.
  * - Its low forecast (lines 862 and 912) and its eventual BG under target (line 930): the lowest
  *   point of Harmonic's line replaces both.
- * - The four "SMB disabled" lines. Harmonic's settings never draw three of them (lines 61, 64 and
- *   124). The fourth (line 67) is for Bolus Wizard activity, and advise.js sends only Bolus and
- *   Temp Basal.
+ * - The four "SMB disabled" lines. Three (lines 61, 64 and 124) are for settings Harmonic does not
+ *   have, and the fourth (line 67) is for Bolus Wizard records, which Harmonic does not keep.
  *
  * One check goes further than oref0's: the newest reading itself is checked for a sensor's error
  * value, which is not a reading. oref0's meal step averages a lone one into the reading before it,
@@ -101,13 +100,13 @@ object ForecastSuggestion {
         val correctionFactor = scheduled.correctionFactor
         val target = scheduled.target
 
-        val maxOnBoard = inputs.settings.maxIob
+        val maxOnBoard = inputs.settings.maxOnBoard
         val lowest = basis.line.min()
         val acting = inputs.boluses.sumOf { it.units * shareStillToAct(minutes(it.time, inputs.now)) }
         val needed = (lowest - target) / correctionFactor - acting
         // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
         val capped = round(min(needed, maxOnBoard - basis.onBoard), 1000)
-        val amount = min(capped / 2, largest(scheduled.basalRate, inputs.settings))
+        val amount = min(capped / 2, largest(scheduled.basalRate, inputs.settings.largestMinutes))
         val hundredths = floor(amount * 20).toInt() * 5
 
         val bolusWait = inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
@@ -118,7 +117,7 @@ object ForecastSuggestion {
         val stop = basis.unusable ?: when {
             // Lines 166 and 870 to 879.
             maxOf(status.delta, status.shortAvgDelta, status.longAvgDelta) > 0.2 * glucose -> ForecastAnswer.Stop.GLUCOSE_JUMPED
-            // Not oref0's: it is not told what the pump rejected.
+            // Not oref0's: the pump rejected the reading.
             !inputs.glucose.maxBy { it.time }.accepted -> ForecastAnswer.Stop.READING_REJECTED
             // Not oref0's: insulin and carbs are never offered together.
             carbsAsked -> ForecastAnswer.Stop.CARBS_ASKED
@@ -178,11 +177,8 @@ object ForecastSuggestion {
     /** 38 is how some sensors' software writes a failure. */
     private fun isSensorError(mgdl: Double) = mgdl <= 10 || mgdl == 38.0
 
-    /** Largest: so many minutes of [basal], to a tenth of a unit (lines 1077 to 1095). */
-    private fun largest(basal: Double, settings: Oref0Settings): Double {
-        val minutes = (settings.preferences["maxSMBBasalMinutes"] as Number?)?.toDouble() ?: LARGEST_MINUTES
-        return round(basal * minutes / 60, 10)
-    }
+    /** Largest: so many [minutes] of [basal], to a tenth of a unit (lines 1077 to 1095). */
+    private fun largest(basal: Double, minutes: Int): Double = round(basal * minutes / 60, 10)
 
     /**
      * The forecast at the newest reading, from one model run over all of them: a cycle for each
@@ -259,9 +255,6 @@ object ForecastSuggestion {
     private val CYCLE: Duration = Duration.ofMinutes(5)
 
     private val LONGEST_GAP: Duration = Duration.ofHours(3)
-
-    /** oref0's own `maxSMBBasalMinutes`, when the settings name none. */
-    private const val LARGEST_MINUTES = 30.0
 
     /** ADR 177's insulin curve: minutes since a bolus, and the share of it still to act. */
     private val CURVE = listOf(

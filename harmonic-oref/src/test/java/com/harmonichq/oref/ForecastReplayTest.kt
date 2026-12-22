@@ -61,7 +61,7 @@ class ForecastReplayTest {
         )
         db.close()
 
-        val settings = Oref0Settings(maxIob = 10.0, maxBasal = 4.0) // The app's Max on board until changed; the rule reads no max basal, so that one is made up.
+        val settings = Oref0Settings(maxOnBoard = 10.0) // The app's Max on board and Largest until changed.
         val lines = readings.mapNotNull { reading ->
             val inputs = history.inputsAt(reading + AFTER_READING, settings) ?: return@mapNotNull null
             val pumps = onBoard.floorEntry(inputs.now)?.takeIf { it.key >= inputs.now - ON_BOARD_GOOD_FOR }?.value
