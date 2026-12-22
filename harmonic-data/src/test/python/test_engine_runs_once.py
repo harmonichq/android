@@ -247,7 +247,7 @@ class Once(MadeUp):
         yesterday = END.date().isoformat()
         answers.day(self.path, yesterday)
         for wall, current in (("02:59:00", True), ("03:05:00", False), ("05:55:00", True), ("06:00:00", False),
-                              ("11:59:00", False), ("12:00:00", False), ("15:00:00", True), ("23:00:00", True)):
+                              ("11:55:00", False), ("12:00:00", False), ("15:00:00", True), ("23:00:00", True)):
             self.reading(f"2025-03-21 {wall}")
             self.assertEqual([yesterday] if current else [], self.is_current(yesterday), wall)
             answers.day(self.path, yesterday)

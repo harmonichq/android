@@ -42,6 +42,7 @@ class HarmonicDataSyncTest {
     @Before
     fun setUp() {
         calls.clear()
+        handed.clear()
         failing = null
         changed = 1
         prefs().edit().clear().putBoolean("dexcomApart", true).commit()
@@ -127,6 +128,22 @@ class HarmonicDataSyncTest {
         assertEquals(before, HarmonicData.writes.value)
     }
 
+    /** The sensor sends the readings of an hour out of reach after its newest one went in (#194). */
+    @Test
+    fun aReadingThatArrivesLateIsHandedOver() {
+        val now = System.currentTimeMillis()
+        Glucose.fromPump(context, listOf(GlucoseReading(now, 120, null)))
+        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
+        waitFor("record_glucose")
+        HarmonicData.stop()
+        calls.clear()
+        handed.clear()
+        Glucose.fromPump(context, listOf(GlucoseReading(now - 60 * 60_000, 97, null)))
+        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
+        waitFor("record_glucose")
+        assertTrue("97 not in $handed", handed.any { "\"mgdl\":97" in it })
+    }
+
     @Implements(Python::class)
     class FakePython {
         @Implementation fun getModule(name: String): PyObject = pyObject()
@@ -141,6 +158,7 @@ class HarmonicDataSyncTest {
     @Implements(PyObject::class)
     class FakePyObject {
         @Implementation fun callAttr(name: String, vararg args: Any?): PyObject {
+            if (name == "record_glucose") handed += args.last().toString()
             calls += name
             if (name == failing) error("made-up failure")
             return pyObject()
@@ -154,6 +172,9 @@ class HarmonicDataSyncTest {
 
         /** The engine's functions, in the order the sync called them. */
         val calls = CopyOnWriteArrayList<String>()
+
+        /** The readings each write of glucose gave the engine. */
+        val handed = CopyOnWriteArrayList<String>()
 
         /** Rows the engine says each write changed. */
         @Volatile var changed = 1

@@ -167,6 +167,39 @@ class PumpHistory(Folder):
         self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"),
                          [("10:02:17", 140.0), ("10:07:17", 144.0), ("10:12:17", 149.0)])
 
+    def pump_reading(self, seq, wall, value):
+        return event("LidCgmDataG7", seq, wall, glucoseValueStatusRaw=0,
+                     currentGlucoseDisplayValue=value, egvTimeStamp=pump_time(wall))
+
+    def test_the_phones_readings_stay_where_the_pump_has_none(self):
+        # The pump was away and never got the readings from 10:07 to 10:17 (#194).
+        store = self.path("phone.sqlite")
+        feed.record_pump_history(store, TZ, json.dumps([self.pump_reading(810, "2026-12-01 10:02:17", 140)]))
+        feed.record_glucose(store, TZ, json.dumps(
+            [{"t": "2026-12-01 10:07:20", "mgdl": 144}, {"t": "2026-12-01 10:12:20", "mgdl": 149},
+             {"t": "2026-12-01 10:17:20", "mgdl": 153}, {"t": "2026-12-01 10:22:20", "mgdl": 158}]))
+        feed.record_pump_history(store, TZ, json.dumps([self.pump_reading(811, "2026-12-01 10:22:17", 158)]))
+        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"),
+                         [("10:02:17", 140.0), ("10:07:20", 144.0), ("10:12:20", 149.0), ("10:17:20", 153.0),
+                          ("10:22:17", 158.0)])
+
+    def test_a_late_reading_fills_a_stretch_the_pump_has_none_for(self):
+        store = self.path("phone.sqlite")
+        feed.record_pump_history(store, TZ, json.dumps(
+            [self.pump_reading(820, "2026-12-01 10:02:17", 140), self.pump_reading(821, "2026-12-01 10:17:17", 153)]))
+        feed.record_glucose(store, TZ, json.dumps(
+            [{"t": "2026-12-01 10:02:20", "mgdl": 140}, {"t": "2026-12-01 10:07:20", "mgdl": 144},
+             {"t": "2026-12-01 10:12:20", "mgdl": 149}, {"t": "2026-12-01 10:17:20", "mgdl": 153}]))
+        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"),
+                         [("10:02:17", 140.0), ("10:07:20", 144.0), ("10:12:20", 149.0), ("10:17:17", 153.0)])
+
+    def test_the_phones_better_copy_of_a_reading_replaces_its_first(self):
+        # Share's copy went in, then the sensor's own copy of the same reading replaced it on the phone.
+        store = self.path("phone.sqlite")
+        feed.record_glucose(store, TZ, json.dumps([{"t": "2026-12-01 10:05:27", "mgdl": 140}]))
+        feed.record_glucose(store, TZ, json.dumps([{"t": "2026-12-01 10:04:10", "mgdl": 141}]))
+        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [("10:04:10", 141.0)])
+
     def test_dexcom_readings_stored_before_are_forgotten(self):
         # Before #57 Dexcom's readings went in beside the pump's, as the pump's own kind.
         store = self.path("phone.sqlite")
