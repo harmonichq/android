@@ -12,8 +12,8 @@ A model fitted to those records reproduces them. On 623 controller cycles it was
 
 1. **The app calculates the pump's two forecasts itself**, with that model, in `harmonic-forecast`.
 2. **The pump's logged forecast is the standing check.** The app records each calculated forecast beside the pump's value for the same cycle once that arrives. A gap that grows means the pump's behaviour changed and the model needs refitting.
-3. **At this change the forecast is for viewing.** Nothing calculates a dose, a suggestion or a pump command from it. `harmonic-forecast` depends on no other module, and neither `harmonic-oref`, `harmonic-bolus` nor anything that sends a pump command depends on it. Issue #177 proposes that the suggestions Connor approves by hand be worked out from this forecast. That dependency may be added only by #177's own change, with its own decision record and a full-depth review, and never a dose without his Deliver. That record is [ADR 177](adr-177-forecast-suggestions.md).
-4. **It is called what the pump expects**, never where glucose will go. Agreement with the pump says nothing about agreement with the glucose that follows.
+3. **Only a suggestion Connor approves by hand is worked out from it.** `harmonic-forecast` depends on no other module. At this change nothing that suggests or doses depended on it either, and only issue #177's own change could add that. It has: `harmonic-oref` depends on it to work out the boluses it suggests, under [ADR 177](adr-177-forecast-suggestions.md). Neither `harmonic-bolus` nor anything that sends a pump command depends on it, and there is never a dose without his Deliver.
+4. **The pump's two forecasts are called what the pump expects**, never where glucose will go. The line ADR 177 carries on from them to two hours is called Harmonic's forecast, since the pump has none past 30 minutes. Agreement with the pump says nothing about agreement with the glucose that follows.
 5. **The fitted values are refitted in `docs/research/control-iq-forecast-model`** and copied into the module, never tuned in the module.
 
 ## Costs and limits
