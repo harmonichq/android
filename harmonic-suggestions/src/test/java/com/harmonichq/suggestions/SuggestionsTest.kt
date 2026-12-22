@@ -275,21 +275,21 @@ class SuggestionsTest {
     }
 
     /** Connor, 2026-12-21: Carbs needed that he dismissed comes back, alerting as a new one, when the grams rise well over it. */
-    @Test fun dismissedCarbsNeededComesBackWhenItAsksForTenGramsMore() {
+    @Test fun dismissedCarbsNeededComesBackWhenItAsksForFiveGramsMore() {
         carbs = needed(15)
         read()
         s.dismissCarbs(s.carbs!!.id)
-        carbs = needed(20)
+        carbs = needed(17)
         assertTrue((read().carbs as CarbsChange.Updated).live.dismissed)
-        carbs = needed(24, 20)
+        carbs = needed(19, 20)
         assertTrue("counted from what he dismissed", (read().carbs as CarbsChange.Updated).live.dismissed)
-        carbs = needed(25, 20)
+        carbs = needed(20, 20)
         assertFalse((read().carbs as CarbsChange.Started).live.dismissed)
         carbs = needed(15)
         assertFalse("and stays until he dismisses it again", (read().carbs as CarbsChange.Updated).live.dismissed)
         s.dismissCarbs(s.carbs!!.id)
         s.expire(later(11), pumpConnected = true)
-        carbs = needed(25, 20)
+        carbs = needed(20, 20)
         assertFalse("after a gap too", (read().carbs as CarbsChange.Started).live.dismissed)
     }
 
@@ -355,7 +355,7 @@ class SuggestionsTest {
         read(readingAt(0))
         s.dismissCarbs(s.carbs!!.id)
         s.expire(later(10), pumpConnected = true)
-        carbs = needed(25, 20)
+        carbs = needed(20, 20)
         assertFalse((read(readingAt(10)).carbs as CarbsChange.Started).live.dismissed)
     }
 

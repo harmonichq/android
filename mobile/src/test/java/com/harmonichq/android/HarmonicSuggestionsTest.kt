@@ -415,20 +415,20 @@ class HarmonicSuggestionsTest {
         assertTrue(alerts(carbs!!))
     }
 
-    @Test fun `dismissed Carbs needed alerts again when it asks for ten grams more`() {
+    @Test fun `dismissed Carbs needed alerts again when it asks for five grams more`() {
         reading()
         press(carbs!!, "Dismiss")
         until("Carbs needed gone") { carbs == null }
         later(5)
-        grams = 20
+        grams = 19
         reading()
         assertNull(carbs)
         later(5)
-        grams = 25
+        grams = 20
         reading()
-        assertEquals("Carbs needed 25 g", carbs!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("Carbs needed 20 g", carbs!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
         assertTrue(alerts(carbs!!))
-        assertEquals(25, HarmonicSuggestions.shownCarbs!!.grams)
+        assertEquals(20, HarmonicSuggestions.shownCarbs!!.grams)
     }
 
     @Test fun `a switch turned off takes away its own card and notification alone`() {

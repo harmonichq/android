@@ -460,8 +460,8 @@ class Suggestions(
         /** Readings this close, at five minutes each, have one missing between them at most. */
         private val ONE_MISSED: Duration = Duration.ofMinutes(12)
 
-        /** Carbs needed that he dismissed comes back when a reading asks for this many grams more. */
-        const val DISMISSED_RISE_GRAMS = 10
+        /** Carbs needed that he dismissed comes back when a reading asks for this many grams more (Connor, 2026-12-22). */
+        const val DISMISSED_RISE_GRAMS = 5
 
         /** How long after one [look] the next is wanted. */
         private val LOOK_EVERY: Duration = Duration.ofSeconds(30)

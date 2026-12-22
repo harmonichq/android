@@ -359,6 +359,6 @@ Two details of how oref0 counts carbs on board:
 * After a long gap in the readings the phone warns of no low for hours, where oref0 needed only a few readings. The pump's and the sensor's own low alarms do not depend on this.
 * **Carbs on board has no floor.** oref0 always takes carbs to absorb at 8 mg/dL or more every five minutes. Harmonic takes none to absorb while glucose falls, so the figure shown can linger. Since #214 it changes no grams.
 * **More alerts (#214):** about 5.3 runs of Carbs needed a day against 3.2, and about seven in ten are not followed by a reading under 70 within two hours.
-* **A dismissed Carbs needed seldom comes back for more (#214).** It returns at 10 g over what was dismissed, and nine asks in ten are 9 g or less.
+* **A dismissed Carbs needed comes back at 5 g over what was dismissed (#214), Connor's choice.** It was 10 g while half the asks were over 11 g. Now half are 4 g or less and nine in ten are 9 g or less, so 10 g would almost never have been reached. How many more alerts 5 g brings was not measured.
 * The record's lines for Carbs needed changed names: `bloodSugar`, `carbsOnBoard` and what else it used, in place of oref0's `eventualBg`, `bg`, `iob`, `cob` and `reason`. #214 put `lowest` in place of `headingTo`, and dropped `onBoard`, `carbsEntered` and `basalRate`.
 * The line kept with a bolus sent from the Bolus panel carries Harmonic's figures under `harmonic`, in place of `oref0`.
