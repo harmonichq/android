@@ -45,7 +45,7 @@ Today's Suggested boluses page, renamed because it covers carbs too. **Boluses**
 - **Harmonic's forecast:** one dashed line, fainter, from the 30-minute dot to two hours.
 - Both are named above the plot: Pump's forecast, and Harmonic's forecast.
 - **The dots show only when they belong to the reading the chart ends at.** The pump writes them about two and a half minutes after its reading, and the phone has them once it next reads the pump's history. Until then, and whenever the pump rejected the reading, Harmonic's line stands alone: dashed, starting at the reading, named **Forecast** (#177).
-- **Lowest (#205):** a ring on the line where Harmonic's forecast is lowest, with "Lowest 132" under it: the Forecast row's figure, never worked out again. Under 40 it reads "Lowest <40". Where the reading's dot or one of the pump's is in the ring's way, there is no ring: a thin line points to that place from the label, set below and to the right.
+- **Lowest (#205):** a ring on the line where Harmonic's forecast is lowest, with "Lowest 132" under it: the Forecast row's figure, never worked out again. Under 40 it reads "Lowest <40". Where the reading's dot or one of the pump's is in the ring's way, there is no ring: a thin line points to that place from the label, set below and to the right. Up to the pump's 30-minute dot, where only the pump's line is drawn, the mark is on the pump's line at that minute and the figure stays Harmonic's Lowest.
 Left out: every oref0 line.
 
 ## Must survive

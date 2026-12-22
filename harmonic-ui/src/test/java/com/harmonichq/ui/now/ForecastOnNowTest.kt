@@ -314,6 +314,23 @@ class ForecastOnNowTest {
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
     }
 
+    /** Where only the pump's line is drawn, Lowest is marked on it, 20 minutes on here, and keeps the row's figure (#205). */
+    @Test
+    fun lowestIsMarkedOnTheLineThatIsDrawn() {
+        open(apart())
+        shown("100 mg/dL")
+        rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 100").assertIsDisplayed()
+        val a = apart().forecast as ForecastNow.Answer
+        val pumps = a.pumps!!.points(a)
+        val at = a.lowestPoint(pumps)!!
+        assertEquals(a.readingMs + 20 * 60_000L, at.timeMs)
+        assertEquals(100, at.mgdl)
+        assertEquals("a third of the way from 112 to 114", 112.67f, at.drawnAt, 0.01f)
+        assertEquals("on the 30-minute dot", 114f, a.copy(lowestInMinutes = 30).lowestPoint(pumps)!!.drawnAt, 0f)
+        assertEquals("past it, on Harmonic's line", 100f, a.copy(lowestInMinutes = 35).lowestPoint(pumps)!!.drawnAt, 0f)
+        assertEquals("without the pump's", 100f, a.lowestPoint(emptyList())!!.drawnAt, 0f)
+    }
+
     /** The chart's Lowest is the row's, wherever the forecast has it, and none is marked without one (#205). */
     @Test
     fun theChartMarksTheRowsLowest() {

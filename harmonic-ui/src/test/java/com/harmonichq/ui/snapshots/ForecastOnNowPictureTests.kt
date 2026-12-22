@@ -13,6 +13,7 @@ import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
+import com.harmonichq.ui.now.apart
 import com.harmonichq.ui.now.bend
 import com.harmonichq.ui.now.carbsNeeded
 import com.harmonichq.ui.now.climb
@@ -89,6 +90,8 @@ class ForecastOnNowPictureTests {
     @Test fun forecast_3h_lowestUnder40() = picture(inRange().copy(readings = day(72, Trend.FORTY_FIVE_DOWN), forecast = needingCarbs().copy(bloodSugar = 72, lowest = 36, lowestInMinutes = 100, line = bend(72, 36, at = 20, 37)), forecastOnChart = true))
     /** Lowest by the pump's 30-minute dot: a line points there too. */
     @Test fun forecast_3h_lowestByPumpsDot() = picture(inRange().copy(readings = day(128, Trend.FLAT), forecast = noBolus().copy(bloodSugar = 128, lowest = 124, lowestInMinutes = 35, line = bend(128, 124, at = 7, 129), pumps = ForecastNow.Pumps(in15 = 126, in30 = 125)), forecastOnChart = true))
+    /** Harmonic's lowest is far under the pump's line, before its 30-minute dot: the line points to the pump's line, never to empty space. */
+    @Test fun forecast_3h_lowestApart() = picture(apart())
     /** Low and rising: the label keeps clear of the times too. */
     @Test fun forecast_3h_lowestFirst_low() = picture(inRange().copy(readings = day(58), forecast = noBolus().copy(bloodSugar = 58, lowest = 60, lowestInMinutes = 5, line = rise(58, 84)), forecastOnChart = true))
     /** On, with no answer: today's chart. */

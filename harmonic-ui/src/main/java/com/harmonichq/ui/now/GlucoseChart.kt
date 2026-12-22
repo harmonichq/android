@@ -46,7 +46,7 @@ internal const val GAP_MS = 15 * 60_000L
  * brightens, and its one dashed line starts at the reading, named above the plot (#177). With the pump's
  * own forecasts too ([NowModel.pumpsOnChart]), a solid blue line runs from the reading to their dots, 15
  * and 30 minutes on, and Harmonic's goes on from there, fainter; both are named (#205). A ring, or a
- * line pointing there from its value, marks the Forecast row's Lowest where Harmonic's forecast has it.
+ * line pointing there from its value, marks the Forecast row's Lowest when Harmonic's forecast has it, on the line drawn there ([lowestPoint]).
  */
 @Composable
 internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modifier) {
@@ -58,9 +58,9 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
     val answer = model.onChart?.takeIf { hours <= 6 }
     val pumps = answer?.let { model.pumpsOnChart?.points(it) }.orEmpty()
     val forecast = answer?.points().orEmpty().let { line -> if (pumps.isEmpty()) line else listOf(pumps.last()) + line.filter { it.first > pumps.last().first } }
-    val lowest = answer?.lowestPoint()
+    val lowest = answer?.lowestPoint(pumps)
     val end = if (forecast.isEmpty()) now else now + AHEAD_MS
-    Canvas(modifier.semantics { contentDescription = chartDescription(hours) + when { forecast.isEmpty() -> ""; pumps.isEmpty() -> ", forecast"; else -> ", $PUMPS and $HARMONICS" } + lowest?.let { ", ${lowestText(it.second)}" }.orEmpty() }) {
+    Canvas(modifier.semantics { contentDescription = chartDescription(hours) + when { forecast.isEmpty() -> ""; pumps.isEmpty() -> ", forecast"; else -> ", $PUMPS and $HARMONICS" } + lowest?.let { ", ${lowestText(it.mgdl)}" }.orEmpty() }) {
         val dp = density
         val x1 = size.width - 34 * dp
         val y0 = (if (forecast.isEmpty()) 14 else 26) * dp
@@ -132,10 +132,10 @@ internal fun GlucoseChart(model: NowModel, hours: Int, modifier: Modifier = Modi
             }
         }
 
-        // Lowest: a ring on the line where the forecast has it, its value under it. Where a dot is in the ring's way, a line points
+        // Lowest: a ring on the line drawn when the forecast has it, its value under it. Where a dot is in the ring's way, a line points
         // there from the value instead, as a map names a place too small for its name. The reading's dot is drawn over it.
-        lowest?.let { (t, g) ->
-            val at = Offset(x(t), y(g))
+        lowest?.let { (t, g, drawnAt) ->
+            val at = Offset(x(t), y(drawnAt))
             val m = text.measure(lowestText(g), label.copy(color = HarmonicColors.Ink))
             val dots = pumps.drop(1).map { (t, g) -> Offset(x(t), y(g)) }
             val inTheWay = dots.any { (at - it).getDistance() < 10 * dp } || model.latest?.let { (at - Offset(x(it.timeMs), y(chartValue(it)))).getDistance() < 16 * dp } == true
@@ -209,14 +209,23 @@ private const val STEP_MS = 5 * 60_000L
 private fun ForecastNow.Answer.points(): List<Pair<Long, Int>> =
     listOfNotNull(bloodSugar?.let { readingMs to it }) + line.orEmpty().mapIndexed { i, g -> readingMs + (i + 1) * STEP_MS to g }
 
-/** Where the forecast has its [ForecastNow.Answer.lowest], the Forecast row's figure. */
-private fun ForecastNow.Answer.lowestPoint(): Pair<Long, Int>? =
-    lowest?.let { g -> lowestInMinutes?.let { readingMs + it * 60_000L to g } }
+/** The Forecast row's Lowest, [mgdl], when Harmonic's forecast has it, and [drawnAt], the height of the line drawn then. */
+internal data class LowestPoint(val timeMs: Long, val mgdl: Int, val drawnAt: Float)
+
+/** Up to the pump's 30-minute dot only the line through [pumps], its forecasts' points, is drawn, so Lowest is marked on that. */
+internal fun ForecastNow.Answer.lowestPoint(pumps: List<Pair<Long, Int>>): LowestPoint? {
+    val t = readingMs + (lowestInMinutes ?: return null) * 60_000L
+    val g = lowest ?: return null
+    if (pumps.isEmpty() || t > pumps.last().first) return LowestPoint(t, g, g.toFloat())
+    val (from, to) = pumps.zipWithNext().first { (_, to) -> t <= to.first }
+    val part = ((t - from.first) / (to.first - from.first).toFloat()).coerceAtLeast(0f)
+    return LowestPoint(t, g, from.second + (to.second - from.second) * part)
+}
 
 private fun lowestText(mgdl: Int) = "Lowest ${mgdlText(mgdl)}"
 
 /** The pump's own two in time, from the reading [answer] used. */
-private fun ForecastNow.Pumps.points(answer: ForecastNow.Answer): List<Pair<Long, Int>> =
+internal fun ForecastNow.Pumps.points(answer: ForecastNow.Answer): List<Pair<Long, Int>> =
     listOfNotNull(answer.bloodSugar?.let { answer.readingMs to it }, answer.readingMs + 3 * STEP_MS to in15, answer.readingMs + 6 * STEP_MS to in30)
 
 /** The two forecasts' names on the chart. */
