@@ -1,0 +1,93 @@
+---
+title: Suggestions
+nav_order: 5
+---
+
+# Suggestions
+
+At each reading Harmonic works out three things from its [forecast]({% link forecast.md %}): carbs on board, whether carbs are needed, and a bolus to suggest. None of them can dose. Only a tap on Deliver sends insulin.
+
+## The bolus rule
+
+Take the lowest point $$L$$ of the forecast from 5 to 120 minutes ahead.
+
+1. **Insulin still needed** is the gap from $$L$$ to target at the pump's correction factor, less the bolus insulin still acting:
+
+   $$ \text{needed} = \frac{L - \text{target}}{\text{CF}} - \text{acting} $$
+
+2. Cap it at Max on board less the pump's own insulin on board.
+3. Halve it.
+4. Cap it at Largest, a number of minutes of basal (30 until changed).
+5. Round down to 0.05 U. Under 0.05 U, nothing is suggested.
+
+Steps 2 to 5 follow OpenAPS oref0's microbolus sizing. Halving means each suggestion covers half of what is missing, and the next reading looks again.
+
+**A worked example**, from the picture below. Lowest is 179, target 110, the correction factor 36, and 1.41 U of bolus insulin is still acting:
+
+$$ \frac{179 - 110}{36} - 1.41 = 0.52\ \text{U still needed} $$
+
+Half of that is 0.26 U, which rounds down to 0.25 U.
+
+<div class="screens" markdown="0">
+{% include screen.html file="RealMomentPictureTests/now_suggested.png" alt="A suggested bolus" %}
+{% include screen.html file="RealMomentPictureTests/page_suggested.png" alt="The figures behind it" %}
+</div>
+
+### When nothing is suggested
+
+The first of these that holds stops the suggestion:
+
+- The newest reading is a sensor error, more than 12 minutes old, or the pump rejected it.
+- Glucose has not changed at all, or jumped by more than 20% in a reading.
+- Carbs are needed at this reading.
+- Glucose is at or under the low threshold, or the forecast's lowest point is under it.
+- The pump's insulin on board is over Max on board.
+- A bolus was given in the last 3 minutes.
+- The amount comes to less than 0.05 U.
+
+The low threshold is $$\text{target} - 0.5 \times (\text{target} - 40)$$: 75 mg/dL for a target of 110.
+
+Nothing is worked out at all while the pump is not connected, a bolus is running or unanswered, a pre-bolus is pending, or the forecast is still warming up.
+
+## The insulin curve
+
+"Bolus insulin still acting" counts every bolus, Control-IQ's automatic corrections and delivered suggestions included, on the curve the pump's own controller uses. Tandem does not publish that curve. This one was fitted from the pump's records.
+
+<img class="wide" src="{{ '/assets/insulin-curve.svg' | relative_url }}" alt="The share of a bolus still to act, falling from 99% at the start to zero at 225 minutes">
+
+| Minutes since the bolus | 0 | 15 | 30 | 45 | 60 | 90 | 120 | 150 | 180 | 225 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Share still to act | 99% | 92% | 78% | 62% | 48% | 27% | 14% | 7% | 3% | 0 |
+
+This is a different figure from the On board that Now shows. The pump's On board also counts basal above or below the profile, on a slower curve. Counting boluses in full on the faster curve means a suggestion just delivered is taken off the next one at once, so repeated suggestions cannot stack.
+
+## Carbs needed
+
+Carbs are asked for when the forecast goes under the low threshold within 45 minutes. The grams are what lifts the forecast's lowest point back to the threshold:
+
+$$ \text{grams} = (\text{threshold} - L) \times \frac{\text{carb ratio}}{\text{CF}} $$
+
+Insulin already given, basal the pump has cut and carbs entered with a bolus are in the line already, so none is counted twice.
+
+<div class="screens" markdown="0">
+{% include screen.html file="RealMomentPictureTests/now_carbsNeeded.png" alt="Carbs needed" %}
+{% include screen.html file="RealMomentPictureTests/page_carbsNeeded.png" alt="The figures behind it" %}
+</div>
+
+Replayed over five and a half months of history with 163 lows in it, carbs were asked for in the hour before 147 of them, and at least 15 minutes before 138. That came to about five alerts a day, and about one in four was followed by a reading under 70 within two hours.
+
+## Carbs on board
+
+Between two readings, the bolus insulin that acted, times the correction factor, is the fall to expect. Glucose that came in above that fall is carbs absorbing:
+
+$$ \text{absorbed} = \frac{\max(0,\ \Delta\text{glucose} + \text{acted} \times \text{CF})}{\text{CF}} \times \text{carb ratio} $$
+
+The rise is averaged over the last 15 minutes. Absorbed grams come off the oldest entry first, and an entry is gone six hours after it was eaten. Carbs wait while glucose does not rise.
+
+## On the Bolus panel
+
+The compare step shows Harmonic's figure beside the pump's calculator: the carbs you entered over the carb ratio, plus the insulin still needed from the rule above. It is there to compare. The dose is the one you type.
+
+## How the rule did on real history
+
+Replayed open loop over 51 days, the rule suggested at 31% of readings. Of 59 corrections entered by hand on the pump, 61% had a suggestion in the 30 minutes before. The full tables, and the alternatives that lost, are in [ADR 177](https://github.com/harmonichq/android/blob/main/docs/adr/adr-177-forecast-suggestions.md).

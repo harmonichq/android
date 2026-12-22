@@ -1,0 +1,6 @@
+_site/
+.jekyll-cache/
+screens/
+vendor/
+.bundle/
+Gemfile.lock

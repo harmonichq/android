@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 340" role="img" aria-label="Share of a bolus still to act, by minutes since it was given" font-family="system-ui, sans-serif" font-size="13">
+<rect width="720" height="340" rx="12" fill="#1c1b1a"/>
+<line x1="56" x2="700" y1="296.0" y2="296.0" stroke="#3a3836" stroke-dasharray="2 5"/>
+<text x="46" y="300.0" fill="#a8a29a" text-anchor="end">0%</text>
+<line x1="56" x2="700" y1="227.0" y2="227.0" stroke="#3a3836" stroke-dasharray="2 5"/>
+<text x="46" y="231.0" fill="#a8a29a" text-anchor="end">25%</text>
+<line x1="56" x2="700" y1="158.0" y2="158.0" stroke="#3a3836" stroke-dasharray="2 5"/>
+<text x="46" y="162.0" fill="#a8a29a" text-anchor="end">50%</text>
+<line x1="56" x2="700" y1="89.0" y2="89.0" stroke="#3a3836" stroke-dasharray="2 5"/>
+<text x="46" y="93.0" fill="#a8a29a" text-anchor="end">75%</text>
+<line x1="56" x2="700" y1="20.0" y2="20.0" stroke="#3a3836" stroke-dasharray="2 5"/>
+<text x="46" y="24.0" fill="#a8a29a" text-anchor="end">100%</text>
+<text x="56.0" y="316" fill="#a8a29a" text-anchor="middle">0</text>
+<text x="136.5" y="316" fill="#a8a29a" text-anchor="middle">30</text>
+<text x="217.0" y="316" fill="#a8a29a" text-anchor="middle">60</text>
+<text x="297.5" y="316" fill="#a8a29a" text-anchor="middle">90</text>
+<text x="378.0" y="316" fill="#a8a29a" text-anchor="middle">120</text>
+<text x="458.5" y="316" fill="#a8a29a" text-anchor="middle">150</text>
+<text x="539.0" y="316" fill="#a8a29a" text-anchor="middle">180</text>
+<text x="619.5" y="316" fill="#a8a29a" text-anchor="middle">210</text>
+<text x="700.0" y="316" fill="#a8a29a" text-anchor="middle">240</text>
+<text x="378" y="334" fill="#a8a29a" text-anchor="middle">minutes since the bolus</text>
+<path d="M56.0 22.8 L96.2 42.1 L136.5 80.7 L176.8 124.9 L217.0 163.5 L297.5 221.5 L378.0 257.4 L458.5 276.7 L539.0 287.7 L646.3 294.6 L659.8 296.0 L700.0 296.0" fill="none" stroke="#7ba7e6" stroke-width="3" stroke-linejoin="round"/>
+<circle cx="56.0" cy="22.8" r="4" fill="#7ba7e6"/>
+<circle cx="96.2" cy="42.1" r="4" fill="#7ba7e6"/>
+<circle cx="136.5" cy="80.7" r="4" fill="#7ba7e6"/>
+<circle cx="176.8" cy="124.9" r="4" fill="#7ba7e6"/>
+<circle cx="217.0" cy="163.5" r="4" fill="#7ba7e6"/>
+<circle cx="297.5" cy="221.5" r="4" fill="#7ba7e6"/>
+<circle cx="378.0" cy="257.4" r="4" fill="#7ba7e6"/>
+<circle cx="458.5" cy="276.7" r="4" fill="#7ba7e6"/>
+<circle cx="539.0" cy="287.7" r="4" fill="#7ba7e6"/>
+<circle cx="646.3" cy="294.6" r="4" fill="#7ba7e6"/>
+<circle cx="659.8" cy="296.0" r="4" fill="#7ba7e6"/>
+</svg>
