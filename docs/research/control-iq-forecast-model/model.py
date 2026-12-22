@@ -89,10 +89,13 @@ class Model:
         return self.g + 110, self.d, f, k
 
     def ahead(self):
-        """The 24 forecasts from 5 to 120 minutes after the last cycle, with no insulin or carbs to come."""
+        """The 24 forecasts from 5 to 120 minutes after the last cycle, with no insulin or carbs to come.
+        Past the 30-minute point the trend fades as it does between readings."""
         g, d, ins, carb, line = self.g, self.d, list(self.ins), list(self.carb), []
-        for _ in range(24):
+        for step in range(24):
             g, d = _weigh(STEP[0], g, d, ins, carb), _weigh(STEP[1], g, d, ins, carb)
+            if step >= 6:
+                d *= D_
             _cascade(ins, INS_POLES, 0.0)
             _cascade(carb, CARB_POLES, 0.0)
             line.append(max(20.0, g + 110))

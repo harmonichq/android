@@ -26,18 +26,23 @@ Fitted on four days of one pump's history and scored on the 623 cycles of the tw
 
 **How it is derived.** Exactly one five-minute step rule on the model's state gives back both fitted forecasts: three steps give the 15-minute one and six give the 30-minute one. `derive_step.py` works that rule out from `constants.json` alone, with nothing fitted again, and writes its glucose and trend rows there as `step`. The insulin and carb stages step as they do in every cycle. The line is that rule applied 24 times, with the same floor of 20 on each point.
 
+**The trend fades past 30 minutes.** From the seventh step on, each new trend is multiplied by the smoothing factor the model applies to its trend between readings (0.931 a step). The step rule alone carries a trend on undiminished, so one reading a few mg/dL above the last sent the line up 40 to 60 mg/dL by two hours while glucose stayed level (issue #207). The points to 35 minutes are the step rule's own; the fade is chosen, not fitted.
+
 **What it assumes.** No bolus and no carbs to come, and basal at the profile rate. Holding the current basal rate instead moved the line by under 1 mg/dL on average.
 
-**How close it is.** Up to 30 minutes it is the pump's forecast, as close as the table above. Past 30 minutes it is an assumption: the pump records no forecast there to check it against. Scored against the readings that followed, over six days:
+**How close it is.** Up to 30 minutes it is the pump's forecast, as close as the table above. Past 30 minutes it is an assumption: the pump records no forecast there to check it against. Scored against the readings that followed, over 51 days (12,945 cycles):
 
-| Minutes ahead | Average miss |
-|---|---|
-| 45 | 26 mg/dL |
-| 60 | 32 mg/dL |
-| 90 | 37 mg/dL |
-| 120 | 43 mg/dL |
+| Minutes ahead | Average miss | Before the fade | Glucose stays put |
+|---|---|---|---|
+| 30 | 18 mg/dL | 18 | 18 |
+| 45 | 26 mg/dL | 26 | 25 |
+| 60 | 31 mg/dL | 33 | 29 |
+| 90 | 38 mg/dL | 44 | 36 |
+| 120 | 39 mg/dL | 51 | 41 |
 
-**The line must never be used to convert a glucose gap into units of insulin.** One unit just given lowers it by 0.3 mg/dL at 30 minutes, 2.6 at 60 and 8.2 at 120, and carried on past two hours the effect would peak at about 9. A unit already acting lowers some point of the line by about 10 at most. That is not what a correction factor says a unit does, so a dose worked out as "what brings this line to target" would come out far too large. Theory: the model was fitted at 15 and 30 minutes, where insulin has barely begun to act, so nothing in the fit pins its later effect. The line may say where glucose is heading; the correction factor does the converting.
+With the fade the line runs low on average: by 6 mg/dL at 60 minutes, 10 at 90 and 13 at 120. The readings that followed include what the pump and Connor did next.
+
+**The line must never be used to convert a glucose gap into units of insulin.** One unit just given lowers it by 0.3 mg/dL at 30 minutes, 2.4 at 60 and 5.5 at 120, where the effect peaks. A unit already acting lowers some point of the line by about 7 at most. That is not what a correction factor says a unit does, so a dose worked out as "what brings this line to target" would come out far too large. Theory: the model was fitted at 15 and 30 minutes, where insulin has barely begun to act, so nothing in the fit pins its later effect. The line may say where glucose is heading; the correction factor does the converting.
 
 ## Files
 

@@ -167,7 +167,7 @@ All figures are aggregates from one person and one pump.
 
 ### The forecasts against the readings that followed
 
-Six days, average miss in mg/dL:
+Six days, average miss in mg/dL, measured before the trend fade (above):
 
 | Minutes ahead | Harmonic's line | oref0 insulin-only | oref0 eventual BG | Glucose stays put |
 |---|---|---|---|---|
@@ -233,6 +233,30 @@ The lowest point moved by more than 5 mg/dL on about 1% of readings, by 180 at t
 | The pump's displayed On board, rebuilt | 13.8% | 7.3 | 54% | 8.0% | 29% |
 | **Bolus insulin still acting, in full (chosen)** | 29.9% | 20.7 | 47% | 8.4% | 56% |
 
+### The trend fades past 30 minutes
+
+2026-12-22. Issue #207.
+
+The line carried one reading's rise or fall on for the whole two hours. A reading 5 mg/dL above the smoothed value moved the two-hour point by 24, so a line could climb 40 to 60 mg/dL from level glucose, show no dip ahead, and leave Lowest at its first point. On the phone's own record, 32 of 51 recorded lines had their lowest point first and 24 ended more than 30 mg/dL above their start. The model's inputs there were right: its 15- and 30-minute points matched the pump's (median 0.08 mg/dL apart).
+
+Past the 30-minute point, each step's trend is now multiplied by the smoothing factor the model already applies to its trend between readings. The 15- and 30-minute points still equal the two pump forecasts. Fading from the first step was not chosen: it would move those two points.
+
+On the 51-day replay, the line before the fade against the line with it:
+
+| | Before | With the fade |
+|---|---|---|
+| Average miss at two hours | 51 mg/dL | 39 mg/dL |
+| Average miss at two hours, level glucose with nothing acting | 19 mg/dL | 17 mg/dL |
+| Suggested boluses, share of readings | 32.5% | 30.7% |
+| Suggestions followed by a reading under 70 within three hours | 5.1% | 4.7% |
+| Carbs needed asked, share of readings | 6.9% | 6.7% |
+| Lows with Carbs needed asked in the hour before | 41 of 48 | 41 of 48 |
+| Lowest is the line's first point | 32% | 24% |
+
+The median suggestion is 0.30 U in both. The 279 suggestions the fade drops were followed by a reading under 70 within three hours 10.8% of the time, twice the share of suggestions overall. The fade works both ways: a falling trend levels off too, so fewer lines run on down. The cost is a line that runs low on average, by about 13 mg/dL at two hours. A low here is a run of readings under 70 with 30 minutes clear before the next.
+
+A refit of the steps past 30 minutes against the readings that followed was measured and not taken. It missed by less on average (34 mg/dL at two hours) but gave insulin almost no effect, left the climb from level glucose in place, and asked for Carbs needed a third as often.
+
 ### What the history cannot say
 
 Insulin's effect cannot be measured from Connor's history. Over carb-free stretches a unit appears to do a small part of what the correction factor says, and that figure is confounded. The rule does not need it.
@@ -241,7 +265,7 @@ Insulin's effect cannot be measured from Connor's history. Over carb-free stretc
 
 * **Known miss.** The rule offers a dose before 61% of the corrections Connor then gives himself, against oref0's 66%. With oref0's low check it was 56%, and the 26 corrections with no offer first broke down as: 16 where oref0's low forecast stopped it, 5 where bolus insulin still acting covered the gap, 3 with no reading, and 2 in the model's warm-up. Moving the low check to Harmonic's line recovers part of the 16. The rest is not fixed by issue #177.
 * **Size.** Both suggesters offer about a tenth of what he then gave, because Largest caps one suggestion.
-* **Past 30 minutes the line is an assumption** with no pump value to check it, and the low check now rests on it. It misses later readings by an average 43 mg/dL at 120 minutes. After a carb entry it is further off than "glucose stays put" (issue #185).
+* **Past 30 minutes the line is an assumption** with no pump value to check it, and the low check now rests on it. It misses later readings by an average 39 mg/dL at 120 minutes on the 51-day replay, and runs about 13 low there. After a carb entry it is further off than "glucose stays put" (issue #185).
 * **A reading the pump has just rejected** reaches the phone about three minutes late, so a suggestion can have read one. When the rejection arrives, a live suggestion that read it is recorded as having read a rejected reading, and is worked out again at once, which ends it.
 * **A history store that is behind** counts only the last of two boluses given since its last sync, as oref0's suggestions do today. This limit is carried over unchanged.
 

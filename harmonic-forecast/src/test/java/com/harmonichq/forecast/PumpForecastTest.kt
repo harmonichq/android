@@ -4,6 +4,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The model against its reference (docs/research/control-iq-forecast-model/model.py). All cycles are made up. */
@@ -55,6 +56,19 @@ class PumpForecastTest {
             assertEquals("15 minutes ahead, cycle $i", forecast.in15, forecast.ahead[2], 1e-6)
             assertEquals("30 minutes ahead, cycle $i", forecast.in30, forecast.ahead[5], 1e-6)
         }
+    }
+
+    @Test
+    fun pastThirtyMinutesASteadyRiseFadesFromTheLine() {
+        val model = PumpForecast()
+        repeat(100) { model.cycle(listOf(PumpForecast.Reading(110.0, accepted = true, steps = 1)), insulin = 0.0, carbs = 0.0) }
+        val line = (1..12).map {
+            model.cycle(listOf(PumpForecast.Reading(110.0 + 3 * it, accepted = true, steps = 1)), insulin = 0.0, carbs = 0.0)
+        }.last().ahead
+
+        val climbs = line.zipWithNext { a, b -> b - a }.drop(5) // from the step that leaves the 30-minute point
+        climbs.zipWithNext { before, after -> assertTrue("climbs $before then $after", after < before) }
+        assertTrue("the last step climbs ${climbs.last()}, the first past 30 minutes ${climbs.first()}", climbs.last() < climbs.first() / 2)
     }
 
     @Test
