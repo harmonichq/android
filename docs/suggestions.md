@@ -206,5 +206,5 @@ Run them with `./gradlew :harmonic-suggestions:test`. Every value in them is mad
   `SuggestionsTest` what the phone makes of the answers.
 - `InputsNowTest` changes the phone's zone, daylight saving and the pump's clock under a made-up
   pump, and has a case for each reason nothing is suggested. `SuggestionHistoryTest` checks the store reader.
-- `ForecastReplayTest` works the forecast and the bolus out every 5 minutes across a store's history, open loop.
-  It runs only when given a store; its comment has the command. What it writes is Connor's and stays on his Mac.
+- `ForecastReplayTest` works the forecast and the bolus out just after each reading in a store's history, open
+  loop. It runs only when given a store; its comment has the command. What it writes is Connor's and stays on his Mac.

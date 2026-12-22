@@ -34,7 +34,7 @@ class ForecastReplayTest {
         assumeTrue("No store given", storePath != null)
         val out = File(System.getProperty("harmonic.replayOut")!!)
         val zone = ZoneId.of(System.getProperty("harmonic.replayZone") ?: ZoneId.systemDefault().id)
-        check(zone == ZoneId.systemDefault()) { "the profile is read on the process's zone; run with TZ=$zone" }
+        check(zone == ZoneId.systemDefault()) { "the profile is read on the process's zone; run with -Pharmonic.replayZone=$zone" }
         val db = DriverManager.getConnection("jdbc:sqlite:file:$storePath?mode=ro&immutable=1")
         val store = SuggestionHistory.Store { sql, args ->
             db.prepareStatement(sql).use { st ->
