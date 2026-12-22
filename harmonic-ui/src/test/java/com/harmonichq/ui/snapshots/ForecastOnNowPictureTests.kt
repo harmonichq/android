@@ -87,7 +87,7 @@ class ForecastOnNowPictureTests {
     @Test fun page_working() = page(inRange().copy(forecast = ForecastNow.Working))
     @Test fun page_noAnswer() = page(inRange().copy(forecast = failed))
     /** No short reason fits. */
-    @Test fun page_noShortReason() = page(dose.copy(forecast = suggesting().copy(suggested = 0, reason = null)))
+    @Test fun page_noShortReason() = page(dose.copy(forecast = suggesting().copy(suggested = 0)))
 
     // Settings → Suggestions.
     @Test fun settings_bothOn() = settings(SuggestionSettings(boluses = true, carbs = true))

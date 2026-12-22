@@ -167,7 +167,7 @@ private const val STEP_MS = 5 * 60_000L
 
 /** The forecast's line in time: from the reading it used, a value every [STEP_MS]. */
 private fun ForecastNow.Answer.points(): List<Pair<Long, Int>> =
-    listOfNotNull(bloodSugar?.let { readingMs to it }) + line.mapIndexed { i, g -> readingMs + (i + 1) * STEP_MS to g }
+    listOfNotNull(bloodSugar?.let { readingMs to it }) + line.orEmpty().mapIndexed { i, g -> readingMs + (i + 1) * STEP_MS to g }
 
 /** How the forecast's line is drawn, never filled. */
 private fun forecastStroke(dp: Float) =

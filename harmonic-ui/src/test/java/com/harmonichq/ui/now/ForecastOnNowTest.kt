@@ -139,17 +139,36 @@ class ForecastOnNowTest {
         none("Used")
     }
 
-    /** Each of the lock's short reasons in its words, and none when none fits. */
+    /** The lock's short reasons, the first that fits: each case also fits those after it. */
     @Test
-    fun thePageGivesTheShortReason() {
+    fun theShortReasonIsTheFirstThatFits() {
         val words = listOf("Heading low", "Heading below target", "Heading above target", "Max on board reached", "Bolus just given", "Nothing needed")
-        assertEquals(words, ForecastNow.Reason.entries.map { it.words })
+        val all = noBolus().copy(carbsNeeded = 15, lowest = 99, suggested = 5, maxOnBoardReached = true, bolusJustGiven = true, stillNeeded = 0)
         open()
         openPage()
-        for (reason in ForecastNow.Reason.entries + null) {
-            show(inRange().copy(forecast = noBolus().copy(reason = reason)))
-            for (w in words) if (w == reason?.words) shown(w) else none(w)
+        for ((answer, reason) in listOf(
+            all to words[0],
+            all.copy(carbsNeeded = 0) to words[1],
+            all.copy(carbsNeeded = 0, lowest = 100) to words[2],
+            all.copy(carbsNeeded = 0, lowest = 100, suggested = 0) to words[3],
+            all.copy(carbsNeeded = 0, lowest = 100, suggested = 0, maxOnBoardReached = false) to words[4],
+            noBolus() to words[5],
+            noBolus().copy(stillNeeded = 4) to null,
+            noBolus().copy(lowest = null, stillNeeded = null) to null,
+        )) {
+            show(inRange().copy(forecast = answer))
+            for (w in words) if (w == reason) shown(w) else none(w)
         }
+    }
+
+    /** With no forecast yet, its figures are blank and oref0's carbs still stand. */
+    @Test
+    fun missingFiguresAreLeftBlank() {
+        open(inRange().copy(forecast = needingCarbs().copy(lowest = null, stillNeeded = null, bolusInsulinActing = null, line = null), forecastOnChart = true))
+        shown("15 g carbs"); shown("Lowest")
+        rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
+        openPage()
+        shown("Heading low"); shown("Lowest forecast"); shown("Bolus insulin acting"); none("0.70 U")
     }
 
     @Test
@@ -243,7 +262,7 @@ class ForecastOnNowTest {
             rule.onNodeWithContentDescription("Glucose, $h hours$says").assertIsDisplayed()
         }
         rule.onNodeWithText("3h").performClick()
-        show(inRange().copy(forecastOnChart = true, forecast = noBolus().copy(line = emptyList())))
+        show(inRange().copy(forecastOnChart = true, forecast = noBolus().copy(line = null)))
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
         show(inRange().copy(forecastOnChart = true, bolus = running))
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
@@ -265,7 +284,7 @@ class ForecastOnNowTest {
         fun seconds() = built {
             for (s in 1..59) {
                 val o = link.state.forecast
-                link.state = link.state.copy(nowMs = NOW_MS + s * 1_000L, forecast = if (o is ForecastNow.Answer) o.copy(line = o.line.toList()) else o)
+                link.state = link.state.copy(nowMs = NOW_MS + s * 1_000L, forecast = if (o is ForecastNow.Answer) o.copy(line = o.line?.toList()) else o)
                 rule.waitForIdle()
             }
         }

@@ -192,45 +192,52 @@ sealed interface ForecastNow {
 
     /**
      * The answer. [suggested] is the bolus suggested, hundredths, 0 for none; [carbsNeeded] the grams
-     * oref0 asks for, 0 for none, with its [headingTo], mg/dL, and [lowInMinutes]. [lowest] is the
-     * lowest point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL; [stillNeeded], never
-     * under zero, and [bolusInsulinActing] are hundredths. It used [bloodSugar] and [target], mg/dL, and
-     * [correctionFactor], mg/dL per unit. [carbsOnBoard] is oref0's, grams. [reason] is null when none
-     * fits. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off. [line] is the
-     * forecast, mg/dL, a value every 5 minutes from 5 minutes after the reading.
+     * oref0 asks for, 0 for none, with its [lowInMinutes] and [headingTo], mg/dL. [lowest] is the lowest
+     * point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL; [stillNeeded], never under 0, and
+     * [bolusInsulinActing] are hundredths. All three are null when the forecast could not be worked out.
+     * It used [bloodSugar] and [target], mg/dL, and [correctionFactor], mg/dL per unit. [carbsOnBoard]
+     * is oref0's, grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
+     * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
+     * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
      */
     data class Answer(
         override val ranMs: Long,
         override val readingMs: Long,
         val suggested: Int = 0,
         val carbsNeeded: Int = 0,
-        val headingTo: Int? = null,
         val lowInMinutes: Int? = null,
+        val headingTo: Int? = null,
         val lowest: Int? = null,
         val stillNeeded: Int? = null,
         val bolusInsulinActing: Int? = null,
-        val carbsOnBoard: Int? = null,
         val bloodSugar: Int? = null,
         val target: Int? = null,
         val correctionFactor: Int? = null,
-        val reason: Reason? = null,
+        val carbsOnBoard: Int? = null,
+        val maxOnBoardReached: Boolean = false,
+        val bolusJustGiven: Boolean = false,
         val quiet: Boolean = false,
-        val line: List<Int> = emptyList(),
-    ) : Said
+        val line: List<Int>? = null,
+    ) : Said {
+        /** The first of the lock's short reasons that fits, or none. */
+        val reason: Reason? get() = when {
+            carbsNeeded > 0 -> Reason.HeadingLow
+            lowest != null && target != null && lowest < target -> Reason.HeadingBelowTarget
+            suggested > 0 -> Reason.HeadingAboveTarget
+            maxOnBoardReached -> Reason.MaxOnBoardReached
+            bolusJustGiven -> Reason.BolusJustGiven
+            stillNeeded == 0 -> Reason.NothingNeeded
+            else -> null
+        }
+    }
 
-    /** The page's short reasons, in the page's words. The first that fits, in this order, is the answer's. */
+    /** The short reasons, in the page's words. */
     enum class Reason(val words: String) {
-        /** oref0 asks for carbs. */
         HeadingLow("Heading low"),
-        /** The forecast's lowest point is under the low threshold, or the reading is at or under it. */
         HeadingBelowTarget("Heading below target"),
-        /** A bolus is suggested. */
         HeadingAboveTarget("Heading above target"),
-        /** Insulin on board is over Max on board. */
         MaxOnBoardReached("Max on board reached"),
-        /** The wait after a bolus. */
         BolusJustGiven("Bolus just given"),
-        /** Still needed is 0.00, a lowest point between the low threshold and target included. */
         NothingNeeded("Nothing needed"),
     }
 }

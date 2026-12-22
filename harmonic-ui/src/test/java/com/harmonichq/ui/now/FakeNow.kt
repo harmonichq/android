@@ -190,19 +190,19 @@ fun carbsNeeded(grams: Int = 15) = CarbsNeeded("n1", grams, headingTo = 62, lowI
 /** The answer as the row and page are drawn, made up: No bolus, Lowest 104, 12 g on board, Nothing needed. */
 fun noBolus() = ForecastNow.Answer(
     ranMs = NOW_MS - 3 * 60_000L, readingMs = NOW_MS - 3 * 60_000L, lowest = 104, stillNeeded = 0, bolusInsulinActing = 70,
-    carbsOnBoard = 12, bloodSugar = 142, target = 100, correctionFactor = 40, reason = ForecastNow.Reason.NothingNeeded,
+    carbsOnBoard = 12, bloodSugar = 142, target = 100, correctionFactor = 40,
     line = curve(142, 104),
 )
 
 /** That answer with [suggested]'s 0.30 U, at 188: (164 - 100) / 40 - 0.70 = 0.90 U still needed. */
 fun suggesting() = noBolus().copy(
-    suggested = 30, lowest = 164, stillNeeded = 90, bloodSugar = 188, reason = ForecastNow.Reason.HeadingAboveTarget, line = curve(188, 164),
+    suggested = 30, lowest = 164, stillNeeded = 90, bloodSugar = 188, line = curve(188, 164),
 )
 
 /** That answer with [carbsNeeded]'s 15 g, at 96 and falling. */
 fun needingCarbs() = noBolus().copy(
     carbsNeeded = 15, headingTo = 62, lowInMinutes = 25, lowest = 58, bloodSugar = 96, carbsOnBoard = 0,
-    reason = ForecastNow.Reason.HeadingLow, line = curve(96, 58),
+    line = curve(96, 58),
 )
 
 /** Two made-up hours of a forecast after the reading at [from], down or up to [to]. */
