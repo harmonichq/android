@@ -200,14 +200,100 @@ class PumpHistory(Folder):
         feed.record_glucose(store, TZ, json.dumps([{"t": "2026-12-01 10:04:10", "mgdl": 141}]))
         self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [("10:04:10", 141.0)])
 
+    def phone(self, *readings):
+        """The phone's readings as the app hands them over: (wall-clock time, mg/dL) on 1 December, in number order."""
+        return json.dumps([{"t": f"2026-12-01 {wall}", "mgdl": mgdl} for wall, mgdl in readings])
+
+    def test_a_phone_reading_is_the_pumps_own_from_2_minutes_before_it_to_4_after(self):
+        pump = json.dumps([self.pump_reading(830, "2026-12-01 10:22:00", 140)])
+        for wall, stays in (("10:20:00", True), ("10:20:01", False), ("10:25:59", False), ("10:26:00", True)):
+            reading = self.phone((wall, 150))
+            phone_first, pump_first = self.path(f"{wall} phone.sqlite"), self.path(f"{wall} pump.sqlite")
+            feed.record_glucose(phone_first, TZ, reading)
+            feed.record_pump_history(phone_first, TZ, pump)
+            feed.record_pump_history(pump_first, TZ, pump)
+            feed.record_glucose(pump_first, TZ, reading)
+            for store in (phone_first, pump_first):
+                self.assertEqual(rows(store, "SELECT t FROM cgm_readings WHERE type = 'Dexcom'"),
+                                 [(f"2026-12-01 {wall}",)] if stays else [], store)
+            self.assertEqual(rows(store, "SELECT bg FROM cgm_readings WHERE type = 'EGV'"), [(140.0,)])
+
+    def test_the_pumps_high_and_low_count_as_its_readings(self):
+        # HIGH and LOW reach the store with no number.
+        store = self.path("phone.sqlite")
+        high, low = (event("LidCgmDataG7", seq, wall, glucoseValueStatusRaw=status, currentGlucoseDisplayValue=0,
+                           egvTimeStamp=pump_time(wall))
+                     for seq, wall, status in ((840, "2026-12-01 10:02:17", 1), (841, "2026-12-01 10:07:17", 2)))
+        feed.record_pump_history(store, TZ, json.dumps([high]))
+        feed.record_glucose(store, TZ, self.phone(("10:02:20", 402), ("10:07:20", 39)))
+        self.assertEqual(rows(store, "SELECT t, bg FROM cgm_readings ORDER BY t"),
+                         [("2026-12-01 10:02:17", None), ("2026-12-01 10:07:20", 39.0)])
+        feed.record_pump_history(store, TZ, json.dumps([low]))
+        self.assertEqual(rows(store, "SELECT t, bg FROM cgm_readings ORDER BY t"),
+                         [("2026-12-01 10:02:17", None), ("2026-12-01 10:07:17", None)])
+
+    def test_the_websites_pump_readings_replace_the_phones_at_the_next_pump_history(self):
+        # The move puts them in itself; the pump history after it need bring no reading.
+        store, export = self.path("phone.sqlite"), self.synthetic_export()
+        feed.record_glucose(store, TZ, json.dumps([{"t": "2024-06-02 00:03:00", "mgdl": 111},
+                                                   {"t": "2026-12-01 10:00:00", "mgdl": 112}]))
+        self.assertTrue(move.move_history(store, export).ok)
+        written = json.loads(feed.record_pump_history(store, TZ, json.dumps([basal(990000, "2026-12-01 08:00:00", 650)])))
+        self.assertEqual(written["cgm"], 1)
+        self.assertEqual(rows(store, "SELECT t FROM cgm_readings WHERE type = 'Dexcom'"), [("2026-12-01 10:00:00",)])
+        self.assertEqual(rows(store, "SELECT count(*) FROM cgm_readings"), [(10081,)])
+
+    def test_a_stop_between_a_better_copys_write_and_the_firsts_removal_is_put_right(self):
+        # What the stop left: both copies in the store.
+        store = self.path("phone.sqlite")
+        with Store.open(store) as s:
+            s.upsert_cgm([{"EventDateTime": t, "Readings (CGM / BGM)": bg, "Description": feed.DEXCOM}
+                          for t, bg in (("2026-12-01 10:05:27", 140), ("2026-12-01 10:04:10", 141))])
+        # The same readings again: the better copy is stored unchanged, and still removes the first.
+        self.assertEqual(feed.record_glucose(store, TZ, self.phone(("10:04:10", 141))), 1)
+        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [("10:04:10", 141.0)])
+
+    def test_of_two_readings_that_close_in_one_batch_the_later_numbered_one_stays(self):
+        for first, second in ((("10:04:10", 141), ("10:06:39", 142)), (("10:06:39", 142), ("10:04:10", 141))):
+            store = self.path(f"{second[1]}.sqlite")
+            for again in range(2):
+                feed.record_glucose(store, TZ, self.phone(first, second))
+                self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [(second[0], float(second[1]))])
+        # 150 s apart are two readings, as on the phone.
+        store = self.path("two.sqlite")
+        feed.record_glucose(store, TZ, self.phone(("10:04:10", 141), ("10:06:40", 142)))
+        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [("10:04:10", 141.0), ("10:06:40", 142.0)])
+
+    def test_a_better_copy_left_out_for_the_pump_still_removes_the_copy_it_replaced(self):
+        store = self.path("phone.sqlite")
+        feed.record_pump_history(store, TZ, json.dumps([self.pump_reading(850, "2026-12-01 10:02:17", 140)]))
+        feed.record_glucose(store, TZ, self.phone(("10:06:20", 141)))
+        self.assertEqual(len(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00")), 2)
+        # It took a row away, so the app is told the store changed.
+        self.assertEqual(feed.record_glucose(store, TZ, self.phone(("10:05:27", 140))), 1)
+        self.assertEqual(self.cgm(store, "2026-12-01 10:00", "2026-12-01 11:00"), [("10:02:17", 140.0)])
+
+    def test_the_same_readings_again_leave_the_revision_alone(self):
+        store = self.path("phone.sqlite")
+        feed.record_pump_history(store, TZ, json.dumps([self.pump_reading(860, "2026-12-01 10:02:17", 140)]))
+        # One the pump has, one that loses to the next, and two that go in.
+        readings = self.phone(("10:02:20", 140), ("10:12:00", 148), ("10:12:20", 149), ("10:17:20", 153))
+        self.assertEqual(feed.record_glucose(store, TZ, readings), 2)
+        with Store.open(store) as s:
+            before = s.input_data_revision()
+        self.assertEqual(feed.record_glucose(store, TZ, readings), 0)
+        with Store.open(store) as s:
+            self.assertEqual(s.input_data_revision(), before)
+
     def test_dexcom_readings_stored_before_are_forgotten(self):
-        # Before #57 Dexcom's readings went in beside the pump's, as the pump's own kind.
         store = self.path("phone.sqlite")
         with Store.open(store) as s:
             s.upsert_cgm([{"EventDateTime": "2026-12-01 11:02:17", "Readings (CGM / BGM)": 120, "Description": "EGV"},
-                          {"EventDateTime": "2026-12-01 11:05:27", "Readings (CGM / BGM)": 120, "Description": "EGV"},
                           {"EventDateTime": "2026-12-01 11:07:17", "Readings (CGM / BGM)": 124, "Description": "EGV"}])
-        self.assertEqual(feed.forget_glucose(store, json.dumps(["2026-12-01 11:05:27", "2026-12-01 11:30:00"])), 1)
+        feed.record_glucose(store, TZ, self.phone(("11:15:27", 129)))
+        # A pump row stays, also where its time is one of the phone's.
+        self.assertEqual(feed.forget_glucose(store, json.dumps(
+            ["2026-12-01 11:07:17", "2026-12-01 11:15:27", "2026-12-01 11:30:00"])), 1)
         self.assertEqual(rows(store, "SELECT t, bg FROM cgm_readings ORDER BY t"),
                          [("2026-12-01 11:02:17", 120.0), ("2026-12-01 11:07:17", 124.0)])
 

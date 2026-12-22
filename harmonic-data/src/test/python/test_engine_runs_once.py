@@ -253,9 +253,11 @@ class Once(MadeUp):
             answers.day(self.path, yesterday)
 
     def test_a_deleted_reading_makes_the_days_near_it_older(self):
-        self.fill()
         with Store.open(self.path) as store:
             stored = store.conn.execute("SELECT t FROM cgm_readings WHERE t LIKE ?", (f"{day(10)} 12:%",)).fetchone()[0]
+            # Only the phone's own readings are ever deleted.
+            store.upsert_cgm([{"EventDateTime": stored, "Readings (CGM / BGM)": 120, "Description": feed.DEXCOM}])
+        fill(self.path)
         self.assertEqual(1, feed.forget_glucose(self.path, json.dumps([stored])))
         self.assertEqual([day(3), day(17)], self.is_current(day(3), day(10), day(17)))
 

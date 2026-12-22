@@ -21,6 +21,7 @@ import os
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from functools import cache
+from itertools import islice
 
 from ciq_autotune.events import CarbEntry
 from ciq_autotune.settings import parse_pump_settings
@@ -45,8 +46,8 @@ _UPSERTS = (
 class _Feed(Store):
     """The store as a feed writes it: only rows that differ from the stored ones.
 
-    Each sync hands over again what it overlaps with the last one: the pump's history since a
-    day before its newest record, and half an hour of Dexcom's. The engine's upserts count
+    A sync can hand over again what is already stored: the day of pump history before its new
+    records, and readings whose last write failed. The engine's upserts count
     every write as new data, changed or not, and so made every saved answer out of date
     every five minutes (#152). Here a row that is already stored is left out, and a write
     with nothing left writes nothing."""
@@ -132,25 +133,31 @@ def pump_rows(records: list, tz: str) -> dict:
     return events_to_rows(pump_events(records))
 
 
-# Dexcom's readings are stored as this kind; the pump's are "EGV", as on the website.
+# The phone's readings (Dexcom's, or the pump's own as they arrived) are stored as this kind;
+# those of the pump's history are "EGV", as on the website.
 DEXCOM = "Dexcom"
 
-# The pump and Dexcom stamp one sensor reading on two clocks: on the S22 Dexcom's time is
-# about three minutes after the pump's (#57). A Dexcom reading less than this after the
-# pump's newest is taken as that same reading; the next one comes five minutes later.
-_SAME_READING = timedelta(minutes=4)
+# Two of the phone's readings less than this apart are copies of one sensor reading, as on the
+# phone (ReadingStore.SAME_READING_MS).
+_SAME_READING = timedelta(seconds=150)
 
 
-def _pump_reach(store: Store):
-    """The time up to which the pump's own readings cover, or None with none stored."""
-    row = store.conn.execute(
-        "SELECT MAX(t) FROM cgm_readings WHERE type IS NOT ?", (DEXCOM,)).fetchone()
-    return parse_t(row[0]) + _SAME_READING if row[0] else None
+def _pumps_own(t: str) -> str:
+    """SQL: whether the pump has the phone's reading timed ``t``, with or without a number.
+
+    The pump and Dexcom stamp one sensor reading on two clocks. Dexcom's time can be about three
+    minutes after the pump's (#57), so 4 minutes back finds the pump's copy and not the reading
+    before it. The engine shows no value for differing readings under 2 minutes apart, so the
+    2 minutes forward keep a phone reading out of the pump's next one."""
+    return (f"EXISTS (SELECT 1 FROM cgm_readings pump WHERE pump.type IS NOT '{DEXCOM}' "
+            f"AND pump.t > datetime({t}, '-4 minutes') AND pump.t < datetime({t}, '+2 minutes'))")
 
 
-def _delete_dexcom(store: Store, where: str, args: tuple) -> int:
+def _delete_dexcom(store: Store, where: str, args: tuple = ()) -> int:
+    """Delete the phone's readings ``where`` holds for, never a pump's; returns how many."""
     # The engine has no write that removes readings; this one goes through its own write
     # transaction and revision, as its upserts do, so the answers that read them are computed again.
+    where = f"type = '{DEXCOM}' AND {where}"
     with store._write_transaction():
         store.touched.update(t[:10] for (t,) in store.conn.execute(f"SELECT t FROM cgm_readings WHERE {where}", args))
         n = store.conn.execute(f"DELETE FROM cgm_readings WHERE {where}", args).rowcount
@@ -159,36 +166,54 @@ def _delete_dexcom(store: Store, where: str, args: tuple) -> int:
     return n
 
 
+def _delete_dexcom_at(store: Store, times) -> int:
+    return _delete_dexcom(store, f"t IN ({', '.join('?' * len(times))})", tuple(times))
+
+
 def record_pump_history(store_path: str, tz: str, records_json: str) -> str:
     """Write pump history records into the store. Returns the rows that were new or
     different per table, as JSON: none when the store held them all.
 
-    The pump's readings replace Dexcom's wherever they reach: the store keeps one line
-    per sensor, the pump's, as Tandem Source and the website have it (#57)."""
+    The pump's readings replace the phone's copies of them, and no other: the store keeps one
+    line per sensor, the pump's where it has one, as Tandem Source and the website have it (#57).
+    Every phone reading is compared, whichever rows changed: the move from the website stores
+    pump readings too, and a sync can stop before this delete (#194)."""
     rows = pump_rows(json.loads(records_json), tz)
     with _feeding(store_path) as store:
         written = {table: getattr(store, upsert)(rows[table]) for table, upsert in _UPSERTS}
-        reach = _pump_reach(store)
-        if rows["cgm"] and reach:
-            written["cgm"] += _delete_dexcom(store, "type = ? AND t < ?", (DEXCOM, format_t(reach)))
+        written["cgm"] += _delete_dexcom(store, _pumps_own("cgm_readings.t"))
     return json.dumps(written)
 
 
 def record_glucose(store_path: str, tz: str, readings_json: str) -> int:
-    """Write Dexcom readings ``[{"t": wall clock, "mgdl": ...}]`` past the pump's newest
-    reading; returns how many were new or different.
+    """Write the phone's readings ``[{"t": wall clock, "mgdl": ...}]``, in the order the phone
+    numbered them, wherever the pump has none; returns how many rows were new, different or removed.
 
-    They carry the line while the pump's history has not reached them, and give way to
-    the pump's when it does (``record_pump_history``). LOW and HIGH have no number
-    (``mgdl`` null), which the engine reads as no usable value, as it does for the pump's own.
+    They give way to the pump's reading of the same moment, whichever comes first
+    (``record_pump_history``). A better copy of a reading comes under its own time, so each
+    reading, stored or not, removes the store's other phone readings that are copies of it (#194).
+    LOW and HIGH have no number (``mgdl`` null), which the engine reads as no usable value, as it
+    does for the pump's own.
     """
     use_zone(tz)
+    readings = json.loads(readings_json)
+    in_time = sorted((parse_t(r["t"]), number) for number, r in enumerate(readings))
+    replaced = set()
+    for i, (t, number) in enumerate(in_time):
+        for later, other in islice(in_time, i + 1, None):
+            if later - t >= _SAME_READING:
+                break
+            replaced.add(min(number, other))
     with _feeding(store_path) as store:
-        reach = _pump_reach(store)
-        rows = [{"EventDateTime": r["t"], "Readings (CGM / BGM)": r["mgdl"], "Description": DEXCOM}
-                for r in json.loads(readings_json)
-                if reach is None or datetime.fromisoformat(r["t"]) >= reach]
-        return store.upsert_cgm(rows)
+        staying = {r["t"]: r["mgdl"] for number, r in enumerate(readings) if number not in replaced
+                   and not store.conn.execute(f"SELECT {_pumps_own('?1')}", (r["t"],)).fetchone()[0]}
+        written = store.upsert_cgm({"EventDateTime": t, "Readings (CGM / BGM)": mgdl, "Description": DEXCOM}
+                                   for t, mgdl in staying.items())
+        # Written first: a stop here leaves both copies, and the same readings come again.
+        copies = {found for t, _ in in_time for (found,) in store.conn.execute(
+            f"SELECT t FROM cgm_readings WHERE type = '{DEXCOM}' AND t > ? AND t < ?",
+            (format_t(t - _SAME_READING), format_t(t + _SAME_READING)))}
+        return written + _delete_dexcom_at(store, copies - staying.keys())
 
 
 def record_settings(store_path: str, tz: str, settings_json: str) -> int:
@@ -208,13 +233,9 @@ def record_settings(store_path: str, tz: str, settings_json: str) -> int:
 
 
 def forget_glucose(store_path: str, times_json: str) -> int:
-    """Remove readings stored at these wall-clock times (Dexcom's, written before #57 as
-    the pump's kind); returns how many."""
-    times = json.loads(times_json)
-    if not times:
-        return 0
+    """Remove the phone's readings stored at these wall-clock times; returns how many."""
     with _feeding(store_path) as store:
-        return _delete_dexcom(store, f"t IN ({', '.join('?' * len(times))})", tuple(times))
+        return _delete_dexcom_at(store, json.loads(times_json))
 
 
 def log_carbs(store_path: str, tz: str, wall_time: str, grams: float, note: str | None = None) -> int:
