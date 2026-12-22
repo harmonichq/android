@@ -20,14 +20,11 @@ class SuggestionsTest {
     private var readings = 0
     private var readWith: Pair<Oref0Inputs, Double?>? = null
     private var whileWorkingOut: () -> Unit = {}
-    /** What oref0 was asked, by the compare step only. */
-    private var asked = emptyList<Oref0Inputs>()
     private var ids = 0
     /** What the forecast gives: [units], or nothing to suggest under the smallest step. */
     private var forecast: () -> ForecastAnswer = { if (units < 0.05) none else amount((units * 100).roundToInt()) }
     private var workedOut = emptyList<Triple<Oref0Inputs, Double?, Boolean>>()
     private val s = Suggestions(
-        ask = { asked += it; answer() },
         carbsNeeded = { inputs, onBoard -> readings++; readWith = inputs to onBoard; whileWorkingOut(); carbs },
         workOut = { inputs, onBoard, carbsAsked -> workedOut += Triple(inputs, onBoard, carbsAsked); forecast() },
         newId = { "id${++ids}" },
@@ -88,15 +85,6 @@ class SuggestionsTest {
         assertEquals(listOf(Triple(readWith!!.first, 2.5, false)), workedOut)
         assertEquals(listOf(b), workedOut.single().first.boluses)
         assertEquals(live.forecast, read.forecast)
-    }
-
-    @Test fun aReadingNeverAsksOref0() {
-        for (c in listOf(noCarbs, needed(15), carbsFailed)) {
-            carbs = c
-            read()
-        }
-        assertEquals(3, readings)
-        assertEquals(emptyList<Oref0Inputs>(), asked)
     }
 
     /** Whether carbs are needed is not known, so no bolus is worked out; what was live is not left to deliver, and what was dismissed stays so. */
@@ -485,11 +473,6 @@ class SuggestionsTest {
         assertNull(s.live)
     }
 
-    private fun answer() = Oref0Suggestion(
-        smbUnits = 0.3, reason = "", eventualBg = 172.0, predictions = Predictions(null, null, null, null),
-        insulinReq = 0.62, bg = 142.0, iob = 2.45, cob = 0.0, informationalTempBasal = null, error = null, log = emptyList(),
-    )
-
     private fun read(m: Moment = moment()) = runBlocking { s.read(m) }
 
     /** Carbs needed: one run of back-to-back readings, its grams updating in place. */
@@ -552,46 +535,83 @@ class SuggestionsTest {
         assertEquals(15, s.carbs!!.grams)
     }
 
-    private fun compare(m: Moment, grams: Int = 0) = runBlocking { s.compare(m, grams) }
+    /** 10 g to the unit in the morning, 9 g from noon: it is 15:00. */
+    private val priced = inputs.copy(profile = PumpProfile(listOf(ProfileSegment(0, 1.0, 40.0, 10.0, 110.0), ProfileSegment(720, 1.0, 40.0, 9.0, 110.0)), 5.0))
+
+    private fun compared(m: Moment, grams: Int = 0) = s.compare(m, grams) as Comparison.Answer
+
+    private fun stillNeeded(units: Double) { forecast = { ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures.copy(stillNeeded = units)) } }
+
+    /** The Bolus panel's compare step (#123, #190): 45 g at 9 g to the unit is 5.00 U, and 1.25 U is still needed. */
+    @Test fun theCompareStepIsThePanelsCarbsAtTheCarbRatioPlusStillNeeded() {
+        stillNeeded(1.25)
+        val answer = compared(moment(inputs = priced), grams = 45)
+        assertEquals(6.25, answer.required, 1e-9)
+        assertEquals(9.0, answer.carbRatio, 0.0)
+        assertEquals(figures.copy(stillNeeded = 1.25), answer.figures)
+    }
+
+    @Test fun theCompareStepWithNoCarbsIsStillNeededAlone() {
+        stillNeeded(1.25)
+        assertEquals(1.25, compared(moment(inputs = priced), grams = 0).required, 0.0)
+    }
+
+    @Test fun theCompareStepWithNothingStillNeededIsTheCarbsAlone() {
+        stillNeeded(0.0)
+        assertEquals(5.0, compared(moment(inputs = priced), grams = 45).required, 1e-9)
+    }
 
     /**
-     * The Bolus panel's compare step (#123): oref0 is asked whatever the switch, Sleep, a busy bolus
-     * or a pending pre-bolus say, with the pump's last bolus counted, and the live suggestion and
-     * Carbs needed are left as they were.
+     * It answers whatever the switch, Sleep, a busy bolus or a pending pre-bolus say, with the pump's
+     * last bolus counted and its On board given, and leaves everything that stands as it was.
      */
-    @Test fun theCompareStepAsksWhateverTheSwitchSays() {
+    @Test fun theCompareStepAnswersWhateverTheSwitchSays() {
         val live = (at() as Change.Started).live
+        val standing = s.standing
         carbs = needed(15)
         val delivered = Bolus(now.minusSeconds(90), 0.3)
-        val off = moment(boluses = false, carbs = false, sleep = true, busy = true, preBolus = true, lastBolus = LastBolus.Delivered(delivered))
-        val answer = compare(off)!!
-        assertEquals(listOf(delivered), asked.single().boluses)
-        assertEquals(0.62, answer.insulinReq!!, 0.0)
+        compared(moment(boluses = false, carbs = false, sleep = true, busy = true, preBolus = true, lastBolus = LastBolus.Delivered(delivered), inputs = priced))
+        assertEquals(Triple(priced.copy(boluses = listOf(delivered)), 2.5, true), workedOut.last())
         assertEquals(live, s.live)
+        assertEquals(standing, s.standing)
         assertNull(s.carbs)
     }
 
-    /**
-     * The carbs on the panel are a meal eaten as oref0 is asked, for that ask only: the next ask
-     * without them, and the next reading, see only the history's.
-     */
-    @Test fun theCompareStepGivesOref0ThePanelsCarbsForThatAskOnly() {
-        val m = moment()
-        val history = m.inputs!!.carbs
-        compare(m, grams = 45)
-        assertEquals(history + Carbs(m.inputs!!.now, 45.0), asked.last().carbs)
-        compare(m, grams = 0)
-        assertEquals(history, asked.last().carbs)
-        compare(m, grams = 45)
-        at(m)
-        assertEquals(history, readWith!!.first.carbs)
+    /** They are priced, not eaten: neither rule is given them. */
+    @Test fun theCompareStepsCarbsReachNeitherRule() {
+        compared(moment(inputs = priced), grams = 45)
+        assertEquals(priced, readWith!!.first)
+        assertEquals(priced, workedOut.single().first)
     }
 
-    /** With nothing to work from, or no answer from the pump about its last bolus, oref0 is not asked. */
-    @Test fun theCompareStepCannotAskWithoutInputsOrTheLastBolus() {
-        assertNull(compare(moment(inputs = null)))
-        assertNull(compare(moment(lastBolus = LastBolus.Unknown)))
-        assertEquals(emptyList<Oref0Inputs>(), asked)
+    /** With nothing to work from, or no answer from either rule, there is no number. */
+    @Test fun theCompareStepSaysWhyThereIsNoAnswer() {
+        assertEquals(Comparison.Failed("Could not read the pump's history"), s.compare(moment(inputs = null), 45))
+        assertEquals(Comparison.Failed("Could not read the pump's history"), s.compare(moment(lastBolus = LastBolus.Unknown, inputs = priced), 45))
+        val old = priced.copy(glucose = listOf(Glucose(now.minusSeconds(601), 142.0)))
+        assertEquals(Comparison.Failed("No recent blood sugar number"), s.compare(moment(inputs = old), 45))
+        for (cause in ForecastAnswer.Cause.entries) {
+            forecast = { ForecastAnswer.NoAnswer(cause) }
+            assertEquals(Comparison.NoAnswer(cause), s.compare(moment(inputs = priced), 45))
+        }
+        carbs = carbsFailed
+        assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.FAILED, (carbsFailed as CarbsAnswer.NoAnswer).error), s.compare(moment(inputs = priced), 45))
+    }
+
+    /** With the rules themselves: the figures are the bolus rule's own, and 20 g eaten before the last level hour are still on board. */
+    @Test fun theCompareStepsFiguresAreTheBolusRulesOwn() {
+        val given = Bolus(now.minusSeconds(3600), 1.0)
+        val level = priced.copy(
+            glucose = (99 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) },
+            carbs = listOf(Carbs(now.minusSeconds(30), 20.0)),
+        )
+        val answer = Suggestions().compare(moment(lastBolus = LastBolus.Delivered(given), inputs = level), grams = 18) as Comparison.Answer
+        val rule = (ForecastSuggestion.at(level.copy(boluses = listOf(given)), 2.5, carbsAsked = false) as ForecastAnswer.None).figures!!
+        assertEquals(rule, answer.figures)
+        assertTrue(rule.stillNeeded > 0)
+        assertEquals(2.0 + rule.stillNeeded, answer.required, 1e-9)
+        assertEquals(20.0, answer.carbsOnBoard, 0.0)
+        assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING), Suggestions().compare(moment(inputs = level, onBoard = null), 18))
     }
 
     // --- What stands for the row and page on Now (#166) ---

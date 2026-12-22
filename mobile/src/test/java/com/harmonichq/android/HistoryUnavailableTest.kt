@@ -16,8 +16,7 @@ import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.history.HistoryFile.State
 import com.harmonichq.history.HistoryFile.Why
-import com.harmonichq.oref.Oref0Suggestion
-import com.harmonichq.oref.Predictions
+import com.harmonichq.oref.Comparison
 import com.jwoglom.controlx2.CommService
 import com.jwoglom.controlx2.DataStore
 import com.jwoglom.controlx2.MainActivity
@@ -330,7 +329,7 @@ class HistoryUnavailableTest {
             db.execSQL("insert into bolus_events values (5, ?, 2.0, 0, 2.0)", arrayOf(wall(now - Duration.ofHours(3))))
             db.execSQL("insert into profile_settings values (?, '[[0, 1.0, 50, 10, 120]]', 300, 1, 1)", arrayOf(wall(now - Duration.ofDays(1))))
         }
-        // Measured all along since before the oldest record oref0 counts, so each can be dated.
+        // Measured all along since before the oldest record the advisor counts, so each can be dated.
         for (min in 780L downTo 0 step 10) (now - Duration.ofMinutes(min)).let { HarmonicData.pumpClockRead(context, pumpTime(it), it) }
         com.harmonichq.glucose.Glucose.fromPump(context, (0..140).map { com.harmonichq.glucose.GlucoseReading((now - Duration.ofMinutes(5L * it)).toEpochMilli(), 200, null) })
     }
@@ -344,17 +343,10 @@ class HistoryUnavailableTest {
         HistoryLogItem(5, BadHistory.SID, 20, com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog(it, 5, 3, 77, 2f, 2f, 2f).cargo, it, LocalDateTime.now())
     }
 
-    /** oref0's engine does not load in these tests; a stand-in answers with the glucose it is given. */
-    private fun oref0EchoesGlucose() {
-        HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources(ask = {
-            Oref0Suggestion(0.0, "", null, Predictions(null, null, null, null), null, it.glucose.maxBy { g -> g.time }.mgdl, null, null, null, null, emptyList())
-        }))
-    }
-
-    /** What the advisor answers the Bolus panel, with the pump giving its time and saying it has given no bolus. */
+    /** What the advisor answers the Bolus panel, with the pump giving its time and its On board and saying it has given no bolus. */
     private fun ask() = runBlocking {
         val answer = async(Dispatchers.Default) { HarmonicSuggestions.compare(context, 0) }
-        repeat(4) { delay(100); HarmonicData.pumpClockRead(context, pumpTime(Instant.now()), Instant.now()); HarmonicSuggestions.onPumpMessage(LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)) }
+        repeat(4) { delay(100); HarmonicData.pumpClockRead(context, pumpTime(Instant.now()), Instant.now()); HarmonicSuggestions.onPumpMessage(LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)); HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 0, 1)) }
         answer.await()
     }
 
@@ -371,34 +363,32 @@ class HistoryUnavailableTest {
             runBlocking { repo.insert(bolusRecord()) }
             BadHistory.fetched()
             stored(true)
-            oref0EchoesGlucose()
-            val answer = ask()
-            assertNull(answer.exceptionOrNull())
-            assertEquals(200.0, answer.getOrThrow().bg!!, 0.1)
+            HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
+            assertEquals(200.0, (ask() as Comparison.Answer).figures.bloodSugar, 0.1)
 
             stored(false)
-            assertEquals("Could not read the pump's history", ask().exceptionOrNull()?.message)
+            assertEquals(Comparison.Failed("Could not read the pump's history"), ask())
 
             // A record that could not be stored, then could: refused until a sync after it.
             stored(true)
             val db = HistoryLogDatabase.getDatabase(context)
             bad.diskFull(db, true)
             assertThrows(SQLiteException::class.java) { runBlocking { repo.insert(record(1, 200_000)) } }
-            assertEquals("Could not read the pump's history", ask().exceptionOrNull()?.message)
+            assertEquals(Comparison.Failed("Could not read the pump's history"), ask())
             bad.diskFull(db, false)
             runBlocking { repo.insert(record(1, 26)) }
             BadHistory.fetched()
             assertEquals(State.Open(), HistoryFile.state.value)
-            assertEquals("Could not read the pump's history", ask().exceptionOrNull()?.message)
+            assertEquals(Comparison.Failed("Could not read the pump's history"), ask())
             stored(true)
-            assertNull(ask().exceptionOrNull())
+            assertTrue(ask() is Comparison.Answer)
 
             BadHistory.newProcess()
             bad.file.delete()
             bad.newer()
             runBlocking { repo.getCount(BadHistory.SID).first() }
             stored(true)
-            assertEquals("Could not read the pump's history", ask().exceptionOrNull()?.message)
+            assertEquals(Comparison.Failed("Could not read the pump's history"), ask())
         } finally {
             com.harmonichq.bolus.ControlX2PumpLink.detach()
         }

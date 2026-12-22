@@ -109,6 +109,21 @@ sealed interface Standing {
  */
 data class Reading(val bolus: Change, val carbs: CarbsChange, val forecast: ForecastAnswer? = null)
 
+/** What the Bolus panel's compare step gets from [Suggestions.compare]. */
+sealed interface Comparison {
+    /**
+     * [required] is the insulin for the panel's carbs, at [carbRatio], plus Still needed, in units. [figures] is what
+     * the bolus rule worked out, and [carbsOnBoard] the grams from earlier meals, without the panel's.
+     */
+    data class Answer(val required: Double, val carbRatio: Double, val carbsOnBoard: Double, val figures: ForecastAnswer.Figures) : Comparison
+
+    /** There was nothing to work from: [why]. */
+    data class Failed(val why: String) : Comparison
+
+    /** It could not be worked out. [error] is set for [ForecastAnswer.Cause.FAILED]. */
+    data class NoAnswer(val cause: ForecastAnswer.Cause, val error: Exception? = null) : Comparison
+}
+
 /** What a reading did to the live suggestion. */
 sealed interface Change {
     /** A run began: the one moment that alerts. */
@@ -134,8 +149,7 @@ sealed interface Change {
  * a suggestion is quiet: shown on Now with no notification.
  *
  * Carbs needed ([carbs], [read]) is a run while readings ask for carbs, with the same pauses,
- * dismissed the same way. A bolus starting does not withdraw it. oref0 is asked only by the Bolus
- * panel's [compare].
+ * dismissed the same way. A bolus starting does not withdraw it.
  *
  * What was worked out stands in [standing] until the next one, a bolus, or [expire]: [goodFor] after
  * the reading it used, or once the pump is not connected, it and both runs end, when
@@ -147,7 +161,6 @@ sealed interface Change {
  * while [read] works a reading out.
  */
 class Suggestions(
-    private val ask: suspend (Oref0Inputs) -> Oref0Suggestion,
     /** From the inputs and the pump's On board figure. */
     private val carbsNeeded: (Oref0Inputs, Double?) -> CarbsAnswer = CarbsRequired::at,
     /** From the inputs, the pump's On board figure, and whether the reading asks for carbs. */
@@ -238,9 +251,13 @@ class Suggestions(
         if (!m.pumpConnected || m.preBolus) return Standing.None
         if (m.bolusBusy || m.bolusesStarted?.let { it != bolusStarts.get() } == true) return Standing.BolusRunning
         val inputs = m.inputs
-        if (!m.clear || inputs == null) return Standing.Failed(m.now, m.unread ?: "Could not read the pump's history")
-        val used = inputs.glucose.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor }
-            ?: return Standing.Failed(m.now, "No recent blood sugar number")
+        if (!m.clear || inputs == null) return Standing.Failed(m.now, m.unread ?: NO_HISTORY)
+        return workedOut(m, inputs) ?: Standing.Failed(m.now, NO_READING)
+    }
+
+    /** Carbs needed and the bolus from [inputs], with the pump's last bolus counted; null with no reading in the last [goodFor]. */
+    private fun workedOut(m: Moment, inputs: Oref0Inputs): Standing.Answered? {
+        val used = inputs.glucose.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor } ?: return null
         val counted = inputs.counting(m.lastBolus)
         val needed = carbsNeeded(counted, m.onBoard)
         val forecast = when (needed) {
@@ -288,17 +305,28 @@ class Suggestions(
     }
 
     /**
-     * The Bolus panel's compare step (#123): oref0's answer now, whatever the switch, Sleep, a bolus
-     * busy or a pre-bolus pending say, with the pump's last bolus counted as [read] counts it. Null,
-     * with oref0 not asked, without inputs or an answer from the pump about its last bolus. The
-     * panel's [grams] are a meal eaten as oref0 is asked, so its insulin required covers the same
-     * meal as the pump's dose. It changes neither the live suggestion nor Carbs needed.
+     * The Bolus panel's compare step (#123): Still needed now, as [read] works it out, plus the panel's
+     * [grams] at the carb ratio in force, whatever the switch, Sleep, a bolus busy or a pre-bolus
+     * pending say. The grams are only priced: the forecast and the carbs on board never see them. The
+     * live suggestion, Carbs needed and [standing] are left as they were.
      */
-    suspend fun compare(moment: Moment, grams: Int): Oref0Suggestion? {
-        val inputs = moment.inputs ?: return null
-        if (moment.lastBolus == LastBolus.Unknown) return null
-        val meal = if (grams > 0) inputs.copy(carbs = inputs.carbs + Carbs(inputs.now, grams.toDouble())) else inputs
-        return ask(meal.counting(moment.lastBolus))
+    fun compare(moment: Moment, grams: Int): Comparison {
+        val inputs = moment.inputs
+        if (inputs == null || moment.lastBolus == LastBolus.Unknown) return Comparison.Failed(NO_HISTORY)
+        val said = workedOut(moment, inputs) ?: return Comparison.Failed(NO_READING)
+        val figures = when (val f = said.forecast) {
+            is ForecastAnswer.Amount -> f.figures
+            is ForecastAnswer.None -> f.figures
+            is ForecastAnswer.NoAnswer -> return Comparison.NoAnswer(f.cause, f.error)
+        }
+        val carbsOnBoard = when (val c = said.carbs) {
+            is CarbsAnswer.Needed -> c.carbsOnBoard
+            is CarbsAnswer.None -> c.carbsOnBoard
+            is CarbsAnswer.NoAnswer -> null
+        }
+        val carbRatio = Scheduled.at(inputs.now, inputs.profile)?.carbRatio
+        if (figures == null || carbsOnBoard == null || carbRatio == null) return Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
+        return Comparison.Answer(grams / carbRatio + figures.stillNeeded, carbRatio, carbsOnBoard, figures)
     }
 
     /** Carbs are needed while Carbs is [on], and none needed clears a dismissal. No [answer], or one that could not be worked out, keeps it. */
@@ -416,6 +444,9 @@ class Suggestions(
     companion object {
         /** The pump's smallest bolus step: a suggestion is 0.05 U or more. */
         const val MIN_HUNDREDTHS = 5
+
+        private const val NO_HISTORY = "Could not read the pump's history"
+        private const val NO_READING = "No recent blood sugar number"
 
         /** Readings this close, at five minutes each, have one missing between them at most. */
         private val ONE_MISSED: Duration = Duration.ofMinutes(12)

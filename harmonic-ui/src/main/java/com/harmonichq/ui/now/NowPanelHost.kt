@@ -190,36 +190,36 @@ private fun NotTakenOff(hundredths: Int, modifier: Modifier) {
 }
 
 /**
- * Bolus, second step (#123): the pump beside oref0, four rows, as the first step's Next left them;
- * oref0's cells turn while it works, and its error goes under the table. Then the dose, which he
- * can type over, and Next. Nothing of oref0's is ever the dose. With Correction off, the pump's Blood
+ * Bolus, second step (#123): the pump beside Harmonic, four rows, as the first step's Next left them;
+ * Harmonic's cells turn while it works, and its error goes under the table. Then the dose, which he
+ * can type over, and Next. Nothing of Harmonic's is ever the dose. With Correction off, the pump's Blood
  * sugar and On board read "not used", in red below 70 (#165).
  */
 @Composable
 private fun ColumnScope.Compare(panels: NowPanels) {
     val q = panels.recap ?: return
-    val o = panels.oref0
-    val waiting = o == null
-    val answered = o?.takeIf { it.error == null }
+    val h = panels.harmonic
+    val waiting = h == null
+    val answered = h?.takeIf { it.error == null }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp)) {
         Spacer(Modifier.weight(1f))
         Text("Pump", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(CompareColumn))
-        Text("oref0", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(CompareColumn))
+        Text("Harmonic", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(CompareColumn))
     }
     val target = if (panels.recapKind == Kind.PreBolus) panels.recapTarget else q.target
     val notUsed = "not used".takeIf { panels.recapCorrectionOff }
     val low = notUsed != null && (q.bloodSugar ?: NowModel.LOW_UNDER) < NowModel.LOW_UNDER
     CompareRow("Blood sugar", Figure(panels.recapBloodSugar.orEmpty(), null, notUsed ?: "target $target", low), waiting,
-        answered?.let { a -> Figure(a.bg?.toString().orEmpty(), null, a.headingTo?.let { "heading to $it" }) })
+        answered?.let { a -> Figure(a.bloodSugar?.toString().orEmpty(), null, a.lowest?.let { "heading to $it" }) })
     CompareRow("On board", Figure(panels.recapOnBoard?.let { NowModel.decimal(it, 2) }.orEmpty(), "U", notUsed, low), waiting,
-        answered?.let { a -> Figure(a.onBoard?.let(NowModel::hundredths).orEmpty(), "U") })
+        answered?.let { a -> Figure(a.bolusInsulinActing?.let(NowModel::hundredths).orEmpty(), "U") })
     CompareRow("Carbs", Figure(q.carbs.toString(), "g"), waiting,
         answered?.let { a -> Figure(a.carbsOnBoard?.toString().orEmpty(), "g", "on board") })
     CompareRow("Insulin", Figure(NowModel.hundredths(panels.calculated), "U"), waiting,
         answered?.let { a -> Figure(a.required?.let(NowModel::hundredths).orEmpty(), "U", "required") }, rule = false)
-    o?.error?.let { e ->
+    h?.error?.let { e ->
         Text(
             e,
             style = HarmonicType.Secondary.copy(fontSize = 14.sp, color = HarmonicColors.Amber),
@@ -239,9 +239,9 @@ private val CompareColumn = 104.dp
 /** One value in the compare table: its number, its unit quieter, and a word under it, red when it is a [warning]. */
 private class Figure(val number: String, val unit: String?, val under: String? = null, val warning: Boolean = false)
 
-/** One row of the compare table: what, the pump's figure, and oref0's, or a turning ring while it works. */
+/** One row of the compare table: what, the pump's figure, and Harmonic's, or a turning ring while it works. */
 @Composable
-private fun CompareRow(name: String, pump: Figure, waiting: Boolean, oref0: Figure?, rule: Boolean = true) {
+private fun CompareRow(name: String, pump: Figure, waiting: Boolean, harmonic: Figure?, rule: Boolean = true) {
     Row(Modifier.fillMaxWidth().height(52.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f), maxLines = 1)
         FigureCell(pump)
@@ -249,8 +249,8 @@ private fun CompareRow(name: String, pump: Figure, waiting: Boolean, oref0: Figu
             Box(Modifier.width(CompareColumn), contentAlignment = Alignment.CenterEnd) {
                 CircularProgressIndicator(Modifier.size(16.dp), color = HarmonicColors.Meta, trackColor = HarmonicColors.Rule, strokeWidth = 2.dp)
             }
-        } else if (oref0 != null) {
-            FigureCell(oref0)
+        } else if (harmonic != null) {
+            FigureCell(harmonic)
         } else {
             Spacer(Modifier.width(CompareColumn))
         }

@@ -33,7 +33,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
 /**
- * The Bolus panel's compare step (#123), through Now: the pump's numbers beside oref0's, asked fresh
+ * The Bolus panel's compare step (#123), through Now: the pump's numbers beside Harmonic's, asked fresh
  * each time the step opens, then the dose box. On the fake pump's calculator (target 110, 1 U per
  * 34, 1 U per 10 g, 0.80 U on board), 45 g at 212 is the design's 6.70 U. Every value is made up.
  */
@@ -82,7 +82,7 @@ class BolusCompareTest {
     }
 
     @Test
-    fun oref0IsAskedEachTimeTheCompareStepOpens() {
+    fun harmonicIsAskedEachTimeTheCompareStepOpens() {
         val link = open()
         compare()
         assertEquals(listOf(45), link.asked)
@@ -101,16 +101,16 @@ class BolusCompareTest {
     }
 
     @Test
-    fun thePumpAndOref0SideBySideThenTheOfferedDose() {
+    fun thePumpAndHarmonicSideBySideThenTheOfferedDose() {
         val link = open()
         compare()
-        rule.onNodeWithText("oref0").assertIsDisplayed()
+        rule.onNodeWithText("Harmonic").assertIsDisplayed()
         rule.onNodeWithText("target 110").assertIsDisplayed()
         rule.onNodeWithText("heading to 168").assertIsDisplayed()
         rule.onNodeWithText("1.12", substring = true).assertIsDisplayed()
         rule.onNodeWithText("required").assertIsDisplayed()
         rings().assertCountEquals(0)
-        // oref0's insulin required (2.10) never fills the dose: the box holds the calculator's 6.70.
+        // Harmonic's insulin required (2.10) never fills the dose: the box holds the calculator's 6.70.
         field("Bolus").assert(hasText("6.70"))
         rule.onNodeWithText("Next").performClick()
         settle()
@@ -120,32 +120,32 @@ class BolusCompareTest {
         val kept = link.compared.single()
         assertEquals(670, kept.offered)
         assertNull(kept.typed)
-        assertEquals(answered(), kept.oref0)
+        assertEquals(answered(), kept.harmonic)
         assertEquals(45 to 212, kept.quote.carbs to kept.quote.bloodSugar)
     }
 
     @Test
-    fun whileOref0WorksEachCellTurnsAndNextStaysOffered() {
+    fun whileHarmonicWorksEachCellTurnsAndNextStaysOffered() {
         val link = open()
-        link.oref0Hold = CompletableDeferred()
+        link.harmonicHold = CompletableDeferred()
         compare()
         rings().assertCountEquals(4)
         rule.onNodeWithText("heading to 168").assertDoesNotExist()
         rule.onNodeWithText("Next").assertIsEnabled().performClick()
         settle()
         // An answer that comes once the confirm step is up changes nothing kept.
-        link.oref0Hold!!.complete(Unit)
+        link.harmonicHold!!.complete(Unit)
         settle()
         rule.onNodeWithText("Deliver").performClick()
         rule.waitForIdle()
-        assertNull(link.compared.single().oref0)
+        assertNull(link.compared.single().harmonic)
     }
 
     @Test
-    fun oref0sErrorShowsUnderTheTableAndNextStaysOffered() {
+    fun harmonicsErrorShowsUnderTheTableAndNextStaysOffered() {
         val link = open()
-        val error = Oref0Answer("o1", error = "Could not read the pump's clock")
-        link.oref0 = { error }
+        val error = HarmonicAnswer("o1", error = "Could not read the pump's clock")
+        link.harmonic = { error }
         compare()
         rule.onNodeWithText("Could not read the pump's clock").assertIsDisplayed()
         rule.onNodeWithText("heading to", substring = true).assertDoesNotExist()
@@ -155,23 +155,23 @@ class BolusCompareTest {
         settle()
         rule.onNodeWithText("Deliver").performClick()
         rule.waitForIdle()
-        assertEquals(error, link.compared.single().oref0)
+        assertEquals(error, link.compared.single().harmonic)
     }
 
     @Test
     fun anAnswerFromAnEarlierOpeningIsNeverShown() {
         val link = open()
         val first = CompletableDeferred<Unit>()
-        link.oref0Hold = first
+        link.harmonicHold = first
         compare()
         back()
-        link.oref0Hold = CompletableDeferred()
+        link.harmonicHold = CompletableDeferred()
         rule.onNodeWithText("Next").performClick()
         settle()
         first.complete(Unit)
         settle()
         rings().assertCountEquals(4)
-        link.oref0Hold!!.complete(Unit)
+        link.harmonicHold!!.complete(Unit)
         settle()
         rings().assertCountEquals(0)
         rule.onNodeWithText("heading to 168").assertIsDisplayed()

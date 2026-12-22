@@ -32,15 +32,14 @@ import com.harmonichq.oref.CarbsChange
 import com.harmonichq.oref.CarbsLive
 import com.harmonichq.oref.CarbsRequired
 import com.harmonichq.oref.Change
+import com.harmonichq.oref.Comparison
 import com.harmonichq.oref.LastBolus
 import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.ForecastSuggestion
 import com.harmonichq.oref.Live
 import com.harmonichq.oref.Moment
-import com.harmonichq.oref.Oref0
 import com.harmonichq.oref.Oref0History
 import com.harmonichq.oref.Oref0Inputs
-import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.oref.PumpLog
 import com.harmonichq.oref.Reading
@@ -118,7 +117,6 @@ object HarmonicSuggestions {
 
     private val lock = Mutex()
     private var scope: CoroutineScope? = null
-    private var oref0: Oref0? = null
     private var appContext: Context? = null
 
     /** What this works from: the app's own, or a test's after [useForTesting]. */
@@ -130,7 +128,6 @@ object HarmonicSuggestions {
         val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
         val log: (Context) -> PumpLog = AdvisorHistory::log,
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<Oref0Inputs> = AdvisorHistory::inputs,
-        val ask: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
         val carbsNeeded: (Oref0Inputs, Double?) -> CarbsAnswer = CarbsRequired::at,
         val workOut: (Oref0Inputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
     )
@@ -138,7 +135,6 @@ object HarmonicSuggestions {
     private var outside = Sources()
     private var suggestions = suggestions()
     private fun suggestions() = Suggestions(
-        ask = { outside.ask(it) },
         carbsNeeded = { inputs, onBoard -> outside.carbsNeeded(inputs, onBoard) },
         workOut = { inputs, onBoard, carbsAsked -> outside.workOut(inputs, onBoard, carbsAsked) },
         goodFor = Duration.ofMillis(ForecastNow.GOOD_FOR_MS),
@@ -388,37 +384,40 @@ object HarmonicSuggestions {
             },
             // One started while the pump and the store were read throws the answer away.
             bolusesStarted = startsBefore,
-            onBoard = onBoard?.takeIf { it.second >= asked }?.first,
+            onBoard = onBoardSince(asked),
         ).let { m ->
             // The store is read only when its inputs would be used.
             if (!m.clear || clock == null) return@let m
             withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }
-                .fold({ m.copy(inputs = it) }, { m.copy(unread = it.message ?: "Could not read the pump's history") })
+                .fold({ m.copy(inputs = it) }, { m.copy(unread = it.message ?: NO_HISTORY) })
         }
     }
 
     /**
-     * oref0's answer now, for the Bolus panel's compare step (#123): the pump asked first, as at a
+     * Harmonic's own figure now, for the Bolus panel's compare step (#123): the pump asked first, as at a
      * reading, whatever the Suggestions switches say and also while a pre-bolus is pending, with the
-     * pump's last bolus counted and the panel's [grams] eaten now. It shows nothing and records nothing. A failure says, in its
-     * message, what could not be read; oref0's own error comes back in its answer.
+     * pump's last bolus counted and the panel's [grams] priced at the carb ratio. It shows nothing and records
+     * nothing. With nothing to work from, it says what could not be read.
      */
-    suspend fun compare(context: Context, grams: Int): Result<Oref0Suggestion> {
+    suspend fun compare(context: Context, grams: Int): Comparison {
         val app = context.applicationContext
         val settings = Settings.of(app).settings
         val asked = outside.now().toEpochMilli()
         askPump(app, asked)
         val now = outside.now()
-        val clock = clock(app, asked) ?: return cannot(NO_CLOCK)
+        val clock = clock(app, asked) ?: return Comparison.Failed(NO_CLOCK)
         val last = lastBolusSince(app, asked, clock, now)
-        if (last == LastBolus.Unknown) return cannot(NO_LAST_BOLUS)
-        val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrElse { return Result.failure(it) }
-        val moment = Moment(now, settings.boluses, settings.carbs, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
-        val answer = lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams) } }
-        return answer?.let { Result.success(it) } ?: cannot("Could not read the pump's history")
+        if (last == LastBolus.Unknown) return Comparison.Failed(NO_LAST_BOLUS)
+        val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrElse { return Comparison.Failed(it.message ?: NO_HISTORY) }
+        val moment = Moment(
+            now, settings.boluses, settings.carbs, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false,
+            lastBolus = last, inputs = inputs, onBoard = onBoardSince(asked),
+        )
+        return lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams) } }
     }
 
-    private fun cannot(why: String) = Result.failure<Oref0Suggestion>(IllegalStateException(why))
+    /** The pump's own On board, as it answered since [asked]; null without an answer. */
+    private fun onBoardSince(asked: Long) = onBoard?.takeIf { it.second >= asked }?.first
 
     /** The pump's clock, measured since [asked] (#86); null without an answer, and nothing is worked out. */
     private fun clock(app: Context, asked: Long) =
@@ -456,8 +455,6 @@ object HarmonicSuggestions {
         val b = outside.requests(app)?.current() ?: return false
         return b.running || b.outcome in setOf(Outcome.SENDING, Outcome.NO_ANSWER, Outcome.CANCELING, Outcome.CANCEL_NO_ANSWER)
     }
-
-    private suspend fun oref0(): Oref0 = oref0 ?: Oref0.start().also { oref0 = it }
 
     /** The run whose notification has been posted, so one that was quiet alerts when Sleep ends. */
     @Volatile private var notifiedRun: String? = null
@@ -522,23 +519,27 @@ object HarmonicSuggestions {
 
     /** One line of the run's record: what happened, the amount, and the forecast it came from. */
     private fun record(app: Context, kind: String, live: Live, more: JSONObject.() -> Unit = {}) = runCatching {
-        val f = live.forecast.figures
         SuggestionRecord.append(app, JSONObject().apply {
             put("t", outside.now().toEpochMilli())
             put("run", live.runId)
             put("id", live.id)
             put("kind", kind)
             put("hundredths", live.hundredths)
-            put("lowest", f.lowest)
-            put("stillNeeded", f.stillNeeded)
-            put("bolusInsulinActing", f.bolusInsulinActing)
-            put("line", JSONArray(f.line))
-            put("bloodSugar", f.bloodSugar)
-            put("target", f.target)
-            put("correctionFactor", f.correctionFactor)
+            putFigures(live.forecast.figures)
             more()
         })
     }.onFailure { Timber.e(it, "HarmonicSuggestions: not recorded") }
+
+    /** What the bolus rule worked out, as every line of the record names it. */
+    internal fun JSONObject.putFigures(f: ForecastAnswer.Figures) {
+        put("lowest", f.lowest)
+        put("stillNeeded", f.stillNeeded)
+        put("bolusInsulinActing", f.bolusInsulinActing)
+        put("line", JSONArray(f.line))
+        put("bloodSugar", f.bloodSugar)
+        put("target", f.target)
+        put("correctionFactor", f.correctionFactor)
+    }
 
     /** What a reading did to Carbs needed, kept and shown as a suggestion is. */
     private fun carbs(app: Context, change: CarbsChange) {
@@ -682,6 +683,7 @@ object HarmonicSuggestions {
     private fun units(h: Int) = java.math.BigDecimal(h).movePointLeft(2).setScale(2).toPlainString()
 
     private const val NO_CLOCK = "Could not read the pump's clock"
+    private const val NO_HISTORY = "Could not read the pump's history"
     private const val NO_LAST_BOLUS = "Could not read the pump's last bolus"
     /** How often what has turned old is looked for while the phone is awake. */
     private const val EXPIRE_EVERY_MS = 30_000L

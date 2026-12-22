@@ -159,7 +159,7 @@ Connor decided on 2026-12-21 that there is none: these are not automated doses, 
 
 ### What stays oref0's
 
-The Bolus panel's comparison column, and nothing else. oref0 is asked when that step opens, and not at a reading.
+Nothing in the running app. The Bolus panel's comparison column was the last to ask it, until issue #190 ("ADR 190", below).
 
 ## Evidence
 
@@ -255,7 +255,7 @@ ADR 177 left oref0 two jobs at a reading: Carbs needed, which also decides wheth
 
 ## Decision
 
-At each reading Harmonic works out Carbs needed, then the bolus, both from its own forecast. oref0 is not asked.
+At each reading Harmonic works out Carbs needed, then the bolus, both from its own forecast. The Bolus panel's comparison column shows Harmonic's own figure too. Nothing in the running app asks oref0.
 
 ### Carbs needed
 
@@ -283,6 +283,12 @@ None are counted when the readings of the last 45 minutes make fewer than four p
 
 The same figure is on the Forecast row and page and in the record.
 
+### The Bolus panel's comparison
+
+The column's figure is the carbs entered over the carb ratio in force, plus Still needed as the bolus rule works it out when the step opens, with the pump's On board asked for then. The carbs are only priced: they are not given to the forecast or to `CarbsOnBoard`. Its other figures are what the rule used: the blood sugar, the lowest point of the line, the bolus insulin still acting, and the carbs on board from earlier meals. With no reading in the last ten minutes, or no answer from the rule, the column gives the reason and no number.
+
+The column is display only. It never fills, changes or sends a dose.
+
 ### What is not carried over
 
 Three details of how oref0 counts carbs and insulin on board:
@@ -298,3 +304,4 @@ Three details of how oref0 counts carbs and insulin on board:
 * Just after the basal rate changes with the time of day, the grams can differ from oref0's: it uses the rate of an earlier time (`determine-basal/cob.js` line 144), and Harmonic the rate in force now, as for the bolus.
 * The pump's On board also counts basal against the profile, and is larger than oref0's. The starting figure is lower for it.
 * The record's lines for Carbs needed changed names: `headingTo`, `bloodSugar`, `onBoard`, `carbsOnBoard` and what else it used, in place of oref0's `eventualBg`, `bg`, `iob`, `cob` and `reason`.
+* The line kept with a bolus sent from the Bolus panel carries Harmonic's figures under `harmonic`, in place of `oref0`.

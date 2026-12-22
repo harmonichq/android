@@ -12,7 +12,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.now.FakeNow
-import com.harmonichq.ui.now.Oref0Answer
+import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
 import com.harmonichq.ui.now.inRange
@@ -51,7 +51,7 @@ class BolusCorrectionPictureTests {
     @Test fun entry_preBolus() = panel(212) { rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick() }
     @Test fun entry_finish_off() = panel(142, finish = true) { correctionOff() }
 
-    // Step two, the comparison with oref0.
+    // Step two, the comparison with Harmonic.
     @Test fun compare_aboveTarget_off() = panel(212) { correctionOff(); next() }
     @Test fun compare_belowTarget_on() = panel(96) { next() }
     @Test fun compare_below70_off() = panel(62) { correctionOff(); next() }
@@ -85,8 +85,8 @@ class BolusCorrectionPictureTests {
         field("Bolus").performTextInput(units)
     }
 
-    /** Made up: 12 g earlier plus the 45 g entered, and nothing required while low. */
-    private fun oref0(bg: Int?) = Oref0Answer("o1", bg = bg, headingTo = bg?.plus(66), onBoard = 112, carbsOnBoard = 57, required = when { bg == null || bg < 70 -> 0; bg < 110 -> 80; else -> 410 })
+    /** Made up to fill the column as the locked pictures do; not what the rule would say for 45 g. */
+    private fun harmonic(bg: Int?) = HarmonicAnswer("o1", bloodSugar = bg, lowest = bg?.plus(66), bolusInsulinActing = 112, carbsOnBoard = 57, required = when { bg == null || bg < 70 -> 0; bg < 110 -> 80; else -> 410 })
 
     /** The panel over Now with 45 g in it, at [bg] or with no reading; then [act]. */
     private fun panel(bg: Int?, finish: Boolean = false, act: () -> Unit = {}) {
@@ -94,7 +94,7 @@ class BolusCorrectionPictureTests {
         val onBoard = if (finish) 3.40 else 0.80
         val link = FakeNow(inRange().copy(readings = readings, preBolus = if (finish) pending() else null))
         link.onBoard = onBoard
-        link.oref0 = { oref0(bg) }
+        link.harmonic = { harmonic(bg) }
         rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = onBoard)), now = link) }
         rule.onNodeWithText(if (finish) "Finish" else "Bolus").performClick()
         field("Carbs").performTextInput("45")

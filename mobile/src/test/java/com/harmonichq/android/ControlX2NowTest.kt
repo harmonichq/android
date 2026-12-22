@@ -9,14 +9,12 @@ import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.oref.CarbsAnswer
+import com.harmonichq.oref.Comparison
 import com.harmonichq.oref.ForecastAnswer
-import com.harmonichq.oref.Oref0Suggestion
-import com.harmonichq.oref.Predictions
 import com.harmonichq.oref.Standing
-import com.harmonichq.oref.TempBasal
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
-import com.harmonichq.ui.now.Oref0Answer
+import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -61,7 +59,7 @@ class ControlX2NowTest {
     private val carbLog = mutableListOf<Pair<Long, Int>>()
     private var carbLogFails = false
 
-    private var oref0: suspend () -> Result<Oref0Suggestion> = { Result.success(suggestion()) }
+    private var harmonic: suspend () -> Comparison = { answer }
     private var standing: Standing = Standing.None
     private var standingAsked = 0
     private val askedGrams = mutableListOf<Int>()
@@ -71,20 +69,18 @@ class ControlX2NowTest {
     private val now by lazy {
         ControlX2Now(context, boluses, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
-            oref0 = { askedGrams += it; oref0() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
+            harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it })
     }
 
-    /** oref0's answer, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
-    private fun suggestion(error: String? = null) = Oref0Suggestion(
-        smbUnits = 0.3, reason = "made up", eventualBg = 168.0,
-        predictions = Predictions(listOf(212.0, 200.0), null, listOf(212.0, 190.0), null),
-        insulinReq = 2.1, bg = 212.0, iob = 1.12, cob = 12.0, informationalTempBasal = TempBasal(1.5, 30.0),
-        error = error, log = listOf("made up"), carbsReq = null,
+    /** Harmonic's answer, made up: 45 g at 10 g to the unit and 0.60 U still needed, from 212 going down to 168, with 1.12 U acting and 12 g on board. */
+    private val answer = Comparison.Answer(
+        required = 5.1, carbRatio = 10.0, carbsOnBoard = 12.0,
+        figures = ForecastAnswer.Figures(168.0, 0.6, 1.12, listOf(200.0, 168.0), 212.0, 110.0, 34.0, atMaxOnBoard = false, bolusWait = false),
     )
 
     /** The design's bolus as the compare step leaves it: 45 g at 212, 6.70 U offered. */
-    private fun compared(oref0: Oref0Answer?, typed: Int? = null) =
-        Compared(Quote.of(45, 212, 6.7, 4.5, 3.0, 10_000, 110, 34), 670, typed, oref0, correction = true)
+    private fun compared(harmonic: HarmonicAnswer?, typed: Int? = null) =
+        Compared(Quote.of(45, 212, 6.7, 4.5, 3.0, 10_000, 110, 34), 670, typed, harmonic, correction = true)
 
     @Test
     fun oneNowOutlivesRotation() {
@@ -204,27 +200,31 @@ class ControlX2NowTest {
     // --- The compare step (#123) ---
 
     @Test
-    fun oref0sAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
-        val shown = now.askOref0(45)
-        assertEquals("oref0 is asked with the panel's carbs", listOf(45), askedGrams)
-        assertEquals(Oref0Answer(shown.id, bg = 212, headingTo = 168, onBoard = 112, carbsOnBoard = 12, required = 210), shown)
+    fun harmonicsAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
+        val shown = now.askHarmonic(45)
+        assertEquals("it is asked with the panel's carbs", listOf(45), askedGrams)
+        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 510), shown)
+    }
+
+    /** No answer is said in the words of the Forecast page, and no number comes with it. */
+    @Test
+    fun withNoAnswerTheCompareStepGetsWhyAndNoNumber() = runBlocking {
+        suspend fun says(words: String, said: suspend () -> Comparison) {
+            harmonic = said
+            val shown = now.askHarmonic(45)
+            assertEquals(HarmonicAnswer(shown.id, error = words), shown)
+        }
+        says("Could not read the pump's clock") { Comparison.Failed("Could not read the pump's clock") }
+        says("Could not work out the forecast") { Comparison.NoAnswer(ForecastAnswer.Cause.FAILED, IllegalStateException("made up")) }
+        says("Could not read the pump's On board or profile") { Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING) }
+        says("The pump's correction factor is 0") { Comparison.NoAnswer(ForecastAnswer.Cause.CORRECTION_FACTOR) }
+        says("Not enough blood sugar history yet") { Comparison.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP) }
+        says("Could not work out the forecast") { error("made up") }
     }
 
     @Test
-    fun whenOref0CannotBeAskedOrCannotAnswerTheCompareStepGetsWhy() = runBlocking {
-        oref0 = { Result.failure(IllegalStateException("Could not read the pump's clock")) }
-        assertEquals("Could not read the pump's clock", now.askOref0(45).error)
-        oref0 = { Result.success(suggestion(error = "BG data is too old")) }
-        val tooOld = now.askOref0(45)
-        assertEquals("BG data is too old", tooOld.error)
-        assertNull(tooOld.required)
-        oref0 = { error("QuickJS stopped") }
-        assertEquals("QuickJS stopped", now.askOref0(45).error)
-    }
-
-    @Test
-    fun aBolusFromThePanelKeepsOref0sWholeAnswerBesideThePumpsQuoteAndTheTypedDose() = runBlocking {
-        val shown = now.askOref0(45)
+    fun aBolusFromThePanelKeepsHarmonicsWholeAnswerBesideThePumpsQuoteAndTheTypedDose() = runBlocking {
+        val shown = now.askHarmonic(45)
         val answer = now.bolus(550, 45, compared(shown, typed = 550))
 
         val line = kept.single()
@@ -237,14 +237,26 @@ class ControlX2NowTest {
         assertTrue(line.getBoolean("correction"))
         val quote = line.getJSONObject("quote")
         assertEquals(listOf(45, 212, 670, 450, 300, -80), listOf("carbs", "bloodSugar", "hundredths", "forCarbs", "forBloodSugar", "onBoard").map(quote::getInt))
-        val o = line.getJSONObject("oref0")
-        assertEquals("made up", o.getString("reason"))
-        assertEquals(2.1, o.getDouble("insulinReq"), 0.0)
-        assertEquals(168.0, o.getDouble("eventualBg"), 0.0)
-        assertEquals(1.12, o.getDouble("iob"), 0.0)
-        assertEquals(12.0, o.getDouble("cob"), 0.0)
-        assertEquals(190.0, o.getJSONObject("predictions").getJSONArray("cob").getDouble(1), 0.0)
-        assertEquals(1.5, o.getJSONObject("informationalTempBasal").getDouble("unitsPerHour"), 0.0)
+        val h = line.getJSONObject("harmonic")
+        assertEquals(
+            listOf(5.1, 10.0, 12.0, 168.0, 0.6, 1.12, 212.0, 110.0, 34.0),
+            listOf("required", "carbRatio", "carbsOnBoard", "lowest", "stillNeeded", "bolusInsulinActing", "bloodSugar", "target", "correctionFactor").map(h::getDouble),
+        )
+        assertEquals("[200,168]", h.getJSONArray("line").toString())
+        assertFalse("nothing named for oref0", line.toString().contains("oref0"))
+    }
+
+    /** Only the last few whole answers are kept: a panel left open past them still keeps what it showed. */
+    @Test
+    fun anAnswerNoLongerKeptWholeIsKeptAsItWasShown() = runBlocking {
+        val shown = now.askHarmonic(45)
+        repeat(8) { now.askHarmonic(45) }
+        now.bolus(670, 45, compared(shown))
+        val h = kept.single().getJSONObject("harmonic")
+        assertEquals(
+            listOf(5.1, 12.0, 168.0, 1.12, 212.0),
+            listOf("required", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
+        )
     }
 
     /** Correction off (#165): the line says so, and the pump's whole quote still holds the two amounts not used. */
@@ -260,16 +272,16 @@ class ControlX2NowTest {
     }
 
     @Test
-    fun aPreBolusAndAFinishKeepOref0sErrorOrNone() = runBlocking {
-        oref0 = { Result.failure(IllegalStateException("Could not read the pump's clock")) }
-        val failed = now.askOref0(45)
+    fun aPreBolusAndAFinishKeepHarmonicsErrorOrNone() = runBlocking {
+        harmonic = { Comparison.Failed("Could not read the pump's clock") }
+        val failed = now.askHarmonic(45)
         now.preBolus(308, 80, 88, compared(failed))
         now.finish(PreBolus("p1", clockMs, 308, 80, 88), 362, 45, 88, compared(null))
 
         assertEquals(listOf("pre-bolus", "finish"), kept.map { it.getString("kind") })
-        assertEquals("Could not read the pump's clock", kept[0].getJSONObject("oref0").getString("error"))
+        assertEquals("Could not read the pump's clock", kept[0].getJSONObject("harmonic").getString("error"))
         assertTrue(kept[0].isNull("typed"))
-        assertTrue(kept[1].isNull("oref0"))
+        assertTrue(kept[1].isNull("harmonic"))
     }
 
     @Test

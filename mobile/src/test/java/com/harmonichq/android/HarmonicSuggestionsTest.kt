@@ -23,13 +23,13 @@ import com.harmonichq.history.HistoryFile
 import com.harmonichq.oref.Bolus
 import com.harmonichq.oref.CarbsAnswer
 import com.harmonichq.oref.CarbsRequired
+import com.harmonichq.oref.Comparison
 import com.harmonichq.oref.ForecastAnswer
 import com.harmonichq.oref.ForecastSuggestion
 import com.harmonichq.oref.Glucose
+import com.harmonichq.oref.Oref0
 import com.harmonichq.oref.Oref0Inputs
 import com.harmonichq.oref.Oref0Settings
-import com.harmonichq.oref.Oref0Suggestion
-import com.harmonichq.oref.Predictions
 import com.harmonichq.oref.ProfileSegment
 import com.harmonichq.oref.PumpLog
 import com.harmonichq.oref.PumpProfile
@@ -58,6 +58,9 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusR
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
+import io.mockk.coVerify
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,9 +113,8 @@ class HarmonicSuggestionsTest {
         override fun latest() = changes.value
         override fun since(sinceMs: Long) = listOfNotNull(changes.value)
     }
-    /** Readings Carbs needed was worked out for, and times oref0 was asked. */
+    /** Readings Carbs needed was worked out for. */
     private val workedOut = AtomicInteger()
-    private val oref0Asked = AtomicInteger()
     private val pumpAsked = AtomicInteger()
     @Volatile private var hold: CompletableDeferred<Unit>? = null
     private var whilePumpAsked: () -> Unit = {}
@@ -194,10 +196,6 @@ class HarmonicSuggestionsTest {
                 unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(Oref0Inputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
                     PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0, 3.4)))
             },
-            ask = {
-                oref0Asked.incrementAndGet()
-                Oref0Suggestion(0.0, "made up", 172.0, Predictions(null, null, null, null), 0.62, 200.0, 0.8, 12.0, null, null, emptyList())
-            },
             carbsNeeded = carbsNeeded@{ inputs, onBoard ->
                 counted = inputs.boluses
                 workedOut.incrementAndGet()
@@ -278,11 +276,19 @@ class HarmonicSuggestionsTest {
         assertEquals(listOf(Bolus(now, 4.0)), counted)
     }
 
+    /** The compare step's answer, once the pump has been asked. */
+    private fun compared(grams: Int): Comparison {
+        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, grams) }
+        until("compared") {
+            ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS) // the wait for the pump's answers
+            result.isCompleted
+        }
+        return runBlocking { result.await() }
+    }
+
     @Test fun `history that cannot be dated suggests nothing, and compare says why`() {
         unread = "Could not date the pump's history"
-        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, 0) }
-        until("compared") { result.isCompleted }
-        assertEquals(unread, runBlocking { result.await() }.exceptionOrNull()?.message)
+        assertEquals(Comparison.Failed(unread!!), compared(0))
         val read = AtomicInteger()
         whileStoreRead = { read.incrementAndGet() }
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
@@ -688,13 +694,34 @@ class HarmonicSuggestionsTest {
         assertNull("dismissed", carbs)
     }
 
-    @Test fun `a reading never asks oref0, and the compare step does`() {
-        reading()
-        assertEquals(0, oref0Asked.get())
-        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, 0) }
-        until("compared") { result.isCompleted }
-        assertTrue(runBlocking { result.await() }.isSuccess)
-        assertEquals(1, oref0Asked.get())
+    /** With the app's own rules, on 100 readings: 30 g at 10 g to the unit is 3.00 U, over what the bolus rule still needs. */
+    @Test fun `neither a reading nor the compare step asks oref0`() {
+        mockkObject(Oref0.Companion)
+        try {
+            history = straight(150.0, 250.0)
+            onBoard = 0
+            reading()
+            val stillNeeded = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).figures.stillNeeded
+            assertEquals(3.0 + stillNeeded, (compared(30) as Comparison.Answer).required, 1e-9)
+            coVerify(exactly = 0) { Oref0.start() }
+        } finally {
+            unmockkObject(Oref0.Companion)
+        }
+    }
+
+    /** The pump is asked again when the step opens: its On board from the reading before is not used. */
+    @Test fun `the compare step works from the pump's On board as it is now`() {
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("the reading worked out") { workedOut.get() > 0 }
+        drawn()
+        later(1)
+        onBoard = 3_500
+        assertTrue(compared(0) is Comparison.Answer)
+        assertEquals(3.5, handed!!, 0.0)
+        later(1)
+        onBoard = null
+        history = straight(150.0, 250.0)
+        assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING), compared(30))
     }
 
     /** [count] readings, level at [from] and then in a straight line to [to] over the last hour. */
