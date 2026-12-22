@@ -44,6 +44,24 @@ android {
     }
 }
 
+// oref0's license ships beside Inter's, copied from the repository's own at each build.
+abstract class CopyLicense extends DefaultTask {
+    @InputFile @PathSensitive(PathSensitivity.NONE) abstract RegularFileProperty getLicense()
+    @OutputDirectory abstract DirectoryProperty getAssets()
+
+    @TaskAction void copy() {
+        def copy = assets.file("licenses/${license.get().asFile.name}").get().asFile
+        copy.parentFile.mkdirs()
+        copy.bytes = license.get().asFile.bytes
+    }
+}
+def oref0License = tasks.register('oref0License', CopyLicense) {
+    license = rootProject.layout.projectDirectory.file('licenses/oref0-LICENSE.txt')
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.assets.addGeneratedSourceDirectory(oref0License) { it.assets }
+}
+
 dependencies {
     // Now reads glucose from harmonic-glucose and works through harmonic-bolus's requests and quotes.
     api project(path: ':harmonic-glucose')
