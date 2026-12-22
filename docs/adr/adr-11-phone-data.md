@@ -20,7 +20,7 @@ Times: Python on Android has no zone database, so `zoneinfo` cannot load the pum
 - Dexcom's readings and logged carbs are instants; the app turns them into the wall clock in the pump's zone first.
 - The phone's zone stands in for `TIMEZONE_NAME`.
 
-Dexcom Share readings go in through `upsert_cgm`, but only past the pump's newest reading, and the pump's readings replace them when its history reaches them (amended 2026-12-17, below).
+The phone's readings (Dexcom's, or the pump's own as they arrive) go in through `upsert_cgm` wherever the pump's history has no reading of the same moment, and a pump reading replaces the phone's copy of it (amended 2026-12-17 and 2026-12-22, below).
 
 `HarmonicData.start`, called from `CommService`, writes both every five minutes. Pump history is written a week at a time, each week with the day before it, so a bolus always meets its request and a delivery's length is never cut at a week's edge. Each pass writes every record ControlX2 stored since the pass before, whatever its pump time (amended 2026-12-17, below). The parts of a pass (pump history, then Dexcom's readings, then the pump's settings) do not depend on each other: one that fails is logged and tried again at the next pass (#183).
 
@@ -66,3 +66,24 @@ Day for 16 Dec on Connor's S22 showed a full CGM line until about 9 AM, then sca
 - every hole in its last 5,000 records, which an interrupted fetch leaves below the newest;
 - back to the website export's newest record, until ControlX2 holds it, so the first passes after a move fill the gap since the export.
 
+## Amendment 2026-12-22 (issue #194): the phone's readings fill every stretch the pump has none for
+
+Day and Overview had gaps where the phone held readings. Under the amendment above, the pump was taken to cover everything before its newest reading, so the phone's readings there were deleted and refused. A pass also asked the phone only for readings from 30 minutes before the newest one already handed over, so an older one that arrived late was never sent. This replaces the amendment above where they differ.
+
+**Which readings give way.** A phone reading is the pump's own when the pump has a reading less than 4 minutes before it or less than 2 minutes after it. It is then left out, or deleted when the pump's comes later. Every other phone reading stays. A pump reading with no number (HIGH, LOW) counts.
+
+- 4 minutes back: Dexcom can stamp a reading about 3 minutes after the pump does. So this finds the pump's copy, and not the reading before it.
+- 2 minutes forward: the engine shows no value for differing readings less than 2 minutes apart. So this keeps a phone reading out of the pump's next one.
+- Each write of pump history compares every phone reading in the store with every pump reading in it, because the move from the website stores pump readings without that write.
+
+**What is handed over.** The phone numbers each reading as it stores it, always rising, and a better copy gets a new number. A pass hands over the readings numbered after a mark, and saves the next mark only after the engine took them. The first pass after the update hands over every reading the phone holds. So does a pass whose mark is higher than any number the phone's database gave out: a backup restores the mark and not that database.
+
+**A better copy.** The sensor's copy replaces Dexcom Share's on the phone, under its own time. So each reading handed over also deletes the store's other phone readings less than 150 seconds from it, the phone's own rule for one reading. This happens for a reading already stored too, because the app can stop between the write and the delete.
+
+Only the phone's readings are ever deleted.
+
+Accepted:
+
+- At the end of a stretch the pump missed, a phone reading less than 2 minutes before the pump's next one is left out. When the phone's time is more than a minute early, so is the first reading after the pump's last one.
+- After a westward change of time zone, or clocks going back, the later hour's phone readings replace the earlier hour's in the store.
+- A reading handed over by the first pass that was taken in another time zone goes in at this zone's time, where the pump has none.
