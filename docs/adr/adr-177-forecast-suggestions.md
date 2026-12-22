@@ -23,6 +23,7 @@ Only at a reading where all of these hold:
 3. Glucose is above the low threshold.
 4. The lowest point of Harmonic's line, from 5 to 120 minutes, is at or above the low threshold.
 5. The forecast is present and its model is warmed up, insulin on board is known, and the correction factor is a number above zero.
+6. More than 3 minutes have passed since the newest bolus given to oref0.
 
 The low threshold is oref0's own: `target − 0.5 × (target − 40)`, with the target oref0 was given for that reading (`determine-basal.js` line 329).
 
@@ -35,7 +36,9 @@ Check 4 needs the lowest point to be **at or above** the low threshold. A value 
 * **Its low forecast**: `minGuardBG` under the threshold (`determine-basal.js` lines 862 to 865, and the exit at 912 to 920 that reads the same value). Check 4 does this now.
 * **Its eventual BG**: no microbolus when that is under target (line 930). It reads the same low-running forecast. Harmonic's rule already offers nothing when its own lowest point is at or under target, because the insulin still needed is then zero or less.
 
-Connor decided on 2026-12-21 that the low check reads Harmonic's forecast: oref0's runs low on his history and silences corrections he then gives by hand.
+Connor decided on 2026-12-21 that the low check reads Harmonic's forecast: oref0's runs low on his history and silences corrections he then gives by hand. Replacing the eventual-BG check was the coordinator's decision the same day, under his delegation and on the same reasoning.
+
+**The wait after a bolus is Harmonic's own.** oref0 waits until more than 3 minutes have passed since the last bolus before another microbolus (`determine-basal.js` lines 1132 to 1150, the test at line 1143), and says so only in its reason text. Where one of the two replaced checks stops oref0 first, that code never runs. So check 6 applies the same wait itself, from the newest bolus given to oref0. The replay applied it.
 
 **How oref0's refusals are read.** From oref0's own output, with no change to oref0. oref0 counts as having allowed a microbolus only when all of these hold:
 
@@ -60,6 +63,9 @@ The log line that begins `minGuardBG` is ignored, because check 4 replaces it.
 | The `maxDelta` line | Nothing |
 | The `minGuardBG` line | Carries on to Harmonic's own check |
 | An eventual BG under target | Carries on to Harmonic's own check |
+| A bolus in the last 3 minutes | Nothing |
+| Insulin on board at or over Max on board | Nothing |
+| Glucose at or under the low threshold | Nothing |
 
 ### How much is suggested
 
@@ -100,7 +106,7 @@ Why this figure: every delivered suggestion is a bolus and counts in full at onc
 ### Limits kept as they are
 
 * oref0's refusals other than the two replaced above: its sensor checks, its reading-age limit, its basal-history check, its jump cutoff and its low threshold on glucose.
-* Largest, Max on board, the 3-minute wait after a bolus, and every pause in `Suggestions`.
+* Largest, Max on board, and every pause in `Suggestions`. The 3-minute wait after a bolus is kept by check 6 above, since nothing outside oref0 held it.
 
 ### No shadow period
 
