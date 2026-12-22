@@ -142,7 +142,7 @@ jobs:
             )
           fi
           ./gradlew --continue \
-            :mobile:assembleRelease testDebugUnitTest \
+            --stacktrace :mobile:assembleRelease testDebugUnitTest \
             "${SIGNING_ARGS[@]}"
 
       # Only publish APKs that carry the real release key. A debug-signed build
