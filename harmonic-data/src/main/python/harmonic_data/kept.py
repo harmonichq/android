@@ -215,7 +215,8 @@ class Finished:
     def _answers_after(self, end: str) -> list:
         """The answers given after ``end``. The engine leaves out an answer, or a carb entry, given
         after the newest data it reads, and counts it once later data has arrived: so which ones
-        those are is part of what an answer was worked out from."""
+        those are is part of what an answer was worked out from. (A false low it counts at once;
+        naming it too costs one more calculation, with the same result.)"""
         return _rows(self.conn, "SELECT id FROM prompt_responses WHERE answered_at > ? ORDER BY id", (end,))
 
     def _low_at_edge(self, first: date, last: date, order: str) -> bool:
