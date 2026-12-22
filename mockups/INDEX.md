@@ -6,3 +6,4 @@
 - notification-chart · shipped · #137 · docs/design/harmonic-app.md#notification-chart-issue-137-locked-2026-12-20 · mockups/now/nc1-*.png
 - oref0-on-now · shipped · #166, #177, #205, #209 · docs/design/oref0-on-now.md · mockups/now/on1-now.png, on2-page.png, on3-forecast.png, on4-pump-forecast.png
 - devices-tab · shipped · #139 · docs/design/harmonic-app.md#devices-issue-139-locked-2026-12-20 · mockups/now/dv2-sensor-first.png, dv2-states.png, dv2-more.png, dv2-settings.png, dv2-path.png (dv2-pump-first and dv1-* are the record of the rounds, not approved)
+- now · locked 2026-12-22, not built · #238 · docs/design/now.md · mockups/now/lock-a.png, lock-b.png, lock-c.png (rd1-* to rd17 are the record of the rounds, not approved)

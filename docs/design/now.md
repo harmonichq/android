@@ -1,0 +1,92 @@
+# Now (issue #238) — design lock
+Status: locked 2026-12-22. Connor, shown `lock-a.png`, `lock-b.png` and `lock-c.png`: "Locked".
+Embodiment: shipped (revise). Where this page and [harmonic-app.md](harmonic-app.md), [oref0-on-now.md](oref0-on-now.md) or [tuning.md](tuning.md) disagree about Now, this page wins; the rest of those pages stand.
+Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
+Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in a round, Suggested bolus), `lock-b.png` (pre-bolus, bolus going out, a round's steps 1 and 3), `lock-c.png` (no reading, pump not connected, forecast paused). Drawn by `mockups/redesign.py`; `rd*.png` are the record of the rounds. Every value is made up.
+
+## Approved screens
+- Now, quiet, Forecast on chart on and off · `lock-a.png` · locked 2026-12-22
+- Now, the card: Carbs needed, Suggested bolus, Pre-bolus, Bolus going out · `lock-a.png`, `lock-b.png` · locked 2026-12-22
+- Now, a round on the card, alone and under Carbs needed · `lock-a.png`, `lock-b.png` · locked 2026-12-22
+- Now, trouble: No reading, Pump not connected, Forecast paused · `lock-c.png` · locked 2026-12-22
+
+## Why
+Now began as a view of the pump. Harmonic's forecast, suggested boluses, Carbs needed, carbs on board, the pre-bolus and the tuning round were each fitted into the layout that was there. Connor, 2026-12-22: "as we've organically grown the information available to us, we have not necessarily holistically redesigned the now tab."
+
+## What Now holds, by kind
+Every fact on Now is one of four kinds. Each kind gets one home. Who says it is in brackets.
+
+1. **Where he is.** The reading, its arrow and its age [sensor]; the chart and its window switch.
+2. **What is working in him, and where it leads.** On board [pump], Carbs on board [Harmonic], Basal [pump], the last bolus [pump], and Lowest [Harmonic]. One group: the state and the reading of it. Paused and No answer stand here, in Lowest's place.
+3. **Asked of him now.** Carbs needed [Harmonic]; a suggested bolus [Harmonic]; a round's step that needs him: "Turn Control-IQ off", "Eat 15 g now", "Turn Control-IQ on" [round]. With nothing asked, this kind is absent.
+4. **Under way.** A bolus going out [pump]; a pre-bolus counting its minutes; a round waiting ("Wait for flat", "Wait to level off").
+
+Then his own actions: Bolus and Log carbs.
+
+## What this changes from today
+- Today kinds 3 and 4, and Lowest, share one slot under the insulin row, by precedence: the pre-bolus card, else Carbs needed, else Suggested, else the Forecast row. The round would be a fifth, with a one-line form for when the slot is taken.
+- Carbs on board and Lowest move from the Forecast row to stand with On board. The Forecast row goes.
+- "Forecast" stops being the label over the recommendation. Lowest keeps its name. A recommendation is a request (kind 3) or it is not shown: "No bolus" goes.
+- A bolus going out is shown as under way, not as the middle cell of the pump's row.
+
+## More than one at once
+These are real moments, and the layout has to hold them without special cases:
+- A round waiting (kind 4) with Carbs needed (kind 3).
+- A round's step (kind 3) with a pending pre-bolus (kind 4).
+- A bolus going out (kind 4) with Carbs needed (kind 3).
+- Nothing asked and nothing under way: only kinds 1 and 2.
+
+Rules carried over, because they are about safety and not layout:
+- No suggested bolus while carbs are needed, a bolus is going out, a pre-bolus is pending, or a round runs.
+- Carbs needed is never held back by a round or a bolus.
+- A request that is a safety prompt is seen without scrolling.
+
+## The layout, top to bottom
+1. **Title bar:** Now, and the gear.
+2. **The reading,** with its arrow and age. Beside it, one block headed "On board": insulin (drop) and carbs (the Log carbs mark), each a figure and its unit.
+3. **The chart,** straight under the reading. At 12h and 24h the forecast line is not drawn, as today, and Lowest takes its right-edge form. With Forecast on chart on, now sits at 60 % of the width: the pump's forecast in blue to 30 minutes, Harmonic's line dashed after it, and a ring at its lowest point labelled "Lowest 104". With it off, the ring and "Lowest" stand at the right edge on the chart's own scale. A chevron beside Lowest opens the Forecast page. Where there is no Lowest, "Forecast" and one word in amber stand there, as `lock-c.png` draws: "No answer" (the pump not connected included), "No reading", or "Paused" for any other cause and while a pre-bolus is pending. A turning ring stands there only while a first answer is worked out and no pre-bolus is pending.
+4. **The delivery track,** under the plot and over the times: boluses as dots on its top row, the latest with its amount to the left of its dot; basal's rate as a stepped line on its bottom row; "Basal" and the rate now at the track's end.
+5. **The window switch,** 3h 6h 12h 24h, a slim boxed strip tight under the chart's times.
+6. **One card,** there only when something is asked or under way. A label, an X in its top right corner where it can be dismissed or ended, one leading figure or one imperative, and a button shaped like the screen's others, tinted so Bolus stays the one filled button.
+   - Carbs needed: the grams, "Low in 25 min" as a red tag with a warning mark, Log.
+   - Suggested bolus: the units, "of 0.90 U needed" beside them, Deliver. The tag and "needed" open the Forecast page.
+   - Pre-bolus: the units and "Sent 18 min ago". No bar and no count of 30 minutes.
+   - Bolus going out: the dose leads, "Delivering" on the same line, and an 8 dp moving bar (Material's indeterminate one) closes the card. No X. `lock-b.png` draws "1.25 U delivered" and a filled bar; the pump does not report that while a bolus runs, so the words here win.
+   - A round: "Carb-rise test · Step 2 of 5", then the step. A step that waits has a 4 dp bar and its minutes. A step for the pump is tagged "On pump". A step he answers has Done. X ends the round, through tuning.md's End round dialog.
+   - Sending, Canceling and No answer (amber) stand on the bolus card in the delivered figure's place, with no bar.
+   - Two at once: Carbs needed, or a pre-bolus, on top, and the round or a bolus going out as a second part of the same card.
+7. **Bolus and Log carbs,** then the tabs.
+
+## Settled by default, not put to Connor
+- With Boluses or Carbs switched off in Settings, or after a dismiss, there is no card. The Forecast page still states the amount, and Lowest on the chart still shows a low forecast in red.
+- On board stays the pump's figure. Bolus insulin acting stays on the Forecast page.
+- Control-IQ is not shown on Now outside a round, as today.
+- The Forecast page itself is not redrawn here.
+
+## Must survive
+Behavior, not layout.
+- Every bolus state: sending, Sent to pump, Not sent, No answer, canceling, canceled, and Check again.
+- Bolus is the screen's one filled button. It reads Finish, Cancel bolus or Check again when those apply.
+- The reading opens Devices; "Pump not connected" opens Devices; old and missing readings read as they do today.
+- Deliver sends only the amount shown, only while it is current. Dismiss, and what brings a dismissed one back.
+- The pre-bolus: when it ends, End and Undo. Its 30 minutes are not shown (amended below).
+- The round: its steps, its words, End round, its report, "Ends round" on Bolus and Log carbs, the Now badge.
+- The forecast on the chart, off until turned on.
+- Each notification, whose words match Now's.
+- No sentence on any screen. No dose without a tap. No low alarm.
+
+## Amendments
+- 2026-12-22 Connor, shown the kinds as a list of six (the five above, with Harmonic's reading as its own, and his actions): "I feel like number five and number two are kind of grouped together. Otherwise the what you've listed seems right." Harmonic's reading joins what is working in him. That a recommendation is then a request or not shown is the design's reading, not his words.
+- 2026-12-22 Connor, on the lowest figure: "We're not forecasting what is going to happen. We're just showing the lowest that we might forecast." Lowest keeps its name.
+- 2026-12-22 Connor, on the Forecast row: "the forecast is what's gonna happen and then the recommendation is what you should see next."
+- 2026-12-22 Connor, on the block as a whole: "this entire settings block is like a forecast or like an estimate or a like an algorithms, reading". He said "settings block" of the Forecast row.
+- 2026-12-22 Connor, on the tuning round's request for the Suggested card's place: the redesign is not to "carve out a section for it"; "we need to go to those core principles".
+- 2026-12-22 Connor, on the first three layouts: "very undesigned"; stats beside the number, the chart "tightly coupled with the number", and the window switch "takes up too much space".
+- 2026-12-22 Connor, on the window switch: in the title bar it "needs to be more tightly coupled with the graph itself"; as plain labels, "I'm not even able to see it". It is a boxed strip under the chart.
+- 2026-12-22 Connor, on Basal under On board: "you've sandwiched basil in". It moved to the delivery track; he asked for the track "a little taller".
+- 2026-12-22 Connor, on the card: "\"wait for flat\" is stupid wording. \"12 of 30 min\" says nothing that makes sense to me. log button is a circle? low in 25min seems like a title but it's actually a warning? ... The x is in a weird spot." The step reads "Waiting for steady glucose" with a bar. This changes words locked in tuning.md, which its owner has to take up.
+- 2026-12-22 Connor, on the pre-bolus: "I don't wait 30 min, I just pre-bolus when I can." On the bolus going out: "competing numbers", then "too tall".
+- 2026-12-22 Connor: the round's "x needs a confirmation". tuning.md's End round dialog stands.
+- 2026-12-22 Connor, on the chevron beside Lowest and the card's reason opening the Forecast page: "ok".
+- 2026-12-22 The design's own, after a review of the build's work orders, not put to Connor: no card when switched off or dismissed; "Paused" while a pre-bolus is pending; Lowest at 12h and 24h; the bolus states on the bolus card; a bolus going out as a second part.
+- 2026-12-22 Connor, told the pump reports no delivered amount while a bolus runs: "Use delivering or bolus in progress or something. whatever thepump uses honestly." The pump's own status for it is DELIVERING, so the card reads "Delivering" with a moving bar.
