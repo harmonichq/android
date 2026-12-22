@@ -142,6 +142,7 @@ dependencies {
     implementation project(path: ':harmonic-data') // Harmonic: the engine's store (#11)
     implementation project(path: ':harmonic-oref') // Harmonic: oref0 as an advisor that cannot dose
     implementation project(path: ':harmonic-clock') // Harmonic: the pump's clock against the phone's (#86)
+    implementation project(path: ':harmonic-forecast') // Harmonic: the pump's own forecast, for viewing (#175)
 
     // pumpx2-android dependencies
     implementation 'com.github.weliem:blessed-android:2.4.0'
