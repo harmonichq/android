@@ -28,7 +28,7 @@ import java.math.BigDecimal
 /**
  * The suggestions as Settings sees them: whether suggested [boluses] and [carbs] needed each show a
  * card and a notification (off until he turns them on), the most insulin on board a suggestion may go up
- * to ([maxOnBoardHundredths], its max_iob), the largest one suggestion may be, in minutes of basal
+ * to ([maxOnBoardHundredths]), the largest one suggestion may be, in minutes of basal
  * ([largestMinutes]), and whether Now's chart draws the [forecast].
  */
 data class SuggestionSettings(

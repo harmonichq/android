@@ -43,7 +43,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * When the advisor may work from the pump's history ([HarmonicData.pumpHistoryReady], #179), over the
+ * When the suggestions may be worked out from the pump's history ([HarmonicData.pumpHistoryReady], #179), over the
  * real history file, fetch and sync. The engine's Python cannot load here, so a stand-in takes the
  * records. Every value is made up.
  */

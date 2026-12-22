@@ -1,5 +1,5 @@
 // Harmonic: the pump's clock against the phone's (issue #86). Every pump time the app
-// stores or shows is read through it. A plain Kotlin/JVM module, so oref0's module can use it.
+// stores or shows is read through it. A plain Kotlin/JVM module, so harmonic-suggestions can use it.
 plugins {
     id 'java-library'
     id 'org.jetbrains.kotlin.jvm'

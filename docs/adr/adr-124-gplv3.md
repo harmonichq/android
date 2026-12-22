@@ -18,6 +18,8 @@ Version 3 only. Connor granted GPLv3, and xDrip+ states no later version, so nei
 
 **Third-party parts named in `NOTICE`** are under licenses compatible with GPLv3: oref0, lodash, Moment and Moment Timezone (MIT), quickjs-kt (Apache 2.0), and should.js (MIT, tests only, not in the app). This record makes no claim about the rest of what the app carries.
 
+Amended 2026-12-22 (#190): of these, only oref0 (MIT) remains, for the parts of it copied in Kotlin into Harmonic's code; lodash, Moment, Moment Timezone, quickjs-kt and should.js are removed from the repository and the app.
+
 **Google Play Services.** The app links Google Play Services (wearable), a proprietary library that came with ControlX2's service. xDrip+ itself links the same library. This record does not settle whether a GPLv3 app may link it, and removing it is not part of this ticket.
 
 ## Consequences

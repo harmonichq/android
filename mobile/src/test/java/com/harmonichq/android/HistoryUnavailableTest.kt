@@ -16,7 +16,7 @@ import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.history.HistoryFile.State
 import com.harmonichq.history.HistoryFile.Why
-import com.harmonichq.oref.Comparison
+import com.harmonichq.suggestions.Comparison
 import com.jwoglom.controlx2.CommService
 import com.jwoglom.controlx2.DataStore
 import com.jwoglom.controlx2.MainActivity
@@ -312,12 +312,12 @@ class HistoryUnavailableTest {
         first.join(10_000)
     }
 
-    // The advisor
+    // The suggestions
 
     private val zone: ZoneId = ZoneId.systemDefault()
     private fun wall(at: Instant) = LocalDateTime.ofInstant(at, zone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
-    /** A store the advisor can work from: a day of high, level glucose and one bolus three hours ago. */
+    /** A store the rules can work from: a day of high, level glucose and one bolus three hours ago. */
     private fun store() {
         val now = Instant.now()
         val file = HarmonicData.storeFile(context)
@@ -329,7 +329,7 @@ class HistoryUnavailableTest {
             db.execSQL("insert into bolus_events values (5, ?, 2.0, 0, 2.0)", arrayOf(wall(now - Duration.ofHours(3))))
             db.execSQL("insert into profile_settings values (?, '[[0, 1.0, 50, 10, 120]]', 300, 1, 1)", arrayOf(wall(now - Duration.ofDays(1))))
         }
-        // Measured all along since before the oldest record the advisor counts, so each can be dated.
+        // Measured all along since before the oldest record the rules count, so each can be dated.
         for (min in 780L downTo 0 step 10) (now - Duration.ofMinutes(min)).let { HarmonicData.pumpClockRead(context, pumpTime(it), it) }
         com.harmonichq.glucose.Glucose.fromPump(context, (0..140).map { com.harmonichq.glucose.GlucoseReading((now - Duration.ofMinutes(5L * it)).toEpochMilli(), 200, null) })
     }
@@ -343,7 +343,7 @@ class HistoryUnavailableTest {
         HistoryLogItem(5, BadHistory.SID, 20, com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog(it, 5, 3, 77, 2f, 2f, 2f).cargo, it, LocalDateTime.now())
     }
 
-    /** What the advisor answers the Bolus panel, with the pump giving its time and its On board and saying it has given no bolus. */
+    /** What the rules answer the Bolus panel, with the pump giving its time and its On board and saying it has given no bolus. */
     private fun ask() = runBlocking {
         val answer = async(Dispatchers.Default) { HarmonicSuggestions.compare(context, 0) }
         repeat(4) { delay(100); HarmonicData.pumpClockRead(context, pumpTime(Instant.now()), Instant.now()); HarmonicSuggestions.onPumpMessage(LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)); HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 0, 1)) }
@@ -354,7 +354,7 @@ class HistoryUnavailableTest {
     private fun record(seqId: Long, size: Int) = HistoryLogItem(seqId, BadHistory.SID, 20, ByteArray(size), 1000, LocalDateTime.now())
 
     @Test
-    fun theAdvisorAnswersFromHistoryOnlyWhileItIsAvailable() {
+    fun theRulesAnswerFromHistoryOnlyWhileItIsAvailable() {
         store()
         bad.good()
         com.harmonichq.bolus.ControlX2PumpLink.attach(context, { true }, {}, {}) { BadHistory.SID }

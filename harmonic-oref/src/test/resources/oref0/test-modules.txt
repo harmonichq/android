@@ -1,6 +1,0 @@
-oref0/node_modules/should/should.js
-oref0/tests/basal.test.js
-oref0/tests/cobhistory.test.js
-oref0/tests/determine-basal.test.js
-oref0/tests/iob.test.js
-oref0/tests/set-temp-basal.test.js

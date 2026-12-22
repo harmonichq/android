@@ -52,7 +52,9 @@ Check each such conflict for a change to a piece that was moved out (the pairing
 
 ## ADR 53 — oref0 runs in QuickJS
 
-Decided 2026-12-17, for the oref0 advisor (issue #53, [`oref0.md`](oref0.md)).
+Decided 2026-12-17, for the oref0 advisor (issue #53).
+
+**No longer in force, 2026-12-22 (#190).** oref0 and QuickJS are removed ([ADR 190](adr/adr-177-forecast-suggestions.md)). The module is now `:harmonic-suggestions`, which works suggestions out in Kotlin; its tests run with `./gradlew :harmonic-suggestions:test` ([`suggestions.md`](suggestions.md)). What follows is the decision as it was made.
 
 **Decision.** oref0's JavaScript runs in QuickJS, through quickjs-kt 1.1.3 (Apache 2.0), in a plain Kotlin/JVM module, `:harmonic-oref`.
 

@@ -27,24 +27,24 @@ import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose as Feed
 import com.harmonichq.glucose.GlucoseFeed
-import com.harmonichq.oref.CarbsAnswer
-import com.harmonichq.oref.CarbsChange
-import com.harmonichq.oref.CarbsLive
-import com.harmonichq.oref.CarbsRequired
-import com.harmonichq.oref.Change
-import com.harmonichq.oref.Comparison
-import com.harmonichq.oref.LastBolus
-import com.harmonichq.oref.ForecastAnswer
-import com.harmonichq.oref.ForecastSuggestion
-import com.harmonichq.oref.Live
-import com.harmonichq.oref.Moment
-import com.harmonichq.oref.Oref0History
-import com.harmonichq.oref.Oref0Inputs
+import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.CarbsChange
+import com.harmonichq.suggestions.CarbsLive
+import com.harmonichq.suggestions.CarbsRequired
+import com.harmonichq.suggestions.Change
+import com.harmonichq.suggestions.Comparison
+import com.harmonichq.suggestions.LastBolus
+import com.harmonichq.suggestions.ForecastAnswer
+import com.harmonichq.suggestions.ForecastSuggestion
+import com.harmonichq.suggestions.Live
+import com.harmonichq.suggestions.Moment
+import com.harmonichq.suggestions.SuggestionHistory
+import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.clock.PumpClock
-import com.harmonichq.oref.PumpLog
-import com.harmonichq.oref.Reading
-import com.harmonichq.oref.Standing
-import com.harmonichq.oref.Suggestions
+import com.harmonichq.suggestions.PumpLog
+import com.harmonichq.suggestions.Reading
+import com.harmonichq.suggestions.Standing
+import com.harmonichq.suggestions.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Suggestion
@@ -127,9 +127,9 @@ object HarmonicSuggestions {
         val askPump: (Context, List<Message>) -> Unit = { app, messages -> pumpCommands(app)(SendType.BUST_CACHE, messages) },
         val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
         val log: (Context) -> PumpLog = AdvisorHistory::log,
-        val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<Oref0Inputs> = AdvisorHistory::inputs,
-        val carbsNeeded: (Oref0Inputs, Double?) -> CarbsAnswer = CarbsRequired::at,
-        val workOut: (Oref0Inputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
+        val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<SuggestionInputs> = AdvisorHistory::inputs,
+        val carbsNeeded: (SuggestionInputs, Double?) -> CarbsAnswer = CarbsRequired::at,
+        val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
     )
 
     private var outside = Sources()
@@ -428,7 +428,7 @@ object HarmonicSuggestions {
         val last = lastBolus?.takeIf { it.second >= asked }
         if (last == null || clock == null) return LastBolus.Unknown
         val bolus = last.first ?: return LastBolus.None
-        return withContext(Dispatchers.IO) { runCatching { Oref0History.lastBolus(bolus.pumpTimeSec, bolus.units, outside.log(app), clock, now) } }
+        return withContext(Dispatchers.IO) { runCatching { SuggestionHistory.lastBolus(bolus.pumpTimeSec, bolus.units, outside.log(app), clock, now) } }
             .onFailure { Timber.e(it, "HarmonicSuggestions: the pump's history could not be read") }.getOrDefault(LastBolus.Unknown)
     }
 

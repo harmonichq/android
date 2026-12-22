@@ -24,7 +24,7 @@ import kotlin.math.round
  * The standing check on harmonic-forecast (docs/adr/adr-175-pump-forecast-model.md): for each cycle
  * of the pump's controller in its history, one JSON line in [file] with our forecasts beside the
  * pump's own. For viewing: nothing reads the file, and nothing may
- * calculate a dose from it. A suggested bolus comes from another run of the model, on oref0's inputs
+ * calculate a dose from it. A suggested bolus comes from another run of the model, on the rules' inputs
  * (ForecastSuggestion, docs/adr/adr-177-forecast-suggestions.md).
  *
  * Each [update] runs the model again over the [LOOKBACK] records before the last cycle written, so

@@ -20,20 +20,19 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
-import com.harmonichq.oref.Bolus
-import com.harmonichq.oref.CarbsAnswer
-import com.harmonichq.oref.CarbsRequired
-import com.harmonichq.oref.Comparison
-import com.harmonichq.oref.ForecastAnswer
-import com.harmonichq.oref.ForecastSuggestion
-import com.harmonichq.oref.Glucose
-import com.harmonichq.oref.Oref0
-import com.harmonichq.oref.Oref0Inputs
-import com.harmonichq.oref.Oref0Settings
-import com.harmonichq.oref.ProfileSegment
-import com.harmonichq.oref.PumpLog
-import com.harmonichq.oref.PumpProfile
-import com.harmonichq.oref.Standing
+import com.harmonichq.suggestions.Bolus
+import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.CarbsRequired
+import com.harmonichq.suggestions.Comparison
+import com.harmonichq.suggestions.ForecastAnswer
+import com.harmonichq.suggestions.ForecastSuggestion
+import com.harmonichq.suggestions.Glucose
+import com.harmonichq.suggestions.SuggestionInputs
+import com.harmonichq.suggestions.SuggestionLimits
+import com.harmonichq.suggestions.ProfileSegment
+import com.harmonichq.suggestions.PumpLog
+import com.harmonichq.suggestions.PumpProfile
+import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -58,9 +57,6 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusR
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
-import io.mockk.coVerify
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +121,7 @@ class HarmonicSuggestionsTest {
     /** The pump's On board, in thousandths; null and it does not answer. */
     @Volatile private var onBoard: Long? = 2_345L
     /** In place of [forecast], given the inputs and the On board handed on. */
-    @Volatile private var rule: ((Oref0Inputs, Double?) -> ForecastAnswer)? = null
+    @Volatile private var rule: ((SuggestionInputs, Double?) -> ForecastAnswer)? = null
     @Volatile private var throws = false
     /** The readings to the one at this time; with them, the app's own rules in place of the made-up answers. */
     @Volatile private var history: ((Instant) -> List<Glucose>)? = null
@@ -193,8 +189,8 @@ class HarmonicSuggestionsTest {
             log = { PumpLog { emptyMap() } },
             inputs = { _, at, _, clock ->
                 whileStoreRead()
-                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(Oref0Inputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
-                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0)), 5.0), Oref0Settings(10.0, 3.4)))
+                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
+                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0))), SuggestionLimits(10.0)))
             },
             carbsNeeded = carbsNeeded@{ inputs, onBoard ->
                 counted = inputs.boluses
@@ -604,6 +600,19 @@ class HarmonicSuggestionsTest {
         assertTrue("nothing of oref0's", listOf("bg", "iob", "cob", "eventualBg", "insulinReq", "reason").none(line::has))
     }
 
+    /** Lines his phone kept while oref0 was in the app: Day still finds the suggestions the pump took among them, beside a new one. */
+    @Test fun `lines kept while oref0 was in the app are still read`() {
+        val old = """"bg":212,"iob":1.1,"cob":4,"eventualBg":180,"insulinReq":0.9,"reason":"made up""""
+        listOf(
+            """{"t":1000,"run":"r1","id":"a","kind":"offered","hundredths":30,$old}""",
+            """{"t":2000,"run":"r1","id":"a","kind":"delivered","hundredths":30,$old,"from":"phone","outcome":"sent","bolusId":"b1"}""",
+            """{"t":3000,"what":"carbs","run":"r2","id":"c","kind":"offered","grams":15,"lowInMinutes":25,"bg":90,"iob":1.1,"cob":0,"eventualBg":60,"reason":"made up"}""",
+            """{"t":4000,"what":"panel","kind":"bolus","bolusId":"b2","firstOutcome":"sent","offered":670,"typed":null,"oref0":{"smbUnits":0.3,"reason":"made up","error":null,"predictions":{"iob":[200,190]},"log":[]}}""",
+            """{"t":5000,"run":"r3","id":"d","kind":"delivered","hundredths":45,"lowest":151.6,"stillNeeded":0.617,"from":"notification","outcome":"sent","bolusId":"b3"}""",
+        ).forEach { SuggestionRecord.append(app, JSONObject(it)) }
+        assertEquals(listOf(2_000L to 30, 5_000L to 45), SuggestionRecord.delivered(app))
+    }
+
     @Test fun `Carbs needed is kept with what it came from`() {
         reading()
         val line = SuggestionRecord.file(app).readLines().map { JSONObject(it) }.single { it.optString("what") == "carbs" }
@@ -663,7 +672,7 @@ class HarmonicSuggestionsTest {
         rule = { inputs, onBoard ->
             val newest = inputs.glucose.single().time
             val history = (99 downTo 0).map { Glucose(newest - Duration.ofMinutes(5L * it), 200.0 + it % 7) }
-            ForecastSuggestion.at(inputs.copy(glucose = history, settings = Oref0Settings(3.0, 3.4)), onBoard, carbsAsked = false).also { said = it }
+            ForecastSuggestion.at(inputs.copy(glucose = history, settings = SuggestionLimits(3.0)), onBoard, carbsAsked = false).also { said = it }
         }
         onBoard = 1_000
         reading()
@@ -695,18 +704,12 @@ class HarmonicSuggestionsTest {
     }
 
     /** With the app's own rules, on 100 readings: 30 g at 10 g to the unit is 3.00 U, over what the bolus rule still needs. */
-    @Test fun `neither a reading nor the compare step asks oref0`() {
-        mockkObject(Oref0.Companion)
-        try {
-            history = straight(150.0, 250.0)
-            onBoard = 0
-            reading()
-            val stillNeeded = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).figures.stillNeeded
-            assertEquals(3.0 + stillNeeded, (compared(30) as Comparison.Answer).required, 1e-9)
-            coVerify(exactly = 0) { Oref0.start() }
-        } finally {
-            unmockkObject(Oref0.Companion)
-        }
+    @Test fun `the compare step prices the carbs and adds what a reading still needs`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        reading()
+        val stillNeeded = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).figures.stillNeeded
+        assertEquals(3.0 + stillNeeded, (compared(30) as Comparison.Answer).required, 1e-9)
     }
 
     /** The pump is asked again when the step opens: its On board from the reading before is not used. */

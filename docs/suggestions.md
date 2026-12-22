@@ -1,0 +1,210 @@
+# Suggestions
+
+Harmonic suggests small boluses beside Control-IQ, says when carbs are needed, and shows its own figure
+beside the pump's on the Bolus panel. It works all three out itself, from its own forecast
+([ADR 177 and ADR 190](adr/adr-177-forecast-suggestions.md)). This page covers what is worked out and when,
+where each formula came from, the inputs, and how the phone makes suggestions of the answers. None of it can dose:
+nothing in `:harmonic-suggestions` can reach the pump or the bolus layer. Only his tap on Deliver
+sends a bolus, through the bolus layer like any other.
+
+Some of the formulas are copied, in Kotlin, from OpenAPS oref0 v0.7.1 (tag commit
+`69d76737eb84e338b7a794d0784011c161ffcc54`; MIT, [its license](../licenses/oref0-LICENSE.txt)). The app ran oref0 itself, in a
+JavaScript engine, until 2026-12-22 (issues #53 and #190). It is no longer in the app or its tests.
+
+## What is worked out
+
+At each reading, in this order:
+
+1. **Carbs on board** (`CarbsOnBoard`).
+2. **Carbs needed** (`CarbsRequired`): the grams to eat and how soon glucose goes low.
+3. **The bolus** (`ForecastSuggestion`): an amount to suggest, or the first reason there is none.
+
+On the Bolus panel's compare step: the carbs entered over the carb ratio in force, plus Still needed from
+the bolus rule, worked out afresh with the pump's On board asked for as the step opens.
+
+Each gives an answer, an answer of none, or no answer with its cause. Settings → Suggestions gives Max on board
+(10.00 U until changed) and Largest (30 minutes of basal until changed), as `SuggestionLimits`.
+
+## Where each formula came from
+
+Lines are oref0 v0.7.1's. `lib/` is left off its file names.
+
+| Formula | From | Known differences from oref0 |
+| --- | --- | --- |
+| The forecast's line, 5 to 120 minutes | Harmonic's own (`harmonic-forecast`, [ADR 175](adr/adr-175-pump-forecast-model.md)) | It replaces oref0's low forecast (`determine-basal/determine-basal.js` lines 862 and 912) and its eventual BG under target (line 930). |
+| Glucose and its three changes (`GlucoseStatus`) | `glucose-get-last.js` | No calibration records, device or noise (lines 27 to 30, 32 and 82): Harmonic's readings have none. |
+| Basal rate and target now (`Scheduled`) | `profile/basal.js` lines 15 to 29, `profile/targets.js` lines 70 to 81 | The rate is the one in force now; oref0's meal step left an earlier one just after a change (`determine-basal/cob.js` line 144). A time no segment covers, or a value that is not a finite number, gives no answer. |
+| Correction factor now (`Scheduled`) | rounded as `determine-basal.js` line 340 | None. |
+| Carb ratio now (`Scheduled`) | the pump's profile, as it is | The bounds and rounding of `profile/carbs.js` are not used. They were not when the app ran oref0 either. |
+| The low threshold (`Scheduled`) | `determine-basal.js` line 329 | None: one target stands for both ends of oref0's range. |
+| When a reading says nothing about glucose (`ForecastSuggestion`) | `determine-basal.js` lines 150, 174, 178 and 187 | The newest reading itself is checked for a sensor's error value, and one with no value stops too. Both are Harmonic's own. |
+| The other refusals (`ForecastSuggestion`) | lines 166, 870 to 879, 1045, 1072, 1076, 1100 and 1143 | Max on board is held against the pump's own On board. A rejected newest reading and carbs needed at the same reading stop a bolus too, which are Harmonic's own. The wait after a bolus always applies. |
+| Still needed (`ForecastSuggestion`) | Harmonic's own | |
+| Bolus insulin still acting (`ForecastSuggestion`) | Harmonic's own, on a curve fitted to the pump's records | |
+| The amount: capped, halved, held to Largest, rounded down to 0.05 U (`ForecastSuggestion`) | lines 1058 to 1100 | The cap uses the pump's own On board. Carbs on board is not added. |
+| Carbs needed (`CarbsRequired`) | lines 822 to 902, the starting figure from line 412 | On board is the pump's own, and how soon glucose goes low is read from Harmonic's line. |
+| Carbs on board (`CarbsOnBoard`) | Harmonic's own (issue #185) | Only bolus insulin counts, with no floor on how fast carbs absorb and no 120 g cap. |
+| When no carbs count as on board (`CarbsOnBoard`) | `meal/total.js` lines 114 to 119, `determine-basal/cob.js` lines 43 to 122 | None. |
+| Carbs entered (`CarbsOnBoard`) | `meal/total.js` lines 49 to 53 and 75 to 95 | Two entries within two seconds both count. |
+| The compare step's figure | Harmonic's own | |
+
+The ADR gives the reason for each difference, and the oref0 checks that were not copied.
+
+## The inputs
+
+`SuggestionHistory.inputsNow(store, log, clock, now, glucose, settings)` gives the rules' inputs now, or a
+failure whose message says why there are none. The app uses this one. `read(store, zone, from, to)`
+with `inputsAt(now, settings, dexcom)` is the replay's: it takes the store's times as one zone's.
+
+The store's times are the phone's wall clock when each row was written, with no offset, so after a
+change of zone or daylight saving they no longer say when a row was (issue #181). The app
+does not use them for what the pump delivered. It dates each bolus and basal row by the connected
+pump's own record with the same sequence number, in ControlX2's history log, and the pump's offset from
+UTC as the phone measured it (`PumpClock.inSequence`; `docs/adr/adr-181-advisor-instants.md`).
+
+| Input | Harmonic's data | Mapping |
+| --- | --- | --- |
+| Glucose | the glucose feed's readings, which hold instants (the pump's, the sensor's and Dexcom Share's) | A reading with no value is a gap and is left out, as is Dexcom's HIGH, which has no number; its LOW, which has none either, is passed as 40 (#177). Two readings within 150 s are one reading seen by both sources; the earlier is kept. Each is marked when the pump rejected it, from its history type 428, matched within 150 s. |
+| Boluses | the pump's bolus records with insulin above 0; `bolus_events` must agree with them | Every bolus that delivered insulin, Control-IQ's automatic corrections included. The amount is what was delivered, so a stopped bolus counts what it gave. |
+| Basal | the pump's basal records, one every five minutes; `basal_events` must agree with them | Each record (`delivery_type`: Control-IQ's `algorithmDelivery`, its suspensions, `profileDelivery`, a manual `tempDelivery`) runs at the commanded rate until the next record, 10 minutes at most. The store's `duration_mins` is not used: a move west shortens it. The forecast takes off the profile's rate recorded with it. A user suspension shows as rows at 0. |
+| Pump profile | `profile_settings` where `idp = active_idp` | The latest capture. `segments_json` gives each segment's start, basal rate, correction factor, carb ratio and target. The rules read the segment of a time of day on the phone's clock and the pump runs it on its own, so the segments are moved by the difference between the two. |
+| Carbs | `bolus_events.carbs` on boluses that delivered insulin, and `carb_entries.grams` | A cancelled bolus's carbs are left out: the store shows them entered again with the next bolus. Carbs logged on the watch or phone (manual and low prompts) count as entered; an unknown amount does not. They have only the phone's wall clock. Those with a bolus carry the share of it delivered (`insulin` over `requested_insulin`), for the forecast. |
+| History window | the 12 hours before the moment | The forecast warms up on some 7.5 h, and carbs count for 6 h, each judged with the bolus insulin before it. |
+
+### When the history cannot be dated
+
+Nothing is suggested, and the Bolus panel's compare step gives the reason:
+
+| Reason | When |
+| --- | --- |
+| Could not read the pump's history | The store or the history log cannot be read, there is no profile, or a store row has no record from the connected pump with its amount. |
+| Could not date the pump's history | The pump's offset was never measured; a new phone first measured it in the last 12 hours and the pump has records from before that; a record is over a minute in the future; a record can be over a minute newer than it is dated; or a basal record would be counted against another hour's scheduled rate. |
+| Could not date the logged carbs | The phone's clock can have read the time of logged carbs twice, or in either of two zones, and one of the moments is in the last 12 hours. |
+
+A record from before the update that brought this is dated as it was then: by the drifts, in the zone
+the phone was in at its first measurement after the update. A change of zone or daylight saving after
+that measurement moves no such record. One shortly before the update does stop suggestions: after a move
+east or the start of daylight saving until what the pump did before it is 12 hours old, and after a move
+west or the end of daylight saving for about 12 hours after the update.
+
+The phone keeps each offset of the pump's clock with the first and last time it measured it. A record
+takes an offset only for the time the pump can have had it: after the last measurement of the one before
+and before the first of the one after. The pump's own order settles the rest. So a clock set back stops
+suggestions only until the pump has written its next record and the phone has asked its time, and one
+set forward does not stop them, unless:
+
+- the profile has more than one basal rate, and a record falls under another rate on the phone's
+  clock than on the pump's: up to 12 hours. A trip or daylight saving can do this without a set clock.
+- the clock was set by a few minutes, or back while the pump's records have a gap as long: up to 12 hours,
+  and the amount it was set.
+- it was set wrong and put right within minutes, between two measurements: about 12 hours after it was put
+  right, and the amount it was set forward.
+- it was set more than once while the phone was away (over 15 minutes with no measurement): up to 12 hours,
+  and the amount it was set.
+
+Records missing for over 15 minutes while the phone was away can hide such a clock. They stop suggestions
+until the phone has fetched them; if it never does, for up to 12 hours and the length of the gap.
+
+When the phone's clock goes back, after a move west or at the end of daylight saving, carbs logged within
+that many hours of it can stop suggestions for up to 12 hours. So can carbs logged between a change of
+zone and the next measurement of the pump.
+After a new pump or a history import it takes 38 hours and the phone's offset from UTC: 30 at UTC−8, 47 at UTC+9.
+
+## Suggested boluses on the phone
+
+The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses"), and its row and page
+on Now in `docs/design/oref0-on-now.md`.
+`Suggestions` (in `:harmonic-suggestions`) holds the rules; `HarmonicSuggestions` (in `:mobile`)
+runs them while CommService runs.
+
+- At each new reading, whatever the switches say, the phone asks the pump for Control-IQ's mode, its last bolus,
+  its On board, its clock and whether a bolus is running, waits up to 5 seconds, then works
+  out whether carbs are needed (`CarbsRequired`) and the bolus (`ForecastSuggestion`). The
+  pump's last bolus, moved onto the phone's clock, is added when the store's history (synced
+  every 5 minutes) does not have it yet, so the bolus insulin still acting always counts it.
+- While Control-IQ's Sleep is on, or the pump has given no Sleep answer in 15 minutes, a
+  suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
+  still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
+- Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
+  notification alone, and ends a live one; both are still worked out, for the Forecast row on Now (#166).
+- Nothing is worked out while the pump is not connected, a bolus is requested and
+  not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
+  pump was asked, the pump did not answer about its last bolus or whether one is running,
+  it did not tell its clock's time when asked for this reading, the history cannot be dated (above), or the
+  newest reading with a number is over ten minutes old. Issue #85.
+- There is no Carbs needed and no bolus without the pump's own On board asked for at this reading, or while
+  the forecast is not warmed up: about 7.5 hours after a gap of over three hours in the readings. When Carbs needed
+  cannot be worked out, for these or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
+- The Forecast row and page read No answer, with the cause, when the readings or the history could not be read, or
+  Carbs needed or the forecast could not be worked out. Unchanged glucose, a jump and the other refusals of `ForecastSuggestion` are No bolus.
+- An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
+  they stand on, or once the pump is not connected. The screen drops an old one at once. The notifications go
+  at the next look: every 30 seconds while the phone is awake, and at each pump message and reading.
+  With the phone asleep and neither coming in, an old notification stays until it wakes; no alarm is
+  set for it. Deliver checks the ten minutes again before it sends, so an old one sends nothing.
+- Within 12 minutes of the last reading (one missed) both go on, silently; later they alert anew.
+  They also alert anew after any reading with no answer, which ends both: one that came
+  while the pump was not connected, however short the drop, or during a bolus, or one that could not be worked out.
+- A dismissal is kept in memory: it is lost when Android restarts the app.
+- Between readings, with no answer standing and nothing known to stop it, the answer is worked out again for
+  the row alone while the app is open, at most every 30 seconds (after a bolus ends, or the pump comes
+  back). That starts, changes and ends no suggestion, and notifies nothing.
+- A bolus starting (the pump granting a bolus, starting one, or reporting one running)
+  withdraws the live suggestion at once, from Now and the notification; an answer being
+  worked out at that moment is thrown away.
+- A suggestion starts at 0.05 U; back-to-back readings with one are one run, updated in
+  place; it ends when there is nothing to suggest. Dismiss hides it until a reading has nothing to
+  suggest: a run that ends for want of an answer comes back dismissed. Deliver sends only the
+  amount on screen, and ends the run.
+- The pump writes that it rejected a reading some minutes after the phone has it. When a fetch of its
+  history brings that for the reading the standing answer came from, the answer is worked out again, so the row
+  and the chart do not keep it. That ends a live suggestion, with a `readRejected` line kept.
+- A bolus that came back Not sent (the pump refused it, or the bolus layer did) leaves the
+  suggestion live to deliver again, unless a reading or another bolus came meanwhile. Sent from
+  the notification, it is said in a notification of its own.
+- The notification alerts when a run starts, updates silently, and goes when the run ends,
+  is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
+- Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
+  `files/harmonic-suggestions/runs.jsonl` on the phone, with the
+  forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
+  points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
+- The Forecast row on Now (#177) shows the bolus suggested, or the carbs needed, with Lowest
+  (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead) and carbs on board (`CarbsOnBoard`). A live card takes its place.
+- The Forecast page behind it adds a short reason, Still needed (the insulin Lowest calls for), or for carbs
+  Heading to and Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
+  the bolus insulin acting and the carbs on board.
+- With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast as one dashed line.
+- Carbs needed (#97, #190) is oref0's arithmetic on Harmonic's forecast, a run of its own with the same
+  pauses. Heading to is glucose less what the pump's On board will take off it, or the forecast's lowest point
+  when that is under 40 and lower, and reads "<40" under 40; Low in is when the forecast goes under the low threshold. One he
+  dismissed comes back, alerting, when a reading asks for 10 g more than he dismissed. Its lines in
+  `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `headingTo`, `bloodSugar`,
+  `onBoard`, `carbsOnBoard`, `carbsEntered`, `line`, `lowThreshold`, `basalRate`, `correctionFactor` and `carbRatio`.
+- The Bolus panel's compare step (#123, #190) shows Harmonic's own figure beside the pump's: the carbs entered
+  over the carb ratio in force, plus Still needed, worked out afresh with the pump's On board asked for as the step
+  opens. The carbs are only priced; the forecast and the carbs on board never see them. With no answer the step gives
+  the reason and no number. A bolus sent from the panel keeps it in `runs.jsonl` (`"what": "panel"`) under
+  `harmonic`: `required`, `carbRatio`, `carbsOnBoard` and the figures an offer keeps, or `error`. Until #190 that
+  was oref0's answer, under `oref0`.
+
+## What Harmonic cannot see
+
+- **Temp targets**: Tandem has none that Harmonic reads. Control-IQ's sleep and exercise
+  activities change its own targets, not the profile's.
+- **Profile changes between captures**: the store captures the profile about hourly, so a
+  change is seen up to an hour late.
+
+## Checks
+
+Run them with `./gradlew :harmonic-suggestions:test`. Every value in them is made up.
+
+- `CarbsRequiredOracleTest`, `ForecastSuggestionOracleTest`, `GlucoseStatusTest` and `ScheduledTest` hold the
+  copied formulas to the answers oref0 v0.7.1 gave on the same inputs. The answers are written down in the
+  tests. The last commit that ran oref0 beside them, and so proved each one, is "Write down the answers oref0
+  gave that Harmonic's copies are checked against" (#190).
+- `CarbsRequiredTest`, `CarbsOnBoardTest` and `ForecastSuggestionTest` check each rule, worked by hand, and
+  `SuggestionsTest` what the phone makes of the answers.
+- `InputsNowTest` changes the phone's zone, daylight saving and the pump's clock under a made-up
+  pump, and has a case for each reason nothing is suggested. `SuggestionHistoryTest` checks the store reader.
+- `ForecastReplayTest` works the forecast and the bolus out just after each reading in a store's history, open
+  loop. It runs only when given a store; its comment has the command. What it writes is Connor's and stays on his Mac.
