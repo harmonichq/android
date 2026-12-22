@@ -8,6 +8,8 @@ import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseReading
+import com.harmonichq.history.BadHistory
+import com.harmonichq.history.HistoryFile
 import com.harmonichq.oref.BasalDelivery
 import com.harmonichq.oref.Bolus
 import com.harmonichq.ui.settings.SuggestionSettings
@@ -47,7 +49,7 @@ class AdvisorHistoryTest {
 
     @Before
     fun start() {
-        forgetDatabase()
+        BadHistory.newProcess()
         TimeZone.setDefault(TimeZone.getTimeZone(pacific))
         Prefs(app).setCurrentPumpSid(7)
         store { db ->
@@ -64,20 +66,21 @@ class AdvisorHistoryTest {
     @After
     fun end() {
         TimeZone.setDefault(phoneZone)
-        forgetDatabase()
+        synced(false)
+        BadHistory.newProcess()
     }
 
-    /** The app keeps one open database for its life; each test has its own files. */
-    private fun forgetDatabase() = HistoryLogDatabase::class.java.getDeclaredField("INSTANCE").apply { isAccessible = true }.let { field ->
-        (field.get(null) as HistoryLogDatabase?)?.close()
-        field.set(null, null)
-    }
+    /** Whether the last sync wrote a whole pump history to the store (#179). */
+    private fun synced(yes: Boolean) = HarmonicData::class.java.getDeclaredField("pumpHistoryStoredAt").apply { isAccessible = true }
+        .set(HarmonicData, if (yes) HistoryFile.failedWrites else null)
 
     private fun store(write: (SQLiteDatabase) -> Unit) = SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(app), null).use(write)
     private fun stored(at: Instant) = LocalDateTime.ofInstant(at, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
 
     private fun keep(vararg items: HistoryLogItem) = runBlocking {
         items.forEach { HistoryLogDatabase.getDatabase(app).historyLogDao().insert(it) }
+        BadHistory.fetched()
+        synced(true)
     }
 
     private fun item(sid: Int, seq: Long, type: Int, at: Instant, cargo: ByteArray) =
@@ -126,6 +129,15 @@ class AdvisorHistoryTest {
     fun aHistoryDatabaseThatCannotOpenGivesNoInputs() {
         val file = app.getDatabasePath(HistoryLogTable).also { it.parentFile?.mkdirs() }
         SQLiteDatabase.openOrCreateDatabase(file, null).use { it.version = 99 }
+        assertEquals("Could not read the pump's history", inputs().exceptionOrNull()?.message)
+    }
+
+    /** The store and the records are there, but may lack a bolus (#179). */
+    @Test
+    fun aHistoryThatIsNotReadyGivesNoInputs() {
+        keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
+        assertDated()
+        synced(false)
         assertEquals("Could not read the pump's history", inputs().exceptionOrNull()?.message)
     }
 

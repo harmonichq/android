@@ -34,6 +34,7 @@ object AdvisorHistory {
     fun inputs(app: Context, now: Instant, s: SuggestionSettings, clock: PumpClock): Result<Oref0Inputs> = try {
         val file = HarmonicData.storeFile(app)
         check(file.exists()) { "no store yet" }
+        check(HarmonicData.pumpHistoryReady) { "the pump's history is not ready" }
         val glucose = Feed.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
             .mapNotNull { r -> r.mgdl?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->

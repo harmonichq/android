@@ -7,6 +7,7 @@ import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.harmonichq.glucose.Glucose
+import com.harmonichq.history.HistoryFile
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import kotlinx.coroutines.CoroutineScope
@@ -134,12 +135,22 @@ object HarmonicData {
     fun start(context: Context, historyLogRepo: HistoryLogRepo, readSettings: suspend () -> String, pumpSid: () -> Int?) {
         val app = context.applicationContext
         syncing?.cancel()
+        pumpHistoryStoredAt = null
         syncing = scope.launch {
             while (isActive) {
                 try {
                     pumpSid()?.let { sid ->
                         prefs(app).edit().putInt("pumpSid", sid).apply()
-                        syncPumpHistory(app, historyLogRepo, sid)
+                        try {
+                            val hasRecords = historyLogRepo.getLatest(sid).first() != null // first: it opens the file
+                            val failedWrites = HistoryFile.failedWrites // before the state, which changes first
+                            val whole = (HistoryFile.state.value as? HistoryFile.State.Open)?.whole == true
+                            syncPumpHistory(app, historyLogRepo, sid)
+                            pumpHistoryStoredAt = failedWrites.takeIf { hasRecords && whole }
+                        } catch (e: Exception) {
+                            pumpHistoryStoredAt = null
+                            throw e
+                        }
                         captureSettings(app, historyLogRepo, sid, readSettings)
                     }
                     syncGlucose(app)
@@ -150,6 +161,18 @@ object HarmonicData {
             }
         }
     }
+
+    /** [HistoryFile.failedWrites] as the last finished sync began, if it wrote a whole pump history to the store; null if it did not. */
+    @Volatile private var pumpHistoryStoredAt: Int? = null
+
+    /**
+     * Whether the store holds the pump's history as the last finished sync found it (#179): the
+     * history file is open, has records and is whole, that sync wrote them, and no
+     * record has failed to be stored since. What suggests a dose works from history only while it is,
+     * since the store looks the same when nothing new can reach it.
+     */
+    val pumpHistoryReady: Boolean
+        get() = (HistoryFile.state.value as? HistoryFile.State.Open)?.whole == true && pumpHistoryStoredAt == HistoryFile.failedWrites
 
     fun stop() {
         syncing?.cancel()

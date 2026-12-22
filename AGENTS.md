@@ -64,6 +64,7 @@ This document summarizes the structure, design, and common workflows inside the 
 ### Data persistence & DB layer
 - `HistoryLogDatabase` is a Room database storing `HistoryLogItem` entities keyed by sequence ID + pump SID. `HistoryLogDao` exposes typed queries for counts, ranges, and latest logs, while `HistoryLogRepo`/`HistoryLogViewModel` provide coroutine/LiveData wrappers for the UI.
 - `HistoryLogFetcher` uses the repo to detect missing IDs and issues batches of `HistoryLogRequest`s until the DB is filled.
+- A history file that cannot be opened never reaches a reader: `HistoryFile` (`com.harmonichq.history`, in `db`) sets a damaged one aside or keeps history in memory for the run. See `docs/adr/adr-179-history-file.md`.
 - `db/util/Converters` handle `LocalDateTime` ↔ epoch conversions.
 
 ### UI
