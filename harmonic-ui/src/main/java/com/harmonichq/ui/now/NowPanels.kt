@@ -187,7 +187,7 @@ internal class NowPanels(
     /** He turned Correction off, for a bolus that would have one. A pre-bolus is all correction. */
     private val correctionOff get() = !correctionOn && correctable && kind != Kind.PreBolus
 
-    /** What the correction does to the dose, hundredths: the last quote's Blood sugar and On board, as the recap shows them. */
+    /** The correction in the last quote, hundredths: its Blood sugar and On board, as the recap shows them. */
     val correctionEffect get() = quote?.takeIf { it.bloodSugar != null }?.let { it.forBloodSugar + it.onBoard }
 
     /** Below 70 with Correction off, how much more the dose is than with it on, hundredths; 0 for no red line. */

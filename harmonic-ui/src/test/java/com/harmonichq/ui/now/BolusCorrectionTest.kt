@@ -28,6 +28,7 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -291,6 +292,38 @@ class BolusCorrectionTest {
         tap("Deliver")
         assertEquals(listOf("bolus 450 45 b1"), link.sent)
         assertTrue("he did not turn it off", link.compared.single().correction)
+    }
+
+    @Test
+    fun turnedOffWhileNextWaitsForTheDoseTheDoseIsTheCarbs() {
+        val link = open()
+        start(carbs = null)
+        link.quoteHold = CompletableDeferred()
+        field("Carbs").performTextInput("45")
+        tap("Next")
+        turn()
+        link.quoteHold!!.complete(Unit)
+        settle()
+        field("Bolus").assert(hasText("4.50"))
+        tap("Next")
+        tap("Deliver")
+        assertEquals(listOf("bolus 450 45 b1"), link.sent)
+        assertFalse(link.compared.single().correction)
+    }
+
+    @Test
+    fun aReadingThatGoesOldWhileThePanelIsOpenGivesTheCarbsOnlyDose() {
+        val link = open()
+        start()
+        turn()
+        rule.runOnIdle { link.state = noReading }
+        settle()
+        correction.assertIsOff().assertIsNotEnabled()
+        tap("Next")
+        tap("Next")
+        rule.onNodeWithText("not used", substring = true).assertDoesNotExist()
+        tap("Deliver")
+        assertEquals(listOf("bolus 450 45 b1"), link.sent)
     }
 
     @Test
