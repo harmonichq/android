@@ -28,12 +28,24 @@ class InsightsJsonTest {
         assertEquals(0.6 to 0.48, basal.current to basal.suggested)
         assertEquals(30, basal.count)
         val night = model.basal.parts.first()
-        assertEquals(false to 0.6, night.assertsMove to night.estimate.value)
+        assertEquals(false to 0.6, night.assertsMove to night.estimate!!.value)
         assertEquals(listOf(16 to false), model.carbRatio.parts.map { it.seen.size to it.assertsMove })
         val pattern = model.patterns.single()
         assertNotNull(pattern.count)
         assertEquals(1 to 5, pattern.count!!.count to pattern.count!!.denominator)
         assertTrue(model.snoozed.isEmpty())
+    }
+
+    @Test
+    fun aMoveServedWithNoEstimateIsStillSuggested() {
+        val served = JSONObject(File(dir, "insights.json").readText())
+        val slots = served.getJSONObject("analyze").getJSONArray("basal")
+        (0 until slots.length()).map(slots::getJSONObject).filter { it.getBoolean("asserts_move") }
+            .forEach { it.put("estimate", JSONObject.NULL).put("days", 0) }
+        val basal = InsightsModel.of(InsightsJson.read(served).answers).basal.suggestion!!
+        assertEquals(180 to 240, basal.startMin to basal.endMin)
+        assertEquals(0.6 to 0.48, basal.current to basal.suggested)
+        assertNull(basal.estimate)
     }
 
     @Test
