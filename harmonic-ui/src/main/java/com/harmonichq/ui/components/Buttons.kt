@@ -26,12 +26,16 @@ enum class ButtonKind(internal val container: Color, internal val content: Color
     Secondary(HarmonicColors.Rail, HarmonicColors.Ink),
     /** Food: the Log button in Log carbs. Teal. */
     Meal(HarmonicColors.Meal, Color(0xFF071C1C)),
-    /** An action that must not outshine the screen's primary one: Deliver on a suggestion. Blue on dark blue. */
+    /** An action that must not outshine the screen's primary one: Start on Tuning. Blue on dark blue. */
     Tinted(HarmonicColors.NavIndicator, HarmonicColors.Primary),
+    /** Insulin beside the screen's primary action: Deliver on a suggestion. Blue on a deeper blue. */
+    DoseTinted(HarmonicColors.PrimaryTint, HarmonicColors.Primary),
     /** Food beside the screen's primary action: Log on Carbs needed. Teal on dark teal. */
     MealTinted(HarmonicColors.MealTint, HarmonicColors.Meal),
-    /** Stopping something under way: Cancel bolus. Red. */
+    /** Stopping something under way: a cancel tried again. Red. */
     Stop(HarmonicColors.GlucoseLow, HarmonicColors.OnLow),
+    /** Cancel bolus on Now, where Bolus is the one filled button. Red on dark red. */
+    StopTinted(HarmonicColors.GlucoseLow.copy(alpha = 0.15f), HarmonicColors.GlucoseLow),
 }
 
 /**

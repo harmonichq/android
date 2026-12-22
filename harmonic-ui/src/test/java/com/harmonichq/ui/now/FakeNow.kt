@@ -3,6 +3,9 @@ package com.harmonichq.ui.now
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
@@ -175,8 +178,21 @@ fun inRange() = NowState(
     readings = day(142),
     bolusAllowed = true,
     bolusTimesMs = listOf(NOW_MS - 40 * 60_000L, NOW_MS - 150 * 60_000L, NOW_MS - 7 * 3_600_000L),
+    basal = basalSteps(),
     forecast = noBolus(),
 )
+
+/** That Now with its last reading [lastAgoMin] minutes old, and the answer worked out from it as old. */
+fun lastRead(lastAgoMin: Int) = inRange().copy(
+    readings = day(142, lastAgoMin = lastAgoMin),
+    forecast = noBolus().copy(ranMs = NOW_MS - lastAgoMin * 60_000L, readingMs = NOW_MS - lastAgoMin * 60_000L),
+)
+
+/** The design's basal: 0.85 U/h for a day, off for 25 minutes, and up at 1.40 U/h for 45 up to 40 minutes ago. */
+fun basalSteps() = listOf(24 * 60 to 0.85, 140 to 0.0, 115 to 0.85, 85 to 1.4, 40 to 0.85).map { (ago, rate) -> BasalStep(NOW_MS - ago * 60_000L, rate) }
+
+/** Lowest on the chart, or what stands in its place: the way to the Forecast page. */
+val opensForecast = SemanticsMatcher("opens the Forecast page") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Forecast" }
 
 /** The design's pump: connected, 2.45 U on board after 3.15 U 40 minutes ago, 0.85 U/h. */
 fun connected(onBoard: Double? = 2.45) = Made.connected.copy(
@@ -188,7 +204,7 @@ fun connected(onBoard: Double? = 2.45) = Made.connected.copy(
 /** Carbs needed, made up: 15 g, lowest 58, low in 25 minutes. */
 fun carbsNeeded(grams: Int = 15) = CarbsNeeded("n1", grams, lowest = 58, lowInMinutes = 25)
 
-/** The answer as the row and page are drawn, made up: No bolus, Lowest 104, 12 g on board, Nothing needed. */
+/** The answer as Now and the page are drawn, made up: No bolus, Lowest 104, 12 g on board, Nothing needed. */
 fun noBolus() = ForecastNow.Answer(
     ranMs = NOW_MS - 3 * 60_000L, readingMs = NOW_MS - 3 * 60_000L, lowest = 104, lowestInMinutes = 120, stillNeeded = 0, bolusInsulinActing = 70,
     carbsOnBoard = 12, bloodSugar = 142, target = 100, correctionFactor = 40,

@@ -96,7 +96,8 @@ interface NowLink : BolusQuotes {
  *
  * [readings] are the day's Dexcom readings, oldest first. [bolusAllowed] is ControlX2's "actions
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
- * in progress. [bolusTimesMs] are the pump's boluses, for the chart's dots. [suggestion] is
+ * in progress. [bolusTimesMs] are the pump's boluses, for the chart's dots, and [basal] the rates it
+ * ran over the last 24 hours, oldest first, empty when they are not known. [suggestion] is
  * the suggested bolus while one is live and not dismissed, [carbsNeeded] Carbs needed
  * likewise. [forecast] is the last answer worked out, whatever their switches say, and [forecastOnChart]
  * Settings' switch for its line (#166). [preBolus] is the pre-bolus
@@ -109,6 +110,7 @@ data class NowState(
     val bolusAllowed: Boolean = false,
     val bolus: CurrentBolus? = null,
     val bolusTimesMs: List<Long> = emptyList(),
+    val basal: List<BasalStep> = emptyList(),
     val suggestion: Suggestion? = null,
     val carbsNeeded: CarbsNeeded? = null,
     val forecast: ForecastNow = ForecastNow.Working,
@@ -116,6 +118,9 @@ data class NowState(
     val preBolus: PreBolus? = null,
     val preBolusTarget: Int = PreBolus.DEFAULT_TARGET,
 )
+
+/** The pump's basal from [timeMs] (epoch milliseconds) until the next step: [unitsPerHour]. */
+data class BasalStep(val timeMs: Long, val unitsPerHour: Double)
 
 /**
  * A pre-bolus the pump took and that is not yet finished, ended or lapsed (#54): [hundredths] sent
@@ -161,7 +166,7 @@ data class CarbsNeeded(
 )
 
 /**
- * What the Forecast row and page on Now show (#166, #177, docs/design/oref0-on-now.md). Read only: none
+ * What the Forecast page, and Lowest on Now's chart, show (#166, #177, docs/design/oref0-on-now.md). Read only: none
  * of it is ever a dose, and only a [Suggestion] can be delivered.
  */
 sealed interface ForecastNow {

@@ -54,7 +54,7 @@ class RealMomentPictureTests {
     @Test fun now_carbsNeeded() = now(fallingAndCarbsNeeded)
     @Test fun page_carbsNeeded() = now(fallingAndCarbsNeeded) { openForecast("Low in", part = true) }
     @Test fun now_noBolus() = now(easingDown)
-    @Test fun page_noBolus() = now(easingDown) { openForecast("Forecast") }
+    @Test fun page_noBolus() = now(easingDown) { openForecast("Lowest", part = true) }
 
     @Test fun notification_high() = notification(highAndSuggested)
     @Test fun notification_inRange() = notification(easingDown)
@@ -79,8 +79,7 @@ class RealMomentPictureTests {
         rule.picture(path())
     }
 
-    /** The row and both cards say Forecast or lead to it; the arrow on each is what opens the page. */
-    /** By the card's [words], or a [part] of them. */
+    /** By Lowest's or the card's [words], or a [part] of them. */
     private fun openForecast(words: String, part: Boolean = false) {
         rule.onNodeWithText(words, substring = part).performClick()
         rule.mainClock.advanceTimeBy(1_000)

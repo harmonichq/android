@@ -2,14 +2,20 @@ package com.harmonichq.ui.now
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Recomposer
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasProgressBarRangeInfo
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
@@ -28,7 +34,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** The Forecast row, page and line on Now (#166, #177), against docs/design/oref0-on-now.md. Every value is made up but the three [RealCycle]s'. */
+/** Lowest, the Forecast page and the forecast's line on Now (#166, #177, #238), against docs/design/now.md and oref0-on-now.md. Every value is made up but the three [RealCycle]s'. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
 class ForecastOnNowTest {
@@ -53,41 +59,105 @@ class ForecastOnNowTest {
 
     private fun shown(text: String) = rule.onNodeWithText(text).assertIsDisplayed()
     private fun none(text: String) = assertEquals("\"$text\"", 0, rule.onAllNodesWithText(text).fetchSemanticsNodes().size)
-    private fun openPage() { rule.onNodeWithText("Forecast").performClick(); rule.waitForIdle() }
+    private fun openPage() { rule.onNode(opensForecast).performClick(); rule.waitForIdle() }
+
+    /** With the forecast on the chart and off it, and at 12 and 24 hours: Lowest is there, and opens the page. */
+    @Test
+    fun lowestOpensThePageWhereverItStands() {
+        open()
+        for (onChart in listOf(false, true)) for (h in listOf(3, 6, 12, 24)) {
+            show(inRange().copy(forecastOnChart = onChart))
+            rule.onNodeWithText("${h}h").performClick()
+            if (onChart && h <= 6) shown("Lowest 104") else { shown("Lowest"); shown("104") }
+            rule.onNode(opensForecast).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            openPage()
+            shown("Lowest in the next 2 h")
+            rule.onNodeWithContentDescription("Back").performClick()
+            rule.waitForIdle()
+        }
+    }
 
     @Test
-    fun theRowGivesTheAnswerAndOpensThePage() {
+    fun thePageGivesTheAnswerAndWhatItUsed() {
         open()
-        shown("No bolus"); shown("104 mg/dL"); shown("Lowest"); shown("Carbs on board"); shown("12 g")
         openPage()
-        shown("2:27 PM, 3 min ago"); shown("Nothing needed"); shown("Lowest in the next 2 h"); shown("0.00 U")
+        shown("2:27 PM, 3 min ago"); shown("No bolus"); shown("Nothing needed"); shown("Lowest in the next 2 h"); shown("0.00 U")
         shown("Used"); shown("142 mg/dL"); shown("Lowest forecast"); shown("100 mg/dL"); shown("1 U per 40"); shown("Bolus insulin acting"); shown("0.70 U")
         shown("Carbs on board"); shown("12 g"); none("From oref0")
         assertEquals("Lowest, above and under Used", 2, rule.onAllNodesWithText("104 mg/dL").fetchSemanticsNodes().size)
         none("Notifications")
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
-        shown("No bolus"); shown("Carbs on board")
+        none("No bolus"); shown("Lowest")
     }
 
-    /** Dismissed, or its switch off: the amount stands on the row with no button. */
+    /** Dismissed, or its switch off: no card, and the page still gives the amount. */
     @Test
-    fun aDismissedSuggestionsAmountStaysOnTheRow() {
+    fun aDismissedSuggestionLeavesNoCard() {
         open(inRange().copy(forecast = suggesting(), suggestion = suggested()))
-        shown("Suggested bolus"); shown("Deliver"); none("Forecast")
+        shown("Suggested bolus"); shown("Deliver"); shown("164")
         rule.onNodeWithContentDescription("Dismiss").performClick()
-        shown("Forecast"); shown("0.30 U"); shown("164 mg/dL")
-        none("Deliver"); none("Suggested bolus")
+        rule.waitForIdle()
+        shown("164")
+        none("Deliver"); none("Suggested bolus"); none("0.30 U")
+        openPage()
+        shown("Suggested 0.30 U"); none("Deliver")
     }
 
     @Test
-    fun dismissedCarbsStayOnTheRow() {
+    fun dismissedCarbsLeaveNoCard() {
         open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()))
         shown("Carbs needed"); shown("Log")
         rule.onNodeWithContentDescription("Dismiss").performClick()
-        shown("15 g carbs")
-        none("Log"); none("Carbs needed")
+        rule.waitForIdle()
+        shown("58")
+        none("Log"); none("Carbs needed"); none("15 g")
+        openPage()
+        shown("Carbs needed 15 g")
     }
+
+    /** With no Lowest to show, one word says why, with its own way to the page. */
+    @Test
+    fun oneWordStandsWhereThereIsNoLowest() {
+        open()
+        for (onChart in listOf(false, true)) {
+            for ((state, word) in listOf(
+                inRange().copy(readings = day(142, lastAgoMin = 14)) to "Paused",
+                inRange().copy(readings = day(142, lastAgoMin = 34)) to "No reading",
+                inRange().copy(bolus = running) to "Paused",
+                inRange().copy(bolus = running.copy(outcome = Outcome.NO_ANSWER, running = false)) to "Paused",
+                inRange().copy(preBolus = pending()) to "Paused",
+                inRange().copy(preBolus = pending(), forecast = ForecastNow.Working) to "Paused",
+                inRange().copy(forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")) to "No answer",
+            )) {
+                show(state.copy(forecastOnChart = onChart))
+                rule.onNode(opensForecast and hasText("Forecast") and hasText(word)).assertIsDisplayed()
+                none("Lowest"); none("Lowest 104")
+                turning.assertDoesNotExist()
+            }
+        }
+        show(inRange())
+        pump.status = connected().copy(connected = false)
+        rule.waitForIdle()
+        rule.onNode(opensForecast and hasText("No answer")).assertIsDisplayed()
+        none("104")
+        openPage()
+        shown("Pump not connected")
+    }
+
+    /** The ring is only for a first answer being worked out; an answer with no lowest has nothing to say there. */
+    @Test
+    fun theRingTurnsOnlyForAFirstAnswer() {
+        rule.mainClock.autoAdvance = false
+        open(inRange().copy(forecast = ForecastNow.Working))
+        rule.mainClock.advanceTimeBy(500)
+        turning.assertIsDisplayed()
+        show(inRange().copy(forecast = noBolus().copy(lowest = null, lowestInMinutes = null, line = null)))
+        turning.assertDoesNotExist()
+        rule.onNode(opensForecast).assertDoesNotExist()
+    }
+
+    private val turning get() = rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate) and hasAnyAncestor(opensForecast))
 
     @Test
     fun neededOpensThePage() {
@@ -110,7 +180,7 @@ class ForecastOnNowTest {
 
     private val running = CurrentBolus("b1", 450, 45, Outcome.SENT, running = true)
 
-    /** Each thing that stops the forecast pauses the row and names itself on the page, with nothing after it. */
+    /** Each thing that stops the forecast names itself on the page, with nothing after it. */
     @Test
     fun whatPausesItIsNamedOnThePage() {
         open()
@@ -137,7 +207,6 @@ class ForecastOnNowTest {
     @Test
     fun noAnswerGivesWhy() {
         open(inRange().copy(forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "Could not read the pump's history")))
-        shown("No answer")
         openPage()
         shown("No answer"); shown("Could not read the pump's history"); shown("2:30 PM, 0 min ago")
         none("Used")
@@ -170,10 +239,11 @@ class ForecastOnNowTest {
     /** With no forecast yet, its figures are blank and Carbs needed still stands. */
     @Test
     fun missingFiguresAreLeftBlank() {
-        open(inRange().copy(forecast = needingCarbs().copy(lowest = null, lowestInMinutes = null, stillNeeded = null, bolusInsulinActing = null, line = null), forecastOnChart = true))
-        shown("15 g carbs"); shown("Lowest")
+        open(inRange().copy(carbsNeeded = carbsNeeded(), forecast = needingCarbs().copy(lowest = null, lowestInMinutes = null, stillNeeded = null, bolusInsulinActing = null, line = null), forecastOnChart = true))
+        shown("15 g"); none("Lowest")
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
-        openPage()
+        rule.onNodeWithText("Low in 25 min").performClick()
+        rule.waitForIdle()
         shown("Heading low"); shown("Lowest forecast"); shown("Bolus insulin acting"); none("0.70 U")
     }
 
@@ -195,16 +265,16 @@ class ForecastOnNowTest {
         shown("Heading below target"); shown("<40 mg/dL"); none("40 mg/dL")
     }
 
-    /** The card, the row, the page and the chart give one Lowest, "<40" under 40 (#214). */
+    /** The page and the chart give one Lowest, "<40" under 40 (#214). */
     @Test
     fun everyLowestAgreesWithTheCharts() {
         for ((lowest, words) in listOf(63 to "63", 40 to "40", 39 to "<40")) {
-            val asks = inRange().copy(forecast = needingCarbs().copy(lowest = lowest), forecastOnChart = true)
+            val asks = inRange().copy(forecast = needingCarbs().copy(lowest = lowest), forecastOnChart = true, carbsNeeded = carbsNeeded().copy(lowest = lowest))
             fun chart() = rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest $words").assertIsDisplayed()
-            if (lowest == 63) open(asks.copy(carbsNeeded = carbsNeeded().copy(lowest = lowest))) else show(asks.copy(carbsNeeded = carbsNeeded().copy(lowest = lowest)))
-            shown("Low in 25 min"); shown("Lowest $words mg/dL"); chart()
-            show(asks)
-            shown("15 g carbs"); shown("$words mg/dL"); chart()
+            if (lowest == 63) open(asks) else show(asks)
+            shown("Low in 25 min"); shown("Lowest $words"); chart()
+            show(asks.copy(forecastOnChart = false))
+            shown("Low in 25 min"); shown(words)
             openPage()
             rule.onAllNodesWithText("$words mg/dL").assertCountEquals(2)
             rule.onNodeWithContentDescription("Back").performClick()
@@ -220,13 +290,13 @@ class ForecastOnNowTest {
         val answer = noBolus().copy(readingMs = NOW_MS - ten)
         open(inRange().copy(forecast = answer, forecastOnChart = true))
         rule.mainClock.advanceTimeBy(500)
-        shown("No bolus")
+        shown("Lowest 104")
         rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 104").assertIsDisplayed()
         show(link.state.copy(nowMs = NOW_MS + 1))
-        none("No bolus"); none("104 mg/dL")
+        none("Lowest 104"); none("104")
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
         show(link.state.copy(nowMs = NOW_MS))
-        rule.onNodeWithText("Forecast").performClick()
+        rule.onNode(opensForecast).performClick()
         rule.mainClock.advanceTimeBy(1_000)
         shown("Used")
         show(link.state.copy(nowMs = NOW_MS + 1))
@@ -248,7 +318,7 @@ class ForecastOnNowTest {
         show(live)
         pump.status = connected().copy(connected = false)
         rule.waitForIdle()
-        shown("Paused"); none("Deliver"); none("0.30 U")
+        shown("No answer"); none("Deliver"); none("0.30 U")
     }
 
     /** A bolus starting leaves Carbs needed, as before #166. */
@@ -259,24 +329,24 @@ class ForecastOnNowTest {
     }
 
     @Test
-    fun aPendingPreBolusTakesTheRowsPlace() {
+    fun aPendingPreBolusTakesTheForecastOffTheChart() {
         open(inRange().copy(forecast = suggesting(), suggestion = suggested(), preBolus = pending()))
         shown("Finish")
-        none("Forecast"); none("Deliver")
+        shown("Paused"); none("Deliver")
         show(link.state.copy(forecastOnChart = true))
         rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
     }
 
-    /** Neither can dose: in every state, a tap on the row and the whole page behind it send nothing. */
+    /** Neither can dose: in every state, a tap on Lowest or its word, and the whole page behind it, send nothing. */
     @Test
-    fun theRowAndThePageSendNothing() {
+    fun lowestAndThePageSendNothing() {
         rule.mainClock.autoAdvance = false
         open()
         rule.mainClock.advanceTimeBy(500)
         for (o in listOf(noBolus(), suggesting(), needingCarbs(), ForecastNow.Working, ForecastNow.Paused(ForecastNow.Cause.BolusRunning), ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up"))) {
             show(inRange().copy(forecast = o))
             none("Deliver")
-            rule.onNodeWithText("Forecast").performClick()
+            rule.onNode(opensForecast).performClick()
             rule.mainClock.advanceTimeBy(1_000)
             none("Deliver"); none("Bolus"); none("Log")
             rule.onNodeWithContentDescription("Back").performClick()
@@ -307,23 +377,24 @@ class ForecastOnNowTest {
     fun thePumpsPartIsDrawnWheneverTheLineIs() {
         val both = dip.now()
         open(both)
-        shown("No bolus"); shown("132 mg/dL")
+        shown("Lowest 132")
         rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 132").assertIsDisplayed()
         show(both.copy(readings = both.readings + GlucoseReading(NOW_MS - 60_000L, 111, Trend.FLAT)))
         rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 132").assertIsDisplayed()
     }
 
-    /** The chart's Lowest is the row's, wherever the forecast has it, and none is marked without one (#205). */
+    /** Lowest is marked wherever the forecast has it (#205). */
     @Test
-    fun theChartMarksTheRowsLowest() {
+    fun theChartMarksLowestWhereTheForecastHasIt() {
         open(climb.now())
-        shown("108 mg/dL")
+        shown("Lowest 108")
         rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest 108").assertIsDisplayed()
         show(inRange().copy(forecastOnChart = true, forecast = noBolus().copy(lowest = 39, line = curve(142, 39))))
         rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest <40").assertIsDisplayed()
-        shown("<40 mg/dL")
+        shown("Lowest <40")
         rule.onNodeWithText("12h").performClick()
         rule.onNodeWithContentDescription("Glucose, 12 hours").assertIsDisplayed()
+        shown("<40")
     }
 
     private fun built(act: () -> Unit): Long {
