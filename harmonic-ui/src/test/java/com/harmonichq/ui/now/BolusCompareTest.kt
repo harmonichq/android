@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -104,7 +105,8 @@ class BolusCompareTest {
     fun thePumpAndOref0SideBySideThenTheOfferedDose() {
         val link = open()
         compare()
-        rule.onNodeWithText("oref0").assertIsDisplayed()
+        // The panel's heading, not oref0's row on Now behind it, which takes a tap.
+        rule.onNode(hasText("oref0") and hasClickAction().not()).assertIsDisplayed()
         rule.onNodeWithText("target 110").assertIsDisplayed()
         rule.onNodeWithText("heading to 168").assertIsDisplayed()
         rule.onNodeWithText("1.12", substring = true).assertIsDisplayed()
