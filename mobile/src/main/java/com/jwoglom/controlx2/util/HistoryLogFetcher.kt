@@ -1,6 +1,7 @@
 package com.jwoglom.controlx2.util
 
 import android.util.LruCache
+import com.harmonichq.android.PumpForecastRecord
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.controlx2.db.historylog.headerTypeId
@@ -38,6 +39,8 @@ class HistoryLogFetcher(
     private val fetchGroupTimeoutMs: Long = FetchGroupTimeoutMs.toLong(),
     /** The oldest record another reader of this log still lacks (Harmonic's store, #57), or null. */
     private val fetchFrom: () -> Long? = { null },
+    /** Harmonic's forecasts beside the pump's (#175), brought up to date after each fetch, or null. */
+    private val forecastRecord: PumpForecastRecord? = null,
 ) : PumpHistoryLogFetcher {
     private var recentSeqIds = LruCache<Long, Long>(256)
     private var latestSeqId: Long = 0
@@ -55,6 +58,7 @@ class HistoryLogFetcher(
         autoFetchEnabled: () -> Boolean = { true },
         broadcastCallback: ((HistoryLogItem) -> Unit)? = null,
         fetchFrom: () -> Long? = { null },
+        forecastRecord: PumpForecastRecord? = null,
     ) : this(
         historyLogRepo = historyLogRepo,
         pumpSid = pumpSid,
@@ -63,6 +67,7 @@ class HistoryLogFetcher(
         canRequest = { pumpSession.isActive },
         broadcastCallback = broadcastCallback,
         fetchFrom = fetchFrom,
+        forecastRecord = forecastRecord,
     )
 
     override fun cancel() {
@@ -212,6 +217,8 @@ class HistoryLogFetcher(
                 triggerRange(it.first, it.last)
             }
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, fetched $missingIdsTotal")
+            // Harmonic (#175): the pump's records are not trusted to be readable, and must not stop the fetch.
+            try { forecastRecord?.update() } catch (e: Exception) { Timber.e(e, "HistoryLogFetcher: forecast record failed") }
             val finalDbCount = historyLogRepo.getCount(pumpSid).firstOrNull() ?: 0
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, ${finalDbCount - dbCount} actual: $dbCount -> $finalDbCount")
         }

@@ -24,6 +24,10 @@ Real glucose, insulin, carb or account data; passwords or tokens; the G7 sign-on
 - To test with the watch, link the emulator to the Connect IQ simulator: [`docs/watch-simulator.md`](watch-simulator.md).
 - The coordinator reviews and merges. Steps only Connor can do are listed in the spec.
 
+## The pump's forecast record
+
+After each fetch of the pump's history, `PumpForecastRecord` runs `harmonic-forecast` over the cycles the pump has recorded and adds one JSON line per cycle to `files/harmonic-forecast/pump-forecast.jsonl` on the phone: the cycle's sequence number and pump time, our 30-minute and 15-minute forecasts, the pump's, the differences, whether the model was warmed up, and whether the cycle holds a rejected reading or is one of the three after it. It is the standing check on the model ([`adr-175`](adr/adr-175-pump-forecast-model.md)): judge it by the warmed-up lines, and a difference that grows there means the pump's behaviour changed and the model needs refitting. Nothing reads the file, no dose may be calculated from it, and it is not in the problem report. It holds real glucose forecasts, so it is never committed.
+
 ## ADR 45 — ControlX2 is a framework the app imports
 
 Decided 2026-12-17. Connor: "Shouldn't we just treat it like a framework that we're importing?"
