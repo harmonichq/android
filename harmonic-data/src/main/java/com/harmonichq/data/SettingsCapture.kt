@@ -31,8 +31,8 @@ internal class SettingsCapture(
         /**
          * Pump history records written when a profile or sleep schedule changes: a profile
          * segment (68), a profile created, renamed, deleted or activated (69, 57), a profile's
-         * bolus settings (70) and a sleep schedule (235). The pump writes 71, a profile list,
-         * every five minutes, so it is no sign of a change.
+         * bolus settings (70) and a sleep schedule (235). The pump also writes 327 every five
+         * minutes, which pumpX2 takes for a profile list (71); it is no sign of a change.
          */
         val CHANGE_TYPE_IDS = listOf(57, 68, 69, 70, 235)
     }
