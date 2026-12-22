@@ -51,6 +51,9 @@ With the fade the line runs low on average: by 6 mg/dL at 60 minutes, 10 at 90 a
 * `derive_step.py`: writes `step` into `constants.json` (`uv run --with numpy --with scipy python derive_step.py`). **Run it again whenever `spike_live.py` rewrites `constants.json`**, which leaves `step` out; `model.py` does not load without it.
 * `fixture.json`: 400 made-up cycles and what `model.py` gives for each, the line included. `harmonic-forecast`'s test reads a copy of it. No real reading, dose or time is in it.
 * `gen_fixture.py`: writes `fixture.json`.
+* `split_line.py`: splits a recorded line into what the constant, glucose, trend, insulin and carbs each add to it (`uv run --with numpy python split_line.py <file>`). This is how a line that looks wrong is traced to its cause.
+* `score_rules.py`: scores suggested boluses and Carbs needed over two replays of the same history, one against the other. Its header says what made the replays and what cannot be rebuilt today.
+* `comparison/`: the scripts behind `docs/research/forecast-comparison-results.md` (oref0, Loop, sizing rules, carbs on board, rescue carbs). See its own README.
 * `fitting/`: the scripts that fitted the constants from a copy of the phone's history table. They need numpy and scipy (`uv run --with numpy --with scipy python <script>`) and a path to that copy in `rawcycle2.py`, `fc_428.py` and `fc_build.py`. Order, from a folder with no saved results: `rawcycle2`, `fc_build`, `fc_428`, `fc_kf`, `fc_kf2`, `fc_nor`, `fc_final_eval`, then `spike_live`, which runs the live-input test above and writes `constants.json` (copy it up one folder, then run `derive_step.py`). `check_model.py` compares `model.py` with them. This order was run from a clean folder and wrote the same `constants.json`, `step` aside. They are research scripts, kept as run.
 
 ## How a cycle's inputs are built
