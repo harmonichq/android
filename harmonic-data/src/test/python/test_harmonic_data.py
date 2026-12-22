@@ -423,6 +423,27 @@ class MoveHistory(Folder):
         line = next(l for l in again.lines if l.startswith("carb_entries"))
         self.assertEqual(line.split()[1:], ["2", "2", "2", "0", "0", "0"])
 
+    def test_a_pump_reading_from_the_website_replaces_the_phones_at_the_same_time(self):
+        reading = lambda seq, wall, v: event("LidCgmDataG7", seq, wall, glucoseValueStatusRaw=0,
+                                             currentGlucoseDisplayValue=v, egvTimeStamp=pump_time(wall))
+        export, store = self.path("export.sqlite"), self.path("phone.sqlite")
+        feed.record_pump_history(export, TZ, json.dumps([
+            reading(900, "2026-12-01 10:00:00", 140), reading(901, "2026-12-01 11:00:00", 160)]))
+        # The phone holds a reading of its own at the website's first time, a pump reading that
+        # differs at its second, and a reading of its own where the website has none.
+        feed.record_glucose(store, TZ, json.dumps([{"t": "2026-12-01 10:00:00", "mgdl": 150},
+                                                   {"t": "2026-12-01 12:00:00", "mgdl": 170}]))
+        feed.record_pump_history(store, TZ, json.dumps([reading(901, "2026-12-01 11:00:00", 165)]))
+
+        moved = [("2026-12-01 10:00:00", 140.0, "EGV"), ("2026-12-01 11:00:00", 165.0, "EGV"),
+                 ("2026-12-01 12:00:00", 170.0, "Dexcom")]
+        for _ in range(2):  # the same move again changes no row
+            report = move.move_history(store, export)
+            self.assertTrue(report.ok, report.text())
+            self.assertEqual(rows(store, "SELECT t, bg, type FROM cgm_readings ORDER BY t"), moved)
+            line = next(l for l in report.lines if l.startswith("cgm_readings"))
+            self.assertEqual(line.split()[1:], ["2", "3", "3", "0", "0", "1"])
+
     def test_the_exports_newest_pump_record_is_read_without_changing_it(self):
         export = self.synthetic_export()
         feed.record_pump_history(export, TZ, json.dumps([basal(99_000_001, "2026-12-01 08:00:00", 800)]))

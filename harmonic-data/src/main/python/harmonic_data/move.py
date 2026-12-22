@@ -38,8 +38,9 @@ LEFT_BEHIND = {
 
 # Tables both the phone and the website fill, keyed by the pump's own identity
 # (seqNum, a reading's time, a settings capture). A key both hold is one event:
-# the phone keeps its own row. Every other table holds what Connor entered or
-# decided on the website and must not already hold anything else on the phone.
+# the phone keeps its own row, but a phone reading (feed.DEXCOM) gives way to the
+# pump's. Every other table holds what Connor entered or decided on the website
+# and must not already hold anything else on the phone.
 SHARED = ("basal_events", "bolus_events", "cgm_readings", "iob_events",
           "pump_events", "profile_settings")
 
@@ -132,8 +133,10 @@ def move_history(store_path: str, export_path: str) -> Report:
 
     Refuses, writing nothing, when the website holds a column the phone's engine
     does not know (update the app first), or when the phone already holds
-    entries or decisions of its own that the website lacks. Running it again
-    copies nothing new and prints the same check.
+    entries or decisions of its own that the website lacks. Where both hold a
+    key the phone's row stays, except that a pump reading from the website
+    replaces the phone's own reading at the same time. Running it again copies
+    nothing new and prints the same check.
     """
     report = Report()
     report.add("Moving the website's history to the phone")
@@ -161,6 +164,9 @@ def move_history(store_path: str, export_path: str) -> Report:
         before = {t: _count(conn, f"SELECT count(*) FROM main.{t}") for t in moved}
         new = {t: _absent(conn, t, keys[t], "web", "main") for t in moved}
         with store._write_transaction():  # the engine's commit boundary
+            # A phone reading would block the pump's at the same time, so it goes first (#201).
+            conn.execute("DELETE FROM main.cgm_readings WHERE type = ? AND t IN "
+                         "(SELECT t FROM web.cgm_readings WHERE type IS NOT ?)", (feed.DEXCOM, feed.DEXCOM))
             for t in moved:
                 c = ", ".join(columns[t])
                 conn.execute(f"INSERT INTO main.{t} ({c}) SELECT {c} FROM web.{t} WHERE true "
