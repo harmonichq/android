@@ -73,12 +73,17 @@ Before any of these, there is no answer at all, rather than an answer of none, w
 
 * **Sensor noise and the calibration record** (lines 174 and 189). Harmonic sends oref0 neither.
 * **The two exits for a basal that does not match its history** (lines 380 to 391). They check oref0's own temp basal, and Harmonic sets none.
+* **`skip_neutral_temps`** (lines 925 to 928), which ends temp basals before the top of the hour. It is off by default, Harmonic never sets it, and Harmonic sets no temp basal.
 * **oref0's low forecast and its eventual BG under target**. Replaced, as above.
 * **The four `SMB disabled` lines**. Harmonic's settings never draw three of them (lines 61, 64 and 124). The fourth (line 67) is for Bolus Wizard activity, and `advise.js` sends oref0 only `Bolus` and `Temp Basal` records (lines 74 to 80).
 
 **A departure from oref0: a sensor's error value on its own.** Harmonic's rule also checks the newest reading itself for 10 or under, or 38, and stops there. An error value is not a reading. oref0's meal step averages a newest reading under 39 into the reading before it, and `advise.js` runs that step before it works out the glucose oref0 uses, so oref0 misses a lone one. The coordinator decided this on 2026-12-21.
 
 **A reading the pump rejected** gives none when it is the newest. The coordinator decided this on 2026-12-21. The alternative, sizing from the last accepted value, would keep a suggestion alive on a reading the pump would not use. An earlier rejected reading is given to the model as the last accepted value again, marked rejected, as the pump's own records are.
+
+**A departure from oref0: the basal rate just after a segment change.** The rule reads the rate in force now. oref0's meal step leaves the rate of an earlier time in the profile (`determine-basal/cob.js` line 144), so just after a change oref0 still sizes from the segment before, and Largest can differ from oref0's. The rate in force now is the decided behavior.
+
+**A time no segment covers** gives no answer, as does a profile with a value that is not a finite number. oref0 falls back to its last segment for the basal rate. The profile Harmonic gives always starts at midnight on the phone's clock (`PumpProfile.onPhoneClock`), so no reading should meet the first.
 
 **The test this owes.** Each case gives the vendored oref0 and Harmonic's rule the same made-up inputs. "Allowed" means oref0 suggests a microbolus.
 
@@ -238,5 +243,5 @@ Insulin's effect cannot be measured from Connor's history. Over carb-free stretc
 * **Known miss.** The rule offers a dose before 61% of the corrections Connor then gives himself, against oref0's 66%. With oref0's low check it was 56%, and the 26 corrections with no offer first broke down as: 16 where oref0's low forecast stopped it, 5 where bolus insulin still acting covered the gap, 3 with no reading, and 2 in the model's warm-up. Moving the low check to Harmonic's line recovers part of the 16. The rest is not fixed by issue #177.
 * **Size.** Both suggesters offer about a tenth of what he then gave, because Largest caps one suggestion.
 * **Past 30 minutes the line is an assumption** with no pump value to check it, and the low check now rests on it. It misses later readings by an average 43 mg/dL at 120 minutes. After a carb entry it is further off than "glucose stays put" (issue #185).
-* **A reading the pump has just rejected** reaches the phone about three minutes late, so a suggestion can have read one. When the rejection arrives, the recorded suggestion is to be marked as having read a rejected reading, and a live suggestion worked out again at once, which ends it.
+* **A reading the pump has just rejected** reaches the phone about three minutes late, so a suggestion can have read one. When the rejection arrives, a live suggestion that read it is recorded as having read a rejected reading, and is worked out again at once, which ends it.
 * **A history store that is behind** counts only the last of two boluses given since its last sync, as oref0's suggestions do today. This limit is carried over unchanged.

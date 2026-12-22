@@ -68,6 +68,7 @@ sealed interface ForecastAnswer {
  * - Sensor noise and the calibration record (lines 174 and 189): Harmonic sends oref0 neither.
  * - The two exits for a temp basal that does not match its history (lines 380 to 391): they check
  *   oref0's own temp basal, and Harmonic sets none.
+ * - `skip_neutral_temps` (line 925): off by default, never set here, and only about temp basals.
  * - Its low forecast (lines 862 and 912) and its eventual BG under target (line 930): the lowest
  *   point of Harmonic's line replaces both.
  * - The four "SMB disabled" lines. Harmonic's settings never draw three of them (lines 61, 64 and
