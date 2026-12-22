@@ -58,7 +58,10 @@ import com.harmonichq.ui.glucose.PairSensorPage
 import com.harmonichq.ui.insights.InsightsLink
 import com.harmonichq.ui.insights.InsightsPage
 import com.harmonichq.ui.insights.PreviousPage
+import com.harmonichq.ui.insights.RoundStart
 import com.harmonichq.ui.insights.SnoozedPage
+import com.harmonichq.ui.insights.TuningLink
+import com.harmonichq.ui.insights.TuningPage
 import com.harmonichq.ui.insights.WatchedChangePage
 import com.harmonichq.ui.now.KeepNowCurrent
 import com.harmonichq.ui.now.ForecastPage
@@ -94,6 +97,7 @@ private const val DEXCOM = "dexcom"
 private const val PAIR_SENSOR = "pair-sensor"
 private const val DAY_CHART = "day-chart"
 private const val WATCHED = "watched-change"
+private const val TUNING = "tuning"
 private const val PREVIOUS = "insights-previous"
 private const val SNOOZED = "insights-snoozed"
 private const val TANDEM_SOURCE = "tandem-source"
@@ -121,7 +125,9 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  *
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
- * [insights] feeds Insights; its watched card, Previous and Snoozed each open their page, with Back.
+ * [insights] feeds Insights; its watched card, Tuning, Previous and Snoozed each open their page, with
+ * Back. [tuning] feeds Tuning with [insights], and [carbRiseTest] is Start on its correction factor, there once
+ * the carb-rise test is.
  *
  * [overview] feeds Overview with the engine's answers for each window.
  *
@@ -144,6 +150,8 @@ fun HarmonicApp(
     day: DayLink = DayLink.None,
     overview: OverviewLink = OverviewLink.None,
     insights: InsightsLink = InsightsLink.None,
+    tuning: TuningLink = TuningLink.None,
+    carbRiseTest: RoundStart? = null,
     dexcom: DexcomLink? = null,
     glucose: GlucoseLink = GlucoseLink.None,
     tandemSource: TandemSourceLink? = null,
@@ -170,8 +178,8 @@ fun HarmonicApp(
     HarmonicTheme {
         val entry by navController.currentBackStackEntryAsState()
         val route = entry?.destination?.route
-        // The watched change, Previous and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
-        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in listOf(WATCHED, PREVIOUS, SNOOZED) }
+        // The watched change, Tuning, Previous and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
+        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in listOf(WATCHED, TUNING, PREVIOUS, SNOOZED) }
         // The tab on screen, the Day chart counting as Day, for the engine to compute for first.
         val shownTab = tab ?: Tab.Day.takeIf { route == DAY_CHART }
         LaunchedEffect(shownTab) { onTab(shownTab) }
@@ -215,7 +223,8 @@ fun HarmonicApp(
                                             )
                                         }
                                         Tab.Insights -> InsightsPage(
-                                            insights, onSettings, onWatched = { navController.navigate(WATCHED) },
+                                            insights, tuning, onSettings, onWatched = { navController.navigate(WATCHED) },
+                                            onTuning = { navController.navigate(TUNING) },
                                             onPrevious = { navController.navigate(PREVIOUS) }, onSnoozed = { navController.navigate(SNOOZED) },
                                         )
                                         else -> TabPage(t, onSettings)
@@ -311,8 +320,9 @@ fun HarmonicApp(
                             page(WATCHED) {
                                 WatchedChangePage(insights, onBack = { navController.popBackStack() }, onEnd = insights::endTrial)
                             }
+                            page(TUNING) { TuningPage(insights, tuning, carbRiseTest, onBack = { navController.popBackStack() }) }
                             page(PREVIOUS) { PreviousPage(insights, onBack = { navController.popBackStack() }) }
-                            page(SNOOZED) { SnoozedPage(insights, onBack = { navController.popBackStack() }) }
+                            page(SNOOZED) { SnoozedPage(insights, tuning, onBack = { navController.popBackStack() }) }
                             page(GLOSSARY) {
                                 GlossaryPage(onBack = { navController.popBackStack() })
                             }
@@ -345,7 +355,7 @@ private fun NavGraphBuilder.page(route: String, content: @Composable () -> Unit)
 private class Place(val tab: Tab?, val depth: Int)
 
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
-    WATCHED, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
+    WATCHED, TUNING, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
     DAY_CHART -> Place(Tab.Day, 1)
     FORECAST -> Place(Tab.Now, 1)
     BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)

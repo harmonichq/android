@@ -1,11 +1,10 @@
 package com.harmonichq.data
 
 import com.harmonichq.ui.insights.InsightsModel
-import com.harmonichq.ui.insights.PatternSuggestion
-import com.harmonichq.ui.insights.SettingSuggestion
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -21,13 +20,14 @@ class InsightsJsonTest {
     private val model = InsightsModel.of(read.answers)
 
     @Test
-    fun suggestionsAreTheEnginesQueueInItsOrder() {
-        assertEquals(listOf("setting:basal_rate", "pattern:highs_after_treating_lows"), model.suggestions.map { it.subject })
-        val basal = model.suggestions[0] as SettingSuggestion
+    fun theEnginesQueueIsASettingsSuggestionAndAPattern() {
+        assertEquals(listOf("pattern:highs_after_treating_lows"), model.patterns.map { it.subject })
+        assertNull(model.carbRatio?.suggestion)
+        val basal = model.basal!!.suggestion!!
         assertEquals(180 to 240, basal.startMin to basal.endMin)
         assertEquals(0.6 to 0.48, basal.current to basal.suggested)
         assertEquals(30, basal.count)
-        val pattern = model.suggestions[1] as PatternSuggestion
+        val pattern = model.patterns.single()
         assertNotNull(pattern.count)
         assertEquals(1 to 5, pattern.count!!.count to pattern.count!!.denominator)
         assertTrue(model.snoozed.isEmpty())

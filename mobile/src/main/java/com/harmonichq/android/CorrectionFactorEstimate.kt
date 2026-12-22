@@ -1,0 +1,82 @@
+package com.harmonichq.android
+
+import com.harmonichq.ui.insights.Estimate
+import java.time.Instant
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * The correction factor the tuning rounds have measured, in mg/dL per unit: its [estimate], and the value
+ * each round gave ([tests]). The method and its reasons are docs/adr/adr-229-correction-factor-estimate.md.
+ */
+internal class CorrectionFactorEstimate private constructor(val estimate: Estimate, val tests: List<Double>) {
+    private class Counted(val value: Double, val weight: Double, val round: Boolean)
+
+    companion object {
+        /** What one test is taken to be off by, however well a few agree: twelve then come to ±10 %. */
+        private const val ONE_TEST_OFF_BY = 0.17
+
+        /** How many times the expected error the range reaches either way: about 95 in 100. */
+        private const val REACH = 2.0
+
+        /** The usual distance from the middle, times this, is a standard deviation. */
+        private const val DEVIATION = 1.25
+
+        /** The most a reading that is not a round's counts for, in tests. */
+        private const val WEAK = 0.25
+
+        private val ROUNDS = setOf(ReadingSource.CARB_RISE_TEST, ReadingSource.OVERNIGHT_CORRECTION_ROUND)
+
+        /** Null until a round has given a reading. A rise per gram is taken times the carb ratio [ratioAt] its time, and left out when that is not known. */
+        fun of(readings: List<Reading>, ratioAt: (Instant) -> Double?): CorrectionFactorEstimate? {
+            val all = readings.filter { it.setting == TuningSetting.CORRECTION_FACTOR && it.counted }.mapNotNull { r ->
+                val value = when (r.unit) {
+                    ReadingUnit.MGDL_PER_UNIT -> r.value
+                    ReadingUnit.MGDL_PER_GRAM -> ratioAt(r.at)?.let { it * r.value }
+                    ReadingUnit.GRAMS_PER_UNIT, ReadingUnit.MGDL_PER_HOUR -> null
+                } ?: return@mapNotNull null
+                val round = r.source in ROUNDS
+                Counted(value, min(r.weight, if (round) 1.0 else WEAK), round)
+            }.filter { it.value > 0 && it.weight > 0 }
+            val (rounds, weak) = all.partition { it.round }
+            if (rounds.isEmpty()) return null
+            val share = min(1.0, rounds.sumOf { it.weight } / weak.sumOf { it.weight })
+            val counted = rounds + weak.map { Counted(it.value, it.weight * share, round = false) }
+
+            val middle = median(counted)
+            // A reading of a quarter of a test's weight is expected to be off by twice as much.
+            val spread = if (counted.size == 1) 0.0 else DEVIATION * counted.sumOf { sqrt(it.weight) * abs(it.value - middle) } / (counted.size - 1)
+            val off = REACH * max(spread, ONE_TEST_OFF_BY * middle) / sqrt(counted.sumOf { it.weight })
+            // The pump holds whole numbers. Rounded outward, the range on screen is the one judged by, and never narrower.
+            return CorrectionFactorEstimate(Estimate(middle, max(0.0, floor(middle - off)), ceil(middle + off), margin = off / middle * 100), rounds.map { it.value })
+        }
+
+        /** The value with half the weight on each side of it; halfway between two that share the middle. */
+        private fun median(counted: List<Counted>): Double {
+            val sorted = counted.sortedBy { it.value }
+            val half = sorted.sumOf { it.weight } / 2
+            var below = 0.0
+            sorted.forEachIndexed { i, c ->
+                below += c.weight
+                if (abs(below - half) < 1e-9) return (c.value + sorted[i + 1].value) / 2
+                if (below > half) return c.value
+            }
+            return sorted.last().value
+        }
+
+        /**
+         * What the pump's [programmed] value should become: one step of 10 % toward the measured one, which it
+         * never passes. Null when the range includes [programmed], or the pump has no whole number nearer.
+         */
+        fun step(programmed: Int, measured: Estimate): Int? {
+            if (measured.includes(programmed.toDouble())) return null
+            val step = max(1, programmed / 10)
+            val to = if (measured.value > programmed) min(programmed + step, floor(measured.value).toInt()) else max(programmed - step, ceil(measured.value).toInt())
+            return to.takeIf { it != programmed }
+        }
+    }
+}

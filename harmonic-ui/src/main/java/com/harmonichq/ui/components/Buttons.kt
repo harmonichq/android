@@ -36,7 +36,8 @@ enum class ButtonKind(internal val container: Color, internal val content: Color
 
 /**
  * Harmonic's button: 56 dp tall, 16 dp corners, Inter 17 semibold, an optional
- * 22 dp icon before the words. A disabled button goes dark and cannot be tapped.
+ * 22 dp icon before the words. A [small] one, beside the line it acts on, is a 48 dp pill as wide
+ * as its words. A disabled button goes dark and cannot be tapped.
  */
 @Composable
 fun HarmonicButton(
@@ -47,19 +48,20 @@ fun HarmonicButton(
     icon: ImageVector? = null,
     iconTint: Color? = null,
     enabled: Boolean = true,
+    small: Boolean = false,
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier.height(56.dp),
+        modifier = modifier.height(if (small) 48.dp else 56.dp),
         enabled = enabled,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(if (small) 24.dp else 16.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = kind.container,
             contentColor = kind.content,
             disabledContainerColor = HarmonicColors.Rail,
             disabledContentColor = HarmonicColors.Meta,
         ),
-        contentPadding = PaddingValues(horizontal = 8.dp),
+        contentPadding = PaddingValues(horizontal = if (small) 20.dp else 8.dp),
     ) {
         if (icon != null) {
             Icon(

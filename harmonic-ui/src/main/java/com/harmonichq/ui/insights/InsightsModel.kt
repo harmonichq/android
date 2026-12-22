@@ -10,19 +10,33 @@ import kotlin.math.roundToInt
 /**
  * What Insights draws, read from the engine's [InsightsAnswers] as the website's Queue and
  * Changes models read them (`frontend/ui/queue-model.ts`, `changes-model.ts`). Nothing here works
- * out a verdict: which suggestions show and their order are the engine's `queued` and
+ * out a verdict: which patterns show and their order are the engine's `queued` and
  * `priority`, a setting's blocks are the ones it admitted, and End follows its
  * `can_finish_trial`. The model only picks served fields and prints them.
  */
 data class InsightsModel(
     val watched: WatchedChange?,
-    val suggestions: List<Suggestion>,
+    /** The patterns and habits, in the engine's order. */
+    val patterns: List<PatternSuggestion>,
+    val basal: Everyday? = null,
+    val carbRatio: Everyday? = null,
     val previous: List<PreviousChange> = emptyList(),
     val snoozed: List<SnoozedSuggestion> = emptyList(),
 ) {
     companion object {
-        fun of(answers: InsightsAnswers) = InsightsModel(watched(answers), ranking(answers), previous(answers), snoozed(answers))
+        fun of(answers: InsightsAnswers) = InsightsModel(
+            watched(answers), ranking(answers), everyday(answers, "setting:basal_rate"), everyday(answers, "setting:carb_ratio"),
+            previous(answers), snoozed(answers),
+        )
     }
+}
+
+/**
+ * What the engine reads from everyday history for a setting: the block it finds a move for, with its
+ * [evidence]. [suggested] is whether to say so: the engine queued it, and its range excludes the programmed value.
+ */
+data class Everyday(val evidence: SettingSuggestion, val suggested: Boolean) {
+    val suggestion get() = evidence.takeIf { suggested }
 }
 
 /** How long a snooze lasts: the website's Snoozed list dates each one fourteen days after it was made. */
@@ -83,8 +97,8 @@ data class Impact(val peak: Boolean, val own: Double, val typical: Double) {
 }
 
 /**
- * A setting suggestion on its admitted block: the programmed value → the suggestion, the
- * engine's estimate in its range, and the evidence it counts, one dot each.
+ * A setting suggestion on its block: the programmed value → the suggestion, the estimate in its
+ * range (the engine's, or what tuning rounds measured), and the evidence it counts, one dot each.
  */
 data class SettingSuggestion(
     override val subject: String,
@@ -151,15 +165,21 @@ private val SettingFormats = mapOf("basal_rate" to ("U/h" to 2), "carb_ratio" to
 private val SettingNames = mapOf("basal_rate" to "Basal", "carb_ratio" to "I:C")
 
 /**
- * The suggestions in the engine's order: the candidates it queued, by priority, highest
+ * The patterns and habits in the engine's order: the candidates it queued, by priority, highest
  * first, an exact tie broken by subject as the engine breaks it. One the screen cannot draw is
  * left out, never fatal.
  */
-private fun ranking(a: InsightsAnswers): List<Suggestion> =
+private fun ranking(a: InsightsAnswers): List<PatternSuggestion> =
     a.guidance.candidates
         .filter { it.queued }
         .sortedWith(compareByDescending<Candidate> { it.priority ?: 0 }.thenBy { it.subject })
-        .mapNotNull { suggestion(a, it) }
+        .mapNotNull { suggestion(a, it) as? PatternSuggestion }
+
+private fun everyday(a: InsightsAnswers, subject: String): Everyday? {
+    val candidate = a.guidance.candidates.firstOrNull { it.subject == subject } ?: return null
+    val evidence = suggestion(a, candidate) as? SettingSuggestion ?: return null
+    return Everyday(evidence, candidate.queued && !evidence.estimate.includes(evidence.current))
+}
 
 private fun suggestion(a: InsightsAnswers, c: Candidate): Suggestion? = when {
     c.kind == "pattern" -> pattern(a, c)

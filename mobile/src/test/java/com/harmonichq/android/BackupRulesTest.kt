@@ -46,7 +46,7 @@ class BackupRulesTest {
         listOf("", "-wal", "-shm", ".derived.sqlite", ".kept.sqlite", ".insights.json").map { File(path + it) }
     } + listOf("", "-wal", "-shm", ".whole", ".damaged-1766000000000", ".damaged-1766000000000-wal").map { database(HistoryLogTable + it) } +
         listOf(file("harmonic-bolus/requests.log"), SuggestionRecord.file(context), PreBolusRecord.file(context), ControlIqWatch.file(context), TuningRounds.file(context)) +
-        listOf("harmonic-data", "harmonic-history", "harmonic-suggestions", "harmonic-prebolus", "WearX2", "PumpState").map(::preferences)
+        listOf("harmonic-data", "harmonic-history", "harmonic-suggestions", "harmonic-prebolus", "harmonic-tuning", "WearX2", "PumpState").map(::preferences)
 
     private val stays = listOf("", "-journal", "-wal", "-shm").map { database("harmonic-glucose.db$it") } +
         listOf("dexcom-share-login.bin", "g7-sensor.bin", "tandem-source-password.bin", "tandem-source-account.json").map { File(context.noBackupFilesDir, it) } +

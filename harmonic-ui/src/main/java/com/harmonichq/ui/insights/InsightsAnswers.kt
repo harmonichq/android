@@ -101,7 +101,19 @@ data class BasalSlot(
     val nightRoster: List<Night>,
 )
 
-data class Estimate(val value: Double, val lo: Double, val hi: Double, val wide: Boolean = false)
+/**
+ * A value in its range. [margin] is how far the range reaches either way, in percent of the value:
+ * half its width, unless whoever worked the range out knows better. None when the value is nothing.
+ */
+data class Estimate(
+    val value: Double,
+    val lo: Double,
+    val hi: Double,
+    val wide: Boolean = false,
+    val margin: Double? = if (value > 0) (hi - lo) / 2 / value * 100 else null,
+) {
+    fun includes(programmed: Double) = programmed in lo..hi
+}
 
 /** One night the slot's estimate counts: `evidence.night_roster`. */
 data class Night(val date: String, val deliveredRate: Double)

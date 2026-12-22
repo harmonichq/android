@@ -3,6 +3,8 @@ package com.harmonichq.ui.insights
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.harmonichq.ui.pump.ProfileSegment
+import java.time.LocalDate
 import kotlin.math.exp
 
 /** An engine for tests: it serves what it is told and records every write the screens make. */
@@ -33,6 +35,29 @@ class FakeInsights(answers: InsightsAnswers? = Made.patternFirst) : InsightsLink
     }
     override fun done(subject: String) { writes += "done $subject" }
     override fun endTrial(trialId: String) { writes += "end $trialId" }
+}
+
+/** The rounds' side of Tuning for tests: it serves what it is told and records every write. */
+class FakeTuning(state: TuningState = Made.rounds()) : TuningLink {
+    override var state by mutableStateOf(state)
+    val writes = mutableListOf<String>()
+
+    override fun snooze(subject: String) {
+        writes += "snooze $subject"
+        val (gone, left) = state.suggestions.partition { it.subject == subject }
+        state = state.copy(suggestions = left, snoozed = state.snoozed + gone.map { SnoozedSuggestion(it, LocalDate.of(2026, 12, 31)) })
+    }
+
+    override fun restore(subject: String) {
+        writes += "restore $subject"
+        val (back, left) = state.snoozed.partition { it.suggestion.subject == subject }
+        state = state.copy(suggestions = (state.suggestions + back.map { it.suggestion as SettingSuggestion }).sortedBy { it.startMin }, snoozed = left)
+    }
+
+    override fun done(subject: String) {
+        writes += "done $subject"
+        state = state.copy(suggestions = state.suggestions.filter { it.subject != subject })
+    }
 }
 
 /**
@@ -198,4 +223,48 @@ object Made {
     val matured = patternFirst.copy(
         changes = watching.copy(canFinishTrial = true, trials = listOf(trial.copy(state = "complete", maturing = Maturing(16, 14)))),
     )
+
+    /** The same answers with a daytime basal suggestion, 2 to 5 PM, in place of the night's. */
+    val daytimeBasal = settingFirst.copy(
+        findings = settingFirst.findings.copy(rows = settingFirst.findings.rows.map { if (it.kind == "setting") it.copy(span = Span(840, 1020)) else it }),
+        analyze = Analyze(basal = listOf(basalSlot.copy(slot = 28))),
+    )
+
+    /** The basal estimate's range reaches past the programmed 1.80. */
+    val basalInRange = settingFirst.copy(analyze = Analyze(basal = listOf(basalSlot.copy(estimate = Estimate(1.6, 1.3, 1.9)))))
+
+    /** And a carb ratio one, 10 AM to 2 PM: 8.6 in 7.4 to 9.8 from 31 meals, for the programmed 10.0. */
+    val bothSettings = settingFirst.copy(
+        guidance = Guidance(settingFirst.guidance.candidates.map { if (it.subject == "setting:carb_ratio") it.copy(queued = true, admitted = true, priority = 95) else it }),
+        analyze = settingFirst.analyze.copy(
+            icBlocks = listOf(IcBlock(1, 600, 840, listOf(10.0), 9.0, Estimate(8.6, 7.4, 9.8), List(31) { MealRun(7.0 + it * 0.11) })),
+        ),
+    )
+
+    // --- What the rounds measured: a profile of one segment, or of three ---
+
+    val oneSegment = listOf(ProfileSegment(0, 1_800, 10_000, 34))
+    val threeSegments = listOf(ProfileSegment(0, 1_800, 10_000, 30), ProfileSegment(450, 950, 8_000, 38), ProfileSegment(1080, 950, 10_000, 30))
+
+    /** Three tests: 38 in 30 to 46, which holds the programmed 34. */
+    fun rounds(programmed: List<ProfileSegment> = oneSegment) =
+        TuningState(programmed, Estimate(38.0, 30.0, 46.0, margin = 19.63), tests = 3)
+
+    private fun correction(start: Int, end: Int, from: Int, to: Int, e: Estimate, tests: List<Double>) = SettingSuggestion(
+        "setting:correction_factor:$start:$from>$to", "Correction factor", start, end, from.toDouble(), to.toDouble(), e, "mg/dL/U", 0, "Tests", tests.size, tests,
+    )
+
+    /** Five tests: 45 in 38 to 52, over the programmed 34. */
+    val correctionSuggested = Estimate(45.0, 38.0, 52.0, margin = 15.2).let { e ->
+        TuningState(oneSegment, e, 5, listOf(correction(0, 1440, 34, 37, e, listOf(41.0, 43.0, 45.0, 48.0, 51.0))))
+    }
+
+    /** The same five tests over a profile of three segments: the middle one's 38 is in the range. */
+    val correctionTwice = correctionSuggested.copy(
+        programmed = threeSegments,
+        suggestions = listOf(0 to 450, 1080 to 1440).map { (start, end) -> correction(start, end, 30, 33, correctionSuggested.correctionFactor!!, listOf(41.0, 43.0, 45.0, 48.0, 51.0)) },
+    )
+
+    /** No round has counted. */
+    val noRounds = TuningState(oneSegment)
 }

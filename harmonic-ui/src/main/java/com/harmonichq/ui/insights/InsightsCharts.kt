@@ -119,7 +119,7 @@ internal fun PatternChart(traces: Traces, tone: Tone, modifier: Modifier = Modif
 }
 
 /**
- * An open setting's evidence: one dot per night (or meal run), stacked where they meet, the
+ * An open setting's evidence: one dot per night (or meal run, or test), stacked where they meet, the
  * estimate's range as a band with the estimate on it, and the programmed value dotted.
  */
 @Composable
@@ -128,7 +128,7 @@ internal fun EstimatePlot(s: SettingSuggestion, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val dp = density
         val top = (s.dots + s.current + s.estimate.hi).max() * 1.05
-        val step = listOf(0.5, 1.0, 2.0, 5.0, 10.0, 20.0).first { top / it < 4 }
+        val step = listOf(0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 100.0, 200.0).first { top / it < 4 }
         val x = { v: Double -> (6 * dp + (size.width - 12 * dp) * v / top).toFloat() }
         drawRoundRect(HarmonicColors.Primary.copy(alpha = 0.2f), Offset(x(s.estimate.lo), 34 * dp), Size(x(s.estimate.hi) - x(s.estimate.lo), 34 * dp), CornerRadius(6 * dp))
         drawLine(HarmonicColors.Primary, Offset(x(s.estimate.value), 24 * dp), Offset(x(s.estimate.value), 68 * dp), 2 * dp)

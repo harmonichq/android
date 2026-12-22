@@ -74,6 +74,9 @@ data class PumpProfile(val segments: List<ProfileSegment>) {
     }
 }
 
+/** A [profile] and the engine's stamp of when it was captured, which every sync does, changed or not. */
+data class CapturedProfile(val profile: PumpProfile, val capturedAt: String)
+
 /** One segment of the pump's profile, from [startMinute] after midnight until the next one. */
 data class ProfileSegment(
     val startMinute: Int,
