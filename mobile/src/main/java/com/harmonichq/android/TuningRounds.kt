@@ -3,9 +3,12 @@ package com.harmonichq.android
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.harmonichq.bolus.HarmonicBolus
+import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
+import com.jwoglom.controlx2.db.historylog.HistoryLogItem
+import com.jwoglom.controlx2.util.getMissingIds
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbstractResponse
@@ -14,14 +17,16 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistory
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog.BolusSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -41,10 +46,11 @@ import java.util.UUID
  * alerts nobody.
  *
  * A round goes through four steps. It runs. It ends at the first thing the wearer did that ends one. It
- * is settled when all of the pump's history up to then has been looked at, minutes later or once the
- * pump is back: until then an ending found to be earlier takes the place of the one known. Then its kind
- * judges it ([judge]). What ended a round is always worked out from the lasting records (the pump's
- * history, the carb log, [ControlIqWatch]'s changes and gaps), so it makes no difference whether the app ran.
+ * is settled when all of the pump's history up to then has been looked at and the pump has said since
+ * what Control-IQ is, minutes later or once the pump is back: until then an ending found to be earlier
+ * takes the place of the one known. Then its kind judges it ([judge]). What ended a round is always
+ * worked out from the lasting records (the pump's history, the carb logs, [ControlIqWatch]'s changes
+ * and gaps), so it makes no difference whether the app ran.
  */
 class TuningRounds internal constructor(
     private val context: Context,
@@ -57,42 +63,52 @@ class TuningRounds internal constructor(
         enum class Refused : Start { ALREADY_RUNNING, CONTROL_IQ_ON, CONTROL_IQ_UNKNOWN }
     }
 
+    /** What came of [logCarbs]: with [ROUND_OVER] they are in the carb log, but the round ended meanwhile. */
+    enum class Eaten { LOGGED, ROUND_OVER, NOT_LOGGED }
+
     private val file = TuningFile(file(context))
     private val current by lazy { MutableStateFlow(file.read()) }
 
     /** Every round and reading as they are now, and whether a round is [TuningRecord.running]. */
     val record: StateFlow<TuningRecord> get() = current.asStateFlow()
 
-    /** The pump answered about Control-IQ, which it does at least every five minutes: time to look at the carb logs too. */
-    private val answered = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /**
+     * What the pump said, for [follow] to act on off the pump thread: a bolus it is delivering, or null
+     * for an answer about Control-IQ. That comes at least every five minutes: time to look at the carb logs too.
+     */
+    private val said = Channel<Delivering?>(capacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    private class Delivering(val bolus: CurrentBolusStatusResponse, val at: Instant)
+
+    /** How many fetches have asked for each hole in the pump's history in vain, by the record just above it. */
+    private var inVain = mapOf<Long, Int>()
 
     /** Starts a round now. Control-IQ has to be off by the pump's own word. */
     suspend fun start(kind: RoundKind): Start = changing {
         look()
-        when {
-            current.value.running != null -> Start.Refused.ALREADY_RUNNING
-            controlIq.status().state == ControlIqWatch.State.ON -> Start.Refused.CONTROL_IQ_ON
-            controlIq.status().state == ControlIqWatch.State.UNKNOWN -> Start.Refused.CONTROL_IQ_UNKNOWN
-            else -> {
-                add(TuningFile.started(UUID.randomUUID().toString(), kind, clock()))
+        val now = clock() // Before Control-IQ is read, so that a change after that is a change in the round.
+        if (current.value.running != null) Start.Refused.ALREADY_RUNNING
+        else when (controlIq.status().state) {
+            ControlIqWatch.State.ON -> Start.Refused.CONTROL_IQ_ON
+            ControlIqWatch.State.UNKNOWN -> Start.Refused.CONTROL_IQ_UNKNOWN
+            ControlIqWatch.State.OFF -> {
+                add(TuningFile.started(UUID.randomUUID().toString(), kind, now))
                 Start.Started(current.value.rounds.last())
             }
         }
     }
 
-    /** Logs [grams] eaten now because the running round asked for them, which does not end it. False, with nothing logged, when none runs. */
-    suspend fun logCarbs(grams: Double): Boolean {
-        val round = changing { look(); current.value.running } ?: return false
+    /** Logs [grams] eaten now because the running round asked for them, which does not end it. Fails when the carb log does, with nothing logged. */
+    suspend fun logCarbs(grams: Double): Eaten {
+        val round = changing { look(); current.value.running } ?: return Eaten.NOT_LOGGED
         carbLog(clock(), grams, OWN + round.id)
-        changing { look() }
-        return true
+        attempt { look() } // They are logged, whatever becomes of this.
+        return if (current.value.rounds.first { it.id == round.id }.ending == null) Eaten.LOGGED else Eaten.ROUND_OVER
     }
 
-    /** The wearer ends the running round. */
-    suspend fun end() = changing {
-        look()
-        current.value.running?.let { ended(it, Ending(EndedBy.WEARER, maxOf(clock(), it.startedAt))) }
-        Unit
+    /** The wearer ends the running round, whatever else can be read. */
+    suspend fun end() {
+        attempt { look() }
+        changing { current.value.running?.let { ended(it, Ending(EndedBy.WEARER, maxOf(clock(), it.startedAt))) } }
     }
 
     /** Its kind's word on a round that is [Round.settled], with the [readings] it gave. False, with nothing kept, when it is not settled or was judged before. */
@@ -108,66 +124,95 @@ class TuningRounds internal constructor(
     /** Marks a reading as not counted. It is kept. */
     suspend fun doNotCount(readingId: String) = changing { add(TuningFile.notCounted(readingId, clock())) }
 
-    /** Looks at an open round now, and whenever something may have ended it, for as long as CommService runs. */
-    suspend fun follow() = merge(HarmonicData.writes, answered).collect { attempt { look() } }
+    /** Looks at the rounds now, and whenever something may have ended one, for as long as CommService runs. */
+    suspend fun follow() = merge(HarmonicData.writes.map { null }, said.receiveAsFlow()).collect { delivering ->
+        attempt { delivering?.let(::delivering); look() }
+    }
 
     /** Every pump message, on the pump thread, after [ControlIqWatch] has had it. */
     fun onPumpMessage(message: Message) {
         when (message) {
-            is ControlIQInfoAbstractResponse -> answered.tryEmit(Unit)
-            is CurrentBolusStatusResponse -> if (message.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING) try {
-                delivering(message)
-            } catch (e: Exception) {
-                Timber.e(e, "TuningRounds: a bolus was not noticed; the pump's history will tell")
-            }
+            is ControlIQInfoAbstractResponse -> said.trySend(null)
+            is CurrentBolusStatusResponse ->
+                if (message.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING) said.trySend(Delivering(message, clock()))
         }
     }
 
-    @Synchronized
-    private fun delivering(message: CurrentBolusStatusResponse) {
-        val round = current.value.running ?: return
-        val now = clock()
-        val since = HarmonicData.pumpClock(context).inSequence(listOf(message.timestamp), now).single()?.at ?: now
-        ended(round, Ending(by(message.bolusSource), since.coerceIn(round.startedAt, maxOf(now, round.startedAt))))
+    /** One seen before the round started is for the pump's history to tell. */
+    private fun delivering(seen: Delivering) {
+        val round = current.value.running?.takeIf { it.startedAt <= seen.at } ?: return
+        // It is being given now, so of the moments its time can be from, the last is the one.
+        val began = HarmonicData.pumpClock(context).inSequence(listOf(seen.bolus.timestamp), seen.at).single()?.latest ?: seen.at
+        ended(round, Ending(by(seen.bolus.bolusSource), began.coerceIn(round.startedAt, seen.at)))
     }
 
-    private suspend fun historyStored() = attempt { look(historyWhole = true) }
+    private suspend fun fetched() = attempt { look(fetched = true) }
 
     /** What fails here is tried again at the next look. */
     private suspend fun attempt(look: () -> Unit) = try {
         changing(look)
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
-        Timber.e(e, "TuningRounds: an open round could not be looked at")
+        Timber.e(e, "TuningRounds: the rounds could not be looked at")
     }
 
     private suspend fun <T> changing(change: () -> T): T = withContext(Dispatchers.IO) { synchronized(this@TuningRounds, change) }
 
     /**
-     * Ends each round that is not settled at the first thing that ended it, by all that is known now.
-     * With [historyWhole], the phone has every record the pump had when it was last asked, and a round
-     * that ended before the newest of them is settled.
+     * Ends each round that is not settled at the first thing that ended it, by all that can be read now.
+     * Once the pump has been [fetched] from, those that need wait for nothing more are settled.
      */
-    private fun look(historyWhole: Boolean = false) {
+    private fun look(fetched: Boolean = false) {
+        val asked = mutableMapOf<Long, Int>()
         for (round in current.value.rounds.filter { !it.settled }) {
             val now = clock()
-            val carbs = carbs(round, now)
-            carbs.mapNotNull { it.own }.filter { own -> round.ownCarbs.none { it.entry == own.entry } }.forEach { add(TuningFile.ate(round.id, it)) }
+            // Its answer first: every change and gap up to it is then in what is read next.
+            val status = controlIq.status()
+            val turnedOn = read("Control-IQ's changes") { turnedOn(round, status) }
+            val gaps = read("Control-IQ's gaps") { controlIq.gaps(round.startedAt) }
+            val watch = read("the watch's carbs") { watchCarbs(round, now) }
+            val logged = read("the carb log") { carbs(round, now) }
+            val history = read("the pump's history") { History(round.startedAt, now) }
 
-            val history = history(round.startedAt, now, historyWhole)
-            val turnedOn = controlIq.recorded().filter { it.on && it.at >= round.startedAt }.map { Ending(EndedBy.CONTROL_IQ_ON, it.at) }
-            val endings = history.boluses + carbs.mapNotNull { it.ending } + turnedOn
+            logged?.mapNotNull { it.own }?.filter { own -> round.ownCarbs.none { it.entry == own.entry } }?.forEach { add(TuningFile.ate(round.id, it)) }
+            history?.holes?.forEach { asked[it.below] = (inVain[it.below] ?: 0) + 1 }
+            val whole = fetched && history != null && history.holes.all { asked.getValue(it.below) >= ENOUGH_ASKS }
+            val endings = turnedOn.orEmpty() + watch.orEmpty() + logged.orEmpty().mapNotNull { it.ending } + history?.boluses(whole).orEmpty()
             endings.minByOrNull { it.at }?.let { ended(round, it) }
 
             val ending = current.value.rounds.first { it.id == round.id }.ending
-            val gaps = controlIq.gaps(round.startedAt)
+            if (!whole || ending == null || !history!!.reaches(ending.at) || turnedOn == null || watch == null || logged == null) continue
             // While a gap is open, the pump has yet to say what Control-IQ did in it.
-            if (historyWhole && ending != null && history.through?.let { it >= ending.at } == true && gaps.none { it.until == null }) {
-                // One that begins as the round ends is not in it, unless its length is not known.
-                val within = gaps.filter { it.from < ending.at || (it.from == ending.at && it.until == it.from) }
-                add(TuningFile.settled(round.id, within.map { Unconfirmed(maxOf(it.from, round.startedAt), minOf(it.until!!, ending.at)) }))
-            }
+            if (status.state == ControlIqWatch.State.UNKNOWN || status.confirmedAt!! <= ending.at || gaps == null || gaps.any { it.until == null }) continue
+            fun within(from: Instant, until: Instant) = Stretch(maxOf(from, round.startedAt), minOf(until, ending.at))
+            add(
+                TuningFile.settled(
+                    round.id,
+                    // After the phone's clock was set back, a gap runs from the later time to the earlier.
+                    unconfirmed = gaps.filter { if (it.from > it.until!!) it.until <= ending.at else it.from < ending.at }.map { within(minOf(it.from, it.until!!), maxOf(it.from, it.until)) },
+                    missing = history.holes.filter { it.from < ending.at }.map { within(it.from, it.until) },
+                ),
+            )
         }
+        if (fetched) inVain = asked
+
+        val status = controlIq.status()
+        if (status.state == ControlIqWatch.State.ON) current.value.rounds.filter { it.ending != null && it.controlIqBackOn == null }.forEach { add(TuningFile.backOn(it.id, status.confirmedAt!!)) }
+    }
+
+    /** What [read] gives, or null when it fails: the other records are still looked at, and a round is not settled without it. */
+    private fun <T> read(what: String, read: () -> T): T? = try {
+        read()
+    } catch (e: Exception) {
+        Timber.e(e, "TuningRounds: %s could not be read", what)
+        null
+    }
+
+    /** Control-IQ turned on after [round] started. If it runs while the pump says on, that ended it, whatever the times are: the phone's clock can have been set back. */
+    private fun turnedOn(round: Round, status: ControlIqWatch.Status): List<Ending> {
+        val now = status.confirmedAt.takeIf { status.state == ControlIqWatch.State.ON && round.ending == null }
+        return (controlIq.recorded().filter { it.on && it.at >= round.startedAt }.map { it.at } + listOfNotNull(now))
+            .map { Ending(EndedBy.CONTROL_IQ_ON, maxOf(it, round.startedAt)) }
     }
 
     private fun ended(round: Round, ending: Ending) {
@@ -179,23 +224,28 @@ class TuningRounds internal constructor(
     /** An entry in a carb log: the round's [own], or one that ends it. */
     private class Logged(val own: OwnCarbs?, val ending: Ending?)
 
-    /** What was logged as eaten during [round]: in the engine's carb log, and by the watch, whose entries stay in the bolus request log. */
+    /** Both carb logs keep whole seconds. */
+    private fun during(round: Round, now: Instant) = round.startedAt.truncatedTo(ChronoUnit.SECONDS)..now
+
+    /** What the watch logged as eaten during [round]. Its entries stay in the bolus request log. */
+    private fun watchCarbs(round: Round, now: Instant): List<Ending> =
+        (HarmonicBolus.requests(context) ?: error("no request log")).loggedCarbs().map { Instant.ofEpochSecond(it.time) }
+            .filter { it in during(round, now) }.map { Ending(EndedBy.CARBS, maxOf(it, round.startedAt)) }
+
+    /** What the engine's carb log has as eaten during [round]. */
     private fun carbs(round: Round, now: Instant): List<Logged> {
-        val during = round.startedAt.truncatedTo(ChronoUnit.SECONDS)..now // Both logs keep whole seconds.
-        val watch = HarmonicBolus.requests(context)?.loggedCarbs().orEmpty().map { Instant.ofEpochSecond(it.time) }
-            .filter { it in during }.map { Logged(null, Ending(EndedBy.CARBS, maxOf(it, round.startedAt))) }
         val store = HarmonicData.storeFile(context)
-        if (!store.exists()) return watch
+        if (!store.exists()) return emptyList()
         val pumpClock = HarmonicData.pumpClock(context)
         val from = LocalDateTime.ofInstant(round.startedAt - ANY_ZONE, ZoneOffset.UTC).format(STORE_TIME)
-        return watch + SQLiteDatabase.openDatabase(store.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+        return SQLiteDatabase.openDatabase(store.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             db.rawQuery("select id, t, grams, source, note from carb_entries where t >= ?", arrayOf(from)).use { c ->
                 buildList {
                     while (c.moveToNext()) {
                         // The store has only the phone's wall clock, which can have read one time twice.
                         val wall = LocalDateTime.parse(c.getString(1), STORE_TIME)
                         val at = pumpClock.phoneRead(wall, now).ifEmpty { setOf(wall.atZone(pumpClock.zone).toInstant()) }
-                            .filter { it in during }.minOrNull() ?: continue
+                            .filter { it in during(round, now) }.minOrNull() ?: continue
                         val own = c.getString(4) == OWN + round.id
                         add(
                             if (own) Logged(OwnCarbs(c.getLong(0), at, c.getDouble(2)), null)
@@ -207,27 +257,64 @@ class TuningRounds internal constructor(
         }
     }
 
-    /** The boluses since a time, as what they end a round by, and when the newest of the records is from. */
-    private class History(val boluses: List<Ending>, val through: Instant?)
+    /** Records the phone lacks: those just [below] a record it has, from some time in this stretch. */
+    private class Hole(val below: Long, val from: Instant, val until: Instant)
 
     /**
-     * The connected pump's history as the phone has it, from [from] on. Its basal records, one every five
-     * minutes, date the boluses between them and say how far it reaches. With the history [whole], a
-     * bolus that may be from after [from] counts as from then: a changed pump clock can leave that open.
+     * The connected pump's history as the phone has it, for a round that started at [from]. Its basal
+     * records, one every five minutes, date the boluses between them and say how far it reaches.
      */
-    private fun history(from: Instant, now: Instant, whole: Boolean): History {
-        val since = (from - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
-        val dao = HistoryLogDatabase.getDatabase(context).historyLogDao()
-        val items = runBlocking { dao.getItemsForTypesSince(Prefs(context).currentPumpSid(), listOf(BOLUS, BASAL), since).first() }
-        val pumpClock = HarmonicData.pumpClock(context)
-        val dated = items.zip(pumpClock.inSequence(items.map { it.pumpTimeSec }, now))
-        val boluses = dated.mapNotNull { (item, date) ->
-            val bolus = runCatching { item.parse() }.getOrNull() as? BolusDeliveryHistoryLog ?: return@mapNotNull null
-            val at = date?.at ?: pumpClock.instant(item.pumpTimeSec)
-            val during = at >= from || (whole && date != null && date.latest >= from)
-            if (bolus.deliveredTotal > 0 && during) Ending(by(bolus.bolusSource), maxOf(at, from)) else null
+    private inner class History(private val from: Instant, now: Instant) {
+        private inner class Record(val item: HistoryLogItem, val date: PumpClock.Dated) {
+            val bolus = if (item.typeId == BOLUS) runCatching { item.parse() }.getOrNull() as? BolusDeliveryHistoryLog else null
+            val unreadable = item.typeId == BOLUS && bolus == null
         }
-        return History(boluses, dated.lastOrNull()?.let { (item, date) -> date?.at ?: pumpClock.instant(item.pumpTimeSec) })
+
+        private val records: List<Record>
+
+        /** Every hole from the last record before the round to the newest, which may hold a bolus of the round. A bolus's record that cannot be read is one. */
+        val holes: List<Hole>
+
+        init {
+            val dao = HistoryLogDatabase.getDatabase(context).historyLogDao()
+            val pump = Prefs(context).currentPumpSid()
+            val since = (from - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
+            val items = runBlocking { dao.getItemsForTypesSince(pump, listOf(BOLUS, BASAL), since).first() }
+            val pumpClock = HarmonicData.pumpClock(context)
+            val (unreadable, readable) = items.zip(pumpClock.inSequence(items.map { it.pumpTimeSec }, now)) { item, date ->
+                Record(item, date ?: pumpClock.instant(item.pumpTimeSec).let { PumpClock.Dated(it, it) })
+            }.partition { it.unreadable }
+            records = readable
+            holes = if (records.isEmpty()) emptyList() else {
+                val before = records.indexOfFirst { it.date.latest > from }.let { if (it < 0) records.lastIndex else it - 1 }
+                val first = records[maxOf(before, 0)]
+                val last = records.last().item.seqId
+                listOfNotNull(Hole(first.item.seqId, from, first.date.at).takeIf { before < 0 }) +
+                    getMissingIds(dao.getAllIds(pump, first.item.seqId, last) - unreadable.map { it.item.seqId }.toSet(), first.item.seqId, last).map { missing ->
+                        val above = records.first { it.item.seqId > missing.last }
+                        Hole(missing.last + 1, records.last { it.item.seqId < missing.first }.date.at, above.date.latest)
+                    }
+            }
+        }
+
+        /**
+         * The boluses of the round, by when each began: the pump records that, and again what it gave once
+         * it is over. When the history is [whole], one that may be from the round counts as from its start:
+         * a changed pump clock can leave that open.
+         */
+        fun boluses(whole: Boolean): List<Ending> = records.mapIndexedNotNull { i, record ->
+            val bolus = record.bolus?.takeIf { it.deliveredTotal > 0 } ?: return@mapIndexedNotNull null
+            if (record.date.at < from && !(whole && record.date.latest >= from)) return@mapIndexedNotNull null
+            val began = records.subList(0, i).lastOrNull { it.bolus?.bolusID == bolus.bolusID && it.bolus.bolusDeliveryStatusId == STARTED } ?: record
+            Ending(by(bolus.bolusSource), maxOf(began.date.at, from))
+        }
+
+        /** Whether it has a record from [ending] or later, and every bolus begun by then is over. */
+        fun reaches(ending: Instant): Boolean {
+            val newest = records.lastOrNull { it.bolus != null }
+            val underWay = newest?.bolus?.bolusDeliveryStatusId == STARTED && newest.date.at <= ending
+            return !underWay && records.any { it.date.at >= ending }
+        }
     }
 
     private fun by(source: BolusSource?) = if (source == BolusSource.CONTROL_IQ_AUTO_BOLUS) EndedBy.AUTOMATIC_BOLUS else EndedBy.BOLUS
@@ -242,6 +329,12 @@ class TuningRounds internal constructor(
         /** pumpX2's and the pump's type ids. */
         private const val BOLUS = 280
         private const val BASAL = 279
+
+        /** The status in a bolus's first record. */
+        private const val STARTED = 1
+
+        /** Fetches come about every five minutes, and each has waited for its own answers. */
+        private const val ENOUGH_ASKS = 3
 
         /** More than a wall clock is from UTC. */
         private val ANY_ZONE: Duration = Duration.ofHours(24)
@@ -262,7 +355,7 @@ class TuningRounds internal constructor(
             )
         }.also { instance = it }
 
-        /** A fetch has asked the pump for every record the phone lacked, and has all the recent ones. */
-        suspend fun historyStored() { instance?.historyStored() }
+        /** A fetch has asked the pump for every record the phone lacked, and was not cut off. */
+        suspend fun historyStored() { instance?.fetched() }
     }
 }

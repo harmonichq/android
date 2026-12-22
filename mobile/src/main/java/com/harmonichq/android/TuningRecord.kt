@@ -2,6 +2,7 @@ package com.harmonichq.android
 
 import org.json.JSONArray
 import org.json.JSONObject
+import timber.log.Timber
 import java.io.File
 import java.time.Instant
 import java.util.UUID
@@ -14,8 +15,8 @@ enum class RoundKind { CARB_RISE_TEST, OVERNIGHT_BASAL, OVERNIGHT_CORRECTION, CA
 /** What the wearer did that ended a round. An automatic bolus also says that Control-IQ was on. Rescue carbs are those logged in answer to Day's low prompt. */
 enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON, WEARER }
 
-/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it. */
-enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, CARBS_NOT_LOGGED }
+/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records. */
+enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED }
 
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
 
@@ -33,8 +34,8 @@ data class Ending(val by: EndedBy, val at: Instant)
 /** Carbs the round itself asked for, as entry [entry] of the carb log. */
 data class OwnCarbs(val entry: Long, val at: Instant, val grams: Double)
 
-/** A time in a round for which nobody can say that Control-IQ was off. Where [from] equals [until], how long it was is not known: it is never none. */
-data class Unconfirmed(val from: Instant, val until: Instant)
+/** Part of a round. Where [from] equals [until], how long it was is not known: it is never none. */
+data class Stretch(val from: Instant, val until: Instant)
 
 data class Round(
     val id: String,
@@ -43,12 +44,19 @@ data class Round(
     val ownCarbs: List<OwnCarbs> = emptyList(),
     /** The first thing known to have ended it; null while it runs. An earlier one can still replace it until the round is [settled]. */
     val ending: Ending? = null,
-    /** [ControlIqWatch]'s gaps in the round; null until the round is [settled]. */
-    val unconfirmed: List<Unconfirmed>? = null,
+    /** When nobody can say that Control-IQ was off: [ControlIqWatch]'s gaps in the round. Null until the round is [settled]. */
+    val unconfirmed: List<Stretch>? = null,
+    /** When the pump may have given a bolus that nobody knows of, because it failed to give the phone its records. Known once the round is [settled]. */
+    val missing: List<Stretch> = emptyList(),
     val verdict: Verdict? = null,
+    /** When the pump first said that Control-IQ is on, once the round had ended; null until then, also while that is not known. */
+    val controlIqBackOn: Instant? = null,
 ) {
-    /** Whether it has ended and all of the pump's history up to then has been looked at, so that it can be judged. */
+    /** Whether it has ended and all of the pump's records up to then have been looked at, so that it can be judged. */
     val settled get() = unconfirmed != null
+
+    /** Whether it has ended but waits for the pump's records before it can be judged: some minutes, or until the pump is back. */
+    val settling get() = ending != null && !settled
 }
 
 /** One result toward [setting], from [roundId] or from everyday life. [counted] is false once it was marked so. */
@@ -77,8 +85,8 @@ data class TuningRecord(val rounds: List<Round> = emptyList(), val readings: Lis
  * is what the lines come to in order. A line that cannot be read counts for nothing.
  */
 internal class TuningFile(private val file: File) {
-    fun read(): TuningRecord = if (!file.exists()) TuningRecord() else file.readLines().fold(TuningRecord()) { record, line ->
-        runCatching { record.with(JSONObject(line)) }.getOrDefault(record)
+    fun read(): TuningRecord = if (!file.exists()) TuningRecord() else file.readLines().foldIndexed(TuningRecord()) { i, record, line ->
+        runCatching { record.with(JSONObject(line)) }.onFailure { Timber.w(it, "TuningFile: line %d skipped", i + 1) }.getOrDefault(record)
     }
 
     /** [record] with [line], once that is in the file. */
@@ -98,7 +106,13 @@ internal class TuningFile(private val file: File) {
             STARTED -> copy(rounds = rounds + Round(id, RoundKind.valueOf(o.getString("round")), o.time("t")))
             ATE -> OwnCarbs(o.getLong("entry"), o.time("t"), o.getDouble("grams")).let { ate -> round { it.copy(ownCarbs = it.ownCarbs + ate) } }
             ENDED -> Ending(EndedBy.valueOf(o.getString("by")), o.time("t")).let { ending -> round { it.copy(ending = ending) } }
-            SETTLED -> o.getJSONArray("unconfirmed").objects().map { Unconfirmed(it.time("from"), it.time("until")) }.let { all -> round { it.copy(unconfirmed = all) } }
+            SETTLED -> {
+                // Its end could not be read: it ends and settles again.
+                check(rounds.any { it.id == id && it.ending != null }) { "settled before it ended" }
+                fun stretches(name: String) = o.getJSONArray(name).objects().map { Stretch(it.time("from"), it.time("until")) }
+                round { it.copy(unconfirmed = stretches("unconfirmed"), missing = stretches("missing")) }
+            }
+            BACK_ON -> round { it.copy(controlIqBackOn = o.time("t")) }
             JUDGED -> {
                 val verdict = if (o.has("spoiledBy")) Verdict.Spoiled(SpoiledBy.valueOf(o.getString("spoiledBy"))) else Verdict.Counted
                 val found = o.getJSONArray("readings").objects().map { reading(it) }
@@ -106,14 +120,14 @@ internal class TuningFile(private val file: File) {
             }
             READING -> copy(readings = readings + reading(o))
             NOT_COUNTED -> copy(readings = readings.map { if (it.id == id) it.copy(counted = false) else it })
-            else -> this
+            else -> error("no such kind of line")
         }
     }
 
     private fun reading(o: JSONObject) = Reading(
         ReadingSource.valueOf(o.getString("source")), TuningSetting.valueOf(o.getString("setting")), o.getDouble("value"),
         ReadingUnit.valueOf(o.getString("unit")), o.getDouble("weight"), o.time("t"),
-        roundId = if (o.has("roundId")) o.getString("roundId") else null, id = o.getString("id"),
+        roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"), id = o.getString("id"),
     )
 
     companion object {
@@ -121,6 +135,7 @@ internal class TuningFile(private val file: File) {
         private const val ATE = "ate"
         private const val ENDED = "ended"
         private const val SETTLED = "settled"
+        private const val BACK_ON = "backOn"
         private const val JUDGED = "judged"
         private const val READING = "reading"
         private const val NOT_COUNTED = "notCounted"
@@ -128,17 +143,18 @@ internal class TuningFile(private val file: File) {
         fun started(id: String, kind: RoundKind, at: Instant) = line(STARTED, id).put("round", kind.name).put("t", at.toEpochMilli())
         fun ate(id: String, c: OwnCarbs) = line(ATE, id).put("entry", c.entry).put("t", c.at.toEpochMilli()).put("grams", c.grams)
         fun ended(id: String, e: Ending) = line(ENDED, id).put("by", e.by.name).put("t", e.at.toEpochMilli())
-        fun settled(id: String, unconfirmed: List<Unconfirmed>) = line(SETTLED, id).put(
-            "unconfirmed",
-            JSONArray(unconfirmed.map { JSONObject().put("from", it.from.toEpochMilli()).put("until", it.until.toEpochMilli()) }),
-        )
+        fun settled(id: String, unconfirmed: List<Stretch>, missing: List<Stretch>): JSONObject {
+            fun lines(all: List<Stretch>) = JSONArray(all.map { JSONObject().put("from", it.from.toEpochMilli()).put("until", it.until.toEpochMilli()) })
+            return line(SETTLED, id).put("unconfirmed", lines(unconfirmed)).put("missing", lines(missing))
+        }
+        fun backOn(id: String, at: Instant) = line(BACK_ON, id).put("t", at.toEpochMilli())
 
         /** The verdict and its readings are one line, so neither is ever there without the other. */
         fun judged(id: String, at: Instant, verdict: Verdict, readings: List<Reading>) = line(JUDGED, id).put("t", at.toEpochMilli())
             .putOpt("spoiledBy", (verdict as? Verdict.Spoiled)?.by?.name).put("readings", JSONArray(readings.map(::reading)))
 
         fun reading(r: Reading) = line(READING, r.id).put("source", r.source.name).put("setting", r.setting.name).put("value", r.value)
-            .put("unit", r.unit.name).put("weight", r.weight).put("t", r.at.toEpochMilli()).putOpt("roundId", r.roundId)
+            .put("unit", r.unit.name).put("weight", r.weight).put("t", r.at.toEpochMilli()).putOpt("roundId", r.roundId).put("counted", r.counted)
 
         fun notCounted(id: String, at: Instant) = line(NOT_COUNTED, id).put("t", at.toEpochMilli())
 

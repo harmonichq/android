@@ -232,9 +232,8 @@ class HistoryLogFetcher(
             if (HistoryFile.failedWrites != failedBefore) return@launch
             if (shouldContinue()) {
                 val newestGap = getMissingIds(historyLogRepo.getAllIds(pumpSid, startId, message.lastSequenceNum), startId, message.lastSequenceNum).lastOrNull()
-                val lacksRecent = newestGap != null && mayBeRecent(newestGap, message.lastSequenceNum)
-                HistoryFile.fetched(lacking = newestGap != null, recent = lacksRecent, failedBefore)
-                if (!lacksRecent) com.harmonichq.android.TuningRounds.historyStored() // Harmonic (#220): every bolus up to now is known
+                HistoryFile.fetched(lacking = newestGap != null, recent = newestGap != null && mayBeRecent(newestGap, message.lastSequenceNum), failedBefore)
+                com.harmonichq.android.TuningRounds.historyStored() // Harmonic (#220): the boluses up to now
             }
             // Harmonic (#175): the pump's records are not trusted to be readable, and must not stop the fetch.
             // One cut off has not asked for every missing record; the next connection's will.

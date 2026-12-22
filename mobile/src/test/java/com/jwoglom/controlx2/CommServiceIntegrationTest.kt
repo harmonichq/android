@@ -916,6 +916,7 @@ class CommServiceIntegrationTest {
         assertNotNull(rounds.record.value.running)
 
         capturedPump!!.onReceiveMessage(mockPeripheral, com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse(1, 7, 1L, 1_000L, 1, 1))
+        awaitNoRoundRuns(rounds)
         assertEquals(com.harmonichq.android.EndedBy.BOLUS, rounds.record.value.rounds.single().ending?.by)
     }
 
@@ -932,12 +933,14 @@ class CommServiceIntegrationTest {
         startServiceNormal()
         val rounds = com.harmonichq.android.TuningRounds.of(context)
         val ended = com.harmonichq.android.Ending(com.harmonichq.android.EndedBy.CONTROL_IQ_ON, Instant.ofEpochMilli(start + 60_000))
-        repeat(100) {
-            if (rounds.record.value.running == null) return@repeat
-            Thread.sleep(50)
-            shadowOf(Looper.getMainLooper()).idle()
-        }
+        awaitNoRoundRuns(rounds)
         assertEquals(ended, rounds.record.value.rounds.single().ending)
+    }
+
+    private fun awaitNoRoundRuns(rounds: com.harmonichq.android.TuningRounds) = repeat(100) {
+        if (rounds.record.value.running == null) return@repeat
+        Thread.sleep(50)
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     // =========================================================================
