@@ -38,6 +38,7 @@ import com.jwoglom.pumpx2.pump.messages.models.KnownApiVersion
 import com.jwoglom.pumpx2.pump.messages.request.control.BolusPermissionRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.RemoteCarbEntryRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
@@ -163,11 +164,11 @@ class HarmonicSuggestionsTest {
         requests = BolusRequests.open(folder.newFolder(), pump)
         sources = HarmonicSuggestions.Sources(
             now = { now }, feed = { feed }, pump = pump, requests = { requests },
-            askPump = { _, _ ->
+            askPump = { _, messages ->
                 whilePumpAsked()
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
                 HarmonicData.pumpClockRead(app, pumpTime(), now)
-                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus(), onBoard?.let { ControlIQIOBResponse(0, 0, 0, it, 1) }).forEach(HarmonicSuggestions::onPumpMessage)
+                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus(), onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) }).forEach(HarmonicSuggestions::onPumpMessage)
             },
             log = { PumpLog { emptyMap() } },
             inputs = { _, at, _, clock ->
@@ -543,6 +544,21 @@ class HarmonicSuggestionsTest {
         assertNull(dose)
         assertNotNull(carbs)
         assertEquals(emptyList<String>(), kinds())
+    }
+
+    @Test fun `an On board that comes a second after the rest is waited for`() {
+        onBoard = null
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
+        assertEquals("not without it", 0, asked.get())
+        ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+        HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 2_000, 1))
+        until("oref0 asked") {
+            ShadowLooper.idleMainLooper(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            asked.get() > 0
+        }
+        drawn()
+        assertEquals(2.0, handed!!, 0.0)
     }
 
     /** Now's older figure would leave 2 U of room under a Max on board of 3 U; the pump's own now is over it. */
