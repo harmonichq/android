@@ -26,7 +26,7 @@ class CarbsOnBoardTest {
         boluses: List<Bolus> = emptyList(),
         segments: List<ProfileSegment> = listOf(segment),
         at: Instant = now,
-    ) = CarbsOnBoard.of(SuggestionInputs(at, glucose, boluses, emptyList(), carbs, PumpProfile(segments), SuggestionSettings(10.0)))
+    ) = CarbsOnBoard.of(SuggestionInputs(at, glucose, boluses, emptyList(), carbs, PumpProfile(segments), SuggestionLimits(10.0)))
 
     private fun assertCarbs(grams: Double, entered: Double, actual: CarbsOnBoard?) {
         assertEquals("grams", grams, actual!!.grams, 1e-9)

@@ -61,7 +61,7 @@ class ForecastReplayTest {
         )
         db.close()
 
-        val settings = SuggestionSettings(maxOnBoard = 10.0) // The app's Max on board and Largest until changed.
+        val settings = SuggestionLimits(maxOnBoard = 10.0) // The app's Max on board and Largest until changed.
         val lines = readings.mapNotNull { reading ->
             val inputs = history.inputsAt(reading + AFTER_READING, settings) ?: return@mapNotNull null
             val pumps = onBoard.floorEntry(inputs.now)?.takeIf { it.key >= inputs.now - ON_BOARD_GOOD_FOR }?.value

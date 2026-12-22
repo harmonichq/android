@@ -85,7 +85,7 @@ class InputsNowTest {
         fun carbsLogged(at: Instant, grams: Double) = run("insert into carb_entries (t, grams) values ('${stored(at)}', $grams)")
 
         fun inputs(now: Instant, log: PumpLog = PumpLog { this.log }) = SuggestionHistory.inputsNow(
-            store, log, clock, now, (0..12).map { Glucose(now.min(-5L * it), 200.0 - it) }, SuggestionSettings(maxOnBoard = 10.0),
+            store, log, clock, now, (0..12).map { Glucose(now.min(-5L * it), 200.0 - it) }, SuggestionLimits(maxOnBoard = 10.0),
         )
 
         private fun stored(at: Instant) = LocalDateTime.ofInstant(at, phone).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))

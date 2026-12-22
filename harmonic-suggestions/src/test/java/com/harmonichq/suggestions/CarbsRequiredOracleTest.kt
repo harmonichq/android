@@ -30,7 +30,7 @@ class CarbsRequiredOracleTest {
         (600L downTo 5L step 5).map { BasalDelivery(minutesAgo(it), 5.0, segment.basalRate) },
         carbs.map { (grams, ago) -> Carbs(minutesAgo(ago), grams) },
         PumpProfile(listOf(segment)),
-        SuggestionSettings(10.0),
+        SuggestionLimits(10.0),
     )
 
     /** What oref0 v0.7.1 worked its grams out from, what it came to, and whether it asked for them. */

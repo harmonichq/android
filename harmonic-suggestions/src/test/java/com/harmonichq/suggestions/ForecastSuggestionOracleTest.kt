@@ -41,7 +41,7 @@ class ForecastSuggestionOracleTest {
             boluses: List<Bolus> = emptyList(),
             basal: List<BasalDelivery> = controlIq(),
             maxOnBoard: Double = 10.0,
-        ) = SuggestionInputs(NOW, glucose, boluses, basal, emptyList(), PROFILE, SuggestionSettings(maxOnBoard))
+        ) = SuggestionInputs(NOW, glucose, boluses, basal, emptyList(), PROFILE, SuggestionLimits(maxOnBoard))
     }
 
     /** oref0 v0.7.1's answer: the insulin on board it counted, in units, and the part of its reason that says what it suggested or which check stopped it. */

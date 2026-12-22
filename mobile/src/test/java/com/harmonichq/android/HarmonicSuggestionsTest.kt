@@ -28,7 +28,7 @@ import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.ForecastSuggestion
 import com.harmonichq.suggestions.Glucose
 import com.harmonichq.suggestions.SuggestionInputs
-import com.harmonichq.suggestions.SuggestionSettings
+import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.suggestions.ProfileSegment
 import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpProfile
@@ -190,7 +190,7 @@ class HarmonicSuggestionsTest {
             inputs = { _, at, _, clock ->
                 whileStoreRead()
                 unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
-                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0))), SuggestionSettings(10.0)))
+                    PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0))), SuggestionLimits(10.0)))
             },
             carbsNeeded = carbsNeeded@{ inputs, onBoard ->
                 counted = inputs.boluses
@@ -672,7 +672,7 @@ class HarmonicSuggestionsTest {
         rule = { inputs, onBoard ->
             val newest = inputs.glucose.single().time
             val history = (99 downTo 0).map { Glucose(newest - Duration.ofMinutes(5L * it), 200.0 + it % 7) }
-            ForecastSuggestion.at(inputs.copy(glucose = history, settings = SuggestionSettings(3.0)), onBoard, carbsAsked = false).also { said = it }
+            ForecastSuggestion.at(inputs.copy(glucose = history, settings = SuggestionLimits(3.0)), onBoard, carbsAsked = false).also { said = it }
         }
         onBoard = 1_000
         reading()

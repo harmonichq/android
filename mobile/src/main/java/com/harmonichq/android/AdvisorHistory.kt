@@ -10,7 +10,7 @@ import com.harmonichq.glucose.Glucose as Feed
 import com.harmonichq.suggestions.Glucose
 import com.harmonichq.suggestions.SuggestionHistory
 import com.harmonichq.suggestions.SuggestionInputs
-import com.harmonichq.suggestions.SuggestionSettings as RuleSettings
+import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.ui.settings.SuggestionSettings
@@ -42,7 +42,7 @@ object AdvisorHistory {
         // Dexcom's LOW is under 40 and has no value: it is passed as 40, as Now's chart draws it, so that the low check stops a bolus.
         val glucose = readings.mapNotNull { r -> (r.mgdl ?: LOW.takeIf { r.bound == Bound.BELOW })?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            SuggestionHistory.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, RuleSettings(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
+            SuggestionHistory.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, SuggestionLimits(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
         }.map { inputs ->
             val rejected = rejected(app, now, clock)
             inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)

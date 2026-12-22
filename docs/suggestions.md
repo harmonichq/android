@@ -23,7 +23,7 @@ On the Bolus panel's compare step: the carbs entered over the carb ratio in forc
 the bolus rule, worked out afresh with the pump's On board asked for as the step opens.
 
 Each gives an answer, an answer of none, or no answer with its cause. Settings → Suggestions gives Max on board
-(10.00 U until changed) and Largest (30 minutes of basal until changed), as `SuggestionSettings`.
+(10.00 U until changed) and Largest (30 minutes of basal until changed), as `SuggestionLimits`.
 
 ## Where each formula came from
 

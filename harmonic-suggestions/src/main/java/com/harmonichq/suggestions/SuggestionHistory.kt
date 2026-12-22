@@ -53,7 +53,7 @@ class SuggestionHistory private constructor(
      * Share's readings, which arrive before the pump's) merged into the store's glucose.
      * Null when no pump profile was captured at or before [now]: the rules need one.
      */
-    fun inputsAt(now: Instant, settings: SuggestionSettings, dexcom: List<Glucose> = emptyList()): SuggestionInputs? {
+    fun inputsAt(now: Instant, settings: SuggestionLimits, dexcom: List<Glucose> = emptyList()): SuggestionInputs? {
         val profile = profiles.lastOrNull { it.first <= now }?.second ?: return null
         val from = now - LOOKBACK
         fun Instant.inWindow() = this > from && this <= now
@@ -121,7 +121,7 @@ class SuggestionHistory private constructor(
          * whose record, by its sequence number, is missing or another pump's, a time still to come, one that can
          * be newer than it is dated, and basal that would count against another hour's rate all give no inputs.
          */
-        fun inputsNow(store: Store, log: PumpLog, clock: PumpClock, now: Instant, glucose: List<Glucose>, settings: SuggestionSettings): Result<SuggestionInputs> {
+        fun inputsNow(store: Store, log: PumpLog, clock: PumpClock, now: Instant, glucose: List<Glucose>, settings: SuggestionLimits): Result<SuggestionInputs> {
             val from = now - LOOKBACK
             val ahead = clock.aheadOfPhone(now) ?: return cannot(NOT_DATED)
             fun Instant.inWindow() = this > from && this <= now

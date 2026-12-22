@@ -21,7 +21,7 @@ data class SuggestionInputs(
     val basal: List<BasalDelivery>,
     val carbs: List<Carbs>,
     val profile: PumpProfile,
-    val settings: SuggestionSettings,
+    val settings: SuggestionLimits,
     /** The sensor's newest reading has no value and is left out (HIGH), so the newest in [glucose] is not what Now shows. */
     val newestHasNoValue: Boolean = false,
 )
@@ -86,4 +86,4 @@ data class ProfileSegment(
 )
 
 /** The limits a suggested bolus is held to: [maxOnBoard], the pump's On board it may go up to, in units, and Largest, in [largestMinutes] of basal. */
-data class SuggestionSettings(val maxOnBoard: Double, val largestMinutes: Int = 30)
+data class SuggestionLimits(val maxOnBoard: Double, val largestMinutes: Int = 30)

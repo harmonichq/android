@@ -82,7 +82,7 @@ class SuggestionHistoryTest {
         }
     }
 
-    private val settings = SuggestionSettings(maxOnBoard = 5.0)
+    private val settings = SuggestionLimits(maxOnBoard = 5.0)
 
     private fun read() = SuggestionHistory.read(store, zone, at("2026-03-10 10:00:00"), at("2026-03-10 10:00:00"))
 

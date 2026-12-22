@@ -43,7 +43,7 @@ class ForecastSuggestionTest {
     ) = SuggestionInputs(
         now, glucose, boluses, basal, carbs,
         PumpProfile(listOf(ProfileSegment(0, basalRate, correctionFactor, 9.0, target))),
-        SuggestionSettings(maxOnBoard, largestMinutes),
+        SuggestionLimits(maxOnBoard, largestMinutes),
     )
 
     private fun at(inputs: SuggestionInputs, onBoard: Double? = 0.0, carbsAsked: Boolean = false) = ForecastSuggestion.at(inputs, onBoard, carbsAsked)
@@ -102,7 +102,7 @@ class ForecastSuggestionTest {
 
     @Test
     fun largestIsThirtyMinutesOfBasalWhenTheSettingsNameNone() {
-        val plain = inputs(correctionFactor = factorFor(2.0)).let { it.copy(settings = SuggestionSettings(10.0)) }
+        val plain = inputs(correctionFactor = factorFor(2.0)).let { it.copy(settings = SuggestionLimits(10.0)) }
         assertEquals(50, amount(plain).hundredths)
     }
 
