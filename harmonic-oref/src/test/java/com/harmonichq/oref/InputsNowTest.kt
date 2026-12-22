@@ -197,12 +197,14 @@ class InputsNowTest {
             pump.ask(winter)
             pump.bolus(winter.min(30), 1.0)
             val now = winter.min(62)
-            val stayed = suggest(pump.ask(now).inputs(now))
+            val answered = answer(pump.ask(now).inputs(now))
+            val stayed = suggest(pump.inputs(now))
             pump.move(zone)
             for (asked in listOf(false, true)) {
                 if (asked) pump.ask(now)
                 val moved = pump.inputs(now)
                 assertEquals("$zone", listOf(Bolus(winter.min(-10), 4.0), Bolus(winter.min(30), 1.0)), moved.getOrThrow().boluses)
+                assertEquals("$zone", answered, answer(moved))
                 assertEquals("$zone", stayed.iob, suggest(moved).iob)
                 assertEquals("$zone", stayed.smbUnits, suggest(moved).smbUnits, 0.0)
             }
@@ -620,7 +622,9 @@ class InputsNowTest {
             run("delete from basal_events")
             val pump = pump(winter)
             for (m in 240L downTo 5L step 5) pump.basal(winter.min(-m), rate = 3.0, minutes = cut)
-            return suggest(pump.move(to).ask(winter).inputs(winter)).iob!!
+            val inputs = pump.move(to).ask(winter).inputs(winter)
+            assertEquals("$to", 8.0, inputs.getOrThrow().basal.sumOf { (it.unitsPerHour - 1.0) * it.minutes / 60 }, 1e-9)
+            return suggest(inputs).iob!!
         }
         val stayed = iob(5.0, pacific)
         assertTrue("$stayed", stayed > 3)
@@ -645,7 +649,14 @@ class InputsNowTest {
         assertEquals(listOf(2.0), pump(winter).move(honolulu).inputs(winter).starts().map { it.second }.distinct())
     }
 
-    // Insulin on board, by oref0 itself.
+    // Bolus insulin still acting, by the bolus rule and by oref0 itself.
+
+    /** The bolus rule's answer from [inputs], on 100 readings, enough for its forecast: with 4 U acting it suggests nothing. */
+    private fun answer(inputs: Result<Oref0Inputs>) = inputs.getOrThrow().let { i ->
+        ForecastSuggestion.at(i.copy(glucose = (99L downTo 0L).map { Glucose(i.now.min(-5 * it), 200.0 + it % 7) }), onBoard = 0.0, carbsAsked = false)
+    }
+
+    private fun assertActing(name: String, units: Double, answer: ForecastAnswer) = assertEquals(name, units, (answer as ForecastAnswer.None).figures!!.bolusInsulinActing, 0.001)
 
     private fun suggest(inputs: Result<Oref0Inputs>) = runBlocking { Oref0.start().use { it.suggest(inputs.getOrThrow()) } }
 
@@ -656,6 +667,8 @@ class InputsNowTest {
         run("update profile_settings set segments_json = '[[0, 1.0, 40, 8.0, 110]]'")
         val pump = pump(winter)
         pump.bolus(winter.min(-4), 4.0)
+        val answered = answer(pump.inputs(winter))
+        assertActing("4 minutes", 3.885, answered)
         val before = suggest(pump.inputs(winter))
         assertEquals(3.99, before.iob!!, 0.01)
         assertEquals(0.0, before.smbUnits, 0.0)
@@ -664,6 +677,7 @@ class InputsNowTest {
                 pump.move(zone)
                 if (asked) pump.ask(winter)
                 assertBolus(4, 4.0, pump.inputs(winter))
+                assertEquals("$zone", answered, answer(pump.inputs(winter)))
                 assertEquals("$zone", before.iob, suggest(pump.inputs(winter)).iob)
                 assertEquals("$zone", before.smbUnits, suggest(pump.inputs(winter)).smbUnits, 0.0)
             }
@@ -673,21 +687,22 @@ class InputsNowTest {
 
     @Test
     fun insulinOnBoardIsRightAcrossBothDaylightSavingChanges() {
-        class Case(val name: String, val change: Instant, val bolus: Long, val now: Long, val iob: Double)
+        class Case(val name: String, val change: Instant, val bolus: Long, val now: Long, val iob: Double, val acting: Double)
         for (c in listOf(
-            Case("autumn, the first 1:30 at 1:34", autumn, -30, -26, 3.99),
-            Case("autumn, the first 1:30 at the second 1:04", autumn, -30, 4, 3.63),
-            Case("autumn, the second 1:30 at 1:34", autumn, 30, 34, 3.99),
-            Case("autumn, the second 1:30 at 2:30", autumn, 30, 90, 3.06),
-            Case("spring, 1:55 at 3:05", spring, -5, 5, 3.96),
-            Case("spring, 3:05 at 3:09", spring, 5, 9, 3.99),
-            Case("spring, 4:05 at 4:09", spring, 65, 69, 3.99),
+            Case("autumn, the first 1:30 at 1:34", autumn, -30, -26, 3.99, 3.885),
+            Case("autumn, the first 1:30 at the second 1:04", autumn, -30, 4, 3.63, 2.949),
+            Case("autumn, the second 1:30 at 1:34", autumn, 30, 34, 3.99, 3.885),
+            Case("autumn, the second 1:30 at 2:30", autumn, 30, 90, 3.06, 1.92),
+            Case("spring, 1:55 at 3:05", spring, -5, 5, 3.96, 3.773),
+            Case("spring, 3:05 at 3:09", spring, 5, 9, 3.99, 3.885),
+            Case("spring, 4:05 at 4:09", spring, 65, 69, 3.99, 3.885),
         )) {
             run("delete from bolus_events")
             val pump = pump(c.change)
             pump.bolus(c.change.min(c.bolus), 4.0)
             val inputs = pump.ask(c.change.min(c.now)).inputs(c.change.min(c.now))
             assertBolus(c.now - c.bolus, 4.0, inputs)
+            assertActing(c.name, c.acting, answer(inputs))
             assertEquals(c.name, c.iob, suggest(inputs).iob!!, 0.01)
         }
     }
@@ -697,6 +712,7 @@ class InputsNowTest {
         val pump = Pump(ZoneOffset.ofHours(-5), pacific).ask(winter.min(-60 * 13))
         pump.bolus(winter.min(-4), 4.0)
         assertBolus(4, 4.0, pump.inputs(winter))
+        assertActing("4 minutes", 3.885, answer(pump.inputs(winter)))
         assertEquals(3.99, suggest(pump.inputs(winter)).iob!!, 0.01)
         assertBolus(4, 4.0, pump.move(honolulu).ask(winter).inputs(winter))
         for (change in listOf(autumn, spring)) {

@@ -7,7 +7,7 @@ import org.junit.Test
 import java.time.Duration
 import java.time.Instant
 
-/** The newest reading and its changes, worked by hand on made-up readings, and against oref0's own file. */
+/** The newest reading and its changes, worked by hand on made-up readings, and against what oref0's own file gave. */
 class GlucoseStatusTest {
     private val now = Instant.parse("2026-03-10T22:00:00Z")
 
@@ -73,22 +73,33 @@ class GlucoseStatusTest {
         assertEquals(38.0, GlucoseStatus.of(five(38.0, 150.0))!!.glucose, 0.0)
     }
 
-    /** `glucose-get-last.js` called by itself: in oref0's whole run its meal step can change the newest reading first. */
+    /** Each is what oref0 v0.7.1's `glucose-get-last.js` gave, called by itself: in oref0's whole run its meal step can change the newest reading first. */
     @Test
     fun itIsWhatOref0sOwnFileSays() = runBlocking {
         val wobbling = (0 until 60).map { Glucose(now.minusSeconds(it * 290L + it * 13 % 40), 160.0 + it * 7 % 23) }
-        val cases = listOf(steady, rising, gap, minuteApart, five(150.0), five(150.0, 154.0), five(38.0, 150.0), five(150.0, 38.0, 146.0), wobbling, rising.reversed())
         val runtime = Oref0Runtime.start()
-        for (readings in cases) {
+        for ((readings, theirs) in listOf(
+            steady to status(150.0, 0.0, 0.0, 0.0),
+            rising to status(173.0, 8.0, 6.5, 3.59),
+            gap to status(180.0, 0.0, 0.0, 5.0),
+            minuteApart to status(181.0, 9.17, 9.17, 0.0, secondsAgo = 30),
+            five(150.0) to status(150.0, 0.0, 0.0, 0.0),
+            five(150.0, 154.0) to status(150.0, -4.0, -4.0, 0.0),
+            five(38.0, 150.0) to status(38.0, -112.0, -112.0, 0.0),
+            five(150.0, 38.0, 146.0) to status(150.0, 0.0, 2.0, 0.0),
+            wobbling to status(160.0, -7.0, -7.0, -1.71),
+            rising.reversed() to status(173.0, 8.0, 6.5, 3.59),
+        )) {
             val list = readings.sortedByDescending { it.time }.joinToString(",", "[", "]") { "{date:${it.time.toEpochMilli()},glucose:${it.mgdl}}" }
-            val theirs = Json.parse(runtime.eval("JSON.stringify(__require('harmonic-oref/main.js', '../oref0/lib/glucose-get-last')($list))"))
-            fun v(name: String) = theirs.get(name).asDouble
+            val live = Json.parse(runtime.eval("JSON.stringify(__require('harmonic-oref/main.js', '../oref0/lib/glucose-get-last')($list))"))
+            fun v(name: String) = live.get(name).asDouble
+            assertEquals(theirs, GlucoseStatus(v("glucose"), v("delta"), v("short_avgdelta"), v("long_avgdelta"), Instant.ofEpochMilli(v("date").toLong())))
             val ours = GlucoseStatus.of(readings)!!
-            assertEquals(v("glucose"), ours.glucose, 0.01)
-            assertEquals(v("delta"), ours.delta, 0.01)
-            assertEquals(v("short_avgdelta"), ours.shortAvgDelta, 0.01)
-            assertEquals(v("long_avgdelta"), ours.longAvgDelta, 0.01)
-            assertEquals(v("date"), ours.time.toEpochMilli().toDouble(), 1.0)
+            assertEquals(theirs.glucose, ours.glucose, 0.01)
+            assertEquals(theirs.delta, ours.delta, 0.01)
+            assertEquals(theirs.shortAvgDelta, ours.shortAvgDelta, 0.01)
+            assertEquals(theirs.longAvgDelta, ours.longAvgDelta, 0.01)
+            assertEquals(theirs.time.toEpochMilli().toDouble(), ours.time.toEpochMilli().toDouble(), 1.0)
         }
         runtime.close()
     }
