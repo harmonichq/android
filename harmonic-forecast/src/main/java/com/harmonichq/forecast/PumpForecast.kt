@@ -92,7 +92,10 @@ class PumpForecast {
         )
     }
 
-    /** Steps a copy of the state on, with nothing new given. */
+    /**
+     * Steps a copy of the state on, with nothing new given. Past the 30-minute point the trend fades
+     * as it does between readings, so one reading's rise or fall does not carry to two hours (issue #207).
+     */
     private fun ahead(glucose: Double, trend: Double): List<Double> {
         var g = glucose
         var d = trend
@@ -100,7 +103,7 @@ class PumpForecast {
         val carbs = carbStages.copyOf()
         return List(AHEAD_STEPS) {
             val next = weigh(STEP_GLUCOSE, g, d, insulin, carbs)
-            d = weigh(STEP_TREND, g, d, insulin, carbs)
+            d = weigh(STEP_TREND, g, d, insulin, carbs) * (if (it < PUMP_STEPS) 1.0 else D)
             g = next
             cascade(insulin, INSULIN_POLES, 0.0)
             cascade(carbs, CARB_POLES, 0.0)
@@ -149,6 +152,9 @@ class PumpForecast {
         const val WARM_UP_CYCLES = 90
 
         private const val AHEAD_STEPS = 24
+
+        /** The steps of the line the pump has a forecast to check: to 30 minutes. */
+        private const val PUMP_STEPS = 6
 
         // Fitted values, from docs/research/control-iq-forecast-model/constants.json. Refit there, not here.
         private const val TARGET = 110.0
