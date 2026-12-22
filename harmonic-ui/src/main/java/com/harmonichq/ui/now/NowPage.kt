@@ -335,16 +335,16 @@ private fun InsulinRow(model: NowModel) {
 }
 
 /**
- * oref0's suggested bolus, under the insulin row while one is live: "Suggested" over its units,
+ * The suggested bolus, under the insulin row while one is live: "Suggested" over its units,
  * Dismiss (an X) and Deliver, tinted so Bolus stays the screen's one filled button; under them
- * Heading to and Still needed. Deliver goes dark where Bolus would.
+ * Lowest and Still needed. Deliver goes dark where Bolus would.
  */
 @Composable
 private fun SuggestionCard(s: Suggestion, deliverable: Boolean, link: NowLink, panels: NowPanels) = OrefCard(
     title = "Suggested", amount = NowModel.hundredths(s.hundredths), unit = "U",
     onDismiss = { link.dismiss(s) }, action = "Deliver", kind = ButtonKind.Tinted, enabled = deliverable, onAction = { panels.deliver(s) },
 ) {
-    Figure("Heading to", s.headingTo?.toString(), "mg/dL", Modifier.weight(1f))
+    Figure("Lowest", s.lowest?.toString(), "mg/dL", Modifier.weight(1f))
     Figure("Still needed", s.stillNeeded?.let(NowModel::hundredths), "U", Modifier.weight(1f))
 }
 

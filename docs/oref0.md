@@ -1,8 +1,9 @@
 # oref0 as an advisor
 
-Issue #53. Harmonic runs OpenAPS oref0 on the phone to suggest microboluses (SMB) while
-Control-IQ keeps running the pump. This page covers oref0 in the app, the inputs Harmonic
-gives it, and how the phone turns its answers into suggested boluses. oref0 cannot dose:
+Issue #53. Harmonic runs OpenAPS oref0 on the phone as an advisor while Control-IQ keeps running
+the pump. A suggested bolus is worked out from Harmonic's own forecast, not oref0's
+([ADR 177](adr/adr-177-forecast-suggestions.md)); all it takes from oref0 is whether carbs are needed. This page covers oref0
+in the app, the inputs Harmonic gives it, and how the phone makes suggested boluses of them. oref0 cannot dose:
 nothing in `:harmonic-oref` can reach the pump or the bolus layer. Only his tap on Deliver
 sends a bolus, through the bolus layer like any other.
 
@@ -54,6 +55,11 @@ UTC as the phone measured it (`PumpClock.inSequence`; `docs/adr/adr-181-advisor-
 | Carbs | `bolus_events.carbs` on boluses that delivered insulin, and `carb_entries.grams` | A cancelled bolus's carbs are left out: the store shows them entered again with the next bolus. Carbs logged on the watch or phone (manual and low prompts) count as entered; an unknown amount does not. They have only the phone's wall clock. |
 | Current temp | the latest basal row | Running if it has not ended, as oref0 asks for it. |
 | History window | the 12 hours before the moment | oref0 counts carbs for 6 h, and judges their absorption with 5 h of insulin before each reading. |
+
+Three more come with these for Harmonic's forecast, and oref0 is given none of them: whether carbs came
+with a bolus, and the share of that bolus delivered (`insulin` over `requested_insulin`); the profile's
+rate in each basal record; and whether the pump rejected a reading, from its history type 428, matched
+to the reading within 150 s.
 
 ### When the history cannot be dated
 
@@ -116,9 +122,10 @@ The design is locked in `docs/design/harmonic-app.md` ("Suggested boluses").
 runs them while CommService runs.
 
 - At each new reading the phone asks the pump for Control-IQ's mode, its last bolus,
-  its clock and whether a bolus is running, waits up to 5 seconds, then asks oref0. The
+  its On board, its clock and whether a bolus is running, waits up to 5 seconds, then asks oref0
+  whether carbs are needed and works the bolus out (`ForecastSuggestion`). The
   pump's last bolus, moved onto the phone's clock, is added when the store's history (synced
-  every 5 minutes) does not have it yet, so oref0's insulin on board always counts it.
+  every 5 minutes) does not have it yet, so the bolus insulin still acting, and oref0's insulin on board, always count it.
 - While Control-IQ's Sleep is on, or the pump has given no Sleep answer in 15 minutes, a
   suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
   still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
@@ -126,14 +133,18 @@ runs them while CommService runs.
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
   it did not tell its clock's time when asked for this reading, the history cannot be dated (above), the reading
-  is over ten minutes old, or oref0 returns an error. Issue #85.
+  is over ten minutes old, the pump did not give its On board when asked for this reading, oref0
+  fails or returns an error, carbs are needed, dismissed or not, or the bolus cannot be worked out. Issue #85.
 - A bolus starting (the pump granting a bolus, starting one, or reporting one running)
   withdraws the live suggestion at once, from Now and the notification; an answer oref0 is
   working out at that moment is thrown away.
 - A suggestion starts at 0.05 U; back-to-back readings with one are one run, updated in
-  place; it ends when oref0 suggests nothing. Dismiss hides it until oref0 answers with no
-  suggestion: a run that ends for want of an answer comes back dismissed. Deliver sends only the
+  place; it ends when there is nothing to suggest. Dismiss hides it until a reading has nothing to
+  suggest: a run that ends for want of an answer comes back dismissed. Deliver sends only the
   amount on screen, and ends the run.
+- The pump writes that it rejected a reading some minutes after the phone has it. When a fetch of its
+  history brings that for the reading a live suggestion stands on, a `readRejected` line is kept and the
+  reading is worked out again, which ends the suggestion.
 - A suggestion and Carbs needed end ten minutes after the reading they stand on, or once the
   pump is not connected. Now drops an old one at once. The notifications go at the next look:
   every 30 seconds while the phone is awake, and at each pump message and reading. With the
@@ -146,13 +157,16 @@ runs them while CommService runs.
 - The notification alerts when a run starts, updates silently, and goes when the run ends,
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
 - Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
-  `files/harmonic-suggestions/runs.jsonl` on the phone, with oref0's answer at that moment.
-- Heading to is oref0's eventual BG; Still needed is its insulinReq. Now's chart draws no
+  `files/harmonic-suggestions/runs.jsonl` on the phone, with the
+  forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
+  points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
+- A suggestion's Lowest is the lowest point of that forecast; Still needed is the insulin it calls for.
+  Carbs needed's Heading to is oref0's eventual BG. Now's chart draws no
   forecast (see the lock's amendment of 2026-12-17).
 - Carbs needed (#97) is oref0's carbsReq from the same answer, a run of its own with the same
   pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). One he
   dismissed comes back, alerting, when oref0 asks for 10 g more than he dismissed. Its lines in
-  `runs.jsonl` carry `"what": "carbs"`.
+  `runs.jsonl` carry `"what": "carbs"` and oref0's answer at that moment.
 
 ## What oref0 needs that Harmonic cannot supply
 

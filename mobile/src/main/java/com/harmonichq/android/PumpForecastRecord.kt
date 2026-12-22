@@ -23,7 +23,9 @@ import kotlin.math.round
 /**
  * The standing check on harmonic-forecast (docs/adr/adr-175-pump-forecast-model.md): for each cycle
  * of the pump's controller in its history, one JSON line in [file] with our forecasts beside the
- * pump's own. For viewing: nothing reads the file, and nothing may calculate a dose from it.
+ * pump's own. For viewing: nothing reads the file, and nothing may
+ * calculate a dose from it. A suggested bolus comes from another run of the model, on oref0's inputs
+ * (ForecastSuggestion, docs/adr/adr-177-forecast-suggestions.md).
  *
  * Each [update] runs the model again over the [LOOKBACK] records before the last cycle written, so
  * a restart is no different from any other time. The rules for a cycle's inputs are those of
@@ -162,7 +164,7 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
                     if (cycle != null) cycle.in15 = in15 else early15 = time to in15
                 }
                 ACCEPTED, REJECTED ->
-                    sensed += Sensed(row.seqId, row.int(8), row.short(6).toDouble(), row.typeId == ACCEPTED)
+                    sensed += Sensed(row.seqId, row.int(SENSOR_TIME), row.short(6).toDouble(), row.typeId == ACCEPTED)
                 BASAL -> basals += Basal(time, (row.short(4) - row.short(6)) / 1000.0)
                 BOLUS_REQUEST -> carbsAsked[row.short(0)] = row.short(4)
                 BOLUS_COMPLETED -> {
@@ -234,13 +236,17 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         (typeId != BOLUS_COMPLETED || (float(8).isFinite() && float(12).isFinite()))
 
     // Little-endian fields, by their place after the record's header.
-    private fun HistoryLogItem.body() = ByteBuffer.wrap(cargo).order(ByteOrder.LITTLE_ENDIAN)
     private fun HistoryLogItem.short(at: Int) = body().getShort(HEADER_BYTES + at).toInt() and 0xFFFF
-    private fun HistoryLogItem.int(at: Int) = body().getInt(HEADER_BYTES + at).toLong() and 0xFFFFFFFFL
     private fun HistoryLogItem.float(at: Int) = body().getFloat(HEADER_BYTES + at)
 
     companion object {
         fun file(context: Context) = File(context.filesDir, "harmonic-forecast/pump-forecast.jsonl")
+
+        /** When the sensor took the reading in a [REJECTED] record, in seconds on the pump's clock; null when the record is cut short. */
+        internal fun sensorTime(rejected: HistoryLogItem): Long? = rejected.takeIf { it.cargo.size >= RECORD_BYTES }?.int(SENSOR_TIME)
+
+        private fun HistoryLogItem.body() = ByteBuffer.wrap(cargo).order(ByteOrder.LITTLE_ENDIAN)
+        private fun HistoryLogItem.int(at: Int) = body().getInt(HEADER_BYTES + at).toLong() and 0xFFFFFFFFL
 
         /** One writer at a time: a reconnect makes a new record while the last one may still be writing. */
         private val writing = Mutex()
@@ -251,7 +257,9 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         private const val CYCLE = 227
         private const val FORECAST_15 = 327
         private const val ACCEPTED = 399
-        private const val REJECTED = 428
+
+        /** A reading the pump rejected. */
+        internal const val REJECTED = 428
         private const val BASAL = 279
         private const val BOLUS_COMPLETED = 20
         private const val BOLUS_REQUEST = 64
@@ -260,10 +268,13 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         private const val HEADER_BYTES = 10
         private const val RECORD_BYTES = 26
 
+        /** Where a reading's record holds the sensor's time. */
+        private const val SENSOR_TIME = 8
+
         private const val CYCLE_SEC = 300L
         private const val CLOCK_AHEAD_SEC = 2 * CYCLE_SEC
 
-        /** Fetches are five minutes apart: a slow answer has had time to come, on one connection. */
+        /** Fetches come every five minutes while the pump is connected, and seconds apart when Now or the watch asks too. Each has waited for its own answers. */
         private const val ENOUGH_ASKS = 3
 
         /** Some 250 lines. */

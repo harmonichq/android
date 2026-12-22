@@ -10,8 +10,18 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
-/** The pump's own record of a bolus it finished or a basal rate it set: when, on its own clock, and how much. */
-data class PumpRecord(val kind: Kind, /** Seconds since 2008 on the pump's wall clock. */ val pumpTimeSec: Long, /** Units, or units an hour. */ val amount: Double) {
+/**
+ * The pump's own record of a bolus it finished or a basal rate it set: when, on its own clock, and how much.
+ * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it.
+ */
+data class PumpRecord(
+    val kind: Kind,
+    /** Seconds since 2008 on the pump's wall clock. */
+    val pumpTimeSec: Long,
+    /** Units, or units an hour. */
+    val amount: Double,
+    val profileUnitsPerHour: Double? = null,
+) {
     enum class Kind { BOLUS, BASAL }
 }
 
@@ -140,7 +150,7 @@ class Oref0History private constructor(
             val inWindow = placed.filter { it.record.kind == PumpRecord.Kind.BASAL && it.at.inWindow() }
             val basal = inWindow.mapIndexed { i, b ->
                 val untilNext = inWindow.getOrNull(i + 1)?.let { Duration.between(b.at, it.at).seconds / 60.0 } ?: BASAL_EVERY
-                BasalDelivery(b.at, minOf(untilNext, BASAL_AT_MOST), b.record.amount)
+                BasalDelivery(b.at, minOf(untilNext, BASAL_AT_MOST), b.record.amount, b.record.profileUnitsPerHour)
             }.filter { it.minutes > 0 }
 
             // Carbs logged on the phone have only the phone's wall clock, which can have read one time twice.
@@ -150,7 +160,7 @@ class Oref0History private constructor(
                 if (read.size != 1 && (read + wall.atZone(clock.zone).toInstant()).any { at -> at.inWindow() }) return cannot(CARBS_NOT_DATED)
                 read.singleOrNull()?.takeIf { at -> at.inWindow() }?.let { at -> Carbs(at, num(it[1])) }
             }
-            val carbs = boluses.mapNotNull { b -> given[b.seq]?.get(3)?.let(::num)?.takeIf { it > 0 }?.let { Carbs(b.at, it) } } + logged
+            val carbs = boluses.mapNotNull { b -> given[b.seq]?.let { carbsWithBolus(b.at, it) } } + logged
 
             // The engine stamps each capture after the one before it, so the last one is the newest whatever the zone did.
             val pumps = store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { profile(it[0], it[1]) } ?: return cannot(NOT_READ)
@@ -179,11 +189,11 @@ class Oref0History private constructor(
         // Every bolus that delivered insulin, Control-IQ's automatic ones included; `insulin` is
         // what was delivered, so a stopped bolus counts what it gave. A cancelled bolus's carbs
         // are entered again with the next one, so they go uncounted.
-        private const val BOLUSES = "select seq_num, t, insulin, carbs from bolus_events where t >= ? and t <= ? and insulin > 0 order by t"
+        private const val BOLUSES = "select seq_num, t, insulin, carbs, requested_insulin from bolus_events where t >= ? and t <= ? and insulin > 0 order by t"
 
         // Every basal row at the rate the pump ran: Control-IQ's, its suspensions, profile basal and
         // Connor's own temp rates. oref0 counts each against the profile's rate at that time, as a temp basal.
-        private const val BASAL = "select seq_num, t, duration_mins, basal_rate from basal_events " +
+        private const val BASAL = "select seq_num, t, duration_mins, basal_rate, profile_basal_rate from basal_events " +
             "where t >= ? and t <= ? and duration_mins > 0 and basal_rate is not null order by t"
 
         /** Every basal row with a rate, whatever its length: each has the pump's record. */
@@ -201,6 +211,13 @@ class Oref0History private constructor(
         private const val SAME_AMOUNT = 0.005
 
         private fun num(v: Any?) = (v as Number).toDouble()
+
+        /** The carbs entered with the bolus in a [BOLUSES] row, or null with none. A bolus with no amount requested delivered no share of one, as in PumpForecastRecord. */
+        private fun carbsWithBolus(at: Instant, row: List<Any?>): Carbs? {
+            val grams = row[3]?.let(::num)?.takeIf { it > 0 } ?: return null
+            val requested = row[4]?.let(::num) ?: 0.0
+            return Carbs(at, grams, CarbSource.WITH_BOLUS, if (requested > 0) num(row[2]) / requested else 0.0)
+        }
 
         private fun profile(segmentsJson: Any?, diaMin: Any?) = PumpProfile(
             JsonParser.parseString(segmentsJson as String).asJsonArray.map { s ->
@@ -233,8 +250,8 @@ class Oref0History private constructor(
 
             val given = store.rows(BOLUSES, window)
             val boluses = given.map { Bolus(time(it[1]), num(it[2])) }
-            val basal = store.rows(BASAL, window).map { BasalDelivery(time(it[1]), num(it[2]), num(it[3])) }
-            val carbs = (given.filter { it[3] != null && num(it[3]) > 0 }.map { Carbs(time(it[1]), num(it[3])) } +
+            val basal = store.rows(BASAL, window).map { BasalDelivery(time(it[1]), num(it[2]), num(it[3]), it[4]?.let(::num)) }
+            val carbs = (given.mapNotNull { carbsWithBolus(time(it[1]), it) } +
                 store.rows(LOGGED_CARBS, window).map { Carbs(time(it[0]), num(it[1])) }).sortedBy { it.time }
 
             // The active profile as captured over time; a capture holds until the next.

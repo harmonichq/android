@@ -13,7 +13,7 @@ import kotlin.math.roundToInt
  */
 data class Oref0Inputs(
     val now: Instant,
-    /** CGM readings with a value. A reading with no value is a gap, and is left out. */
+    /** CGM readings with a value. A reading with no value is a gap, and is left out; the phone passes the sensor's LOW as 40. */
     val glucose: List<Glucose>,
     /** Every bolus delivered: Connor's own and Control-IQ's automatic ones. */
     val boluses: List<Bolus>,
@@ -22,16 +22,38 @@ data class Oref0Inputs(
     val carbs: List<Carbs>,
     val profile: PumpProfile,
     val settings: Oref0Settings,
+    /** The sensor's newest reading has no value and is left out (HIGH), so the newest in [glucose] is not what Now shows. oref0 is not given it. */
+    val newestHasNoValue: Boolean = false,
 )
 
-data class Glucose(val time: Instant, val mgdl: Double)
+/** [accepted] is false for a reading the pump rejected. oref0 is given it either way. */
+data class Glucose(val time: Instant, val mgdl: Double, val accepted: Boolean = true)
 
 data class Bolus(val time: Instant, val units: Double)
 
-/** [unitsPerHour] ran from [start] for [minutes]. */
-data class BasalDelivery(val start: Instant, val minutes: Double, val unitsPerHour: Double)
+/**
+ * [unitsPerHour] ran from [start] for [minutes]. [profileUnitsPerHour] is the profile's rate recorded
+ * with it, null when none was; oref0 is not given it.
+ */
+data class BasalDelivery(
+    val start: Instant,
+    val minutes: Double,
+    val unitsPerHour: Double,
+    val profileUnitsPerHour: Double? = null,
+)
 
-data class Carbs(val time: Instant, val grams: Double)
+/**
+ * [deliveredShare] is, for carbs [CarbSource.WITH_BOLUS], the bolus's delivered over requested units.
+ * oref0 is given neither it nor the [source]: it counts every carb in full.
+ */
+data class Carbs(
+    val time: Instant,
+    val grams: Double,
+    val source: CarbSource = CarbSource.LOGGED,
+    val deliveredShare: Double = 1.0,
+)
+
+enum class CarbSource { WITH_BOLUS, LOGGED }
 
 /** The pump's active profile: its segments by start time, and its insulin duration. */
 data class PumpProfile(val segments: List<ProfileSegment>, val insulinHours: Double) {
@@ -45,7 +67,10 @@ data class PumpProfile(val segments: List<ProfileSegment>, val insulinHours: Dou
     }
 
     /** The scheduled rate at [minute] of the day; one before midnight or past the next is taken round. */
-    fun basalRateAt(minute: Int): Double? = Math.floorMod(minute, DAY).let { m -> segments.lastOrNull { it.startMinute <= m }?.basalRate }
+    fun basalRateAt(minute: Int): Double? = segmentAt(minute)?.basalRate
+
+    /** The segment in force at [minute] of the day, taken round the same way. */
+    fun segmentAt(minute: Int): ProfileSegment? = Math.floorMod(minute, DAY).let { m -> segments.lastOrNull { it.startMinute <= m } }
 
     private companion object {
         const val DAY = 24 * 60

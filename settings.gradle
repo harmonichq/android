@@ -46,5 +46,5 @@ include ':harmonic-oref'
 include ':harmonic-clock'
 // Harmonic: the G7's sign-on and messages, ported from xDrip+ (#124).
 include ':harmonic-g7'
-// Harmonic: a fitted model of the pump's own glucose forecast, for viewing only (#175).
+// Harmonic: a fitted model of the pump's own glucose forecast (#175), which suggested boluses read (#177).
 include ':harmonic-forecast'

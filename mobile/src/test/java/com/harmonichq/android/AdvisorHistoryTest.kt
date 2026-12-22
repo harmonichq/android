@@ -50,15 +50,16 @@ class AdvisorHistoryTest {
     @Before
     fun start() {
         BadHistory.newProcess()
+        forgetReadings()
         TimeZone.setDefault(TimeZone.getTimeZone(pacific))
         Prefs(app).setCurrentPumpSid(7)
         store { db ->
-            db.execSQL("create table bolus_events (seq_num integer primary key, t text not null, insulin real, carbs real)")
+            db.execSQL("create table bolus_events (seq_num integer primary key, t text not null, insulin real, carbs real, requested_insulin real)")
             db.execSQL("create table basal_events (seq_num integer primary key, t text not null, duration_mins real, basal_rate real)")
             db.execSQL("create table carb_entries (id integer primary key, t text not null, grams real)")
             db.execSQL("create table profile_settings (captured_at text, idp integer, active_idp integer, dia_min integer, segments_json text)")
             db.execSQL("insert into profile_settings values ('2026-01-01 08:00:00', 1, 1, 300, '[[0, 1.0, 40, 8.0, 110]]')")
-            db.execSQL("insert into bolus_events values (500, '${stored(min(-4))}', 4.0, null)")
+            db.execSQL("insert into bolus_events values (500, '${stored(min(-4))}', 4.0, null, 4.0)")
             db.execSQL("insert into basal_events values (499, '${stored(min(-9))}', 5.0, 1.6)")
         }
     }
@@ -73,6 +74,9 @@ class AdvisorHistoryTest {
     /** Whether the last sync wrote a whole pump history to the store (#179). */
     private fun synced(yes: Boolean) = HarmonicData::class.java.getDeclaredField("pumpHistoryStoredAt").apply { isAccessible = true }
         .set(HarmonicData, if (yes) HistoryFile.failedWrites else null)
+
+    /** The glucose feed keeps one open store for its life; each test has its own. */
+    private fun forgetReadings() = Glucose::class.java.getDeclaredField("store").apply { isAccessible = true }.set(null, null)
 
     private fun store(write: (SQLiteDatabase) -> Unit) = SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(app), null).use(write)
     private fun stored(at: Instant) = LocalDateTime.ofInstant(at, ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
@@ -89,11 +93,17 @@ class AdvisorHistoryTest {
     private fun bolus(sid: Int, seq: Long, at: Instant, units: Float) =
         item(sid, seq, 20, at, BolusCompletedHistoryLog(wall(at), seq, 3, 77, units, units, units).cargo)
 
-    /** The pump's bytes: little-endian type, time and sequence number, then the rate it ran at 14. */
+    /** The pump's bytes: little-endian type, time and sequence number, then the rate it ran at 14 and the profile's at 16. */
     private fun basal(sid: Int, seq: Long, at: Instant, milliunits: Int) = ByteArray(26).let { b ->
         fun put(i: Int, v: Long, n: Int) = repeat(n) { b[i + it] = (v shr (8 * it)).toByte() }
-        put(0, 279, 2); put(2, wall(at), 4); put(6, seq, 4); put(14, milliunits.toLong(), 2)
+        put(0, 279, 2); put(2, wall(at), 4); put(6, seq, 4); put(14, milliunits.toLong(), 2); put(16, 1000, 2)
         item(sid, seq, 279, at, b)
+    }
+
+    /** A reading the pump rejected: the sensor's time at 18. */
+    private fun rejected(sid: Int, seq: Long, sensor: Long) = ByteArray(26).let { b ->
+        repeat(4) { b[18 + it] = (sensor shr (8 * it)).toByte() }
+        item(sid, seq, 428, min(0), b)
     }
 
     private fun inputs() = AdvisorHistory.inputs(app, now, SuggestionSettings(on = true), clock())
@@ -103,7 +113,7 @@ class AdvisorHistoryTest {
 
     private fun assertDated() = inputs().getOrThrow().let {
         assertEquals(listOf(Bolus(min(-4), 4.0)), it.boluses)
-        assertEquals(listOf(BasalDelivery(min(-9), 5.0, 1.6)), it.basal)
+        assertEquals(listOf(BasalDelivery(min(-9), 5.0, 1.6, 1.0)), it.basal)
     }
 
     @Test
@@ -155,5 +165,46 @@ class AdvisorHistoryTest {
         keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
         Glucose.fromPump(app, listOf(GlucoseReading(min(-5).toEpochMilli(), 150, null), GlucoseReading(min(0).toEpochMilli(), 160, null)))
         assertEquals(listOf(min(-5) to 150.0, now to 160.0), inputs().getOrThrow().glucose.map { it.time to it.mgdl })
+    }
+
+    private fun accepted() = inputs().getOrThrow().glucose.map { it.accepted }
+
+    /** Dexcom's LOW has no value: it is passed as 40, which the rule's low check stops at. HIGH is left out, and said. */
+    @Test
+    fun lowIsPassedAsFortyAndHighIsSaidToHaveNoValue() {
+        keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
+        Glucose.fromPump(app, listOf(GlucoseReading(min(-10).toEpochMilli(), 150, null), GlucoseReading(min(-5).toEpochMilli(), null, null, com.harmonichq.glucose.Bound.BELOW)))
+        assertEquals(listOf(150.0, 40.0), inputs().getOrThrow().glucose.map { it.mgdl })
+        assertEquals(false, inputs().getOrThrow().newestHasNoValue)
+        Glucose.fromPump(app, listOf(GlucoseReading(min(0).toEpochMilli(), null, null, com.harmonichq.glucose.Bound.ABOVE)))
+        assertEquals(listOf(150.0, 40.0), inputs().getOrThrow().glucose.map { it.mgdl })
+        assertEquals(true, inputs().getOrThrow().newestHasNoValue)
+    }
+
+    /** The pump's record of a rejection names the sensor's time, at most 150 seconds from the phone's. */
+    @Test
+    fun aReadingThePumpRejectedIsMarked() {
+        keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
+        Glucose.fromPump(app, listOf(-10L, -5L, 0L).map { GlucoseReading(min(it).toEpochMilli(), 150, null) })
+        assertEquals(listOf(true, true, true), accepted())
+        keep(rejected(8, 501, wall(min(0))), rejected(7, 502, wall(min(-20))))
+        assertEquals("another pump's, and another reading's", listOf(true, true, true), accepted())
+        keep(rejected(7, 503, wall(min(-5)) + 149))
+        assertEquals(listOf(true, false, true), accepted())
+        keep(rejected(7, 504, wall(min(0)) - 151))
+        assertEquals(listOf(true, false, true), accepted())
+        assertEquals(false, AdvisorHistory.wasRejected(app, now, clock()))
+        keep(rejected(7, 505, wall(min(0)) - 150))
+        assertEquals(listOf(true, false, false), accepted())
+        assertEquals(true, AdvisorHistory.wasRejected(app, now, clock()))
+    }
+
+    /** The pump's clock runs two minutes slow: its times are moved by that before they are matched. */
+    @Test
+    fun aRejectedReadingIsMovedOntoThePhonesClock() {
+        val slow = PumpClock.unmeasured(ZoneId.of(pacific)).measured(wall(min(-782)), min(-780))
+        keep(rejected(7, 503, wall(min(-6))))
+        assertEquals(true, AdvisorHistory.wasRejected(app, min(-2), slow))
+        assertEquals(false, AdvisorHistory.wasRejected(app, min(-7), slow))
     }
 }

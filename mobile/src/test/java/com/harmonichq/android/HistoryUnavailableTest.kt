@@ -98,6 +98,17 @@ class HistoryUnavailableTest {
     /** Where PumpX2 logs to: the service sends it to Timber for the whole process. */
     private val pumpX2LogBefore = L::class.java.fields.filterNot { Modifier.isFinal(it.modifiers) }.associateWith { it.get(null) }
 
+    /** What the service logged, for a failed bolus check to say why. */
+    private val logged = CopyOnWriteArrayList<String>()
+    private val logTree = object : timber.log.Timber.Tree() {
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+            if (priority >= android.util.Log.INFO) logged += "${Thread.currentThread().name}: $message${t?.let { " ($it)" } ?: ""}"
+        }
+    }
+
+    /** Who owns the bolus in flight, and the service's last lines. */
+    private fun why() = "bolus in flight: ${BolusOwner.process.who()}; logged: ${logged.takeLast(12)}"
+
     private var controller: ServiceController<CommService>? = null
     private val service get() = controller!!.get()
     private var pump: TandemPump? = null
@@ -112,6 +123,7 @@ class HistoryUnavailableTest {
         prefs.edit().putBoolean("tos-accepted", true).putBoolean("service-enabled", true).commit()
         shadowOf(context as android.app.Application).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
         Thread.setDefaultUncaughtExceptionHandler { _, e -> crashes += e }
+        timber.log.Timber.plant(logTree)
 
         mockkStatic(TandemBluetoothHandler::class)
         every { TandemBluetoothHandler.getInstance(any(), any(), any()) } answers { pump = secondArg(); mockk(relaxed = true) }
@@ -122,6 +134,7 @@ class HistoryUnavailableTest {
     @After
     fun tearDown() {
         runCatching { controller?.destroy() }
+        timber.log.Timber.uproot(logTree)
         Thread.setDefaultUncaughtExceptionHandler(handlerBefore)
         pumpX2LogBefore.forEach { (field, value) -> field.set(null, value) }
         MessageBusFactory.setInstanceForTesting(null)
@@ -227,6 +240,7 @@ class HistoryUnavailableTest {
         settle(1_000)
         bus.clear()
         clearMocks(peripheral, answers = false)
+        logged.clear()
     }
 
     private val bolus = InitiateBolusRequest(1000, 1, 0, 0, 0, 0, 0, 0)
@@ -243,8 +257,8 @@ class HistoryUnavailableTest {
         connectWithoutHistory()
         prefs.edit().putLong("bolus-confirmation-insulin-threshold", 0).commit()
         send(MessagePaths.TO_SERVER_BOLUS_REQUEST_PHONE, PumpMessageSerializer.toBytes(bolus))
-        assertNotNull(prefs.getString("initiateBolusRequest", null))
-        assertNotNull(prefs.getString("initiateBolusSecret", null))
+        assertNotNull(why(), prefs.getString("initiateBolusRequest", null))
+        assertNotNull(why(), prefs.getString("initiateBolusSecret", null))
         assertBolusesWritten(false)
     }
 
@@ -266,7 +280,7 @@ class HistoryUnavailableTest {
     fun aBadlySignedBolusIsStillBlocked() {
         connectWithoutHistory()
         sendSigned("0504030201")
-        assertTrue(bus.hasMessage(MessagePaths.TO_CLIENT_BLOCKED_BOLUS_SIGNATURE))
+        assertTrue(why(), bus.hasMessage(MessagePaths.TO_CLIENT_BLOCKED_BOLUS_SIGNATURE))
         assertBolusesWritten(false)
     }
 
@@ -309,11 +323,11 @@ class HistoryUnavailableTest {
         val now = Instant.now()
         val file = HarmonicData.storeFile(context)
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
-            db.execSQL("create table bolus_events (seq_num integer, t text, insulin real, carbs real)")
-            db.execSQL("create table basal_events (seq_num integer, t text, duration_mins real, basal_rate real)")
+            db.execSQL("create table bolus_events (seq_num integer, t text, insulin real, carbs real, requested_insulin real)")
+            db.execSQL("create table basal_events (seq_num integer, t text, duration_mins real, basal_rate real, profile_basal_rate real)")
             db.execSQL("create table carb_entries (t text, grams real)")
             db.execSQL("create table profile_settings (captured_at text, segments_json text, dia_min real, idp integer, active_idp integer)")
-            db.execSQL("insert into bolus_events values (5, ?, 2.0, 0)", arrayOf(wall(now - Duration.ofHours(3))))
+            db.execSQL("insert into bolus_events values (5, ?, 2.0, 0, 2.0)", arrayOf(wall(now - Duration.ofHours(3))))
             db.execSQL("insert into profile_settings values (?, '[[0, 1.0, 50, 10, 120]]', 300, 1, 1)", arrayOf(wall(now - Duration.ofDays(1))))
         }
         // Measured all along since before the oldest record oref0 counts, so each can be dated.

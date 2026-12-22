@@ -222,6 +222,7 @@ class HistoryLogFetcher(
                 triggerRange(it.first, it.last, failedBefore)
             }
             Timber.i("HistoryLogFetcher.onStatusResponse: completed, fetched $missingIdsTotal")
+            com.harmonichq.android.HarmonicSuggestions.historyStored() // Harmonic (#177): the pump may have rejected the reading a live suggestion stands on, also when the rest could not be stored
             // Harmonic (#179): a fetch that could not store a record has not asked for them all; one that could says whether history is whole.
             if (HistoryFile.failedWrites != failedBefore) return@launch
             if (shouldContinue()) {

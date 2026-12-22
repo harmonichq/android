@@ -91,9 +91,9 @@ class Oref0ReplayTest {
     }
 
     private companion object {
-        /** oref0's guidance for SMB: 3 × the highest basal (1.32 U/h) + an average meal bolus (6.0 U). */
+        /** The app's Max on board until changed. */
         const val MAX_IOB = 10.0
-        /** For oref0's informational temp basal only: 4 × the highest basal, oref0's own multiplier. */
-        const val MAX_BASAL = 5.3
+        /** For oref0's informational temp basal only, and made up. */
+        const val MAX_BASAL = 4.0
     }
 }
