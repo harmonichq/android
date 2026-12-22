@@ -62,7 +62,7 @@ class ForecastOnNowPictureTests {
     @Test fun now_paused_pumpNotConnected() = picture(inRange(), connected = false)
     @Test fun now_paused_oldReading() = picture(inRange().copy(readings = day(142, lastAgoMin = 14)))
     @Test fun now_paused_noReading() = picture(inRange().copy(readings = day(142, lastAgoMin = 52)))
-    @Test fun now_paused_bolusRunning() = picture(running)
+    @Test fun now_bolusRunning() = picture(running)
     @Test fun now_noAnswer() = picture(inRange().copy(forecast = failed))
     @Test fun now_suggested() = picture(dose.copy(suggestion = suggested()))
     /** Dismissed, or Boluses off in Settings: the amount, with no button. */
@@ -99,7 +99,11 @@ class ForecastOnNowPictureTests {
     @Test fun page_carbsNeeded() = page(low)
     @Test fun page_sleep() = page(inRange().copy(forecast = noBolus().copy(quiet = true)))
     @Test fun page_paused() = page(inRange(), connected = false)
-    @Test fun page_paused_bolusNotAnswered() = page(running.copy(bolus = running.bolus!!.copy(outcome = Outcome.NO_ANSWER, running = false)))
+    /** The bolus card stands in the row's place, so the page is open before the bolus has no answer. */
+    @Test fun page_paused_bolusNotAnswered() = picture(inRange()) { link ->
+        openPage()
+        link.state = running.copy(bolus = running.bolus!!.copy(outcome = Outcome.NO_ANSWER, running = false))
+    }
     @Test fun page_working() = page(inRange().copy(forecast = ForecastNow.Working))
     @Test fun page_noAnswer() = page(inRange().copy(forecast = failed))
     /** No short reason fits. */
@@ -113,7 +117,9 @@ class ForecastOnNowPictureTests {
 
     private val running get() = inRange().copy(bolus = CurrentBolus("b1", 450, 45, Outcome.SENT, running = true))
 
-    private fun page(state: NowState, connected: Boolean = true) = picture(state, connected) {
+    private fun page(state: NowState, connected: Boolean = true) = picture(state, connected) { openPage() }
+
+    private fun openPage() {
         rule.onNodeWithText("Forecast").performClick()
         rule.mainClock.advanceTimeBy(1_000)
     }
@@ -130,12 +136,13 @@ class ForecastOnNowPictureTests {
         state: NowState,
         connected: Boolean = true,
         suggestions: FakeSuggestions? = null,
-        then: () -> Unit = {},
+        then: (FakeNow) -> Unit = {},
     ) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { HarmonicApp(pump = FakePump(if (connected) on else off), now = FakeNow(state), suggestions = suggestions) }
+        val link = FakeNow(state)
+        rule.setContent { HarmonicApp(pump = FakePump(if (connected) on else off), now = link, suggestions = suggestions) }
         rule.mainClock.advanceTimeBy(500)
-        then()
+        then(link)
         rule.mainClock.advanceTimeBy(500)
         val name = Throwable().stackTrace.first { it.className == javaClass.name && it.methodName.contains('_') }.methodName
         val path = "src/test/snapshots/roborazzi/ForecastOnNowPictureTests/$name.png"

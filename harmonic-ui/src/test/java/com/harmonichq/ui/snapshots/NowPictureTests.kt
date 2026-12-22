@@ -67,8 +67,10 @@ class NowPictureTests {
     @Test fun now_old() = now(inRange().copy(readings = day(142, lastAgoMin = 20)))
     @Test fun now_noReading() = now(inRange().copy(readings = day(142, lastAgoMin = 52)))
     @Test fun now_notConnected() = now(inRange(), connected().copy(connected = false, onBoard = null, lastBolus = null, basal = null))
-    @Test fun now_bolusRunning() = now(high().copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true)), pumpHigh)
+    @Test fun now_bolusRunning() = now(high().copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true)), pumpHigh, delivering = true)
     @Test fun now_noAnswer() = now(high().copy(bolus = CurrentBolus("b1", 670, 45, Outcome.NO_ANSWER, running = false)), pumpHigh)
+    @Test fun now_sending() = now(high().copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENDING, running = false)), pumpHigh)
+    @Test fun now_canceling() = now(high().copy(bolus = CurrentBolus("b1", 670, 45, Outcome.CANCELING, running = true)), pumpHigh)
     /** ControlX2's insulin delivery actions are off: Bolus is dark and cannot be tapped. */
     @Test fun now_bolusOff() = now(inRange().copy(bolusAllowed = false))
     /** Dexcom's LOW, under 40: no number. Not in the design. */
@@ -111,6 +113,8 @@ class NowPictureTests {
 
     // Carbs needed, in the Suggested card's place; Log opens Log carbs with its grams in.
     @Test fun now_carbsNeeded() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded()))
+    /** Two at once: Carbs needed over a bolus going out. */
+    @Test fun now_carbsNeededBolusRunning() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded(), bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true)), delivering = true)
     @Test fun carbsNeeded_log() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded())) { rule.onNodeWithText("Log").performClick() }
 
     // Bolus.
@@ -203,6 +207,8 @@ class NowPictureTests {
         toRecap()
     }
     @Test fun prebolus_pending() = now(pendingNow(), pumpPending)
+    /** Two at once: a pre-bolus over its own bolus, still going out. */
+    @Test fun prebolus_bolusRunning() = now(inRange().copy(preBolus = pending(sentMinAgo = 0), bolus = CurrentBolus("p1", 308, 0, Outcome.SENT, running = true)), pumpHigh, delivering = true)
     @Test fun prebolus_ended() = now(pendingNow(), pumpPending) { rule.onNodeWithContentDescription("End pre-bolus").performClick() }
     @Test fun prebolus_finishRecap() = now(pendingNow(), pumpPending) { link ->
         link.onBoard = 3.40
@@ -275,11 +281,14 @@ class NowPictureTests {
 
     /**
      * Now over [pump], connected unless it says otherwise, so the Devices tab's "!" shows only when it is
-     * not. Its reading is the button to Devices, as in the app.
+     * not. Its reading is the button to Devices, as in the app. With a bolus [delivering], the clock is
+     * stopped where the bar shows its line.
      */
-    private fun now(state: NowState, pump: PumpStatus = connected(), act: (FakeNow) -> Unit = {}) {
+    private fun now(state: NowState, pump: PumpStatus = connected(), delivering: Boolean = false, act: (FakeNow) -> Unit = {}) {
         val link = FakeNow(state)
+        if (delivering) rule.mainClock.autoAdvance = false
         rule.setContent { HarmonicApp(pump = FakePump(pump), now = link) }
+        if (delivering) rule.mainClock.advanceTimeBy(700)
         act(link)
         // A request still with the pump: move on until its ring shows an arc.
         if (link.hold != null || link.harmonicHold != null) rule.mainClock.advanceTimeBy(600)

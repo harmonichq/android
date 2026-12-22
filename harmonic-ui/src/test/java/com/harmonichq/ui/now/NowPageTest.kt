@@ -6,18 +6,22 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assert
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -25,9 +29,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.CurrentBolus
@@ -128,7 +134,7 @@ class NowPageTest {
         assertEquals(0L, built { for (s in 1..59) link.at(NOW_MS + s * 1_000L) })
         assertTrue(built { link.at(NOW_MS + 60_000L) } > 0)
         rule.onNodeWithText("4 min ago").assertIsDisplayed()
-        rule.onNodeWithText("16 min").assertIsDisplayed()
+        rule.onNodeWithText("Sent 16 min ago").assertIsDisplayed()
         rule.onNodeWithText("Bolus 41m ago").assertIsDisplayed()
     }
 
@@ -249,14 +255,17 @@ class NowPageTest {
         rule.onNodeWithText("Sending").assertIsDisplayed()
         rule.onNodeWithText("No answer").assertDoesNotExist()
         rule.onNodeWithText("Check again").assertDoesNotExist()
-        rule.onNodeWithText("Bolus").assertIsNotEnabled()
+        button("Bolus").assertIsNotEnabled()
+        rule.onNodeWithText("6.70 U").assertIsDisplayed()
+        moving.assertDoesNotExist()
     }
 
     @Test
-    fun aBolusBeingCanceledShowsCancelingNeverBolusSent() {
+    fun aBolusBeingCanceledShowsCancelingNeverDelivering() {
         open(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.CANCELING, running = true)))
         rule.onNodeWithText("Canceling").assertIsDisplayed()
-        rule.onNodeWithText("Bolus sent").assertDoesNotExist()
+        rule.onNodeWithText("Delivering").assertDoesNotExist()
+        moving.assertDoesNotExist()
         rule.onNodeWithText("Cancel bolus").assertIsNotEnabled()
     }
 
@@ -264,7 +273,8 @@ class NowPageTest {
     fun aRunningBolusOffersCancelBolusWhichCancelsIt() {
         val link = open(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.SENT, running = true)))
         link.answer = { _, id -> Answer(id, Outcome.CANCELED, deliveredMilliunits = 1_215) }
-        rule.onNodeWithText("Bolus sent").assertIsDisplayed()
+        rule.onNodeWithText("Delivering").assertIsDisplayed()
+        moving.assertIsDisplayed()
         rule.onNodeWithText("6.70 U").assertIsDisplayed()
         rule.onNodeWithText("Cancel bolus").performClick()
         rule.waitForIdle()
@@ -279,7 +289,8 @@ class NowPageTest {
     fun anUnansweredBolusOffersCheckAgainWhichOnlyAsks() {
         val link = open(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.NO_ANSWER, running = false)))
         rule.onNodeWithText("No answer").assertIsDisplayed()
-        rule.onNodeWithText("Bolus").assertDoesNotExist()
+        button("Bolus").assertDoesNotExist()
+        moving.assertDoesNotExist()
         rule.onNodeWithText("Check again").performClick()
         rule.waitForIdle()
         assertEquals(listOf("check b7"), link.sent)
@@ -297,6 +308,39 @@ class NowPageTest {
         rule.waitForIdle()
         assertEquals(listOf("cancel b7", "cancel b7"), link.sent)
     }
+
+    /** After a cancel with no answer the pump may or may not still be delivering: the card does not say it is. */
+    @Test
+    fun aCancelWithNoAnswerIsNotShownAsDelivering() {
+        open(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.CANCEL_NO_ANSWER, running = true)))
+        rule.onNodeWithText("No answer").assertIsDisplayed()
+        rule.onNodeWithText("Delivering").assertDoesNotExist()
+        moving.assertDoesNotExist()
+        rule.onNodeWithText("Cancel bolus").assertIsEnabled()
+    }
+
+    /** Without the pump, what the bolus is doing is not known; Cancel bolus stays. */
+    @Test
+    fun aBolusIsNotShownAsDeliveringWithoutThePump() {
+        open(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.SENT, running = true)), connected().copy(connected = false))
+        rule.onNodeWithText("Pump not connected").assertIsDisplayed()
+        rule.onNodeWithText("Delivering").assertDoesNotExist()
+        rule.onNodeWithText("Cancel bolus").assertIsEnabled()
+    }
+
+    /** The bolus card takes nothing from the pump's row, whose cell keeps the last bolus. */
+    @Test
+    fun theLastBolusStaysInTheRowWhileOneGoesOut() {
+        open(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.SENT, running = true)))
+        rule.onNodeWithText("Bolus 40m ago").assertIsDisplayed()
+        rule.onNodeWithText("3.15 U").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Dismiss").assertDoesNotExist()
+    }
+
+    private fun button(words: String) = rule.onNode(hasText(words) and hasClickAction())
+
+    /** The bar that moves without filling. */
+    private val moving get() = rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate))
 
     // --- Bolus ---
 
@@ -327,7 +371,7 @@ class NowPageTest {
         rule.mainClock.advanceTimeBy(3_000)
         rule.onNodeWithText("Sent to pump").assertDoesNotExist()
         rule.onNodeWithText("Cancel bolus").assertIsDisplayed()
-        rule.onNodeWithText("Bolus sent").assertIsDisplayed()
+        rule.onNodeWithText("Delivering").assertIsDisplayed()
     }
 
     @Test
@@ -720,12 +764,36 @@ class NowPageTest {
     // --- A suggested bolus ---
 
     @Test
-    fun aSuggestionShowsLowestAndStillNeeded() {
+    fun aSuggestionShowsWhatItIsPartOfAndLowest() {
         open(inRange().copy(suggestion = suggested()))
-        rule.onNodeWithText("Lowest").assertIsDisplayed()
-        rule.onNode(hasText("164 mg/dL")).assertIsDisplayed()
-        rule.onNodeWithText("Still needed").assertIsDisplayed()
-        rule.onNode(hasText("0.90 U")).assertIsDisplayed()
+        rule.onNodeWithText("Suggested bolus").assertIsDisplayed()
+        rule.onNodeWithText("0.30 U").assertIsDisplayed()
+        rule.onNode(hasText("of 0.90 U") and hasText("needed")).assertIsDisplayed()
+        rule.onNodeWithText("Lowest 164 mg/dL").assertIsDisplayed()
+    }
+
+    /** Every target on the card is 48 dp, and the X's ends above the button: a tap at its lowest edge never delivers. */
+    @Test
+    fun theXAndDeliverAreApartAndLargeEnough() {
+        val link = open(inRange().copy(suggestion = suggested()))
+        val x = rule.onNodeWithContentDescription("Dismiss").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        val deliver = rule.onNodeWithText("Deliver").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        rule.onNodeWithText("needed").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        assertTrue(x.fetchSemanticsNode().boundsInRoot.bottom <= deliver.fetchSemanticsNode().boundsInRoot.top)
+        x.performTouchInput { click(Offset(centerX, bottom - 1)) }
+        rule.waitForIdle()
+        assertEquals(listOf("dismiss s1"), link.sent)
+    }
+
+    /** The part of the X above the card's edge is his to tap too. */
+    @Test
+    fun theXCanBeTappedAtItsTop() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded()))
+        rule.onNodeWithText("Low in 25 min").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithText("Log").assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithContentDescription("Dismiss").performTouchInput { click(Offset(centerX, 1f)) }
+        rule.waitForIdle()
+        assertEquals(listOf("dismiss carbs n1"), link.sent)
     }
 
     // --- Carbs needed ---
@@ -735,10 +803,8 @@ class NowPageTest {
         open(inRange().copy(carbsNeeded = carbsNeeded()))
         rule.onNodeWithText("Carbs needed").assertIsDisplayed()
         rule.onNode(hasText("15 g")).assertIsDisplayed()
-        rule.onNodeWithText("Lowest").assertIsDisplayed()
-        rule.onNode(hasText("58 mg/dL")).assertIsDisplayed()
-        rule.onNodeWithText("Low in").assertIsDisplayed()
-        rule.onNode(hasText("25 min")).assertIsDisplayed()
+        rule.onNodeWithText("Lowest 58 mg/dL").assertIsDisplayed()
+        rule.onNodeWithText("Low in 25 min").assertIsDisplayed()
     }
 
     @Test
@@ -763,12 +829,43 @@ class NowPageTest {
         rule.onNodeWithText("Carbs needed").assertDoesNotExist()
     }
 
-    /** The pending pre-bolus keeps its place; Carbs needed is never live with one, as suggestions are not. */
     @Test
     fun carbsNeededTakesTheSuggestedCardsPlace() {
         open(inRange().copy(carbsNeeded = carbsNeeded(), suggestion = suggested()))
         rule.onNodeWithText("Carbs needed").assertIsDisplayed()
-        rule.onNodeWithText("Suggested").assertDoesNotExist()
+        rule.onNodeWithText("Suggested bolus").assertDoesNotExist()
+        rule.onNodeWithText("Deliver").assertDoesNotExist()
+    }
+
+    // --- Two at once ---
+
+    private fun top(words: String) = rule.onNodeWithText(words).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+
+    @Test
+    fun carbsNeededStandsOverABolusGoingOut() {
+        open(inRange().copy(carbsNeeded = carbsNeeded(), bolus = CurrentBolus("b7", 670, 45, Outcome.SENT, running = true)))
+        assertTrue(top("Carbs needed") < top("Delivering"))
+        rule.onNodeWithText("Log").assertIsDisplayed()
+        rule.onNodeWithText("6.70 U").assertIsDisplayed()
+        rule.onNodeWithText("Cancel bolus").assertIsEnabled()
+    }
+
+    @Test
+    fun aPreBolusStandsOverItsOwnBolusGoingOut() {
+        open(inRange().copy(preBolus = pending(sentMinAgo = 0), bolus = CurrentBolus("p1", 308, 0, Outcome.SENT, running = true)))
+        assertTrue(top("Sent 0 min ago") < top("Delivering"))
+        rule.onNodeWithText("Cancel bolus").assertIsEnabled()
+    }
+
+    /** Undo can bring a pre-bolus back after Carbs needed came: it never hides it. */
+    @Test
+    fun aPreBolusNeverHidesCarbsNeeded() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()))
+        assertTrue(top("Carbs needed") < top("Pre-bolus"))
+        rule.onNodeWithContentDescription("End pre-bolus").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("end p1"), link.sent)
+        rule.onNodeWithText("Carbs needed").assertIsDisplayed()
     }
 }
 

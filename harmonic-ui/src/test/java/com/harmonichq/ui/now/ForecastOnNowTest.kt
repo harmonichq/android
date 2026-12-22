@@ -74,10 +74,10 @@ class ForecastOnNowTest {
     @Test
     fun aDismissedSuggestionsAmountStaysOnTheRow() {
         open(inRange().copy(forecast = suggesting(), suggestion = suggested()))
-        shown("Suggested"); shown("Deliver"); none("Forecast")
+        shown("Suggested bolus"); shown("Deliver"); none("Forecast")
         rule.onNodeWithContentDescription("Dismiss").performClick()
         shown("Forecast"); shown("0.30 U"); shown("164 mg/dL")
-        none("Deliver"); none("Suggested")
+        none("Deliver"); none("Suggested bolus")
     }
 
     @Test
@@ -90,9 +90,9 @@ class ForecastOnNowTest {
     }
 
     @Test
-    fun theCardsFiguresOpenThePage() {
+    fun neededOpensThePage() {
         open(inRange().copy(forecast = suggesting(), suggestion = suggested()))
-        rule.onNodeWithText("Still needed").performClick()
+        rule.onNodeWithText("needed").performClick()
         rule.waitForIdle()
         shown("Suggested 0.30 U"); shown("Heading above target"); shown("0.90 U")
         none("Deliver")
@@ -102,7 +102,7 @@ class ForecastOnNowTest {
     @Test
     fun carbsNeededsPageGivesLowIn() {
         open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()))
-        rule.onNodeWithText("Low in").performClick()
+        rule.onNodeWithText("Low in 25 min").performClick()
         rule.waitForIdle()
         shown("Carbs needed 15 g"); shown("Heading low"); shown("Lowest in the next 2 h"); shown("25 min"); none("Heading to")
         none("Still needed"); none("Log")
@@ -202,7 +202,7 @@ class ForecastOnNowTest {
             val asks = inRange().copy(forecast = needingCarbs().copy(lowest = lowest), forecastOnChart = true)
             fun chart() = rule.onNodeWithContentDescription("Glucose, 3 hours, Pump's forecast and Harmonic's forecast, Lowest $words").assertIsDisplayed()
             if (lowest == 63) open(asks.copy(carbsNeeded = carbsNeeded().copy(lowest = lowest))) else show(asks.copy(carbsNeeded = carbsNeeded().copy(lowest = lowest)))
-            shown("Low in"); shown("$words mg/dL"); chart()
+            shown("Low in 25 min"); shown("Lowest $words mg/dL"); chart()
             show(asks)
             shown("15 g carbs"); shown("$words mg/dL"); chart()
             openPage()
@@ -244,7 +244,7 @@ class ForecastOnNowTest {
         show(live.copy(readings = day(142, lastAgoMin = 11), carbsNeeded = carbsNeeded()))
         shown("Paused"); none("Log")
         show(live.copy(bolus = running))
-        shown("Paused"); none("Deliver")
+        shown("Delivering"); none("Deliver"); none("0.30 U")
         show(live)
         pump.status = connected().copy(connected = false)
         rule.waitForIdle()
