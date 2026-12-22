@@ -17,7 +17,7 @@ ADR 564 said the question reopens only on new identification evidence: a reason 
 3. **The measured value is shown beside the pump's programmed value**, with a range no narrower than its readings support.
 4. **A recommendation appears only when the measured range excludes the programmed value.** When the range includes it, the app says the setting looks right.
 5. **Nothing changes on the pump unless the wearer enters it there.** The app never changes a pump setting from a measured value.
-6. **In a round the app never names an insulin dose and never sends insulin.** Any correction is what the pump's own calculator gives, and the wearer gives it.
+6. **The app never names an insulin dose for a round and never sends insulin for one.** The Bolus panel the wearer opens is unchanged (amended 2026-12-22, #218). Any correction is what the pump's own calculator gives, and the wearer gives it.
 7. **The wearer decides to run a round.** The app may propose one, but never starts one or switches Control-IQ. Turning Control-IQ off is the wearer's decision with their care team. A round changes no low alert of the pump or of the sensor's own app. Harmonic has none of its own (amended 2026-12-22, #218).
 
 ## Why the old reason does not apply
