@@ -235,10 +235,20 @@ object HarmonicSuggestions {
     }
 
     private suspend fun workOutRejected(app: Context) {
-        val stands = suggestions.standing as? Standing.Answered ?: return
-        if (stands.rejected || !withContext(Dispatchers.IO) { AdvisorHistory.wasRejected(app, stands.reading, HarmonicData.pumpClock(app)) }) return
+        if (lock.withLock { endRejected(app) }) onReading(app)
+    }
+
+    /**
+     * Whether the pump has rejected the reading behind the standing answer, which was worked out without
+     * knowing it. The suggestion from it ends at once: working the reading out again takes seconds, and may
+     * fail. Call it on the main thread, holding [lock].
+     */
+    private suspend fun endRejected(app: Context): Boolean {
+        val stands = suggestions.standing as? Standing.Answered ?: return false
+        if (stands.rejected || !withContext(Dispatchers.IO) { AdvisorHistory.wasRejected(app, stands.reading, HarmonicData.pumpClock(app)) }) return false
         suggestions.live?.let { record(app, "readRejected", it) }
-        onReading(app)
+        settled(app, Reading(suggestions.endBoluses(), CarbsChange.Nothing))
+        return true
     }
 
     /** A bolus as the pump dates it: seconds since 2008 on its own wall clock. */
@@ -271,9 +281,13 @@ object HarmonicSuggestions {
         val answer = withContext(Dispatchers.IO) { requests.bolus(id, outside.now().epochSecond, live.hundredths, 0) }
         val notSent = answer.outcome == Outcome.NOT_SENT
         record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
-        if (notSent && lock.withLock { suggestions.notSent(live.id) }) {
-            withContext(Dispatchers.Main) { show(app) }
-            historyStored() // a rejection fetched while the pump had the bolus found no answer to work out again
+        if (notSent) withContext(Dispatchers.Main) {
+            // A rejection fetched while the pump had the bolus found no answer: it ends this before it is shown.
+            val rejected = lock.withLock {
+                suggestions.notSent(live.id) && runCatching { endRejected(app) }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }.getOrDefault(false)
+            }
+            show(app)
+            if (rejected) historyStored()
         }
         return answer
     }

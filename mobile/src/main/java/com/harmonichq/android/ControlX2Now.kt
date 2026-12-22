@@ -126,7 +126,7 @@ class ControlX2Now(
 
     private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
         val f = s.forecast
-        val asks = s.answer.carbsReq?.takeIf { it.grams >= 1 }
+        val asks = s.answer.carbsAsked
         // Carbs needed stands without a forecast: its card is up, and opens the page.
         if (f is ForecastAnswer.NoAnswer && asks == null) return ForecastNow.NoAnswer(s.at.toEpochMilli(), s.reading.toEpochMilli(), why(f.cause))
         val used = when (f) {

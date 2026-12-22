@@ -253,7 +253,7 @@ class Suggestions(
             return Standing.Failed(m.now, e.message ?: "oref0 could not answer", e)
         }
         a.error?.let { return Standing.Failed(m.now, it) }
-        val forecast = workOut(counted, m.onBoard, a.carbsAsked() != null)
+        val forecast = workOut(counted, m.onBoard, a.carbsAsked != null)
         return Standing.Answered(m.now, used, forecast, a, m.sleep == true, rejected = !inputs.glucose.maxBy { it.time }.accepted)
     }
 
@@ -307,11 +307,8 @@ class Suggestions(
         return ask(meal.counting(moment.lastBolus))
     }
 
-    /** The carbs an answer asks for: Carbs needed is live for them, and no bolus is suggested with them. */
-    private fun Oref0Suggestion.carbsAsked(): CarbsReq? = carbsReq?.takeIf { it.grams >= 1 }
-
     private fun settleCarbs(answer: Oref0Suggestion?, on: Boolean, run: String? = null): CarbsChange {
-        val asks = answer?.carbsAsked()
+        val asks = answer?.carbsAsked
         // Asking for well over what he dismissed starts a new one, which alerts (Connor, 2026-12-21).
         val risen = asks != null && dismissedGrams?.let { asks.grams >= it + DISMISSED_RISE_GRAMS } == true
         if (answer != null && asks == null || risen) dismissedGrams = null

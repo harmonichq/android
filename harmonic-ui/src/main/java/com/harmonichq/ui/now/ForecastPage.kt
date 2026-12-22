@@ -45,7 +45,8 @@ internal fun ForecastPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
         ) {
             Said(shown)
             val a = shown.answer ?: return@Column
-            if (a.quiet) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
+            // Carbs needed notifies in Sleep too.
+            if (a.quiet && a.carbsNeeded == 0) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
             Used(a)
         }
     }

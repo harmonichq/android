@@ -178,6 +178,8 @@ class ForecastOnNowTest {
         open(inRange().copy(forecast = noBolus().copy(quiet = true)))
         openPage()
         shown("Notifications"); shown("Off for Sleep")
+        show(inRange().copy(forecast = needingCarbs().copy(quiet = true)))
+        shown("Heading low"); none("Notifications")
     }
 
     /** Ten minutes after the reading it used, an answer is off Now and off its page, with its forecast. */

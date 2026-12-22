@@ -70,3 +70,4 @@ Left out: every oref0 line, and any mark for Lowest.
 - 2026-12-21 (#177) Connor, relayed by the coordinator, shown the row, a suggestion, the page and the chart with Harmonic's forecast: "I like this", then "I'm cool with that lowest number, that's great. I say lock those designs."
 - 2026-12-21 (#177) The coordinator's reading, not Connor's words: asked "Locked, with oref0's text dropped from screen 3?", his answer is taken to cover dropping that text.
 - 2026-12-21 (#177) The coordinator, after the lock: the page's "On board 2.45 U" became "Bolus insulin acting", because the dose is not worked from Now's figure, and Still needed now takes it off. The made-up target, correction factor, basal rate and the figures worked from them were changed too. Connor has not been shown these changes.
+- 2026-12-21 (#177) The coordinator, after the lock: the page has no "From oref0". Carbs on board is the last row of Used, and stays oref0's figure until #190.

@@ -683,6 +683,8 @@ class HarmonicSuggestionsTest {
         until("the suggestion gone") { dose == null }
         drawn()
         assertNull(HarmonicSuggestions.shown)
+        until("worked out again") { asked.get() > answers }
+        drawn()
         assertEquals(answers + 1, asked.get())
         assertNotNull("Carbs needed is oref0's", carbs)
         assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
@@ -710,10 +712,50 @@ class HarmonicSuggestionsTest {
             CountDownLatch(1).let { ran -> Handler(Looper.getMainLooper()).post { ran.countDown() }; check(ran.await(5, TimeUnit.SECONDS)) }
         }
         reading()
-        press(dose!!, "Deliver")
-        until("Not sent said") { notSent != null }
-        until("the suggestion gone") { dose == null && HarmonicSuggestions.shown == null }
+        val shown = HarmonicSuggestions.shown!!
+        onBoard = null // the pump keeps the second look waiting
+        assertEquals(Outcome.NOT_SENT, deliver(shown)!!.outcome)
+        assertNull("never back", HarmonicSuggestions.shown)
+        assertNull(dose)
+        assertNull(deliver(shown))
+        until("the pump asked again") { pumpAsked.get() == 2 }
+        assertEquals("still waiting", 1, asked.get())
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
+        until("the new answer") { (HarmonicSuggestions.standing(app) as Standing.Answered).rejected }
         assertEquals(listOf("offered", "notSent", "readRejected", "lapsed"), kinds())
+        assertEquals(1, bolusesSent.size)
+    }
+
+    /** Working the reading out again asks the pump, then oref0, for seconds: Deliver has nothing to send meanwhile. */
+    @Test fun `a rejected reading's suggestion is gone before the reading is worked out again`() {
+        reading()
+        val shown = HarmonicSuggestions.shown!!
+        onBoard = null // the pump keeps the second look waiting
+        fetchRejection(1, pumpTime())
+        until("the pump asked again") { pumpAsked.get() == 2 }
+        assertNull(HarmonicSuggestions.shown)
+        assertNull(dose)
+        assertNull(deliver(shown))
+        assertTrue(bolusesSent.isEmpty())
+        assertNotNull("Carbs needed waits for the answer", carbs)
+        assertEquals("still waiting", 1, asked.get())
+        ShadowLooper.idleMainLooper(5, TimeUnit.SECONDS)
+        until("the new answer") { (HarmonicSuggestions.standing(app) as Standing.Answered).rejected }
+        assertNull(dose)
+        assertEquals(listOf("offered", "readRejected", "lapsed"), kinds())
+    }
+
+    @Test fun `a rejected reading's suggestion is gone though it cannot be worked out again`() {
+        reading()
+        val shown = HarmonicSuggestions.shown!!
+        whilePumpAsked = { error("made up") }
+        fetchRejection(1, pumpTime())
+        until("the pump asked") { pumpAsked.get() == 2 }
+        drawn()
+        assertNull(HarmonicSuggestions.shown)
+        assertNull(dose)
+        assertNull(deliver(shown))
+        assertTrue(bolusesSent.isEmpty())
     }
 
     /** With both switches off there is no suggestion to end: the answer behind the row is still worked out again, once. */
