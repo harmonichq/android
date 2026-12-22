@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Harmonic (#187, docs/adr/adr-187-backup.md): Android 11 and earlier. One set of rules for a cloud
-    backup and for a move to a new phone, so nothing of the app's goes either way. Newer versions also
-    use these for any copy that data_extraction_rules.xml has no section for.
+    backup and for a move to a new phone, so nothing of the app's goes either way.
 
     Each domain is named: a rule for "root" does not reach the others.
 -->

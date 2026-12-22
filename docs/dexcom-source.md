@@ -71,7 +71,7 @@ The account id is kept, so later sign-ins need only request 2.
 - With no internet or with Dexcom erring, it backs off from 30 seconds to five minutes.
 - States for the screens: Signed out, Working, No internet, Dexcom not answering, Wrong username or password, Account locked, Dexcom refused the sign-in, No readings. No readings means signed in but nothing in the last 15 minutes: Share off, or the sensor not sending.
 - The sign-in is encrypted with an AES key held in the Android Keystore. It is stored in the app's no-backup folder; a restored copy could not be decrypted anyway.
-- Both apps' backup and device-transfer rules leave out the sign-in file and the glucose database. The rest of ControlX2's data is backed up as before.
+- Both apps' backup and device-transfer rules leave out the sign-in file and the glucose database. Harmonic's cloud backup holds nothing at all, and what goes to a new phone is in [ADR 187](adr/adr-187-backup.md).
 - The password is never logged. The sign-in's printed form shows only the server.
 - Signing out deletes the sign-in and Share's readings, never the pump's; signing in to another account does the same. It takes effect at once, even while an ask is waiting on Dexcom: that ask's answer is dropped and, with no pump registered, no more asks are planned.
 - The screens read the username the feed keeps in memory, so showing it never decrypts the stored sign-in.

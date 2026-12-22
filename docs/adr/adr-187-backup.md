@@ -1,0 +1,39 @@
+# ADR 187 — What Android copies off the phone
+
+Status: accepted, 2026-12-22. Both rulings are Connor's, as recommended on issue #187.
+
+## Context
+
+Android can copy an app's data to the Google account (cloud backup) and straight to a new phone during its setup (transfer). Both took everything the rules did not name. The rules named the sign-ins, the phone's glucose database and the forecast record. So the engine's store, the pump history, the bolus request log, the records and the debug logs all went to the cloud.
+
+Some of these files describe each other. The "harmonic-data" preferences say how far the pump's history was read into the store, and `pumpdata_historylog.whole` says the history beside it is complete ([ADR 179](adr-179-history-file.md)). Such a mark without its data makes the app skip records with no error.
+
+## Decision
+
+1. **A cloud backup holds nothing of the app's.** It is health data on someone else's computer. Keeping only the settings would save a few minutes of setup, but somebody would have to keep a list of which settings files are safe, and the marks are among them. Cost: after a lost phone he pairs again and sets the settings again. The pump's own history and the website's export can be loaded again. Carbs and decisions entered on the phone since the move are gone.
+2. **A new phone gets the history and the settings together**: the engine's store, the pump history with its marker and any files set aside as damaged, the bolus request log and the settings. It then starts with everything he entered. Letting nothing go was turned down: it would cost the same as a lost phone. What stays behind: the sign-ins, the phone's glucose database and its mark, the suggestion, pre-bolus and forecast records, the debug logs, the problem report, and `LocalStateSyncBus` and `MobileClientState`, which hold the last pump and glucose values.
+3. **The mark of how far the phone's readings were handed to the engine has a preferences file of its own**, `harmonic-glucose-mark`, which stays behind with the readings it counts. A new phone finds no mark and hands over every reading it holds. An install from before this does so once, which changes no row stored already.
+4. **The transfer's rules name what stays, not what goes.** Android takes either form, and they fail in opposite ways when somebody adds a file later. With a list of what goes, a new data file is left behind while its mark goes with the settings: the mark without its data that must not happen. Python's own `chaquopy.xml`, which says which of its files are unpacked, is one already. With a list of what stays, the two go together. Cost: a new record or log goes to the new phone until it is named. It goes to his own phone, not to the cloud.
+5. **Android 11 and earlier have one set of rules for both ways**, so there nothing goes to a new phone either.
+
+## How the rules work
+
+Read in Android 37's source (`FullBackup.BackupScheme`, `BackupAgent`) and seen on an emulator with that version.
+
+* `<exclude domain="..." path="."/>` leaves out a whole domain. A rule for `root` does not reach `file`, `database` or `sharedpref`, nor the `device_` domains, so the rules name all nine.
+* A name must be the whole name of a file or folder. There are no patterns.
+* For a database Android also leaves out its `-wal` and `-journal`, but not its `-shm`, so that one is named. While it writes a preferences file it keeps the old one as `.bak`, and a full debug log is trimmed through a `.tmp`. Those are named too.
+* The debug logs have fixed names, one pair for each `setupTimber` call that writes a file: `MUA` (the activity) and `MWC` (the service). A new one needs its own rules.
+* The rules hold on a restore too. This version puts nothing back from a cloud copy made before it.
+
+`BackupRulesTest` runs Android's own walk over the app's folders with these rules. Robolectric does not read `dataExtractionRules` from the manifest, so the test sets it. The emulator runs covered that link.
+
+## Not chosen
+
+* **`allowBackup="false"`.** On Android 12 and later, phones from some makers [still transfer the app's data](https://developer.android.com/identity/data/autobackup#EnablingAutoBackup), and then the rules decide. It would also stop the transfer that ruling 2 wants on the others.
+
+## Limits
+
+* A transfer to an iPhone (Android 16 QPR2 and later) has a section of its own, which these rules do not have. Android 37's source then follows `backup_rules.xml`, so nothing goes; Android's documentation says that a missing section lets everything go. This was not run.
+* Copies in the cloud from before this change. With Android's test transport, the next backup is refused as empty and the old copy can no longer be restored. Google's own was not checked.
+* The settings that go include the pump's pairing (`PumpState`), as they did before.
