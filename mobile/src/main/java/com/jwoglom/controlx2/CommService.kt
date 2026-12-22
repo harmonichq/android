@@ -585,6 +585,7 @@ class CommService : Service(), CommServiceCallbacks {
             autoFetchEnabled = autoFetchEnabled,
             broadcastCallback = { item -> httpDebugApiService?.onHistoryLogInsertedCallback?.invoke(item); com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, item.parse())) }, // Harmonic (#124): the pump's history readings too
             fetchFrom = { com.harmonichq.data.HarmonicData.historyWantedFrom(applicationContext) },
+            forecastRecord = com.harmonichq.android.PumpForecastRecord(historyLogRepo, pumpSid, com.harmonichq.android.PumpForecastRecord.file(applicationContext)), // Harmonic (#175)
         )
     }
 
