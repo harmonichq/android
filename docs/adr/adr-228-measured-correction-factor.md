@@ -17,8 +17,8 @@ ADR 564 said the question reopens only on new identification evidence: a reason 
 3. **The measured value is shown beside the pump's programmed value**, with a range no narrower than its readings support.
 4. **A recommendation appears only when the measured range excludes the programmed value.** When the range includes it, the app says the setting looks right.
 5. **Nothing changes on the pump unless the wearer enters it there.** The app never changes a pump setting from a measured value.
-6. **In a round the app never names an insulin dose and never sends insulin.** Any correction is what the pump's own calculator gives, and the wearer gives it.
-7. **The wearer decides to run a round.** The app may propose one, but never starts one or switches Control-IQ. Turning Control-IQ off is the wearer's decision with their care team. Low alerts work during a round as they do at any other time.
+6. **The app never names an insulin dose for a round and never sends insulin for one.** The Bolus panel the wearer opens is unchanged (amended 2026-12-22, #218). Any correction is what the pump's own calculator gives, and the wearer gives it.
+7. **The wearer decides to run a round.** The app may propose one, but never starts one or switches Control-IQ. Turning Control-IQ off is the wearer's decision with their care team. A round changes no low alert of the pump or of the sensor's own app. Harmonic has none of its own (amended 2026-12-22, #218).
 
 ## Why the old reason does not apply
 
@@ -57,4 +57,4 @@ This record changes no screen, model or suggestion. Suggested boluses, carbs nee
 
 * No round has been run yet. The first carb-rise tests are run by hand, to check the arithmetic (#227).
 * A carb-rise test depends on the carb ratio. An error in the ratio passes straight into the correction factor. The overnight correction round does not use the ratio, so it is the cross-check.
-* With Control-IQ off, the pump does not cut insulin ahead of a low. The low alert is the only safeguard, and the overnight correction round is where that matters most.
+* With Control-IQ off, the pump does not cut insulin ahead of a low. The only safeguard is the low alert of the pump or of the sensor's own app; Harmonic sounds none (amended 2026-12-22, #218). The overnight correction round is where that matters most.
