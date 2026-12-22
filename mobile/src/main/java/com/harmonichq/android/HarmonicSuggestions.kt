@@ -45,7 +45,7 @@ import com.harmonichq.oref.Reading
 import com.harmonichq.oref.Standing
 import com.harmonichq.oref.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
-import com.harmonichq.ui.now.Oref0Now
+import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Suggestion
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.harmonichq.ui.settings.SuggestionsLink
@@ -126,7 +126,7 @@ object HarmonicSuggestions {
 
     private var outside = Sources()
     private var suggestions = suggestions()
-    private fun suggestions() = Suggestions(ask = { outside.ask(it) }, goodFor = Duration.ofMillis(Oref0Now.GOOD_FOR_MS))
+    private fun suggestions() = Suggestions(ask = { outside.ask(it) }, goodFor = Duration.ofMillis(ForecastNow.GOOD_FOR_MS))
 
     /** Stops it and forgets everything, then works from [sources]. */
     internal fun useForTesting(sources: Sources) {
@@ -440,7 +440,7 @@ object HarmonicSuggestions {
      */
     private fun show(app: Context) {
         val live = suggestions.live
-        val s = live?.takeIf { !it.dismissed }?.let { Suggestion(it.id, it.hundredths, it.headingTo, it.stillNeeded) }
+        val s = live?.takeIf { !it.dismissed }?.let { Suggestion(it.id, it.hundredths, lowest = null, stillNeeded = it.stillNeeded) }
         drawn = s
         val nm = NotificationManagerCompat.from(app)
         if (s == null || live.quiet) return nm.cancel(NOTIFICATION_ID)
@@ -448,7 +448,7 @@ object HarmonicSuggestions {
         notifiedRun = live.runId
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val amount = "${units(s.hundredths)} U"
-        val detail = listOfNotNull(s.headingTo?.let { "Heading to $it" }, s.stillNeeded?.let { "Still needed ${units(it)} U" }).joinToString(" · ")
+        val detail = listOfNotNull(live.headingTo?.let { "Heading to $it" }, s.stillNeeded?.let { "Still needed ${units(it)} U" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.bolus_icon)
             .setContentTitle("Suggested $amount")

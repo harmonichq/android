@@ -15,9 +15,8 @@ import com.harmonichq.oref.Standing
 import com.harmonichq.oref.TempBasal
 import com.harmonichq.oref.Used
 import com.harmonichq.ui.now.Compared
-import com.harmonichq.ui.now.Forecast
+import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Oref0Answer
-import com.harmonichq.ui.now.Oref0Now
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -307,10 +306,10 @@ class ControlX2NowTest {
 
     // --- oref0's row and page (#166) ---
 
-    private fun standsAs(s: Standing): Oref0Now {
+    private fun standsAs(s: Standing): ForecastNow {
         standing = s
         now.refresh()
-        return now.state.oref0
+        return now.state.forecast
     }
 
     @Test
@@ -318,33 +317,32 @@ class ControlX2NowTest {
         val at = Instant.ofEpochMilli(clockMs)
         val answer = suggestion().copy(
             carbsReq = CarbsReq(15, 25), used = Used(110.0, 7.5, 34.0, 10.0), bolusJustGiven = true,
-            predictions = Predictions(listOf(212.4, 200.0), listOf(212.0, 60.0), listOf(212.0, 190.0), listOf(212.0, 180.6)),
         )
         val boluses = HarmonicSuggestions.settings(context)
         boluses.turnBoluses(true)
         val shown = standsAs(Standing.Answered(at, at.minusSeconds(60), answer, sleep = true))
         assertEquals(
-            Oref0Now.Answer(
-                ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, carbsNeeded = 15, lowInMinutes = 25, headingTo = 168, stillNeeded = 210,
-                bloodSugar = 212, onBoard = 112, carbsOnBoard = 12, target = 110, carbRatio = 7_500, correctionFactor = 34, bolusJustGiven = true,
-                quiet = true, text = "made up", forecast = Forecast(insulinOnly = listOf(212, 200), withCarbs = listOf(212, 190), onTrend = listOf(212, 181)),
+            ForecastNow.Answer(
+                ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, carbsNeeded = 15, lowInMinutes = 25, headingTo = 168,
+                bloodSugar = 212, carbsOnBoard = 12, target = 110, correctionFactor = 34, bolusJustGiven = true,
+                quiet = true,
             ),
             shown,
         )
         now.refresh()
-        assertSame("the same answer is not worked out again each second", shown, now.state.oref0)
+        assertSame("the same answer is not worked out again each second", shown, now.state.forecast)
         boluses.turnBoluses(false)
         now.refresh()
-        assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.oref0 as Oref0Now.Answer).quiet)
-        val full = standsAs(Standing.Answered(at, at, answer.copy(iob = 10.0), sleep = false)) as Oref0Now.Answer
+        assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.forecast as ForecastNow.Answer).quiet)
+        val full = standsAs(Standing.Answered(at, at, answer.copy(iob = 10.0), sleep = false)) as ForecastNow.Answer
         assertTrue(full.maxOnBoardReached)
     }
 
     @Test
     fun withoutAnAnswerNowGetsWhy() {
-        assertEquals(Oref0Now.Working, standsAs(Standing.None))
-        assertEquals(Oref0Now.Paused(Oref0Now.Cause.BolusRunning), standsAs(Standing.BolusRunning))
-        assertEquals(Oref0Now.NoAnswer(clockMs, clockMs, "Could not read the pump's history"), standsAs(Standing.Failed(Instant.ofEpochMilli(clockMs), "Could not read the pump's history")))
+        assertEquals(ForecastNow.Working, standsAs(Standing.None))
+        assertEquals(ForecastNow.Paused(ForecastNow.Cause.BolusRunning), standsAs(Standing.BolusRunning))
+        assertEquals(ForecastNow.NoAnswer(clockMs, clockMs, "Could not read the pump's history"), standsAs(Standing.Failed(Instant.ofEpochMilli(clockMs), "Could not read the pump's history")))
     }
 
     /** Each time it is asked for with nothing standing, the pump is asked too (#166). */

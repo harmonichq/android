@@ -19,14 +19,13 @@ import com.harmonichq.oref.Standing
 import com.harmonichq.oref.Suggestions
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
-import com.harmonichq.ui.now.Forecast
+import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.PreBolus
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.Oref0Answer
-import com.harmonichq.ui.now.Oref0Now
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -42,7 +41,6 @@ import org.json.JSONObject
 import timber.log.Timber
 import java.util.UUID
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 /**
  * Now, from Dexcom Share and Harmonic's bolus layer. One per process ([of]): rotation and a
@@ -99,7 +97,7 @@ class ControlX2Now(
             suggestion = HarmonicSuggestions.shown,
             carbsNeeded = HarmonicSuggestions.shownCarbs,
             // Not asked for while a pre-bolus is pending: Now pauses it, and oref0 would have no answer.
-            oref0 = if (waiting != null) Oref0Now.Working else oref0Now(standing(), settings.boluses),
+            forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings.boluses),
             forecastOnChart = settings.forecast,
             preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
             preBolusTarget = PreBolusTarget.of(context).target,
@@ -116,36 +114,33 @@ class ControlX2Now(
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
         sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
 
-    /** What oref0 last said with Boluses on or off, and as Now shows it: worked out once for each. */
-    private var said: Triple<Standing, Boolean, Oref0Now>? = null
+    /**
+     * What oref0 last said with Boluses on or off, and as Now shows it: worked out once for each. The
+     * forecast's own figures and line are null until #177 supplies them.
+     */
+    private var said: Triple<Standing, Boolean, ForecastNow>? = null
 
-    private fun oref0Now(s: Standing, boluses: Boolean): Oref0Now = said?.takeIf { it.first === s && it.second == boluses }?.third ?: when (s) {
-        Standing.None -> Oref0Now.Working
-        Standing.BolusRunning -> Oref0Now.Paused(Oref0Now.Cause.BolusRunning)
-        is Standing.Failed -> Oref0Now.NoAnswer(s.at.toEpochMilli(), s.at.toEpochMilli(), s.why)
+    private fun forecastNow(s: Standing, boluses: Boolean): ForecastNow = said?.takeIf { it.first === s && it.second == boluses }?.third ?: when (s) {
+        Standing.None -> ForecastNow.Working
+        Standing.BolusRunning -> ForecastNow.Paused(ForecastNow.Cause.BolusRunning)
+        is Standing.Failed -> ForecastNow.NoAnswer(s.at.toEpochMilli(), s.at.toEpochMilli(), s.why)
         is Standing.Answered -> {
             val a = s.answer
             val u = a.used
-            fun curve(v: List<Double>?) = v?.map { it.roundToInt() }
-            Oref0Now.Answer(
+            ForecastNow.Answer(
                 ranMs = s.at.toEpochMilli(),
                 readingMs = s.reading.toEpochMilli(),
                 suggested = hundredths(a.smbUnits).takeIf { it >= Suggestions.MIN_HUNDREDTHS } ?: 0,
                 carbsNeeded = a.carbsReq?.grams ?: 0,
                 lowInMinutes = a.carbsReq?.withinMinutes,
                 headingTo = a.eventualBg?.roundToInt(),
-                stillNeeded = a.insulinReq?.let(::hundredths),
                 bloodSugar = a.bg?.roundToInt(),
-                onBoard = a.iob?.let(::hundredths),
                 carbsOnBoard = a.cob?.roundToInt(),
                 target = u?.target?.roundToInt(),
-                carbRatio = u?.let { (it.carbRatio * 1_000).roundToLong() },
                 correctionFactor = u?.correctionFactor?.roundToInt(),
                 maxOnBoardReached = u != null && a.iob != null && hundredths(a.iob!!) >= hundredths(u.maxOnBoard),
                 bolusJustGiven = a.bolusJustGiven,
                 quiet = s.sleep && boluses,
-                text = a.reason,
-                forecast = Forecast(curve(a.predictions.iob), curve(a.predictions.cob), curve(a.predictions.uam)),
             )
         }
     }.also { said = Triple(s, boluses, it) }

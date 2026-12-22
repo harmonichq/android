@@ -84,6 +84,7 @@ class ForecastOnNowPictureTests {
     @Test fun page_carbsNeeded() = page(low)
     @Test fun page_sleep() = page(inRange().copy(forecast = noBolus().copy(quiet = true)))
     @Test fun page_paused() = page(inRange(), connected = false)
+    @Test fun page_paused_bolusNotAnswered() = page(running.copy(bolus = running.bolus!!.copy(outcome = Outcome.NO_ANSWER, running = false)))
     @Test fun page_working() = page(inRange().copy(forecast = ForecastNow.Working))
     @Test fun page_noAnswer() = page(inRange().copy(forecast = failed))
     /** No short reason fits. */
