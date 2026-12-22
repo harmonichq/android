@@ -1,6 +1,6 @@
 # ADR 86 — One pump clock: every pump time corrected for the pump's drift
 
-2026-12-17. Issue #86, after #85 corrected the pump's clock for oref0 alone.
+2026-12-17. Issue #86, after #85 corrected the pump's clock for oref0 alone. The advisor no longer reads the store's times: see `adr-181-advisor-instants.md`.
 
 ## Context
 

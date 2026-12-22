@@ -1,16 +1,30 @@
 package com.harmonichq.oref
 
 import com.google.gson.JsonParser
+import com.harmonichq.clock.PumpClock
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
+
+/** The pump's own record of a bolus it finished or a basal rate it set: when, on its own clock, and how much. */
+data class PumpRecord(val kind: Kind, /** Seconds since 2008 on the pump's wall clock. */ val pumpTimeSec: Long, /** Units, or units an hour. */ val amount: Double) {
+    enum class Kind { BOLUS, BASAL }
+}
+
+/** The connected pump's own history: its bolus and basal records from [wall] on its own clock on, by sequence number. It throws when it cannot be read. */
+fun interface PumpLog {
+    fun since(wall: LocalDateTime): Map<Long, PumpRecord>
+}
 
 /**
  * Harmonic's history as oref0 reads it: glucose, boluses, Control-IQ's basal, carbs and
- * the pump's profile, read once from the engine's store ([read]) and asked for oref0's
- * inputs at any moment inside it ([inputsAt]). docs/oref0.md names each mapping.
+ * the pump's profile. The advisor takes its inputs from [inputsNow], which dates what doses by the
+ * pump's own records. [read] and [inputsAt] are for the replay of a store's past (Oref0ReplayTest):
+ * they take the store's times as one zone's. docs/oref0.md names each mapping.
  */
 class Oref0History private constructor(
     private val glucose: List<Glucose>,
@@ -48,6 +62,154 @@ class Oref0History private constructor(
         /** How far back oref0 is given history: carbs count for 6 h, each judged with 5 h of insulin before it. */
         val LOOKBACK: Duration = Duration.ofHours(12)
 
+        /** How far a pump time may be ahead of the phone's, or behind the record before it, and still be the clock's wobble. */
+        private val WOBBLE: Duration = Duration.ofSeconds(60)
+
+        /** The most two wall clocks on Earth differ: a store time this far outside a window can still be inside it. */
+        private val ANY_ZONE: Duration = Duration.ofHours(26)
+
+        /** The pump records its basal every five minutes. A rate counts until the next record, and no longer than the engine sizes one. */
+        private const val BASAL_EVERY = 5.0
+        private const val BASAL_AT_MOST = 10.0
+
+        private const val NOT_READ = "Could not read the pump's history"
+        private const val NOT_DATED = "Could not date the pump's history"
+        private const val CARBS_NOT_DATED = "Could not date the logged carbs"
+
+        private fun cannot(why: String) = Result.failure<Oref0Inputs>(IllegalStateException(why))
+
+        /** The pump's records that can bear on the [LOOKBACK] before [now], in the pump's own order. */
+        private fun records(log: PumpLog, now: Instant) =
+            log.since(LocalDateTime.ofInstant(now - LOOKBACK - ANY_ZONE.multipliedBy(3), ZoneOffset.UTC)).toSortedMap()
+
+        /** Whether this can be in the window from [from] on and newer than it is dated. */
+        private fun PumpClock.Dated.mayBeNewer(from: Instant) = latest > from && Duration.between(at, latest) > WOBBLE
+
+        /**
+         * The pump's last bolus, as it answered: dated as its record in [log], or as the newest when it has
+         * none yet. One it cannot date, or still to come, is unknown, unless it is from before [LOOKBACK].
+         */
+        fun lastBolus(pumpTimeSec: Long, units: Double, log: PumpLog, clock: PumpClock, now: Instant): LastBolus {
+            val from = now - LOOKBACK
+            val records = records(log, now).values.toList()
+            val i = records.indexOfLast { it.kind == PumpRecord.Kind.BOLUS && abs(it.pumpTimeSec - pumpTimeSec) <= SAME_BOLUS_SEC && abs(it.amount - units) < SAME_AMOUNT }
+            val times = records.map { it.pumpTimeSec } + if (i < 0) listOf(pumpTimeSec) else emptyList()
+            val dated = clock.inSequence(times, now)[if (i < 0) times.lastIndex else i]
+            return when {
+                dated == null -> if (clock.keptSince(from)) LastBolus.None else LastBolus.Unknown
+                dated.at > now + WOBBLE || dated.mayBeNewer(from) -> LastBolus.Unknown
+                else -> LastBolus.Delivered(Bolus(minOf(dated.at, now), units))
+            }
+        }
+
+        /**
+         * oref0's inputs [now], whatever the phone's zone or daylight saving did since they were
+         * stored (issue #181), or a failure that says, in its message, why the history cannot be
+         * placed. The store's own times carry no offset, so neither they nor the lengths worked out
+         * from them are used for what the pump delivered: that comes from the pump's records in [log],
+         * dated by its measured offset ([PumpClock.inSequence]). [glucose] comes with instants. A store row
+         * whose record, by its sequence number, is missing or another pump's, a time still to come, one that can
+         * be newer than it is dated, and basal oref0 would count against another hour's rate all give no inputs.
+         */
+        fun inputsNow(store: Store, log: PumpLog, clock: PumpClock, now: Instant, glucose: List<Glucose>, settings: Oref0Settings): Result<Oref0Inputs> {
+            val from = now - LOOKBACK
+            val ahead = clock.aheadOfPhone(now) ?: return cannot(NOT_DATED)
+            fun Instant.inWindow() = this > from && this <= now
+            fun wall(at: Instant) = LocalDateTime.ofInstant(at, ZoneOffset.UTC).format(STORE_TIME)
+            val near = listOf(wall(from - ANY_ZONE), wall(now + ANY_ZONE))
+
+            val records = records(log, now)
+            val given = store.rows(BOLUSES, near).associateBy { (it[0] as Number).toLong() }
+            val basalRows = store.rows(BASAL_RATES, near).associateBy { (it[0] as Number).toLong() }
+            fun recorded(seq: Long, kind: PumpRecord.Kind, amount: Double) =
+                records[seq]?.let { it.kind == kind && abs(it.amount - amount) < SAME_AMOUNT } == true
+            if (!given.all { (seq, row) -> recorded(seq, PumpRecord.Kind.BOLUS, num(row[2])) }) return cannot(NOT_READ)
+            if (!basalRows.all { (seq, row) -> recorded(seq, PumpRecord.Kind.BASAL, num(row[1])) }) return cannot(NOT_READ)
+
+            class Placed(val seq: Long, val record: PumpRecord, val at: Instant)
+            val placed = ArrayList<Placed>()
+            for ((seq, dated) in records.keys.zip(clock.inSequence(records.values.map { it.pumpTimeSec }, now))) {
+                val at = dated?.at ?: if (clock.keptSince(from)) continue else return cannot(NOT_DATED)
+                if (at > now + WOBBLE || dated.mayBeNewer(from)) return cannot(NOT_DATED)
+                placed += Placed(seq, records.getValue(seq), minOf(at, now)) // The clocks wobble: a bolus dated seconds ahead is delivered.
+            }
+            placed.sortBy { it.at }
+
+            // A bolus counts as soon as the pump's log has it. Its carbs, joined by the engine, follow with its row.
+            val boluses = placed.filter { it.record.kind == PumpRecord.Kind.BOLUS && it.record.amount > 0 && it.at.inWindow() }
+            val inWindow = placed.filter { it.record.kind == PumpRecord.Kind.BASAL && it.at.inWindow() }
+            val basal = inWindow.mapIndexed { i, b ->
+                val untilNext = inWindow.getOrNull(i + 1)?.let { Duration.between(b.at, it.at).seconds / 60.0 } ?: BASAL_EVERY
+                BasalDelivery(b.at, minOf(untilNext, BASAL_AT_MOST), b.record.amount)
+            }.filter { it.minutes > 0 }
+
+            // Carbs logged on the phone have only the phone's wall clock, which can have read one time twice.
+            val logged = store.rows(LOGGED_CARBS, near).mapNotNull {
+                val wall = LocalDateTime.parse(it[0] as String, STORE_TIME)
+                val read = clock.phoneRead(wall, now)
+                if (read.size != 1 && (read + wall.atZone(clock.zone).toInstant()).any { at -> at.inWindow() }) return cannot(CARBS_NOT_DATED)
+                read.singleOrNull()?.takeIf { at -> at.inWindow() }?.let { at -> Carbs(at, num(it[1])) }
+            }
+            val carbs = boluses.mapNotNull { b -> given[b.seq]?.get(3)?.let(::num)?.takeIf { it > 0 }?.let { Carbs(b.at, it) } } + logged
+
+            // The engine stamps each capture after the one before it, so the last one is the newest whatever the zone did.
+            val pumps = store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { profile(it[0], it[1]) } ?: return cannot(NOT_READ)
+            val profile = pumps.onPhoneClock(ahead)
+            // oref0 counts each basal row against the rate scheduled at its time of day, as the phone reads that
+            // time. Daylight saving or a set pump clock can put a row from before it in another segment.
+            val misread = inWindow.any { b ->
+                val phone = LocalDateTime.ofInstant(b.at, clock.zone).let { it.hour * 60 + it.minute }
+                val pump = (b.record.pumpTimeSec / 60).toInt()
+                (-1..1).none { pumps.basalRateAt(pump + it) == profile.basalRateAt(phone) }
+            }
+            if (misread) return cannot(NOT_DATED)
+            return Result.success(
+                Oref0Inputs(
+                    now = now,
+                    glucose = sameReadingOnce(glucose.filter { it.time.inWindow() }),
+                    boluses = boluses.map { Bolus(it.at, it.record.amount) },
+                    basal = basal,
+                    carbs = carbs.sortedBy { it.time },
+                    profile = profile,
+                    settings = settings,
+                ),
+            )
+        }
+
+        // Every bolus that delivered insulin, Control-IQ's automatic ones included; `insulin` is
+        // what was delivered, so a stopped bolus counts what it gave. A cancelled bolus's carbs
+        // are entered again with the next one, so they go uncounted.
+        private const val BOLUSES = "select seq_num, t, insulin, carbs from bolus_events where t >= ? and t <= ? and insulin > 0 order by t"
+
+        // Every basal row at the rate the pump ran: Control-IQ's, its suspensions, profile basal and
+        // Connor's own temp rates. oref0 counts each against the profile's rate at that time, as a temp basal.
+        private const val BASAL = "select seq_num, t, duration_mins, basal_rate from basal_events " +
+            "where t >= ? and t <= ? and duration_mins > 0 and basal_rate is not null order by t"
+
+        /** Every basal row with a rate, whatever its length: each has the pump's record. */
+        private const val BASAL_RATES = "select seq_num, basal_rate from basal_events where t >= ? and t <= ? and basal_rate is not null"
+
+        // Carbs logged on the watch or phone.
+        private const val LOGGED_CARBS = "select t, grams from carb_entries where t >= ? and t <= ? and grams > 0 order by t"
+
+        private const val LATEST_PROFILE = "select segments_json, dia_min from profile_settings where idp = active_idp order by captured_at desc limit 1"
+
+        /** The pump's answer about its last bolus and its record of it are this close on its clock. */
+        private const val SAME_BOLUS_SEC = 120L
+
+        /** The store and the pump's record hold one amount, read by two parsers. */
+        private const val SAME_AMOUNT = 0.005
+
+        private fun num(v: Any?) = (v as Number).toDouble()
+
+        private fun profile(segmentsJson: Any?, diaMin: Any?) = PumpProfile(
+            JsonParser.parseString(segmentsJson as String).asJsonArray.map { s ->
+                val a = s.asJsonArray
+                ProfileSegment(a[0].asInt, a[1].asDouble, a[2].asDouble, a[3].asDouble, a[4].asDouble)
+            },
+            num(diaMin) / 60.0,
+        )
+
         /** Two readings this close are one reading seen by two sources (the pump's and Dexcom Share's). */
         private val SAME_READING: Duration = Duration.ofSeconds(150)
 
@@ -62,7 +224,6 @@ class Oref0History private constructor(
             val lo = LocalDateTime.ofInstant(from - LOOKBACK, zone).format(STORE_TIME)
             val hi = LocalDateTime.ofInstant(to, zone).format(STORE_TIME)
             fun time(v: Any?) = LocalDateTime.parse(v as String, STORE_TIME).atZone(zone).toInstant()
-            fun num(v: Any?) = (v as Number).toDouble()
             val window = listOf(lo, hi)
 
             // A reading with no value is a gap: it is not read.
@@ -70,27 +231,11 @@ class Oref0History private constructor(
                 "select t, bg from cgm_readings where t >= ? and t <= ? and bg is not null order by t", window,
             ).map { Glucose(time(it[0]), num(it[1])) }
 
-            // Every bolus that delivered insulin, Control-IQ's automatic ones included;
-            // `insulin` is what was delivered, so a stopped bolus counts what it gave.
-            val boluses = store.rows(
-                "select t, insulin from bolus_events where t >= ? and t <= ? and insulin > 0 order by t", window,
-            ).map { Bolus(time(it[0]), num(it[1])) }
-
-            // Every basal row at the rate the pump ran: Control-IQ's, its suspensions,
-            // profile basal and Connor's own temp rates. oref0 counts each against the
-            // profile's rate at that time, as a temp basal.
-            val basal = store.rows(
-                "select t, duration_mins, basal_rate from basal_events " +
-                    "where t >= ? and t <= ? and duration_mins > 0 and basal_rate is not null order by t", window,
-            ).map { BasalDelivery(time(it[0]), num(it[1]), num(it[2])) }
-
-            // Carbs entered with a bolus that delivered insulin (a cancelled bolus's carbs
-            // are entered again with the next one), and carbs logged on the watch or phone.
-            val carbs = store.rows(
-                "select t, carbs from bolus_events where t >= ? and t <= ? and carbs > 0 and insulin > 0 " +
-                    "union all select t, grams from carb_entries where t >= ? and t <= ? and grams > 0 order by 1",
-                window + window,
-            ).map { Carbs(time(it[0]), num(it[1])) }
+            val given = store.rows(BOLUSES, window)
+            val boluses = given.map { Bolus(time(it[1]), num(it[2])) }
+            val basal = store.rows(BASAL, window).map { BasalDelivery(time(it[1]), num(it[2]), num(it[3])) }
+            val carbs = (given.filter { it[3] != null && num(it[3]) > 0 }.map { Carbs(time(it[1]), num(it[3])) } +
+                store.rows(LOGGED_CARBS, window).map { Carbs(time(it[0]), num(it[1])) }).sortedBy { it.time }
 
             // The active profile as captured over time; a capture holds until the next.
             // The window's captures, and the last one before it.
@@ -99,13 +244,7 @@ class Oref0History private constructor(
                     "and captured_at >= coalesce((select max(captured_at) from profile_settings " +
                     "where idp = active_idp and captured_at <= ?), '') and captured_at <= ? order by captured_at",
                 window,
-            ).map { row ->
-                val segments = JsonParser.parseString(row[1] as String).asJsonArray.map { s ->
-                    val a = s.asJsonArray
-                    ProfileSegment(a[0].asInt, a[1].asDouble, a[2].asDouble, a[3].asDouble, a[4].asDouble)
-                }
-                time(row[0]) to PumpProfile(segments, num(row[2]) / 60.0)
-            }
+            ).map { row -> time(row[0]) to profile(row[1], row[2]) }
             return Oref0History(glucose, boluses, basal, carbs, profiles)
         }
 

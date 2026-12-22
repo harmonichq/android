@@ -8,7 +8,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.database.sqlite.SQLiteDatabase
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,20 +26,18 @@ import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose as Feed
 import com.harmonichq.glucose.GlucoseFeed
-import com.harmonichq.oref.Bolus
 import com.harmonichq.oref.CarbsChange
 import com.harmonichq.oref.CarbsLive
 import com.harmonichq.oref.Change
-import com.harmonichq.oref.Glucose
 import com.harmonichq.oref.LastBolus
 import com.harmonichq.oref.Live
 import com.harmonichq.oref.Moment
 import com.harmonichq.oref.Oref0
 import com.harmonichq.oref.Oref0History
 import com.harmonichq.oref.Oref0Inputs
-import com.harmonichq.oref.Oref0Settings
 import com.harmonichq.oref.Oref0Suggestion
 import com.harmonichq.clock.PumpClock
+import com.harmonichq.oref.PumpLog
 import com.harmonichq.oref.Reading
 import com.harmonichq.oref.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
@@ -70,7 +67,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
-import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
@@ -116,7 +112,8 @@ object HarmonicSuggestions {
         val pump: PumpLink = BolusPump,
         val askPump: (Context, List<Message>) -> Unit = { app, messages -> pumpCommands(app)(SendType.BUST_CACHE, messages) },
         val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
-        val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Oref0Inputs? = ::inputs,
+        val log: (Context) -> PumpLog = AdvisorHistory::log,
+        val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<Oref0Inputs> = AdvisorHistory::inputs,
         val ask: suspend (Oref0Inputs) -> Oref0Suggestion = { oref0().suggest(it) },
     )
 
@@ -261,7 +258,7 @@ object HarmonicSuggestions {
         val asked = outside.now().toEpochMilli()
         if (settings.on) askPump(app, asked)
         val now = outside.now()
-        val clock = clock(app, now)
+        val clock = clock(app, asked)
         val moment = Moment(
             now = now,
             on = settings.on,
@@ -269,12 +266,12 @@ object HarmonicSuggestions {
             pumpConnected = outside.pump.connected,
             // Requested through delivered, from any source; or one started while the pump was asked.
             bolusBusy = busy(app) || pumpBolusing?.takeIf { it.second >= asked }?.first != false || bolusStarts != startsBefore,
-            lastBolus = lastBolusSince(asked, clock),
+            lastBolus = lastBolusSince(app, asked, clock, now),
             inputs = null,
             preBolus = withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, now.toEpochMilli()) }.getOrNull() } != null,
         ).let { m ->
             // The store is read only when its inputs would be used.
-            if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }) else m
+            if (m.clear && clock != null) m.copy(inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrNull()) else m
         }
         settled(app, lock.withLock {
             // The switch as it stands now: turned off while the pump was asked, it has ended both runs.
@@ -316,10 +313,10 @@ object HarmonicSuggestions {
         val asked = outside.now().toEpochMilli()
         askPump(app, asked)
         val now = outside.now()
-        val clock = clock(app, now) ?: return cannot("Could not read the pump's clock")
-        val last = lastBolusSince(asked, clock)
+        val clock = clock(app, asked) ?: return cannot("Could not read the pump's clock")
+        val last = lastBolusSince(app, asked, clock, now)
         if (last == LastBolus.Unknown) return cannot("Could not read the pump's last bolus")
-        val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) } ?: return cannot("Could not read the pump's history")
+        val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrElse { return Result.failure(it) }
         val moment = Moment(now, settings.on, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false, lastBolus = last, inputs = inputs)
         val answer = lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams) } }
         return answer?.let { Result.success(it) } ?: cannot("Could not read the pump's history")
@@ -327,18 +324,17 @@ object HarmonicSuggestions {
 
     private fun cannot(why: String) = Result.failure<Oref0Suggestion>(IllegalStateException(why))
 
-    /** The pump's clock as CommService last measured it (#86); with none recent, oref0 is not asked. */
-    private fun clock(app: Context, now: Instant) =
-        HarmonicData.pumpClock(app).takeIf { at -> at.measuredAt?.let { Duration.between(it, now) <= CLOCK_GOOD_FOR } == true }
+    /** The pump's clock, measured since [asked] (#86); null without an answer, and oref0 is not asked. */
+    private fun clock(app: Context, asked: Long) =
+        HarmonicData.pumpClock(app).takeIf { clock -> clock.measuredAt?.let { it.toEpochMilli() >= asked } == true }
 
     /** The pump's last bolus, as it answered since [asked], on the phone's clock; Unknown without an answer or a clock. */
-    private fun lastBolusSince(asked: Long, clock: PumpClock?): LastBolus {
+    private suspend fun lastBolusSince(app: Context, asked: Long, clock: PumpClock?, now: Instant): LastBolus {
         val last = lastBolus?.takeIf { it.second >= asked }
-        return when {
-            last == null || clock == null -> LastBolus.Unknown
-            last.first == null -> LastBolus.None
-            else -> last.first!!.let { LastBolus.Delivered(Bolus(clock.instant(it.pumpTimeSec), it.units)) }
-        }
+        if (last == null || clock == null) return LastBolus.Unknown
+        val bolus = last.first ?: return LastBolus.None
+        return withContext(Dispatchers.IO) { runCatching { Oref0History.lastBolus(bolus.pumpTimeSec, bolus.units, outside.log(app), clock, now) } }
+            .onFailure { Timber.e(it, "HarmonicSuggestions: the pump's history could not be read") }.getOrDefault(LastBolus.Unknown)
     }
 
     /**
@@ -358,37 +354,6 @@ object HarmonicSuggestions {
             delay(500)
         }
     }
-
-    /** oref0's inputs from the engine's store, read onto the phone's clock, and Dexcom's readings. */
-    private fun inputs(app: Context, now: Instant, s: SuggestionSettings, clock: PumpClock) = runCatching {
-        val file = HarmonicData.storeFile(app)
-        if (!file.exists()) return@runCatching null
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            val store = Oref0History.Store { sql, args ->
-                db.rawQuery(sql, args.toTypedArray()).use { c ->
-                    buildList {
-                        while (c.moveToNext()) add((0 until c.columnCount).map { i ->
-                            when (c.getType(i)) {
-                                android.database.Cursor.FIELD_TYPE_NULL -> null
-                                android.database.Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
-                                android.database.Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
-                                else -> c.getString(i)
-                            }
-                        })
-                    }
-                }
-            }
-            val dexcom = outside.feed(app).since(now.toEpochMilli() - Oref0History.LOOKBACK.toMillis())
-                .mapNotNull { r -> r.mgdl?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
-            val history = Oref0History.read(store, clock.zone, now, now)
-            val inputs = history.inputsAt(now, Oref0Settings(0.0, 0.0), dexcom) ?: return@runCatching null
-            val maxBasal = MAX_BASAL_TIMES * (inputs.profile.segments.maxOfOrNull { it.basalRate } ?: 0.0)
-            val prefs = Oref0Settings.ADVISOR + mapOf("maxSMBBasalMinutes" to s.largestMinutes, "maxUAMSMBBasalMinutes" to s.largestMinutes)
-            inputs.copy(
-                settings = Oref0Settings(s.maxOnBoardHundredths / 100.0, maxBasal, prefs),
-            )
-        }
-    }.onFailure { Timber.e(it, "HarmonicSuggestions: the store could not be read") }.getOrNull()
 
     /** A bolus is running, being sent or canceled, or has no answer. */
     private fun busy(app: Context): Boolean {
@@ -608,8 +573,4 @@ object HarmonicSuggestions {
     private const val EXPIRE_EVERY_MS = 30_000L
     /** A Sleep answer older than this counts as none: with no answer, nothing is suggested. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
-    /** The pump's clock drifts minutes a month: a measurement this old still places its times. */
-    private val CLOCK_GOOD_FOR: Duration = Duration.ofHours(1)
-    /** oref0's max basal: four times the profile's highest rate, its own usual cap. Its temp basal is never sent. */
-    private const val MAX_BASAL_TIMES = 4.0
 }
