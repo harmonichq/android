@@ -12,6 +12,7 @@
     <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
     <exclude domain="root" path="no_backup/tandem-source-account.json"/>
     <exclude domain="database" path="harmonic-glucose.db"/>
+    <exclude domain="file" path="harmonic-forecast/"/>
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

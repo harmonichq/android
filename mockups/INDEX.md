@@ -4,5 +4,5 @@
 - bolus-correction · shipped · #165 · docs/design/bolus-correction.md · mockups/now/cr1-correction.png
 - glucose-sources · shipped · #124 · docs/design/harmonic-app.md#glucose-sources-issue-124-locked-2026-12-20 · mockups/now/gs2-*.png
 - notification-chart · shipped · #137 · docs/design/harmonic-app.md#notification-chart-issue-137-locked-2026-12-20 · mockups/now/nc1-*.png
-- oref0-on-now · locked · #166 · docs/design/oref0-on-now.md · mockups/now/on1-now.png, on2-page.png
+- oref0-on-now · locked · #166, #177 · docs/design/oref0-on-now.md · mockups/now/on1-now.png, on2-page.png, on3-forecast.png
 - devices-tab · shipped · #139 · docs/design/harmonic-app.md#devices-issue-139-locked-2026-12-20 · mockups/now/dv2-sensor-first.png, dv2-states.png, dv2-more.png, dv2-settings.png, dv2-path.png (dv2-pump-first and dv1-* are the record of the rounds, not approved)

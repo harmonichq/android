@@ -11,6 +11,7 @@
         <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-account.json"/>
         <exclude domain="database" path="harmonic-glucose.db"/>
+        <exclude domain="file" path="harmonic-forecast/"/>
         <!-- TODO: Use <include> and <exclude> to control what is backed up.
         <include .../>
         <exclude .../>
@@ -22,6 +23,7 @@
         <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-account.json"/>
         <exclude domain="database" path="harmonic-glucose.db"/>
+        <exclude domain="file" path="harmonic-forecast/"/>
     </device-transfer>
     <!--
     <device-transfer>
