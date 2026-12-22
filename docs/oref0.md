@@ -32,26 +32,67 @@ forecast goes low within 45 minutes even with the basal cut to zero. oref0's
 temp basal comes back as `informationalTempBasal`: the pump takes no temp basal from
 Harmonic, so it is shown for understanding only.
 
-`Oref0History.read(store, zone, from, to)` reads the engine's `harmonic.sqlite`, and
-`inputsAt(now, settings, dexcom)` gives oref0's inputs at any moment inside it.
+`Oref0History.inputsNow(store, log, clock, now, glucose, settings)` gives oref0's inputs now, or a
+failure whose message says why there are none. The app asks this one. `read(store, zone, from, to)`
+with `inputsAt(now, settings, dexcom)` is the replay's: it takes the store's times as one zone's.
 
 ## Where each input comes from
 
-All rows come from the engine's store. Its times are wall-clock times in the pump's zone, on
-the phone's clock: the app moves every pump time onto the phone's clock as it writes it, through
-the one `PumpClock` (`docs/adr/adr-86-pump-clock.md`). The pump's last bolus, asked at each
-reading, goes through the same clock.
+The store's times are the phone's wall clock when each row was written, with no offset, so after a
+change of zone or daylight saving they no longer say when a row was (issue #181). The advisor
+does not use them for what the pump delivered. It dates each bolus and basal row by the connected
+pump's own record with the same sequence number, in ControlX2's history log, and the pump's offset from
+UTC as the phone measured it (`PumpClock.inSequence`; `docs/adr/adr-181-advisor-instants.md`).
 
 | oref0 input | Harmonic's data | Mapping |
 | --- | --- | --- |
-| Glucose | `cgm_readings` (the pump's CGM), plus the glucose feed's readings passed in (the pump's and Dexcom Share's) | A reading with no value is a gap and is left out, as is Dexcom's LOW or HIGH with no number. Two readings within 150 s are one reading seen by both sources; the earlier is kept. |
-| Pump history: boluses | `bolus_events.insulin > 0` | Every bolus that delivered insulin, Control-IQ's automatic corrections included. `insulin` is what was delivered, so a stopped bolus counts what it gave. Given to oref0 as its `Bolus` record. |
-| Pump history: basal | every `basal_events` row with a duration | Each row (`delivery_type`: Control-IQ's `algorithmDelivery`, its suspensions, `profileDelivery`, a manual `tempDelivery`) becomes a Nightscout-style `Temp Basal` at the rate the pump ran (`basal_rate`, the commanded rate) for `duration_mins`. oref0 subtracts the profile's rate at that time, so each row counts as `basal_rate − profile rate`, which is `commandedRate − profileBasalRate` while the pump's profile matches. A user suspension shows as rows at 0, so oref0 needs no suspend records. Gaps in the rows count as profile basal, as oref0 assumes. |
-| Pump profile | `profile_settings` where `idp = active_idp` | The latest capture at or before the moment. `segments_json` gives each segment's start, basal rate, ISF, carb ratio and target; `dia_min` / 60 is oref0's `dia`. oref0 reads the segment of a time of day on the process's clock, so the advisor must run in the pump's zone (`HarmonicData.pumpZone()`). |
+| Glucose | the glucose feed's readings, which hold instants (the pump's, the sensor's and Dexcom Share's) | A reading with no value is a gap and is left out, as is Dexcom's LOW or HIGH with no number. Two readings within 150 s are one reading seen by both sources; the earlier is kept. |
+| Pump history: boluses | the pump's bolus records with insulin above 0; `bolus_events` must agree with them | Every bolus that delivered insulin, Control-IQ's automatic corrections included. The amount is what was delivered, so a stopped bolus counts what it gave. Given to oref0 as its `Bolus` record. |
+| Pump history: basal | the pump's basal records, one every five minutes; `basal_events` must agree with them | Each record (`delivery_type`: Control-IQ's `algorithmDelivery`, its suspensions, `profileDelivery`, a manual `tempDelivery`) becomes a Nightscout-style `Temp Basal` at the rate the pump ran (the commanded rate) until the next record, 10 minutes at most. The store's `duration_mins` is not used: a move west shortens it. oref0 subtracts the profile's rate at that time, so each row counts as `basal_rate − profile rate`, which is `commandedRate − profileBasalRate` while the pump's profile matches. A user suspension shows as rows at 0, so oref0 needs no suspend records. Gaps in the rows count as profile basal, as oref0 assumes. |
+| Pump profile | `profile_settings` where `idp = active_idp` | The latest capture. `segments_json` gives each segment's start, basal rate, ISF, carb ratio and target; `dia_min` / 60 is oref0's `dia`. oref0 reads the segment of a time of day on the phone's clock and the pump runs it on its own, so the segments are moved by the difference between the two. |
 | Target | the segment's target | Tandem has one target, so oref0's `min_bg` and `max_bg` are both that target, through oref0's own 80–200 bound. |
-| Carbs | `bolus_events.carbs` on boluses that delivered insulin, and `carb_entries.grams` | A cancelled bolus's carbs are left out: the store shows them entered again with the next bolus. Carbs logged on the watch or phone (manual and low prompts) count as entered; an unknown amount does not. |
+| Carbs | `bolus_events.carbs` on boluses that delivered insulin, and `carb_entries.grams` | A cancelled bolus's carbs are left out: the store shows them entered again with the next bolus. Carbs logged on the watch or phone (manual and low prompts) count as entered; an unknown amount does not. They have only the phone's wall clock. |
 | Current temp | the latest basal row | Running if it has not ended, as oref0 asks for it. |
 | History window | the 12 hours before the moment | oref0 counts carbs for 6 h, and judges their absorption with 5 h of insulin before each reading. |
+
+### When the history cannot be dated
+
+Nothing is suggested, and the Bolus panel's compare step gives the reason:
+
+| Reason | When |
+| --- | --- |
+| Could not read the pump's history | The store or the history log cannot be read, there is no profile, or a store row has no record from the connected pump with its amount. |
+| Could not date the pump's history | The pump's offset was never measured; a new phone first measured it in the last 12 hours and the pump has records from before that; a record is over a minute in the future; a record can be over a minute newer than it is dated; or a basal record would be counted against another hour's scheduled rate. |
+| Could not date the logged carbs | The phone's clock can have read the time of logged carbs twice, or in either of two zones, and one of the moments is in the last 12 hours. |
+
+A record from before the update that brought this is dated as it was then: by the drifts, in the zone
+the phone was in at its first measurement after the update. A change of zone or daylight saving after
+that measurement moves no such record. One shortly before the update does stop suggestions: after a move
+east or the start of daylight saving until what the pump did before it is 12 hours old, and after a move
+west or the end of daylight saving for about 12 hours after the update.
+
+The phone keeps each offset of the pump's clock with the first and last time it measured it. A record
+takes an offset only for the time the pump can have had it: after the last measurement of the one before
+and before the first of the one after. The pump's own order settles the rest. So a clock set back stops
+suggestions only until the pump has written its next record and the phone has asked its time, and one
+set forward does not stop them, unless:
+
+- the profile has more than one basal rate, and a record falls under another rate on the phone's
+  clock than on the pump's: up to 12 hours. A trip or daylight saving can do this without a set clock.
+- the clock was set by a few minutes, or back while the pump's records have a gap as long: up to 12 hours,
+  and the amount it was set.
+- it was set wrong and put right within minutes, between two measurements: about 12 hours after it was put
+  right, and the amount it was set forward.
+- it was set more than once while the phone was away (over 15 minutes with no measurement): up to 12 hours,
+  and the amount it was set.
+
+Records missing for over 15 minutes while the phone was away can hide such a clock. They stop suggestions
+until the phone has fetched them; if it never does, for up to 12 hours and the length of the gap.
+
+When the phone's clock goes back, after a move west or at the end of daylight saving, carbs logged within
+that many hours of it can stop suggestions for up to 12 hours. So can carbs logged between a change of
+zone and the next measurement of the pump.
+After a new pump or a history import it takes 38 hours and the phone's offset from UTC: 30 at UTC−8, 47 at UTC+9.
 
 ## How oref0 is set up
 
@@ -87,8 +128,8 @@ runs them while CommService runs.
 - oref0 is not asked while the pump is not connected, a bolus is requested and
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
-  its clock was not measured in the last hour, the store has no profile, or the newest reading
-  with a number is over ten minutes old. Issue #85.
+  it did not tell its clock's time when asked for this reading, the history cannot be dated (above), or the
+  newest reading with a number is over ten minutes old. Issue #85.
 - No answer is all of oref0's refusals: an error, its own code failing, and an answer with no
   eventual BG. It gives that last one, with the cause only in its reason, for flat, noisy, late or
   just-calibrated readings. Each ends a live suggestion.
@@ -119,10 +160,10 @@ runs them while CommService runs.
 - Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
   `files/harmonic-suggestions/runs.jsonl` on the phone, with oref0's answer at that moment.
 - The Forecast row on Now (#177) shows the bolus suggested, or the carbs oref0 asks for, with Lowest
-  (Harmonic's forecast, 5 to 120 minutes ahead) and oref0's carbs on board. A live card takes its place.
+  (Harmonic's forecast, 5 to 120 minutes ahead) and carbs on board: oref0's until #177's rule gives Harmonic's own. A live card takes its place.
 - The Forecast page behind it adds a short reason, Still needed (or oref0's Heading to and Low in for
   carbs), and what the answer used: blood sugar, Lowest, target, correction factor and the bolus insulin
-  acting. Of oref0's own it shows only carbs on board; its reason text is not shown.
+  acting and the carbs on board. oref0's reason text is not shown.
 - With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast as one dashed line. None of
   oref0's forecasts is drawn.
 - Carbs needed (#97) is oref0's carbsReq from the same answer, a run of its own with the same
@@ -157,6 +198,8 @@ runs them while CommService runs.
   (`src/test/node/node-answers.js`) and in QuickJS, and requires equal answers.
 - `Oref0DeviceTest` (in `:mobile`) runs those scenarios inside the app on the smoke test's
   emulator: `./gradlew :mobile:phoneDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.harmonichq.android.Oref0DeviceTest`.
+- `InputsNowTest` changes the phone's zone, daylight saving and the pump's clock under a made-up
+  pump, and has a case for each reason nothing is suggested.
 - `Oref0Test` and `Oref0HistoryTest` check the advisor and the store reader through their
   interfaces, on made-up data.
 

@@ -1,13 +1,15 @@
 package com.harmonichq.oref
 
+import java.time.Duration
 import java.time.Instant
+import kotlin.math.roundToInt
 
 /**
  * What oref0 is asked at one moment. [Oref0History.inputsAt] builds it from Harmonic's
  * store; docs/oref0.md says where each part comes from.
  *
  * Times of day (the profile's segments) are read on this process's clock zone, as
- * oref0 itself reads them. On the phone that is the pump's zone (`HarmonicData.pumpZone`).
+ * oref0 itself reads them: [PumpProfile.onPhoneClock] moves the pump's onto it.
  */
 data class Oref0Inputs(
     val now: Instant,
@@ -32,7 +34,23 @@ data class BasalDelivery(val start: Instant, val minutes: Double, val unitsPerHo
 data class Carbs(val time: Instant, val grams: Double)
 
 /** The pump's active profile: its segments by start time, and its insulin duration. */
-data class PumpProfile(val segments: List<ProfileSegment>, val insulinHours: Double)
+data class PumpProfile(val segments: List<ProfileSegment>, val insulinHours: Double) {
+    /** This profile by the phone's time of day, when the pump, which runs it by its own, is [ahead] of the phone. */
+    fun onPhoneClock(ahead: Duration): PumpProfile {
+        val minutes = (ahead.seconds / 60.0).roundToInt()
+        val moved = segments.map { it.copy(startMinute = Math.floorMod(it.startMinute - minutes, DAY)) }.sortedBy { it.startMinute }
+        // Midnight falls in the segment that began last the day before.
+        val whole = if (moved.isEmpty() || moved.first().startMinute == 0) moved else listOf(moved.last().copy(startMinute = 0)) + moved
+        return copy(segments = whole)
+    }
+
+    /** The scheduled rate at [minute] of the day; one before midnight or past the next is taken round. */
+    fun basalRateAt(minute: Int): Double? = Math.floorMod(minute, DAY).let { m -> segments.lastOrNull { it.startMinute <= m }?.basalRate }
+
+    private companion object {
+        const val DAY = 24 * 60
+    }
+}
 
 /** One segment of the pump's profile, from [startMinute] after midnight until the next one. */
 data class ProfileSegment(
