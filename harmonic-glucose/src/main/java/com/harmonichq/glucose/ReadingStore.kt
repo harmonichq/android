@@ -18,6 +18,9 @@ import kotlin.math.abs
  * the one held (the pump's replaces the sensor's and Share's, the sensor's replaces Share's), and
  * any other second copy is dropped (ADR 124). A reading timed after the phone's clock is neither
  * stored nor served; once the clock is right, the next fetch brings it in.
+ *
+ * Each row is numbered as it is stored, a replacing copy too. The numbers only rise and none is used
+ * twice, so they say what is new since an earlier look, which neither of a reading's times can ([after]).
  */
 internal class ReadingStore(
     context: Context,
@@ -92,6 +95,28 @@ internal class ReadingStore(
             arrayOf(sinceMs.toString(), clock().toString()), null, null, "time_ms ASC",
         ).use { c -> buildList { while (c.moveToNext()) add(c.toReading()) } }
 
+    /** The readings numbered after [mark], as [Glucose.after] gives them. */
+    @Synchronized
+    fun after(mark: Long): NumberedReadings {
+        // Kept by SQLite for AUTOINCREMENT, and not lowered when rows are deleted. No row yet: none was given out.
+        val highest = db.rawQuery("SELECT seq FROM sqlite_sequence WHERE name = '$TABLE'", null)
+            .use { c -> if (c.moveToFirst()) c.getLong(0) else 0 }
+        // A mark from before the database started again, as after a restore: it says nothing about these numbers.
+        val from = if (mark > highest) 0 else mark
+        val now = clock()
+        var next = highest
+        val readings = db.query(TABLE, null, "number > ?", arrayOf(from.toString()), null, null, "number ASC").use { c ->
+            buildList {
+                while (c.moveToNext()) {
+                    val reading = c.toReading()
+                    if (reading.timeMs <= now) add(reading)
+                    else next = minOf(next, c.getLong(c.getColumnIndexOrThrow("number")) - 1)
+                }
+            }
+        }
+        return NumberedReadings(readings, next)
+    }
+
     /** The time this phone received its first reading, or null. */
     fun firstArrivedMs(): Long? =
         db.rawQuery("SELECT MIN(arrived_ms) FROM $TABLE", null).use { c ->
@@ -113,17 +138,22 @@ internal class ReadingStore(
         arrivedMs = getLong(getColumnIndexOrThrow("arrived_ms")),
     )
 
-    private class Helper(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 2) {
+    private class Helper(context: Context, name: String?) : SQLiteOpenHelper(context, name, null, 3) {
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
-                "CREATE TABLE $TABLE (time_ms INTEGER PRIMARY KEY, mgdl INTEGER, trend TEXT, " +
+                "CREATE TABLE $TABLE (number INTEGER PRIMARY KEY AUTOINCREMENT, time_ms INTEGER NOT NULL UNIQUE, mgdl INTEGER, trend TEXT, " +
                     "bound TEXT NOT NULL, arrived_ms INTEGER NOT NULL, source TEXT NOT NULL)"
             )
         }
 
-        /** Version 1 held Share's readings only. */
+        /** Version 1 held Share's readings only; version 2 did not number them. */
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
             if (oldVersion < 2) db.execSQL("ALTER TABLE $TABLE ADD COLUMN source TEXT NOT NULL DEFAULT '${Source.SHARE.name}'")
+            val columns = "time_ms, mgdl, trend, bound, arrived_ms, source"
+            db.execSQL("ALTER TABLE $TABLE RENAME TO unnumbered")
+            onCreate(db)
+            db.execSQL("INSERT INTO $TABLE ($columns) SELECT $columns FROM unnumbered ORDER BY time_ms")
+            db.execSQL("DROP TABLE unnumbered")
         }
     }
 

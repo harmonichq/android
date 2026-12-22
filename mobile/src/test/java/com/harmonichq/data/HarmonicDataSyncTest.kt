@@ -14,6 +14,7 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -103,7 +104,7 @@ class HarmonicDataSyncTest {
         waitFor("record_glucose")
     }
 
-    /** The pump's readings go first: Dexcom's are written only past the newest of them. */
+    /** The pump's readings go first, so the phone's copy of one is left out, not written and then deleted. */
     @Test
     fun pumpHistoryIsWrittenBeforeGlucose() {
         aReading()
@@ -142,6 +143,58 @@ class HarmonicDataSyncTest {
         HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
         waitFor("record_glucose")
         assertTrue("97 not in $handed", handed.any { "\"mgdl\":97" in it })
+    }
+
+    /** One sync, through to its last part: the settings, which are asked for after glucose is done. */
+    private fun sync() {
+        val asked = CompletableDeferred<Unit>()
+        HarmonicData.start(context, repo, readSettings = { asked.complete(Unit); error("pump not connected") }) { PUMP }
+        runBlocking { withTimeout(5_000) { asked.await() } }
+        HarmonicData.stop()
+    }
+
+    @Test
+    fun aSyncWithNoNewReadingDoesNotCallTheEngineForGlucose() {
+        aReading()
+        sync()
+        assertTrue("$calls", "record_glucose" in calls)
+        calls.clear()
+        val before = HarmonicData.writes.value
+        sync()
+        assertTrue("$calls", "record_glucose" !in calls)
+        assertEquals(before, HarmonicData.writes.value)
+    }
+
+    @Test
+    fun aFailedWriteHandsTheSameReadingsOverAgain() {
+        aReading()
+        failing = "record_glucose"
+        sync()
+        failing = null
+        sync()
+        assertEquals(2, handed.size)
+        assertEquals(handed[0], handed[1])
+    }
+
+    /** Before #194 a sync kept the time of the newest reading it handed over, and none older followed. */
+    @Test
+    fun theFirstSyncAfterTheUpdateHandsOverEveryReading() {
+        val now = System.currentTimeMillis()
+        prefs().edit().putLong("glucoseSyncedThroughMs", now).commit()
+        Glucose.fromPump(context, listOf(GlucoseReading(now - 20 * 60 * 60_000, 83, null), GlucoseReading(now, 120, null)))
+        sync()
+        assertTrue("$handed", handed.single().let { "\"mgdl\":83" in it && "\"mgdl\":120" in it })
+    }
+
+    /** A backup restores the mark and not the phone's readings, whose numbers start again. */
+    @Test
+    fun aMarkFromBeforeARestoreHandsOverEveryReading() {
+        prefs().edit().putLong("glucoseMark", 1_000_000).commit()
+        aReading()
+        sync()
+        assertEquals(1, handed.size)
+        sync()
+        assertEquals(1, handed.size)
     }
 
     @Implements(Python::class)

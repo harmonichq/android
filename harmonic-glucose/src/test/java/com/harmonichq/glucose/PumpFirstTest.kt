@@ -210,11 +210,101 @@ class PumpFirstTest {
             db.version = 1
         }
         useStore()
+        assertEquals(listOf(103, 102, 101), after(0).values())
         // A pump copy replaces the first, as it replaces only Share's...
         Glucose.fromPump(context, listOf(reading(t0 - 5 * min + 10 * sec, 152)))
         // ...and a sign-out deletes the other two, as it deletes only Share's.
         Glucose.signOut(context)
         assertEquals(listOf(152), feed.since(0).map { it.mgdl })
+    }
+
+    // What the phone stored since a mark, which Harmonic's engine is handed
+
+    private fun after(mark: Long) = Glucose.after(context, mark)
+
+    private fun NumberedReadings.values() = readings.map { it.mgdl }
+
+    @Test fun `readings come in the order they were stored, however old, and once per mark`() {
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min, 150)))
+        val first = after(0)
+        assertEquals(listOf(150), first.values())
+        Glucose.fromSensor(context, listOf(reading(t0 - 60 * min, 97), reading(t0 - 120 * min, 98)))
+        val second = after(first.nextMark)
+        assertEquals(listOf(97, 98), second.values())
+        assertEquals(NumberedReadings(emptyList(), second.nextMark), after(second.nextMark))
+    }
+
+    @Test fun `a better copy is new, and a dropped one is not`() {
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min, 150)))
+        val mark = after(0).nextMark
+        Glucose.fromPump(context, listOf(reading(t0 - 5 * min - 100 * sec, 152)))
+        val better = after(mark)
+        assertEquals(listOf(152), better.values())
+        Glucose.fromSensor(context, listOf(reading(t0 - 5 * min, 150)))
+        assertEquals(better.copy(readings = emptyList()), after(better.nextMark))
+    }
+
+    @Test fun `no number is used again after the newest readings are deleted`() {
+        server.entries += FakeShareServer.Entry(t0 - 5 * min, 150)
+        signIn()
+        val mark = after(0).nextMark
+        Glucose.signOut(context)
+        assertEquals(emptyList<Int>(), after(0).values())
+        assertEquals(mark, after(mark).nextMark)
+        Glucose.fromPump(context, listOf(reading(t0 - 5 * min, 152)))
+        assertEquals(listOf(152), after(mark).values())
+    }
+
+    @Test fun `a reading timed after the phone's clock is held back, and the mark waits for it`() {
+        Glucose.fromSensor(context, listOf(reading(t0 - 10 * min, 150), reading(t0 + 30 * sec, 151), reading(t0 - 5 * min, 152)))
+        val held = after(0)
+        assertEquals(listOf(150, 152), held.values())
+        // Until its time comes, the ones numbered after it are given again.
+        assertEquals(NumberedReadings(held.readings.drop(1), held.nextMark), after(held.nextMark))
+        pass(1 * min)
+        val given = after(held.nextMark)
+        assertEquals(listOf(151, 152), given.values())
+        assertEquals(emptyList<Int>(), after(given.nextMark).values())
+    }
+
+    @Test fun `a mark higher than any number given out starts over`() {
+        Glucose.fromPump(context, (1..9).map { reading(t0 - it * 5 * min, 100 + it) })
+        val old = after(0).nextMark
+        // The database starts again, as after a restore from a backup, which leaves it out.
+        Glucose.useForTesting(null, null)
+        context.deleteDatabase(DB)
+        useStore()
+        assertEquals(NumberedReadings(emptyList(), 0), after(old))
+        Glucose.fromPump(context, listOf(reading(t0 - 10 * min, 150), reading(t0 - 5 * min, 152)))
+        val all = after(old)
+        assertEquals(listOf(150, 152), all.values())
+        assertEquals(emptyList<Int>(), after(all.nextMark).values())
+    }
+
+    @Test fun `the upgrade from version 2 keeps every reading and numbers them in time order`() {
+        Glucose.useForTesting(null, null)
+        context.deleteDatabase(DB)
+        context.openOrCreateDatabase(DB, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL(
+                "CREATE TABLE readings (time_ms INTEGER PRIMARY KEY, mgdl INTEGER, trend TEXT, " +
+                    "bound TEXT NOT NULL, arrived_ms INTEGER NOT NULL, source TEXT NOT NULL)"
+            )
+            db.execSQL("INSERT INTO readings VALUES (${t0 - 5 * min}, 152, 'FLAT', 'NONE', ${t0 - 4 * min}, 'PUMP')")
+            db.execSQL("INSERT INTO readings VALUES (${t0 - 15 * min}, NULL, NULL, 'BELOW', ${t0 - 3 * min}, 'SHARE')")
+            db.execSQL("INSERT INTO readings VALUES (${t0 - 10 * min}, 151, 'SINGLE_UP', 'NONE', ${t0 - 2 * min}, 'SENSOR')")
+            db.version = 2
+        }
+        useStore()
+        val all = listOf(
+            GlucoseReading(t0 - 15 * min, null, null, Bound.BELOW, t0 - 3 * min),
+            GlucoseReading(t0 - 10 * min, 151, Trend.SINGLE_UP, arrivedMs = t0 - 2 * min),
+            GlucoseReading(t0 - 5 * min, 152, Trend.FLAT, arrivedMs = t0 - 4 * min),
+        )
+        assertEquals(all, feed.since(0))
+        assertEquals(NumberedReadings(all, 3), after(0))
+        // Each keeps its source: a sign-out deletes only Share's.
+        Glucose.signOut(context)
+        assertEquals(all.drop(1), feed.since(0))
     }
 
     @Test fun `a pump reading that cannot be stored is logged without its value and never thrown to the pump's handling`() {

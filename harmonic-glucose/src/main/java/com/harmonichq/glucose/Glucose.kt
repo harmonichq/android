@@ -109,6 +109,14 @@ object Glucose {
     fun feed(context: Context): GlucoseFeed = readings(context)
 
     /**
+     * What the phone stored after [mark], however old the readings are: the next mark is the one to
+     * pass the next time, and 0 gives every reading. A reading timed after the phone's clock is held
+     * back, and the next mark stays before it. A mark higher than any number the store ever gave out
+     * is from an earlier database, so every reading is given. A database read: call it off the main thread.
+     */
+    fun after(context: Context, mark: Long): NumberedReadings = readings(context).after(mark)
+
+    /**
      * The newest pump and Share readings and the newest of any source. A database read: call it off
      * the main thread. Read under the store's lock, so no reading kept between the three reads splits them.
      */
@@ -566,6 +574,9 @@ object Glucose {
     internal const val WAKE_LOCK_TIMEOUT_MS =
         ShareFeed.MAX_REQUESTS_PER_POLL * (ShareClient.CONNECT_TIMEOUT_MS + ShareClient.READ_TIMEOUT_MS) + 60_000L
 }
+
+/** Readings in the order the phone stored them, and the mark to ask [Glucose.after] with next. */
+data class NumberedReadings(val readings: List<GlucoseReading>, val nextMark: Long)
 
 /** The wake-up alarm: asks now. */
 class PollReceiver : BroadcastReceiver() {
