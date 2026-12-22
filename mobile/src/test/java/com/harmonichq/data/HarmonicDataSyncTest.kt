@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -47,6 +48,7 @@ class HarmonicDataSyncTest {
         failing = null
         changed = 1
         prefs().edit().clear().putBoolean("dexcomApart", true).commit()
+        markPrefs().edit().clear().commit()
     }
 
     @After
@@ -54,9 +56,12 @@ class HarmonicDataSyncTest {
         HarmonicData.stop()
         db.close()
         prefs().edit().clear().commit()
+        markPrefs().edit().clear().commit()
     }
 
     private fun prefs() = context.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE)
+
+    private fun markPrefs() = context.getSharedPreferences("harmonic-glucose-mark", Context.MODE_PRIVATE)
 
     private fun aReading() = System.currentTimeMillis().let { Glucose.fromPump(context, listOf(GlucoseReading(it, 120, null))) }
 
@@ -186,10 +191,27 @@ class HarmonicDataSyncTest {
         assertTrue("$handed", handed.single().let { "\"mgdl\":83" in it && "\"mgdl\":120" in it })
     }
 
-    /** A backup restores the mark and not the phone's readings, whose numbers start again. */
+    /**
+     * Before #187 the mark was kept beside the store's own, and went with them to a new phone. A mark
+     * found there may not be about this phone's readings, so it is not used.
+     */
     @Test
-    fun aMarkFromBeforeARestoreHandsOverEveryReading() {
-        prefs().edit().putLong("glucoseMark", 1_000_000).commit()
+    fun anInstallWithTheOldMarkHandsOverEveryReadingOnce() {
+        val now = System.currentTimeMillis()
+        Glucose.fromPump(context, listOf(GlucoseReading(now - 20 * 60 * 60_000, 83, null), GlucoseReading(now, 120, null)))
+        val (_, through) = Glucose.after(context, 0)
+        prefs().edit().putLong("glucoseMark", through).commit()
+        sync()
+        assertTrue("$handed", handed.single().let { "\"mgdl\":83" in it && "\"mgdl\":120" in it })
+        sync()
+        assertEquals(1, handed.size)
+        assertFalse(prefs().contains("glucoseMark"))
+    }
+
+    /** The phone's readings start again without the mark, as when Android deletes a damaged database: their numbers do too. */
+    @Test
+    fun aMarkPastEveryReadingHandsOverEveryReading() {
+        markPrefs().edit().putLong("glucoseMark", 1_000_000).commit()
         aReading()
         sync()
         assertEquals(1, handed.size)

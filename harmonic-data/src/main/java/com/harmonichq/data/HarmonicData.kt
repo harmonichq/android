@@ -336,13 +336,15 @@ object HarmonicData {
     private fun syncGlucose(context: Context) {
         val prefs = prefs(context)
         if (!prefs.getBoolean(DEXCOM_APART, false)) forgetDexcomReadings(context)
-        val (readings, nextMark) = Glucose.after(context, prefs.getLong(GLUCOSE_MARK, 0))
+        val markPrefs = markPrefs(context)
+        val (readings, nextMark) = Glucose.after(context, markPrefs.getLong(GLUCOSE_MARK, 0))
         if (readings.isNotEmpty()) {
             val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL) })
             if (feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString()).toInt() > 0) wrote()
         }
-        // Also with nothing to hand over: a mark from before a restore starts over while the phone's store is still empty.
-        prefs.edit().putLong(GLUCOSE_MARK, nextMark).apply()
+        // Also with nothing to hand over: a mark past every reading starts over while the phone's store is still empty.
+        markPrefs.edit().putLong(GLUCOSE_MARK, nextMark).apply()
+        prefs.edit().remove(GLUCOSE_MARK).apply() // where it was before #187
     }
 
     /**
@@ -354,7 +356,8 @@ object HarmonicData {
         val forgotten = feed(context).callAttr("forget_glucose", storeFile(context).path, times.toString())
         Timber.i("HarmonicData: forgot %s Dexcom readings stored beside the pump's", forgotten)
         if (forgotten.toInt() > 0) wrote()
-        prefs(context).edit().putBoolean(DEXCOM_APART, true).remove(GLUCOSE_MARK).apply()
+        markPrefs(context).edit().remove(GLUCOSE_MARK).apply() // first: were the app to stop between the two, this runs again
+        prefs(context).edit().putBoolean(DEXCOM_APART, true).apply()
     }
 
     private fun records(items: List<HistoryLogItem>, clock: PumpClock): String =
@@ -409,4 +412,11 @@ object HarmonicData {
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE)
+
+    /**
+     * [GLUCOSE_MARK] in a file of its own, which stays on the phone as the readings it counts do
+     * (docs/adr/adr-187-backup.md): a new phone finds no mark and hands over every reading it holds.
+     */
+    private fun markPrefs(context: Context) =
+        context.applicationContext.getSharedPreferences("harmonic-glucose-mark", Context.MODE_PRIVATE)
 }
