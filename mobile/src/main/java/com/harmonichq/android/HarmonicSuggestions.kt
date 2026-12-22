@@ -128,14 +128,14 @@ object HarmonicSuggestions {
         val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
         val log: (Context) -> PumpLog = AdvisorHistory::log,
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<SuggestionInputs> = AdvisorHistory::inputs,
-        val carbsNeeded: (SuggestionInputs, Double?) -> CarbsAnswer = CarbsRequired::at,
+        val carbsNeeded: (SuggestionInputs) -> CarbsAnswer = CarbsRequired::at,
         val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
     )
 
     private var outside = Sources()
     private var suggestions = suggestions()
     private fun suggestions() = Suggestions(
-        carbsNeeded = { inputs, onBoard -> outside.carbsNeeded(inputs, onBoard) },
+        carbsNeeded = { outside.carbsNeeded(it) },
         workOut = { inputs, onBoard, carbsAsked -> outside.workOut(inputs, onBoard, carbsAsked) },
         goodFor = Duration.ofMillis(ForecastNow.GOOD_FOR_MS),
     )
@@ -553,12 +553,12 @@ object HarmonicSuggestions {
 
     /** Shows the live Carbs needed on Now and in its notification, or takes both away, as [show] does. */
     private fun showCarbs(app: Context, alert: Boolean = false) {
-        val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.needed.headingTo, it.needed.lowInMinutes) }
+        val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.needed.lowest.roundToInt(), it.needed.lowInMinutes) }
         drawnCarbs = c
         val nm = NotificationManagerCompat.from(app)
         if (c == null) return nm.cancel(CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
-        val detail = listOfNotNull(c.headingTo?.let { "Heading to ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
+        val detail = listOfNotNull(c.lowest?.let { "Lowest ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.harmonic_mark)
             .setContentTitle("Carbs needed ${c.grams} g")
@@ -589,14 +589,11 @@ object HarmonicSuggestions {
             put("kind", kind)
             put("grams", live.grams)
             put("lowInMinutes", n.lowInMinutes)
-            put("headingTo", n.headingTo)
+            put("lowest", n.lowest)
             put("bloodSugar", n.bloodSugar)
-            put("onBoard", n.onBoard)
             put("carbsOnBoard", n.carbsOnBoard)
-            put("carbsEntered", n.carbsEntered)
             put("line", JSONArray(n.line))
             put("lowThreshold", n.lowThreshold)
-            put("basalRate", n.basalRate)
             put("correctionFactor", n.correctionFactor)
             put("carbRatio", n.carbRatio)
         })

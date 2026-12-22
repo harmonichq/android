@@ -134,16 +134,18 @@ class ControlX2Now(
             is ForecastAnswer.None -> f.figures
             is ForecastAnswer.NoAnswer -> null
         }
+        // One line behind both answers: Carbs needed has it when the pump's On board, which only the bolus needs, is missing.
+        val line = used?.line ?: asks?.line
+        val lowest = used?.lowest ?: asks?.lowest
         return ForecastNow.Answer(
             ranMs = s.at.toEpochMilli(),
             readingMs = s.reading.toEpochMilli(),
             suggested = (f as? ForecastAnswer.Amount)?.hundredths ?: 0,
             carbsNeeded = asks?.grams ?: 0,
             lowInMinutes = asks?.lowInMinutes,
-            headingTo = asks?.headingTo,
-            lowest = used?.lowest?.roundToInt(),
+            lowest = lowest?.roundToInt(),
             // The line's first value is five minutes ahead.
-            lowestInMinutes = used?.let { (it.line.indexOf(it.lowest) + 1) * 5 },
+            lowestInMinutes = line?.let { (it.indexOf(lowest) + 1) * 5 },
             stillNeeded = used?.stillNeeded?.let(::hundredths),
             bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
             bloodSugar = used?.bloodSugar?.roundToInt(),
@@ -157,7 +159,7 @@ class ControlX2Now(
             maxOnBoardReached = used?.atMaxOnBoard == true,
             bolusJustGiven = used?.bolusWait == true,
             quiet = s.sleep && boluses,
-            line = used?.line?.map { it.roundToInt() },
+            line = line?.map { it.roundToInt() },
         )
     }
 

@@ -161,8 +161,7 @@ sealed interface Change {
  * while [read] works a reading out.
  */
 class Suggestions(
-    /** From the inputs and the pump's On board figure. */
-    private val carbsNeeded: (SuggestionInputs, Double?) -> CarbsAnswer = CarbsRequired::at,
+    private val carbsNeeded: (SuggestionInputs) -> CarbsAnswer = CarbsRequired::at,
     /** From the inputs, the pump's On board figure, and whether the reading asks for carbs. */
     private val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
     private val newId: () -> String = { UUID.randomUUID().toString() },
@@ -259,7 +258,7 @@ class Suggestions(
     private fun workedOut(m: Moment, inputs: SuggestionInputs): Standing.Answered? {
         val used = inputs.glucose.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor } ?: return null
         val counted = inputs.counting(m.lastBolus)
-        val needed = carbsNeeded(counted, m.onBoard)
+        val needed = carbsNeeded(counted)
         val forecast = when (needed) {
             // Whether carbs are needed is not known, so no bolus is worked out either.
             is CarbsAnswer.NoAnswer -> ForecastAnswer.NoAnswer(needed.cause, needed.error)

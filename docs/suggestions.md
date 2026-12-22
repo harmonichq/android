@@ -42,10 +42,9 @@ Lines are oref0 v0.7.1's. `lib/` is left off its file names.
 | Still needed (`ForecastSuggestion`) | Harmonic's own | |
 | Bolus insulin still acting (`ForecastSuggestion`) | Harmonic's own, on a curve fitted to the pump's records | |
 | The amount: capped, halved, held to Largest, rounded down to 0.05 U (`ForecastSuggestion`) | lines 1058 to 1100 | The cap uses the pump's own On board. Carbs on board is not added. |
-| Carbs needed (`CarbsRequired`) | lines 822 to 902, the starting figure from line 412 | On board is the pump's own, and how soon glucose goes low is read from Harmonic's line. |
+| Carbs needed (`CarbsRequired`) | Harmonic's own (issue #214) | |
 | Carbs on board (`CarbsOnBoard`) | Harmonic's own (issue #185) | Only bolus insulin counts, with no floor on how fast carbs absorb and no 120 g cap. |
 | When no carbs count as on board (`CarbsOnBoard`) | `meal/total.js` lines 114 to 119, `determine-basal/cob.js` lines 43 to 122 | None. |
-| Carbs entered (`CarbsOnBoard`) | `meal/total.js` lines 49 to 53 and 75 to 95 | Two entries within two seconds both count. |
 | The compare step's figure | Harmonic's own | |
 
 The ADR gives the reason for each difference, and the oref0 checks that were not copied.
@@ -132,9 +131,9 @@ runs them while CommService runs.
   pump was asked, the pump did not answer about its last bolus or whether one is running,
   it did not tell its clock's time when asked for this reading, the history cannot be dated (above), or the
   newest reading with a number is over ten minutes old. Issue #85.
-- There is no Carbs needed and no bolus without the pump's own On board asked for at this reading, or while
-  the forecast is not warmed up: about 7.5 hours after a gap of over three hours in the readings. When Carbs needed
-  cannot be worked out, for these or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
+- There is no bolus without the pump's own On board asked for at this reading. Carbs needed does not use it (#214). There is
+  neither while the forecast is not warmed up: about 7.5 hours after a gap of over three hours in the readings. When Carbs needed
+  cannot be worked out, for this or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
 - The Forecast row and page read No answer, with the cause, when the readings or the history could not be read, or
   Carbs needed or the forecast could not be worked out. Unchanged glucose, a jump and the other refusals of `ForecastSuggestion` are No bolus.
 - An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
@@ -171,15 +170,15 @@ runs them while CommService runs.
 - The Forecast row on Now (#177) shows the bolus suggested, or the carbs needed, with Lowest
   (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead) and carbs on board (`CarbsOnBoard`). A live card takes its place.
 - The Forecast page behind it adds a short reason, Still needed (the insulin Lowest calls for), or for carbs
-  Heading to and Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
+  Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
   the bolus insulin acting and the carbs on board.
 - With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).
-- Carbs needed (#97, #190) is oref0's arithmetic on Harmonic's forecast, a run of its own with the same
-  pauses. Heading to is glucose less what the pump's On board will take off it, or the forecast's lowest point
-  when that is under 40 and lower, and reads "<40" under 40; Low in is when the forecast goes under the low threshold. One he
+- Carbs needed (#97, #190, #214) is worked out from Harmonic's forecast alone, a run of its own with the same
+  pauses. It asks when the forecast goes under the low threshold within 45 minutes, for the grams that lift its Lowest
+  back to it at the correction factor and carb ratio. Low in is when the forecast goes under the low threshold. One he
   dismissed comes back, alerting, when a reading asks for 10 g more than he dismissed. Its lines in
-  `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `headingTo`, `bloodSugar`,
-  `onBoard`, `carbsOnBoard`, `carbsEntered`, `line`, `lowThreshold`, `basalRate`, `correctionFactor` and `carbRatio`.
+  `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `lowest`, `bloodSugar`,
+  `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.
 - The Bolus panel's compare step (#123, #190) shows Harmonic's own figure beside the pump's: the carbs entered
   over the carb ratio in force, plus Still needed, worked out afresh with the pump's On board asked for as the step
   opens. The carbs are only priced; the forecast and the carbs on board never see them. With no answer the step gives
@@ -198,7 +197,7 @@ runs them while CommService runs.
 
 Run them with `./gradlew :harmonic-suggestions:test`. Every value in them is made up.
 
-- `CarbsRequiredOracleTest`, `ForecastSuggestionOracleTest`, `GlucoseStatusTest` and `ScheduledTest` hold the
+- `ForecastSuggestionOracleTest`, `GlucoseStatusTest` and `ScheduledTest` hold the
   copied formulas to the answers oref0 v0.7.1 gave on the same inputs. The answers are written down in the
   tests. The last commit that ran oref0 beside them, and so proved each one, is "Write down the answers oref0
   gave that Harmonic's copies are checked against" (#190).
@@ -206,5 +205,5 @@ Run them with `./gradlew :harmonic-suggestions:test`. Every value in them is mad
   `SuggestionsTest` what the phone makes of the answers.
 - `InputsNowTest` changes the phone's zone, daylight saving and the pump's clock under a made-up
   pump, and has a case for each reason nothing is suggested. `SuggestionHistoryTest` checks the store reader.
-- `ForecastReplayTest` works the forecast and the bolus out just after each reading in a store's history, open
+- `ForecastReplayTest` works Carbs needed and the bolus out just after each reading in a store's history, open
   loop. It runs only when given a store; its comment has the command. What it writes is Connor's and stays on his Mac.

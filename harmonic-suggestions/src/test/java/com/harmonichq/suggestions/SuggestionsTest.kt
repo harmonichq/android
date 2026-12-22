@@ -17,14 +17,14 @@ class SuggestionsTest {
     private var carbs: CarbsAnswer = noCarbs
     /** Readings Carbs needed was worked out for, and what from. */
     private var readings = 0
-    private var readWith: Pair<SuggestionInputs, Double?>? = null
+    private var readWith: SuggestionInputs? = null
     private var whileWorkingOut: () -> Unit = {}
     private var ids = 0
     /** What the forecast gives: [units], or nothing to suggest under the smallest step. */
     private var forecast: () -> ForecastAnswer = { if (units < 0.05) none else amount((units * 100).roundToInt()) }
     private var workedOut = emptyList<Triple<SuggestionInputs, Double?, Boolean>>()
     private val s = Suggestions(
-        carbsNeeded = { inputs, onBoard -> readings++; readWith = inputs to onBoard; whileWorkingOut(); carbs },
+        carbsNeeded = { inputs -> readings++; readWith = inputs; whileWorkingOut(); carbs },
         workOut = { inputs, onBoard, carbsAsked -> workedOut += Triple(inputs, onBoard, carbsAsked); forecast() },
         newId = { "id${++ids}" },
     )
@@ -33,7 +33,7 @@ class SuggestionsTest {
     private val none = ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures)
     private fun amount(hundredths: Int) = ForecastAnswer.Amount(hundredths, figures)
     private fun needed(grams: Int, minutes: Int = 25) =
-        CarbsAnswer.Needed(grams, 60, minutes, 142.0, 2.0, 0.0, 0.0, listOf(120.0, 60.0), 75.0, 1.0, 40.0, 10.0)
+        CarbsAnswer.Needed(grams, minutes, 142.0, 0.0, listOf(120.0, 60.0), 75.0, 40.0, 10.0)
     private val carbsFailed = CarbsAnswer.NoAnswer(ForecastAnswer.Cause.FAILED, IllegalStateException("made up"))
 
     private fun moment(
@@ -81,7 +81,7 @@ class SuggestionsTest {
         val live = (read.bolus as Change.Started).live
         assertEquals(45, live.hundredths)
         assertEquals(amount(45), live.forecast)
-        assertEquals(listOf(Triple(readWith!!.first, 2.5, false)), workedOut)
+        assertEquals(listOf(Triple(readWith!!, 2.5, false)), workedOut)
         assertEquals(listOf(b), workedOut.single().first.boluses)
         assertEquals(live.forecast, read.forecast)
     }
@@ -438,14 +438,14 @@ class SuggestionsTest {
     @Test fun aDeliveredBolusNotYetInHistoryIsCounted() {
         val delivered = Bolus(now.minusSeconds(90), 0.3)
         assertTrue(at(moment(lastBolus = LastBolus.Delivered(delivered))) is Change.Started)
-        assertEquals(listOf(delivered), readWith!!.first.boluses)
+        assertEquals(listOf(delivered), readWith!!.boluses)
     }
 
     @Test fun aBolusAlreadyInHistoryIsCountedOnce() {
         val inHistory = Bolus(now.minusSeconds(600), 1.0)
         val withIt = inputs.copy(boluses = listOf(inHistory))
         at(moment(lastBolus = LastBolus.Delivered(Bolus(now.minusSeconds(580), 1.0)), inputs = withIt))
-        assertEquals(listOf(inHistory), readWith!!.first.boluses)
+        assertEquals(listOf(inHistory), readWith!!.boluses)
     }
 
     /** Once the bolus is counted, suggestions resume. */
@@ -579,7 +579,7 @@ class SuggestionsTest {
     /** They are priced, not eaten: neither rule is given them. */
     @Test fun theCompareStepsCarbsReachNeitherRule() {
         compared(moment(inputs = priced), grams = 45)
-        assertEquals(priced, readWith!!.first)
+        assertEquals(priced, readWith!!)
         assertEquals(priced, workedOut.single().first)
     }
 

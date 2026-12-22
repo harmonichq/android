@@ -283,27 +283,53 @@ At each reading Harmonic works out Carbs needed, then the bolus, both from its o
 
 ### Carbs needed
 
-`CarbsRequired` in `harmonic-suggestions` copies oref0 v0.7.1's carbs required (`determine-basal.js` lines 822 to 902) exactly:
+Rewritten 2026-12-22, issue #214. `CarbsRequired` in `harmonic-suggestions` works Carbs needed from Harmonic's line and nothing else:
 
-1. The starting figure is glucose less the pump's own On board times the correction factor, to a whole mg/dL (line 412). It is arithmetic, not a forecast. When On board is not known there is no answer.
-2. A starting figure under 40 becomes the lower of itself and the lowest point of Harmonic's line. The figure used is what the card calls Heading to, shown as "<40" under 40, since it can be under 0.
-3. Low in is 0 when glucose is under the low threshold now, else 5 minutes for each step to the first point of the line under it, the first point being 5 minutes ahead; 240 when none is. Points are rounded to whole numbers before they are compared, as oref0 does.
-4. The grams are what the low threshold is above the starting figure, less what a zero basal gives back until the low, turned into grams at the correction factor over the carb ratio, less the carbs on board. A quarter of the carbs entered is not counted as on board (line 893).
-5. Carbs are asked for at 1 g or more and a low within 45 minutes (line 900).
+1. **Whether to ask:** glucose is under the low threshold now, or the line goes under it within 45 minutes. Low in is 0 or that many minutes.
+2. **How many grams:** (low threshold − Lowest) × carb ratio ÷ correction factor, to a whole gram. Lowest is the lowest point of the line from 5 to 120 minutes, the figure the chart marks. Under 1 g asks for nothing.
 
-The low threshold, basal rate and correction factor are those the bolus rule uses. The carb ratio comes from the same segment of the profile, as the pump gives it: oref0's own bounds and rounding for it are in `profile/carbs.js`, which `advise.js` does not run (it sets `profile.carb_ratio` itself, line 53).
+The low threshold, correction factor and carb ratio are the profile's for the time of day, as the bolus rule reads them.
 
-**Carbs entered** are the total oref0's meal step counts, over the window it uses (`meal/total.js` lines 49 to 53 and 75 to 95): entries of 1 g or more in the last six hours, without those from before the carbs on board last ran out.
+**Why it was replaced.** Until #214 this was oref0's carbs-required arithmetic on Harmonic's line. Its figure, Heading to, was glucose less On board times the correction factor: every unit acts in full and nothing else happens. On Connor's phone on 2026-12-22 the chart said Lowest 63 while the card said Heading to <40. Connor decided the same day that no arithmetic copied from oref0 belongs here: the pump acts and trims basal, and Harmonic has a forecast of its own.
+
+**What the line already counts, and so is not counted again:** the insulin given, basal above or below the profile, and carbs entered with a bolus. Carbs on board is shown and takes nothing off the grams.
+
+**Carbs he logs on their own are not in the line**, and take nothing off either. Taking all of them off lost 10 of the 101 lows caught from July to October. Taking off only those of the last 15 to 90 minutes caught no more lows and barely cut the asks. Logging carbs already dismisses the card.
+
+**The correction factor turns the gap into grams, never the line**, as the forecast's own rule requires ("The line to two hours", `docs/research/control-iq-forecast-model`).
+
+**The pump's On board is no longer needed for Carbs needed.** Without it the phone still asks for carbs and still offers no bolus.
+
+**Carbs and a bolus are still never offered together.** A reading that asks for carbs has its Lowest under the low threshold, where the bolus rule offers nothing either; the check on carbs asked stays.
+
+**The replay**, 2026-12-22, on Connor's history from 5 July to 22 December: 45,570 readings and 163 lows, open loop. The 45 minutes and what comes off the grams were compared on July to October, and checked on November and December.
+
+| | Old rule, Jul to Oct | New rule, Jul to Oct | Old rule, Nov to Dec | New rule, Nov to Dec |
+|---|---|---|---|---|
+| Asked, share of readings | 5.1% | 8.4% | 6.1% | 8.9% |
+| Runs of asks a day (one alert each) | 3.2 | 5.3 | 3.4 | 5.3 |
+| Median grams | 11 | 4 | 12 | 4 |
+| Lows asked about in the hour before | 69 of 115 | 101 of 115 | 39 of 48 | 46 of 48 |
+| Lows missed | 46 | 14 | 9 | 2 |
+| Lows asked about 15 minutes or more before | 61 | 96 | 37 | 42 |
+| Runs followed by a reading under 70 within two hours | 30% | 25% | 35% | 30% |
+
+* A low is a run of readings under 70 with 30 minutes clear before the next.
+* **The old rule's figures rest on a stand-in.** The store holds the pump's On board for about one reading in 20. The rest used a curve fitted to those, a typical 0.4 U off. The new rule needs no On board, so its figures do not.
+* **Were the grams enough?** In the lows the new rule caught, its largest ask in the hour before covered the actual drop under 70, at the correction factor and carb ratio, 93% of the time from July to October and every time after. The old rule's covered it 93% and 97%, with a median largest ask of 17 g and 12 g against 7 g. Carbs he ate meanwhile are in what followed, so this says the grams are the right order of size, no more.
+* **Asking later was close.** With the low within 30 minutes instead of 45, it caught 100 and 46 lows with 4.1 runs a day. It gave 15 minutes' notice of 8 fewer of the 163 lows. 45 was kept for the notice.
+
+`score_rules.py` in the research folder prints these from two replays by `ForecastReplayTest`.
 
 **There is no Carbs needed when it cannot be worked out:** a value is missing, or the forecast is not warmed up, which lasts about 7.5 hours after a gap of over three hours in the readings. No bolus is offered then either. No answer keeps a dismissal; an answer of none clears it.
 
-**A reading that does not say where glucose is asks for no carbs**, as in oref0, which stops before this code: a sensor's error value, a reading too old or too far ahead, and unchanged glucose. A newest reading with no value, and a lone 38 or a value of 10 or under, count here too, as they do for the bolus. That is an answer of none.
+**A reading that does not say where glucose is asks for no carbs**, as for the bolus: a sensor's error value, a reading too old or too far ahead, and unchanged glucose. A newest reading with no value, and a lone 38 or a value of 10 or under, count here too, as they do for the bolus. That is an answer of none.
 
 ### Carbs on board
 
 `CarbsOnBoard` uses the method issue #185 settled on. Each reading takes the rise in glucose that bolus insulin does not explain as carbs absorbed, at the correction factor over the carb ratio of that time of day, the oldest carbs first. Only bolus insulin counts, and there is no floor: carbs wait while glucose does not rise. They are gone six hours after they were eaten.
 
-None are counted when the readings of the last 45 minutes make fewer than four points five minutes apart, a gap between two filled in: with no reading in that time but the newest, for one. Nor are any when the newest is under 39. That is oref0's own guard against carbs nobody has seen absorb (`meal/total.js` lines 114 to 119, `determine-basal/cob.js` lines 43 to 122). They still count as entered.
+None are counted when the readings of the last 45 minutes make fewer than four points five minutes apart, a gap between two filled in: with no reading in that time but the newest, for one. Nor are any when the newest is under 39. That is oref0's own guard against carbs nobody has seen absorb (`meal/total.js` lines 114 to 119, `determine-basal/cob.js` lines 43 to 122).
 
 The same figure is on the Forecast row and page and in the record.
 
@@ -317,23 +343,22 @@ The column is display only. It never fills, changes or sends a dose.
 
 oref0 v0.7.1, its libraries, the QuickJS engine that ran it, Harmonic's glue between them and oref0's own tests are out of the repository and the app. The module that held them, `harmonic-oref`, is now `harmonic-suggestions`.
 
-**What was kept from it:** the formulas copied into `CarbsRequired`, `CarbsOnBoard`, `ForecastSuggestion`, `GlucoseStatus` and `Scheduled`, each beside its oref0 lines; the answers oref0 gave on the made-up inputs of the comparison tests, written into those tests after a last run against it; and its license, in `licenses/oref0-LICENSE.txt`. [`suggestions.md`](../suggestions.md) lists each formula with where it came from.
+**What was kept from it:** the formulas copied into `CarbsOnBoard`, `ForecastSuggestion`, `GlucoseStatus` and `Scheduled`, each beside its oref0 lines; the answers oref0 gave on the made-up inputs of the comparison tests, written into those tests after a last run against it; and its license, in `licenses/oref0-LICENSE.txt`. [`suggestions.md`](../suggestions.md) lists each formula with where it came from.
 
 **The release app is 4.0 MB smaller:** 66.8 MB before, 62.8 MB after. QuickJS's native library for four kinds of processor was 3.7 MB of it.
 
 ### What is not carried over
 
-Three details of how oref0 counts carbs and insulin on board:
+Two details of how oref0 counts carbs on board:
 
 * oref0's cap of 120 g on carbs on board: the method chosen has none.
 * oref0's rule that drops an entry within two seconds of another. Two entries that close both count.
-* The branch of line 414 for a net insulin on board of zero or less. It comes to the same sum, since Harmonic holds oref0's sensitivity adjustment at 1.
 
 ## Costs and limits
 
 * After a long gap in the readings the phone warns of no low for hours, where oref0 needed only a few readings. The pump's and the sensor's own low alarms do not depend on this.
-* **No floor errs toward asking late.** oref0 always takes carbs to absorb at 8 mg/dL or more every five minutes. Harmonic takes none to absorb while glucose falls, so carbs on board can linger, and Carbs needed then asks later than oref0's would, or not at all.
-* Just after the basal rate changes with the time of day, the grams can differ from oref0's: it uses the rate of an earlier time (`determine-basal/cob.js` line 144), and Harmonic the rate in force now, as for the bolus.
-* The pump's On board also counts basal against the profile, and is larger than oref0's. The starting figure is lower for it.
-* The record's lines for Carbs needed changed names: `headingTo`, `bloodSugar`, `onBoard`, `carbsOnBoard` and what else it used, in place of oref0's `eventualBg`, `bg`, `iob`, `cob` and `reason`.
+* **Carbs on board has no floor.** oref0 always takes carbs to absorb at 8 mg/dL or more every five minutes. Harmonic takes none to absorb while glucose falls, so the figure shown can linger. Since #214 it changes no grams.
+* **More alerts (#214):** about 5.3 runs of Carbs needed a day against 3.2, and about seven in ten are not followed by a reading under 70 within two hours.
+* **A dismissed Carbs needed seldom comes back for more (#214).** It returns at 10 g over what was dismissed, and nine asks in ten are 9 g or less.
+* The record's lines for Carbs needed changed names: `bloodSugar`, `carbsOnBoard` and what else it used, in place of oref0's `eventualBg`, `bg`, `iob`, `cob` and `reason`. #214 put `lowest` in place of `headingTo`, and dropped `onBoard`, `carbsEntered` and `basalRate`.
 * The line kept with a bolus sent from the Bolus panel carries Harmonic's figures under `harmonic`, in place of `oref0`.

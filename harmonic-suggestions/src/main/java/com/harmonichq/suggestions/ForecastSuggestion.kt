@@ -94,7 +94,8 @@ object ForecastSuggestion {
     }
 
     private fun answer(inputs: SuggestionInputs, onBoard: Double?, carbsAsked: Boolean): ForecastAnswer {
-        val basis = basis(inputs, onBoard) { return ForecastAnswer.NoAnswer(it) }
+        if (onBoard == null) return ForecastAnswer.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
+        val basis = basis(inputs) { return ForecastAnswer.NoAnswer(it) }
         val status = basis.status
         val scheduled = basis.scheduled
         val correctionFactor = scheduled.correctionFactor
@@ -105,12 +106,12 @@ object ForecastSuggestion {
         val acting = inputs.boluses.sumOf { it.units * shareStillToAct(minutes(it.time, inputs.now)) }
         val needed = (lowest - target) / correctionFactor - acting
         // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
-        val capped = round(min(needed, maxOnBoard - basis.onBoard), 1000)
+        val capped = round(min(needed, maxOnBoard - onBoard), 1000)
         val amount = min(capped / 2, largest(scheduled.basalRate, inputs.settings.largestMinutes))
         val hundredths = floor(amount * 20).toInt() * 5
 
         val bolusWait = inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
-        val figures = ForecastAnswer.Figures(lowest, max(0.0, needed), acting, basis.line, status.glucose, target, correctionFactor, basis.onBoard >= maxOnBoard, bolusWait)
+        val figures = ForecastAnswer.Figures(lowest, max(0.0, needed), acting, basis.line, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait)
             .takeUnless { lowest.isNaN() }
 
         val glucose = status.glucose
@@ -126,7 +127,7 @@ object ForecastSuggestion {
             // In place of lines 862 and 930. No figures: the lowest is not a number.
             figures == null || lowest < scheduled.lowThreshold -> ForecastAnswer.Stop.FORECAST_LOW
             // Line 1045.
-            basis.onBoard > maxOnBoard -> ForecastAnswer.Stop.OVER_MAX_ON_BOARD
+            onBoard > maxOnBoard -> ForecastAnswer.Stop.OVER_MAX_ON_BOARD
             bolusWait -> ForecastAnswer.Stop.JUST_BOLUSED
             hundredths < Suggestions.MIN_HUNDREDTHS -> ForecastAnswer.Stop.TOO_SMALL
             else -> null
@@ -139,8 +140,6 @@ object ForecastSuggestion {
      * says nothing about glucose, null when it does: oref0 stops there before it works out either.
      */
     internal class Basis(
-        /** The pump's own On board, in units. */
-        val onBoard: Double,
         val status: GlucoseStatus,
         val scheduled: Scheduled,
         /** Harmonic's forecasts 5, 10 and so on to 120 minutes ahead, in mg/dL. */
@@ -149,14 +148,13 @@ object ForecastSuggestion {
     )
 
     /** The [Basis] for [inputs]; [none] is told why there is none. */
-    internal inline fun basis(inputs: SuggestionInputs, onBoard: Double?, none: (ForecastAnswer.Cause) -> Nothing): Basis {
-        if (onBoard == null) none(ForecastAnswer.Cause.VALUE_MISSING)
+    internal inline fun basis(inputs: SuggestionInputs, none: (ForecastAnswer.Cause) -> Nothing): Basis {
         val status = GlucoseStatus.of(inputs.glucose) ?: none(ForecastAnswer.Cause.VALUE_MISSING)
         val scheduled = Scheduled.at(inputs.now, inputs.profile) ?: none(ForecastAnswer.Cause.VALUE_MISSING)
         if (scheduled.correctionFactor <= 0) none(ForecastAnswer.Cause.CORRECTION_FACTOR)
         val forecast = forecast(inputs)
         if (forecast == null || !forecast.warmedUp) none(ForecastAnswer.Cause.NOT_WARMED_UP)
-        return Basis(onBoard, status, scheduled, forecast.ahead, unusable(inputs, status))
+        return Basis(status, scheduled, forecast.ahead, unusable(inputs, status))
     }
 
     private fun unusable(inputs: SuggestionInputs, status: GlucoseStatus): ForecastAnswer.Stop? {

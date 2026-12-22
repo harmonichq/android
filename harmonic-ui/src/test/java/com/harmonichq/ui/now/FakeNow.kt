@@ -185,8 +185,8 @@ fun connected(onBoard: Double? = 2.45) = Made.connected.copy(
     basal = 0.85,
 )
 
-/** Carbs needed, made up: 15 g, heading to 62, low in 25 minutes. */
-fun carbsNeeded(grams: Int = 15) = CarbsNeeded("n1", grams, headingTo = 62, lowInMinutes = 25)
+/** Carbs needed, made up: 15 g, lowest 58, low in 25 minutes. */
+fun carbsNeeded(grams: Int = 15) = CarbsNeeded("n1", grams, lowest = 58, lowInMinutes = 25)
 
 /** The answer as the row and page are drawn, made up: No bolus, Lowest 104, 12 g on board, Nothing needed. */
 fun noBolus() = ForecastNow.Answer(
@@ -202,7 +202,7 @@ fun suggesting() = noBolus().copy(
 
 /** That answer with [carbsNeeded]'s 15 g, at 96 and falling. */
 fun needingCarbs() = noBolus().copy(
-    carbsNeeded = 15, headingTo = 62, lowInMinutes = 25, lowest = 58, bloodSugar = 96, carbsOnBoard = 0,
+    carbsNeeded = 15, lowInMinutes = 25, lowest = 58, bloodSugar = 96, carbsOnBoard = 0,
     line = curve(96, 58),
 )
 

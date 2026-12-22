@@ -84,11 +84,10 @@ private fun Said(s: Shown) = HarmonicCard {
         val a = s.answer ?: return@Column
         HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
         Row(Modifier.padding(top = 12.dp)) {
+            Figure("Lowest in the next 2 h", a.lowest?.let(::mgdlText), "mg/dL", Modifier.weight(1f))
             if (a.carbsNeeded > 0) {
-                Figure("Heading to", a.headingTo?.let(::mgdlText), "mg/dL", Modifier.weight(1f))
                 Figure("Low in", a.lowInMinutes?.toString(), "min", Modifier.weight(1f))
             } else {
-                Figure("Lowest in the next 2 h", a.lowest?.toString(), "mg/dL", Modifier.weight(1f))
                 Figure("Still needed", a.stillNeeded?.let(NowModel::hundredths), "U", Modifier.weight(1f))
             }
         }
@@ -101,7 +100,7 @@ private fun Used(a: ForecastNow.Answer, bloodSugar: String?) = HarmonicCard {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Text("Used", style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 4.dp))
         UsedRow("Blood sugar", bloodSugar, "mg/dL")
-        UsedRow("Lowest forecast", a.lowest?.toString(), "mg/dL")
+        UsedRow("Lowest forecast", a.lowest?.let(::mgdlText), "mg/dL")
         UsedRow("Target", a.target?.toString(), "mg/dL")
         UsedRow("Correction factor", a.correctionFactor?.let { "1 U per $it" }, "")
         UsedRow("Bolus insulin acting", a.bolusInsulinActing?.let(NowModel::hundredths), "U")

@@ -8,10 +8,7 @@ import org.junit.Test
 import java.time.Duration
 import java.time.Instant
 
-/**
- * Carbs needed at a reading, on made-up readings, a made-up profile and a made-up On board.
- * [CarbsRequiredOracleTest] sets the arithmetic beside oref0's own.
- */
+/** Carbs needed at a reading, on made-up readings and a made-up profile. */
 class CarbsRequiredTest {
     // 2026-03-10 15:00 in Phoenix, ten seconds after the newest reading.
     private val newest = Instant.parse("2026-03-10T22:00:00Z")
@@ -32,90 +29,96 @@ class CarbsRequiredTest {
         glucose: List<Glucose> = falling,
         basal: List<BasalDelivery> = emptyList(),
         carbs: List<Carbs> = emptyList(),
+        boluses: List<Bolus> = emptyList(),
         segments: List<ProfileSegment> = listOf(segment),
-    ) = SuggestionInputs(now, glucose, emptyList(), basal, carbs, PumpProfile(segments), SuggestionLimits(10.0))
+    ) = SuggestionInputs(now, glucose, boluses, basal, carbs, PumpProfile(segments), SuggestionLimits(10.0))
 
-    private fun needed(inputs: SuggestionInputs = inputs(), onBoard: Double = 1.0) = CarbsRequired.at(inputs, onBoard) as CarbsAnswer.Needed
+    private fun needed(inputs: SuggestionInputs = inputs()) = CarbsRequired.at(inputs) as CarbsAnswer.Needed
 
-    private fun noAnswer(inputs: SuggestionInputs, onBoard: Double? = 1.0) = CarbsRequired.at(inputs, onBoard) as CarbsAnswer.NoAnswer
+    private fun noAnswer(inputs: SuggestionInputs) = CarbsRequired.at(inputs) as CarbsAnswer.NoAnswer
 
-    /** 90 less 1 U at 40 is 50, 25 under the threshold; a zero basal gives back 40 mg/dL an hour until the low. */
+    /** What the bolus rule makes of the same reading: its lowest is the chart's. */
+    private fun chart(inputs: SuggestionInputs, onBoard: Double = 1.0) = (ForecastSuggestion.at(inputs, onBoard, carbsAsked = true) as ForecastAnswer.None).figures!!
+
     @Test
-    fun theGramsAreWorkedFromThePumpsOnBoardAndTheBolusRulesLine() {
+    fun theGramsLiftTheLowestPointOfTheLineToTheThreshold() {
         val n = needed()
-        assertEquals(50, n.headingTo)
-        assertEquals((ForecastSuggestion.at(inputs(), 1.0, carbsAsked = true) as ForecastAnswer.None).figures!!.line, n.line)
-        assertEquals(5 * (n.line.indexOfFirst { it < 74.5 } + 1), n.lowInMinutes)
-        assertEquals(Math.round((25 - 40.0 * n.lowInMinutes / 60) / 5).toInt(), n.grams)
-        assertEquals(listOf(90.0, 1.0, 0.0, 0.0), listOf(n.bloodSugar, n.onBoard, n.carbsOnBoard, n.carbsEntered))
-        assertEquals(listOf(75.0, 1.0, 40.0, 8.0), listOf(n.lowThreshold, n.basalRate, n.correctionFactor, n.carbRatio))
+        assertEquals(chart(inputs()).line, n.line)
+        assertEquals(chart(inputs()).lowest, n.lowest, 0.0)
+        assertEquals(Math.round((75 - n.lowest) / 5).toInt(), n.grams)
+        assertEquals(5 * (n.line.indexOfFirst { it < 75 } + 1), n.lowInMinutes)
+        assertEquals(listOf(90.0, 0.0), listOf(n.bloodSugar, n.carbsOnBoard))
+        assertEquals(listOf(75.0, 40.0, 8.0), listOf(n.lowThreshold, n.correctionFactor, n.carbRatio))
     }
 
-    /** 90 less 1.26 U at 40 is 39.6, a whole 40, which is not under 40. */
+    /**
+     * Issue #214, on Connor's phone: at 117, 46 minutes after 3.41 U and with 3.39 U on board, the chart
+     * said Lowest 63 and the card Heading to <40. The fall behind the reading is made up to give that line.
+     */
     @Test
-    fun theStartingFigureIsAWholeNumber() = assertEquals(40, needed(inputs(readings(200.0, 90.0)), onBoard = 1.26).headingTo)
-
-    /** 90 less 1.3 U at 40 is 38; Harmonic's line goes lower. */
-    @Test
-    fun underFortyItIsTheLowestPointOfTheLineWhenThatIsLower() {
-        val steep = inputs(readings(200.0, 90.0))
-        val n = needed(steep, onBoard = 1.3)
-        val lowest = Math.round(n.line.min()).toInt()
-        assertTrue("$lowest", lowest < 38)
-        assertEquals(lowest, n.headingTo)
-        assertEquals(-10, needed(steep, onBoard = 2.5).headingTo)
-    }
-
-    private fun minutes(glucose: Double, vararg line: Double) = CarbsRequired.minutesToLow(glucose, line.toList(), lowThreshold = 75.0)
-
-    @Test
-    fun theLowIsAtTheFirstPointUnderTheThresholdTheFirstBeingFiveMinutesAhead() {
-        assertEquals(5, minutes(90.0, 70.0, 60.0))
-        assertEquals(15, minutes(90.0, 85.0, 80.0, 70.0, 80.0, 60.0))
+    fun thePhonesCaseAgreesWithTheChart() {
+        val phone = inputs(readings(189.0, 117.0), boluses = listOf(Bolus(ago(46), 3.41)), segments = listOf(ProfileSegment(0, 1.0, 36.0, 5.6, 110.0)))
+        val n = needed(phone)
+        assertEquals(63, Math.round(n.lowest).toInt())
+        assertEquals(chart(phone, onBoard = 3.39).lowest, n.lowest, 0.0)
+        assertEquals("12 under the threshold, at 36 / 5.6 mg/dL a gram", 2, n.grams)
+        assertEquals(5 * (n.line.indexOfFirst { it < 75 } + 1), n.lowInMinutes)
     }
 
     @Test
-    fun glucoseAlreadyUnderTheThresholdIsLowNow() {
-        assertEquals(0, minutes(70.0, 80.0, 60.0))
-        assertEquals(0, needed(inputs(readings(150.0, 70.0))).lowInMinutes)
+    fun aLowWithinFortyFiveMinutesIsAskedForAndALaterOneIsNot() {
+        val soon = needed(inputs(readings(186.0, 110.0)))
+        assertEquals(45, soon.lowInMinutes)
+        val later = inputs(readings(184.0, 110.0))
+        assertEquals(50, 5 * (chart(later).line.indexOfFirst { it < 75 } + 1))
+        assertTrue("the grams alone would be asked for", (75 - chart(later).lowest) / 5 > 0.5)
+        assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(later))
     }
 
-    /** 140 less 3 U at 40 is 20, but the forecast never gets low. */
     @Test
-    fun aLineThatStaysAboveIsNeverLow() {
-        assertEquals(240, minutes(90.0, 85.0, 80.0))
-        assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(inputs(readings(120.0, 140.0)), onBoard = 3.0))
+    fun glucoseAlreadyUnderTheThresholdIsLowNow() = assertEquals(0, needed(inputs(readings(150.0, 70.0))).lowInMinutes)
+
+    @Test
+    fun aLineThatStaysAboveAsksForNone() = assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(inputs(readings(120.0, 140.0))))
+
+    /** The line goes low within 45 minutes, by less than half a gram's worth. */
+    @Test
+    fun underHalfAGramAsksForNone() {
+        val barely = inputs(readings(128.0, 90.0))
+        assertTrue("${chart(barely).lowest}", chart(barely).lowest in 72.5001..74.9999)
+        assertTrue(chart(barely).line.indexOfFirst { it < 75 } < 9)
+        assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(barely))
     }
 
-    /** 74.5 is a whole 75, which is not under it. */
+    /** Carbs entered with a bolus lift the line, and so take grams off once. */
     @Test
-    fun thePointsAreRoundedBeforeTheyAreCompared() {
-        assertEquals(10, minutes(90.0, 74.5, 74.4))
-        assertEquals(5, minutes(74.5, 74.4))
-        assertEquals(0, minutes(74.4, 90.0))
+    fun carbsEnteredWithABolusCountThroughTheLine() {
+        val eaten = inputs(carbs = listOf(Carbs(ago(20), 10.0, CarbSource.WITH_BOLUS)))
+        assertTrue(chart(eaten).lowest > chart(inputs()).lowest)
+        assertEquals(10.0, needed(eaten).carbsOnBoard, 0.0)
+        assertEquals(Math.round((75 - chart(eaten).lowest) / 5).toInt(), needed(eaten).grams)
     }
 
-    /** 20 g logged ten minutes ago and none of it absorbed in the fall: 20 less a quarter come off. */
+    /** The line does not know of carbs logged on their own, and the grams follow the line. */
     @Test
-    fun carbsOnBoardComeOff() {
-        val eaten = needed(inputs(carbs = listOf(Carbs(ago(10), 20.0))), onBoard = 3.0)
-        assertEquals(listOf(20.0, 20.0), listOf(eaten.carbsOnBoard, eaten.carbsEntered))
-        assertEquals(needed(onBoard = 3.0).grams - 15, eaten.grams)
+    fun carbsLoggedOnTheirOwnChangeNoFigure() {
+        val logged = needed(inputs(carbs = listOf(Carbs(ago(10), 20.0))))
+        assertEquals(20.0, logged.carbsOnBoard, 0.0)
+        assertEquals(needed().copy(carbsOnBoard = 20.0), logged)
     }
 
     /** The Forecast page shows them whether or not carbs are needed. */
     @Test
     fun carbsOnBoardAreGivenWhenNoneAreNeeded() {
         val eaten = listOf(Carbs(ago(10), 20.0))
-        assertEquals(CarbsAnswer.None(20.0), CarbsRequired.at(inputs(carbs = eaten), onBoard = 1.0))
-        assertEquals("the reading is too old", CarbsAnswer.None(20.0), CarbsRequired.at(inputs(carbs = eaten).copy(now = newest.plusSeconds(726)), onBoard = 3.0))
+        assertEquals(CarbsAnswer.None(20.0), CarbsRequired.at(inputs(readings(121.0, 120.0), carbs = eaten)))
+        assertEquals("the reading is too old", CarbsAnswer.None(20.0), CarbsRequired.at(inputs(carbs = eaten).copy(now = newest.plusSeconds(726))))
     }
 
     // No Carbs needed.
 
     @Test
     fun aMissingValueIsNoAnswer() {
-        assertEquals("On board", Cause.VALUE_MISSING, noAnswer(inputs(), onBoard = null).cause)
         assertEquals("a reading", Cause.VALUE_MISSING, noAnswer(inputs(glucose = emptyList())).cause)
         assertEquals("the profile", Cause.VALUE_MISSING, noAnswer(inputs(segments = emptyList())).cause)
         // Nothing before 14:00, where the older readings are.
@@ -144,11 +147,11 @@ class CarbsRequiredTest {
         assertNotNull(a.error)
     }
 
-    /** oref0 stops at these before it works carbs out: the reading does not say where glucose is. */
+    /** The reading does not say where glucose is. */
     @Test
     fun aReadingThatDoesNotSayWhereGlucoseIsAsksForNone() {
-        fun none(inputs: SuggestionInputs) = assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(inputs, onBoard = 3.0))
-        needed(onBoard = 3.0)
+        fun none(inputs: SuggestionInputs) = assertEquals(CarbsAnswer.None(0.0), CarbsRequired.at(inputs))
+        needed()
         none(inputs(falling.dropLast(1) + falling.last().copy(mgdl = 38.0)))
         none(inputs().copy(newestHasNoValue = true))
         none(inputs().copy(now = newest.plusSeconds(726)))

@@ -149,14 +149,14 @@ internal const val UNDER_40 = "<40"
 fun mgdlText(mgdl: Int): String = if (mgdl < 40) UNDER_40 else mgdl.toString()
 
 /**
- * Carbs needed: the carbs to eat (docs/suggestions.md) while Harmonic's forecast goes low even with the
- * basal cut to zero, good until the next reading. [grams] is the amount on show; [headingTo] is
- * where the insulin on board alone would take glucose, in mg/dL, which can be under 0 ([mgdlText]), and [lowInMinutes] how soon it is low.
+ * Carbs needed: the carbs to eat (docs/suggestions.md) while Harmonic's forecast goes low within 45
+ * minutes, good until the next reading. [grams] is the amount on show; [lowest] is the lowest point of
+ * that forecast in mg/dL, the chart's Lowest, and [lowInMinutes] how soon it is low.
  */
 data class CarbsNeeded(
     val id: String,
     val grams: Int,
-    val headingTo: Int?,
+    val lowest: Int?,
     val lowInMinutes: Int?,
 )
 
@@ -196,9 +196,9 @@ sealed interface ForecastNow {
 
     /**
      * The answer. [suggested] is the bolus suggested, hundredths, 0 for none; [carbsNeeded] the grams
-     * needed, 0 for none, with their [lowInMinutes] and [headingTo], mg/dL. [lowest] is the lowest
+     * needed, 0 for none, with their [lowInMinutes]. [lowest] is the lowest
      * point of Harmonic's forecast from 5 to 120 minutes ahead, mg/dL, [lowestInMinutes] after [readingMs]; [stillNeeded], never under 0, and
-     * [bolusInsulinActing] are hundredths. All four are null when the forecast could not be worked out.
+     * [bolusInsulinActing] are hundredths. The last two are null when a bolus could not be worked out, [lowest] too when no carbs are needed.
      * It used [bloodSugar] and [target], mg/dL, and [correctionFactor], mg/dL per unit. [carbsOnBoard]
      * is in grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
      * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
@@ -210,7 +210,6 @@ sealed interface ForecastNow {
         val suggested: Int = 0,
         val carbsNeeded: Int = 0,
         val lowInMinutes: Int? = null,
-        val headingTo: Int? = null,
         val lowest: Int? = null,
         val lowestInMinutes: Int? = null,
         val stillNeeded: Int? = null,
