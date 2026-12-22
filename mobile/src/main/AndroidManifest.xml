@@ -65,8 +65,7 @@
         <service
             android:name=".CommService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice"
-            android:icon="@drawable/pump">
+            android:foregroundServiceType="connectedDevice">
             <intent-filter>
                 <!--action
                     android:name="com.google.android.gms.wearable.BIND_LISTENER"
@@ -81,8 +80,7 @@
         <service
             android:name=".MobileClientService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice"
-            android:icon="@drawable/pump">
+            android:foregroundServiceType="connectedDevice">
         </service>
 
         <!-- Harmonic (#53): a suggested bolus's Deliver and Dismiss, from its notification. -->

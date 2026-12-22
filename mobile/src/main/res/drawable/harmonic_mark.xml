@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Harmonic mark for the status bar and notifications: the launcher icon's H
+     (harmonic_launcher_foreground), which Android tints to the phone's theme. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.5145"
+        android:scaleY="0.5145"
+        android:translateX="-15.78"
+        android:translateY="-15.78">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M41.09 69.55V38.45H46.90V51.22H61.10V38.45H66.91V69.55H61.10V56.09H46.90V69.55Z" />
+    </group>
+</vector>

@@ -476,7 +476,7 @@ object HarmonicSuggestions {
         val amount = "${units(s.hundredths)} U"
         val detail = listOfNotNull(s.lowest?.let { "Lowest $it" }, s.stillNeeded?.let { "Still needed ${units(it)} U" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.bolus_icon)
+            .setSmallIcon(R.drawable.harmonic_mark)
             .setContentTitle("Suggested $amount")
             .setContentText(detail)
             .setOnlyAlertOnce(!alert)
@@ -495,7 +495,7 @@ object HarmonicSuggestions {
     private fun showNotSent(app: Context, s: Suggestion) {
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val n = NotificationCompat.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.bolus_icon)
+            .setSmallIcon(R.drawable.harmonic_mark)
             .setContentTitle("Not sent")
             .setContentText("${units(s.hundredths)} U")
             .setCategory(NotificationCompat.CATEGORY_ERROR)
@@ -560,7 +560,7 @@ object HarmonicSuggestions {
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val detail = listOfNotNull(c.headingTo?.let { "Heading to ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
-            .setSmallIcon(R.drawable.bolus_icon)
+            .setSmallIcon(R.drawable.harmonic_mark)
             .setContentTitle("Carbs needed ${c.grams} g")
             .setContentText(detail)
             .setOnlyAlertOnce(!alert)

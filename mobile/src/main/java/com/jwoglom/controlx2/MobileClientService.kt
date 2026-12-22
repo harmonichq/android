@@ -157,7 +157,7 @@ class MobileClientService : Service() {
             .setContentTitle("ControlX2 Client: $stateText")
             .setContentText("Watch is managing the pump connection")
             .setContentIntent(pendingIntent)
-            .setSmallIcon(IconCompat.createWithResource(this, R.drawable.pump))
+            .setSmallIcon(IconCompat.createWithResource(this, R.drawable.harmonic_mark))
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .build()
