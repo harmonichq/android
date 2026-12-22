@@ -869,6 +869,38 @@ class CommServiceIntegrationTest {
         assertAttempts(0)
     }
 
+    // Harmonic (#219): Control-IQ's state with no activity alive
+
+    @Test
+    fun controlIq_isAskedAtTheRefreshAndOnConnecting_andKnownUntilThePumpIsLost() {
+        // The process's own, which Robolectric keeps across tests.
+        com.harmonichq.android.ControlIqWatch::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
+        val watch = com.harmonichq.android.ControlIqWatch.of(context)
+        Prefs(context).setCheckForUpdates(false)
+        startServiceAndConnectPump()
+        val asks = com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQInfoV2Request().opCode()
+        fun asked(times: Int) = verify(exactly = times, timeout = if (times > 0) 30_000 else 0) { mockPeripheral.writeCharacteristic(any(), any(), match { it.size > 2 && it[2] == asks }, any()) }
+        asked(0)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(301))
+        asked(1)
+
+        capturedPump!!.onReceiveMessage(mockPeripheral, com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response(false, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0))
+        assertEquals(com.harmonichq.android.ControlIqWatch.State.OFF, watch.status().state)
+        assertEquals(false, watch.recorded().last().on)
+
+        capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
+        assertEquals(com.harmonichq.android.ControlIqWatch.State.UNKNOWN, watch.status().state)
+
+        // Back at once: the answer from before does not count, from the moment it connects, and the pump is asked for another.
+        service.simulateConnectedPump(mockPeripheral)
+        assertTrue(service.isPumpReadyForHistoryFetch())
+        assertEquals(com.harmonichq.android.ControlIqWatch.State.UNKNOWN, watch.status().state)
+        capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
+        capturedPump!!.onPumpConnected(mockPeripheral)
+        assertEquals(com.harmonichq.android.ControlIqWatch.State.UNKNOWN, watch.status().state)
+        asked(2)
+    }
+
     // =========================================================================
     // PumpFinder Mode
     // =========================================================================

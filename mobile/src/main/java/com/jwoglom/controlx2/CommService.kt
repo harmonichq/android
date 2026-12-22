@@ -162,6 +162,7 @@ class CommService : Service(), CommServiceCallbacks {
         }
         if (connected != null && connected != pumpConnected) {
             pumpConnected = connected
+            if (!connected) com.harmonichq.android.ControlIqWatch.of(applicationContext).onDisconnected() // Harmonic (#219)
             updateNotification()
         }
     }
@@ -194,6 +195,7 @@ class CommService : Service(), CommServiceCallbacks {
                 HistoryLogStatusRequest(),
                 // Harmonic (#86): the pump's clock, measured against the phone's at every refresh.
                 com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest(),
+                com.jwoglom.pumpx2.pump.messages.builders.ControlIQInfoRequestBuilder.create(apiVersion()), // Harmonic (#219): whether Control-IQ is on, also with no glucose readings
             )))
             // Harmonic (#137): a reading that turned old or missing shows by the next refresh.
             updateNotification()
@@ -527,6 +529,7 @@ class CommService : Service(), CommServiceCallbacks {
         val ctx = applicationContext
         NightscoutSyncWorker.startIfEnabled(ctx, ctx.getSharedPreferences("controlx2", Context.MODE_PRIVATE), pumpSid)
         tandemSourceUpload?.let { TandemSourceUploadWorker.startIfEnabled(it, ctx) }
+        com.harmonichq.android.ControlIqWatch.of(ctx).onConnected() // Harmonic (#219)
     }
 
     private val xdripMessageDispatcher by lazy { XdripMessageDispatcher(applicationContext) }
@@ -546,6 +549,7 @@ class CommService : Service(), CommServiceCallbacks {
         HarmonicBolus.onPumpMessage(applicationContext, message) // Harmonic (#7)
         com.harmonichq.watch.HarmonicWatch.onPumpMessage(message) // Harmonic (#8)
         com.harmonichq.android.HarmonicSuggestions.onPumpMessage(message) // Harmonic (#53)
+        com.harmonichq.android.ControlIqWatch.of(applicationContext).onPumpMessage(message) // Harmonic (#219)
         com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, message)) // Harmonic (#124)
     }
 
@@ -587,6 +591,7 @@ class CommService : Service(), CommServiceCallbacks {
             broadcastCallback = { item -> httpDebugApiService?.onHistoryLogInsertedCallback?.invoke(item); com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, item.parse())) }, // Harmonic (#124): the pump's history readings too
             fetchFrom = { com.harmonichq.data.HarmonicData.historyWantedFrom(applicationContext) },
             forecastRecord = com.harmonichq.android.PumpForecastRecord(historyLogRepo, pumpSid, com.harmonichq.android.PumpForecastRecord.file(applicationContext)), // Harmonic (#175)
+            controlIq = com.harmonichq.android.ControlIqWatch.of(applicationContext), // Harmonic (#219)
         )
     }
 
