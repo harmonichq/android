@@ -1,0 +1,166 @@
+package com.harmonichq.data
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.chaquo.python.PyObject
+import com.chaquo.python.Python
+import com.harmonichq.glucose.Glucose
+import com.harmonichq.glucose.GlucoseReading
+import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
+import com.jwoglom.controlx2.db.historylog.HistoryLogItem
+import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.util.ReflectionHelpers
+import org.robolectric.util.ReflectionHelpers.ClassParameter
+import java.time.LocalDateTime
+import java.util.concurrent.CopyOnWriteArrayList
+
+/**
+ * What one pass of [HarmonicData.start] hands the engine while the pump is away. The engine's
+ * Python cannot load here, so a stand-in notes each call. Every value is made up.
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], instrumentedPackages = ["com.chaquo.python"], shadows = [HarmonicDataSyncTest.FakePython::class, HarmonicDataSyncTest.FakePyObject::class])
+class HarmonicDataSyncTest {
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val db = Room.inMemoryDatabaseBuilder(context, HistoryLogDatabase::class.java).allowMainThreadQueries().build()
+    private val repo = HistoryLogRepo(db.historyLogDao())
+
+    @Before
+    fun setUp() {
+        calls.clear()
+        failing = null
+        changed = 1
+        prefs().edit().clear().putBoolean("dexcomApart", true).commit()
+    }
+
+    @After
+    fun tearDown() {
+        HarmonicData.stop()
+        db.close()
+        prefs().edit().clear().commit()
+    }
+
+    private fun prefs() = context.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE)
+
+    private fun aReading() = System.currentTimeMillis().let { Glucose.fromPump(context, listOf(GlucoseReading(it, 120, null))) }
+
+    private fun aPumpRecord() = runBlocking {
+        repo.insert(HistoryLogItem(1, PUMP, 279, ByteArray(26).also { it[0] = 23; it[1] = 1 }, 596_966_400L, LocalDateTime.now()))
+    }
+
+    private fun waitFor(call: String) {
+        val until = System.currentTimeMillis() + 5_000
+        while (call !in calls && System.currentTimeMillis() < until) Thread.sleep(20)
+        assertTrue("$call not among $calls", call in calls)
+    }
+
+    @Test
+    fun glucoseIsSavedWhenThePumpsSettingsCannotBeRead() {
+        aReading()
+        HarmonicData.start(context, repo, readSettings = { error("pump not connected") }) { PUMP }
+        waitFor("record_glucose")
+    }
+
+    /** A read waits a minute for the pump to come back before it gives up. */
+    @Test
+    fun glucoseDoesNotWaitForThePumpToComeBack() {
+        aReading()
+        HarmonicData.start(context, repo, readSettings = { awaitCancellation() }) { PUMP }
+        waitFor("record_glucose")
+    }
+
+    @Test
+    fun glucoseAndSettingsAreSavedWhenPumpHistoryCannotBe() {
+        aReading()
+        aPumpRecord()
+        failing = "record_pump_history"
+        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
+        waitFor("record_settings")
+        waitFor("record_glucose")
+    }
+
+    @Test
+    fun settingsAreSavedWhenGlucoseCannotBe() {
+        aReading()
+        failing = "record_glucose"
+        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
+        waitFor("record_settings")
+        waitFor("record_glucose")
+    }
+
+    /** The pump's readings go first: Dexcom's are written only past the newest of them. */
+    @Test
+    fun pumpHistoryIsWrittenBeforeGlucose() {
+        aReading()
+        aPumpRecord()
+        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
+        waitFor("record_glucose")
+        assertEquals("record_pump_history", calls.first())
+    }
+
+    /** ADR 152: a pass that brings nothing new gives the engine nothing to calculate again. */
+    @Test
+    fun aPassThatBringsNothingNewCausesNoWork() {
+        aReading()
+        aPumpRecord()
+        changed = 0
+        val before = HarmonicData.writes.value
+        val asked = CompletableDeferred<Unit>()
+        HarmonicData.start(context, repo, readSettings = { asked.complete(Unit); error("pump not connected") }) { PUMP }
+        runBlocking { asked.await() }
+        waitFor("record_glucose")
+        HarmonicData.stop()
+        assertEquals(before, HarmonicData.writes.value)
+    }
+
+    @Implements(Python::class)
+    class FakePython {
+        @Implementation fun getModule(name: String): PyObject = pyObject()
+
+        companion object {
+            @JvmStatic @Implementation fun isStarted() = true
+            @JvmStatic @Implementation fun getInstance(): Python = ReflectionHelpers.callConstructor(Python::class.java)
+        }
+    }
+
+    /** Every module and every answer. */
+    @Implements(PyObject::class)
+    class FakePyObject {
+        @Implementation fun callAttr(name: String, vararg args: Any?): PyObject {
+            calls += name
+            if (name == failing) error("made-up failure")
+            return pyObject()
+        }
+        @Implementation fun toInt() = changed
+        @Implementation override fun toString() = """{"cgm_readings": $changed}"""
+    }
+
+    private companion object {
+        const val PUMP = 7
+
+        /** The engine's functions, in the order the sync called them. */
+        val calls = CopyOnWriteArrayList<String>()
+
+        /** Rows the engine says each write changed. */
+        @Volatile var changed = 1
+
+        /** The engine's function that fails. */
+        @Volatile var failing: String? = null
+
+        fun pyObject(): PyObject = ReflectionHelpers.callConstructor(PyObject::class.java, ClassParameter.from(Long::class.javaPrimitiveType, 1L))
+    }
+}

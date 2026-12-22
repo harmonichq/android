@@ -16,7 +16,9 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -130,7 +132,8 @@ object HarmonicData {
     /**
      * Keep the store up to date with the pump's history (from ControlX2's history
      * log), its settings ([readSettings], read from the pump in Tandem Source's shape) and
-     * Dexcom's readings, every five minutes while the service runs.
+     * Dexcom's readings, every five minutes while the service runs. The parts of a sync do
+     * not depend on each other: with the pump away, Dexcom's readings are still stored.
      */
     fun start(context: Context, historyLogRepo: HistoryLogRepo, readSettings: suspend () -> String, pumpSid: () -> Int?) {
         val app = context.applicationContext
@@ -138,7 +141,7 @@ object HarmonicData {
         pumpHistoryStoredAt = null
         syncing = scope.launch {
             while (isActive) {
-                try {
+                step("pump history") {
                     pumpSid()?.let { sid ->
                         prefs(app).edit().putInt("pumpSid", sid).apply()
                         try {
@@ -151,14 +154,24 @@ object HarmonicData {
                             pumpHistoryStoredAt = null
                             throw e
                         }
-                        captureSettings(app, historyLogRepo, sid, readSettings)
                     }
-                    syncGlucose(app)
-                } catch (e: Exception) {
-                    Timber.e(e, "HarmonicData: sync failed")
                 }
+                // After the pump's readings, which Dexcom's give way to.
+                step("glucose") { syncGlucose(app) }
+                // Last: with the pump away the read waits a minute for it, then fails.
+                step("pump settings") { pumpSid()?.let { captureSettings(app, historyLogRepo, it, readSettings) } }
                 delay(SYNC_EVERY_MS)
             }
+        }
+    }
+
+    /** One part of a sync: when it fails, the parts after it still run, and it is tried again at the next sync. */
+    private suspend fun step(what: String, run: suspend () -> Unit) {
+        try {
+            run()
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Timber.e(e, "HarmonicData: %s not synced", what)
         }
     }
 
