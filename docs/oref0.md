@@ -90,17 +90,27 @@ runs them while CommService runs.
   withdraws the live suggestion at once, from Now and the notification; an answer oref0 is
   working out at that moment is thrown away.
 - A suggestion starts at 0.05 U; back-to-back readings with one are one run, updated in
-  place; it ends when oref0 suggests nothing. Dismiss hides the run until it ends. Deliver
-  sends only the amount on screen, and ends the run.
+  place; it ends when oref0 suggests nothing. Dismiss hides it until oref0 answers with no
+  suggestion: a run that ends for want of an answer comes back dismissed. Deliver sends only the
+  amount on screen, and ends the run.
+- A suggestion and Carbs needed end ten minutes after the reading they stand on, or once the
+  pump is not connected. Now drops an old one at once. The notifications go at the next look:
+  every 30 seconds while the phone is awake, and at each pump message and reading. With the
+  phone asleep and neither coming in, an old notification stays until it wakes; no alarm is set
+  for it. Deliver checks the ten minutes again before it sends, so an old one sends nothing.
+- A bolus that came back Not sent (the pump refused it, or the bolus layer did) leaves the
+  suggestion live to deliver again, unless a reading or another bolus came meanwhile. Sent from
+  the notification, it is said in a notification of its own.
 - The notification alerts when a run starts, updates silently, and goes when the run ends,
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
-- Every offer, delivery, dismissal, withdrawal and lapse is a line in
+- Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
   `files/harmonic-suggestions/runs.jsonl` on the phone, with oref0's answer at that moment.
 - Heading to is oref0's eventual BG; Still needed is its insulinReq. Now's chart draws no
   forecast (see the lock's amendment of 2026-12-17).
 - Carbs needed (#97) is oref0's carbsReq from the same answer, a run of its own with the same
-  pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). Its lines
-  in `runs.jsonl` carry `"what": "carbs"`.
+  pauses; Low in is the minutes in oref0's reason ("15 add'l carbs req w/in 25m"). One he
+  dismissed comes back, alerting, when oref0 asks for 10 g more than he dismissed. Its lines in
+  `runs.jsonl` carry `"what": "carbs"`.
 
 ## What oref0 needs that Harmonic cannot supply
 
