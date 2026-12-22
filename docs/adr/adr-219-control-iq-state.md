@@ -18,7 +18,7 @@ The pump service already received the answer. PumpX2 asks for it when the pump a
 5. **A change has two times:** when it was noticed, and when Control-IQ was last known to be the opposite. The change came between them.
 6. **Changes and gaps are JSON lines in `files/harmonic-control-iq/changes.jsonl`,** as suggestions and pre-boluses are kept. The first answer ever is a line too, so the record says where it starts. It is never trimmed: a line is about 80 bytes. A change is told to whoever listens before it is written. One that could not be written keeps its time and is written at the next answer. The lines are forced to the disk before the last answer's time is moved on. So if the app ends before they are written, the next start still counts from the last answer that was, and finds a gap once that is over 11 minutes ago.
 7. **The pump's history fills a gap in one direction only:** a record of the closed loop starting proves that Control-IQ was on then. See below.
-8. **The record goes to a new phone** with the rest of the history ([ADR 187](adr-187-backup.md)): rounds are judged by it. Like everything else, it goes to no cloud backup.
+8. **The record goes to a new phone** with the rest of the history ([ADR 187](adr-187-backup.md)): rounds are judged by it. The last answer's time (`confirmed`) stays behind: it is kept in part by the time since the old phone started, which on another phone can read as a clock set back by days. The new phone counts from the record's last line instead, so it has a gap from then until the pump's first answer there. Like everything else, the record goes to no cloud backup.
 
 ## What the pump's history shows
 
@@ -46,7 +46,7 @@ PumpX2 also names a type 244 record, "AA Enable Setting Change", with one byte f
 
 * Control-IQ switched and switched back between two answers up to 11 minutes apart, with the pump's announcements lost, leaves no trace.
 * Android can delay the refresh while the phone sleeps. Then the state turns unknown and a gap is recorded, rather than a stale state kept.
-* A phone clock set back and the phone started again, both while the app was not running, can hide a gap: when the clock then reads later than the last answer but within 11 minutes of it, and the phone has been on for under 11 minutes.
+* A phone clock set back and the phone started again, both while the app was not running, can hide a gap: when the clock then reads later than the last answer but within 11 minutes of it, and the phone has been on for less than 11 minutes longer than it had been at the last answer.
 * Control-IQ switched and switched back while the phone could not write either, with the app ending within 11 minutes of the last answer it did write and starting again in that time, leaves no trace.
 * A pump clock set twice while the phone was away can put a closed loop up to 15 minutes from its time, where the pump's records do not show it (ADR 181).
 * A gap that ends with Control-IQ on keeps its one change, at the time it was noticed. Only the gap says when the loop ran.

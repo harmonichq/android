@@ -41,16 +41,16 @@ class BackupRulesTest {
     private fun database(name: String): File = context.getDatabasePath(name)
     private fun file(name: String) = File(context.filesDir, name)
 
-    /** The history, with the records Day names boluses from and of Control-IQ's changes, the marks that say how far it was read, and the settings. */
+    /** The history, with the records Day names boluses from, of Control-IQ's changes and of tuning rounds, the marks that say how far it was read, and the settings. */
     private val moves = with(HarmonicData.storeFile(context)) {
         listOf("", "-wal", "-shm", ".derived.sqlite", ".kept.sqlite", ".insights.json").map { File(path + it) }
     } + listOf("", "-wal", "-shm", ".whole", ".damaged-1766000000000", ".damaged-1766000000000-wal").map { database(HistoryLogTable + it) } +
-        listOf(file("harmonic-bolus/requests.log"), SuggestionRecord.file(context), PreBolusRecord.file(context), ControlIqWatch.file(context), file("harmonic-control-iq/confirmed")) +
+        listOf(file("harmonic-bolus/requests.log"), SuggestionRecord.file(context), PreBolusRecord.file(context), ControlIqWatch.file(context), TuningRounds.file(context)) +
         listOf("harmonic-data", "harmonic-history", "harmonic-suggestions", "harmonic-prebolus", "WearX2", "PumpState").map(::preferences)
 
     private val stays = listOf("", "-journal", "-wal", "-shm").map { database("harmonic-glucose.db$it") } +
         listOf("dexcom-share-login.bin", "g7-sensor.bin", "tandem-source-password.bin", "tandem-source-account.json").map { File(context.noBackupFilesDir, it) } +
-        listOf(PumpForecastRecord.file(context), file("harmonic-problem-report.zip")) +
+        listOf(PumpForecastRecord.file(context), file("harmonic-control-iq/confirmed"), file("harmonic-problem-report.zip")) +
         // The activity's and the service's logs (setupTimber), and the copy each is trimmed through.
         listOf("MUA", "MUA-pumpx2L", "MWC", "MWC-pumpx2L").flatMap { listOf(file("debugLog-$it.txt"), file("debugLog-$it.txt.tmp")) } +
         // Android keeps a preferences file as .bak while it writes the new one.

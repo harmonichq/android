@@ -36,6 +36,8 @@
         <exclude domain="sharedpref" path="MobileClientState.xml.bak"/>
         <!-- The record of the pump's forecasts, which no screen reads. Those of suggestions and pre-boluses go: Day reads them. -->
         <exclude domain="file" path="harmonic-forecast/"/>
+        <!-- When the pump last answered about Control-IQ, in part by the time since this phone started, which means nothing on another. The changes and gaps go. -->
+        <exclude domain="file" path="harmonic-control-iq/confirmed"/>
         <!-- The problem report, and the debug logs of each setupTimber that writes a file. A .tmp is there while a full log is trimmed. -->
         <exclude domain="file" path="harmonic-problem-report.zip"/>
         <exclude domain="file" path="debugLog-MUA.txt"/>
