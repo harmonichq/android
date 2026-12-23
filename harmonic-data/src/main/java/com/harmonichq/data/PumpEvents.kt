@@ -39,6 +39,9 @@ object PumpEvents {
     /** The pump history types the engine reads, by pumpX2's (and the pump's) type id. */
     val TYPE_IDS: List<Int> = listOf(279, 256, 399, 372, 16, 20, 64, 65, 66, 33, 61, 63, 11, 229)
 
+    /** Of those, a bolus's three request records. The engine reads them only together with its completion. */
+    val BOLUS_REQUEST_TYPE_IDS: Set<Int> = setOf(64, 65, 66)
+
     /**
      * The record for one pump event: `name`, `seqNum`, `pumpTimeSec` (seconds since 2008 on
      * the wall clock, moved onto the phone's clock by [clock]), `epochSec` (the same moment as

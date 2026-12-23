@@ -70,4 +70,45 @@ class PumpHistorySyncTest {
         assertEquals(7 * 288L - 288 + 1, written[1].first())
         assertEquals((1L..(20 * 288L)).toSet(), written.flatten().toSet())
     }
+
+    /** One bolus: the pump's three request records at [startSec], its completion [minutes] later. */
+    private fun storeBolus(firstSeq: Long, startSec: Long, minutes: Long, addedAt: LocalDateTime) {
+        listOf(64, 65, 66, 20).forEachIndexed { i, type ->
+            val time = if (type == 20) startSec + minutes * 60 else startSec
+            stored += HistoryLogItem(seqId = firstSeq + i, pumpSid = 1, typeId = type, cargo = ByteArray(26),
+                pumpTimeSec = time, pumpTime = at, addedTime = addedAt)
+        }
+    }
+
+    /** Every write with bolus completion [seq] in it has its three requests too: the engine stores it from those alone. */
+    private fun assertNeverWrittenWithoutItsRequests(seq: Long) {
+        val writes = written.filter { seq in it }
+        assertTrue("the bolus is written", writes.isNotEmpty())
+        writes.forEach { assertTrue("written with its requests", it.containsAll(listOf(seq - 3, seq - 2, seq - 1))) }
+    }
+
+    /** Issue #170: a day later, the edge of the day written again falls between a bolus's request and its completion. */
+    @Test
+    fun aBolusKeepsItsRequestsWhenTheNextDaysPassesReachIt() = runBlocking {
+        storeBolus(1, start, minutes = 7, addedAt = at)
+        var mark = sync.pass(0)
+        // A new record every five minutes, each with its own pass, from 20 minutes before the bolus is a day old.
+        for (i in 0L..8L) {
+            val minute = i * 5 - 18
+            store((10 + i)..(10 + i), start + day + minute * 60, at.plusDays(1).plusMinutes(minute))
+            mark = sync.pass(mark)
+        }
+        assertNeverWrittenWithoutItsRequests(4)
+        assertTrue("the bolus is not written again for good", 4L !in written.last())
+    }
+
+    @Test
+    fun aBolusAcrossAWeeksEdgeInALongBackfillKeepsItsRequests() = runBlocking {
+        store(1L..(8 * 288L), start, at)
+        // The second week is written from six days in.
+        storeBolus(10_001, start + 6 * day - 120, minutes = 5, addedAt = at)
+        sync.pass(0)
+        assertEquals(2, written.count { 10_004L in it })
+        assertNeverWrittenWithoutItsRequests(10_004)
+    }
 }

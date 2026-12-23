@@ -112,6 +112,18 @@ class PumpHistory(Folder):
         self.assertEqual(rows(store, "SELECT count(*) FROM basal_events"), [(2,)])
         self.assertEqual(rows(store, "SELECT count(*) FROM bolus_events"), [(1,)])
 
+    def test_bolus_requests_sent_without_their_completion_change_nothing(self):
+        # The app sends a day of requests more than it sends of the rest (PumpHistorySync, #170).
+        store = self.path("phone.sqlite")
+        request = event("LidBolusRequestedMsg1", 504, "2026-12-01 08:07:00", bolusId=77, carbAmount=45,
+                        bg=142, iob=0.5, carbRatioRaw=9000)
+        completed = event("LidBolusCompleted", 505, "2026-12-01 08:14:00", bolusId=77, completionStatusRaw=3,
+                          insulinDelivered=5.0, insulinRequested=5.0)
+        feed.record_pump_history(store, TZ, json.dumps([request, completed]))
+        written = json.loads(feed.record_pump_history(store, TZ, json.dumps([request])))
+        self.assertEqual(set(written.values()), {0})
+        self.assertEqual(rows(store, "SELECT seq_num, carbs, carb_ratio FROM bolus_events"), [(505, 45.0, 9.0)])
+
     def test_a_deliverys_length_comes_from_the_instants_not_the_wall_clock(self):
         # Clocks go back at 02:00: the pump's 01:55 and its second 01:00 are five minutes apart.
         store = self.path("phone.sqlite")
