@@ -126,7 +126,7 @@ runs them while CommService runs.
   still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
 - Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
   notification alone, and ends a live one; both are still worked out, for Lowest on Now's chart (#166).
-- Nothing is worked out while the pump is not connected, a bolus is requested and
+- Neither is worked out while the pump is not connected, a bolus is requested and
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
   it did not tell its clock's time when asked for this reading, the history cannot be dated (above), or the
@@ -168,7 +168,9 @@ runs them while CommService runs.
   forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
   points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
 - Now's chart marks Lowest (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead), which opens the Forecast page. Carbs on
-  board (`CarbsOnBoard`) stand beside the reading, worked out at each one, also while a bolus or a pre-bolus pauses the forecast (#238).
+  board (`CarbsOnBoard`) stand beside the reading, worked out at each one, also while a bolus or a pre-bolus pauses the forecast (#238),
+  and again as soon as carbs are logged or taken out on the phone, connected or not, if the pump has answered in the last
+  ten minutes; otherwise at the next reading. The forecast does not count logged carbs, then or later (ADR 177).
 - The Forecast page gives the bolus suggested, or the carbs needed, with a short reason, Still needed (the insulin Lowest calls for), or for carbs
   Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
   the bolus insulin acting and the carbs on board.

@@ -251,6 +251,17 @@ class NowPageTest {
         rule.onNodeWithContentDescription("U ", substring = true).assertDoesNotExist()
     }
 
+    @Test
+    fun loggedCarbsAreDrawnOnBoardWithoutANewReading() {
+        val state = inRange().copy(carbsOnBoard = CarbsOnBoard(5, NOW_MS - 60_000L))
+        val link = open(state)
+        rule.onNodeWithText("5 g").assertIsDisplayed()
+        link.state = state.copy(carbsOnBoard = CarbsOnBoard(17, NOW_MS - 60_000L))
+        rule.waitForIdle()
+        rule.onNodeWithText("17 g").assertIsDisplayed()
+        rule.onNodeWithText("5 g").assertDoesNotExist()
+    }
+
     /** Carbs on board are as old as the reading they were worked out from, and nothing else takes them away: no pre-bolus, and no bolus. */
     @Test
     fun carbsOnBoardStandUntilTheirReadingIsOld() {

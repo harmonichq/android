@@ -163,7 +163,7 @@ sealed interface Change {
  * comes back dismissed, and a run goes on at a reading with one missed before it. Between readings [look] asks for
  * [standing], once [wanted], and brings a Carbs needed still up into line with it.
  *
- * Carbs on board ([carbsLeft]) are worked out at each reading and look too, and wait for no bolus or
+ * Carbs on board ([carbsLeft]) are worked out at each reading and look too, and when carbs are logged ([carbsLogged]), and wait for no bolus or
  * pre-bolus: they need no forecast. A bolus still being delivered is not in them until the pump reports it.
  *
  * The caller asks one thing at a time, except [bolusStarted], which may come from another thread
@@ -282,10 +282,18 @@ class Suggestions(
     }
 
     /** Carbs on board at [m]; null when they cannot be worked out, or the newest reading they count is over [goodFor] old. */
-    private fun carbsLeft(m: Moment): CarbsLeft? {
-        val inputs = m.inputs?.takeIf { m.heard }?.counting(m.lastBolus) ?: return null
-        val newest = inputs.glucose.filter { it.accepted }.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor } ?: return null
+    private fun carbsLeft(m: Moment): CarbsLeft? = m.inputs?.takeIf { m.heard }?.let { carbsLeft(it, m.lastBolus) }
+
+    private fun carbsLeft(read: SuggestionInputs, lastBolus: LastBolus): CarbsLeft? {
+        val inputs = read.counting(lastBolus)
+        val newest = inputs.glucose.filter { it.accepted }.maxOfOrNull { it.time }?.takeIf { Duration.between(it, inputs.now) <= goodFor } ?: return null
         return runCatching { CarbsOnBoard.of(inputs) }.getOrNull()?.let { CarbsLeft(it, newest) }
+    }
+
+    /** The carb log changed between readings: works [carbsLeft] out again from [inputs], and nothing else. */
+    fun carbsLogged(inputs: SuggestionInputs, lastBolus: LastBolus) {
+        val left = carbsLeft(inputs, lastBolus) ?: return
+        synchronized(this) { carbsLeft = left }
     }
 
     /** Carbs needed and the bolus from [inputs], with the pump's last bolus counted; null with no reading in the last [goodFor]. */
