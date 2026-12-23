@@ -73,11 +73,11 @@ private val OnMark = Color(0xFF1A120C)
 private val OnMeal = Color(0xFF071C1C)
 
 /**
- * Bolus, Log carbs and the list of what is asked and under way, sliding up over everything. Put it last in the [Box] that holds the
+ * Bolus, Log carbs and the list of what is asked and under way, sliding up over everything. [controlIq] stands beside Bolus while a round waits for Control-IQ to be turned on. Put it last in the [Box] that holds the
  * tabs, so the panel covers them too.
  */
 @Composable
-internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
+internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, controlIq: String?, onForecast: () -> Unit) {
     // The step leaving keeps drawing while the panel slides away.
     var shown by remember { mutableStateOf<Step?>(null) }
     val step = panels.step
@@ -103,6 +103,7 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
         onBack = if (shown == Step.Recap || shown == Step.Compare) panels::back else null,
         onScrim = { if (panels.step === Step.Queue) panels.close() },
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
+        warning = controlIq.takeIf { shown == Step.Enter || shown == Step.Compare },
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)

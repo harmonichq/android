@@ -91,6 +91,10 @@
         <receiver
             android:name="com.harmonichq.android.CarbRiseTest$Actions"
             android:exported="false" />
+        <!-- Harmonic (#223): Dismiss from the night's notifications, and its alarm. -->
+        <receiver
+            android:name="com.harmonichq.android.OvernightBasalRound$Actions"
+            android:exported="false" />
         <receiver
             android:name=".BolusNotificationBroadcastReceiver"
             android:exported="false">

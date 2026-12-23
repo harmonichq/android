@@ -294,6 +294,7 @@ class CommService : Service(), CommServiceCallbacks {
         com.harmonichq.android.HarmonicSuggestions.start(applicationContext) // Harmonic (#53): suggested boluses
         scope.launch { com.harmonichq.android.TuningRounds.of(applicationContext).follow() } // Harmonic (#220): what ends a tuning round
         scope.launch { com.harmonichq.android.CarbRiseTest.of(applicationContext).follow() } // Harmonic (#221): the carb-rise test's steps
+        scope.launch { com.harmonichq.android.OvernightBasalRound.of(applicationContext).follow() } // Harmonic (#223): the night's steps and its bedtime offer
         com.harmonichq.data.HarmonicData.start(applicationContext, historyLogRepo, readSettings = { tandemSourceUpload?.readSettings() ?: error("pump reads not ready") }) { pumpCommHandler?.getPumpSid() ?: Prefs(applicationContext).currentPumpSid().takeIf { it >= 0 } } // Harmonic (#11, #58): the engine's store, the pump's settings included
 
         // Initialize and start HTTP Debug API service
@@ -554,6 +555,7 @@ class CommService : Service(), CommServiceCallbacks {
         com.harmonichq.android.ControlIqWatch.of(applicationContext).onPumpMessage(message) // Harmonic (#219)
         com.harmonichq.android.TuningRounds.of(applicationContext).onPumpMessage(message) // Harmonic (#220), after #219's
         com.harmonichq.android.CarbRiseTest.of(applicationContext).onPumpMessage(message) // Harmonic (#221), after both
+        com.harmonichq.android.OvernightBasalRound.of(applicationContext).onPumpMessage(message) // Harmonic (#223), after the first two
         com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, message)) // Harmonic (#124)
     }
 

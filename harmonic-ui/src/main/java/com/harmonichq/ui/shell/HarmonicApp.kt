@@ -58,6 +58,7 @@ import com.harmonichq.ui.devices.DevicesPage
 import com.harmonichq.glucose.sensor.PairResult
 import com.harmonichq.ui.glucose.GlucoseLink
 import com.harmonichq.ui.glucose.PairSensorPage
+import com.harmonichq.ui.insights.BedtimeSwitch
 import com.harmonichq.ui.insights.InsightsLink
 import com.harmonichq.ui.insights.InsightsPage
 import com.harmonichq.ui.insights.PreviousPage
@@ -95,9 +96,14 @@ import com.harmonichq.ui.tandemsource.TandemSourcePage
 import com.harmonichq.ui.tandemsource.settingsState as tandemSourceState
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicTheme
+import com.harmonichq.ui.tuning.OvernightLink
+import com.harmonichq.ui.tuning.OvernightPanelHost
+import com.harmonichq.ui.tuning.OvernightPanels
+import com.harmonichq.ui.tuning.OvernightStep
 import com.harmonichq.ui.tuning.RoundLink
 import com.harmonichq.ui.tuning.RoundPanelHost
 import com.harmonichq.ui.tuning.RoundPanels
+import com.harmonichq.ui.tuning.RoundStep
 import java.time.Instant
 
 private const val SETTINGS = "settings"
@@ -146,6 +152,10 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * Now's tab while the test waits for him. Nothing starts one until [carbRiseTest] is
  * `RoundStart(rounds.state.startable, roundPanels::openStart)`.
  *
+ * [overnight] feeds the overnight basal round (#223) the same way, with its panels in [overnightPanels]; one round runs at a time, so each darkens
+ * the other's Start. Its switch, Ask to test at bedtime, is on Overnight basal's page once [askAtBedtime]: without it no round is ever offered.
+ * From either round's last step until the pump says Control-IQ is on, Bolus says what it is.
+ *
  * [overview] feeds Overview with the engine's answers for each window.
  *
  * Settings reads [settings] when it opens and each time the app comes back to it. Its Dexcom Share
@@ -176,6 +186,9 @@ fun HarmonicApp(
     preBolusTarget: PreBolusTargetLink? = null,
     rounds: RoundLink = RoundLink.None,
     roundPanels: RoundPanels = remember { RoundPanels() },
+    overnight: OvernightLink = OvernightLink.None,
+    overnightPanels: OvernightPanels = remember { OvernightPanels() },
+    askAtBedtime: Boolean = false,
     settings: () -> SettingsStatus = { SettingsStatus() },
     onProblemReport: () -> Unit = {},
     onTab: (Tab?) -> Unit = {},
@@ -207,7 +220,7 @@ fun HarmonicApp(
         val pumpShown = if (pump.status.needsAttention) badges + (Tab.Devices to Badge.Alert) else badges - Tab.Devices
         val questions = day.state.prompts.count { it.answer == null }
         val dayShown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
-        val shown = if (rounds.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
+        val shown = if (rounds.state.waiting || overnight.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
         val panels = remember(now, pump) { NowPanels.of(now, pump) }
         Box(Modifier.fillMaxSize()) {
@@ -342,14 +355,15 @@ fun HarmonicApp(
                                 WatchedChangePage(insights, onBack = { navController.popBackStack() }, onEnd = insights::endTrial)
                             }
                             // The test's start panel opens on the grams he keeps for it.
-                            val startTest = carbRiseTest?.let { RoundStart(it.enabled) { it.open(); roundPanels.grams = tuning.state.fastCarbs } }
+                            fun startTest() = carbRiseTest?.let { RoundStart(it.enabled && overnight.state.startable) { it.open(); roundPanels.grams = tuning.state.fastCarbs } }
                             page(TUNING) {
-                                TuningPage(insights, tuning, startTest, onSetting = { navController.navigate(settingRoute(it)) }, onBack = { navController.popBackStack() })
+                                TuningPage(insights, tuning, startTest(), onSetting = { navController.navigate(settingRoute(it)) }, onBack = { navController.popBackStack() })
                             }
                             page(SETTING, chosen) { entry ->
                                 val setting = entry.setting
                                 SettingPage(
-                                    setting, entry.arguments?.getString("chosen"), insights, tuning, startTest,
+                                    setting, entry.arguments?.getString("chosen"), insights, tuning, startTest(),
+                                    BedtimeSwitch(overnight.state.asksAtBedtime, overnight::askAtBedtime).takeIf { askAtBedtime },
                                     onSource = { source, suggestion -> navController.navigate(sourceRoute(setting, source, suggestion)) },
                                     onBack = { navController.popBackStack() },
                                 )
@@ -368,8 +382,10 @@ fun HarmonicApp(
                     if (tab != null && !wide) BottomBar(selected = tab, badges = shown, onSelect = onSelect)
                 }
             }
-            NowPanelHost(panels, now, onForecast = { navController.navigate(FORECAST) })
+            val turnOn = rounds.state.round?.takeIf { it.step == RoundStep.ControlIqOn }?.warning ?: overnight.state.round?.takeIf { it.step == OvernightStep.ControlIqOn }?.warning
+            NowPanelHost(panels, now, turnOn, onForecast = { navController.navigate(FORECAST) })
             RoundPanelHost(roundPanels, rounds, now, pump, onStarted = { navController.selectTab(Tab.Now) })
+            OvernightPanelHost(overnightPanels, overnight, insights, tuning, now, pump, onStarted = { navController.selectTab(Tab.Now) })
             DayHost(dayScreen, day)
         }
     }

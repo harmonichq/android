@@ -22,6 +22,12 @@ enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON,
 /** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records, or never said that a bolus was over. [OTHER_CARBS] is the wearer's own word at the end. [NO_CARB_RATIO] is a rise with no carb ratio to make a correction factor of. [NOT_LEVEL] and [NO_READING] are a round that finished with glucose still moving, or with too few readings to tell. */
 enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED, OTHER_CARBS, NOT_LEVEL, NO_READING, NO_CARB_RATIO }
 
+/**
+ * What else spoils an overnight basal round. [TEMPORARY_BASAL] and [BASAL_STOPPED] are the pump giving another basal than the one measured,
+ * at any time since Start. [NOT_STEADY] is glucose that went up and down with no one direction. [NO_CORRECTION_FACTOR] is a drift with nothing to make a rate of.
+ */
+enum class NightSpoiledBy { TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR }
+
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
 
 enum class ReadingSource { CARB_RISE_TEST, RESCUE_CARBS, FOLLOW_UP_CORRECTION, OVERNIGHT_BASAL_ROUND, OVERNIGHT_CORRECTION_ROUND, CARB_RATIO_ROUND }
@@ -31,6 +37,7 @@ enum class ReadingUnit { MGDL_PER_UNIT, MGDL_PER_GRAM, GRAMS_PER_UNIT, MGDL_PER_
 sealed interface Verdict {
     data object Counted : Verdict
     data class Spoiled(val by: SpoiledBy) : Verdict
+    data class NightSpoiled(val by: NightSpoiledBy) : Verdict
 }
 
 data class Ending(val by: EndedBy, val at: Instant)
@@ -65,6 +72,9 @@ data class Round(
     val settling get() = ending != null && !settled
 }
 
+/** The basal [rate] programmed, U/h, from [minute] of the day on, by the pump's clock. */
+data class BasalFrom(val minute: Int, val rate: Double)
+
 /** One result toward [setting], from [roundId] or from everyday life. [counted] is false once it was marked so. */
 data class Reading(
     val source: ReadingSource,
@@ -77,6 +87,14 @@ data class Reading(
     val counted: Boolean = true,
     /** The carb ratio the pump had programmed when it was taken, in grams per unit; null when that is not known. */
     val carbRatio: Double? = null,
+    /** How long it was measured for. */
+    val hours: Double? = null,
+    /** The basal programmed over the hours it was taken in, one for each change; empty when it is not of basal. */
+    val basal: List<BasalFrom> = emptyList(),
+    /** The mean of [basal] over those hours, U/h. */
+    val basalRate: Double? = null,
+    /** The correction factor known when it was taken, mg/dL per unit. */
+    val correctionFactor: Double? = null,
     val id: String = UUID.randomUUID().toString(),
 )
 
@@ -125,7 +143,11 @@ internal class TuningFile(private val file: File) {
             }
             BACK_ON -> round { it.copy(controlIqBackOn = o.time("t")) }
             JUDGED -> {
-                val verdict = if (o.has("spoiledBy")) Verdict.Spoiled(SpoiledBy.valueOf(o.getString("spoiledBy"))) else Verdict.Counted
+                val verdict = when {
+                    o.has("spoiledBy") -> Verdict.Spoiled(SpoiledBy.valueOf(o.getString("spoiledBy")))
+                    o.has("nightSpoiledBy") -> Verdict.NightSpoiled(NightSpoiledBy.valueOf(o.getString("nightSpoiledBy")))
+                    else -> Verdict.Counted
+                }
                 val found = o.getJSONArray("readings").objects().map { reading(it) }
                 round { it.copy(verdict = verdict) }.copy(readings = readings + found)
             }
@@ -134,13 +156,6 @@ internal class TuningFile(private val file: File) {
             else -> error("no such kind of line")
         }
     }
-
-    private fun reading(o: JSONObject) = Reading(
-        ReadingSource.valueOf(o.getString("source")), TuningSetting.valueOf(o.getString("setting")), o.getDouble("value"),
-        ReadingUnit.valueOf(o.getString("unit")), o.getDouble("weight"), o.time("t"),
-        roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"),
-        carbRatio = if (o.has("carbRatio")) o.getDouble("carbRatio") else null, id = o.getString("id"),
-    )
 
     companion object {
         private const val STARTED = "started"
@@ -167,11 +182,24 @@ internal class TuningFile(private val file: File) {
 
         /** The verdict and its readings are one line, so neither is ever there without the other. */
         fun judged(id: String, at: Instant, verdict: Verdict, readings: List<Reading>) = line(JUDGED, id).put("t", at.toEpochMilli())
-            .putOpt("spoiledBy", (verdict as? Verdict.Spoiled)?.by?.name).put("readings", JSONArray(readings.map(::reading)))
+            .putOpt("spoiledBy", (verdict as? Verdict.Spoiled)?.by?.name).putOpt("nightSpoiledBy", (verdict as? Verdict.NightSpoiled)?.by?.name).put("readings", JSONArray(readings.map(::reading)))
 
         fun reading(r: Reading) = line(READING, r.id).put("source", r.source.name).put("setting", r.setting.name).put("value", r.value)
             .put("unit", r.unit.name).put("weight", r.weight).put("t", r.at.toEpochMilli()).putOpt("roundId", r.roundId).put("counted", r.counted)
-            .putOpt("carbRatio", r.carbRatio)
+            .putOpt("carbRatio", r.carbRatio).putOpt("hours", r.hours).putOpt("basalRate", r.basalRate).putOpt("correctionFactor", r.correctionFactor)
+            .putOpt("basal", r.basal.takeIf { it.isNotEmpty() }?.let { all -> JSONArray(all.map { JSONObject().put("minute", it.minute).put("rate", it.rate) }) })
+
+        /** What [reading] made of a reading. */
+        fun reading(o: JSONObject): Reading {
+            fun number(name: String) = if (o.has(name)) o.getDouble(name) else null
+            return Reading(
+                ReadingSource.valueOf(o.getString("source")), TuningSetting.valueOf(o.getString("setting")), o.getDouble("value"),
+                ReadingUnit.valueOf(o.getString("unit")), o.getDouble("weight"), o.time("t"),
+                roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"), carbRatio = number("carbRatio"), hours = number("hours"),
+                basal = o.optJSONArray("basal")?.objects().orEmpty().map { BasalFrom(it.getInt("minute"), it.getDouble("rate")) },
+                basalRate = number("basalRate"), correctionFactor = number("correctionFactor"), id = o.getString("id"),
+            )
+        }
 
         fun notCounted(id: String, at: Instant) = line(NOT_COUNTED, id).put("t", at.toEpochMilli())
 

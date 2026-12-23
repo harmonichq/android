@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * Tuning's correction factor: [CorrectionFactorEstimate] of the readings the rounds stored, against the profile
+ * Tuning's Test nights, and its correction factor: [CorrectionFactorEstimate] of the readings the rounds stored, against the profile
  * the pump last gave, worked out again when either changes, and those readings by source. A suggestion only shows a value; the wearer programs it.
  *
  * What he said of a suggestion, one of these or one of several the engine has for a setting, is in the app's preferences, by its subject, which holds what it changes and which way:
@@ -49,7 +49,7 @@ class TuningRoundsLink internal constructor(
     io: CoroutineDispatcher,
     private val now: () -> Instant,
 ) : TuningLink {
-    private data class Known(val captured: CapturedProfile? = null, val measured: CorrectionFactorEstimate? = null, val sources: List<Source> = emptyList())
+    private data class Known(val captured: CapturedProfile? = null, val measured: CorrectionFactorEstimate? = null, val sources: List<Source> = emptyList(), val testNights: List<TuningReading> = emptyList())
 
     private val prefs = context.getSharedPreferences("harmonic-tuning", Context.MODE_PRIVATE)
     private var known by mutableStateOf(Known())
@@ -68,7 +68,10 @@ class TuningRoundsLink internal constructor(
         val clock = HarmonicData.pumpClock(context)
         val ratioAt = { at: Instant -> captured?.profile?.carbRatioAt(at, clock, now()) }
         val measured = CorrectionFactorEstimate.of(record.readings(TuningSetting.CORRECTION_FACTOR), ratioAt)
-        return Known(captured, measured, SOURCES.mapNotNull { (source, name) -> source(record, source, name, measured != null, ratioAt) })
+        return Known(
+            captured, measured, SOURCES.mapNotNull { (source, name) -> source(record, source, name, measured != null, ratioAt) },
+            record.readings(TuningSetting.OVERNIGHT_BASAL).filter { it.counted }.mapNotNull { OvernightBasal.reading(it, ZoneId.systemDefault()) },
+        )
     }
 
     /** The readings kept from [source], with the middle one's value; not counted before a round has [measured] anything. Null when there are none. */
@@ -86,7 +89,7 @@ class TuningRoundsLink internal constructor(
 
     override val state: TuningState get() {
         said
-        val (captured, measured, sources) = known
+        val (captured, measured, sources, testNights) = known
         val programmed = captured?.profile?.segments.orEmpty().map {
             ProfileSegment(it.startMinute, (it.basalRate * 1000).roundToInt(), (it.carbRatio * 1000).roundToLong(), it.isf.roundToInt())
         }
@@ -95,7 +98,7 @@ class TuningRoundsLink internal constructor(
             programmed, measured?.estimate, measured?.tests?.size ?: 0, sources, measured?.let { suggestions(programmed, it, sources) }.orEmpty(),
             snoozes = said(SNOOZE).mapValues { (_, day) -> LocalDate.parse(day).plusDays(SNOOZE_DAYS) }.filterValues { today() < it },
             done = said(DONE).filterValues { it == captured?.capturedAt }.keys,
-            fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()),
+            fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()), testNights = testNights,
         )
     }
 

@@ -366,6 +366,21 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - A pre-bolus is never the round's own bolus.
   - The tighter gate on Overnight basal before an Overnight correction: the two latest counted Test nights, each with a small drift, and every overnight rate inside the range.
   - Carbs for a low within 5 hours of a round's own bolus are left out of Rescue carbs.
+- **2026-12-23, what (b) had to settle.** Connor, 2026-12-23: "you're just gonna build all of this and get it built, right?" He has not been shown these one by one. Each is the cautious choice; the numbers and reasons are in [ADR 223](../adr/adr-223-overnight-basal.md).
+  - **A temporary basal rate** at any time from Start on: the night is Spoiled, "Temporary basal". (coordinator)
+  - **Stopped basal** spoils it too, "Basal stopped": a suspend of his at any time from Start on; none at any time once the pump has said Control-IQ is off; or none for more than 15 minutes in all, whoever caused it, in the 2 hours before that. A shorter cut by Control-IQ is excused. Some good nights are lost by it. (coordinator)
+  - **Test nights from before a basal change** do not count toward the two for the gate. The basal is known to hold only for the hours those two measured. (coordinator)
+  - **A small drift** is up to 2.5 mg/dL an hour, either way. (design)
+  - **Not steady:** any half hour's mean over 15 mg/dL from the night's straight line. **No reading:** over 30 minutes without one, or a LOW or HIGH. (design)
+  - **No correction factor,** measured or on the pump: the night is Spoiled, "No correction factor". (design)
+  - **Several Sleep schedules:** of those that start tonight, between 6 PM and 3 AM, the last. While the pump never said what they are, or its clock is not known, there is no offer. Bedtime never runs past 3 AM. (design)
+  - **A Test night counts** as a carb-rise test does, ±34 % alone, and history's figure for as many of them as its own ± is worth. A night that is in both is one of the Test nights, and lowers what history counts for by its share of the nights; history's own figure still has it, so this is approximate. The suggestions stay the engine's. (design)
+  - **The low alert** keeps Start dark for Overnight basal too: off, "Off on pump"; not answered in 11 minutes, or the pump has no current reading of its own, "Unknown". It stands in amber where On board stands. The offer still shows. (design)
+  - **Swiping the offer away** is Dismiss. After a Start there is no other offer that night. (design)
+  - **The 30-minute watch** ends only at an answer given 30 minutes or more after the round went. (design)
+  - **A round whose record was lost** with the phone's power asks for Control-IQ silently, as a lapse does. (design) One whose own notes are lost goes on from its record, until the pump has said Control-IQ is on. (coordinator)
+  - **A bolus from before a lapse that comes to light after it** is something he did: it sounds then. (design)
+  - **Control-IQ first found off after 3 AM** is a lapse, not a round. (design)
 
 ## Build order
 Four work packages, the fourth in two parts that do not depend on each other. Each is for one agent.
@@ -390,6 +405,8 @@ Does not exist yet:
 - **A kept choice of Fast carbs** for each test.
 
 ### (b) The overnight basal round and its bedtime offer (#223)
+Built, but for its place on Now: the round's card and the offer's, the report's row and its slide-up, X, and Ends round on the buttons. Until those are, Ask to test at bedtime is left out of the app, so nothing is offered.
+
 Also makes what (c) and (d1) use: a round's card, steps, start panel, notification and report for any kind; the bedtime offer; the end of an overnight round; and the Bolus panel's Control-IQ Off.
 
 Depends on: (a), and now.md.
@@ -403,7 +420,7 @@ Does not exist yet:
 - **An estimate from test nights and everyday nights together,** with how much each counts. Today's comes from everyday history alone.
 - **How unsteady is Not steady,** and that reason for a spoiled round.
 
-Unsettled: a temporary basal rate, and the terms marked (b) below.
+Unsettled: nothing. Amendments has what (b) settled.
 
 ### (c) The carb-ratio round, and the held-back band (#224)
 Depends on: (a), (b) for the shared round, and now.md.
@@ -441,12 +458,8 @@ The estimate already holds weak readings to a quarter of a test and to no more t
 
 ### Unsettled, to set before building
 Each is for the package in brackets. None is to be guessed while building.
-- What a temporary basal rate does to a round (b, c, d1).
-- Not steady, and too many gaps, for a night (b, #223).
-- What counts as a small drift in a Test night (d1, #225), and whether a Test night from before a change of the overnight rate still counts toward the two (d1).
+- What a temporary basal rate does to a round (c, d1).
 - Not level, for an Overnight correction (d1) and at 3 hours for Carb ratio (c).
-- Bedtime with several Sleep schedules (b).
-- The weight of a Test night against Everyday nights (b).
 - How much the correction factor widens Carb ratio's band (c).
 - A round's own bolus canceled part way (c, d1).
 - How much a source has to disagree (d2, #222).
