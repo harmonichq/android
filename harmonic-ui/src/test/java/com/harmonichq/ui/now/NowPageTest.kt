@@ -173,6 +173,21 @@ class NowPageTest {
         assertTrue(pump.refreshes > asked.second)
     }
 
+    /** The app learns the pump is connected just after Now opens, and until then a read is not sent (#309). */
+    @Test
+    fun asSoonAsThePumpConnectsItsValuesAreRead() {
+        open(pumpStatus = connected().copy(connected = false))
+        rule.waitForIdle()
+        val asked = pump.refreshes
+        pump.status = connected()
+        rule.waitForIdle()
+        assertEquals(asked + 1, pump.refreshes)
+        // Not again until the minute is up, whatever else of the pump's changes.
+        pump.status = connected().copy(insulinLeft = 100)
+        rule.waitForIdle()
+        assertEquals(asked + 1, pump.refreshes)
+    }
+
     /** How many times the screen is built again while [act] runs. */
     private fun built(act: () -> Unit): Long {
         fun builds() = Recomposer.runningRecomposers.value.sumOf { it.changeCount }

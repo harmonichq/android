@@ -394,6 +394,17 @@ class CarbRiseTestTest {
         assertEquals(kept, rounds.record.value.readings.single())
     }
 
+    // The ledger's F9 (#162, #309).
+    @Test
+    @Config(sdk = [36])
+    fun `its notification is not folded with another`() {
+        assertTrue(start())
+        assertEquals(emptyList<Int>(), manager.countedForFolding())
+        assertEquals(1, manager.shown().size)
+        assertEquals(manager.shown(), manager.summaries())
+        assertTrue(manager.summariesStayOffTheWatch())
+    }
+
     @Test
     fun `its notification is no other's`() {
         fun titles() = manager.activeNotifications.map { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() }

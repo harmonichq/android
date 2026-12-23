@@ -297,7 +297,7 @@ object HarmonicSuggestions {
         if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app) || outside.roundRuns(app)) return null
         val live = lock.withLock { suggestions.take(suggestion.id, outside.now()) } ?: return null
         withContext(Dispatchers.Main) { show(app) }
-        NotificationManagerCompat.from(app).cancel(NOT_SENT_NOTIFICATION_ID)
+        StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
         val id = UUID.randomUUID().toString()
         val answer = withContext(Dispatchers.IO) { requests.bolus(id, outside.now().epochSecond, live.hundredths, 0) }
         val notSent = answer.outcome == Outcome.NOT_SENT
@@ -545,10 +545,22 @@ object HarmonicSuggestions {
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(app, 0, app.packageManager.getLaunchIntentForPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE))
-            .build()
-        NotificationManagerCompat.from(app).notify(NOT_SENT_NOTIFICATION_ID, n)
+            .setContentIntent(PendingIntent.getActivity(
+                app, NOT_SENT_NOTIFICATION_ID,
+                app.packageManager.getLaunchIntentForPackage(app.packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)?.putExtra(FROM_NOT_SENT, true) ?: Intent(),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+            .setDeleteIntent(cleared(app, Actions.NOT_SENT_CLEARED))
+        StandsAlone.post(app, NOT_SENT_NOTIFICATION_ID, n)
     }
+
+    /** Call it with what opened the app. A tap takes Not sent away without its delete intent, so its summary is taken away here. */
+    fun opened(app: Context, intent: Intent?) {
+        if (intent?.getBooleanExtra(FROM_NOT_SENT, false) == true) StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
+    }
+
+    private fun cleared(app: Context, what: String) =
+        PendingIntent.getBroadcast(app, what.hashCode(), Intent(app, Actions::class.java).setAction(what), PendingIntent.FLAG_IMMUTABLE)
 
     private fun action(app: Context, what: String, s: Suggestion) = PendingIntent.getBroadcast(
         app, what.hashCode(),
@@ -599,8 +611,7 @@ object HarmonicSuggestions {
     private fun showCarbs(app: Context, alert: Boolean = false) {
         val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.needed.lowest.roundToInt(), it.needed.lowInMinutes) }
         drawnCarbs = c
-        val nm = NotificationManagerCompat.from(app)
-        if (c == null) return nm.cancel(CARBS_NOTIFICATION_ID)
+        if (c == null) return StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val detail = listOfNotNull(c.lowest?.let { "Lowest ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
         val n = NotificationCompat.Builder(app, CHANNEL)
@@ -618,8 +629,8 @@ object HarmonicSuggestions {
                 Intent(app, Actions::class.java).setAction(Actions.DISMISS_CARBS).putExtra(Actions.ID, c.id),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ))
-            .build()
-        nm.notify(CARBS_NOTIFICATION_ID, n)
+            .setDeleteIntent(cleared(app, Actions.CARBS_CLEARED))
+        StandsAlone.post(app, CARBS_NOTIFICATION_ID, n)
     }
 
     /** One line of Carbs needed's record, beside the suggestions': what happened, the grams, and what they came from. */
@@ -669,9 +680,13 @@ object HarmonicSuggestions {
         scope?.launch { settled(app, lock.withLock { what() }) }
     }
 
-    /** The notification's Deliver and Dismiss. */
+    /** The notification's Deliver and Dismiss, and a notification of [StandsAlone]'s cleared by hand. */
     class Actions : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                CARBS_CLEARED -> return StandsAlone.cancel(context, CARBS_NOTIFICATION_ID)
+                NOT_SENT_CLEARED -> return StandsAlone.cancel(context, NOT_SENT_NOTIFICATION_ID)
+            }
             val id = intent.getStringExtra(ID) ?: return
             val s = Suggestion(id, intent.getIntExtra(HUNDREDTHS, 0), null, null)
             val pending = goAsync()
@@ -692,6 +707,8 @@ object HarmonicSuggestions {
             const val DELIVER = "com.harmonichq.android.suggestion.DELIVER"
             const val DISMISS = "com.harmonichq.android.suggestion.DISMISS"
             const val DISMISS_CARBS = "com.harmonichq.android.suggestion.DISMISS_CARBS"
+            const val CARBS_CLEARED = "com.harmonichq.android.suggestion.CARBS_CLEARED"
+            const val NOT_SENT_CLEARED = "com.harmonichq.android.suggestion.NOT_SENT_CLEARED"
             const val ID = "id"
             const val HUNDREDTHS = "hundredths"
         }
@@ -750,6 +767,8 @@ object HarmonicSuggestions {
     private const val NOTIFICATION_ID = 5301
     private const val CARBS_NOTIFICATION_ID = 5302
     private const val NOT_SENT_NOTIFICATION_ID = 5303
+    /** On the intent that opens the app from Not sent. */
+    private const val FROM_NOT_SENT = "from-not-sent"
     /** A Sleep answer older than this counts as none: with no answer, a suggestion is quiet. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
 }

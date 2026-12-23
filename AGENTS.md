@@ -64,7 +64,6 @@ This document summarizes the structure, design, and common workflows inside the 
   - `CommServiceCodes` values map to handler operations (start/stop, send command, cached command, pump finder, debug dumps, etc.). When adding new service actions, add enum cases and handle them in the relevant handler.
 - Bolus flow: `confirmBolusRequest` builds a signed payload stored in prefs, sends notifications for user confirmation, and eventually routes to `sendPumpCommBolusMessage`. `BolusNotificationBroadcastReceiver` listens for notification actions, validates signatures via `InitiateConfirmedBolusSerializer`, and forwards commands (or cancellation) to the pump.
 - `HistoryLogFetcher` coordinates background retrieval of pump history logs (with `LruCache`, concurrency control via coroutines + `Mutex`, and DB persistence).
-- `AppVersionCheck` scheduled via `checkForUpdatesTask` hits `https://versioncheck.controlx2.org` shortly after service start when the user allows update checks.
 - Service also listens to BLE state broadcasts, maintains a persistent notification summarizing pump status, and saves recent pump data into `DataClientState` (so a ControlX2 watch app, none of which ships here, could access last-known values via DataClient/SharedPreferences).
 
 ### Data persistence & DB layer
@@ -78,9 +77,8 @@ This document summarizes the structure, design, and common workflows inside the 
 
 ### Messaging helpers & utilities
 - `DataClientState` writes summarized pump data into the Wearable `DataClient` (key/value pairs) for ControlX2's Wear OS complications, which no longer ship here.
-- `AppVersionCheck/AppVersionInfo` handle version telemetry and update notifications.
+- `AppVersionInfo` holds the app's version for the debug HTTP API.
 - `ShouldLogToFile` gates file logging based on prefs.
-- `AppVersionCheck`, `VolleyQueue`, and network calls rely on the `android.permission.INTERNET` declared in the manifest.
 - `LaunchCommServiceBroadcastReceiver` exists as a stub (currently no-op) if you need to bootstrap the service from broadcast events (e.g., BOOT_COMPLETED).
 
 ## Messaging patterns & helper enums
@@ -95,9 +93,9 @@ This document summarizes the structure, design, and common workflows inside the 
 - ControlX2's Debug screen was removed with its other screens. Harmonic's problem report (Settings → Send a problem report) shares the logs; the debug HTTP API (`HttpDebugApiService`) stays.
 - `ShouldLogToFile` uses prefs to restrict which tags are persisted; keep tags consistent (e.g., `L:Messages`, `CommService`) to benefit from existing filters.
 
-## Versioning & update checks
+## Versioning
 - Build metadata is provided by the Paperwork plugin (`build_time`, `build_version`) and shown in the UI via `VersionInfo` components.
-- `AppVersionCheck` posts device metadata to the version server and notifies users via `NotificationCompat` if a newer build exists. Respect the `Prefs.checkForUpdates()` toggle before initiating network calls.
+- The app does not check for updates: ControlX2's check, which told its server about the phone and the pump, was removed (#309).
 
 ## Safety toggles & preferences
 - Insulin delivery (bolus) actions are disabled by default: `Prefs.insulinDeliveryActions()` must return true before bolus commands are forwarded. UI surfaces and notifications respect this, so any new insulin-affecting feature must check the same preference.

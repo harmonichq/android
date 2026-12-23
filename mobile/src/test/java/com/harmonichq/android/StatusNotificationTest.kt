@@ -261,6 +261,10 @@ class StatusNotificationTest {
         app.sendBroadcast(Intent(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED).putExtra(NotificationManager.EXTRA_BLOCKED_STATE, false))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, reposts)
+        // Android sends nothing when its own prompt is answered (#309).
+        StatusNotification.nowAllowed(app)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, reposts)
         stop()
     }
 }

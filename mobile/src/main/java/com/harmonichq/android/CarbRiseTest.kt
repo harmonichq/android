@@ -518,10 +518,9 @@ class CarbRiseTest internal constructor(
     // The notification
 
     private fun notify(t: Test?, r: RoundNow?, now: Instant) {
-        val nm = NotificationManagerCompat.from(context)
         if (t == null || r == null) {
             posted = null
-            return nm.cancel(NOTIFICATION_ID)
+            return StandsAlone.cancel(context, NOTIFICATION_ID)
         }
         if (r.notificationsOff) {
             // What it would have said, it says once they are on again.
@@ -552,8 +551,7 @@ class CarbRiseTest internal constructor(
                 if (done) addAction(0, "Done", action(Actions.DONE))
                 if (r.step == RoundStep.ControlIqOn) addAction(0, "Dismiss", action(Actions.DISMISS))
             }
-            .build()
-        nm.notify(NOTIFICATION_ID, n)
+        StandsAlone.post(context, NOTIFICATION_ID, n)
         posted = saying
         if (alert) keep(then)
     }

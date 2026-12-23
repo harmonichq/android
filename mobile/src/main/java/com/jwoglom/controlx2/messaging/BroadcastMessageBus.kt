@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
+import androidx.core.content.ContextCompat
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.messaging.ConnectionState
 import com.jwoglom.controlx2.shared.messaging.MessageBus
@@ -61,12 +61,9 @@ class BroadcastMessageBus(private val context: Context) : MessageBus {
         // Register receiver for messages from other processes
         val filter = IntentFilter(ACTION_MESSAGE)
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.applicationContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
-            } else {
-                @Suppress("UnspecifiedRegisterReceiverFlag")
-                context.applicationContext.registerReceiver(receiver, filter)
-            }
+            // Harmonic (#309): from this app only, since the bus carries pump commands. Before Android 13
+            // the sender must hold the app's own signature permission, which AndroidX declares.
+            ContextCompat.registerReceiver(context.applicationContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             Timber.v("BroadcastMessageBus receiver registered")
         } catch (e: Exception) {
             Timber.e(e, "Failed to register BroadcastMessageBus receiver")
