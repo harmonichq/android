@@ -118,10 +118,12 @@ data class CarbsLeft(val grams: Double, val reading: Instant)
 /** What the Bolus panel's compare step gets from [Suggestions.compare]. */
 sealed interface Comparison {
     /**
-     * [required] is the insulin for the panel's carbs, at [carbRatio], plus Still needed, in units. [figures] is what
+     * [required] is the insulin for the panel's carbs, at [carbRatio], plus [correction], in units, never under zero.
+     * [correction] is what the bolus rule needs without Still needed's floor, so it can be under zero; where [required]
+     * stops at zero it is cut to what the carbs leave, so the two still add up. [figures] is what
      * the bolus rule worked out, and [carbsOnBoard] the grams from earlier meals, without the panel's.
      */
-    data class Answer(val required: Double, val carbRatio: Double, val carbsOnBoard: Double, val figures: ForecastAnswer.Figures) : Comparison
+    data class Answer(val required: Double, val correction: Double, val carbRatio: Double, val carbsOnBoard: Double, val figures: ForecastAnswer.Figures) : Comparison
 
     /** There was nothing to work from: [why]. */
     data class Failed(val why: String) : Comparison
@@ -346,8 +348,8 @@ class Suggestions(
     }
 
     /**
-     * The Bolus panel's compare step (#123): Still needed now, as [read] works it out, plus the panel's
-     * [grams] at the carb ratio in force, whatever the switch, Sleep, a bolus busy or a pre-bolus
+     * The Bolus panel's compare step (#123): the panel's [grams] at the carb ratio in force, plus what [read]'s
+     * bolus rule needs now, under zero when more insulin is acting than that (#243), whatever the switch, Sleep, a bolus busy or a pre-bolus
      * pending say. The grams are only priced: the forecast and the carbs on board never see them. The
      * live suggestion, Carbs needed and [standing] are left as they were.
      */
@@ -367,7 +369,9 @@ class Suggestions(
         }
         val carbRatio = Scheduled.at(inputs.now, inputs.profile)?.carbRatio
         if (figures == null || carbsOnBoard == null || carbRatio == null) return Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
-        return Comparison.Answer(grams / carbRatio + figures.stillNeeded, carbRatio, carbsOnBoard, figures)
+        val forCarbs = grams / carbRatio
+        val correction = maxOf(figures.needed, -forCarbs)
+        return Comparison.Answer(forCarbs + correction, correction, carbRatio, carbsOnBoard, figures)
     }
 
     /** Carbs are needed while Carbs is [on], and none needed clears a dismissal. No [answer], or one that could not be worked out, keeps it. */

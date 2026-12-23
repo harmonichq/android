@@ -285,26 +285,18 @@ private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
             warning = off && (q.bloodSugar ?: NowModel.LOW_UNDER) < NowModel.LOW_UNDER,
         ),
         waiting,
-        a?.stillNeeded?.let { DosePart(signed(it), harmonicsReasons(a, "target ${a.target}".takeIf { !oneTarget })) },
+        a?.correction?.let { DosePart(signed(it), harmonicsReasons(a, "target ${a.target}".takeIf { !oneTarget })) },
     )
     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Meta)
     PartRow("Insulin", null, DosePart(NowModel.hundredths(panels.calculated)), waiting, a?.required?.let { DosePart(NowModel.hundredths(it)) })
 }
 
 /** What Harmonic's correction comes from: the forecast's lowest point, its own [target] if it needs saying, and the bolus insulin acting. */
-private fun harmonicsReasons(a: HarmonicAnswer, target: String?): List<String> {
-    val acting = a.bolusInsulinActing?.takeIf { it > 0 }?.let { "${NowModel.hundredths(it)} acting" }
-    return listOfNotNull(
-        a.lowest?.let { "${mgdlText(it)} at lowest" },
-        target,
-        when {
-            a.stillNeeded != 0 -> acting?.let { "less $it" }
-            // It covers all that the lowest point calls for, so it is not a sum he can follow to 0.00.
-            a.lowest != null && a.target != null && a.lowest > a.target -> acting
-            else -> null
-        },
-    )
-}
+private fun harmonicsReasons(a: HarmonicAnswer, target: String?) = listOfNotNull(
+    a.lowest?.let { "${mgdlText(it)} at lowest" },
+    target,
+    a.bolusInsulinActing?.takeIf { it > 0 }?.let { "less ${NowModel.hundredths(it)} acting" },
+)
 
 /** The two value columns of [AddsUp]: "less 2.40 on board" fits the pump's on one line. */
 private val PumpPart = 112.dp

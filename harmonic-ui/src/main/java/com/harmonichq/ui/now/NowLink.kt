@@ -270,8 +270,8 @@ sealed interface ForecastNow {
  * Harmonic's own answer as the Bolus panel's compare step shows it (#123, #190). [id] names the whole
  * answer, which the app keeps with a bolus sent after it. [bloodSugar] is the one it was worked out from
  * and [lowest] the lowest point of Harmonic's forecast, mg/dL, and [target] the one it aims at;
- * [bolusInsulinActing], [stillNeeded] and [required], the panel's carbs at the carb ratio plus
- * [stillNeeded], are hundredths; [carbsOnBoard] is from earlier meals, whole grams. [error] is set, and the rest null, when it could not be worked out. Display only: none of
+ * [bolusInsulinActing], [correction], which can be under 0, and [required], the panel's carbs at the carb
+ * ratio plus [correction], are hundredths; [carbsOnBoard] is from earlier meals, whole grams. [error] is set, and the rest null, when it could not be worked out. Display only: none of
  * it is ever a dose.
  */
 data class HarmonicAnswer(
@@ -281,12 +281,12 @@ data class HarmonicAnswer(
     val bolusInsulinActing: Int? = null,
     val carbsOnBoard: Int? = null,
     val required: Int? = null,
-    val stillNeeded: Int? = null,
+    val correction: Int? = null,
     val target: Int? = null,
     val error: String? = null,
 ) {
     /** The part of [required] for the panel's carbs, so that the two parts shown add up to it. */
-    val forCarbs get() = if (required != null && stillNeeded != null) required - stillNeeded else null
+    val forCarbs get() = if (required != null && correction != null) required - correction else null
 }
 
 /**

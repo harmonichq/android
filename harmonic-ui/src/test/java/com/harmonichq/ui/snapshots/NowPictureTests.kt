@@ -213,8 +213,8 @@ class NowPictureTests {
         bolus()
         next()
     }
-    /** The insulin acting covers all that the lowest point calls for. */
-    @Test fun compare_harmonicNoCorrection() = now(high(), pumpHigh) { link ->
+    /** More insulin is acting than the lowest point calls for. */
+    @Test fun compare_harmonicNegative() = now(high(), pumpHigh) { link ->
         link.harmonic = { adding(212, lowest = 118, acting = 55) }
         bolus()
         next()

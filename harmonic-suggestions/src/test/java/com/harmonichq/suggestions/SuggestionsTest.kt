@@ -541,24 +541,43 @@ class SuggestionsTest {
 
     private fun compared(m: Moment, grams: Int = 0) = s.compare(m, grams) as Comparison.Answer
 
-    private fun stillNeeded(units: Double) { forecast = { ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures.copy(stillNeeded = units)) } }
+    private fun needs(units: Double) { forecast = { ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures.copy(needed = units)) } }
 
     /** The Bolus panel's compare step (#123, #190): 45 g at 9 g to the unit is 5.00 U, and 1.25 U is still needed. */
     @Test fun theCompareStepIsThePanelsCarbsAtTheCarbRatioPlusStillNeeded() {
-        stillNeeded(1.25)
+        needs(1.25)
         val answer = compared(moment(inputs = priced), grams = 45)
         assertEquals(6.25, answer.required, 1e-9)
         assertEquals(9.0, answer.carbRatio, 0.0)
-        assertEquals(figures.copy(stillNeeded = 1.25), answer.figures)
+        assertEquals(figures.copy(needed = 1.25), answer.figures)
     }
 
     @Test fun theCompareStepWithNoCarbsIsStillNeededAlone() {
-        stillNeeded(1.25)
+        needs(1.25)
         assertEquals(1.25, compared(moment(inputs = priced), grams = 0).required, 0.0)
     }
 
+    /** More insulin acting than the lowest point calls for comes off the carbs (#243). Still needed stays 0. */
+    @Test fun theCompareStepsCorrectionGoesUnderZero() {
+        needs(-0.75)
+        val answer = compared(moment(inputs = priced), grams = 45)
+        assertEquals(-0.75, answer.correction, 1e-9)
+        assertEquals(4.25, answer.required, 1e-9)
+        assertEquals(0.0, answer.figures.stillNeeded, 0.0)
+    }
+
+    @Test fun theCompareStepsTotalStopsAtZeroAndItsCorrectionIsCutToTheCarbs() {
+        needs(-8.0)
+        val answer = compared(moment(inputs = priced), grams = 45)
+        assertEquals(0.0, answer.required, 0.0)
+        assertEquals(-5.0, answer.correction, 1e-9)
+        val noCarbs = compared(moment(inputs = priced), grams = 0)
+        assertEquals(0.0, noCarbs.required, 0.0)
+        assertEquals(0.0, noCarbs.correction, 0.0)
+    }
+
     @Test fun theCompareStepWithNothingStillNeededIsTheCarbsAlone() {
-        stillNeeded(0.0)
+        needs(0.0)
         assertEquals(5.0, compared(moment(inputs = priced), grams = 45).required, 1e-9)
     }
 

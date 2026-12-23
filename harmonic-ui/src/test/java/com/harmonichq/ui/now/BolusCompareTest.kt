@@ -127,25 +127,28 @@ class BolusCompareTest {
         assertEquals(45 to 212, kept.quote.carbs to kept.quote.bloodSugar)
     }
 
+    /** 118 calls for 0.24 and 0.55 is acting: 0.31 comes off the 4.50 for the carbs. The dose box is the pump's as ever. */
     @Test
-    fun insulinActingThatCoversHarmonicsCorrectionLeavesTheCarbs() {
+    fun moreInsulinActingThanTheLowestPointCallsForComesOffHarmonicsCarbs() {
         val link = open()
         link.harmonic = { adding(212, lowest = 118, acting = 55) }
         compare()
-        rule.onNodeWithText("0.00 U").assertIsDisplayed()
+        rule.onNodeWithText("− 0.31 U").assertIsDisplayed()
+        rule.onNodeWithText("4.19 U").assertIsDisplayed()
         rule.onNodeWithText("118 at lowest").assertIsDisplayed()
-        rule.onNodeWithText("0.55 acting").assertIsDisplayed()
-        // Both columns' carbs, and Harmonic's dose.
-        rule.onAllNodesWithText("4.50 U").assertCountEquals(3)
+        rule.onNodeWithText("less 0.55 acting").assertIsDisplayed()
+        rule.onAllNodesWithText("4.50 U").assertCountEquals(2)
+        field("Bolus").assert(hasText("6.70"))
     }
 
     @Test
-    fun aLowestPointUnderTargetSaysNothingOfInsulin() {
+    fun harmonicsTotalStopsAtZeroAndTheColumnStillAddsUp() {
         val link = open()
-        link.harmonic = { adding(212, lowest = 84, acting = 55) }
+        link.harmonic = { adding(212, lowest = 60, acting = 400) }
         compare()
-        rule.onNodeWithText("84 at lowest").assertIsDisplayed()
-        rule.onNodeWithText("acting", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("− 4.50 U").assertIsDisplayed()
+        rule.onNodeWithText("0.00 U").assertIsDisplayed()
+        field("Bolus").assert(hasText("6.70"))
     }
 
     @Test

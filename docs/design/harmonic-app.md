@@ -199,11 +199,13 @@ The compare step of a bolus: Carbs plus Correction equals Insulin, in units, Pum
 - **Carbs**, over the grams entered. Pump: the calculator's units for them. Harmonic: the same grams over the carb ratio.
 - **Correction**, over "target 110". Its sign is shown.
   - Pump: Blood sugar plus On board, exactly as the recap has them. Under it "212 now" and "less 2.40 on board", which is only what the calculator took off, so it can be under Now's On board. With Correction off, 0.00 U over "off", red below 70.
-  - Harmonic: Still needed. Under it "168 at lowest", the lowest point of the forecast from 5 to 120 minutes, and "less 0.65 acting", the bolus insulin acting. When that covers the whole correction, "0.55 acting". When the lowest point is not over target, nothing about insulin.
+  - Harmonic: the lowest point of the forecast from 5 to 120 minutes, less target, over the correction factor, less the bolus insulin acting. It goes under zero when more is acting than that calls for (amended below). Under it "168 at lowest" and "less 0.65 acting".
 - **Insulin**, under a line: the dose offered, and Harmonic's.
-- The two parts add up to the total in every column, rounding included.
+- The two parts add up to the total in every column, rounding included. A total stops at 0.00 U; the correction is then cut to what the carbs leave.
 - Not shown: carbs on board, which Harmonic's dose does not use, and "heading to": the figure is the lowest point, and the forecast does not count the carbs just entered.
-- **Not final:** that Harmonic's correction never goes below 0.00 U. Connor asked why on 2026-12-23.
+- Only this panel's figure goes under zero. Suggested boluses, Still needed on its card and the Forecast page (never under 0.00), Carbs needed and the dose in the box are as they were.
+- Amended 2026-12-23, relayed by the coordinator: Connor asked why Harmonic's correction never went below zero, as `bc6-adds-up.png` drew it in 2 and 3, and answered "Let it go negative". Picture: `mockups/now/bc8-negative-correction.png`, which replaces those two.
+- A pre-bolus and a Finish keep the four rows, and their "required" is this same total.
 - The builder's calls, not Connor's: a blood sugar he typed, or a reading that is old, reads "blood sugar 212", not "212 now"; with none, the pump's says "no blood sugar"; if the two targets differ, each column gives its own.
 - Words: Carbs, Correction, Insulin, target, now, at lowest, less, on board, acting, off, blood sugar, no blood sugar.
 

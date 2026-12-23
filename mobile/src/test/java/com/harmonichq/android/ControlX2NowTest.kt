@@ -95,7 +95,7 @@ class ControlX2NowTest {
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and 0.60 U still needed, from 212 going down to 168, with 1.12 U acting and 12 g on board. */
     private val answer = Comparison.Answer(
-        required = 5.1, carbRatio = 10.0, carbsOnBoard = 12.0,
+        required = 5.1, correction = 0.6, carbRatio = 10.0, carbsOnBoard = 12.0,
         figures = ForecastAnswer.Figures(168.0, 0.6, 1.12, listOf(200.0, 168.0), 212.0, 110.0, 34.0, atMaxOnBoard = false, bolusWait = false),
     )
 
@@ -311,7 +311,7 @@ class ControlX2NowTest {
     fun harmonicsAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
         val shown = now.askHarmonic(45)
         assertEquals("it is asked with the panel's carbs", listOf(45), askedGrams)
-        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 510, stillNeeded = 60, target = 110), shown)
+        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 510, correction = 60, target = 110), shown)
     }
 
     /** No answer is said in the words of the Forecast page, and no number comes with it. */
@@ -347,11 +347,23 @@ class ControlX2NowTest {
         assertEquals(listOf(45, 212, 670, 450, 300, -80), listOf("carbs", "bloodSugar", "hundredths", "forCarbs", "forBloodSugar", "onBoard").map(quote::getInt))
         val h = line.getJSONObject("harmonic")
         assertEquals(
-            listOf(5.1, 10.0, 12.0, 168.0, 0.6, 1.12, 212.0, 110.0, 34.0),
-            listOf("required", "carbRatio", "carbsOnBoard", "lowest", "stillNeeded", "bolusInsulinActing", "bloodSugar", "target", "correctionFactor").map(h::getDouble),
+            listOf(5.1, 0.6, 10.0, 12.0, 168.0, 0.6, 1.12, 212.0, 110.0, 34.0),
+            listOf("required", "correction", "carbRatio", "carbsOnBoard", "lowest", "stillNeeded", "bolusInsulinActing", "bloodSugar", "target", "correctionFactor").map(h::getDouble),
         )
         assertEquals("[200,168]", h.getJSONArray("line").toString())
         assertFalse("nothing named for oref0", line.toString().contains("oref0"))
+    }
+
+    /** More insulin acting than the lowest point calls for (#243): the correction is kept under zero, beside Still needed at 0. */
+    @Test
+    fun aCorrectionUnderZeroIsShownAndKeptAndStillNeededStaysAtZero() = runBlocking {
+        harmonic = { answer.copy(required = 4.19, correction = -0.31, figures = answer.figures.copy(needed = -0.31)) }
+        val shown = now.askHarmonic(45)
+        assertEquals(listOf(419, -31, 450), listOf(shown.required, shown.correction, shown.forCarbs))
+        now.bolus(670, 45, compared(shown))
+        val h = kept.single().getJSONObject("harmonic")
+        assertEquals(listOf(4.19, -0.31, 0.0), listOf("required", "correction", "stillNeeded").map(h::getDouble))
+        assertEquals(670, kept.single().getInt("offered"))
     }
 
     /** Only the last few whole answers are kept: a panel left open past them still keeps what it showed. */
@@ -363,7 +375,7 @@ class ControlX2NowTest {
         val h = kept.single().getJSONObject("harmonic")
         assertEquals(
             listOf(5.1, 0.6, 110.0, 12.0, 168.0, 1.12, 212.0),
-            listOf("required", "stillNeeded", "target", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
+            listOf("required", "correction", "target", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
         )
     }
 
@@ -442,7 +454,7 @@ class ControlX2NowTest {
 
     /** Made up: 24 points falling from 230.4 to the lowest, 163.6. */
     private val figures = ForecastAnswer.Figures(
-        lowest = 163.6, stillNeeded = 0.896, bolusInsulinActing = 0.704, line = List(23) { 230.4 - it } + 163.6,
+        lowest = 163.6, needed = 0.896, bolusInsulinActing = 0.704, line = List(23) { 230.4 - it } + 163.6,
         bloodSugar = 187.7, target = 100.0, correctionFactor = 39.6, atMaxOnBoard = false, bolusWait = false,
     )
 
@@ -467,6 +479,13 @@ class ControlX2NowTest {
         boluses.turnBoluses(false)
         now.refresh()
         assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.forecast as ForecastNow.Answer).quiet)
+    }
+
+    /** Only the Bolus panel's comparison goes under zero (#243). */
+    @Test
+    fun stillNeededOnTheForecastPageIsNeverUnderZero() {
+        val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures.copy(needed = -0.31)))) as ForecastNow.Answer
+        assertEquals(0, a.stillNeeded)
     }
 
     /** No amount shows from Start until Control-IQ is on again (#221); carbs needed do. */
