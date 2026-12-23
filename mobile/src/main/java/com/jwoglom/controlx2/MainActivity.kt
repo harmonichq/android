@@ -16,7 +16,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.harmonichq.android.ControlX2Now
@@ -260,10 +259,23 @@ class MainActivity : ComponentActivity() {
         } else if (!hasCommServicePermissions()) {
             Timber.i("commService not started because required permissions are not granted yet")
             startBTPermissionsCheck()
+        } else if (shouldAskForNotifications()) {
+            // Harmonic (#309): the service starts whatever the answer, and its notification shows if it is yes.
+            launchNotificationPermissionRequest { startCommServiceWithPreconditions() }
         } else {
             startCommService()
         }
     }
+
+    /**
+     * Harmonic (#309): Android's own prompt, once, after the Bluetooth ones. ControlX2's setup screens asked
+     * for it, and they are gone. Kept in a file of its own that a new phone does not get, so it asks there.
+     */
+    private val askedForNotifications by lazy { getSharedPreferences("harmonic-asked", MODE_PRIVATE) }
+
+    private fun shouldAskForNotifications() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+        !askedForNotifications.getBoolean("notifications", false)
 
     private fun hasCommServicePermissions(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -495,7 +507,8 @@ class MainActivity : ComponentActivity() {
     private fun handleMessageReceived(path: String, data: ByteArray, sourceNodeId: String) {
         // Harmonic: pump messages are already logged under L:Messages; logging each payload again costs battery.
         if (!path.startsWith(MessagePaths.PREFIX_FROM_PUMP)) {
-            Timber.i("phone messageReceived: $path: ${String(data)} from $sourceNodeId")
+            // Harmonic (#309): the pairing code is never logged.
+            Timber.i("phone messageReceived: $path: ${if (path == MessagePaths.TO_SERVER_SET_PAIRING_CODE) "" else String(data)} from $sourceNodeId")
         }
         val inInitialSetupFlow = !Prefs(applicationContext).pumpSetupComplete() || !Prefs(applicationContext).appSetupComplete()
         when (path) {
@@ -593,7 +606,6 @@ class MainActivity : ComponentActivity() {
 
             MessagePaths.TO_SERVER_SET_PAIRING_CODE -> {
                 val pairingCodeText = String(data)
-                Toast.makeText(applicationContext, "Set pairing code: $pairingCodeText", Toast.LENGTH_SHORT).show()
                 when (dataStore.pumpSetupStage.value) {
                     PumpSetupStage.WAITING_PUMP_FINDER_CLEANUP -> {
                         Prefs(applicationContext).setPumpFinderServiceEnabled(false)
@@ -662,7 +674,7 @@ class MainActivity : ComponentActivity() {
             }
 
             MessagePaths.FROM_PUMP_INVALID_PAIRING_CODE -> {
-                Timber.w("invalid-pairing-code with code: ${PumpState.getPairingCode(applicationContext)}")
+                Timber.w("invalid-pairing-code")
                 PumpState.setPairingCode(applicationContext, "")
                 dataStore.pumpSetupStage.value = dataStore.pumpSetupStage.value?.nextStage(PumpSetupStage.PUMPX2_INVALID_PAIRING_CODE)
                 sendMessage(MessagePaths.TO_SERVER_STOP_COMM, "invalid_pairing_code".toByteArray())
@@ -1232,6 +1244,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted: Boolean ->
         notificationPermissionRequestInFlight = false
+        askedForNotifications.edit().putBoolean("notifications", true).apply() // Harmonic (#309)
         val callback = requestNotificationCallback
         requestNotificationCallback = {}
         callback(isGranted)

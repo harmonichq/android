@@ -67,8 +67,15 @@ class StatusNotification(
             .setSilent(true)
             .setLocalOnly(true)
             .setOngoing(true)
+            .setGroup(StandsAlone.group(ID))
             .build()
     }
+
+    /** Call it each time the service has posted [notification]: it keeps Android from folding it with a suggestion. */
+    fun posted(notification: Notification) = StandsAlone.summary(context, ID, CHANNEL, notification.contentIntent)
+
+    /** Call it when the service ends, which takes its notification away. */
+    fun ended() = StandsAlone.cancelSummary(context, ID)
 
     // The last charts and sparklines drawn, both themes', and what they show: reused while that is unchanged, so
     // an On board or connection change, or the theme changing, posts without drawing them.

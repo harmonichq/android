@@ -47,6 +47,16 @@ class DebugLogFileTest {
         assertTrue(pumpx2Log.readText().contains(",L:Messages,${Log.DEBUG},from the pump,"))
     }
 
+    // Harmonic (#309): what PumpX2 logs as it pairs, with made-up values.
+    @Test fun thePairingCodeIsLeftOut() {
+        Timber.tag("TandemPump").i("PUMP-PAIR(LONG_16CHAR, aaaa-bbbb-cccc-dddd)")
+        Timber.tag("L:TandemPump").i("PUMP-PAIR(SHORT_6CHAR, CONFIRM, pairingCode=000111, derivedSecret=00ff00ff)")
+        for (text in listOf(log.readText(), pumpx2Log.readText())) {
+            assertTrue(text.contains("PUMP-PAIR([removed])"))
+            for (secret in listOf("aaaa", "000111", "00ff00ff")) assertFalse(text.contains(secret))
+        }
+    }
+
     @Test fun aFileCutToItsCapKeepsTakingLines() {
         Timber.tag("CommService").w("x".repeat(cap))
         assertEquals(cap.toLong(), log.length())

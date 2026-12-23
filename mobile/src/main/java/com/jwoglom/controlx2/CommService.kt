@@ -56,7 +56,6 @@ import com.jwoglom.controlx2.shared.util.registerAppReloadShutdownHook
 import com.jwoglom.controlx2.shared.util.setupTimber
 import com.jwoglom.controlx2.shared.util.triggerAppReload
 import com.jwoglom.controlx2.shared.util.unregisterAppReloadShutdownHook
-import com.jwoglom.controlx2.util.AppVersionCheck
 import com.jwoglom.pumpx2.pump.PumpState
 import com.jwoglom.pumpx2.pump.messages.bluetooth.Characteristic
 import com.jwoglom.pumpx2.pump.messages.builders.CurrentBatteryRequestBuilder
@@ -210,13 +209,6 @@ class CommService : Service(), CommServiceCallbacks {
         return pumpCommHandler?.currentSession
     }
 
-    private val checkForUpdatesDelayMs: Long = 1000 * 30 // 30 seconds
-    private var checkForUpdatesTask: Runnable = Runnable {
-        if (Prefs(applicationContext).checkForUpdates()) {
-            AppVersionCheck(applicationContext)
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         postedFontScale = resources.configuration.fontScale
@@ -321,7 +313,6 @@ class CommService : Service(), CommServiceCallbacks {
             pumpCommHandler = PumpCommHandler(serviceLooper!!, this)
 
             pumpCommHandler?.postDelayed(periodicUpdateTask, periodicUpdateIntervalMs)
-            pumpCommHandler?.postDelayed(checkForUpdatesTask, checkForUpdatesDelayMs)
         }
 
 
@@ -335,7 +326,8 @@ class CommService : Service(), CommServiceCallbacks {
     internal fun handleMessageReceived(path: String, data: ByteArray, sourceNodeId: String) {
         // Ignore noisy loopback logs for pump-originated broadcasts.
         if (!path.startsWith(MessagePaths.PREFIX_FROM_PUMP)) {
-            Timber.d("service messageReceived: $path ${String(data)} from $sourceNodeId")
+            // Harmonic (#309): the pairing code is never logged.
+            Timber.d("service messageReceived: $path ${if (path == MessagePaths.TO_SERVER_SET_PAIRING_CODE) "" else String(data)} from $sourceNodeId")
         }
         httpDebugApiService?.onMessagingReceived(path, data, sourceNodeId)
         if (!HarmonicBolus.controlX2MayRun(applicationContext, path, data)) return // Harmonic (#7)
@@ -377,7 +369,6 @@ class CommService : Service(), CommServiceCallbacks {
                     Timber.i("stop-pump-finder-next: filterToMac=$filterToMac pairingCodeType=$pairingCodeType")
 
                     pumpCommHandler?.postDelayed(periodicUpdateTask, periodicUpdateIntervalMs)
-                    pumpCommHandler?.postDelayed(checkForUpdatesTask, checkForUpdatesDelayMs)
                     sendInitPumpComm(pairingCodeTypeEnum, filterToMac)
                     sendWearCommMessage(MessagePaths.TO_SERVER_COMM_STARTED, "".toByteArray())
                 }
@@ -695,7 +686,9 @@ class CommService : Service(), CommServiceCallbacks {
         // Harmonic (#137): the reading as Now shows it, On board and the chart.
         val glance = statusNotification.glance(currentPumpData.iobUnits, pumpConnected)
         if (glance.key == postedNotification) return
-        if (startForegroundWrapped(1, statusNotification.build(glance, createNotification()))) {
+        val notification = statusNotification.build(glance, createNotification())
+        if (startForegroundWrapped(1, notification)) {
+            statusNotification.posted(notification) // Harmonic (#309)
             postedNotification = glance.key
             Timber.i("Standing notification posted")
         }
@@ -917,6 +910,7 @@ class CommService : Service(), CommServiceCallbacks {
         stopStatusReposts()
         stopScreenOn()
         stopDismissedReposts()
+        statusNotification.ended() // Harmonic (#309)
         pumpCommHandler?.stopHistoryLogSyncWorker()
         pumpCommHandler?.apply { post { stopReconnecting() } }
         scope.cancel()

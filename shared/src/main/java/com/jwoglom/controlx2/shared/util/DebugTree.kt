@@ -46,6 +46,9 @@ class DebugTree(
         }
     }
     override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+        // Harmonic (#309): PumpX2 logs the pairing code, and the secret made from it, on these lines.
+        @Suppress("NAME_SHADOWING")
+        val message = if ("PUMP-PAIR(" in message) "PUMP-PAIR([removed])" else message
         // HACK: a bug in timber / Android 13 does not properly notify for characteristic write failures
         if (tag == "BluetoothPeripheral") {
             if (message.startsWith(failedForCharacteristicMsg)) {

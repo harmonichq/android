@@ -607,6 +607,44 @@ class HarmonicSuggestionsTest {
         }
     }
 
+    // The ledger's F9 (#162, #309): Android 16 folds two that share no group with a summary.
+    @Test @Config(sdk = [36]) fun `the suggestion, Carbs needed and Not sent are not folded together`() {
+        refuses = true
+        reading()
+        assertNull(dose!!.group)
+        press(dose!!, "Deliver")
+        until("Not sent said") { notSent != null }
+        assertEquals("only the suggestion, left as the watch has always had it", listOf(5301), manager.countedForFolding())
+        assertEquals(listOf("Deliver", "Dismiss"), dose!!.actions.map { it.title.toString() })
+        assertEquals(listOf(5301, 5302, 5303), manager.shown())
+        assertEquals(listOf(5302, 5303), manager.summaries())
+        assertTrue(manager.summariesStayOffTheWatch())
+
+        press(carbs!!, "Dismiss")
+        until("Carbs needed gone") { carbs == null }
+        assertEquals(listOf(5303), manager.summaries())
+        refuses = false
+        press(dose!!, "Deliver")
+        until("sent the second time") { bolusesSent.size == 2 && dose == null }
+        assertEquals(emptyList<Int>(), manager.shown())
+        assertEquals(emptyList<Int>(), manager.summaries())
+    }
+
+    @Test @Config(sdk = [36]) fun `cleared by hand, Carbs needed and Not sent take their summaries with them`() {
+        refuses = true
+        reading()
+        press(dose!!, "Deliver")
+        until("Not sent said") { notSent != null }
+        // Android calls these when it has taken the notification away.
+        carbs!!.deleteIntent.send()
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf(5303), manager.summaries())
+        notSent!!.deleteIntent.send()
+        ShadowLooper.idleMainLooper()
+        assertEquals(emptyList<Int>(), manager.summaries())
+        assertNotNull("clearing them leaves the suggestion", dose)
+    }
+
     /** The ledger's F21 (#162): a refused bolus is said, and the suggestion is still his to deliver. */
     @Test fun `a refused Deliver on the notification says Not sent and keeps the suggestion`() {
         refuses = true

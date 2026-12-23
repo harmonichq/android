@@ -439,7 +439,7 @@ class PumpCommHandler(
                 challengeBytes = PumpMessageSerializer.toBytes(centralChallengeResponse)
             }
             PumpState.getPairingCode(context)?.let {
-                Timber.i("Pairing with saved code: $it centralChallenge: $centralChallengeResponse")
+                Timber.i("Pairing with saved code, centralChallenge: $centralChallengeResponse")
                 pair(peripheral, centralChallengeResponse, it)
                 callbacks.sendWearCommMessage(MessagePaths.FROM_PUMP_ENTERED_PAIRING_CODE, challengeBytes)
             } ?: run {

@@ -295,6 +295,33 @@ class CommServiceIntegrationTest {
         assertEquals(0, ShadowToast.shownToastCount())
     }
 
+    // Harmonic (#309): ControlX2 told its own server about the phone and the pump half a minute after each start.
+    @Test
+    fun service_contactsNoServerOfControlX2s() {
+        startServiceNormal()
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMinutes(2))
+        assertFalse("ControlX2's update check is still here", runCatching { Class.forName("com.jwoglom.controlx2.util.AppVersionCheckKt") }.isSuccess)
+        assertFalse("Volley, which only that check used, is still here", runCatching { Class.forName("com.android.volley.toolbox.Volley") }.isSuccess)
+    }
+
+    // Harmonic (#309): the pairing code is never logged.
+    @Test
+    fun pairingCode_isNotLogged() {
+        val logged = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val tree = object : timber.log.Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { logged.add(message) }
+        }
+        startServiceNormal()
+        timber.log.Timber.plant(tree)
+        try {
+            sendMessage(MessagePaths.TO_SERVER_SET_PAIRING_CODE, "000111")
+        } finally {
+            timber.log.Timber.uproot(tree)
+        }
+        assertTrue(logged.toString(), logged.any { MessagePaths.TO_SERVER_SET_PAIRING_CODE in it })
+        assertFalse(logged.toString(), logged.any { "000111" in it })
+    }
+
     // Harmonic: swiping the app away from recents must not end the service,
     // or Dexcom readings, the pump link and the watch stop until it is reopened.
     @Test
@@ -395,6 +422,25 @@ class CommServiceIntegrationTest {
         again.deleteIntent.send()
         shadowOf(Looper.getMainLooper()).idle()
         assertNotSame("Not posted again after a second swipe", again, shadowOf(service).lastForegroundNotification)
+    }
+
+    // Harmonic (#309): Android 16 folds it with a suggestion unless its group has a summary, which goes when it does.
+    @Test
+    @Config(sdk = [36])
+    fun notification_hasItsOwnGroupUntilTheServiceEnds() {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        fun summaries() = manager.activeNotifications.map { it.notification }.filter { it.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0 }
+        keepReading(3)
+        startServiceNormal()
+        val posted = shadowOf(service).lastForegroundNotification
+        assertNotNull(posted.group)
+        assertEquals(listOf(posted.group), summaries().map { it.group })
+        assertTrue("Garmin Connect would send it to the watch", summaries().single().priority < android.app.Notification.PRIORITY_HIGH)
+        posted.deleteIntent.send()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Not posted again after a swipe", 1, summaries().size)
+        serviceController.destroy()
+        assertEquals(0, summaries().size)
     }
 
     // Harmonic (#137): made-up readings, kept as the pump's, [agoMin] minutes before the phone's clock.
@@ -942,7 +988,6 @@ class CommServiceIntegrationTest {
         // The process's own, which Robolectric keeps across tests.
         com.harmonichq.android.ControlIqWatch::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, null)
         val watch = com.harmonichq.android.ControlIqWatch.of(context)
-        Prefs(context).setCheckForUpdates(false)
         startServiceAndConnectPump()
         val asks = com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQInfoV2Request().opCode()
         fun asked(times: Int) = verify(exactly = times, timeout = if (times > 0) 30_000 else 0) { mockPeripheral.writeCharacteristic(any(), any(), match { it.size > 2 && it[2] == asks }, any()) }
@@ -975,7 +1020,6 @@ class CommServiceIntegrationTest {
         listOf(com.harmonichq.android.ControlIqWatch::class.java, com.harmonichq.android.TuningRounds::class.java)
             .forEach { it.getDeclaredField("instance").apply { isAccessible = true }.set(null, null) }
         val rounds = com.harmonichq.android.TuningRounds.of(context)
-        Prefs(context).setCheckForUpdates(false)
         startServiceAndConnectPump()
         capturedPump!!.onReceiveMessage(mockPeripheral, com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response(false, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0))
         kotlinx.coroutines.runBlocking { rounds.start(com.harmonichq.android.RoundKind.OVERNIGHT_BASAL) }
@@ -990,7 +1034,6 @@ class CommServiceIntegrationTest {
     fun tuningRound_endedWhileTheAppWasAway_endsAsTheServiceStarts() {
         listOf(com.harmonichq.android.ControlIqWatch::class.java, com.harmonichq.android.TuningRounds::class.java)
             .forEach { it.getDeclaredField("instance").apply { isAccessible = true }.set(null, null) }
-        Prefs(context).setCheckForUpdates(false)
         val start = Instant.now().minusSeconds(3600).toEpochMilli()
         com.harmonichq.android.TuningRounds.file(context).apply { parentFile!!.mkdirs() }
             .writeText("{\"kind\":\"started\",\"id\":\"r\",\"round\":\"OVERNIGHT_BASAL\",\"t\":$start}\n")

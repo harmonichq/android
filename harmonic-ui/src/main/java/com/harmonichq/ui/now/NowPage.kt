@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,6 +103,7 @@ import com.harmonichq.ui.tuning.RoundPart
 import com.harmonichq.ui.tuning.TEST_TONIGHT
 import com.harmonichq.ui.tuning.color
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 /** The chart's hours. */
 private val HOURS = listOf(3, 6, 12, 24)
@@ -122,9 +124,12 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(pump, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                pump.refresh(profile = false)
-                delay(60_000)
+            // And as soon as the pump connects: until then there is nothing to read (#309).
+            snapshotFlow { pump.status.connected }.collectLatest {
+                while (true) {
+                    pump.refresh(profile = false)
+                    delay(60_000)
+                }
             }
         }
     }
