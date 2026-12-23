@@ -51,7 +51,6 @@ data class Source(val name: String, val readings: List<TuningReading>, val value
 const val CARB_RISE_TESTS = "Carb-rise tests"
 const val OVERNIGHT_CORRECTIONS = "Overnight corrections"
 const val AFTER_TEST_CORRECTIONS = "After-test corrections"
-const val RESCUE_CARBS = "Rescue carbs"
 
 /** Minutes of the day, [from] one [until] another, never past midnight. */
 data class Hours(val from: Int, val until: Int) {

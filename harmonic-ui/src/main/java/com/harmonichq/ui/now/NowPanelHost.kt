@@ -644,7 +644,7 @@ private fun Line(name: String, how: String?, amount: String, quiet: Boolean = fa
 private val Typed = HarmonicType.Body.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
 
 /** How much of its row an [AmountField] takes beside its button. */
-private const val AMOUNT = 0.7f
+internal const val AMOUNT = 0.7f
 
 /**
  * One number of the first step: its name, with an old reading's [age] under it, and the number in a
@@ -674,7 +674,7 @@ private fun EntryRow(name: String, value: String, onValue: (String) -> Unit, uni
 
 /** An amount beside the button that takes it, as tall as the button: its name, the number and its unit. */
 @Composable
-private fun AmountField(name: String, value: String, onValue: (String) -> Unit, unit: String, accent: Color, modifier: Modifier, insulin: Boolean = false) {
+internal fun AmountField(name: String, value: String, onValue: (String) -> Unit, unit: String, accent: Color, modifier: Modifier, insulin: Boolean = false) {
     NumberField(value, onValue, accent, modifier, insulin) { focused, field ->
         Row(
             Modifier.fillMaxWidth().fieldEdge(focused, accent, 16.dp).heightIn(min = 56.dp).padding(horizontal = 14.dp),

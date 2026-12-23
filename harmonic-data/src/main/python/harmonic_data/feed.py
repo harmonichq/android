@@ -304,6 +304,17 @@ def log_carbs(store_path: str, tz: str, wall_time: str, grams: float, note: str 
         return logged
 
 
+def change_carbs(store_path: str, entry: int, grams: float) -> int:
+    """Correct the grams of one entry of the carb log; returns how many there were to correct (0 or 1).
+    Its time and all else it says stay. An entry that is gone is not made again."""
+    with Store.open(store_path) as store:
+        was = store.get_carb_entry(entry)
+        if was is None:
+            return 0
+        store.upsert_carb_entry(CarbEntry(t=parse_t(was["t"]), grams=grams, certainty="exact", source=was["source"], note=was["note"]), id=entry)
+        return 1
+
+
 def take_out_carbs(store_path: str, entry: int) -> int:
     """Take one entry out of the carb log again; returns how many were there (0 or 1)."""
     with Store.open(store_path) as store:

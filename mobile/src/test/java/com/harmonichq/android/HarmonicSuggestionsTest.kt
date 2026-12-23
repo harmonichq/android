@@ -1062,6 +1062,13 @@ class HarmonicSuggestionsTest {
         until("the logged carbs on board") { HarmonicSuggestions.carbsLeft == CarbsLeft(12.0, Instant.ofEpochMilli(reading.toEpochMilli())) }
         log(5.0)
         until("both on board") { HarmonicSuggestions.carbsLeft?.grams == 17.0 }
+        // The first corrected on Day, then taken out of the log.
+        eaten = listOf(eaten[0].copy(grams = 2.0), eaten[1])
+        carbWrites.value++
+        until("what it was corrected to on board") { HarmonicSuggestions.carbsLeft?.grams == 7.0 }
+        eaten = eaten.drop(1)
+        carbWrites.value++
+        until("only the other on board") { HarmonicSuggestions.carbsLeft?.grams == 5.0 }
         assertSame(stood, HarmonicSuggestions.standing(app))
         assertEquals("the pump is not asked", asked, pumpAsked.get())
         assertEquals("nothing else is worked out", answers, workedOut.get())

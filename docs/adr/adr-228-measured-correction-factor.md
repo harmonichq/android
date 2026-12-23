@@ -65,3 +65,7 @@ This record changes no screen, model or suggestion. Suggested boluses, carbs nee
 
 * **Rule 4:** the words "looks right" are no longer shown. The band shows agreement: the pump's value stands inside the measured range. When a recommendation appears is unchanged.
 * **Rule 6:** the Bolus panel gains an amber "Control-IQ Off" mark beside its title, or "Control-IQ Unknown", from a round's last step until the pump says Control-IQ is on. Nothing else on the panel changes: the mark blocks nothing and changes no amount.
+
+## Amendment 2026-12-23 (issue #222): rescue carbs add no reading
+
+Rule 2 let logged rescue carbs add weak readings. [ADR 222](adr-222-after-test-corrections.md) drops them. The correction after a carb-rise test stays.

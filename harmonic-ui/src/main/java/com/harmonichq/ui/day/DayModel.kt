@@ -13,17 +13,21 @@ import kotlin.math.floor
 
 /**
  * One row of the day's list and one mark on its chart, as the website's Day sorts the engine's
- * answers: a bolus with carbs is a Meal, one without a Correction, or Suggested when he delivered
- * it from a suggestion, or Pre-bolus when he gave it as one; a carb log entry is Carbs; the
+ * answers: a bolus with carbs is a Meal, one without a Correction, or Control-IQ when that gave it by
+ * itself, or Suggested when he delivered it from a suggestion, or Pre-bolus when he gave it as one; a carb log entry is Carbs; the
  * pump's site change is Site change; and a moment the engine counted toward a habit is a Pattern,
  * unless a bolus sits in the same minute, which then carries the habits' titles itself.
  */
 internal sealed class DayEvent(val t: LocalDateTime, val stretch: Int) {
     class Meal(t: LocalDateTime, val insulin: Double, val carbs: Double, val habits: List<String>, stretch: Int = 0) : DayEvent(t, stretch)
-    class Correction(t: LocalDateTime, val insulin: Double, val habits: List<String>, val suggested: Boolean = false, stretch: Int = 0) : DayEvent(t, stretch)
+    class Correction(t: LocalDateTime, val insulin: Double, val habits: List<String>, val suggested: Boolean = false, stretch: Int = 0, val controlIq: Boolean = false) : DayEvent(t, stretch)
     /** [minutes] to its meal, or null when it ended without one. */
     class PreBolus(t: LocalDateTime, val insulin: Double, val minutes: Int?, stretch: Int = 0) : DayEvent(t, stretch)
-    class Carbs(t: LocalDateTime, val grams: Double?, val ofRound: Boolean = false, stretch: Int = 0) : DayEvent(t, stretch)
+    class Carbs(val entry: CarbEntry) : DayEvent(entry.t, entry.stretch) {
+        val grams: Double? get() = entry.grams
+        /** He can change or remove it here. A round's own carbs are what its result is worked out from: its Undo takes them out. */
+        val changeable: Boolean get() = !entry.ofRound
+    }
     class Site(t: LocalDateTime, stretch: Int = 0) : DayEvent(t, stretch)
     class Pattern(t: LocalDateTime, val habits: List<String>, stretch: Int = 0) : DayEvent(t, stretch)
 
@@ -31,9 +35,9 @@ internal sealed class DayEvent(val t: LocalDateTime, val stretch: Int) {
     val name: String
         get() = when (this) {
             is Meal -> (listOf("Meal") + habits).joinToString(" · ")
-            is Correction -> (listOf(if (suggested) "Suggested" else "Correction") + habits).joinToString(" · ")
+            is Correction -> (listOf(if (suggested) "Suggested" else if (controlIq) "Control-IQ" else "Correction") + habits).joinToString(" · ")
             is PreBolus -> "Pre-bolus"
-            is Carbs -> if (ofRound) CARB_RISE_TEST else "Carbs"
+            is Carbs -> if (entry.ofRound) CARB_RISE_TEST else "Carbs"
             is Site -> "Site change"
             is Pattern -> habits.joinToString(" · ")
         }
@@ -52,10 +56,10 @@ internal fun DayAnswer.events(): List<DayEvent> {
         val counted = habits.remove(minute(b.t, b.stretch))?.second.orEmpty()
         val carbs = b.carbs
         if (b.preBolus) DayEvent.PreBolus(b.t, b.insulin, b.minutes, b.stretch)
-        else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted, b.stretch) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested, b.stretch)
+        else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted, b.stretch) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested, b.stretch, b.controlIq)
     }
     val patterns = habits.values.map { (f, titles) -> DayEvent.Pattern(f.t, titles, f.stretch) }
-    val logged = carbEntries.map { DayEvent.Carbs(it.t, it.grams, it.ofRound, it.stretch) }
+    val logged = carbEntries.map { DayEvent.Carbs(it) }
     val sites = timeline.pumpEvents.filter { it.eventType == PumpEvent.SITE_CHANGE }.map { DayEvent.Site(it.t, it.stretch) }
     return (boluses + logged + sites + patterns).sortedWith(compareBy({ it.stretch }, { it.t }))
 }

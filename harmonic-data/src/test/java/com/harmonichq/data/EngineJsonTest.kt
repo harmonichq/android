@@ -84,8 +84,8 @@ class EngineJsonTest {
         assertEquals(Cgm(LocalDateTime.of(2024, 6, 30, 0, 0), 122.7), day.timeline.cgm[0])
         assertEquals(
             listOf(
-                Bolus(LocalDateTime.of(2024, 6, 30, 4, 10), 0.24, null, null, false),
-                Bolus(LocalDateTime.of(2024, 6, 30, 4, 35), 0.24, null, null, false),
+                Bolus(LocalDateTime.of(2024, 6, 30, 4, 10), 0.24, null, null, false, controlIq = true),
+                Bolus(LocalDateTime.of(2024, 6, 30, 4, 35), 0.24, null, null, false, controlIq = true),
                 Bolus(LocalDateTime.of(2024, 6, 30, 8, 0), 4.8, 48.0, null, false),
             ),
             day.timeline.boluses,

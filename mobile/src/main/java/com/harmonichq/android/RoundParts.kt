@@ -69,7 +69,7 @@ internal class RoundSources(
             HistoryLogDatabase.getDatabase(app).historyLogDao()
                 .getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(BASAL), (from - Duration.ofHours(24)).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first()
 
-        private fun basal(app: Context, from: Instant, until: Instant): List<OvernightBasal.Basal> {
+        fun basal(app: Context, from: Instant, until: Instant): List<OvernightBasal.Basal> {
             val items = runBlocking { records(app, from) }
             val all = items.zip(HarmonicData.pumpClock(app).inSequence(items.map { it.pumpTimeSec }, Instant.now())).mapNotNull { (item, dated) ->
                 val log = item.parse() as? BasalDeliveryHistoryLog ?: return@mapNotNull null

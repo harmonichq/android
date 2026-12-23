@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -72,13 +73,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.noAutofill
 import com.harmonichq.ui.components.ButtonKind
+import com.harmonichq.ui.components.ConfirmDialog
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
+import com.harmonichq.ui.now.AMOUNT
+import com.harmonichq.ui.now.AmountField
 import com.harmonichq.ui.now.banded
 import com.harmonichq.ui.now.smooth
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 import com.harmonichq.ui.theme.Inter
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -86,8 +91,8 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 /**
- * Day's date picker and its Lows and Rises panel. Put it last in the [Box] that fills the
- * screen, so both cover the tab bar.
+ * Day's date picker, its Lows and Rises panel and the panel for logged carbs. Put it last in the [Box]
+ * that fills the screen, so they cover the tab bar.
  */
 @Composable
 fun BoxScope.DayHost(screen: DayScreen, link: DayLink) {
@@ -99,6 +104,49 @@ fun BoxScope.DayHost(screen: DayScreen, link: DayLink) {
     HarmonicPanel(visible = asking != null, title = null, onClose = { screen.asking = null }) {
         last[0]?.let { Question(it, link.state.targetRange, onAnswer = { a -> answer(screen, link, it, a) }) }
     }
+    val changing = screen.changing
+    val lastChanging = remember { arrayOfNulls<Changing>(1) }
+    if (changing != null) lastChanging[0] = changing
+    HarmonicPanel(
+        visible = changing != null, title = "Carbs", note = lastChanging[0]?.let { c -> listOfNotNull(DayText.dateTime(c.entry.t), c.was.takeIf { it.isNotEmpty() }?.let { "$it g" }).joinToString(" · ") },
+        onClose = { screen.changing = null },
+    ) {
+        lastChanging[0]?.let { LoggedCarbs(it, link, onDone = { if (screen.changing === it) screen.changing = null }) }
+    }
+}
+
+/** Carbs logged on the phone: the grams beside Change, as Log carbs has them, and Remove beneath, which asks first. */
+@Composable
+private fun ColumnScope.LoggedCarbs(changing: Changing, link: DayLink, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(changing) { runCatching { focus.requestFocus() } }
+    fun write(failed: String, write: suspend () -> Boolean) {
+        changing.writing = true
+        changing.failed = null
+        scope.launch {
+            if (write()) onDone() else changing.failed = failed
+            changing.writing = false
+        }
+    }
+    val grams = changing.grams.toIntOrNull() ?: 0
+    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        AmountField("Carbs", changing.grams, { changing.grams = it }, "g", HarmonicColors.Meal, Modifier.weight(AMOUNT).focusRequester(focus))
+        HarmonicButton(
+            "Change", onClick = { write("Couldn't change") { link.changeCarbs(changing.entry, grams) } }, kind = ButtonKind.Meal,
+            enabled = grams > 0 && changing.grams != changing.was && !changing.writing, modifier = Modifier.weight(1f - AMOUNT),
+        )
+    }
+    // Its line is kept while it is empty, so that nothing moves under the finger.
+    changing.failed.orEmpty().let { Text(it, style = HarmonicType.Secondary.copy(color = HarmonicColors.Amber), modifier = Modifier.padding(top = 12.dp).align(Alignment.CenterHorizontally)) }
+    TextButton(onClick = { changing.confirming = true }, enabled = !changing.writing, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(48.dp)) {
+        Text("Remove", style = HarmonicType.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.GlucoseLow))
+    }
+    if (changing.confirming) ConfirmDialog(
+        if (changing.was.isEmpty()) "Remove carbs" else "Remove ${changing.was} g carbs", confirm = "Remove",
+        onConfirm = { changing.confirming = false; write("Couldn't remove") { link.removeCarbs(changing.entry) } },
+        onDismiss = { changing.confirming = false },
+    )
 }
 
 private fun answer(screen: DayScreen, link: DayLink, asking: Asking, answer: PromptAnswer) {

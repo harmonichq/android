@@ -49,6 +49,10 @@ Tuning rounds leave readings. Tuning has to show one measured correction factor,
 * A single test can lead to a suggestion, when the programmed value is more than about a third of the measured one away from it. The step is still 10 %, and nothing changes unless the wearer programs it.
 * Overnight basal and carb ratio use the engine's estimate from everyday history until their own rounds are built (#223, #224). They may take this method or not.
 
+## Amendment 2026-12-23 (issue #222): rescue carbs give no readings, and a source can be left out
+
+[ADR 222](adr-222-after-test-corrections.md) drops rescue carbs, so the correction after a carb-rise test is the only weak reading. A source of weak readings that disagrees with the tests is left out of the value and the range.
+
 ## Amendment 2026-12-22 (issue #225): overnight corrections never ask for more insulin by themselves
 
 A step toward a stronger factor, a lower number, is suggested only if the estimate with the overnight corrections left out also has the pump's value above its range, and the step goes no lower than that estimate's own. Its cost: a factor that is too weak is never corrected from nights alone, but needs carb-rise tests. Overnight basal and carb ratio go by the estimate with them left out alone. The reasons, and what goes by the estimate with them left out, are in [ADR 225](adr-225-overnight-correction.md). (coordinator)
