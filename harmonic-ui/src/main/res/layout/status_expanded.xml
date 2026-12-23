@@ -2,7 +2,9 @@
 <!--
     The standing notification, expanded: the number row over the chart (docs/design/harmonic-app.md,
     Notification chart). RemoteViews, so only LinearLayout, TextView and ImageView. The card behind
-    it is Android's own; every colour, word and visibility is set from code (StatusGlance.expanded).
+    it is Android's own; the number and arrow are a picture (StatusNumber), and the words are in the
+    phone's font, since Android draws these views without the app's fonts. Every colour, word and
+    visibility is set from code (StatusGlance.expanded).
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/status_root"
@@ -31,26 +33,10 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal">
 
-                <TextView
+                <ImageView
                     android:id="@+id/status_number"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:includeFontPadding="false"
-                    android:letterSpacing="-0.02"
-                    android:maxLines="1"
-                    android:textSize="34sp" />
-
-                <TextView
-                    android:id="@+id/status_arrow"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
-                    android:importantForAccessibility="no"
-                    android:includeFontPadding="false"
-                    android:letterSpacing="-0.02"
-                    android:maxLines="1"
-                    android:textSize="34sp" />
+                    android:layout_height="wrap_content" />
             </LinearLayout>
 
             <LinearLayout
@@ -101,7 +87,7 @@
                         android:id="@+id/status_no_reading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/inter_medium"
+                        android:fontFamily="sans-serif-medium"
                         android:textSize="14sp" />
                 </LinearLayout>
             </LinearLayout>
@@ -120,7 +106,7 @@
                 android:id="@+id/status_on_board_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/inter_regular"
+                android:fontFamily="sans-serif"
                 android:textSize="12sp" />
 
             <LinearLayout
@@ -133,14 +119,14 @@
                     android:id="@+id/status_on_board_value"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_semibold"
+                    android:fontFamily="sans-serif-medium"
                     android:textSize="17sp" />
 
                 <TextView
                     android:id="@+id/status_on_board_units"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_regular"
+                    android:fontFamily="sans-serif"
                     android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>
@@ -168,7 +154,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:fontFamily="@font/inter_medium"
+                android:fontFamily="sans-serif-medium"
                 android:maxLines="2"
                 android:textSize="14sp" />
         </LinearLayout>

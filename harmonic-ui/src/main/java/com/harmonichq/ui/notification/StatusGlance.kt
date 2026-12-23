@@ -46,12 +46,12 @@ class StatusGlance(
     private val latest = model.latest
     private val none = model.level == Level.None
     private val onBoardText = onBoard?.let { NowModel.decimal(it, 2) }
-    private val arrow = arrowGlyph(NowModel.arrowDegrees(latest?.trend))
+    private val arrowDegrees = NowModel.arrowDegrees(latest?.trend)
 
     // Android draws a standard template's title and text in its own colours (on Android 17 it drops
     // every span), so the collapsed line carries no colour of its own.
     /** The number and arrow, or with no reading, "No reading". */
-    val title: CharSequence = if (none || latest == null) model.ageText else NowModel.numberOf(latest) + (arrow?.let { " $it" } ?: "")
+    val title: CharSequence = if (none || latest == null) model.ageText else NowModel.numberOf(latest) + (arrowGlyph(arrowDegrees)?.let { " $it" } ?: "")
 
     /** "On board 2.45 U", "Pump not connected", or nothing before the pump has given On board. */
     val text: CharSequence? = when {
@@ -87,15 +87,12 @@ class StatusGlance(
      * [expanded]'s do.
      */
     fun collapsed(context: Context, charts: StatusCharts): RemoteViews = RemoteViews(context.packageName, R.layout.status_collapsed).apply {
-        reading(context)
         // Android gives the row 48 dp whatever the phone's font size. Above the usual size the
         // number and the warning under it cannot both fit, so the warning yields (expanded still
         // shows it), and the number grows only so far.
         val fontScale = context.resources.configuration.fontScale
+        reading(context, minOf(24 * fontScale, MAX_COLLAPSED_NUMBER_DP))
         if (fontScale > 1f) setViewVisibility(R.id.status_not_connected_row, View.GONE)
-        val numberDp = minOf(24 * fontScale, MAX_COLLAPSED_NUMBER_DP)
-        setTextViewTextSize(R.id.status_number, TypedValue.COMPLEX_UNIT_DIP, numberDp)
-        setTextViewTextSize(R.id.status_arrow, TypedValue.COMPLEX_UNIT_DIP, numberDp)
         chart(context, charts.smallLight, charts.smallDark)
     }
 
@@ -105,13 +102,10 @@ class StatusGlance(
      * before that they are picked by [context]'s theme now, so a theme change needs a new post.
      */
     fun expanded(context: Context, charts: StatusCharts): RemoteViews = RemoteViews(context.packageName, R.layout.status_expanded).apply {
-        reading(context)
         // The number and the warning beside it share one row: above the usual font size each grows
         // only so far, so the whole number still shows.
         val fontScale = context.resources.configuration.fontScale
-        val numberDp = minOf(34 * fontScale, MAX_EXPANDED_NUMBER_DP)
-        setTextViewTextSize(R.id.status_number, TypedValue.COMPLEX_UNIT_DIP, numberDp)
-        setTextViewTextSize(R.id.status_arrow, TypedValue.COMPLEX_UNIT_DIP, numberDp)
+        reading(context, minOf(34 * fontScale, MAX_EXPANDED_NUMBER_DP))
         setTextViewTextSize(R.id.status_not_connected, TypedValue.COMPLEX_UNIT_DIP, minOf(14 * fontScale, MAX_EXPANDED_WARNING_DP))
         setViewVisibility(R.id.status_on_board, if (pumpConnected && onBoardText != null) View.VISIBLE else View.GONE)
         setTextViewText(R.id.status_on_board_label, ON_BOARD)
@@ -141,15 +135,15 @@ class StatusGlance(
         setContentDescription(R.id.status_chart, chartDescription(HOURS))
     }
 
-    /** What both views show alike: the number and arrow or No reading, and "Pump not connected". */
-    private fun RemoteViews.reading(context: Context) {
+    /** What both views show alike: the number and arrow, [numberDp] tall as type, or No reading, and "Pump not connected". */
+    private fun RemoteViews.reading(context: Context, numberDp: Float) {
         fun color(id: Int, method: String, of: (CardPalette) -> Color) = color(context, id, method, of)
         setViewVisibility(R.id.status_reading, if (none) View.GONE else View.VISIBLE)
         setViewVisibility(R.id.status_none, if (none) View.VISIBLE else View.GONE)
         if (!none && latest != null) {
-            setTextViewText(R.id.status_number, NowModel.numberOf(latest))
-            setViewVisibility(R.id.status_arrow, if (arrow == null) View.GONE else View.VISIBLE)
-            setTextViewText(R.id.status_arrow, " ${arrow.orEmpty()}")
+            val number = NowModel.numberOf(latest)
+            setImageViewBitmap(R.id.status_number, StatusNumber(number, arrowDegrees).draw(context, numberDp))
+            setContentDescription(R.id.status_number, number)
             // As Dexcom draws them: high and low on a filled chip, the same in both themes; in range
             // plain ink and Old grey, each the card's theme's.
             val chip = when (model.level) {
@@ -172,12 +166,10 @@ class StatusGlance(
                 // Sideways only: the chip must not make the number taller, or the collapsed row's
                 // 48 dp cuts off "Pump not connected" under it.
                 setViewPadding(R.id.status_reading, (8 * dp).roundToInt(), 0, (8 * dp).roundToInt(), 0)
-                setTextColor(R.id.status_number, chip.second.toArgb())
-                setTextColor(R.id.status_arrow, chip.second.toArgb())
+                setInt(R.id.status_number, "setColorFilter", chip.second.toArgb())
             } else {
                 setViewPadding(R.id.status_reading, 0, 0, 0, 0)
-                color(R.id.status_number, "setTextColor") { if (model.level == Level.InRange) it.ink else it.meta }
-                color(R.id.status_arrow, "setTextColor") { if (model.level == Level.InRange) it.ink else it.meta }
+                color(R.id.status_number, "setColorFilter") { if (model.level == Level.InRange) it.ink else it.meta }
             }
         } else {
             color(R.id.status_dash_1, "setColorFilter") { it.ink }
@@ -200,7 +192,7 @@ class StatusGlance(
         /** The first reading time the chart uses, for [nowMs]: [HOURS] back, and a gap before that for its y range. */
         fun since(nowMs: Long): Long = nowMs - HOURS * 3_600_000L - GAP_MS
 
-        /** The collapsed number's largest size: its arrow glyph, a third taller, still fits 48 dp. */
+        /** The collapsed number's largest size: its line, a fifth taller, still fits 48 dp. */
         private const val MAX_COLLAPSED_NUMBER_DP = 32f
 
         /** The expanded number's and warning's largest sizes, which still fit side by side in 291 dp. */
@@ -211,7 +203,7 @@ class StatusGlance(
         private const val UNITS = "U"
         private const val PUMP_NOT_CONNECTED = "Pump not connected"
 
-        /** Now's arrow as a text glyph, by its turn: a standard template's title holds only text. */
+        /** Now's arrow as a text glyph, by its turn: the title, unlike the views, holds only text. */
         private fun arrowGlyph(degrees: Float?): String? = when (degrees) {
             -90f -> "↑"
             -45f -> "↗"

@@ -13,6 +13,7 @@ import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.notification.StatusGlance
+import com.harmonichq.ui.notification.asShade
 import com.harmonichq.ui.now.NOW_MS
 import org.junit.Rule
 import org.junit.Test
@@ -87,7 +88,7 @@ class NotificationPictureTests {
                     FrameLayout(context).apply {
                         setBackgroundColor(if (night) DARK_CARD else LIGHT_CARD)
                         val views = if (collapsed) glance.collapsed(context, glance.charts(context)) else glance.expanded(context, glance.charts(context))
-                        addView(views.apply(context, this))
+                        addView(views.apply(context.asShade(), this))
                     }
                 },
                 modifier = Modifier.width(if (collapsed) 212.dp else 304.dp),

@@ -15,6 +15,7 @@ import com.harmonichq.ui.day.FakeDay
 import com.harmonichq.ui.day.dayState
 import com.harmonichq.ui.day.realDay
 import com.harmonichq.ui.notification.StatusGlance
+import com.harmonichq.ui.notification.asShade
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.RealMoment
@@ -105,7 +106,7 @@ class RealMomentPictureTests {
                     FrameLayout(context).apply {
                         setBackgroundColor(DARK_CARD)
                         val views = if (collapsed) glance.collapsed(context, glance.charts(context)) else glance.expanded(context, glance.charts(context))
-                        addView(views.apply(context, this))
+                        addView(views.apply(context.asShade(), this))
                     }
                 },
                 modifier = Modifier.width(if (collapsed) 212.dp else 304.dp),
