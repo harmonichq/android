@@ -9,6 +9,9 @@ import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onAllNodesWithText
 import com.harmonichq.ui.insights.Estimate
 import com.harmonichq.ui.insights.RoundStart
 import com.harmonichq.ui.now.FakeNow
@@ -52,11 +55,20 @@ fun StartWired(rounds: FakeRounds, now: FakeNow = FakeNow(inRange())) {
     )
 }
 
-/** To the Tuning page, where Start is. */
+/** To Insights' Tuning tab, whose rows open the settings' pages. */
 fun ComposeTestRule.toTuning() {
     onNodeWithContentDescription("Insights").performClick()
     onNodeWithText("Tuning", useUnmergedTree = true).performClick()
 }
+
+/** To [setting]'s page, where its Start test is. */
+fun ComposeTestRule.toPage(setting: String = "Correction factor") {
+    toTuning()
+    onNodeWithText(setting).performScrollTo().performClick()
+}
+
+/** [words] in the panel that is up: the page under it can say them too. */
+fun ComposeTestRule.inPanel(words: String) = onAllNodesWithText(words).onLast()
 
 // The lock's five steps, made up.
 fun controlIqOff() = RoundNow(RoundStep.ControlIqOff, 15, ControlIq.On)

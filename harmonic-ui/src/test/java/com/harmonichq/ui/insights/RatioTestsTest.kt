@@ -21,7 +21,7 @@ class RatioTestsTest {
     @Test
     fun `one test alone is 34 percent either way, and four half that`() {
         val one = ratio(null, Made.ratioTests(10.0))
-        assertEquals("1 test", one.evidence)
+        assertEquals(1, one.readings)
         assertEquals(34.0, one.whole.range!!.margin!!, 1e-6)
         assertEquals(6.6 to 13.4, one.whole.range!!.let { it.lo to it.hi })
         assertEquals(17.0, ratio(null, Made.ratioTests(10.0, 10.0, 10.0, 10.0)).whole.range!!.margin!!, 1e-6)
@@ -30,18 +30,18 @@ class RatioTestsTest {
     @Test
     fun `with meals it counts readings, each by what it is worth`() {
         val s = ratio(everyday, Made.ratioTests(8.8))
-        assertEquals("35 readings", s.evidence)
+        assertEquals(35, s.readings)
         assertEquals(listOf("Tests" to "8.8", "Everyday meals" to "9.6"), s.whole.sources.map { it.name to it.value })
         val meals = everyday.carbRatio.parts.single().estimate!!.let { (34 / it.margin!!).let { w -> w * w } }
         assertEquals((8.8 + 9.6 * meals) / (1 + meals), s.whole.measured.single(), 1e-9)
-        assertEquals("34 meals", ratio(everyday, emptyList()).evidence)
+        assertEquals(34, ratio(everyday, emptyList()).readings)
     }
 
     @Test
     fun `the meal that was a test's own counts once`() {
         val meal = everyday.carbRatio.parts.single().readings.first()
         val s = ratio(everyday, listOf(TuningReading(meal.at!!.plusMinutes(4), 8.8, 20.0, 118.0, 131.0)))
-        assertEquals("34 readings", s.evidence)
+        assertEquals(34, s.readings)
         assertEquals(33, s.whole.sources.last().readings.size)
     }
 

@@ -16,7 +16,7 @@ Frames: 360 x 780 dp (Samsung S22), dark theme. The pictures are the dark theme;
 - Now — owns: live glucose (amended 2026-12-20, #124: from the pump, the sensor or Dexcom Share; tapping the reading opens the Devices tab, amended 2026-12-20, #139), insulin on board, the last bolus, the basal rate, starting and canceling a bolus, logging carbs, a running round (amended 2026-12-22, #218: [tuning.md](tuning.md)). Not here: pump details and other pump control, which live on Devices; a badge on the Devices tab says something needs him (#139).
 - Day — owns: one day's glucose, insulin and carbs, and the Lows and Rises prompts. Not here: logging carbs, which lives on Now.
 - Insights — owns: Tuning, with each setting's suggestions under its band and a page for each setting, and ranked patterns (amended 2026-12-22, #218: [tuning.md](tuning.md); 2026-12-23: [tuning-rounds.md](tuning-rounds.md); was one ranked list of both), snoozed items, the change being watched, previous changes.
-  - Draft, not locked: Insights gets two tabs at its top, Patterns and Tuning, and the separate Tuning page goes. The watched change, Previous and Snoozed are on Tuning. "Draft, not locked: two tabs on Insights" in [tuning.md](tuning.md) has it.
+  - Amended 2026-12-23: two tabs at its top, Patterns and Tuning, changed by a tap. The watched change and previous changes are on Tuning, and each tab ends with its own snoozed items. [tuning.md](tuning.md), "Two tabs on Insights".
 - Overview — owns: the 14, 30 and 90 day numbers. Nothing to act on.
 - Devices — owns (#139; was Pump): where the reading came from; the sensor's link, session and pairing; the pump's alerts, insulin left, battery, Control-IQ, site and cartridge, active profile, connection and pairing. See Devices below. Read only for the pump: Connor's pump is a t:slim X2, and the app offers it remote bolus and nothing else (`sections/Actions.kt:218`). Not here: bolus, which lives on Now.
 - Settings — owns: app settings, accounts, glossary.
@@ -48,7 +48,6 @@ Read 2026-12-16 from developer.android.com. Lines marked (ours) are our reading,
 Amended 2026-12-17 (#59). Each move says where he went.
 - Opening a page from another (a tab's page such as the watched change, Previous, Snoozed or the Day chart; Settings and its pages, Dexcom Share included; Pair sensor, Before you pair and Pair pump, from Devices) slides it in from the right over the page it opens from, which drifts a little to the left. Back slides it out to the right the same way, and predictive back follows his finger.
 - Switching tabs is quieter: the new tab fades in and grows slightly into place while the old one fades out. Nothing slides.
-  - Draft, not locked: the two tabs inside Insights do slide, side by side, following his finger.
 - The move is read from the two pages, not from how the app got there: two different tabs are a switch; anything else drills in, or back out to a shallower page.
 - Panels that slide up over Now and Day (Bolus, Log carbs, Lows and Rises) keep their own motion.
 - The cross-fade between every page is gone.

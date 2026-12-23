@@ -56,22 +56,18 @@ data class Measurement(val hours: String?, val measured: List<Double>, val range
     val dots get() = if (range == null) emptyList() else sources.filter { it.counted }.flatMap { s -> s.readings.map { it.value } }
 }
 
-/** One setting as Tuning draws it: the [whole] of it, from what ([evidence], "25 nights"); and its [suggestions], in the day's order; [profile] is all the pump has. */
+/** One setting as Tuning draws it: the [whole] of it and its [suggestions], in the day's order; [profile] is all the pump has. */
 data class SettingTuning(
     val setting: Setting,
     val units: String,
     val decimals: Int,
     val whole: Measurement,
-    val evidence: String?,
     val suggestions: List<SettingSuggestion>,
     val profile: List<ProfileSegment>,
 ) {
     /** How [s] is headed: its hours, after "Basal" for daytime ones, which "Overnight basal" does not say. Nothing for the whole day. */
     fun heading(s: SettingSuggestion): String? =
         listOfNotNull("Basal".takeIf { setting == Setting.OvernightBasal && !s.atNight }, s.hours).joinToString(" ").ifEmpty { null }
-
-    /** What stands beside Suggested when a value alone would not say it: the hours of the first of several, or of one for daytime hours. */
-    val suggestedHours: String? get() = suggestions.firstOrNull()?.takeIf { suggestions.size > 1 || (setting == Setting.OvernightBasal && !it.atNight) }?.let(::heading)
 
     /** What the setting's page shows with [s] chosen: its hours' own evidence. */
     fun of(s: SettingSuggestion?): Measurement =
@@ -97,17 +93,17 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
     val night = state.programmed.filterIndexed { i, s -> inNight(s.startMinutes, state.programmed.end(i)) }
     return listOf(
         basal.parts.filter { it.startMin < NIGHT_ENDS }.let { parts ->
-            everyday(Setting.OvernightBasal, "U/h", 2, "night", EVERYDAY_NIGHTS, parts, night, state.programmed, current(Setting.OvernightBasal, basal.suggestions))
+            everyday(Setting.OvernightBasal, "U/h", 2, EVERYDAY_NIGHTS, parts, night, state.programmed, current(Setting.OvernightBasal, basal.suggestions))
                 .withTestNights(state.testNights, parts, night)
         },
         everyday(
-            Setting.CarbRatio, "g/U", 1, "meal", EVERYDAY_MEALS, ratio.parts, state.programmed, state.programmed,
+            Setting.CarbRatio, "g/U", 1, EVERYDAY_MEALS, ratio.parts, state.programmed, state.programmed,
             if (state.programmed.eachRatioMeasured(ratio.parts, state.ratioTests)) current(Setting.CarbRatio, ratio.suggestions) else emptyList(),
         ) { it.readings.size.coerceAtLeast(1) }.withRatioTests(state.ratioTests, ratio.parts).heldBack(state),
         SettingTuning(
             Setting.CorrectionFactor, "mg/dL/U", 0,
             Measurement(null, listOfNotNull(state.correctionFactor?.value), state.correctionFactor, state.programmed.map(Setting.CorrectionFactor.programmed), state.sources),
-            state.correctionFactor?.let { counted(state.tests, "test") }, open(state.suggestions), state.programmed,
+            open(state.suggestions), state.programmed,
         ),
     )
 }
@@ -134,7 +130,7 @@ private fun List<ProfileSegment>.eachRatioMeasured(parts: List<Everyday.Part>, t
  * [rangeOf]; a part with no estimate has no share in either. A night is one reading, whatever half hours it was measured in.
  */
 private fun everyday(
-    setting: Setting, units: String, decimals: Int, noun: String, source: String, parts: List<Everyday.Part>, hours: List<ProfileSegment>, profile: List<ProfileSegment>,
+    setting: Setting, units: String, decimals: Int, source: String, parts: List<Everyday.Part>, hours: List<ProfileSegment>, profile: List<ProfileSegment>,
     suggestions: List<SettingSuggestion>, weigh: (Everyday.Part) -> Int = { 1 },
 ): SettingTuning {
     val known = parts.mapNotNull { p -> p.estimate?.let { p to it } }
@@ -143,7 +139,7 @@ private fun everyday(
     val sources = if (readings.isEmpty()) emptyList() else listOf(Source(source, readings, format(measured.average(), decimals)))
     return SettingTuning(
         setting, units, decimals, Measurement(null, measured, rangeOf(measured, known.map { it.second }, decimals), hours.map(setting.programmed), sources),
-        counted(readings.size, noun).takeIf { known.isNotEmpty() }, suggestions, profile,
+        suggestions, profile,
     )
 }
 
@@ -184,7 +180,7 @@ private fun SettingTuning.withTestNights(nights: List<TuningReading>, parts: Lis
     }
     val sources = listOf(Source(TEST_NIGHTS, nights, format(nights.map { it.value }.average(), decimals))) + listOfNotNull(history?.copy(readings = kept)?.takeIf { kept.isNotEmpty() })
     val measured = each.map { it.value }
-    return copy(whole = whole.copy(measured = measured, range = rangeOf(measured, each, decimals), sources = sources), evidence = counted(nights.size + kept.size, "night"))
+    return copy(whole = whole.copy(measured = measured, range = rangeOf(measured, each, decimals), sources = sources))
 }
 
 /** Whether the overnight basal is known to hold, which an overnight correction needs: [NotTested] until two Test nights in a row say so, and [OutsideRange] while the pump has any rate in the night outside what was measured. */
@@ -228,10 +224,7 @@ private fun SettingTuning.withRatioTests(tests: List<TuningReading>, parts: List
     val all = each.ifEmpty { listOf(together(tests.map { it.value to 1.0 })) }
     val sources = listOf(Source(RATIO_TESTS, tests, format(tests.map { it.value }.average(), decimals))) + listOfNotNull(history?.copy(readings = kept)?.takeIf { kept.isNotEmpty() })
     val measured = all.map { it.value }
-    return copy(
-        whole = whole.copy(measured = measured, range = rangeOf(measured, all, decimals), sources = sources),
-        evidence = if (kept.isEmpty()) counted(tests.size, "test") else counted(tests.size + kept.size, "reading"),
-    )
+    return copy(whole = whole.copy(measured = measured, range = rangeOf(measured, all, decimals), sources = sources))
 }
 
 /** A meal the engine has within this many minutes of a test's bolus is the test's own. */
@@ -325,5 +318,3 @@ private val SettingSuggestion.atNight get() = inNight(startMin, endMin)
 
 /** Its hours, or none for the whole day. */
 internal val SettingSuggestion.hours get() = if ((endMin - startMin) % DAY == 0) null else block(startMin, endMin)
-
-private fun counted(n: Int, noun: String) = if (n == 1) "1 $noun" else "$n ${noun}s"

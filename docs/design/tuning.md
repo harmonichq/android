@@ -17,7 +17,7 @@ Connor locked [tuning-rounds.md](tuning-rounds.md): Tuning with a band and a pag
 | "The Tuning page": Suggested or Looks right at the right; Suggested with no value for several | Suggested under the band; hours for several |
 | Programmed | On pump |
 | Offer rounds, a switch on the card | Ask to test at bedtime, on the setting's page |
-| Start | Start test, on the card and the setting's page |
+| Start | Start test, on the setting's page |
 | The range, then the ± and what it came from | Measured and the count; the ± beside Estimate |
 | "It reads Looks right when…", and "no Looks right beside a suggestion" | gone, with the word |
 | Fast carbs: 15 g each time it opens | what the setting's page says |
@@ -32,25 +32,23 @@ Words that go: Looks right, Offer rounds, Programmed.
 
 **Stands:** what a suggestion is and its 10 % steps, one card for a whole setting from everyday history, the carb-rise test from start to report, the card on the new Now, notifications but for the overnight rule, and Patterns.
 
-## Draft, not locked: two tabs on Insights
-Connor, on the built app, relayed by the coordinator: "now there's two different ways to get into listing all of the tunings"; "Can you do swipable tabs or something"; "I just don't feel like tuning is a part of Insights, it's a part of driving the settings that Insights can tell us, but it feels messy right now". Once approved, this replaces the two sections below, "The Tuning page", and the same parts of [tuning-rounds.md](tuning-rounds.md). Everything not named here stands. (all design, but where marked)
+## Two tabs on Insights
+Connor's change, 2026-12-23: "Amendments" has his words. It replaces the two sections under "Insights: Tuning and Patterns", the whole of "The Tuning page", and the same parts of [tuning-rounds.md](tuning-rounds.md). What a suggestion is, and how each setting is measured, stands. (coordinator, but where marked)
 
-- **Two tabs at the top of Insights, Patterns and Tuning.** (coordinator) They are Overview's switch for 14, 30 and 90 days, in its size and place. It stays put while the tab under it scrolls. A tap or a swipe across the page changes tab.
-- **Patterns** has the patterns as today, ranked, the first open. Its title goes: the tab says it.
-- **Tuning** has, in this order: the change being watched; Overnight basal, Carb ratio and Correction factor, each with its range, its band and its suggestions as today; then Previous and Snoozed. A setting's row opens its page. The watched change and Previous are changes to settings, so they are here.
-- **The Tuning page goes,** with the title and chevron that opened it. Its Start test, count, Measured and On pump are on each setting's page already.
-- **It opens on Patterns.** Suggestions can stand for days, so opening on Tuning for them would keep Patterns out of sight. The Tuning tab has their number instead, in the grey badge Day's tab has, while Patterns is shown. A screen reader reads "Tuning, 4 suggested".
-- **The tab is kept** while the app runs, as each tab keeps its place, and when Back returns from a page. A fresh start opens on Patterns.
-- **The bottom bar still says Insights,** with its light bulb, Connor's name for it. The five tabs do not change.
-- **A running round and a report to answer** stay on Now. They have no row here and are not in the number.
-- **Before the first answers:** Tuning has its three settings as today, over the ring; Patterns has the ring alone. With no patterns, Patterns reads "No data".
-- **Large text:** each tab's word stays on one line and the switch grows in height.
-
-**Open:**
-- **Swiping left already snoozes** a pattern or a suggestion. As drafted, a swipe that starts on one still snoozes it, and one that starts anywhere else changes tab. Patterns is nearly all patterns, so there a swipe toward Tuning would mostly snooze. Proposed: Snooze on a pattern becomes a button in its open card, as it is on a setting's page, and a swipe on Patterns only changes tab. On Tuning a swipe right is free, so its suggestions keep theirs.
-- **Snoozed holds patterns too,** and it is now under Tuning. Proposed: each tab ends with a Snoozed of its own.
+- **Two tabs at the top of Insights, Patterns and Tuning,** changed by a tap only. (Connor: tap only) They are Overview's switch for 14, 30 and 90 days, in its size and place. The switch stays put while the tab under it scrolls. A swipe never changes tab.
+- **Patterns** has the patterns as before, ranked, the first open, with no title: the tab says it. Swiping one left snoozes it, as before.
+- **Tuning** has, in this order: the change being watched; Overnight basal, Carb ratio and Correction factor, each with its range, its band and its suggestions; then Previous. A setting's row opens its page, and that is the one way in. The watched change and Previous are changes to settings, so they are here.
+- **Each tab ends with its own Snoozed:** patterns under Patterns, settings' suggestions under Tuning.
+- **The Tuning page is gone,** with the title and chevron that opened it. Start test is on each setting's page only.
+- **It opens on Patterns.** Suggestions can stand for days, so opening on Tuning for them would keep Patterns out of sight. While Patterns is shown the Tuning tab has a grey count instead, of the suggestions there and a round's report he has not answered. A screen reader reads "Tuning, 4 waiting".
+- **The tab is kept** while the app runs, and Back from a setting, the watched change, Previous or Snoozed returns to the tab he left. A fresh start opens on Patterns.
+- **The bottom bar still says Insights,** with its light bulb. The five tabs do not change.
+- **A running round and its report stay on Now,** and so do the rounds' notifications: they ask something of him there, and none of them opens Tuning. (design)
+- **Before the first answers:** Tuning has its three settings over the ring; Patterns has the ring alone, or "No data" when nothing is being worked out. With answers and no patterns, Patterns reads "None". (design)
 
 ## Insights: Tuning and Patterns
+Now two tabs, not two sections: "Two tabs on Insights" above.
+
 Under the watched change, when there is one, Insights has two sections. This changes the single ranked list [harmonic-app.md](harmonic-app.md) locked: setting suggestions leave it for the setting they change.
 
 **Tuning** is one card: "Tuning" and a chevron, then Overnight basal, Carb ratio and Correction factor, each with its ± and its bar.
@@ -66,6 +64,8 @@ Under the watched change, when there is one, Insights has two sections. This cha
 **The bar** shows how tightly the readings pin the value, never how good the setting is. It is full at ±10 %. Its fill is (10 ÷ the ±)², at most full: ±20 % is a quarter. With no readings it is empty and reads "No data".
 
 ## The Tuning page
+Gone, 2026-12-23: "Two tabs on Insights" above. What it says of how a setting is measured stands.
+
 Opened from the section; Back returns to Insights, whose tab stays selected. One card for each setting, in that order:
 - Its name, and on the right **Suggested** and the value while the setting has a suggestion on Insights, or **Looks right** while it has none and the range includes the programmed value. Otherwise nothing. The suggestion itself, with its Done, is under the setting's bar on Insights.
 - **What a measured value suggests:** one entry for each profile segment whose programmed value is outside the measured range. Each is one 10 % step toward the measured value, and stops at it, never past it. With more than one suggestion, or one for daytime hours, the page reads Suggested with no value.
@@ -83,7 +83,7 @@ Opened from the section; Back returns to Insights, whose tab stays selected. One
 - Every Start is dark from Start until Control-IQ is on, and while a report is not answered.
 
 ## The start panel
-It slides up over the Tuning page, titled with the round's name. Labels and values only:
+It slides up over the setting's page, titled with the round's name. Labels and values only:
 
 | Label | Value |
 | --- | --- |
@@ -205,3 +205,4 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - 2026-12-23 The coordinator (#221): that drift is at most 10 mg/dL down or 5 up in 30 minutes, over the last 30 minutes and over the last 15. A fall is taken off the rise in full, also one that carbs logged late would hide, and a rise is left on. So a drift that was there 15 minutes before he ate, logged within half an hour of eating, does not make the rise read low, beyond the sensor's rounding. A fall that begins as he eats, or in the 10 minutes before, still can: by up to 25 mg/dL at 90 minutes and 35 at 2 hours, and by more if it is steeper than that limit. [ADR 221](../adr/adr-221-carb-rise-test.md) lists the rarer ones. Done after a rise no faster than such a drift is Not level.
 - 2026-12-22 The coordinator, after an independent review: a daytime basal suggestion stays under Overnight basal, labelled with its hours; fourteen gaps in the rules are closed above, chiefly never asking twice for the test's carbs or while low, step 5 whenever Control-IQ is not known to be on, one line under a pending pre-bolus, no Looks right beside a suggestion, and no Start with notifications off.
 - 2026-12-23 Connor, relayed by the coordinator, on the six pictures of tuning-rounds.md: "honestly, yeah, sure. ... If there's any issues, I'll ask for them to be changed later". "Replaced on 2026-12-23" above lists what changed here.
+- 2026-12-23 Connor, relayed by the coordinator, on the built app: "now there's two different ways to get into listing all of the tunings"; "I just don't feel like tuning is a part of Insights, it's a part of driving the settings that Insights can tell us, but it feels messy right now". On two tabs, and whether they swipe: "Tap only tabs". "Two tabs on Insights" above has it.

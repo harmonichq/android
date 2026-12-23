@@ -50,7 +50,6 @@ class CarbRatioPictureTests {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun ratio_tuning() { wired(); rule.toTuning(); take() }
     @Test fun ratio_page() = page()
     @Test fun ratio_source() = page { rule.onNodeWithText("Everyday meals").performScrollTo(); rule.onAllNodesWithText("Tests")[0].performClick() }
 
