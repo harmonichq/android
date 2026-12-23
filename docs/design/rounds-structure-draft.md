@@ -50,7 +50,7 @@ Pictures: drawn by `mockups/rounds.py`, kept outside the repo in `notes/tuning-d
 
 **Notifications:** the offer, Turn Control-IQ off, Turn Control-IQ on. Silent all night, and until the first bolus or carbs of the morning.
 
-**On Tuning:** Ask to test at bedtime (Q7), and nights from rounds in the bar and its count.
+**On Tuning:** Ask to test at bedtime (on the setting's page), and nights from rounds in the bar and its count.
 
 ## 2. Carb ratio (#224)
 **The bar** is there with no round run, from everyday meals.
@@ -105,7 +105,7 @@ Pictures: drawn by `mockups/rounds.py`, kept outside the repo in `notes/tuning-d
 
 **Notifications:** the offer with its low-alert line, Turn Control-IQ off, Turn Control-IQ on.
 
-**On Tuning:** Ask to test at bedtime (Q7), and its own source row (Q6).
+**On Tuning:** Ask to test at bedtime (on the setting's page), and its own source row (Q6).
 
 ## 4. Rescue carbs and the follow-up correction (#222)
 Neither is a round: no Start, steps, report or notification.
@@ -113,20 +113,47 @@ Neither is a round: no Start, steps, report or notification.
 - **Rescue carbs:** Log carbs gains one row, **Rescue**, a switch. **Q5:** who sets it. Carbs logged in answer to Day's low prompt are rescue carbs already (ADR 220). Carbs logged from the watch are not marked (D: the watch has no place to ask).
 - **Follow-up correction:** the first bolus with no carbs after a counted carb-rise test, once Control-IQ is on. The app works it out by itself. Other carbs before glucose settles drop it, silently.
 - **Weight:** [ADR 229](../adr/adr-229-correction-factor-estimate.md)'s. A quarter of a test at most, together never more than the rounds, and nothing from them alone.
-- **By source: Q6.** Each row is the source, how many readings, and their value: Carb-rise tests · Overnight corrections · Follow-up corrections · Rescue carbs. A source with no reading has no row.
+- **By source,** on the setting's page (Q6, answered). Each row is the source, how many readings, and their value: Carb-rise tests · Overnight corrections · Rescue carbs · After-test corrections. A source with no reading has no row.
 - **When a source disagrees** with the clean tests in one direction it stays, greyed, as "Rescue carbs · Not counted". It counts again when it agrees again. No alert (D). Before any round, both weak sources read Not counted.
 
-## The Tuning page's cards (Q7)
-Connor rejected the shipped card: "Looks right" beside the bar, "Offer rounds", and a switch with no place of its own. **Those two terms are gone.** This changes a locked and shipped page, so tuning.md needs an amendment once a card is chosen.
-- **No disagreement, no words.** Only a suggestion adds anything, in blue: Suggested, 9.0 g/U.
-- **What was measured is a range,** never one number beside a ±%.
-- **The switch reads "Ask to test at bedtime".**
-- **A: range against pump.** The pump's value is a line at the middle of every card and the measured range is a band around it. Wide and faint is barely measured, narrow and solid is well measured, off the line is a disagreement. One bedtime switch for the page, in place of one per setting.
-- **B: columns and rows.** On pump, Measured and Suggested side by side; a Data bar; then each action in its own full-width row.
-- Readings by source (Q6) fit neither card, so they are not drawn on them.
+## Tuning: a band on each card, a page behind it (Q7 and Q6, answered)
+Connor took A's band and asked for each setting's readings and own controls behind a tap. Picture: `rounds-q8-tuning-drill-in.png`. "Looks right" and "Offer rounds" are gone. **tuning.md is locked and shipped, so this needs an amendment and Connor's "locked" on the picture.**
+
+**The band** is one drawing everywhere, in the family of the app's own estimate plot: blue for what was measured, the pump's value a white line fixed in the middle.
+- Wide and faint is loosely known, narrow and solid is well known, clear of the line is a disagreement. It is the ± drawn, so the filling bar goes.
+- Carb ratio's band is wider while the correction factor is loosely known. Nothing else says so.
+
+**The Tuning page.** Each card: name, Start test (Carb ratio and Correction factor), a chevron; Measured, its range and count; the band; Suggested and the value, only when there is one. A tap anywhere but Start test opens the setting's page. No switch on this page.
+
+**A setting's page,** titled with the setting; Back returns to Tuning. Three cards:
+1. **What was measured.** Range, Estimate with its ±, and the band larger, with a dot for each counted reading and a line at the estimate. A bracket under it, **Goal ±10 %**, is how narrow the band has to get: progress is the band closing on the bracket, with no second bar. Then the suggestion, old → new, with Snooze and Done.
+2. **Readings.** One row for each source: count, value, chevron to its readings one by one. A source the app has stopped counting is grey, with "Not counted" (#222). A source with no reading has no row (D).
+   - Correction factor: Carb-rise tests, Overnight corrections, After-test corrections, Rescue carbs. Overnight basal: Test nights, Everyday nights. Carb ratio: Everyday meals, Tests (not drawn).
+   - **"Don't count" on a single reading is not in tuning.md.** The stored rounds can mark a reading as not counted (ADR 220); no screen offers it. Its place would be the list behind a row, for test readings only. Open, and not drawn.
+3. **Tests.** The one place for this setting's test and its controls.
+   - Correction factor: Carb-rise test with Start test; Fast carbs, 15 g or 20 g, which the start panel then opens on (tuning.md has 15 g every time); Ask to test at bedtime, "Overnight correction", dark until overnight basal is known to hold.
+   - Overnight basal: Ask to test at bedtime. **No Start test:** the test can only start at bedtime, and tuning.md gives it none.
+   - Carb ratio: Start test and Fast carbs. No bedtime switch: it is never offered.
+
+**Where the shipped pieces went**
+| Shipped | Now |
+| --- | --- |
+| The opened suggestion's plot | the band on the setting's page, with its dots |
+| Estimate, Range | the top of that card; Range reads Measured |
+| The count | on the Tuning card, and by source under Readings |
+| Done | beside the suggestion on the setting's page; still on Insights' line |
+| Snooze | a button beside Done; Insights' line still swipes, with Undo |
+| A tap on Insights' line | opens the setting's page, not the evidence in place (D) |
+| The bar on Insights and in the report | the same band, small (D, not drawn) |
+| Programmed | On pump |
+| The ± and what it came from | the ± beside Estimate; the count as above |
+
+**With several suggestions** (basal by hours, or several profile segments) each has its row with its hours, and the band shows the one tapped (D, not drawn). A suggestion made on lows alone has its row, the count and no band.
+
+**Settings left out,** because no ticket asks for them or one rules them out: a switch for counting rescue carbs (#222 has the app decide), what bedtime is (the pump's Sleep schedule has it), a limit on how often it asks (#223 has none), the ±10 % goal, how much a weak reading weighs, and how long to keep old readings.
 
 ## Connor's choices
-**Answered 2026-12-22:** Q1, B. Q2, neither: see "The end of an overnight round". Q3, B. Q4, B, the coordinator's call. **Open:** Q5, Q6, Q7. The table keeps the questions as they were put.
+**Answered 2026-12-22:** Q1, B. Q2, neither: see "The end of an overnight round". Q3, B. Q4, B, the coordinator's call. Q6, on the setting's page. Q7, A's band with a page behind each card. **Open:** Q5. The table keeps the questions as they were put.
 
 | | Question | A | B | Recommended |
 | --- | --- | --- | --- | --- |
@@ -150,7 +177,7 @@ Connor rejected the shipped card: "Looks right" beside the bar, "Offer rounds", 
 9. **No limit on offers.** #223 says not rate-limited. Dismiss for the night is a small limit, and is flagged as such.
 
 ## New words
-Ask to test at bedtime · Measured · Suggested · Start test (A) · Data, Test now (B) · Off overnight · Test tonight · Waiting for morning · Drift · Over · This night · Not steady · Checks · Fast carbs only · Bolus and eat 20 g · Before · After · Change · Second bolus · Overnight correction · Bolus the correction · Correction · Pump's calculator · Low alert · Pump, under 70 · Pump or sensor app · Drop · Rescue · Carb-rise tests · Overnight corrections · Follow-up corrections · Rescue carbs · Not counted · Readings
+Ask to test at bedtime · Measured · Suggested · Start test · Estimate · Goal ±10 % · Readings · Count · Tests · Test nights · Everyday nights · After-test corrections · Off overnight · Test tonight · Waiting for morning · Drift · Over · This night · Not steady · Checks · Fast carbs only · Bolus and eat 20 g · Before · After · Change · Second bolus · Overnight correction · Bolus the correction · Correction · Pump's calculator · Low alert · Pump, under 70 · Pump or sensor app · Drop · Rescue · Carb-rise tests · Overnight corrections · Rescue carbs · Not counted
 
 ## Not here
 The lock page, app code, and the numbers each ticket's build sets: what is steady overnight, and when a source disagrees.

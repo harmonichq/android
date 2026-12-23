@@ -141,9 +141,52 @@ def b7():
         o += f'<div class="k7" style="padding-top:11px;margin-bottom:10px"><h4>{n} <u>{u}</u></h4><div class="c3">{cols}</div><div class="dt">Data<div style="flex:1">{bar(6, pm)}</div><span style="width:58px;text-align:right">{ev}</span></div><div class="acts">{acts}</div></div>'
     return page7(o)
 Q["q7-tuning-card"] = (("A: range against pump", a7()), ("B: columns and rows", b7()))
-def shoot(name, items, cls):
+# Q8: the band on the Tuning page, and a page for each setting behind it. Blue is what was measured, as in the app's own estimate plot.
+CSS += f""".k8{{background:{SURF};border-radius:16px;margin-bottom:12px;padding:14px 16px}}.k8 u{{text-decoration:none;font-size:13px;font-weight:400;color:{META}}}.k8 .top{{display:flex;align-items:center;height:36px;gap:10px;margin-right:-4px}}.k8 .top h4{{font-size:17px;font-weight:600;flex:1;white-space:nowrap}}
+.k8 .two{{display:flex;justify-content:space-between}}.k8 .two i{{font-style:normal;display:block;font-size:13px;line-height:17px;color:{META}}}.k8 .two b{{font-size:22px;line-height:28px;font-weight:600;white-space:nowrap}}
+.k8 .lx{{display:flex;align-items:center;min-height:56px;border-top:1px solid {RULE};font-size:15px;line-height:19px}}.k8 .lx>span{{flex:1}}.k8 .lx small{{display:block;font-size:13px;line-height:17px;color:{META}}}.k8 .lx.f1{{border-top:0}}.k8 .rd{{min-height:44px}}.k8 .rd em,.k8 .hr em{{font-style:normal;width:44px;text-align:right;color:{META}}}.k8 .rd b,.k8 .hr b{{font-weight:500;width:62px;text-align:right}}.k8 .rd .cv{{width:24px;display:flex;justify-content:flex-end;margin-right:-4px}}
+.k8 .hr{{display:flex;align-items:center;height:28px;font-size:13px;color:{META}}}.k8 .hr span{{flex:1;font-size:17px;font-weight:600;color:{INK}}}.k8 .hr b{{font-weight:400}}.k8 .sn{{font-size:15px;font-weight:600;color:{BLUE};padding:0 14px}}.k8 .dn{{height:40px;border-radius:20px;padding:0 20px;display:grid;place-items:center;font-size:15px;font-weight:600;background:{BLUE};color:{ONBLUE}}}"""
+SET8 = {   # name: unit, on pump, range, estimate, count, ±, suggested, decimals, readings on the plot
+ "Overnight basal": ("U/h", 0.85, 0.67, 1.15, 0.91, "5 nights", 26, None, 2, (.74, .88, .92, .93, 1.12)),
+ "Carb ratio": ("g/U", 10.0, 8.0, 11.2, 9.6, "34 meals", 16, None, 1, ()),
+ "Correction factor": ("mg/dL/U", 36, 40, 54, 47, "5 tests", 14, "39", 0, (44, 46, 48, 50, 47, 45, 49, 42))}
+X8 = lambda on: lambda v: 144 + (v/on-1)/.6*144   # the pump's value is the middle, 60 % either way, on every card and page
+def band8(on, lo, hi, pm, y, h):
+    x = X8(on); a, b = x(lo), x(hi); o = max(.2, min(.6, (10/pm)**1.5*.6))
+    return "".join(f'<circle cx="{c}" cy="{y+h/2}" r="1" fill="{META}" opacity=".6"/>' for c in range(4, 288, 8)) + f'<rect x="{a:.1f}" y="{y}" width="{b-a:.1f}" height="{h}" rx="6" fill="{SURF}"/><rect x="{a:.1f}" y="{y}" width="{b-a:.1f}" height="{h}" rx="6" fill="{BLUE}" opacity="{o:.2f}"/>'
+pump8 = lambda y, h: f'<rect x="142.5" y="{y}" width="3" height="{h}" rx="1.5" fill="{INK}" stroke="{SURF}" stroke-width="3" paint-order="stroke"/>'
+on8 = lambda y, v, d: f'<text x="144" y="{y}" text-anchor="middle" font-size="13" fill="{META}">On pump <tspan fill="{INK}" font-weight="600">{v:.{d}f}</tspan></text>'
+def tuning8():
+    o = ""
+    for n, (u, on, lo, hi, est, ev, pm, sug, d, _) in SET8.items():
+        go = '<div class="go7">Start test</div>' if n != "Overnight basal" else ""
+        o += (f'<div class="k8" style="padding-top:10px"><div class="top"><h4>{n}</h4>{go}{icon("chev", 18, META, 2)}</div><div class="k7" style="padding:0;margin:0;background:none"><div class="m7"><u>Measured</u> {lo:.{d}f} to {hi:.{d}f} <u>{u}</u><u style="margin-left:auto">{ev}</u></div></div>'
+              f'<svg width="288" height="56" style="display:block;margin-top:8px">{band8(on, lo, hi, pm, 6, 22)}{pump8(0, 34)}{on8(51, on, d)}</svg>' + (f'<div class="k7" style="padding:0;margin:0;background:none"><div class="sug"><span>Suggested</span><b>{sug} <u>{u}</u></b></div></div>' if sug else "") + '</div>')
+    return page8("Tuning", o)
+def page8(title, body): return f'<div class="ph" style="height:{H8}px">{sb("2:30")}<div class="bar" style="padding-left:4px;justify-content:flex-start;gap:4px"><div class="ib">{icon("back", 24, INK)}</div>{title}</div><div style="flex:1;overflow:hidden;padding:4px 20px 0">{body}</div>{nav("insights")}</div>'
+def setting8(n, sources, tests):
+    u, on, lo, hi, est, ev, pm, sug, d, dots = SET8[n]; x = X8(on); f = lambda v: f"{v:.{d}f}"; placed = []; ds = ""
+    for v in sorted(dots):   # stacked as the app stacks them
+        l = 0
+        while any(q == l and abs(c-x(v)) < 9 for c, q in placed): l += 1
+        placed.append((x(v), l)); ds += f'<circle cx="{x(v):.1f}" cy="{64-11*l}" r="4" fill="{INK if lo <= v <= hi else "#7d746a"}"/>'
+    a, b = x(est*.9), x(est*1.1); m = (a+b)/2
+    plot = (f'<svg width="288" height="112" style="display:block;margin-top:10px">{on8(12, on, d)}{band8(on, lo, hi, pm, 30, 44)}<rect x="{x(est)-1:.1f}" y="26" width="2" height="52" fill="{BLUE}"/>{pump8(20, 62)}{ds}'
+            f'<path d="M{a:.1f} 84v6H{b:.1f}v-6" fill="none" stroke="{META}" stroke-width="1.5"/><text x="{m:.1f}" y="107" text-anchor="middle" font-size="13" fill="{META}">Goal ±10 %</text></svg>')
+    sg = f'<div class="lx" style="margin:10px 0 -8px"><span><small style="color:{BLUE}">Suggested</small><b style="font-size:20px;line-height:26px;font-weight:600;white-space:nowrap">{f(on)} → {sug}</b></span><div class="sn">Snooze</div><div class="dn">Done</div></div>' if sug else ""
+    top = f'<div class="k8"><div class="two"><div><i>Measured</i><b>{f(lo)} to {f(hi)} <u>{u}</u></b></div><div style="text-align:right"><i>Estimate</i><b>{f(est)} <u>±{pm} %</u></b></div></div>{plot}{sg}</div>'
+    rows = "".join(f'<div class="lx rd"{f""" style="color:{META}" """ if off else ""}><span>{l}{"<small>Not counted</small>" if off else ""}</span><em>{c}</em><b>{v}</b><div class="cv">{icon("chev", 16, META, 2)}</div></div>' for l, c, v, off in sources)
+    data = f'<div class="k8" style="padding-bottom:4px"><div class="hr" style="padding-right:20px;margin-bottom:4px"><span>Readings</span><em>Count</em><b>{u}</b></div>{rows}</div>'
+    t = "".join(f'<div class="lx" style="min-height:52px"><span>{l}{f"<small>{c}</small>" if c else ""}</span>{ctl}</div>' for l, c, ctl in tests)
+    return page8(n, top + data + f'<div class="k8" style="padding-bottom:4px"><div class="hr" style="margin-bottom:4px"><span>Tests</span></div>{t}</div>')
+H8 = 912
+V8 = (("Tuning", tuning8()),
+      ("Overnight basal", setting8("Overnight basal", (("Test nights", 2, "0.90", False), ("Everyday nights", 3, "0.93", False)), (("Ask to test at bedtime", "", sw(True)),))),
+      ("Correction factor", setting8("Correction factor", (("Carb-rise tests", 4, 47, False), ("Overnight corrections", 1, 47, False), ("After-test corrections", 3, 45, False), ("Rescue carbs", 6, 63, True)),
+          (("Carb-rise test", "2 h", '<div class="go7">Start test</div>'), ("Fast carbs", "", seg(("15 g", "20 g"), 0)), ("Ask to test at bedtime", "Overnight correction", sw(True))))))
+def shoot(name, items, cls, tall=780):
     if WANT and name not in WANT: return
-    w = 72 + len(items)*360 + (len(items)-1)*40; h = 28 + (56 if cls == "big" else 40) + 780 + 36; p = f"{OUT}/{name}"
+    w = 72 + len(items)*360 + (len(items)-1)*40; h = 28 + (56 if cls == "big" else 40) + tall + 36; p = f"{OUT}/{name}"
     open(p+".html", "w").write(f'<!doctype html><meta charset="utf-8"><style>{CSS}</style><div class="wrap"><div class="cols">' + "".join(f'<div style="width:360px"><div class="{cls}">{c}</div>{b}</div>' for c, b in items) + '</div></div>')
     if os.path.exists(p+".png"): os.remove(p+".png")
     subprocess.run([N.CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--allow-file-access-from-files", "--force-device-scale-factor=2", f"--window-size={w},{h}", "--virtual-time-budget=3000", f"--screenshot={p}.png", f"file://{p}.html"], capture_output=True, timeout=60)   # Chrome can exit with an error after a good picture, so the picture is what is checked
@@ -152,3 +195,5 @@ def shoot(name, items, cls):
 for n, items in Q.items(): shoot(f"rounds-{n}-A-vs-B", items, "big")
 for n, items in O.items(): shoot(f"rounds-{n}-overview", items, "mid2")
 for l, item in zip("AB", Q["q7-tuning-card"]): shoot(f"rounds-q7-{l}", (item,), "big")
+shoot("rounds-q8-tuning-drill-in", V8, "big", H8)
+for n, item in zip(("1-tuning", "2-overnight-basal", "3-correction-factor"), V8): shoot(f"rounds-q8-{n}", (item,), "big", H8)
