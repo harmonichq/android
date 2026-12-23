@@ -97,12 +97,12 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
             Step.Enter, Step.Compare -> panels.kind.word
             Step.Recap -> panels.recapKind.word
             Step.Log -> "Log carbs"
-            Step.Queue -> "Asked and under way"
             else -> null
         },
         onClose = panels::close,
         onBack = if (shown == Step.Recap || shown == Step.Compare) panels::back else null,
         onScrim = { if (panels.step === Step.Queue) panels.close() },
+        spokenTitle = if (shown == Step.Queue) "Actions" else null,
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)
@@ -117,14 +117,17 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
     }
 }
 
-/** Everything asked of him and under way, the most urgent first, each in full as in Now's slot, and "Pre-bolus ended" while it stands. */
+/** Everything asked of him and under way, the most urgent first, each in full as in Now's slot, the bolus with its own Cancel bolus, and "Pre-bolus ended" while it stands. */
 @Composable
 private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
     val model = panels.model
-    Column(Modifier.padding(top = CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
+    Column(verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
         for (part in model.card) {
-            Box(Modifier.fillMaxWidth().background(HarmonicColors.Rail, RoundedCornerShape(16.dp))) {
+            Column(Modifier.fillMaxWidth().background(HarmonicColors.Rail, RoundedCornerShape(16.dp))) {
                 FullPart(part, model, link, panels, onForecast = { panels.close(); onForecast() })
+                if (part is Part.GoingOut && (model.offer == Offer.CancelBolus || model.offer == Offer.Canceling)) {
+                    CancelBolus(model, panels, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth())
+                }
             }
         }
         panels.ended?.let { Ended(it, panels) }

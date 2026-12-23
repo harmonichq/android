@@ -73,6 +73,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -169,7 +170,7 @@ internal fun FullPart(part: Part, model: NowModel, link: NowLink, panels: NowPan
         is Part.Carbs -> {
             val c = part.carbs
             CardPart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { link.dismiss(c) }) {
-                Box(Modifier.weight(1f)) { if (c.lowInMinutes != null) LowTag(c.lowInMinutes, onForecast) }
+                Box(Modifier.weight(1f).padding(end = 8.dp)) { if (c.lowInMinutes != null) LowTag(c.lowInMinutes, onForecast) }
                 CardButton("Log", ButtonKind.Log, enabled = true) { panels.openLog(c) }
             }
         }
@@ -219,13 +220,11 @@ private fun NextLine(card: List<Part>, model: NowModel, onTap: () -> Unit) {
         HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
         Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (line.low) Icon(HarmonicIcons.Warn, contentDescription = null, tint = HarmonicColors.GlucoseLow, modifier = Modifier.padding(end = 5.dp).size(14.dp))
-            Text(
-                buildAnnotatedString {
-                    append("${line.name} · ")
-                    withStyle(figure) { append(line.figure) }
-                },
-                style = words, maxLines = 1, modifier = Modifier.weight(1f),
-            )
+            // With large text the name is cut short, never the figure or how it stands.
+            Row(Modifier.weight(1f)) {
+                Text("${line.name} ·", style = words, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(line.figure, style = words.merge(figure), maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 8.dp))
+            }
             Text(
                 if (more) buildAnnotatedString {
                     withStyle(figure) { append("${card.size - 1}") }
@@ -621,10 +620,7 @@ private fun Actions(model: NowModel, panels: NowPanels) {
                 if (s.preBolus != null) "Finish" else "Bolus", onClick = panels::openBolus, icon = HarmonicIcons.Drop,
                 enabled = model.offer == Offer.Bolus && model.pump.connected && s.bolusAllowed, modifier = wide,
             )
-            Offer.CancelBolus, Offer.Canceling -> HarmonicButton(
-                "Cancel bolus", onClick = { panels.cancel(s.bolus!!) }, kind = ButtonKind.StopTinted, icon = HarmonicIcons.Close,
-                enabled = model.offer == Offer.CancelBolus, modifier = wide,
-            )
+            Offer.CancelBolus, Offer.Canceling -> CancelBolus(model, panels, wide)
             Offer.CheckAgain ->
                 HarmonicButton("Check again", onClick = { panels.check(s.bolus!!) }, modifier = wide)
         }
@@ -634,6 +630,13 @@ private fun Actions(model: NowModel, panels: NowPanels) {
         )
     }
 }
+
+/** Below, and on the bolus's card in the list, which covers the one below. */
+@Composable
+internal fun CancelBolus(model: NowModel, panels: NowPanels, modifier: Modifier) = HarmonicButton(
+    "Cancel bolus", onClick = { panels.cancel(model.state.bolus!!) }, kind = ButtonKind.StopTinted, icon = HarmonicIcons.Close,
+    enabled = model.offer == Offer.CancelBolus, modifier = modifier,
+)
 
 /**
  * Moves Now's clock, and reads the bolus in progress again, each second while the app is in front.

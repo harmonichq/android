@@ -232,7 +232,7 @@ fun carbsNeeded(grams: Int = 15) = CarbsNeeded("n1", grams, lowest = 58, lowInMi
 fun noBolus() = ForecastNow.Answer(
     ranMs = NOW_MS - 3 * 60_000L, readingMs = NOW_MS - 3 * 60_000L, lowest = 104, lowestInMinutes = 120, stillNeeded = 0, bolusInsulinActing = 70,
     carbsOnBoard = 12, bloodSugar = 142, target = 100, correctionFactor = 40,
-    line = curve(142, 104),
+    line = curve(142, 104), checked = true,
 )
 
 /** That answer with [suggested]'s 0.30 U, at 188: (164 - 100) / 40 - 0.70 = 0.90 U still needed. */

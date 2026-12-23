@@ -42,6 +42,15 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.json.JSONObject
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import com.harmonichq.ui.pump.PumpLink as DevicesLink
+import com.harmonichq.ui.pump.PumpStatus
+import com.harmonichq.ui.shell.HarmonicApp
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -53,6 +62,9 @@ import org.robolectric.annotation.Config
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
 class ControlX2NowTest {
+    @get:Rule
+    val rule = createComposeRule()
+
     @get:Rule
     val folder = TemporaryFolder()
 
@@ -109,6 +121,37 @@ class ControlX2NowTest {
 
         assertEquals(listOf(DeliveredBolus(7, 3_200, at(500_000_000L))), now.state.boluses)
         assertEquals(emptyList<BasalStep>(), now.state.basal)
+    }
+
+    /** Two records of one bolus are one bolus, at what the latest says, so a mark's total never counts it twice. */
+    @Test
+    fun aBolusThePumpRecordedTwiceIsOne() {
+        now
+        history.value = listOf(bolusLog(500_300_060L, delivered = 3_200), bolusLog(500_300_000L, delivered = 1_100))
+        await { now.state.boluses.isNotEmpty() }
+
+        assertEquals(listOf(DeliveredBolus(7, 3_200, at(500_300_060L))), now.state.boluses)
+    }
+
+    /** The pump's status gives its last bolus by the number its history has it under: the chart's mark counts it once. */
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xhdpi")
+    fun thePumpsLastBolusIsNotCountedTwiceInAMark() {
+        val t = 500_400_000L
+        clockMs = at(t) + 4 * 60_000L
+        now
+        history.value = listOf(bolusLog(t, delivered = 300, id = 9), bolusLog(t - 420, delivered = 500, id = 8), bolusLog(t - 7_200, delivered = 2_000, id = 7))
+        await { now.state.boluses.isNotEmpty() }
+        val pump = object : DevicesLink by DevicesLink.None {
+            // A second out, as the pump's status can be from its history.
+            override var status by mutableStateOf(PumpStatus(connected = true, lastBolus = DeliveredBolus(9, 300, at(t) + 1_000)))
+        }
+        rule.setContent { HarmonicApp(pump = pump, now = now) }
+        rule.onNodeWithContentDescription("2 boluses 0.80 U, last 4m ago").assertIsDisplayed()
+
+        pump.status = PumpStatus(connected = true, lastBolus = DeliveredBolus(10, 100, at(t) + 120_000))
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("3 boluses 0.90 U, last 2m ago").assertIsDisplayed()
     }
 
     /** The pump writes its rate every five minutes, newest first here as ControlX2 hands them: Now gets a step where it changed, from the one running a day ago. */
@@ -350,9 +393,9 @@ class ControlX2NowTest {
         assertEquals(Outcome.NOT_SENT, now.bolus(670, 45, compared(null)).outcome)
     }
 
-    private fun bolusLog(pumpTimeSec: Long, delivered: Int) = HistoryLogItem(
+    private fun bolusLog(pumpTimeSec: Long, delivered: Int, id: Int = 7) = HistoryLogItem(
         BolusDeliveryHistoryLog(
-            pumpTimeSec, pumpTimeSec, 7, 0, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2),
+            pumpTimeSec, pumpTimeSec, id, 0, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2),
             BolusDeliveryHistoryLog.BolusSource.GUI, 0, delivered, 0, 0, 0, delivered,
         ),
     )
@@ -410,7 +453,7 @@ class ControlX2NowTest {
         assertEquals(
             ForecastNow.Answer(
                 ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, lowest = 164, lowestInMinutes = 120, stillNeeded = 90, bolusInsulinActing = 70,
-                bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, quiet = true, line = List(23) { 230 - it } + 164,
+                bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, quiet = true, line = List(23) { 230 - it } + 164, checked = true,
             ),
             shown,
         )
@@ -442,6 +485,17 @@ class ControlX2NowTest {
         }
         val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.FORECAST_LOW, null))) as ForecastNow.Answer
         assertEquals(listOf(null, null, null), listOf(a.lowest, a.stillNeeded, a.line))
+    }
+
+    /** No bolus and no carbs say nothing when the reading could not be used, or carbs were not worked out: Now then never says none are needed. */
+    @Test
+    fun anAnswerFromAReadingThatCouldNotBeUsedIsNotChecked() {
+        fun checked(f: ForecastAnswer, carbs: CarbsAnswer = CarbsAnswer.None(12.4)) = (standsAs(answered(f, carbs)) as ForecastNow.Answer).checked
+        val unusable = setOf(ForecastAnswer.Stop.SENSOR_ERROR, ForecastAnswer.Stop.READING_AGE, ForecastAnswer.Stop.GLUCOSE_UNCHANGED, ForecastAnswer.Stop.READING_REJECTED)
+        for (stop in ForecastAnswer.Stop.entries) assertEquals("$stop", stop !in unusable, checked(ForecastAnswer.None(stop, figures)))
+        assertFalse(checked(ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures), CarbsAnswer.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)))
+        val jumped = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.GLUCOSE_JUMPED, figures)).copy(rejected = true)) as ForecastNow.Answer
+        assertFalse("a jump the pump also rejected", jumped.checked)
     }
 
     @Test

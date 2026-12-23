@@ -220,6 +220,8 @@ sealed interface ForecastNow {
      * is in grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
      * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
      * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
+     * [checked] is that the reading could be used and carbs were worked out from it: without it, no bolus and no carbs
+     * do not mean that none are needed.
      */
     data class Answer(
         override val ranMs: Long,
@@ -239,6 +241,7 @@ sealed interface ForecastNow {
         val bolusJustGiven: Boolean = false,
         val quiet: Boolean = false,
         val line: List<Int>? = null,
+        val checked: Boolean = false,
     ) : Said {
         /** The first of the lock's short reasons that fits, or none. */
         val reason: Reason? get() = when {

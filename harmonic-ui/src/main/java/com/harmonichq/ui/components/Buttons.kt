@@ -78,6 +78,7 @@ fun HarmonicButton(
             )
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, style = HarmonicType.Button, maxLines = 1)
+        // With large text two words take two lines rather than lose the second.
+        Text(text, style = HarmonicType.Button, maxLines = if (small) 1 else 2)
     }
 }

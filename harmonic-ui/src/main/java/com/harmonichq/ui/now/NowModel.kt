@@ -123,12 +123,12 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     }
 
     /**
-     * Whether Harmonic knows that nothing is needed: an answer stands with no bolus, no carbs and no insulin still
-     * needed. Not for one dismissed, switched off or held back, which the Forecast page still gives, nor while he
-     * is low or heading there.
+     * Whether Harmonic knows that nothing is needed: an answer stands, from a reading that could be used
+     * ([ForecastNow.Answer.checked]), with no bolus, no carbs and no insulin still needed. Not for one dismissed,
+     * switched off or held back, which the Forecast page still gives, nor while he is low or heading there.
      */
     val nothingNeeded: Boolean = card.isEmpty() && level != Level.Low &&
-        forecast.let { it is ForecastNow.Answer && it.suggested == 0 && it.carbsNeeded == 0 && it.stillNeeded == 0 && it.lowest != null && it.lowest >= LOW_UNDER }
+        forecast.let { it is ForecastNow.Answer && it.checked && it.suggested == 0 && it.carbsNeeded == 0 && it.stillNeeded == 0 && it.lowest != null && it.lowest >= LOW_UNDER }
 
     /** What stands where Lowest does on the chart: with no forecast to give one, a word for why, or a turning ring. */
     val ahead: Ahead? = when (forecast) {

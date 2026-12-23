@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -55,7 +56,8 @@ import kotlin.math.roundToInt
  *
  * A tap on the dimmed screen behind it is [onScrim], nothing unless given. Swiping it down or Back closes it,
  * and so does the "Close" accessibility action, so closing never needs a gesture alone.
- * Put it last in a [Box] that fills the screen. [title] names the job; a result has none.
+ * Put it last in a [Box] that fills the screen. [title] names the job; a result has none. [spokenTitle] is one a
+ * screen reader says and the panel does not show.
  * With [onBack], a Back arrow before the title returns to the step before. The panel rises
  * above the keyboard.
  */
@@ -66,6 +68,7 @@ fun BoxScope.HarmonicPanel(
     onClose: () -> Unit,
     onBack: (() -> Unit)? = null,
     onScrim: () -> Unit = {},
+    spokenTitle: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onClose)
@@ -100,7 +103,10 @@ fun BoxScope.HarmonicPanel(
                         if (drag.value > 120f || velocity > 1500f) onClose() else drag.animateTo(0f)
                     },
                 )
-                .semantics { customActions = listOf(CustomAccessibilityAction("Close") { onClose(); true }) }
+                .semantics {
+                    customActions = listOf(CustomAccessibilityAction("Close") { onClose(); true })
+                    if (spokenTitle != null) paneTitle = spokenTitle
+                }
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
         ) {
             Box(

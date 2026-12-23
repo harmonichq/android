@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -54,6 +55,10 @@ import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
 import com.harmonichq.ui.theme.HarmonicColors
 import kotlinx.coroutines.CompletableDeferred
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.text.TextLayoutResult
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -71,10 +76,12 @@ class NowPageTest {
 
     private lateinit var pump: FakePump
 
-    private fun open(state: NowState = inRange(), pumpStatus: PumpStatus = connected()): FakeNow {
+    private fun open(state: NowState = inRange(), pumpStatus: PumpStatus = connected(), fontScale: Float = 1f): FakeNow {
         val link = FakeNow(state)
         pump = FakePump(pumpStatus)
-        rule.setContent { HarmonicApp(pump = pump, now = link) }
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = pump, now = link) }
+        }
         return link
     }
 
@@ -955,15 +962,20 @@ class NowPageTest {
 
     private fun bounds(words: String) = rule.onNodeWithText(words).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
     private fun top(words: String) = bounds(words).top
-    private fun tap(words: String) {
-        rule.onNodeWithText(words).performClick()
+    private fun top(node: SemanticsMatcher) = rule.onNode(node).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+    private fun tap(words: String) = tap(hasText(words))
+    private fun tap(node: SemanticsMatcher) {
+        rule.onNode(node).performClick()
         rule.waitForIdle()
     }
+
+    /** The slot's line for [name], with its [figure]. */
+    private fun line(name: String, figure: String) = hasText("$name ·") and hasText(figure) and hasClickAction()
 
     /** Where the chart, its hours and both buttons are. */
     private fun places() = listOf(
         rule.onNodeWithContentDescription("Glucose, 3 hours", substring = true), rule.onNodeWithText("3h"), rule.onNodeWithText("24h"), button("Log carbs"),
-        rule.onNode(hasClickAction() and (hasText("Bolus") or hasText("Finish") or hasText("Cancel bolus") or hasText("Check again") or hasText("Sending"))),
+        rule.onNode(!inTheList and hasClickAction() and (hasText("Bolus") or hasText("Finish") or hasText("Cancel bolus") or hasText("Check again") or hasText("Sending"))),
     ).map { it.fetchSemanticsNode().boundsInRoot }
 
     @Test
@@ -990,7 +1002,7 @@ class NowPageTest {
         link.state = three()
         rule.waitForIdle()
         tap("2 more")
-        rule.onNodeWithText("Asked and under way").assertIsDisplayed()
+        rule.onNode(theList).assertIsDisplayed()
         assertEquals("the list open", quiet, places())
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
@@ -1016,6 +1028,7 @@ class NowPageTest {
             "dismissed carbs" to inRange().copy(forecast = noBolus().copy(carbsNeeded = 15)),
             "insulin held back" to inRange().copy(forecast = noBolus().copy(stillNeeded = 90, maxOnBoardReached = true)),
             "no bolus worked out" to inRange().copy(forecast = noBolus().copy(stillNeeded = null)),
+            "a reading it could not use, or carbs not worked out" to inRange().copy(forecast = noBolus().copy(checked = false)),
             "a low reading" to inRange().copy(readings = day(62)),
             "a low forecast" to inRange().copy(forecast = noBolus().copy(lowest = 62)),
             "a bolus going out" to inRange().copy(bolus = delivering),
@@ -1046,7 +1059,7 @@ class NowPageTest {
         open(inRange().copy(carbsNeeded = carbsNeeded(), bolus = delivering))
         assertTrue(top("Carbs needed") < top("Delivering"))
         rule.onNodeWithText("Log").assertIsDisplayed()
-        rule.onNodeWithText("Bolus · 6.70 U").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNode(line("Bolus", "6.70 U")).assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         moving.assertDoesNotExist()
         rule.onNodeWithText("Cancel bolus").assertIsEnabled()
     }
@@ -1065,7 +1078,7 @@ class NowPageTest {
         for ((outcome, word) in listOf(Outcome.SENDING to "Sending", Outcome.CANCELING to "Canceling", Outcome.NO_ANSWER to "No answer")) {
             link.state = inRange().copy(carbsNeeded = carbsNeeded(), bolus = CurrentBolus("b7", 670, 45, outcome, running = false))
             rule.waitForIdle()
-            rule.onNode(hasText("Bolus · 6.70 U") and hasText(word)).assertIsDisplayed()
+            rule.onNode(line("Bolus", "6.70 U") and hasText(word)).assertIsDisplayed()
         }
     }
 
@@ -1073,15 +1086,44 @@ class NowPageTest {
     @Test
     fun aTapOnTheLineSwapsTheTwo() {
         val link = open(inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()))
-        assertTrue(top("Carbs needed") < top("Pre-bolus · 3.08 U"))
-        rule.onNode(hasText("Pre-bolus · 3.08 U") and hasText("Sent 15 min ago")).assertHeightIsAtLeast(48.dp)
-        tap("Pre-bolus · 3.08 U")
-        assertTrue(top("Pre-bolus") < top("Carbs needed · 15 g"))
-        rule.onNode(hasText("Carbs needed · 15 g") and hasText("Low in 25 min")).assertIsDisplayed()
-        rule.onNodeWithText("Asked and under way").assertDoesNotExist()
-        tap("Carbs needed · 15 g")
+        assertTrue(top("Carbs needed") < top(line("Pre-bolus", "3.08 U")))
+        rule.onNode(line("Pre-bolus", "3.08 U") and hasText("Sent 15 min ago")).assertHeightIsAtLeast(48.dp)
+        tap(line("Pre-bolus", "3.08 U"))
+        assertTrue(top("Pre-bolus") < top(line("Carbs needed", "15 g")))
+        rule.onNode(line("Carbs needed", "15 g") and hasText("Low in 25 min")).assertIsDisplayed()
+        rule.onNode(theList).assertDoesNotExist()
+        tap(line("Carbs needed", "15 g"))
         rule.onNodeWithText("Log").assertIsDisplayed()
         assertEquals(emptyList<String>(), link.sent)
+    }
+
+    /** Asserts [words] are on screen, with nothing of them cut off. */
+    private fun assertWhole(words: String) {
+        val node = rule.onNodeWithText(words, useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode()
+        val layout = mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action!!(it) }.single()
+        val last = layout.lineCount - 1
+        val whole = !layout.isLineEllipsized(last) && layout.getLineEnd(last) == layout.layoutInput.text.length &&
+            (0..last).all { layout.getLineRight(it) - layout.getLineLeft(it) <= layout.size.width + 1 } && layout.getLineBottom(last) <= layout.size.height + 1
+        assertTrue("$words cut short: ${layout.size}, ${layout.getLineRight(last) - layout.getLineLeft(last)} x ${layout.getLineBottom(last)}", whole)
+        assertEquals("$words clipped", node.size.height.toFloat(), node.boundsInRoot.height, 0.5f)
+    }
+
+    /** At the phone's larger text size the line's name gives way, never its figure or how it stands; and what stands in full, and its button, is whole. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun largeTextNeverCutsAFigureOrAButton() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()), fontScale = 1.3f)
+        for (words in listOf("15 g", "Low in 25 min", "Log", "3.08 U", "Sent 15 min ago")) assertWhole(words)
+        rule.onNodeWithText("Log").assertHeightIsAtLeast(48.dp)
+        tap(line("Pre-bolus", "3.08 U"))
+        for (words in listOf("15 g", "Low in 25 min", "3.08 U", "Sent 15 min ago")) assertWhole(words)
+        link.state = inRange().copy(carbsNeeded = carbsNeeded(120), bolus = delivering.copy(hundredths = 2_500))
+        rule.waitForIdle()
+        for (words in listOf("120 g", "Low in 25 min", "Log", "25.00 U", "Delivering", "Cancel bolus", "Log carbs")) assertWhole(words)
+        link.state = inRange().copy(suggestion = suggested())
+        rule.waitForIdle()
+        for (words in listOf("0.30 U", "of 0.90 U", "needed", "Deliver")) assertWhole(words)
+        rule.onNodeWithText("Deliver").assertHeightIsAtLeast(48.dp)
     }
 
     /** His swap stands over the next reading's Carbs needed, and ends when another thing comes or one goes. */
@@ -1089,7 +1131,7 @@ class NowPageTest {
     fun aSwapEndsWhenSomethingComesOrGoes() {
         val link = open(inRange().copy(preBolus = pending(), bolus = delivering))
         tap("Delivering")
-        assertTrue(top("Delivering") < top("Pre-bolus · 3.08 U"))
+        assertTrue(top("Delivering") < top(line("Pre-bolus", "3.08 U")))
         link.state = link.state.copy(carbsNeeded = carbsNeeded())
         rule.waitForIdle()
         rule.onNodeWithText("Log").assertIsDisplayed()
@@ -1099,18 +1141,18 @@ class NowPageTest {
 
         link.state = inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending())
         rule.waitForIdle()
-        tap("Pre-bolus · 3.08 U")
+        tap(line("Pre-bolus", "3.08 U"))
         link.state = link.state.copy(carbsNeeded = carbsNeeded(20).copy(id = "n2"))
         rule.waitForIdle()
-        assertTrue(top("Pre-bolus") < top("Carbs needed · 20 g"))
+        assertTrue(top("Pre-bolus") < top(line("Carbs needed", "20 g")))
     }
 
     /** Undo can bring a pre-bolus back after Carbs needed came: it never hides it. */
     @Test
     fun aPreBolusNeverHidesCarbsNeeded() {
         val link = open(inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()))
-        assertTrue(top("Carbs needed") < top("Pre-bolus · 3.08 U"))
-        tap("Pre-bolus · 3.08 U")
+        assertTrue(top("Carbs needed") < top(line("Pre-bolus", "3.08 U")))
+        tap(line("Pre-bolus", "3.08 U"))
         rule.onNodeWithContentDescription("End pre-bolus").performClick()
         rule.waitForIdle()
         assertEquals(listOf("end p1"), link.sent)
@@ -1121,7 +1163,7 @@ class NowPageTest {
     @Test
     fun theEndedBarNeverCoversCarbsNeeded() {
         open(inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()))
-        tap("Pre-bolus · 3.08 U")
+        tap(line("Pre-bolus", "3.08 U"))
         rule.onNodeWithContentDescription("End pre-bolus").performClick()
         rule.waitForIdle()
         val bar = bounds("Pre-bolus ended")
@@ -1148,24 +1190,27 @@ class NowPageTest {
 
     // --- The list, with three or more ---
 
-    private val inTheList = hasAnyAncestor(SemanticsMatcher("the list") { it.config.getOrNull(SemanticsActions.CustomActions)?.any { a -> a.label == "Close" } == true })
+    /** Named for a screen reader only: no title shows. */
+    private val theList = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Actions")
+    private val inTheList = hasAnyAncestor(theList)
     private fun listed(words: String) = rule.onNode(hasText(words) and inTheList)
 
     @Test
     fun threeThingsCountTheRestAndOpenTheListInOrder() {
         val link = open(three())
         rule.onNodeWithText("Log").assertIsDisplayed()
-        rule.onNode(hasText("Pre-bolus · 3.08 U") and hasText("2 more")).assertHeightIsAtLeast(48.dp)
+        rule.onNode(line("Pre-bolus", "3.08 U") and hasText("2 more")).assertHeightIsAtLeast(48.dp)
         rule.onNodeWithText("Cancel bolus").assertIsEnabled()
         tap("2 more")
-        rule.onNodeWithText("Asked and under way").assertIsDisplayed()
+        rule.onNode(theList).assertIsDisplayed()
+        rule.onNodeWithText("Actions").assertDoesNotExist()
         val tops = listOf("Carbs needed", "Sent 15 min ago", "Delivering").map { listed(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top }
         assertEquals(tops.sorted(), tops)
         assertEquals("opening it sends nothing", emptyList<String>(), link.sent)
         // The dimmed screen above it.
         rule.onRoot().performTouchInput { click(Offset(centerX, 40f)) }
         rule.waitForIdle()
-        rule.onNodeWithText("Asked and under way").assertDoesNotExist()
+        rule.onNode(theList).assertDoesNotExist()
         assertEquals("nor does closing it", emptyList<String>(), link.sent)
     }
 
@@ -1173,9 +1218,9 @@ class NowPageTest {
     fun aSwipeDownClosesTheList() {
         val link = open(three())
         tap("2 more")
-        rule.onNodeWithText("Asked and under way").performTouchInput { swipeDown(startY = centerY, endY = centerY + 600) }
+        rule.onNode(theList).performTouchInput { swipeDown(startY = 10f, endY = 610f) }
         rule.waitForIdle()
-        rule.onNodeWithText("Asked and under way").assertDoesNotExist()
+        rule.onNode(theList).assertDoesNotExist()
         assertEquals(emptyList<String>(), link.sent)
     }
 
@@ -1198,8 +1243,36 @@ class NowPageTest {
         listed("Undo").assertIsDisplayed()
         link.state = link.state.copy(carbsNeeded = null)
         rule.waitForIdle()
-        rule.onNodeWithText("Asked and under way").assertDoesNotExist()
+        rule.onNode(theList).assertDoesNotExist()
         rule.onNodeWithText("Delivering").assertIsDisplayed()
+    }
+
+    /** One tap with the list open, as below: the list covers that one. */
+    @Test
+    fun cancelInTheListCancelsTheBolusOnce() {
+        val link = open(three())
+        tap("2 more")
+        tap(hasText("Cancel bolus") and inTheList)
+        assertEquals(listOf("cancel b7"), link.sent)
+        rule.onNode(theList).assertDoesNotExist()
+    }
+
+    /** Only while there is one to cancel; dark while that is under way. */
+    @Test
+    fun cancelInTheListStandsAsBelow() {
+        val link = open(three())
+        tap("2 more")
+        val cancel = rule.onNode(hasText("Cancel bolus") and inTheList)
+        cancel.assertIsEnabled().assertHeightIsAtLeast(48.dp)
+        link.state = link.state.copy(bolus = delivering.copy(outcome = Outcome.CANCELING))
+        rule.waitForIdle()
+        cancel.assertIsNotEnabled()
+        for (outcome in listOf(Outcome.SENDING, Outcome.NO_ANSWER)) {
+            link.state = link.state.copy(bolus = delivering.copy(outcome = outcome, running = false))
+            rule.waitForIdle()
+            cancel.assertDoesNotExist()
+        }
+        assertEquals(emptyList<String>(), link.sent)
     }
 
     @Test
@@ -1218,7 +1291,7 @@ class NowPageTest {
         tap("2 more")
         listed("Low in 25 min").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("Asked and under way").assertDoesNotExist()
+        rule.onNode(theList).assertDoesNotExist()
         rule.onNodeWithText("Log carbs").assertDoesNotExist()
     }
 }

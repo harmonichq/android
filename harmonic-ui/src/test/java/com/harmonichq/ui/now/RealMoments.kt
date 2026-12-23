@@ -53,7 +53,7 @@ class RealMoment(
                 ranMs = at, readingMs = at, suggested = suggested, carbsNeeded = carbsNeeded, lowInMinutes = lowInMinutes,
                 lowest = lowest, lowestInMinutes = 5 * (line.indexOf(lowest) + 1), stillNeeded = stillNeeded,
                 bolusInsulinActing = bolusInsulinActing, carbsOnBoard = carbsOnBoard, bloodSugar = readings.last()!!,
-                target = target, correctionFactor = correctionFactor, line = line,
+                target = target, correctionFactor = correctionFactor, line = line, checked = true,
             ),
         )
     }
