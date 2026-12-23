@@ -23,7 +23,9 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
+import com.harmonichq.ui.now.BasalStep
 import com.harmonichq.ui.now.FakeNow
+import com.harmonichq.ui.now.basalSteps
 import com.harmonichq.ui.now.LockedNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
@@ -73,6 +75,11 @@ class NowPictureTests {
     @Test @Config(qualifiers = LOCKED) fun lock_noReading() = now(LockedNow.noReading, LockedNow.pump)
     @Test @Config(qualifiers = LOCKED) fun lock_notConnected() = now(LockedNow.quiet, LockedNow.notConnectedPump)
     @Test @Config(qualifiers = LOCKED) fun lock_forecastPaused() = now(LockedNow.forecastPaused, LockedNow.pump)
+    // The quiet screen with two hours missing from the pump's records, and with none for the last hour.
+    @Test @Config(qualifiers = LOCKED) fun lock_quietBasalHole() = now(
+        LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs <= NOW_MS - 150 * 60_000L } + listOf(BasalStep(NOW_MS - 150 * 60_000L, null), BasalStep(NOW_MS - 30 * 60_000L, 1.4), BasalStep(NOW_MS - 3 * 60_000L, 1.4))), LockedNow.pump,
+    )
+    @Test @Config(qualifiers = LOCKED) fun lock_quietBasalStopped() = now(LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs < NOW_MS - 60 * 60_000L }), LockedNow.pump)
     // The quiet screen at 24 hours, and Lowest at the right edge where it is low and the card is up.
     @Test @Config(qualifiers = LOCKED) fun lock_quiet24h() = now(LockedNow.quiet, LockedNow.pump) { rule.onNodeWithText("24h").performClick() }
     @Test @Config(qualifiers = LOCKED) fun lock_carbsNeededForecastOff() = now(LockedNow.carbsNeeded.copy(forecastOnChart = false), LockedNow.carbsNeededPump)

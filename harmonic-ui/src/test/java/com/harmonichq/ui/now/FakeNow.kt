@@ -47,7 +47,11 @@ fun day(last: Int, trend: Trend = Trend.FORTY_FIVE_UP, lastAgoMin: Int = 3): Lis
  * with [answer] once [hold] lets it.
  */
 class FakeNow(state: NowState) : NowLink {
-    override var state by mutableStateOf(state)
+    private var given by mutableStateOf(state)
+    /** What a test gives, as the app would send it ([asSent]). */
+    override var state: NowState
+        get() = asSent(given)
+        set(value) { given = value }
     val sent = mutableListOf<String>()
     val quotes = mutableListOf<Pair<Int, Int?>>()
     /** Holds each quote back until it is let through. */
@@ -162,6 +166,23 @@ class FakeNow(state: NowState) : NowLink {
     }
 }
 
+/**
+ * [state] as the app sends it: no answer stands while a pre-bolus is pending or a bolus runs or has no answer, and
+ * carbs on board are a value of their own, those of the answer at its reading unless given.
+ */
+fun asSent(state: NowState): NowState {
+    val answer = state.forecast as? ForecastNow.Answer
+    val bolus = state.bolus
+    return state.copy(
+        carbsOnBoard = state.carbsOnBoard ?: answer?.carbsOnBoard?.let { CarbsOnBoard(it, answer.readingMs) },
+        forecast = when {
+            state.preBolus != null -> ForecastNow.Working
+            bolus != null && (bolus.running || bolus.outcome == Outcome.NO_ANSWER) -> ForecastNow.Paused(ForecastNow.Cause.BolusRunning)
+            else -> state.forecast
+        },
+    )
+}
+
 /** Harmonic's answer in bc4-final, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
 fun answered(id: String = "o1") = HarmonicAnswer(id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 210)
 
@@ -188,8 +209,8 @@ fun lastRead(lastAgoMin: Int) = inRange().copy(
     forecast = noBolus().copy(ranMs = NOW_MS - lastAgoMin * 60_000L, readingMs = NOW_MS - lastAgoMin * 60_000L),
 )
 
-/** The design's basal: 0.85 U/h for a day, off for 25 minutes, and up at 1.40 U/h for 45 up to 40 minutes ago. */
-fun basalSteps() = listOf(24 * 60 to 0.85, 140 to 0.0, 115 to 0.85, 85 to 1.4, 40 to 0.85).map { (ago, rate) -> BasalStep(NOW_MS - ago * 60_000L, rate) }
+/** The design's basal: 0.85 U/h for a day, off for 25 minutes, and up at 1.40 U/h for 45 up to 40 minutes ago; last recorded 3 minutes ago. */
+fun basalSteps() = listOf(24 * 60 to 0.85, 140 to 0.0, 115 to 0.85, 85 to 1.4, 40 to 0.85, 3 to 0.85).map { (ago, rate) -> BasalStep(NOW_MS - ago * 60_000L, rate) }
 
 /** Lowest on the chart, or what stands in its place: the way to the Forecast page. */
 val opensForecast = SemanticsMatcher("opens the Forecast page") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Forecast" }

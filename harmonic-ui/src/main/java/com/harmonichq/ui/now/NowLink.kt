@@ -97,7 +97,8 @@ interface NowLink : BolusQuotes {
  * [readings] are the day's Dexcom readings, oldest first. [bolusAllowed] is ControlX2's "actions
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
  * in progress. [bolusTimesMs] are the pump's boluses, for the chart's dots, and [basal] the rates it
- * ran over the last 24 hours, oldest first, empty when they are not known. [suggestion] is
+ * ran over the last 24 hours, oldest first, empty when they are not known. [carbsOnBoard] is worked out at
+ * each reading, whatever pauses the forecast, null until it has been. [suggestion] is
  * the suggested bolus while one is live and not dismissed, [carbsNeeded] Carbs needed
  * likewise. [forecast] is the last answer worked out, whatever their switches say, and [forecastOnChart]
  * Settings' switch for its line (#166). [preBolus] is the pre-bolus
@@ -111,6 +112,7 @@ data class NowState(
     val bolus: CurrentBolus? = null,
     val bolusTimesMs: List<Long> = emptyList(),
     val basal: List<BasalStep> = emptyList(),
+    val carbsOnBoard: CarbsOnBoard? = null,
     val suggestion: Suggestion? = null,
     val carbsNeeded: CarbsNeeded? = null,
     val forecast: ForecastNow = ForecastNow.Working,
@@ -119,8 +121,14 @@ data class NowState(
     val preBolusTarget: Int = PreBolus.DEFAULT_TARGET,
 )
 
-/** The pump's basal from [timeMs] (epoch milliseconds) until the next step: [unitsPerHour]. */
-data class BasalStep(val timeMs: Long, val unitsPerHour: Double)
+/**
+ * The pump's basal from [timeMs] (epoch milliseconds) until the next step: [unitsPerHour], or null where its
+ * records have a hole over [GAP_MS]. The last step is its latest record, there even where the rate is the one before's.
+ */
+data class BasalStep(val timeMs: Long, val unitsPerHour: Double?)
+
+/** The [grams] still to absorb, worked out from the readings to [readingMs] (epoch milliseconds). */
+data class CarbsOnBoard(val grams: Int, val readingMs: Long)
 
 /**
  * A pre-bolus the pump took and that is not yet finished, ended or lapsed (#54): [hundredths] sent

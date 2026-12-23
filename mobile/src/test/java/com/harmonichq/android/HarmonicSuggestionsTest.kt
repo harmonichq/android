@@ -13,6 +13,7 @@ import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
+import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.glucose.GlucoseFeed
@@ -22,6 +23,8 @@ import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.suggestions.Bolus
 import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.Carbs
+import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.CarbsRequired
 import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
@@ -126,6 +129,9 @@ class HarmonicSuggestionsTest {
     /** The readings to the one at this time; with them, the app's own rules in place of the made-up answers. */
     @Volatile private var history: ((Instant) -> List<Glucose>)? = null
     @Volatile private var handed: Double? = null
+    @Volatile private var eaten = emptyList<Carbs>()
+    /** What the pump says of a bolus when asked at a reading. */
+    @Volatile private var bolusStatus = noBolus()
     private val figures = ForecastAnswer.Figures(151.6, 0.617, 0.4, listOf(170.0, 151.6), 200.0, 110.0, 40.0, atMaxOnBoard = false, bolusWait = false)
     @Volatile private var forecast: () -> ForecastAnswer = {
         if (units < 0.05) ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures) else ForecastAnswer.Amount((units * 100).roundToInt(), figures)
@@ -185,12 +191,12 @@ class HarmonicSuggestionsTest {
                 whilePumpAsked()
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
                 HarmonicData.pumpClockRead(app, pumpTime(), now)
-                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), noBolus(), onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) }).forEach(HarmonicSuggestions::onPumpMessage)
+                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) }).forEach(HarmonicSuggestions::onPumpMessage)
             },
             log = { PumpLog { emptyMap() } },
             inputs = { _, at, _, clock ->
                 whileStoreRead()
-                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), emptyList(),
+                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), eaten,
                     PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0))), SuggestionLimits(10.0)))
             },
             carbsNeeded = carbsNeeded@{ inputs ->
@@ -791,6 +797,31 @@ class HarmonicSuggestionsTest {
         val bolus = standing.forecast as ForecastAnswer.None
         assertEquals(ForecastAnswer.Stop.CARBS_ASKED, bolus.stop)
         assertEquals("Lowest ${bolus.figures!!.lowest.roundToInt()}", text(carbs!!).substringBefore(" ·"))
+    }
+
+    /** 20 g eaten and glucose level since: all of it is still to absorb, at each reading, whatever waits for a bolus. */
+    @Test fun `carbs on board are worked out while a bolus runs and while a pre-bolus is pending`() {
+        history = straight(150.0, 150.0)
+        eaten = listOf(Carbs(now.minusSeconds(60), 20.0))
+        fun next() {
+            later(5)
+            feed.changes.value = GlucoseReading(now.toEpochMilli(), 150, Trend.FLAT)
+            until("carbs on board of this reading") { HarmonicSuggestions.carbsLeft == CarbsLeft(20.0, Instant.ofEpochMilli(now.toEpochMilli())) }
+            drawn()
+        }
+        bolusStatus = CurrentBolusStatusResponse(1, 77, 1L, 4_000L, 1, 1)
+        next()
+        assertEquals(Standing.BolusRunning, HarmonicSuggestions.standing(app))
+        bolusStatus = noBolus()
+        PreBolusRecord.start(app, "p1", now.toEpochMilli(), 308, 80, 88)
+        try {
+            next()
+            assertEquals(Standing.None, HarmonicSuggestions.standing(app))
+            assertEquals("neither was worked out", 0, workedOut.get())
+            assertNull(HarmonicSuggestions.shown); assertNull(HarmonicSuggestions.shownCarbs)
+        } finally {
+            PreBolusRecord.file(app).delete()
+        }
     }
 
     @Test fun `a forecast that is not warmed up asks for no carbs`() {

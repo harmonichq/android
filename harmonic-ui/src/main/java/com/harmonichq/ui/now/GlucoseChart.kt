@@ -62,8 +62,8 @@ private val LineLow = HarmonicColors.GlucoseLow
 internal val TargetLine = CardPalette.Now.targetLine
 private val Fill = Color(0xFF7F9BBF)
 
-/** A break in the line: readings further apart than this are not joined. */
-internal const val GAP_MS = 15 * 60_000L
+/** A break in the line, and in basal's: readings, or the pump's records, further apart than this are not joined. */
+const val GAP_MS = 15 * 60_000L
 
 /**
  * Glucose over the last [hours] to [NowState.nowMs]: the target lines at 70 and 180, the line
@@ -182,12 +182,23 @@ private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Floa
     /** The rate the pump runs now, known only while it is connected. */
     val basalNow: String? = model.pump.basal?.takeIf { model.pump.connected }?.let { NowModel.decimal(it, 2) }
 
-    /** Basal's steps from the chart's start to now, or to when the pump was last heard. */
-    val basal: List<BasalStep> = run {
-        val until = if (model.pump.connected) now else minOf(now, model.pump.asOf?.toEpochMilli() ?: start)
+    /**
+     * Basal from the chart's start to now, or to when the pump was last heard: each stretch it is known for, the
+     * last step of one its end. It goes on from the pump's latest record only while that is within [GAP_MS].
+     */
+    val basal: List<List<BasalStep>> = run {
+        val heard = if (model.pump.connected) now else minOf(now, model.pump.asOf?.toEpochMilli() ?: start)
+        val latest = state.basal.lastOrNull()?.timeMs ?: start
+        val until = if (heard - latest > GAP_MS) latest else heard
         val steps = state.basal.filter { it.timeMs < until }
         val drawn = steps.dropLastWhile { it.timeMs > start }.takeLast(1).map { it.copy(timeMs = start) } + steps.filter { it.timeMs > start }
-        if (until <= start || drawn.isEmpty()) emptyList() else drawn + drawn.last().copy(timeMs = until)
+        val stretches = mutableListOf<MutableList<BasalStep>>()
+        if (until > start) (drawn + BasalStep(until, null)).zipWithNext { a, b ->
+            if (a.unitsPerHour == null) return@zipWithNext
+            if (stretches.lastOrNull()?.last() != a) stretches.add(mutableListOf(a))
+            stretches.last().add(if (b.unitsPerHour == null) a.copy(timeMs = b.timeMs) else b)
+        }
+        stretches
     }
 
     /** Whether Lowest's word stands under its value, at the right edge: a low one, or one with 180 close above it. */
@@ -314,21 +325,21 @@ private fun DrawScope.track(plot: Plot, text: TextMeasurer) = with(plot) {
     )
     fun TextLayoutResult.at(left: Float, middle: Float) = drawText(this, topLeft = Offset(left, middle - size.height / 2f))
 
-    if (basal.isNotEmpty()) {
-        // Its row is 21 dp high for the lock's 1.6 U/h, or for the most in these hours.
-        val top = maxOf(1.6, basal.maxOf { it.unitsPerHour })
-        fun y(rate: Double) = basalFoot - dp - (rate / top).toFloat() * 21 * dp
+    // Its row is 21 dp high for the lock's 1.6 U/h, or for the most in these hours.
+    val top = maxOf(1.6, basal.flatten().maxOfOrNull { it.unitsPerHour ?: 0.0 } ?: 0.0)
+    for (stretch in basal) {
+        fun y(step: BasalStep) = basalFoot - dp - ((step.unitsPerHour ?: 0.0) / top).toFloat() * 21 * dp
         val line = Path().apply {
-            moveTo(x(basal[0].timeMs), y(basal[0].unitsPerHour))
-            basal.zipWithNext { a, b ->
-                lineTo(x(b.timeMs), y(a.unitsPerHour))
-                lineTo(x(b.timeMs), y(b.unitsPerHour))
+            moveTo(x(stretch[0].timeMs), y(stretch[0]))
+            stretch.zipWithNext { a, b ->
+                lineTo(x(b.timeMs), y(a))
+                lineTo(x(b.timeMs), y(b))
             }
         }
         val fill = Path().apply {
             addPath(line)
-            lineTo(x(basal.last().timeMs), basalFoot)
-            lineTo(x(basal[0].timeMs), basalFoot)
+            lineTo(x(stretch.last().timeMs), basalFoot)
+            lineTo(x(stretch[0].timeMs), basalFoot)
             close()
         }
         drawPath(fill, HarmonicColors.Primary.copy(alpha = 0.3f))

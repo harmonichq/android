@@ -167,9 +167,9 @@ runs them while CommService runs.
   `files/harmonic-suggestions/runs.jsonl` on the phone, with the
   forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
   points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
-- The Forecast row on Now (#177) shows the bolus suggested, or the carbs needed, with Lowest
-  (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead) and carbs on board (`CarbsOnBoard`). A live card takes its place.
-- The Forecast page behind it adds a short reason, Still needed (the insulin Lowest calls for), or for carbs
+- Now's chart marks Lowest (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead), which opens the Forecast page. Carbs on
+  board (`CarbsOnBoard`) stand beside the reading, worked out at each one, also while a bolus or a pre-bolus pauses the forecast (#238).
+- The Forecast page gives the bolus suggested, or the carbs needed, with a short reason, Still needed (the insulin Lowest calls for), or for carbs
   Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
   the bolus insulin acting and the carbs on board.
 - With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).

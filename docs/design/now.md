@@ -90,3 +90,4 @@ Behavior, not layout.
 - 2026-12-22 Connor, on the chevron beside Lowest and the card's reason opening the Forecast page: "ok".
 - 2026-12-22 The design's own, after a review of the build's work orders, not put to Connor: no card when switched off or dismissed; "Paused" while a pre-bolus is pending; Lowest at 12h and 24h; the bolus states on the bolus card; a bolus going out as a second part.
 - 2026-12-22 Connor, told the pump reports no delivered amount while a bolus runs: "Use delivering or bolus in progress or something. whatever thepump uses honestly." The pump's own status for it is DELIVERING, so the card reads "Delivering" with a moving bar.
+- 2026-12-22 The coordinator's call, not Connor's: carbs on board reads "–" when there is no reading under 10 minutes old to work it out from, where `lock-c.png` draws 12 g on No reading.

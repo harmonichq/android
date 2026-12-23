@@ -202,15 +202,25 @@ class NowPageTest {
         rule.onNodeWithContentDescription("U ", substring = true).assertDoesNotExist()
     }
 
-    /** Carbs on board are as old as the reading they were worked out from. */
+    /** Carbs on board are as old as the reading they were worked out from, and nothing else takes them away: no pre-bolus, and no bolus. */
     @Test
-    fun carbsOnBoardAreNotShownOnceTheirReadingIsOld() {
-        val ten = 10 * 60_000L
-        val link = open(inRange().copy(forecast = noBolus().copy(readingMs = NOW_MS - ten)))
-        rule.onNodeWithText("12 g").assertIsDisplayed()
-        link.at(NOW_MS + 1)
-        rule.onNodeWithText("12 g").assertDoesNotExist()
-        rule.onNodeWithText("–").assertIsDisplayed()
+    fun carbsOnBoardStandUntilTheirReadingIsOld() {
+        val state = inRange().copy(forecast = ForecastNow.Working, carbsOnBoard = CarbsOnBoard(12, NOW_MS - 10 * 60_000L))
+        val link = open(state)
+        for (s in listOf(
+            state,
+            state.copy(preBolus = pending()),
+            state.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true)),
+            state.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.NO_ANSWER, running = false)),
+        )) {
+            link.state = s
+            rule.waitForIdle()
+            rule.onNodeWithText("12 g").assertIsDisplayed()
+            link.at(NOW_MS + 1)
+            rule.waitForIdle()
+            rule.onNodeWithText("12 g").assertDoesNotExist()
+            rule.onNodeWithText("–").assertIsDisplayed()
+        }
     }
 
     /** The track gives the last bolus with its amount while it is inside the chart's hours. */

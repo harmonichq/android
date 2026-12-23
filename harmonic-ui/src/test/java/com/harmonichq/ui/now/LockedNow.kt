@@ -38,6 +38,7 @@ object LockedNow {
             bolusTimesMs = listOf(NOW_MS - 135 * MINUTE, NOW_MS - 40 * MINUTE),
             forecastOnChart = true,
             forecast = noBolus().copy(bloodSugar = last, lowest = lowest, lowestInMinutes = 50, carbsOnBoard = carbsOnBoard, line = ahead),
+            carbsOnBoard = CarbsOnBoard(carbsOnBoard, NOW_MS - 3 * MINUTE),
         )
     }
 
@@ -52,13 +53,14 @@ object LockedNow {
     val suggestedPump = connected(onBoard = 0.80)
 
     // lock-b.png's two phones without a round.
-    val preBolus = quiet.copy(preBolus = PreBolus("p1", NOW_MS - 18 * MINUTE, 450, 80, 88))
-    val bolusGoingOut = quiet.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true))
+    val preBolus = quiet.copy(preBolus = PreBolus("p1", NOW_MS - 18 * MINUTE, 450, 80, 88), forecast = ForecastNow.Working)
+    val bolusGoingOut = quiet.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true), forecast = ForecastNow.Paused(ForecastNow.Cause.BolusRunning))
 
     // lock-c.png
     val noReading = quiet.copy(
         readings = readings(quietLine.take(30), quietLine[29], Trend.FLAT, lastAgoMin = 34),
-        forecast = noBolus().copy(ranMs = NOW_MS - 34 * MINUTE, readingMs = NOW_MS - 34 * MINUTE),
+        forecast = ForecastNow.Working,
+        carbsOnBoard = CarbsOnBoard(12, NOW_MS - 34 * MINUTE),
     )
     /** Last heard 25 minutes ago. */
     val notConnectedPump: PumpStatus = pump.copy(connected = false, asOf = Instant.ofEpochMilli(NOW_MS - 25 * MINUTE))

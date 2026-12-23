@@ -136,11 +136,8 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
         ForecastNow.Working -> if (state.preBolus != null) Ahead.None("Paused") else Ahead.Working
     }
 
-    /**
-     * Carbs on board, as last worked out, grams. It does not wait for a bolus as the forecast does, but it
-     * is as old as its reading: null once that has turned old.
-     */
-    val carbsOnBoard: Int? = (state.forecast as? ForecastNow.Answer)?.takeIf { state.nowMs - it.readingMs <= ForecastNow.GOOD_FOR_MS }?.carbsOnBoard
+    /** Carbs on board, grams. Nothing that pauses the forecast hides them; they go once their reading has turned old. */
+    val carbsOnBoard: Int? = state.carbsOnBoard?.takeIf { state.nowMs - it.readingMs <= OLD_AFTER_MS }?.grams
 
     /** The answer whose line the chart draws: while Forecast on chart is on and one stands. */
     val onChart: ForecastNow.Answer? = (forecast as? ForecastNow.Answer)?.takeIf { state.forecastOnChart && !it.line.isNullOrEmpty() }

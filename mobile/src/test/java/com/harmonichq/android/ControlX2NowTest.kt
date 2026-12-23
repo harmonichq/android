@@ -9,10 +9,12 @@ import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.BasalStep
+import com.harmonichq.ui.now.CarbsOnBoard
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.HarmonicAnswer
@@ -63,6 +65,7 @@ class ControlX2NowTest {
 
     private var harmonic: suspend () -> Comparison = { answer }
     private var standing: Standing = Standing.None
+    private var carbsLeft: CarbsLeft? = null
     private var standingAsked = 0
     private val askedGrams = mutableListOf<Int>()
     private val kept = mutableListOf<JSONObject>()
@@ -74,7 +77,7 @@ class ControlX2NowTest {
         ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
             harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
-            roundRuns = { roundRuns })
+            roundRuns = { roundRuns }, carbsLeft = { carbsLeft })
     }
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and 0.60 U still needed, from 212 going down to 168, with 1.12 U acting and 12 g on board. */
@@ -116,8 +119,39 @@ class ControlX2NowTest {
         history.value = listOf(t + 1_200 to 0, t + 900 to 0, t + 600 to 850, t + 300 to 850, t to 850, t - 300 to 1_400).map { (time, rate) -> basalLog(time, rate) } + bolusLog(t + 700, delivered = 3_200)
         await { now.state.basal.isNotEmpty() }
 
-        assertEquals(listOf(BasalStep(at(t), 0.85), BasalStep(at(t + 900), 0.0)), now.state.basal)
+        assertEquals("a step at each change, and the latest record", listOf(BasalStep(at(t), 0.85), BasalStep(at(t + 900), 0.0), BasalStep(at(t + 1_200), 0.0)), now.state.basal)
         assertEquals(listOf(at(t + 700)), now.state.bolusTimesMs)
+    }
+
+    /** The phone was away from the pump for three hours: the rate is not known from the last record before to the first after, though it is the same. */
+    @Test
+    fun aHoleInThePumpsRecordsIsNotFilledWithTheRateBefore() {
+        val t = 500_200_000L
+        clockMs = at(t) + 4 * 3_600_000L
+        now
+        val back = t + 600 + 3 * 3_600
+        history.value = listOf(t, t + 300, t + 600, back, back + 300, back + 1_200, back + 2_101).map { basalLog(it, 850) }
+        await { now.state.basal.isNotEmpty() }
+
+        assertEquals(
+            listOf(BasalStep(at(t), 0.85), BasalStep(at(t + 600), null), BasalStep(at(back), 0.85), BasalStep(at(back + 1_200), null), BasalStep(at(back + 2_101), 0.85)),
+            now.state.basal,
+        )
+    }
+
+    /** As the app sends them while he boluses for a meal with 12 g on board: the forecast waits, and the carbs do not. */
+    @Test
+    fun carbsOnBoardReachNowWhileABolusRunsAndWhileAPreBolusIsPending() {
+        val left = CarbsOnBoard(12, clockMs - 60_000)
+        carbsLeft = CarbsLeft(12.4, Instant.ofEpochMilli(clockMs - 60_000))
+        assertEquals(ForecastNow.Paused(ForecastNow.Cause.BolusRunning), standsAs(Standing.BolusRunning))
+        assertEquals(left, now.state.carbsOnBoard)
+
+        PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)
+        now.refresh()
+        assertEquals(ForecastNow.Working, now.state.forecast)
+        assertEquals("p1", now.state.preBolus?.id)
+        assertEquals(left, now.state.carbsOnBoard)
     }
 
     private fun at(pumpTimeSec: Long) = pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(pumpTimeSec)).toEpochMilli()
