@@ -26,6 +26,10 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.ProfileSegment
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import com.harmonichq.ui.tuning.FakeOvernight
+import com.harmonichq.ui.tuning.FakeCarbRatio
 import com.harmonichq.ui.shell.HarmonicApp
 import com.harmonichq.ui.tuning.FakeRounds
 import com.harmonichq.ui.tuning.RoundPanels
@@ -90,7 +94,7 @@ class TuningScreensTest {
         rule.onNodeWithText("Done").assertDoesNotExist()
         for (setting in listOf("Overnight basal", "Carb ratio", "Correction factor")) {
             openPage(setting)
-            shows("On pump Unknown")
+            shows("On pump"); shows("Unknown")
             rule.onNodeWithContentDescription("Back").performClick()
         }
     }
@@ -130,7 +134,7 @@ class TuningScreensTest {
         open(FakeInsights(Made.allAgrees.copy(analyze = Made.allAgrees.analyze.copy(icBlocks = emptyList()))))
         openPage("Carb ratio")
         shows("No data")
-        shows("On pump 10.0")
+        listOf("On pump", "10.0").forEach(::shows)
         listOf("Readings", "Estimate", "Goal").forEach(::hides)
     }
 
@@ -231,7 +235,7 @@ class TuningScreensTest {
     fun aRowOpensItsSettingAndBackReturnsToTuning() {
         open(FakeInsights(Made.settingFirst))
         rule.onNodeWithText("Carb ratio").performClick()
-        shows("On pump 10.0")
+        listOf("On pump", "10.0").forEach(::shows)
         rule.onNodeWithText("Everyday meals").assertExists()
         rule.onNodeWithContentDescription("Back").performClick()
         onTuning()
@@ -241,7 +245,7 @@ class TuningScreensTest {
     fun aSettingsPageHasWhatItsRowLeavesOut() {
         open(FakeInsights(Made.settingFirst))
         openPage("Overnight basal")
-        listOf("Measured 4 to 7:30 AM", "0.79 to 1.51", "0.96", "1.80 → 1.44", "On pump 1.80", "Goal ±10 %").forEach(::shows)
+        listOf("Measured 4 to 7:30 AM", "0.79 to 1.51", "0.96", "1.80 → 1.44", "On pump", "1.80", "Goal", "±10 %").forEach(::shows)
     }
 
     @Test
@@ -406,7 +410,7 @@ class TuningScreensTest {
         assertEquals("13 readings less the 6 not counted", 8, settings(null, Made.everySource)[2].whole.dots.size)
         open(FakeInsights(Made.patternFirst), FakeTuning(Made.onlyRescues))
         openPage("Correction factor")
-        listOf("No data", "On pump 34", "Not counted").forEach(::shows)
+        listOf("No data", "On pump", "34", "Not counted").forEach(::shows)
     }
 
     @Test
@@ -471,5 +475,72 @@ class TuningScreensTest {
         open(FakeInsights(null), tuning)
         rule.onAllNodesWithText("Done").onLast().performScrollTo().performClick()
         assertEquals(listOf("done 7"), tuning.writes)
+    }
+
+    @Test
+    fun theBandSaysItsReadings() {
+        open(FakeInsights(Made.sixNights.first), FakeTuning(Made.sixNights.second))
+        openPage("Overnight basal")
+        rule.onNodeWithContentDescription("6 readings").assertExists()
+        listOf("0.69 to 1.17", "0.93", "0.85", "±10 %").forEach(::shows)
+    }
+
+    @Test
+    fun aRangeOnThePumpAndReadingsFarOutsideAreAllThere() {
+        open(FakeInsights(Made.thirtyNights.first), FakeTuning(Made.thirtyNights.second))
+        openPage("Overnight basal")
+        rule.onNodeWithContentDescription("30 readings").assertExists()
+        listOf("0.78 to 1.08", "0.80 to 0.95").forEach(::shows)
+    }
+
+    /** A fact is one stop for a screen reader, its label then its value. */
+    private fun fact(label: String, value: String) =
+        rule.onNode(hasText(label) and hasText(value)).performScrollTo().assertExists()
+
+    @Test
+    fun whatANightTestIsStandsWithItsSwitchOffAndOn() {
+        val night = FakeOvernight()
+        rule.setContent { HarmonicApp(insights = FakeInsights(Made.settingFirst), tuning = FakeTuning(Made.rounds().copy(lastTests = Made.lastTests)), overnight = night, askAtBedtime = true) }
+        rule.onNodeWithContentDescription("Insights").performClick()
+        openTuning()
+        openPage("Overnight basal")
+        val switch = rule.onNodeWithText("Ask to test at bedtime")
+        repeat(2) { time ->
+            switch.performScrollTo().run { if (time == 0) assertIsOff() else assertIsOn() }
+            fact("When", "Within 1 h of bedtime")
+            fact("Needs", "Glucose 70 to 180, 4 h since carbs")
+            fact("Control-IQ", "Off overnight")
+            fact("For ±10 %", "About 12 nights")
+            fact("Last test", "Dec 14, 0.92 U/h")
+            hides("Start test")
+            if (time == 0) switch.performScrollTo().performClick()
+        }
+    }
+
+    @Test
+    fun eachTestByDayHasItsStartItsGramsAndWhatItIs() {
+        rule.setContent {
+            HarmonicApp(
+                insights = FakeInsights(Made.settingFirst), tuning = FakeTuning(Made.rounds().copy(lastTests = Made.lastTests)), rounds = FakeRounds(), overnight = FakeOvernight(),
+                carbRatio = FakeCarbRatio(), carbRiseTest = RoundStart(true) {}, startsCarbRatio = true,
+            )
+        }
+        rule.onNodeWithContentDescription("Insights").performClick()
+        openTuning()
+        openPage("Carb ratio")
+        rule.onNodeWithText("Start test").performScrollTo().assertIsEnabled()
+        fact("Asks", "Turn Control-IQ off, bolus, eat 20 g")
+        fact("Takes", "About 3 h 30 min")
+        fact("Last test", "Dec 9, spoiled")
+        hides("For ±10 %")
+        rule.onNodeWithText("15 g").performScrollTo().performClick()
+        fact("Asks", "Turn Control-IQ off, bolus, eat 15 g")
+        rule.onNodeWithContentDescription("Back").performClick()
+        openPage("Correction factor")
+        rule.onNodeWithText("Start test").performScrollTo().assertIsEnabled()
+        fact("Asks", "Turn Control-IQ off, eat 15 g")
+        fact("Takes", "About 2 h")
+        fact("For ±10 %", "About 12 tests")
+        fact("Last test", "None")
     }
 }

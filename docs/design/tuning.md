@@ -46,6 +46,35 @@ Connor's change, 2026-12-23: "Amendments" has his words. It replaces the two sec
 - **A running round and its report stay on Now,** and so do the rounds' notifications: they ask something of him there, and none of them opens Tuning. (design)
 - **Before the first answers:** Tuning has its three settings over the ring; Patterns has the ring alone, or "No data" when nothing is being worked out. With answers and no patterns, Patterns reads "None". (design)
 
+## A setting's page: its band and its Tests card
+Connor, 2026-12-23, relayed by the coordinator: "the chart layout is still fugly look at my screen"; 'tests "ask to test at bedtime" needs more info?'. A band redrawn in layers was built and rejected; "Amendments" has Connor's words. The Tests card replaces card 3 of "A setting's page" in [tuning-rounds.md](tuning-rounds.md); the rest of that page stands. (design, except as said)
+
+**The band** is drawn as it was, on its 60 % scale with the readings inside it, but for three things (coordinator):
+- **"On pump"** starts at the left, under Measured, not over the middle.
+- **A reading past the scale** stands at its edge, faint as every reading outside the band is. It was not drawn before. No reading stands across an end of the band.
+- **Readings stack under the band's middle line,** three high at most, or two where 15 or fewer make the dots large. The next stands beside its stack. Where there are too many for the band they stand closer together, not outside it.
+
+**The Tests card,** the same on the three pages: the control first, then at most five facts, a small label and value on a line each, with no rules between them. The facts stand whether the switch is on or off.
+
+| | Overnight basal | Carb ratio | Correction factor, Carb-rise test |
+| --- | --- | --- | --- |
+| Control | Ask to test at bedtime | Start test; Fast carbs | Start test; Fast carbs |
+| When | Within 1 h of bedtime | | |
+| Needs | Glucose 70 to 180, 4 h since carbs | 4 h since carbs | 4 h since carbs |
+| Asks | | Turn Control-IQ off, bolus, eat 20 g | Turn Control-IQ off, eat 15 g |
+| Control-IQ | Off overnight | | |
+| Takes | | About 3 h 30 min | About 2 h |
+| For ±10 % | About 12 nights | | About 12 tests |
+| Last test | its date and value, "spoiled", or None | the same | the same |
+
+- **New words:** When, Needs, Asks, For ±10 % and Last test.
+- The grams in Asks follow Fast carbs. The time a test takes moves from under its name to Takes.
+- **The start panel has the rest:** what ends the test, and whatever else stands in the way. Needs has only what can be planned for.
+- **"About 12" is ADR 229's:** about twelve tests that agree, with nothing else counted. Everyday nights lessen it and tests that disagree add to it. Carb ratio has no such row: how many it takes depends on the correction factor's own ±, which widens its range (ADR 224).
+- **Last test** is the latest that was judged. A Carb ratio test spoiled before its bolus never shows there, because its record starts at the bolus. An Overnight basal test has the date of its morning, counted or spoiled.
+- "When" is an hour either side of the pump's Sleep schedule, and 10 PM to midnight with none (ADR 223).
+- Overnight correction gets the same facts under its own switch once the app offers it.
+
 ## Insights: Tuning and Patterns
 Now two tabs, not two sections: "Two tabs on Insights" above.
 
@@ -206,3 +235,5 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - 2026-12-22 The coordinator, after an independent review: a daytime basal suggestion stays under Overnight basal, labelled with its hours; fourteen gaps in the rules are closed above, chiefly never asking twice for the test's carbs or while low, step 5 whenever Control-IQ is not known to be on, one line under a pending pre-bolus, no Looks right beside a suggestion, and no Start with notifications off.
 - 2026-12-23 Connor, relayed by the coordinator, on the six pictures of tuning-rounds.md: "honestly, yeah, sure. ... If there's any issues, I'll ask for them to be changed later". "Replaced on 2026-12-23" above lists what changed here.
 - 2026-12-23 Connor, relayed by the coordinator, on the built app: "now there's two different ways to get into listing all of the tunings"; "I just don't feel like tuning is a part of Insights, it's a part of driving the settings that Insights can tell us, but it feels messy right now". On two tabs, and whether they swipe: "Tap only tabs". "Two tabs on Insights" above has it.
+- 2026-12-23 Connor, relayed by the coordinator, on the built page of a setting: "the chart layout is still fugly look at my screen", and 'tests "ask to test at bedtime" needs more info?'. The coordinator had both cards built as proposed, to be corrected from the built screen.
+- 2026-12-23 Connor, relayed by the coordinator, on those two as built. The band: "they suck", "why did you downgrade the whisker". The Tests card: "fine if not a little boring and verbose but we can roll with it". The old band is back with the coordinator's three changes, and the Tests card is cut to five facts at most: "A setting's page: its band and its Tests card" above.

@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.ui.insights.Setting
+import com.harmonichq.ui.insights.LastTest
 import com.harmonichq.ui.insights.SettingSuggestion
 import com.harmonichq.ui.insights.TuningState
 import com.harmonichq.ui.insights.tuning
@@ -354,6 +355,42 @@ class TuningRoundsLinkTest {
         assertEquals(listOf("Carb-rise tests", "45", true), listOf(tests.name, tests.value, tests.counted)) // halfway between 40 and 50
         assertEquals(listOf(LocalDateTime.of(2026, 1, 15, 8, 0) to 40.0, LocalDateTime.of(2026, 1, 15, 9, 30) to 50.0), tests.readings.map { it.at to it.value })
         assertEquals("Rescue carbs" to true, rescues.name to rescues.counted)
+    }
+
+    /** A round of [kind] from [day], judged: counted with [value], or spoiled with none. */
+    private fun judged(file: TuningFile, id: String, kind: RoundKind, day: Int, reading: Reading?, hour: Int = 9) {
+        val at = LocalDate.of(2026, 1, day).atTime(hour, 0).atZone(ZoneId.systemDefault()).toInstant()
+        val verdict = if (reading == null) Verdict.Spoiled(SpoiledBy.NOT_LEVEL) else Verdict.Counted
+        listOf(
+            TuningFile.started(id, kind, at), TuningFile.ended(id, Ending(EndedBy.FINISHED, at)), TuningFile.settled(id, emptyList(), emptyList()),
+            TuningFile.judged(id, at, verdict, listOfNotNull(reading?.copy(roundId = id, at = at))),
+        ).fold(file.read()) { record, line -> file.append(record, line) }
+    }
+
+    @Test
+    fun `the last test of each setting is its latest that was judged, spoiled or with its value`() {
+        val file = TuningFile(TuningRounds.file(app))
+        val rise = Reading(ReadingSource.CARB_RISE_TEST, TuningSetting.CORRECTION_FACTOR, 4.0, ReadingUnit.MGDL_PER_GRAM, 1.0, now, carbRatio = 10.0)
+        judged(file, "a", RoundKind.CARB_RISE_TEST, 8, null)
+        judged(file, "b", RoundKind.CARB_RISE_TEST, 10, rise)
+        judged(file, "c", RoundKind.CARB_RATIO, 12, null)
+        val link = link()
+        assertEquals(
+            mapOf(Setting.CorrectionFactor to LastTest(LocalDate.of(2026, 1, 10), 40.0), Setting.CarbRatio to LastTest(LocalDate.of(2026, 1, 12), null, spoiled = true)),
+            link.state.lastTests,
+        )
+        runBlocking { rounds.doNotCount(rounds.record.value.readings.single().id) }
+        assertEquals("one he takes out", LastTest(LocalDate.of(2026, 1, 10), null, spoiled = true), link.state.lastTests[Setting.CorrectionFactor])
+    }
+
+    @Test
+    fun `a spoiled night has the date of its morning, begun before midnight or after it`() {
+        val file = TuningFile(TuningRounds.file(app))
+        val morning = LastTest(LocalDate.of(2026, 1, 14), null, spoiled = true)
+        judged(file, "a", RoundKind.OVERNIGHT_BASAL, 13, null, hour = 23)
+        assertEquals(morning, link().state.lastTests[Setting.OvernightBasal])
+        judged(file, "b", RoundKind.OVERNIGHT_BASAL, 14, null, hour = 1)
+        assertEquals(morning, TuningRoundsLink(app, TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, {}, Instant::now), scope, Dispatchers.Unconfined) { now }.state.lastTests[Setting.OvernightBasal])
     }
 
     @Test

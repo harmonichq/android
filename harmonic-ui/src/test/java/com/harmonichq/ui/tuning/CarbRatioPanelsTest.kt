@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTextExactly
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -39,12 +40,12 @@ class CarbRatioPanelsTest {
         val ratio = FakeCarbRatio(); val tuning = FakeTuning(Made.everySource)
         rule.setContent { RatioWired(ratio, tuning = tuning) }
         toPage()
-        text("3 h 30 min").performScrollTo()
+        text("About 3 h 30 min").performScrollTo()
         text("20 g").assertIsSelected()
         text("15 g").performClick()
         assertEquals(listOf("ratio carbs 15"), tuning.writes)
         text("Start test").performScrollTo().performClick()
-        listOf("Fast carbs only", "About 3 h 30 min", "Off until the end", "Second bolus, other carbs, Control-IQ on", "0.00 U").forEach { text(it).assertExists() }
+        listOf("Fast carbs only", "About 3 h 30 min", "Off until the end", "Second bolus, other carbs, Control-IQ on", "0.00 U").forEach { rule.onNode(hasTextExactly(it)).assertExists() }
         text("Start").performClick()
         rule.waitForIdle()
         assertEquals(listOf("start 15"), ratio.asked)

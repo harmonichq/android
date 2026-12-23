@@ -37,12 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
@@ -201,8 +203,9 @@ fun SettingPage(
             }
             if (s.suggestions.size > 1) SuggestedCard(s, chosen, { subject = it.subject }, snooze, onDone)
             if (shown.sources.isNotEmpty()) ReadingsCard(s, shown.sources) { onSource(it, chosen) }
-            starts[setting]?.let { TestsCard(setting, it, tuning, correction.takeIf { setting == Setting.CorrectionFactor }) }
-            if (setting == Setting.OvernightBasal && bedtime != null) BedtimeCard(bedtime)
+            val start = starts[setting]
+            val asks = bedtime.takeIf { setting == Setting.OvernightBasal }
+            if (start != null || asks != null) TestsCard(s, start, asks, tuning, correction.takeIf { setting == Setting.CorrectionFactor })
         }
     }
 }
@@ -300,7 +303,7 @@ private fun ReadingsCard(s: SettingTuning, sources: List<Source>, onSource: (Sou
                         if (!source.counted) Text("Not counted", style = Small)
                     }
                     Text("${source.readings.size}", style = HarmonicType.Secondary.copy(textAlign = TextAlign.End), modifier = CountColumn)
-                    Text(source.value.orEmpty(), style = HarmonicType.Secondary.copy(color = ink, fontWeight = FontWeight.Medium, textAlign = TextAlign.End), modifier = ValueColumn)
+                    Text(source.value.orEmpty(), style = HarmonicType.Secondary.copy(color = ink, fontWeight = FontWeight.Medium, textAlign = TextAlign.End), modifier = ValueColumn.padding(start = 8.dp))
                     Next(Modifier.padding(start = 2.dp))
                 }
             }
@@ -309,38 +312,58 @@ private fun ReadingsCard(s: SettingTuning, sources: List<Source>, onSource: (Sou
     }
 }
 
-/** [setting]'s test by day: [start], and the grams its start panel opens on; and [bedtime], for the one it has at night. */
+/**
+ * The setting's test: what starts it, which is [start], with the grams its start panel opens on, or [bedtime]; then what it is and what it asks of him,
+ * whether or not it is on. [night] is the switch of the one the correction factor has at night.
+ */
 @Composable
-private fun TestsCard(setting: Setting, start: RoundStart, tuning: TuningLink, bedtime: BedtimeSwitch?) {
-    val ratio = setting == Setting.CarbRatio
+private fun TestsCard(s: SettingTuning, start: RoundStart?, bedtime: BedtimeSwitch?, tuning: TuningLink, night: BedtimeSwitch?) {
+    val ratio = s.setting == Setting.CarbRatio
+    val grams = if (ratio) tuning.state.ratioCarbs else tuning.state.fastCarbs
     HarmonicCard {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
             CardHeader("Tests", Modifier.padding(bottom = 4.dp))
             Rule()
-            TestRow(if (ratio) CARB_RATIO else CARB_RISE_TEST, if (ratio) "3 h 30 min" else "2 h") { PillButton(START_TEST, start.open, enabled = start.enabled) }
-            Rule()
-            TestRow("Fast carbs", null) {
-                val grams = if (ratio) tuning.state.ratioCarbs else tuning.state.fastCarbs
-                Segments(FAST_CARBS.map { "$it g" }, FAST_CARBS.indexOf(grams)) { FAST_CARBS[it].let(if (ratio) tuning::ratioCarbs else tuning::fastCarbs) }
-            }
-            if (bedtime != null) {
+            if (bedtime != null) BedtimeRow(bedtime)
+            if (start != null) {
+                TestRow(if (ratio) CARB_RATIO else CARB_RISE_TEST, null) { PillButton(START_TEST, start.open, enabled = start.enabled) }
                 Rule()
-                BedtimeRow(bedtime)
+                TestRow("Fast carbs", null) {
+                    Segments(FAST_CARBS.map { "$it g" }, FAST_CARBS.indexOf(grams)) { FAST_CARBS[it].let(if (ratio) tuning::ratioCarbs else tuning::fastCarbs) }
+                }
+            }
+            Rule()
+            Column(Modifier.padding(top = 8.dp, bottom = 10.dp)) {
+                (testFacts(s.setting, grams) + ("Last test" to s.lastTest(tuning.state.lastTests[s.setting]))).forEach { (label, value) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(label, style = Small)
+                        Text(value, style = Small.copy(color = HarmonicColors.Ink, textAlign = TextAlign.End, lineBreak = LineBreak.Heading), modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            if (night != null) {
+                Rule()
+                BedtimeRow(night)
             }
         }
     }
 }
 
-/** A setting's test that starts at bedtime alone: whether the app asks then. */
-@Composable
-private fun BedtimeCard(bedtime: BedtimeSwitch) {
-    HarmonicCard {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
-            CardHeader("Tests", Modifier.padding(bottom = 4.dp))
-            Rule()
-            BedtimeRow(bedtime)
-        }
-    }
+/**
+ * What [setting]'s test is, in the start panels' words and shorter than they are: a start panel names what ends it and whatever else is in the way.
+ * About 12 that agree make ±10 % by ADR 229. How many carb ratio needs depends on the correction factor's own ±, which widens its range (ADR 224).
+ */
+private fun testFacts(setting: Setting, grams: Int): List<Pair<String, String>> = when (setting) {
+    Setting.OvernightBasal -> listOf("When" to "Within 1 h of bedtime", "Needs" to "Glucose 70 to 180, 4 h since carbs", "Control-IQ" to "Off overnight", "For ±10 %" to "About 12 nights")
+    Setting.CarbRatio -> listOf("Needs" to "4 h since carbs", "Asks" to "Turn Control-IQ off, bolus, eat $grams g", "Takes" to "About 3 h 30 min")
+    Setting.CorrectionFactor -> listOf("Needs" to "4 h since carbs", "Asks" to "Turn Control-IQ off, eat $grams g", "Takes" to "About 2 h", "For ±10 %" to "About 12 tests")
+}
+
+/** "Dec 14, 0.92 U/h", or "Dec 9, spoiled"; its day alone while its value cannot be worked out. */
+private fun SettingTuning.lastTest(last: LastTest?) = when {
+    last == null -> "None"
+    last.spoiled -> "${day(last.day)}, spoiled"
+    else -> listOfNotNull(day(last.day), last.value?.let { "${format(it, decimals)} $units" }).joinToString(", ")
 }
 
 @Composable
@@ -352,7 +375,7 @@ private fun BedtimeRow(bedtime: BedtimeSwitch) = TestRow(
 private fun TestRow(name: String, under: String?, modifier: Modifier = Modifier, end: @Composable () -> Unit) =
     Row(modifier.heightIn(min = 52.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Ends(middle = true) {
-            Column {
+            Column(Modifier.padding(end = 8.dp)) {
                 Text(name, style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))
                 if (under != null) Text(under, style = Small)
             }

@@ -48,6 +48,8 @@ interface TuningLink {
  *
  * [nightsHold] is whether the two latest of [testNights] each had a small drift, at the rates programmed now.
  *
+ * [lastTests] has the latest test of each setting that was judged, counted or not. A carb ratio test that goes before its bolus is never recorded, so it is not one.
+ *
  * [snoozes] and [done] are what he has said of any suggestion here, by its subject: until when, and those that
  * wait for the pump's settings to be read again. [fastCarbs] is the grams a carb-rise test's start panel opens on, and [ratioCarbs] a carb ratio round's.
  */
@@ -65,7 +67,11 @@ data class TuningState(
     val nightsHold: Boolean = false,
     val factorWithoutNights: Estimate? = null,
     val strongerWaits: List<Pair<Int, Int>> = emptyList(),
+    val lastTests: Map<Setting, LastTest> = emptyMap(),
 )
+
+/** The [day] of a test and the [value] it gave, null when it was [spoiled] or cannot be worked out yet. */
+data class LastTest(val day: LocalDate, val value: Double?, val spoiled: Boolean = false)
 
 /** Start test on a setting: [open] opens its test's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */
 class RoundStart(val enabled: Boolean, val open: () -> Unit)
