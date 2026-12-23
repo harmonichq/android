@@ -138,18 +138,21 @@ class CorrectionFactorEstimateTest {
     fun `overnight corrections alone never ask for more insulin, however many agree, and can ask for less`() {
         for (count in 1..12) {
             val nights = of(nights(*IntArray(count) { 30 }))!!
-            assertNull("nothing by day", nights.byDay)
+            assertNull("nothing without them", nights.withoutNights)
             for (programmed in 30..90) assertNull(nights.step(programmed))
             assertEquals(16, nights.step(15))
+            assertEquals(listOf(true, false, false), listOf(90, 31, 15).map(nights::strongerWaits))
         }
     }
 
     @Test
-    fun `with them a step to more insulin is no longer than the carb-rise tests alone make it`() {
-        val byDay = tests(*IntArray(16) { 46 }, *IntArray(14) { 40 }) // 46, 43 to 49
-        assertEquals(46, of(byDay)!!.step(50))
-        val both = of(byDay + nights(40, 40, 40))!!
+    fun `with them a step to more insulin is no longer than it is with them left out`() {
+        val without = tests(*IntArray(16) { 46 }, *IntArray(14) { 40 }) // 46, 43 to 49
+        assertEquals(46, of(without)!!.step(50))
+        val both = of(without + nights(40, 40, 40))!!
         assertEquals("the middle has moved", 40.0, both.estimate.value, 0.0)
         assertEquals(46, both.step(50))
+        assertTrue("shortened, from 45", both.strongerWaits(50))
+        assertFalse(of(without)!!.strongerWaits(50))
     }
 }

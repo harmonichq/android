@@ -51,4 +51,4 @@ Tuning rounds leave readings. Tuning has to show one measured correction factor,
 
 ## Amendment 2026-12-22 (issue #225): overnight corrections never ask for more insulin by themselves
 
-A step toward a stronger factor, a lower number, is suggested only if the estimate with the overnight corrections left out also has the pump's value above its range, and the step goes no lower than that estimate's own. Its cost: a factor that is too weak is never corrected from nights alone, but needs carb-rise tests. The reasons, and what else goes by the estimate, are in [ADR 225](adr-225-overnight-correction.md). (coordinator)
+A step toward a stronger factor, a lower number, is suggested only if the estimate with the overnight corrections left out also has the pump's value above its range, and the step goes no lower than that estimate's own. Its cost: a factor that is too weak is never corrected from nights alone, but needs carb-rise tests. Overnight basal and carb ratio go by the estimate with them left out alone. The reasons, and what goes by the estimate with them left out, are in [ADR 225](adr-225-overnight-correction.md). (coordinator)

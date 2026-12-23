@@ -105,7 +105,8 @@ class TuningRoundsLink internal constructor(
             snoozes = said(SNOOZE).mapValues { (_, day) -> LocalDate.parse(day).plusDays(SNOOZE_DAYS) }.filterValues { today() < it },
             done = said(DONE).filterValues { it == captured?.capturedAt }.keys,
             fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()), testNights = testNights,
-            ratioTests = ratioTests, ratioCarbs = prefs.getInt(RATIO, FAST_CARBS.last()), nightsHold = nightsHold, factorByDay = measured?.byDay,
+            ratioTests = ratioTests, ratioCarbs = prefs.getInt(RATIO, FAST_CARBS.last()), nightsHold = nightsHold, factorWithoutNights = measured?.withoutNights,
+            strongerWaits = measured != null && programmed.any { measured.strongerWaits(it.correction) },
         )
     }
 

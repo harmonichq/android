@@ -228,6 +228,8 @@ Every word on these surfaces. New ones first.
 - Spoiled — the other
 - Basal changed — a Reason: the night's basal was not the one the Test nights measured
 - Small drop — a Reason: glucose fell too little for the insulin to be the one thing at work
+- Stronger factor — a lower one, which the nights ask for
+- Needs carb-rise tests — why it is not suggested
 - Reason — why
 - Step — how far it got
 - Rise — glucose after the carbs
@@ -410,7 +412,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **A temporary basal rate or stopped basal** spoils it as it does a night. (design, from (b))
   - **Not steady** at the bolus, as for the carb ratio's. (design)
   - **Not level:** a half hour over 15 mg/dL above an earlier one, or still falling faster than 10 mg/dL an hour at the end. (design)
-  - **Small drop:** under 40 mg/dL, or under three quarters of what the higher of the measured correction factor and the pump's at that hour expects. Spoiled. It never drops a night for reading too high. (coordinator; the word is new)
+  - **Small drop:** under 40 mg/dL, or under three quarters of what the highest correction factor known at that hour expects: measured, with the nights or without, or the pump's. Spoiled. It never drops a night for reading too high. (coordinator; the word is new)
   - **Its own bolus canceled, given over time or with carbs** ends the round. (design)
   - **No word that the bolus was delivered:** step 2 comes 5 minutes after it began, as in (c). (design)
   - **A bolus begun after step 1's time was up** ends the round, and it sounds. (design)
@@ -418,7 +420,8 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **While the pump's history cannot be read,** a round that goes sounds: nobody can tell that he has not bolused. One whose record was lost sounds too. (design)
   - **Falling ends steps 1 and 2,** as locked. After a correction that is often within 20 minutes, before the 30 are up. (noted)
   - **A counted night weighs as much as one carb-rise test.** (design)
-  - **Nights never ask for more insulin by themselves.** A stronger correction factor is suggested only where the carb-rise tests alone, with the nights left out, suggest one too; and a carb ratio that asks for more insulin waits until those tests alone put the correction factor inside the Goal. Nights still count in the one band and can suggest a weaker factor. Its cost: a factor that is too weak is never corrected from nights alone; he needs carb-rise tests for that. (coordinator)
+  - **Nights feed only Correction factor's own band.** A stronger correction factor is suggested only where one is with the nights left out too; nights alone can still suggest a weaker one. Overnight basal's Test nights, Carb ratio's tests, and how far the correction factor holds a carb ratio back all go by the correction factor with the nights left out. Its cost: a factor that is too weak is never corrected from nights alone, for which he needs carb-rise tests, and nights never improve the other two settings' readings. (coordinator)
+  - **Stronger factor, Needs carb-rise tests:** a row under the band on Correction factor's page, under Suggested when there is one, while the nights ask for a stronger factor than is suggested. (that the page says why: coordinator; the words and the place: design)
   - **An offer held back because the rate before midnight is another** has no word on the page. (design)
 - **2026-12-23, two ranges in a setting's first card,** after the owner saw them on his phone. Where the pump has several values, the estimate runs from one figure to another too, which the pictures do not show. Measured and Estimate still stand side by side, 12 dp apart or more: their figures take the largest of the app's 22, 20 and 17 sp that fits, both the same. Where none does, as with large text, Estimate stands under Measured, from the same edge. (design)
 

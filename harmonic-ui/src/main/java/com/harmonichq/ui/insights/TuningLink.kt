@@ -40,7 +40,7 @@ interface TuningLink {
 /**
  * [programmed] is the active profile, empty until it is known. [correctionFactor] is what the rounds
  * measured, from so many [tests]; null until one has counted. [sources] are the readings kept for it, weak ones too.
- * [factorByDay] is the same with the overnight corrections left out, which nothing that asks for more insulin rests on alone.
+ * [factorWithoutNights] is the same with the overnight corrections left out, which the other settings go by. [strongerWaits] is whether those alone ask for a stronger factor than [suggestions] has.
  * [suggestions] are for the profile segments outside its range, in the day's order, whatever he has said of them.
  *
  * [testNights] are the counted overnight basal rounds, each with the rate that would have held. Tuning puts them with the engine's everyday nights,
@@ -64,7 +64,8 @@ data class TuningState(
     val ratioTests: List<TuningReading> = emptyList(),
     val ratioCarbs: Int = FAST_CARBS.last(),
     val nightsHold: Boolean = false,
-    val factorByDay: Estimate? = null,
+    val factorWithoutNights: Estimate? = null,
+    val strongerWaits: Boolean = false,
 )
 
 /** Start test on a setting: [open] opens its test's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */

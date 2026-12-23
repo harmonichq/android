@@ -99,7 +99,7 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
         everyday(
             Setting.CarbRatio, "g/U", 1, EVERYDAY_MEALS, ratio.parts, state.programmed, state.programmed,
             if (state.programmed.eachRatioMeasured(ratio.parts, state.ratioTests)) current(Setting.CarbRatio, ratio.suggestions) else emptyList(),
-        ) { it.readings.size.coerceAtLeast(1) }.withRatioTests(state.ratioTests, ratio.parts).heldBack(state),
+        ) { it.readings.size.coerceAtLeast(1) }.withRatioTests(state.ratioTests, ratio.parts).heldBack(state.factorMargin),
         SettingTuning(
             Setting.CorrectionFactor, "mg/dL/U", 0,
             Measurement(null, listOfNotNull(state.correctionFactor?.value), state.correctionFactor, state.programmed.map(Setting.CorrectionFactor.programmed), state.sources),
@@ -112,7 +112,7 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
 internal fun snoozed(insights: InsightsModel?, state: TuningState): List<SnoozedSuggestion> {
     val all = insights?.snoozed.orEmpty() +
         (insights?.run { basal.suggestions + carbRatio.suggestions }.orEmpty() + state.suggestions).mapNotNull { s -> state.snoozes[s.subject]?.let { SnoozedSuggestion(s, it) } }
-    return all.filter { (s, _) -> s !is SettingSuggestion || !s.subject.startsWith(CARB_RATIO_SUBJECT) || s.heldBack(state) != null }
+    return all.filter { (s, _) -> s !is SettingSuggestion || !s.subject.startsWith(CARB_RATIO_SUBJECT) || s.heldBack(state.factorMargin) != null }
 }
 
 /** What the subject of every carb ratio suggestion begins with, as the engine names it. */
@@ -234,15 +234,14 @@ private const val SAME_MEAL = 30
 private fun List<ProfileSegment>.inForce(r: TuningReading) = r.at?.let { at -> lastOrNull { it.startMinutes <= at.hour * 60 + at.minute } }
 
 /**
- * Carb ratio as well as the correction factor is known, by its ± in [state]: null before any test of it, which is taken as one test's. Every range is as much wider,
+ * Carb ratio as well as the correction factor is known, by its [factorMargin], %: null before any carb-rise test, which is taken as one test's. Every range is as much wider,
  * for a ratio is worked out with that factor.
  */
-private fun SettingTuning.heldBack(state: TuningState) =
-    copy(whole = whole.copy(range = whole.range?.wider(state.correctionFactor?.margin, decimals, whole.measured)), suggestions = suggestions.mapNotNull { it.heldBack(state) })
+private fun SettingTuning.heldBack(factorMargin: Double?) =
+    copy(whole = whole.copy(range = whole.range?.wider(factorMargin, decimals, whole.measured)), suggestions = suggestions.mapNotNull { it.heldBack(factorMargin) })
 
-/** This carb ratio's suggestion, held back by the correction factor; one that asks for more insulin, by the factor without its overnight corrections too. */
-private fun SettingSuggestion.heldBack(state: TuningState): SettingSuggestion? =
-    heldBack(state.correctionFactor?.margin)?.takeIf { suggested >= current || heldBack(state.factorByDay?.margin) != null }
+/** The correction factor's ± that a carb ratio goes by: with the overnight corrections left out, which never narrow it but, where they lie apart, may widen it. */
+private val TuningState.factorMargin get() = factorWithoutNights?.margin?.let { max(it, correctionFactor?.margin ?: it) }
 
 /** This carb ratio's suggestion with its wider range; null while the factor is outside the Goal, or where that range reaches the pump's value. */
 private fun SettingSuggestion.heldBack(factorMargin: Double?): SettingSuggestion? =

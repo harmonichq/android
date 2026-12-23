@@ -190,6 +190,13 @@ fun SettingPage(
                             Answers({ snooze(chosen) }, { onDone(chosen) })
                         }
                     }
+                    if (setting == Setting.CorrectionFactor && tuning.state.strongerWaits) {
+                        Column(Modifier.padding(top = 10.dp)) { Rule() }
+                        Ends(Modifier.padding(top = 10.dp), middle = true) {
+                            Text("Stronger factor", style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))
+                            Text("Needs carb-rise tests", style = Small)
+                        }
+                    }
                 }
             }
             if (s.suggestions.size > 1) SuggestedCard(s, chosen, { subject = it.subject }, snooze, onDone)

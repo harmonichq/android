@@ -11,6 +11,11 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.insights.BasalHeld
+import com.harmonichq.ui.insights.Estimate
+import com.harmonichq.ui.insights.Made
+import com.harmonichq.ui.insights.Source
+import com.harmonichq.ui.insights.TuningReading
+import com.harmonichq.ui.insights.TuningState
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicTheme
 import com.harmonichq.ui.tuning.CorrectionPage
@@ -33,6 +38,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalDateTime
 
 /**
  * The overnight correction round (#225) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its switch on Correction factor's page, its
@@ -50,6 +56,9 @@ class CorrectionPictureTests {
     @Test fun correction_pageNotTested() = page(BasalHeld.NotTested)
     @Test fun correction_pageOutside() = page(BasalHeld.OutsideRange)
 
+    @Test fun correction_pageWaits() = page(BasalHeld.Known, waits)
+    @Test fun correction_largePageWaits() { large(); page(BasalHeld.Known, waits) }
+
     @Test fun correction_start() = start(LowAlert.On(70))
     @Test fun correction_startAlertOff() = start(LowAlert.Off)
     @Test fun correction_startBlocked() = start(LowAlert.Unknown, InTheWay("Overnight basal", "Outside range"))
@@ -65,10 +74,16 @@ class CorrectionPictureTests {
 
     private fun large() = RuntimeEnvironment.setFontScale(1.6f)
 
-    private fun page(basal: BasalHeld) {
+    /** Two nights that agree on 34, and nothing else, with 45 on the pump. */
+    private val waits = Made.everySource.copy(
+        programmed = Made.oneSegment.map { it.copy(correction = 45) }, correctionFactor = Estimate(34.0, 25.0, 43.0, margin = 24.0), tests = 2, suggestions = emptyList(), strongerWaits = true,
+        sources = listOf(Source("Overnight corrections", listOf(33.0, 35.0).mapIndexed { i, it -> TuningReading(LocalDateTime.of(2026, 12, 3 + i, 23, 0), it, from = 236.0, to = 236 - 2.5 * it) }, "34")),
+    )
+
+    private fun page(basal: BasalHeld, state: TuningState = Made.everySource) {
         val switch = FakeCorrection().bedtimeSwitch(basal)
-        rule.setContent { HarmonicTheme { Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { CorrectionPage(switch) } } }
-        rule.onNodeWithText("Ask to test at bedtime").performScrollTo()
+        rule.setContent { HarmonicTheme { Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { CorrectionPage(switch, state) } } }
+        rule.onNodeWithText(if (state.strongerWaits) "Stronger factor" else "Ask to test at bedtime").performScrollTo()
         take()
     }
 

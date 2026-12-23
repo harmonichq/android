@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -112,6 +113,21 @@ class TuningRoundsLinkTest {
         assertEquals("with none measured", listOf(30.0, 40.0), listOf(highest(1), highest(23)))
         test(3.5, hour = 9) // 35, by the 10.0 of that hour.
         assertEquals(listOf(35.0, 40.0), listOf(highest(1), highest(23)))
+        nights(50.0, 50.0)
+        assertEquals("the nights' own can raise it", listOf(50.0, 50.0), listOf(highest(1), highest(23)))
+        rounds.record.value.readings.filter { it.value == 50.0 }.forEach { runBlocking { rounds.doNotCount(it.id) } }
+        nights(20.0, 20.0)
+        assertEquals("and never lowers it", listOf(35.0, 40.0), listOf(highest(1), highest(23)))
+    }
+
+    @Test
+    fun `what turns a change of glucose into units leaves the nights out`() {
+        TuningRounds::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, rounds)
+        fun factor(hour: Int) = RoundSources.of(app) { false }.correctionFactor(LocalDate.of(2026, 1, 15).atTime(hour, 0).atZone(ZoneId.systemDefault()).toInstant())
+        nights(60.0, 60.0)
+        assertEquals("nights alone: the pump's", listOf(30.0, 40.0), listOf(factor(1), factor(23)))
+        test(3.5, hour = 9)
+        assertEquals(listOf(35.0, 35.0), listOf(factor(1), factor(23)))
     }
 
     /** Overnight corrections that read [factors], mg/dL per unit. */
@@ -145,17 +161,19 @@ class TuningRoundsLinkTest {
     }
 
     @Test
-    fun `with nights a stronger factor is suggested only where the carb-rise tests alone suggest it`() {
+    fun `with nights a stronger factor is suggested only where it is with the nights left out`() {
         factors(45, 45)
         val link = link()
         for (rise in listOf(3.8, 3.8, 4.2, 4.2)) test(rise, hour = 9)
         nights(34.0)
         assertTrue("together they leave out 45", link.state.correctionFactor!!.hi < 45)
-        assertEquals("the tests alone do not", emptyList<String>(), link.state.suggestions.lines())
+        assertEquals("without the night they do not", emptyList<String>(), link.state.suggestions.lines())
+        assertTrue("and its page says so", link.state.strongerWaits)
         rounds.record.value.readings.forEach { runBlocking { rounds.doNotCount(it.id) } }
         repeat(4) { test(3.6, hour = 9) }
         nights(34.0)
         assertEquals(listOf("0-720 45 41", "720-1440 45 41"), link.state.suggestions.lines())
+        assertFalse(link.state.strongerWaits)
     }
 
     @Test
@@ -166,12 +184,12 @@ class TuningRoundsLinkTest {
     }
 
     @Test
-    fun `what the carb-rise tests alone make the factor is there for the carb ratio`() {
+    fun `the factor with the nights left out is there for the carb ratio`() {
         val link = link()
         repeat(11) { test(4.0, hour = 9) }
         nights(40.0)
         assertTrue(link.state.correctionFactor!!.margin!! < 10)
-        assertTrue(link.state.factorByDay!!.margin!! > 10)
+        assertTrue(link.state.factorWithoutNights!!.margin!! > 10)
         assertEquals(12, link.state.tests)
     }
 
@@ -184,6 +202,20 @@ class TuningRoundsLinkTest {
                 counted = counted, correctionFactor = factor, grams = 20.0, units = 2.0, from = 118.0, to = 118 + change, change = change,
             ),
         )
+    }
+
+    @Test
+    fun `nights change neither a carb ratio test's value nor whether it counts`() {
+        val link = link()
+        repeat(6) { test(3.8, hour = 9); test(4.6, hour = 9) } // 42
+        ratioTest(15, -22.0, factor = 46.0) // worth over a quarter of the 2 units by 42, and not by 46
+        ratioTest(16, 13.0)
+        fun values() = link.state.ratioTests.map { it.value }
+        val without = values()
+        assertEquals(20 / CarbRatio.units(2.0, 13.0, 42.0)!!, without.single(), 1e-9)
+        nights(46.0, 46.0, 46.0)
+        assertEquals(46.0, link.state.correctionFactor!!.value, 0.0)
+        assertEquals(without, values())
     }
 
     @Test
