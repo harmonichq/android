@@ -21,10 +21,10 @@ Connor locked [tuning-rounds.md](tuning-rounds.md): Tuning with a band and a pag
 | The range, then the ± and what it came from | Measured and the count; the ± beside Estimate |
 | "It reads Looks right when…", and "no Looks right beside a suggestion" | gone, with the word |
 | Fast carbs: 15 g each time it opens | what the setting's page says |
-| Turn Control-IQ on alerts every 15 minutes | the same, but silent until his first bolus or carbs after 6 AM when an overnight round reached 6 AM, or lapsed or went by itself; an Overnight correction that goes once its bolus is in sounds at once |
+| Turn Control-IQ on alerts every 15 minutes | the same, but an overnight round is silent when it reaches 6 AM, until his first bolus or carbs after that, and when it lapses or goes by itself, until his first bolus or carbs after it went, at any hour. One that goes sounds at once if the app was open on screen, or its notification tapped, in the 15 minutes before, or if an Overnight correction's bolus is in |
 | Must survive: the Bolus panel is unchanged | "Control-IQ Off" beside its title |
 | A round he ends is Spoiled; any bolus ends one | Overnight basal keeps 3 hours or more; two rounds have a bolus of their own |
-| Only what he does cuts a round short | a round whose waiting step has not begun lapses; once waiting, only what he does ends it |
+| Only what he does cuts a round short | an overnight round whose waiting step has not begun can lapse; once waiting, only what he does ends it |
 | "Ends round" on Bolus and Log carbs through steps 1 to 4 | not on Bolus at the round's own bolus step |
 | Not here: offers, Carb ratio's panel, readings by source | there |
 
