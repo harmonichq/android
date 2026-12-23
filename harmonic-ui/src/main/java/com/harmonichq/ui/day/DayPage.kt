@@ -368,25 +368,32 @@ private fun Triangle(down: Boolean) {
     }
 }
 
-/** The day's insulin: the total, a bar of its parts, and each part's units. Suggested only on a day with one. */
+/**
+ * The day's insulin: the total, a bar of its parts, and each part's units ([InsulinParts]). Suggested
+ * only on a day with one. When Control-IQ held back more than it gave, its part is a negative number and
+ * has no piece in the bar, and Basal's piece is shorter by it: the bar is the insulin delivered. Where the
+ * profile's rate is not known, Basal and Control-IQ print "–" and share one plain piece.
+ */
 @Composable
 private fun InsulinCard(t: InsulinTotals) {
+    val units = remember(t) { t.parts() }
     val parts = listOfNotNull(
-        Part("Basal", t.basal, DayColors.BasalLow),
-        Part("Meal", t.meal, HarmonicColors.Meal),
-        Part("Correction", t.correction, DayColors.Correction),
-        Part("Suggested", t.suggested, HarmonicColors.Primary).takeIf { t.suggested > 0 },
-        Part("Control-IQ", t.controlIqBolus, null),
+        Part("Basal", units.basal, DayColors.BasalLow, drawn = units.basalDrawn),
+        Part("Meal", units.meal, HarmonicColors.Meal),
+        Part("Correction", units.correction, DayColors.Correction),
+        Part("Suggested", units.suggested, HarmonicColors.Primary).takeIf { units.suggested > 0 },
+        Part("Control-IQ", units.controlIq, null),
     )
     HarmonicCard(Modifier.padding(top = 12.dp)) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Text("Insulin", style = HarmonicType.Secondary, modifier = Modifier.weight(1f).padding(bottom = 3.dp))
-                Text(units(DayText.fixed(t.total, 2), 22), style = HarmonicType.Body.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold))
+                Text(units(DayText.hundredths(units.total), 22), style = HarmonicType.Body.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold))
             }
             Row(Modifier.padding(top = 10.dp, bottom = 12.dp).fillMaxWidth().height(12.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                parts.filter { it.units > 0 }.forEach { p ->
-                    Box(Modifier.weight(p.units.toFloat()).height(12.dp).clip(RoundedCornerShape(3.dp)).then(if (p.color != null) Modifier.background(p.color) else Modifier)) {
+                if (units.undivided > 0) Box(Modifier.weight(units.undivided.toFloat()).height(12.dp).clip(RoundedCornerShape(3.dp)).background(HarmonicColors.Rule))
+                parts.filter { it.drawn > 0 }.forEach { p ->
+                    Box(Modifier.weight(p.drawn.toFloat()).height(12.dp).clip(RoundedCornerShape(3.dp)).then(if (p.color != null) Modifier.background(p.color) else Modifier)) {
                         if (p.color == null) Hatch()
                     }
                 }
@@ -417,11 +424,12 @@ private fun PartKey(p: Part, modifier: Modifier = Modifier) {
             }
             Text(p.name, style = HarmonicType.Label)
         }
-        Text(DayText.fixed(p.units, 2), style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 2.dp))
+        Text(p.units?.let(DayText::hundredths) ?: "–", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 2.dp))
     }
 }
 
-private class Part(val name: String, val units: Double, val color: Color?)
+/** [units] in hundredths, null where they are not known; [drawn], how much of the bar is its. */
+private class Part(val name: String, val units: Int?, val color: Color?, val drawn: Int = units ?: 0)
 
 /** Control-IQ's stripes: light and dark, slanting up to the right. */
 @Composable

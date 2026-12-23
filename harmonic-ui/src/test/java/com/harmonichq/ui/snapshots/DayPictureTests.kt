@@ -53,6 +53,8 @@ class DayPictureTests {
     @Test fun day_suggested() = day(dayState(day = sunday(suggested = true))) { rule.onAllNodesWithText("Suggested")[1].performScrollTo() }
     /** The same day's Insulin card: the suggestion's 0.30 U counted as Suggested, apart from Correction (#78). */
     @Test fun day_suggestedInsulin() = day(dayState(day = sunday(suggested = true))) { rule.onAllNodesWithText("Suggested")[0].performScrollTo() }
+    /** The pump's records do not say the profile's rate: Basal and Control-IQ print no figure and share one plain piece of the bar (#297). */
+    @Test fun day_profileUnknown() = day(dayState(prompts = emptyList(), day = sunday().let { d -> d.copy(timeline = d.timeline.copy(insulinTotals = d.timeline.insulinTotals?.copy(basalProgrammed = null))) }))
     /** A pre-bolus 18 minutes before the 1:12 PM meal, its own row with the minutes, as in pb7-final. */
     @Test fun day_preBolus() = day(dayState(day = sunday(preBolus = 18))) { rule.onNodeWithText("Pre-bolus").performScrollTo() }
     @Test fun day_today() = day(dayState(day = sunday(until = LocalTime.of(14, 27))))

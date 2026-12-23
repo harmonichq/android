@@ -95,6 +95,8 @@ class EngineJsonTest {
         val totals = day.timeline.insulinTotals!!
         assertEquals(19.56000000000007, totals.total, 0.0)
         assertEquals(0.48, totals.controlIqBolus, 0.0)
+        // The profile's own rates over the day's records, as the chart draws them.
+        assertEquals(day.timeline.basal.sumOf { it.profileBasalRate!! * it.durationMins!! / 60 }, totals.basalProgrammed!!, 1e-9)
         assertTrue(day.carbEntries.isEmpty() && day.findings.isEmpty())
 
         val june = EngineJson.navigator(read("navigator.json"))

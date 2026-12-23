@@ -1,5 +1,6 @@
 package com.harmonichq.ui.day
 
+import com.harmonichq.ui.now.NowModel
 import com.harmonichq.ui.tuning.CARB_RISE_TEST
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -8,6 +9,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.floor
 
 /**
  * One row of the day's list and one mark on its chart, as the website's Day sorts the engine's
@@ -58,6 +60,39 @@ internal fun DayAnswer.events(): List<DayEvent> {
     return (boluses + logged + sites + patterns).sortedWith(compareBy({ it.stretch }, { it.t }))
 }
 
+/**
+ * The Insulin card's parts in hundredths of a unit, as printed; they add up to [total]. [basal] is what
+ * the pump profile's own rates would have delivered, and [controlIq] its automatic boluses plus the basal
+ * given above the profile, less what was held back, as the chart draws it: a suspend holds back the whole
+ * rate, whoever suspended, and time with no pump record counts for neither. Both are null where the
+ * profile's rate is not known, and [undivided] is then the two together.
+ */
+internal class InsulinParts(val total: Int, val basal: Int?, val meal: Int, val correction: Int, val suggested: Int, val controlIq: Int?, val undivided: Int) {
+    /** Basal's piece of the bar: less what Control-IQ held back beyond all it gave. */
+    val basalDrawn: Int get() = (basal ?: 0) + minOf(controlIq ?: 0, 0)
+}
+
+internal fun InsulinTotals.parts(): InsulinParts {
+    val whole = hundredths(total)
+    val programmed = basalProgrammed
+    return if (programmed == null) {
+        val (undivided, meal, correction, suggested) = split(whole, basal + controlIqBolus, meal, correction, suggested)
+        InsulinParts(whole, null, meal, correction, suggested, null, undivided)
+    } else {
+        val (profile, meal, correction, suggested, controlIq) = split(whole, programmed, meal, correction, suggested, controlIqBolus + basal - programmed)
+        InsulinParts(whole, profile, meal, correction, suggested, controlIq, 0)
+    }
+}
+
+private fun hundredths(units: Double): Int = BigDecimal.valueOf(units).movePointRight(2).setScale(0, RoundingMode.HALF_UP).toInt()
+
+/** [units] in hundredths that add up to [whole]: each rounded down, and those with the most cut off rounded up instead. */
+private fun split(whole: Int, vararg units: Double): List<Int> {
+    val down = units.map { floor(it * 100).toInt() }
+    val up = units.indices.sortedByDescending { units[it] * 100 - down[it] }.take((whole - down.sum()).coerceAtLeast(0))
+    return down.mapIndexed { i, n -> if (i in up) n + 1 else n }
+}
+
 /** The unanswered prompts of one detector, in served order. */
 internal fun List<Prompt>.open(detector: String? = null) = filter { it.answer == null && (detector == null || it.detector == detector) }
 
@@ -86,6 +121,9 @@ internal object DayText {
 
     /** [v] to [places] decimals, with a point whatever the phone's language. */
     fun fixed(v: Double, places: Int): String = BigDecimal.valueOf(v).setScale(places, RoundingMode.HALF_UP).toPlainString()
+
+    /** Units held in hundredths: "15.80", "−2.41". */
+    fun hundredths(n: Int): String = (if (n < 0) "−" else "") + NowModel.hundredths(abs(n))
 
     /** A whole number: grams, a reading. */
     fun whole(v: Double): String = BigDecimal.valueOf(v).setScale(0, RoundingMode.HALF_UP).toPlainString()

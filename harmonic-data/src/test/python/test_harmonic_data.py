@@ -160,6 +160,11 @@ class DaysAsLived(Folder):
             store, day = self.check(zones, "2026-12-03", [(0, "12-03 00:00", "12-03 14:00", None, -180),
                                                           (1, "12-03 11:00", "12-04 00:00", -180, None)], source)
             self.assertEqual(len(day["timeline"]["cgm"]), 27 * 12)
+            if source == "pump":
+                # The profile's basal is counted over the same 27 hours as the delivered (#297).
+                totals = day["timeline"]["insulin_totals"]
+                self.assertAlmostEqual(totals["basal"], 0.8 * 27)
+                self.assertAlmostEqual(totals["basal_programmed"], 0.6 * 27)
             # The engine's own table lost some: this is what Day had to draw from before.
             stored = rows(store, "SELECT count(*) FROM cgm_readings WHERE t LIKE '2026-12-03%'")[0][0]
             self.assertLess(stored, 27 * 12)
@@ -170,6 +175,10 @@ class DaysAsLived(Folder):
             _, day = self.check(zones, "2026-12-03", [(0, "12-03 00:00", "12-03 14:00", None, 180),
                                                       (1, "12-03 17:00", "12-04 00:00", 180, None)], source)
             self.assertEqual(len(day["timeline"]["cgm"]), 21 * 12)
+            if source == "pump":
+                totals = day["timeline"]["insulin_totals"]
+                self.assertAlmostEqual(totals["basal"], 0.8 * 21)
+                self.assertAlmostEqual(totals["basal_programmed"], 0.6 * 21)
 
     def test_a_move_across_midnight_gives_each_day_the_hours_lived_on_it(self):
         west = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-04T06:00"), -8)]  # 1 AM on the 4th
@@ -350,6 +359,55 @@ class DaysAsLived(Folder):
             s.conn.execute("DELETE FROM lived_readings WHERE moment = ?", (zones[-1][0] - HOUR,))
             s._advance_revision(recorded_data=True)
         self.assertEqual(len(self.drawn(self.day(store, "2026-12-03"))), len(first) - 1)
+
+
+class ProfileBasal(Folder):
+    """What the Insulin card takes Control-IQ's part from (#297): the basal delivered, and what the pump
+    profile's rates would have delivered, counted over the same records for the same time."""
+
+    def basal_of(self, iso, records):
+        """(delivered, programmed) on ``iso``, of (wall, delivered mU/h, profile mU/h) five minutes apart."""
+        store = self.path(f"{len(os.listdir(self.dir))}.sqlite")
+        feed.record_pump_history(store, TZ, json.dumps([basal(i + 1, *r) for i, r in enumerate(records)]))
+        totals = json.loads(answers.day(store, iso))["answer"]["timeline"]["insulin_totals"]
+        self.assertAlmostEqual(totals["total"], totals["basal"])
+        return totals["basal"], totals["basal_programmed"]
+
+    def records(self, start, end, rate=800, profile=600):
+        first, last = datetime.fromisoformat(start), datetime.fromisoformat(end)
+        times = range(0, int((last - first).total_seconds()), 300)
+        return [((first + answers.timedelta(seconds=s)).isoformat(" "), rate, profile) for s in times]
+
+    def check(self, found, delivered, programmed):
+        self.assertAlmostEqual(found[0], delivered)
+        self.assertAlmostEqual(found[1], programmed)
+
+    def test_a_whole_day(self):
+        self.check(self.basal_of("2026-12-02", self.records("2026-12-01 12:00", "2026-12-03 12:00")), 0.8 * 24, 0.6 * 24)
+
+    def test_a_suspend_holds_back_the_whole_rate_with_the_pumps_no_rate_too(self):
+        # 0xFFFF is what the pump writes for the profile's rate while suspended. This one runs over midnight.
+        records = (self.records("2026-12-01 12:00", "2026-12-01 23:00")
+                   + self.records("2026-12-01 23:00", "2026-12-02 01:00", rate=0, profile=0xFFFF)
+                   + self.records("2026-12-02 01:00", "2026-12-02 02:00", rate=0)
+                   + self.records("2026-12-02 02:00", "2026-12-03 12:00"))
+        self.check(self.basal_of("2026-12-02", records), 0.8 * 22, 0.6 * 24)
+
+    def test_time_with_no_pump_record_counts_for_neither(self):
+        # The last record before the gap stands for ten minutes, the engine's most.
+        records = self.records("2026-12-01 12:00", "2026-12-02 06:00") + self.records("2026-12-02 09:00", "2026-12-03 12:00")
+        hours = 24 - 3 + 5 / 60
+        self.check(self.basal_of("2026-12-02", records), 0.8 * hours, 0.6 * hours)
+
+    def test_today_counts_only_as_far_as_the_pump_has_told(self):
+        self.check(self.basal_of("2026-12-02", self.records("2026-12-01 12:00", "2026-12-02 14:00")), 0.8 * 14, 0.6 * 14)
+
+    def test_no_rate_ever_reported_leaves_the_profiles_part_unknown(self):
+        records = self.records("2026-12-02 00:00", "2026-12-02 01:00", rate=0, profile=0xFFFF) + self.records("2026-12-02 01:00", "2026-12-04 00:00")
+        delivered, programmed = self.basal_of("2026-12-02", records)
+        self.assertAlmostEqual(delivered, 0.8 * 23)
+        self.assertIsNone(programmed)
+        self.check(self.basal_of("2026-12-03", records), 0.8 * 24, 0.6 * 24)
 
 
 class PumpHistory(Folder):
