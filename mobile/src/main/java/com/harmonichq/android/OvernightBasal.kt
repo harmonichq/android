@@ -79,7 +79,9 @@ internal object OvernightBasal {
         val gap = (listOf(from) + inside.map { it.at } + until).zipWithNext { a, b -> Duration.between(a, b) }.any { it > NO_READING_AFTER }
         if (gap || inside.any { it.mgdl == null }) return Outcome.NoReading
         val line = line(inside)
-        val halfHours = inside.groupBy { Duration.between(from, it.at).toMinutes() / 30 }.values
+        // The last reading, on the hour, is of the half hour before it: one alone decides nothing.
+        val last = (Duration.between(from, until).toMinutes() - 1) / 30
+        val halfHours = inside.groupBy { minOf(Duration.between(from, it.at).toMinutes() / 30, last) }.values
         val steady = halfHours.all { half -> abs(half.map { it.mgdl!! - line.at(it.at) }.average()) <= STEADY_WITHIN }
         return if (steady) Outcome.Drift(line.perHour) else Outcome.NotSteady
     }

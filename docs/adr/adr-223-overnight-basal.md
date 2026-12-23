@@ -32,7 +32,7 @@ A wrong number costs a wrong overnight basal or a night for nothing. The first i
 
 **Test nights and everyday nights are one estimate.** A Test night is off by 17 %, so its range alone is ± 34 %, as ADR 229 has it for a carb-rise test. History's figure counts for (34 ÷ its own ±)² Test nights, less the share of its nights that were Test nights. The value is their weighted mean. The range is the mean ± 2 × *off by* ÷ √(total weight), *off by* being the larger of 17 % and ADR 229's own measure of how far apart they lie. A night measures the hours as a whole, so with several programmed rates each is taken to be as far off, in units an hour, as their mean is. With no Test night nothing changes.
 
-**The overnight basal is known to hold** (for #225's gate) when the two latest counted Test nights each had a small drift, and both had the rates programmed now at every hour from midnight to 6 AM. So a night from before a change of the basal does not count toward the two.
+**The overnight basal is known to hold** (for #225's gate) when the two latest counted Test nights each had a small drift, and both were measured at the rates programmed now for those hours. So a night from before a change of the basal does not count toward the two.
 
 ## Limits
 

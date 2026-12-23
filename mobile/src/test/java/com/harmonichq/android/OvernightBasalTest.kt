@@ -31,6 +31,7 @@ class OvernightBasalTest {
         fun hump(by: Double) = night { 110 + if (it in 2.0..2.99) by else 0.0 }
         assertTrue(OvernightBasal.outcome(hump(12.0), midnight, morning) is Outcome.Drift)
         assertEquals(Outcome.NotSteady, OvernightBasal.outcome(hump(24.0), midnight, morning))
+        assertTrue("one odd reading, at 6 AM", OvernightBasal.outcome(night { if (it == 6.0) 140.0 else 110.0 }, midnight, morning) is Outcome.Drift)
     }
 
     @Test
