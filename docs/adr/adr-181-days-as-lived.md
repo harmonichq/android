@@ -8,7 +8,7 @@ The engine's store keys a glucose reading by the phone's wall clock. After a mov
 
 ## Decision
 
-1. **Three tables beside the engine's, in the same file** (`harmonic_data/lived.py`): each reading by its moment, the moment of each pump record and logged carb, and when the phone's offset from UTC changed. They are written after the engine's own rows, by the same feeds. A reading's copies are told apart by the same rules, in moments.
+1. **Tables beside the engine's, in the same file** (`harmonic_data/lived.py`): each reading by its moment, the moment of each pump record and logged carb, when the phone's offset from UTC changed, and which of the engine's times were given a reading of known moment. A pump reading is known by its sequence number, so setting the pump's clock back cannot make two readings into one. They are written after the engine's own rows, by the same feeds. A reading's copies are told apart by the same rules, in moments.
 2. **The engine's tables are written as before.** The engine is pinned and cannot hold two readings at one wall-clock time. So its findings, totals, tuning and date picker still work from what those tables hold, repeated hours included.
 3. **Only a day the clock changed on is served from the new tables.** Every other day is the engine's answer, untouched, and is not worked out again after the update.
 4. **The day is served as stretches**, each a run of the wall clock, and each item names its stretch. The chart lays them end to end (`DayAxis`). Where a move crossed midnight, a day has only the hours lived on it, and the line breaks where the other day came between.
@@ -26,5 +26,6 @@ The engine's store keys a glucose reading by the phone's wall clock. After a mov
 * A move counts from when the phone was next seen in the new zone, normally within five minutes. Daylight saving counts from its own moment.
 * A zone the phone was in only while the app was not running is never seen.
 * A finding in a repeated hour goes with the bolus of its minute, or with the later pass when it has none.
+* In a repeated hour, a manual bolus of the same size and time as a suggested one or a pre-bolus also gets its name, as before.
 * The date picker's small line on such a day is still the engine's.
 * About 700 small rows a day are added to the store.

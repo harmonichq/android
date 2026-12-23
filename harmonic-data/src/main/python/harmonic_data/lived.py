@@ -25,10 +25,11 @@ from ciq_autotune.store import Store
 _CREATE = (
     # The phone's offset from UTC, in seconds, from each moment it changed.
     "CREATE TABLE IF NOT EXISTS lived_zones (since INTEGER PRIMARY KEY, offset INTEGER NOT NULL)",
-    # t is the time the engine's table has it under. pump_time is the pump's own stamp, null for a phone's reading.
-    "CREATE TABLE IF NOT EXISTS lived_readings (moment INTEGER PRIMARY KEY, t TEXT NOT NULL, bg REAL, pump_time INTEGER)",
-    "CREATE INDEX IF NOT EXISTS lived_readings_t ON lived_readings (t)",
-    "CREATE INDEX IF NOT EXISTS lived_readings_pump_time ON lived_readings (pump_time)",
+    # The pump's record of it is known by its sequence number and the pump's own stamp, both null for a phone's reading.
+    "CREATE TABLE IF NOT EXISTS lived_readings (moment INTEGER PRIMARY KEY, bg REAL, seq_num INTEGER, pump_time INTEGER)",
+    "CREATE INDEX IF NOT EXISTS lived_readings_seq_num ON lived_readings (seq_num)",
+    # Every time the engine's table was given a reading of known moment under. Its readings at other times are from before.
+    "CREATE TABLE IF NOT EXISTS lived_times (t TEXT PRIMARY KEY) WITHOUT ROWID",
     # id is the pump's sequence number, or the entry's id in the carb log.
     "CREATE TABLE IF NOT EXISTS lived_records (kind TEXT, id INTEGER, moment INTEGER NOT NULL, PRIMARY KEY (kind, id))",
     "CREATE INDEX IF NOT EXISTS lived_records_moment ON lived_records (moment)",
@@ -41,8 +42,9 @@ _SAME_MOMENT = 60
 
 _FIRST, _LAST = -(10 ** 12), 10 ** 12
 
-#: A reading as the app hands it over: ``pump_time`` is None for the phone's own.
-Reading = namedtuple("Reading", "moment t bg pump_time")
+#: A reading as the app hands it over, ``t`` its time in the engine's table: ``seq_num`` and
+#: ``pump_time`` are None for the phone's own.
+Reading = namedtuple("Reading", "moment t bg seq_num pump_time")
 
 #: A stretch of one day through which the phone's clock ran on. ``zone`` is its number in the
 #: phone's zones, ``start`` and ``end`` its wall-clock times in seconds since 1970, and ``before`` and
@@ -62,6 +64,11 @@ class Writer:
             conn.execute(statement)
         self._zones = _zones(conn)
         now = zones[-1][0] if zones else None
+        # A change seen while the phone's clock was ahead has not come yet. With only its offset now,
+        # the phone's clock can be the one that is behind.
+        if len(zones) > 1 and self._zones and self._zones[-1][0] > now:
+            self._change("DELETE FROM lived_zones WHERE since > ?", (now,))
+            self._zones = _zones(conn)
         for since, offset in zones:
             if since <= now and (not self._zones or (since > self._zones[-1][0] and offset != self._zones[-1][1])):
                 self._change("INSERT INTO lived_zones (since, offset) VALUES (?, ?)", (since, offset))
@@ -88,6 +95,7 @@ class Writer:
         ``same_reading`` seconds apart, the last handed over stands."""
         if not self._knows(r.moment):
             return
+        self._change("INSERT OR IGNORE INTO lived_times (t) VALUES (?)", (r.t,))
         if r.pump_time is None:
             if self._conn.execute("SELECT 1 FROM lived_readings WHERE pump_time IS NOT NULL AND moment > ? AND moment < ?",
                                   (r.moment - 240, r.moment + 120)).fetchone():
@@ -97,15 +105,18 @@ class Writer:
                        (r.moment, r.moment - same_reading, r.moment + same_reading))
         else:
             self._drop("pump_time IS NULL AND moment > ? AND moment < ?", (r.moment - 120, r.moment + 240))
-            # The same record, dated before the phone had measured a pump clock set since.
-            self._drop("pump_time = ? AND bg IS ? AND abs(moment - ?) >= ?", (r.pump_time, r.bg, r.moment, _SAME_MOMENT))
-            held = self._conn.execute("SELECT moment, bg FROM lived_readings WHERE pump_time = ? AND abs(moment - ?) < ?",
-                                      (r.pump_time, r.moment, _SAME_MOMENT)).fetchone()
-            if held is not None and held[1] == r.bg:
+            held = self._conn.execute("SELECT moment, bg FROM lived_readings WHERE seq_num = ? AND pump_time = ?",
+                                      (r.seq_num, r.pump_time)).fetchone()
+            if held is not None and held[1] == r.bg and abs(held[0] - r.moment) < _SAME_MOMENT:
                 return
-        row = self._conn.execute("SELECT t, bg, pump_time FROM lived_readings WHERE moment = ?", (r.moment,)).fetchone()
-        if row is None or tuple(row) != (r.t, r.bg, r.pump_time):
-            self._change("INSERT OR REPLACE INTO lived_readings (moment, t, bg, pump_time) VALUES (?, ?, ?, ?)", tuple(r))
+            # Dated before the phone had measured a pump clock set since.
+            self._drop("seq_num = ? AND pump_time = ?", (r.seq_num, r.pump_time))
+        row = self._conn.execute("SELECT bg, seq_num, pump_time FROM lived_readings WHERE moment = ?", (r.moment,)).fetchone()
+        if row is not None and r.seq_num is not None and row[1] is not None and row[1] > r.seq_num:
+            return  # Of two records of one moment the pump's later one stands, whichever comes again.
+        if row is None or tuple(row) != (r.bg, r.seq_num, r.pump_time):
+            self._change("INSERT OR REPLACE INTO lived_readings (moment, bg, seq_num, pump_time) VALUES (?, ?, ?, ?)",
+                         (r.moment, r.bg, r.seq_num, r.pump_time))
             self._touch(r.moment)
 
     def record(self, kind: str, id_: int, moment) -> None:
@@ -172,10 +183,15 @@ def stretches(conn, d: date) -> list:
 def digest(conn, d: date) -> tuple:
     """What Day reads from here for ``d``: nothing for a day the clock did not change on."""
     of_day = stretches(conn, d)
-    return tuple(
+    times = conn.execute("SELECT t FROM lived_times WHERE t >= ? AND t < ? ORDER BY t", _day(d)).fetchall() if of_day else ()
+    return tuple(tuple(row) for row in times) + tuple(
         (tuple(s), *([tuple(row) for row in conn.execute(f"SELECT * FROM {table} WHERE moment >= ? AND moment < ? ORDER BY moment", _span(s))]
                      for table in ("lived_readings", "lived_records")))
         for s in of_day)
+
+
+def _day(d: date) -> tuple:
+    return f"{d} 00:00:00", f"{d + timedelta(days=1)} 00:00:00"
 
 
 def _span(s: Stretch) -> tuple:
@@ -187,7 +203,7 @@ class _Lived:
 
     def __init__(self, conn, d: date, of_day: list):
         self._conn, self._stretches = conn, of_day
-        self._day = (f"{d} 00:00:00", f"{d + timedelta(days=1)} 00:00:00")
+        self._day = _day(d)
 
     def at(self, moment: int) -> tuple | None:
         """The wall-clock time and stretch of ``moment``, or None where it is not of this day."""
@@ -227,8 +243,7 @@ class _Lived:
             rows.update(self._conn.execute(
                 "SELECT moment, bg FROM lived_readings WHERE moment >= ? AND moment < ?", _span(s)))
         for t, bg in self._conn.execute(
-                "SELECT t, bg FROM cgm_readings c WHERE t >= ? AND t < ? AND NOT EXISTS "
-                "(SELECT 1 FROM lived_readings l WHERE l.t = c.t)", self._day):
+                "SELECT t, bg FROM cgm_readings WHERE t >= ? AND t < ? AND t NOT IN (SELECT t FROM lived_times)", self._day):
             _, i = self.by_time(t)
             rows.setdefault(_seconds(t) - self._stretches[i].offset, bg)
         found = []

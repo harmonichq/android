@@ -20,8 +20,11 @@ internal class DayAxis(day: DayAnswer) {
 
     fun at(t: LocalDateTime, stretch: Int): Long = starts[stretch] + ChronoUnit.SECONDS.between(stretches[stretch].start, t)
 
-    /** Whether time ran straight on from [stretch] into the next: it does not where the clock crossed midnight, and the next day came between. */
-    fun runsOn(stretch: Int): Boolean = stretches[stretch].after != null && stretches[stretch + 1].before != null
+    /**
+     * Whether time ran straight on from [stretch] into the next, through one move of the clock. It does not
+     * where another day came between: the clock crossed midnight, and came back by a move the other way.
+     */
+    fun runsOn(stretch: Int): Boolean = stretches[stretch].after.let { it != null && it == stretches[stretch + 1].before }
 
     /** Where the clock moved, and by how many minutes. */
     val moves: List<Pair<Long, Int>> = buildList {

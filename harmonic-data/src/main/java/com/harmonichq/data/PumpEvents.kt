@@ -155,8 +155,12 @@ object PumpEvents {
                 is CgmDataFsl2HistoryLog -> log.timestamp
                 else -> null
             }?.toLong()
-            // A reading the pump filled in later is older than its record, so it is dated alone. No stamp: the record's time.
-            val reading = stamp?.let { if (it == 0L) log.pumpTimeSec to at else it to clock.moments(listOf(it), now).single() }
+            // The pump can fill a reading in later, so it is dated apart from its record, but never after it: that tells
+            // which pass a time is from when the pump's clock was set back. No stamp: the record's time.
+            val reading = stamp?.let {
+                if (it == 0L) log.pumpTimeSec to at
+                else it to (clock.canBe(it, now).filter { can -> can <= at.plusSeconds(60) }.maxOrNull() ?: clock.moments(listOf(it), now).single())
+            }
             moments[log] = mapOf("moment" to at.epochSecond) +
                 reading?.let { (pumpTime, readAt) -> mapOf("readingMoment" to readAt.epochSecond, "readingPumpTime" to pumpTime) }.orEmpty()
         }

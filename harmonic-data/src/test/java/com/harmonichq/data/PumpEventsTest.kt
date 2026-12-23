@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.harmonichq.clock.PumpClock
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.DexcomG7CGMHistoryLog
@@ -129,5 +130,36 @@ class PumpEventsTest {
         assertEquals(mapOf("moment" to at("17:15").epochSecond), moments[before])
         assertEquals(mapOf("moment" to at("17:36").epochSecond, "readingMoment" to at("17:05").epochSecond, "readingPumpTime" to stamp(at("17:05"))), moments[late])
         assertEquals(mapOf("moment" to at("17:38").epochSecond, "readingMoment" to at("17:38").epochSecond, "readingPumpTime" to stamp(at("17:38"))), moments[unstamped])
+    }
+
+    /**
+     * Issue #181: he flies west, and an hour after landing sets the pump to local time, so the pump's stamps
+     * come round again. Handed over at every sync since, each reading keeps the moment it was measured.
+     */
+    @Test
+    fun aReadingKeepsItsMomentWhenThePumpIsSetBack() {
+        val east = ZoneId.of("America/New_York")
+        val west = ZoneId.of("America/Los_Angeles")
+        val landed = Instant.parse("2026-12-17T19:00:00Z")
+        for (phase in listOf(0L, 90L)) {
+            val set = landed.plusSeconds(3600)
+            fun stamp(at: Instant) = at.epochSecond - 1199145600L - if (at < set) 5 * 3600 else 8 * 3600 + phase
+            var clock = PumpClock.unmeasured(east)
+            val readings = mutableListOf<Instant>()
+            var at = landed.minusSeconds(8 * 3600)
+            while (at < landed.plusSeconds(9 * 3600)) {
+                if (at == landed) clock = PumpClock.decode(west, clock.encode())
+                clock = clock.measured(stamp(at), at)
+                readings += at
+                val logs = readings.mapIndexed { i, r -> DexcomG7CGMHistoryLog(stamp(r), i.toLong(), 0, 1, 1, 1, 1, 120, stamp(r).toInt() - 10, 1, 1) }
+                val moments = PumpEvents.moments(logs, clock, at.plusSeconds(60))
+                // The sync at which the pump's clock is first seen changed can still date the last few by the old one.
+                if (at >= set.plusSeconds(300) || at < set) for ((r, log) in readings.zip(logs)) {
+                    val found = moments.getValue(log).getValue("readingMoment") as Long
+                    assertTrue("$phase at $at: $r is ${Instant.ofEpochSecond(found)}", Math.abs(found - (r.epochSecond - 10)) <= 60)
+                }
+                at = at.plusSeconds(300)
+            }
+        }
     }
 }

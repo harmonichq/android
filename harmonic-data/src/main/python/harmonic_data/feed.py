@@ -149,7 +149,7 @@ _SAME_READING = timedelta(seconds=151)
 
 def _lived_readings(records: list, tz: str) -> list:
     """The readings of these pump records with their moments, each row as the engine makes it."""
-    return [lived.Reading(r["readingMoment"], row["EventDateTime"], row["Readings (CGM / BGM)"], r["readingPumpTime"])
+    return [lived.Reading(r["readingMoment"], row["EventDateTime"], row["Readings (CGM / BGM)"], r["seqNum"], r["readingPumpTime"])
             for r in records if r.get("readingMoment") is not None for row in pump_rows([r], tz)["cgm"]]
 
 
@@ -262,7 +262,7 @@ def record_glucose(store_path: str, tz: str, readings_json: str, zones_json: str
 
         def keep(moments):
             for r in readings:
-                moments.reading(lived.Reading(r.get("moment"), r["t"], r["mgdl"], None), _SAME_READING.seconds)
+                moments.reading(lived.Reading(r.get("moment"), r["t"], r["mgdl"], None, None), _SAME_READING.seconds)
         return written + lived.write(store, json.loads(zones_json), keep)
 
 

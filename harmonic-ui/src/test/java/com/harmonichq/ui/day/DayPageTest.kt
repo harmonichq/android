@@ -122,6 +122,19 @@ class DayPageTest {
         rule.onNodeWithContentDescription("Glucose, insulin and carbs, Sun, May 25, Clock back 3 h").assertExists()
     }
 
+    @Test fun theDayDoesNotRunOnAcrossAnHourOfTheNext() {
+        // 10 PM became 1 AM, and an hour later 2 AM became 11 PM.
+        val midnight = SUNDAY.atStartOfDay()
+        fun axis(vararg stretches: Stretch) = DayAxis(sunday().let { it.copy(timeline = it.timeline.copy(stretches = stretches.toList())) })
+        val crossed = axis(Stretch(midnight, midnight.plusHours(22), null, 180), Stretch(midnight.plusHours(23), midnight.plusDays(1), -180, null))
+        assertEquals(false, crossed.runsOn(0))
+        assertEquals(listOf(180, -180), crossed.moves.map { it.second })
+        val moved = axis(Stretch(midnight, midnight.plusHours(14), null, -180), Stretch(midnight.plusHours(11), midnight.plusDays(1), -180, null))
+        assertEquals(true, moved.runsOn(0))
+        assertEquals(listOf(-180), moved.moves.map { it.second })
+        assertEquals(27 * 3600L, moved.length)
+    }
+
     @Test fun aMovesWordsStayInsideTheChartAndClearOfTheLine() {
         val chart = Rect(0f, 8f, 280f, 250f)
         // A line that fills the middle of the chart, with room above it.
