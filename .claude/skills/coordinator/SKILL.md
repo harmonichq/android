@@ -69,6 +69,9 @@ for:
 - GitHub's test result does not hold up a merge when the same commit passes locally.
 - Before an install, compare what is on the phone with what you would install, so nothing he already
   has is taken off.
+- Run `scripts/check-records.py` before an install, and again after. It copies the phone's data, checks
+  that what was recorded reached what uses it, and deletes the copy. On "NEW GAP" or "NOT CHECKED", do
+  not install until it is explained.
 
 ## Starting sessions
 
