@@ -57,6 +57,8 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBRespo
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV1Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
@@ -144,7 +146,7 @@ class HarmonicSuggestionsTest {
     /** Why the history could not be read, or null when it can. */
     @Volatile private var unread: String? = null
     @Volatile private var counted = emptyList<Bolus>()
-    @Volatile private var last = LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)
+    @Volatile private var last: LastBolusStatusAbstractResponse = LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
     @Volatile private var whileRefusing: () -> Unit = {}
@@ -322,6 +324,24 @@ class HarmonicSuggestionsTest {
         last = LastBolusStatusV2Response(1, 77, pumpTime() + 5, 4_000, 3, 0, 0, 0, 4_000)
         reading()
         assertEquals(listOf(Bolus(now, 4.0, pumpId = 77)), counted)
+    }
+
+    /** From the pump's bytes put where the pump puts them, in both answers it can give, so that PumpX2 cannot read another field without this failing (#240). */
+    @Test fun `the pump's last bolus and its number are read from its own bytes`() {
+        for (answer in listOf(LastBolusStatusResponse(), LastBolusStatusV2Response())) {
+            // Status, bolus id, two unused, when, delivered, how it ended, who asked, type, extended for; the newer answer also has requested.
+            val bytes = ByteBuffer.allocate(answer.props().size).order(ByteOrder.LITTLE_ENDIAN)
+                .put(1).putShort(513).putShort(0).putInt((pumpTime() - 60).toInt()).putInt(4_000).put(3).put(7).put(8).putInt(0)
+            if (answer is LastBolusStatusV2Response) bytes.putInt(5_000)
+            answer.parse(bytes.array())
+            last = answer
+            reading()
+            val read = counted.single()
+            assertEquals(answer.javaClass.simpleName, Bolus(read.time, 4.0, pumpId = 513), read)
+            // The pump dates in whole seconds.
+            assertEquals(answer.javaClass.simpleName, 60.0, Duration.between(read.time, now).toMillis() / 1000.0, 1.0)
+            later(5)
+        }
     }
 
     /** The compare step's answer, once the pump has been asked. */

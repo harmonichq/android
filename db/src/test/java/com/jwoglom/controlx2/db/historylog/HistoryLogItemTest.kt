@@ -28,7 +28,7 @@ class HistoryLogItemTest {
             4_242L,
             123,
             1,
-            setOf(BolusDeliveryHistoryLog.BolusType.FOOD1),
+            setOf(BolusDeliveryHistoryLog.BolusType.NOW),
             BolusDeliveryHistoryLog.BolusSource.QUICK_BOLUS,
             0,
             1_500,
@@ -67,8 +67,8 @@ class HistoryLogItemTest {
             .putShort(typeId.toShort()).putInt(1_000).putInt(seqId.toInt()).array()
 
     @Test
-    fun typeId_isTheRecordsOwnWhenPumpX2HasNoClassForIt() {
-        // PumpX2 reads 327 as 71, a profile list.
+    fun typeId_isTheRecordsOwnForAForecastRecord() {
+        // PumpX2 before 1.9.5 read 327 as 71, a profile list.
         val item = HistoryLogItem(HistoryLogParser.parse(record(327, 4_244L)))
 
         assertEquals(327, item.typeId)
@@ -77,7 +77,7 @@ class HistoryLogItemTest {
 
     @Test
     fun typeId_isTheRecordsOwnFrom128To255() {
-        // PumpX2 reads 230 as 486.
+        // PumpX2 before 1.9.5 read 230 as 486.
         val item = HistoryLogItem(HistoryLogParser.parse(record(230, 4_245L)))
 
         assertEquals(230, item.typeId)
@@ -108,12 +108,12 @@ class HistoryLogItemTest {
 
     @Test
     fun parse_isUnknownWhenPumpX2HasNoClassForTheType() {
-        val cargo = record(327, 4_250L)
+        val cargo = record(4_000, 4_250L)
 
         val parsed = HistoryLogItem(HistoryLogParser.parse(cargo)).parse()
 
         assertTrue(parsed is UnknownHistoryLog)
-        assertEquals(327, parsed.typeId())
+        assertEquals(4_000, parsed.typeId())
         assertEquals(4_250L, parsed.sequenceNum)
         assertEquals(1_000L, parsed.pumpTimeSec)
         assertArrayEquals(cargo, parsed.cargo)

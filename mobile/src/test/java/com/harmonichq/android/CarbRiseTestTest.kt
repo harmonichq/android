@@ -186,7 +186,7 @@ class CarbRiseTestTest {
     }
 
     private fun pumpGaveBolus(by: BolusSource = BolusSource.GUI) {
-        val bolus = BolusDeliveryHistoryLog(pumpTime(now), seq, 7, 0, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2), by, 0, 1_000, 0, 0, 0, 1_000)
+        val bolus = BolusDeliveryHistoryLog(pumpTime(now), seq, 7, 0, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), by, 0, 1_000, 0, 0, 0, 1_000)
         keep(HistoryLogItem(seq, SID, 280, bolus.cargo, pumpTime(now), LocalDateTime.now(), LocalDateTime.now())); seq++
     }
 

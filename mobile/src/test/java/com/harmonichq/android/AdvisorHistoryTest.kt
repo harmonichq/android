@@ -16,6 +16,7 @@ import com.harmonichq.suggestions.CarbSource
 import com.harmonichq.suggestions.Carbs
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.ForecastSuggestion
+import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
@@ -35,6 +36,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
@@ -147,6 +150,34 @@ class AdvisorHistoryTest {
         assertEquals(listOf(4.0, 4.5), read.boluses.map { it.units })
         assertEquals(listOf(Carbs(min(-2), 45.0, CarbSource.WITH_BOLUS)), read.carbsNotStored)
         assertEquals(emptyList<Carbs>(), read.carbs)
+    }
+
+    /**
+     * What a bolus's two records say, from the pump's bytes put where the pump puts them, so that PumpX2 cannot read
+     * another field without this failing (#240). Each number needs both of its bytes, and no two are the same.
+     */
+    @Test
+    fun aBolusIsReadFromThePumpsOwnBytes() {
+        fun record(type: Int, seq: Long, at: Instant, write: ByteBuffer.() -> Unit) = ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN).run {
+            putShort(type.toShort()).putInt(wall(at).toInt()).putInt(seq.toInt())
+            write()
+            item(7, seq, type, at, array())
+        }
+        // Numbers no other test here has: the process keeps what it parsed by pump and number.
+        // Asked for: bolus id, type, correction, carbs, blood sugar, on board, carb ratio.
+        val asked = record(64, 601, min(-3)) { putShort(513).put(1).put(1).putShort(300).putShort(258).putFloat(1.25f).putInt(10_000) }
+        // Over: how it ended, bolus id, on board, delivered, requested.
+        val over = record(20, 602, min(-2)) { putShort(3).putShort(513).putFloat(7.5f).putFloat(3f).putFloat(6f) }
+        // Rates: whose, flags, the one it ran at, the profile's, Control-IQ's, a temporary one's.
+        val rate = record(279, 603, min(-1)) { putShort(3).putShort(3).putShort(1600).putShort(1000).putShort(1700).putShort(1800) }
+        keep(asked, over, rate)
+        assertEquals(
+            mapOf(
+                602L to PumpRecord(PumpRecord.Kind.BOLUS, wall(min(-2)), 3.0, requested = 6.0, carbs = 300.0, bolusId = 513),
+                603L to PumpRecord(PumpRecord.Kind.BASAL, wall(min(-1)), 1.6, 1.0),
+            ),
+            AdvisorHistory.log(app).since(LocalDateTime.ofInstant(min(-60), pumpOffset)),
+        )
     }
 
     @Test

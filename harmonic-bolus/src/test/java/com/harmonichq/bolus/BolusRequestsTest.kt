@@ -101,6 +101,27 @@ class BolusRequestsTest {
         assertEquals(sent.bolusID, carbEntry.bolusId)
     }
 
+    /**
+     * What the pump is sent, in numbers, for each kind of bolus this layer sends. PumpX2 1.9.3 gave its
+     * bolus type labels other values, so a label can compile and mean another bolus: these stay numbers.
+     */
+    @Test
+    fun theBolusMessageIsTheSameNumbersWhateverPumpX2CallsThem() = rig { r ->
+        r.phone.bolus("units", r.sentAt(), hundredths = 450, carbs = 0)
+        r.pump.finish()
+        r.phone.bolus("carbs", r.sentAt(), hundredths = 450, carbs = 30)
+
+        val (units, carbs) = r.pump.boluses
+        assertEquals(8, units.bolusTypeBitmask)
+        assertEquals(9, carbs.bolusTypeBitmask)
+        // Total 4500, bolus id 200, type 8, nothing for food or correction.
+        assertEquals("94110000" + "c800" + "0000" + "08" + "00".repeat(28), units.cargo.hex())
+        // Total 4500, bolus id 201, type 9, all of it for food, 30 g.
+        assertEquals("94110000" + "c900" + "0000" + "09" + "94110000" + "00000000" + "1e00" + "00".repeat(18), carbs.cargo.hex())
+    }
+
+    private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
+
     @Test
     fun hundredthsReachThePumpUnrounded() = rig { r ->
         for ((i, hundredths) in listOf(5, 13, 67, 253, 2_499).withIndex()) {
