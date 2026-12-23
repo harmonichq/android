@@ -82,7 +82,7 @@ class ControlX2Now(
     private val preBoluses: PreBoluses = HarmonicPreBolus.make(context, clockMs),
     private val carbLog: suspend (timeMs: Long, grams: Int) -> Unit = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val harmonic: suspend (grams: Int) -> Comparison = { HarmonicSuggestions.compare(context, it) },
+    private val harmonic: suspend (grams: Int, preBolus: String?) -> Comparison = { grams, preBolus -> HarmonicSuggestions.compare(context, grams, preBolus) },
     private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
     private val roundRuns: () -> Boolean = { roundPausesBoluses(context) },
@@ -212,10 +212,10 @@ class ControlX2Now(
     }
 
     /** Harmonic's own figure worked out afresh for the compare step; its whole answer is kept under the id it is shown with. */
-    override suspend fun askHarmonic(carbs: Int): HarmonicAnswer {
+    override suspend fun askHarmonic(carbs: Int, finishing: PreBolus?): HarmonicAnswer {
         val id = UUID.randomUUID().toString()
         val said = try {
-            harmonic(carbs)
+            harmonic(carbs, finishing?.id)
         } catch (e: Exception) {
             Comparison.NoAnswer(ForecastAnswer.Cause.FAILED, e)
         }
@@ -233,7 +233,8 @@ class ControlX2Now(
             bloodSugar = a.figures.bloodSugar.roundToInt(),
             lowest = a.figures.lowest.roundToInt(),
             bolusInsulinActing = hundredths(a.figures.bolusInsulinActing),
-            carbsOnBoard = a.carbsOnBoard.roundToInt(),
+            uncovered = hundredths(a.uncovered),
+            carbsOnBoard = a.carbsOnBoard?.roundToInt(),
             required = hundredths(a.required),
             correction = hundredths(a.correction),
             target = a.figures.target.roundToInt(),
@@ -281,12 +282,14 @@ class ControlX2Now(
         } else if (a != null) {
             put("required", a.required)
             put("correction", a.correction)
+            put("uncovered", a.uncovered)
             put("carbRatio", a.carbRatio)
-            put("carbsOnBoard", a.carbsOnBoard)
+            put("carbsOnBoard", a.carbsOnBoard ?: JSONObject.NULL)
             with(HarmonicSuggestions) { putFigures(a.figures) }
         } else {
             put("required", shown.required?.let { it / 100.0 } ?: JSONObject.NULL)
             put("correction", shown.correction?.let { it / 100.0 } ?: JSONObject.NULL)
+            put("uncovered", shown.uncovered?.let { it / 100.0 } ?: JSONObject.NULL)
             put("target", shown.target ?: JSONObject.NULL)
             put("carbsOnBoard", shown.carbsOnBoard ?: JSONObject.NULL)
             put("lowest", shown.lowest ?: JSONObject.NULL)

@@ -106,7 +106,7 @@ object ForecastSuggestion {
 
         val maxOnBoard = inputs.settings.maxOnBoard
         val lowest = basis.line.min()
-        val acting = inputs.boluses.sumOf { it.units * shareStillToAct(minutes(it.time, inputs.now)) }
+        val acting = inputs.boluses.sumOf { acting(it, inputs.now) }
         val needed = (lowest - target) / correctionFactor - acting
         // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
         val capped = round(min(needed, maxOnBoard - onBoard), 1000)
@@ -237,6 +237,9 @@ object ForecastSuggestion {
     /** The rate scheduled at [time], for a basal row an older store holds with no profile rate. */
     private fun scheduledRate(profile: PumpProfile, time: Instant): Double =
         profile.basalRateAt(time.atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute })!!
+
+    /** The units of [bolus] still acting at [now]. */
+    internal fun acting(bolus: Bolus, now: Instant) = bolus.units * shareStillToAct(minutes(bolus.time, now))
 
     /** The share of a bolus still to act this many [minutes] after it was given. */
     fun shareStillToAct(minutes: Double): Double {

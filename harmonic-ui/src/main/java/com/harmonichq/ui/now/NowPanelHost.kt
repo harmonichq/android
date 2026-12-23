@@ -254,7 +254,7 @@ private fun ColumnScope.Compare(panels: NowPanels) {
  * How a dose adds up, for the pump and for Harmonic (#243): the units for the carbs, plus the
  * correction, are the dose. Under each correction, what it comes from. With Correction off (#165) the
  * pump's reads "off", in red below 70. A pre-bolus is all correction, the pump's down to its own Target.
- * A Finish takes off its pre-bolus's Below target; Harmonic's correction already counts that insulin.
+ * A Finish takes off its pre-bolus's Below target; Harmonic's correction takes off what is acting of it.
  */
 @Composable
 private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
@@ -299,11 +299,11 @@ private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
     PartRow("Insulin", null, DosePart(NowModel.hundredths(panels.calculated)), waiting, a?.required?.let { DosePart(NowModel.hundredths(it)) })
 }
 
-/** What Harmonic's correction comes from: the forecast's lowest point, its own [target] if it needs saying, and the bolus insulin acting. */
+/** What Harmonic's correction comes from: the forecast's lowest point, its own [target] if it needs saying, and the bolus insulin acting that earlier carbs do not need, with all of a Finish's pre-bolus. */
 private fun harmonicsReasons(a: HarmonicAnswer, target: String?) = listOfNotNull(
     a.lowest?.let { "${mgdlText(it)} at lowest" },
     target,
-    a.bolusInsulinActing?.takeIf { it > 0 }?.let { "less ${NowModel.hundredths(it)} acting" },
+    a.uncovered?.takeIf { it > 0 }?.let { "less ${NowModel.hundredths(it)} acting" },
 )
 
 /** The two value columns of [AddsUp]: "less 2.40 on board" fits the pump's on one line. */

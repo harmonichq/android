@@ -12,7 +12,8 @@ import kotlin.math.abs
 
 /**
  * The pump's own record of a bolus it finished or a basal rate it set: when, on its own clock, and how much.
- * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it.
+ * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it. For a bolus, [requested] is the units asked
+ * for, [carbs] the grams entered with it and [bolusId] the number the pump gave it; null when not known.
  */
 data class PumpRecord(
     val kind: Kind,
@@ -21,6 +22,9 @@ data class PumpRecord(
     /** Units, or units an hour. */
     val amount: Double,
     val profileUnitsPerHour: Double? = null,
+    val requested: Double? = null,
+    val carbs: Double? = null,
+    val bolusId: Int? = null,
 ) {
     enum class Kind { BOLUS, BASAL }
 }
@@ -99,7 +103,7 @@ class SuggestionHistory private constructor(
          * The pump's last bolus, as it answered: dated as its record in [log], or as the newest when it has
          * none yet. One it cannot date, or still to come, is unknown, unless it is from before [LOOKBACK].
          */
-        fun lastBolus(pumpTimeSec: Long, units: Double, log: PumpLog, clock: PumpClock, now: Instant): LastBolus {
+        fun lastBolus(pumpTimeSec: Long, units: Double, log: PumpLog, clock: PumpClock, now: Instant, pumpId: Int? = null): LastBolus {
             val from = now - LOOKBACK
             val records = records(log, now).values.toList()
             val i = records.indexOfLast { it.kind == PumpRecord.Kind.BOLUS && abs(it.pumpTimeSec - pumpTimeSec) <= SAME_BOLUS_SEC && abs(it.amount - units) < SAME_AMOUNT }
@@ -108,7 +112,7 @@ class SuggestionHistory private constructor(
             return when {
                 dated == null -> if (clock.keptSince(from)) LastBolus.None else LastBolus.Unknown
                 dated.at > now + WOBBLE || dated.mayBeNewer(from) -> LastBolus.Unknown
-                else -> LastBolus.Delivered(Bolus(minOf(dated.at, now), units))
+                else -> LastBolus.Delivered(Bolus(minOf(dated.at, now), units, pumpId))
             }
         }
 
@@ -162,6 +166,8 @@ class SuggestionHistory private constructor(
             }
             val carbs = boluses.mapNotNull { b -> given[b.seq]?.let { carbsWithBolus(b.at, it) } } + logged
 
+            val carbsNotStored = boluses.mapNotNull { b -> if (b.seq in given) null else carbsWithBolus(b.at, b.record.carbs, b.record.amount, b.record.requested) }
+
             val pumps = latestProfile(store)?.profile ?: return cannot(NOT_READ)
             val profile = pumps.onPhoneClock(ahead)
             // Each basal row counts against the rate scheduled at its time of day, as the phone reads that
@@ -176,11 +182,12 @@ class SuggestionHistory private constructor(
                 SuggestionInputs(
                     now = now,
                     glucose = sameReadingOnce(glucose.filter { it.time.inWindow() }),
-                    boluses = boluses.map { Bolus(it.at, it.record.amount) },
+                    boluses = boluses.map { Bolus(it.at, it.record.amount, it.record.bolusId) },
                     basal = basal,
                     carbs = carbs.sortedBy { it.time },
                     profile = profile,
                     settings = settings,
+                    carbsNotStored = carbsNotStored,
                 ),
             )
         }
@@ -216,11 +223,13 @@ class SuggestionHistory private constructor(
 
         private fun num(v: Any?) = (v as Number).toDouble()
 
-        /** The carbs entered with the bolus in a [BOLUSES] row, or null with none. A bolus with no amount requested delivered no share of one, as in PumpForecastRecord. */
-        private fun carbsWithBolus(at: Instant, row: List<Any?>): Carbs? {
-            val grams = row[3]?.let(::num)?.takeIf { it > 0 } ?: return null
-            val requested = row[4]?.let(::num) ?: 0.0
-            return Carbs(at, grams, CarbSource.WITH_BOLUS, if (requested > 0) num(row[2]) / requested else 0.0)
+        /** The carbs entered with the bolus in a [BOLUSES] row, or null with none. */
+        private fun carbsWithBolus(at: Instant, row: List<Any?>) = carbsWithBolus(at, row[3]?.let(::num), num(row[2]), row[4]?.let(::num))
+
+        /** The [grams] entered with a bolus, or null with none. A bolus with no amount [requested] delivered no share of one, as in PumpForecastRecord. */
+        private fun carbsWithBolus(at: Instant, grams: Double?, delivered: Double, requested: Double?): Carbs? {
+            if (grams == null || grams <= 0) return null
+            return Carbs(at, grams, CarbSource.WITH_BOLUS, if (requested != null && requested > 0) delivered / requested else 0.0)
         }
 
         private fun profile(segmentsJson: Any?) = PumpProfile(

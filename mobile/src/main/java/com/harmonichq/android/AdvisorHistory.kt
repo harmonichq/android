@@ -19,10 +19,10 @@ import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
-import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -96,18 +96,20 @@ object AdvisorHistory {
 
     private fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= SAME_READING
 
-    /** The connected pump's bolus and basal records. It reads a database: call it off the main thread. */
+    /** The connected pump's bolus and basal records, a bolus with the carbs entered with it. It reads a database: call it off the main thread. */
     fun log(app: Context) = PumpLog { wall ->
         val from = wall.toEpochSecond(ZoneOffset.UTC) - Dates.JANUARY_1_2008_UNIX_EPOCH
-        val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(BOLUS, BASAL), from)
-        runBlocking { items.first() }.mapNotNull(::record).toMap()
+        val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(BOLUS, BASAL, REQUESTED), from)
+        val grams = HashMap<Int, Double>() // By the bolus's id. A bolus is asked for before it is over.
+        runBlocking { items.first() }.sortedBy { it.seqId }.mapNotNull { item ->
+            when (val log = item.parse()) {
+                is BolusRequestedMsg1HistoryLog -> null.also { grams[log.bolusId] = log.carbAmount.toDouble() }
+                is BolusCompletedHistoryLog -> PumpRecord(PumpRecord.Kind.BOLUS, item.pumpTimeSec, log.insulinDelivered.toDouble(), requested = log.insulinRequested.toDouble(), carbs = grams[log.bolusId], bolusId = log.bolusId)
+                is BasalDeliveryHistoryLog -> PumpRecord(PumpRecord.Kind.BASAL, item.pumpTimeSec, log.commandedRate / 1000.0, log.profileBasalRate / 1000.0)
+                else -> null
+            }?.let { item.seqId to it }
+        }.toMap()
     }
-
-    private fun record(item: HistoryLogItem): Pair<Long, PumpRecord>? = when (val log = item.parse()) {
-        is BolusCompletedHistoryLog -> PumpRecord(PumpRecord.Kind.BOLUS, item.pumpTimeSec, log.insulinDelivered.toDouble())
-        is BasalDeliveryHistoryLog -> PumpRecord(PumpRecord.Kind.BASAL, item.pumpTimeSec, log.commandedRate / 1000.0, log.profileBasalRate / 1000.0)
-        else -> null
-    }?.let { item.seqId to it }
 
     private fun rows(db: SQLiteDatabase, sql: String, args: List<String>): List<List<Any?>> =
         db.rawQuery(sql, args.toTypedArray()).use { c ->
@@ -126,6 +128,7 @@ object AdvisorHistory {
     /** pumpX2's and the pump's type ids. */
     private const val BOLUS = 20
     private const val BASAL = 279
+    private const val REQUESTED = 64
 
     /** The most the pump's wall clock is from UTC. */
     private val ANY_ZONE: Duration = Duration.ofHours(14)

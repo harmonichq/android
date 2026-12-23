@@ -12,6 +12,8 @@ import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.suggestions.BasalDelivery
 import com.harmonichq.suggestions.Bolus
+import com.harmonichq.suggestions.CarbSource
+import com.harmonichq.suggestions.Carbs
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.ForecastSuggestion
 import com.harmonichq.suggestions.SuggestionLimits
@@ -23,6 +25,7 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogTable
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse.EGVStatus
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -121,7 +124,7 @@ class AdvisorHistoryTest {
     private fun clock() = PumpClock.unmeasured(ZoneId.of(pacific)).measured(wall(min(-780)), min(-780)).let { PumpClock.decode(ZoneId.systemDefault(), it.encode()) }
 
     private fun assertDated() = inputs().getOrThrow().let {
-        assertEquals(listOf(Bolus(min(-4), 4.0)), it.boluses)
+        assertEquals(listOf(Bolus(min(-4), 4.0, pumpId = 77)), it.boluses)
         assertEquals(listOf(BasalDelivery(min(-9), 5.0, 1.6, 1.0)), it.basal)
     }
 
@@ -133,6 +136,17 @@ class AdvisorHistoryTest {
             TimeZone.setDefault(TimeZone.getTimeZone(zone))
             assertDated()
         }
+    }
+
+    /** The pump's own record of a bolus the store does not have yet gives the grams entered with it (#295). */
+    @Test
+    fun carbsOfABolusNotStoredYetComeFromThePumpsRecord() {
+        val asked = BolusRequestedMsg1HistoryLog.buildCargo(wall(min(-3)), 500, 77, 0, false, 45, 118, 0f, 10_000)
+        keep(item(7, 501, 64, min(-3), asked), bolus(7, 502, min(-2), 4.5f), basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
+        val read = inputs().getOrThrow()
+        assertEquals(listOf(4.0, 4.5), read.boluses.map { it.units })
+        assertEquals(listOf(Carbs(min(-2), 45.0, CarbSource.WITH_BOLUS)), read.carbsNotStored)
+        assertEquals(emptyList<Carbs>(), read.carbs)
     }
 
     @Test
