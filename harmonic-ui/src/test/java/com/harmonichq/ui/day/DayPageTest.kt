@@ -181,6 +181,43 @@ class DayPageTest {
         rule.onNodeWithText("Suggested").assertDoesNotExist()
     }
 
+    /** The Insulin card's printed figures for a day of [totals]: Set basal, Meal, Correction, Control-IQ and the total, in that order. */
+    private fun card(totals: InsulinTotals, vararg printed: String) {
+        val day = sunday()
+        open(dayState(day = day.copy(timeline = day.timeline.copy(insulinTotals = totals, boluses = emptyList()))))
+        val left = { text: String -> rule.onAllNodesWithText(text).fetchSemanticsNodes().map { it.boundsInRoot.left } }
+        listOf("Set basal", "Meal", "Correction", "Control-IQ").zip(printed.toList()).forEach { (name, units) ->
+            // A figure starts at its label's square, a little left of the label's words.
+            val label = left(name).single()
+            assertTrue("$units under $name", left(units).any { label - it in 0f..with(rule.density) { 16.dp.toPx() } })
+        }
+        rule.onNodeWithText(printed.last()).assertExists()
+    }
+
+    @Test fun basalIsTheProfilesAndWhatWasGivenAboveItIsControlIqs() =
+        card(InsulinTotals(29.4, 22.1, 4.2, 6.8, 62.5, 20.4), "20.40", "22.10", "4.20", "15.80", "62.50 U")
+
+    @Test fun whatWasHeldBackComesOffControlIqsBoluses() =
+        card(InsulinTotals(18.0, 22.1, 4.2, 6.8, 51.1, 20.4), "20.40", "22.10", "4.20", "4.40", "51.10 U")
+
+    @Test fun moreHeldBackThanGivenIsANegativeNumber() =
+        card(InsulinTotals(15.329, 28.75, 5.33, 0.0, 49.409, 17.742), "17.74", "28.75", "5.33", "−2.41", "49.41 U")
+
+    @Test fun aDaySuspendedThroughoutHasNoBasalDrawn() =
+        card(InsulinTotals(0.0, 5.0, 0.0, 0.0, 5.0, 20.4), "20.40", "5.00", "0.00", "−20.40", "5.00 U")
+
+    @Test fun withTheProfilesRateUnknownNeitherBasalNorControlIqIsGiven() =
+        card(InsulinTotals(29.4, 22.1, 4.2, 6.8, 62.5, null), "–", "22.10", "4.20", "–", "62.50 U")
+
+    @Test fun thePartsAsPrintedAddUpToTheTotalAsPrinted() {
+        // Each rounded by itself reads 10.00, 1.00, 1.00 and 3.00, one hundredth short of 15.01.
+        card(InsulinTotals(13.0032, 1.0034, 1.0034, 0.0, 15.01, 10.0), "10.00", "1.01", "1.00", "3.00", "15.01 U")
+    }
+
+    @Test fun controlIqOffAllDayIsZeroAndNotMinusZero() =
+        // A sum of the same deliveries in floating point: a hair under the profile's.
+        card(InsulinTotals(14.399999999999988, 5.0, 0.0, 0.0, 19.399999999999988, 14.4), "14.40", "5.00", "0.00", "0.00", "19.40 U")
+
     private fun drag(from: Float, to: Float) = rule.onNodeWithTag(DAY_BODY).performTouchInput {
         swipe(Offset(width * from, centerY), Offset(width * to, centerY), durationMillis = 400)
     }

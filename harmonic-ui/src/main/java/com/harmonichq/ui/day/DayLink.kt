@@ -66,13 +66,15 @@ data class DayState(
 
 /**
  * One day, from three engine answers for 00:00 to 24:00 of [date]: `GET /api/timeline`,
- * `GET /api/carbs` and the `findings` of `GET /api/model-view`.
+ * `GET /api/carbs` and the `findings` of `GET /api/model-view`. [profileRateBefore] is the pump profile's
+ * rate (U/h) last reported before the day, null where there is none or the day was worked out without it.
  */
 data class DayAnswer(
     val date: LocalDate,
     val timeline: Timeline,
     val carbEntries: List<CarbEntry>,
     val findings: List<Finding>,
+    val profileRateBefore: Double? = null,
 )
 
 /**
@@ -137,8 +139,11 @@ data class PumpEvent(val t: LocalDateTime, val eventType: String, val durationMi
 data class Span(val start: LocalDateTime, val end: LocalDateTime)
 
 /**
- * The day's insulin in units; the parts add up to [total]. The engine serves four; the phone moves
- * delivered suggestions out of [correction] into [suggested].
+ * The day's insulin in units. [basal] (all delivered as basal), [meal], [correction], [suggested] and
+ * [controlIqBolus] add up to [total]. The engine serves four; the phone moves delivered suggestions out
+ * of [correction] into [suggested]. [basalProgrammed] is outside the total: what the pump profile's rates
+ * would have delivered over the very records [basal] is counted from, or null when one of them has no
+ * known rate.
  */
 data class InsulinTotals(
     val basal: Double,
