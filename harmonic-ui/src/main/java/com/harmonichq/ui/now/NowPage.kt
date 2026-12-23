@@ -52,8 +52,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.FocusInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -63,6 +61,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.DelegatableNode
@@ -167,7 +166,8 @@ private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: 
                 .then(if (card.isNotEmpty()) Modifier.height(FULL + LINE).background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
         ) {
             if (card.isNotEmpty()) {
-                val settled = settled(card.first()::class)
+                // Alone it stands lower than over a line or a bar.
+                val settled = settled(card.first()::class to (undoes || card.size > 1))
                 Box(Modifier.weight(1f).then(settled.watches).fillMaxWidth(), contentAlignment = Alignment.Center) { FullPart(card.first(), model, link, panels, onForecast, settled) }
             }
             // A report's full form is its panel, which its line opens.
@@ -179,7 +179,7 @@ private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: 
 }
 
 /**
- * Whether [what] stands in a place has stood there for [SETTLES_MS]: a finger on its way to what was there before, the chart
+ * Whether [what] stands, and where, has been so for [SETTLES_MS]: a finger on its way to what was there before, the chart
  * included, does not tap what came. Deliver sends at once, and an X takes Carbs needed and its notification away.
  */
 @Composable
@@ -200,12 +200,12 @@ internal class Settled {
         val placeable = measurable.measure(constraints.offset(vertical = above))
         layout(placeable.width, placeable.height - above) { placeable.place(0, -above) }
     }.pointerInput(this) {
-        awaitEachGesture {
-            landedBefore = false
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            landedBefore = !stood
-            // Until the finger is up and what it tapped has asked.
-            do { val event = awaitPointerEvent(PointerEventPass.Final) } while (event.changes.any { it.pressed })
+        awaitPointerEventScope {
+            while (true) {
+                // Any finger, also one that joins another; until all are up and what they tapped has asked.
+                if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDownIgnoreConsumed() } && !stood) landedBefore = true
+                if (awaitPointerEvent(PointerEventPass.Final).changes.none { it.pressed }) landedBefore = false
+            }
         }
     }.padding(top = CARD_GAP)
 

@@ -56,7 +56,7 @@ Rules carried over, because they are about safety and not layout:
    - A line's words are its kind's own: "Carbs needed · 15 g" and "Low in 25 min", red with the warning mark; "Pre-bolus · 4.50 U" and "Sent 18 min ago"; "Bolus · 6.70 U" and its state; a round's own words when its step asks something, "Eat 15 g now", otherwise "Carb-rise test · Step 2" and "12 of 30 min"; "Carb-rise test · Check report", whose tap opens the report. A night's reads "Overnight basal · Step 2" and "3 of 6 h", and its offer "Overnight basal · Test tonight".
    - With large text a line's name is cut short, never its figure or how it stands.
    - "Pre-bolus ended" and Undo take the line's row for their 10 seconds, as does a round's "15 g logged". With nothing else asked, the slot is that bar alone, 48 dp, and the chart has the rest at once.
-   - Deliver, the X of Carbs needed, a suggestion or an offered test, and a round's Done take no tap from a finger that lands in their first half second in the full place, whatever was there before. In the sheet the half second starts again whenever a thing comes or goes.
+   - Deliver, the X of Carbs needed, a suggestion or an offered test, and a round's Done take no tap from a finger that lands in their first half second in the full place, whatever was there before. The half second starts again when a card moves in the slot, because a line or a bar comes or goes under it, and in the sheet whenever a thing, Cancel bolus or the bar comes or goes. Any finger counts, also a second one.
 
    What each thing shows in full:
    - Carbs needed: the grams, "Low in 25 min" as a red tag with a warning mark, Log.

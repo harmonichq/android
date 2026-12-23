@@ -1183,6 +1183,24 @@ class NowPageTest {
         rule.mainClock.advanceTimeBy(100)
     }
 
+    /** As [landsEarly], at a place on the screen: what had stood there has moved. */
+    private fun landsEarlyAt(place: Offset, change: () -> Unit) {
+        change()
+        rule.mainClock.advanceTimeBy(420)
+        rule.onRoot().performTouchInput { down(place) }
+        rule.mainClock.advanceTimeBy(100)
+        rule.onRoot().performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(100)
+    }
+
+    /** Now, or the round, the offer and the report beside it, change with the clock held. */
+    private fun changes(change: () -> Unit) {
+        rule.runOnUiThread(change)
+        Snapshot.sendApplyNotifications()
+    }
+
+    private fun touches(target: SemanticsMatcher) = rule.onNode(target).fetchSemanticsNode().touchBoundsInRoot
+
     /** Then a tap of its own does what it says. */
     private fun taps(target: SemanticsMatcher) {
         rule.onNode(target).performClick()
@@ -1244,6 +1262,99 @@ class NowPageTest {
         assertEquals("after a report", emptyList<String>(), link.sent)
         taps(deliver)
         assertEquals(1, link.sent.size)
+    }
+
+    /** A card alone stands lower than one with a line under it: its X is where Deliver goes when the offer joins. */
+    @Test
+    fun aTapMeantForItsXNeverDelivers() {
+        val link = open(inRange().copy(suggestion = suggested()))
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1_000)
+        val x = touches(dismiss).let { Offset(it.center.x, it.bottom - 12) }
+        landsEarlyAt(x) { changes { night.state = OvernightState(offered = true) } }
+        assertEquals(emptyList<String>(), link.sent)
+        assertTrue("Deliver is there now", touches(deliver).contains(x))
+        taps(deliver)
+        assertEquals(1, link.sent.size)
+    }
+
+    /** And the X comes where Log was when the Undo bar under it ends. */
+    @Test
+    fun aTapMeantForLogNeverDismisses() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()))
+        tap(line("Pre-bolus", "3.08 U"))
+        tap(hasContentDescription("End pre-bolus"))
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Pre-bolus ended").assertIsDisplayed()
+        val log = touches(hasText("Log") and hasClickAction()).let { Offset(it.right - 16, it.top + 12) }
+        landsEarlyAt(log) { rule.mainClock.advanceTimeUntil(NowPanels.UNDO_FOR_MS) { rule.onAllNodesWithText("Pre-bolus ended").fetchSemanticsNodes().isEmpty() } }
+        assertTrue("the X is there now", touches(dismiss).contains(log))
+        assertEquals(listOf("end p1"), link.sent)
+        rule.onNodeWithText("Carbs needed").assertIsDisplayed()
+        taps(dismiss)
+        assertEquals(listOf("end p1", "dismiss carbs n1"), link.sent)
+    }
+
+    /** One finger rests on the card while it changes: a second that lands early sends nothing either. */
+    @Test
+    fun aSecondFingerThatLandsEarlyNeverDelivers() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded()))
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1_000)
+        val resting = rule.onNodeWithText("Carbs needed").fetchSemanticsNode().boundsInRoot.center
+        rule.onRoot().performTouchInput { down(1, resting) }
+        changes { link.state = inRange().copy(suggestion = suggested()) }
+        rule.mainClock.advanceTimeBy(420)
+        val at = touches(deliver).center
+        rule.onRoot().performTouchInput { down(2, at) }
+        rule.mainClock.advanceTimeBy(100)
+        rule.onRoot().performTouchInput { up(2) }
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(emptyList<String>(), link.sent)
+        rule.onRoot().performTouchInput { up(1) }
+        taps(deliver)
+        assertEquals(1, link.sent.size)
+    }
+
+    /** Nor a round's Done, when what stood over it in the list goes. */
+    @Test
+    fun aRoundsDoneTakesNoTapAtOnceInTheList() {
+        rounds.state = RoundState(round = eat().copy(risen = true))
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()))
+        tap("2 more")
+        val done = hasText("Done") and inTheList
+        landsEarly(done) { link.state = inRange().copy(preBolus = pending()) }
+        assertEquals(emptyList<String>(), rounds.asked)
+        taps(done)
+        assertEquals(listOf("done"), rounds.asked)
+    }
+
+    @Test
+    fun theOffersXTakesNoTapAtOnceInTheList() {
+        rounds.state = RoundState(report = counted())
+        night.state = OvernightState(offered = true)
+        val link = open(inRange().copy(suggestion = suggested()))
+        tap("2 more")
+        val x = dismiss and inTheList
+        landsEarly(x) { link.state = inRange() }
+        assertEquals(emptyList<String>(), night.asked)
+        taps(x)
+        assertEquals(listOf("dismiss"), night.asked)
+    }
+
+    /** Cancel bolus going moves what stands over it in the list. */
+    @Test
+    fun whatMovesInTheListTakesNoTapAtOnce() {
+        val link = open(three())
+        tap("2 more")
+        rule.onNode(hasText("Cancel bolus") and inTheList).assertIsDisplayed()
+        val before = touches(dismiss and inTheList)
+        landsEarly(dismiss and inTheList) { link.state = three().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.NO_ANSWER, running = false)) }
+        assertTrue("it moved: $before", touches(dismiss and inTheList) != before)
+        assertEquals(emptyList<String>(), link.sent)
+        taps(dismiss and inTheList)
+        assertEquals(listOf("dismiss carbs n1"), link.sent)
     }
 
     /** In the open list too, where what comes moves the others. */
