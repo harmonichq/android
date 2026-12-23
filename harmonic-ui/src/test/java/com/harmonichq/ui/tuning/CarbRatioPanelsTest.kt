@@ -88,7 +88,8 @@ class CarbRatioPanelsTest {
         text("Start").assertIsNotEnabled()
         ratio.state = CarbRatioState(check = StartCheck(null, null)); text("Start").assertIsNotEnabled()
         ratio.state = CarbRatioState(check = StartCheck(0.0, null)); text("Start").assertIsEnabled()
-        ratio.state = ratio.state.copy(round = ratioOn()); text("Start").assertIsNotEnabled()
+        ratio.state = ratio.state.copy(otherRuns = true); text("Start").assertIsNotEnabled()
+        ratio.state = ratio.state.copy(otherRuns = false, round = ratioOn()); text("Start").assertIsNotEnabled()
     }
 
     @Test

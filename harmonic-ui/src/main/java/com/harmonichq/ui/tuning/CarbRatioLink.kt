@@ -44,11 +44,14 @@ interface CarbRatioLink {
 
 /**
  * [round] is what Now shows, from Start until the round has ended and the pump says Control-IQ is on. [report] is there
- * once it has ended, unless that was at step 1, until it is answered and the round has left Now.
+ * once it has ended, unless that was at step 1, until it is answered and the round has left Now. [otherRuns] with [check], when a round of another kind does.
  */
-data class CarbRatioState(val check: StartCheck? = null, val round: CarbRatioNow? = null, val report: CarbRatioReport? = null) {
-    /** Whether a Start can be tapped. Every Start of every round is dark otherwise. */
+data class CarbRatioState(val check: StartCheck? = null, val round: CarbRatioNow? = null, val report: CarbRatioReport? = null, val otherRuns: Boolean = false) {
+    /** Nothing is left of this round. Every Start of every round is dark otherwise. */
     val startable: Boolean get() = round == null && report == null
+
+    /** Whether this round's Start can be tapped. */
+    val canStart: Boolean get() = startable && !otherRuns
 
     /** The Now tab's grey 1: something waits for him. */
     val waiting: Boolean get() = round?.asks == true || report?.answered == false

@@ -148,12 +148,12 @@ class CarbRatioRound internal constructor(
 
     // What he does
 
-    override suspend fun check() = lock.withLock { state = state.copy(check = startCheck()) }
+    override suspend fun check() = lock.withLock { state = state.copy(check = startCheck(), otherRuns = anotherRound()) }
 
     override suspend fun start(grams: Int): Boolean = lock.withLock {
         step()
         val check = startCheck()
-        state = state.copy(check = check)
+        state = state.copy(check = check, otherRuns = anotherRound())
         if (test?.let { it.going?.onlyWatched != true } == true || anotherRound() || check.inTheWay != null || check.onBoard == null) return@withLock false
         keep(null)
         keep(Test(Instant.ofEpochMilli(clock().toEpochMilli()), grams))
@@ -283,11 +283,12 @@ class CarbRatioRound internal constructor(
     private suspend fun waitForBolus(t: Test, now: Instant) {
         // Kept in the record just before the app stopped, and not here.
         rounds.record.value.rounds.lastOrNull { it.kind == RoundKind.CARB_RATIO && it.since == t.startedAt && it.bolus != null }?.let { return keep(t.copy(roundId = it.id)) }
-        if (outside.preBolus(t.startedAt, now)) return ends(t, "Pre-bolus", now)
+        val preBolus = runCatching { outside.preBolus(t.startedAt, now) }
+        if (preBolus.getOrNull() == true) return ends(t, "Pre-bolus", now)
         val first = rounds.firstSince(t.startedAt)
         val on = controlIq.recorded().firstOrNull { it.on && it.at >= t.offAt!! }?.at ?: now.takeIf { controlIq.status().state == ControlIqWatch.State.ON }
         val own = t.askedFrom?.takeIf { first == null || first.at >= it }?.let { from ->
-            rounds.boluses(from).firstOrNull()?.takeIf { b -> (t.askedUntil == null || b.at <= t.askedUntil + STILL_ASKED) && (first == null || first.by == EndedBy.BOLUS || b.at <= first.at) }
+            boluses(from).firstOrNull()?.takeIf { b -> (t.askedUntil == null || b.at <= t.askedUntil + STILL_ASKED) && (first == null || first.by == EndedBy.BOLUS || b.at <= first.at) }
         }
         when {
             // It started before he turned Control-IQ off: that came to light only now.
@@ -298,8 +299,21 @@ class CarbRatioRound internal constructor(
                 keep(t.copy(roundId = started.round.id, waitingSince = null))
             }
             first != null -> ends(t, ended(first.by, OTHER_CARBS), first.at)
-            else -> keep(waiting(t, now))
+            else -> {
+                // A bolus, a pre-bolus or carbs since Start can be there and not be seen: then he is not asked for another.
+                preBolus.getOrThrow(); rounds.boluses(t.startedAt); rounds.carbs(t.startedAt)
+                keep(waiting(t, now))
+            }
         }
+    }
+
+    /** The boluses he gave since [since] or, when the pump's history cannot be read, the one the pump was seen giving: he is still to eat for it. */
+    private suspend fun boluses(since: Instant): List<TuningRounds.GivenBolus> = try {
+        rounds.boluses(since)
+    } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        Timber.e(e, "CarbRatioRound: the pump's history could not be read")
+        listOfNotNull(rounds.seenBolus(since))
     }
 
     private fun waiting(t: Test, now: Instant): Test {
@@ -329,7 +343,7 @@ class CarbRatioRound internal constructor(
         val until = at.startedAt + CarbRatio.MEASURED_AFTER
         // What cannot be read now is read at a later look: the round still ends in time, and Control-IQ is asked for.
         if (at.ending == null) attempt {
-            val bolus = own(at)
+            val bolus = boluses(at.since).firstOrNull { it.id == at.bolus }
             if (bolus?.over == true) keep(test!!.copy(given = true))
             if (outside.preBolus(t.startedAt, minOf(now, until)) || bolus?.canceled == true || bolus?.extended == true) rounds.end(EndedBy.BOLUS)
             else if (bolus?.grams != null && bolus.grams != at.grams) rounds.end(EndedBy.CARBS)
@@ -341,8 +355,6 @@ class CarbRatioRound internal constructor(
         if (round.settled && t.found == null && read) attempt { keep(test!!.copy(found = withContext(Dispatchers.IO) { found(t, round) })) }
     }
 
-    private suspend fun own(round: Round) = rounds.boluses(round.since).firstOrNull { it.id == round.bolus }
-
     private fun point(r: com.harmonichq.glucose.GlucoseReading) =
         CarbRise.Point(Instant.ofEpochMilli(r.timeMs), r.mgdl?.toDouble() ?: if (r.bound == Bound.BELOW) Bound.LOW_LIMIT - 1.0 else null)
 
@@ -350,7 +362,7 @@ class CarbRatioRound internal constructor(
 
     private suspend fun found(t: Test, round: Round): Found {
         fun spoiled(by: SpoiledBy) = Found(spoiled = Verdict.Spoiled(by))
-        val bolus = own(round)
+        val bolus = rounds.boluses(round.since).firstOrNull { it.id == round.bolus }
         when {
             outside.preBolus(t.startedAt, round.ending!!.at) -> return spoiled(SpoiledBy.PRE_BOLUS)
             bolus?.canceled == true -> return spoiled(SpoiledBy.BOLUS_CANCELED)

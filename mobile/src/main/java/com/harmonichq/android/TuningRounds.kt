@@ -149,9 +149,13 @@ class TuningRounds internal constructor(
     /** The boluses he gave since [since], in order, the one the pump is giving now included. Throws when the pump's history cannot be read. */
     suspend fun boluses(since: Instant): List<GivenBolus> = changing {
         val kept = History(since, clock()).given()
-        val seen = seenDelivering?.takeIf { (id, e) -> e.by == EndedBy.BOLUS && e.at >= since && kept.none { it.id == id } }
-        (kept + listOfNotNull(seen?.let { (id, e) -> GivenBolus(id, e.at) })).map { if (it.id == seenOver) it.copy(over = true) else it }.sortedBy { it.at }
+        (kept + listOfNotNull(seen(since)?.takeIf { seen -> kept.none { it.id == seen.id } })).map { if (it.id == seenOver) it.copy(over = true) else it }.sortedBy { it.at }
     }
+
+    /** The last bolus he gave that the pump was seen giving, if since [since]: that much of [boluses] needs no history. */
+    suspend fun seenBolus(since: Instant): GivenBolus? = changing { seen(since) }
+
+    private fun seen(since: Instant) = seenDelivering?.takeIf { (_, e) -> e.by == EndedBy.BOLUS && e.at >= since }?.let { (id, e) -> GivenBolus(id, e.at, over = id == seenOver) }
 
     /** What Control-IQ gave by itself since [since]: each bolus that began then, with the units it came to. Throws when the pump's history cannot be read. */
     suspend fun automatic(since: Instant): List<Pair<Instant, Double>> = changing { History(since, clock()).automatic() }

@@ -430,7 +430,7 @@ Built, the report's band with #221. Correction factor's bedtime switch is left o
 
 Replaces shipped screens: the Tuning page, Tuning on Insights and the report's bar. No new round.
 
-Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime on Correction factor until (d1), Correction factor's Start test (#221) and Carb ratio's (#224) are there.
+Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime on Correction factor until (d1). Correction factor's Start test (#221) and Carb ratio's (#224) are there.
 
 Does not exist yet:
 - **The value of each night and meal,** for the dots and for a source's page. Tuning gets each part's estimate and which nights or meals it had, not what each one gave.

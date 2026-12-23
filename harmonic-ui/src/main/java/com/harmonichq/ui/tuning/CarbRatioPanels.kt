@@ -24,7 +24,7 @@ class CarbRatioPanels private constructor(private val link: CarbRatioLink) : Kin
     override val round get() = link.state.round
     override val report get() = link.state.report
     override val check get() = link.state.check
-    override val canStart get() = link.state.startable
+    override val canStart get() = link.state.canStart
 
     internal var grams by mutableIntStateOf(FAST_CARBS.last())
 

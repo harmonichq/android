@@ -22,7 +22,7 @@ class OvernightPanels private constructor(private val link: OvernightLink) : Kin
     override val report get() = link.state.report
     override val offered get() = link.state.offered
     override val check get() = link.state.check
-    override val canStart get() = link.state.startable
+    override val canStart get() = link.state.canStart
 
     override suspend fun look() = link.check()
     override suspend fun begin() = link.start()

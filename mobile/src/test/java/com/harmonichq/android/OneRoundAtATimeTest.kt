@@ -87,11 +87,11 @@ class OneRoundAtATimeTest {
     private lateinit var ratio: CarbRatioRound
 
     /** A kind of round, as this test uses it: the setting whose page has its Start test, none for the night, and what he does. */
-    private class Kind(val setting: String?, val start: suspend () -> Boolean, val shows: () -> Boolean, val end: () -> Unit, val reports: () -> Boolean, val answer: () -> Unit)
+    private class Kind(val setting: String?, val start: suspend () -> Boolean, val canStart: suspend () -> Boolean, val shows: () -> Boolean, val end: () -> Unit, val reports: () -> Boolean, val answer: () -> Unit)
 
-    private val carbRise = Kind("Correction factor", { rise.start(15) }, { rise.state.round != null }, { rise.end() }, { rise.state.report?.ready == true }, { rise.save(null) })
-    private val overnight = Kind(null, { night.start() }, { night.state.round != null }, { night.end() }, { night.state.report?.ready == true }, { night.save(null) })
-    private val carbRatio = Kind("Carb ratio", { ratio.start(20) }, { ratio.state.round != null }, { ratio.end() }, { ratio.state.report?.ready == true }, { ratio.save(null) })
+    private val carbRise = Kind("Correction factor", { rise.start(15) }, { rise.check(); rise.state.canStart }, { rise.state.round != null }, { rise.end() }, { rise.state.report?.ready == true }, { rise.save(null) })
+    private val overnight = Kind(null, { night.start() }, { night.check(); night.state.canStart }, { night.state.round != null }, { night.end() }, { night.state.report?.ready == true }, { night.save(null) })
+    private val carbRatio = Kind("Carb ratio", { ratio.start(20) }, { ratio.check(); ratio.state.canStart }, { ratio.state.round != null }, { ratio.end() }, { ratio.state.report?.ready == true }, { ratio.save(null) })
 
     @Before
     fun setUp() {
@@ -191,6 +191,7 @@ class OneRoundAtATimeTest {
         fun out(at: String) {
             rule.waitForIdle()
             if (other.setting != null) rule.onNodeWithText("Start test").performScrollTo().assertIsNotEnabled() else assertFalse(at, night.state.offered)
+            assertFalse("$at, in its open panel", runBlocking { other.canStart() })
             assertFalse(at, runBlocking { other.start() })
             assertFalse(at, other.shows())
         }
@@ -214,6 +215,7 @@ class OneRoundAtATimeTest {
         assertTrue(!first.shows() && first.reports())
         out("not answered")
         first.answer(); moment()
+        assertTrue(runBlocking { other.canStart() })
         assertTrue(runBlocking { other.start() })
         assertTrue(other.shows())
         other.end(); moment()

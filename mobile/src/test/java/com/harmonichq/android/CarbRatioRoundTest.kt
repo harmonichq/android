@@ -112,6 +112,8 @@ class CarbRatioRoundTest {
     private var feedFails = false
     /** The pump's history, and the pre-boluses, cannot be read. */
     private var bolusesFail = false
+    /** The pump's history alone cannot. */
+    private var historyFails = false
 
     /** What the pump answers when it is asked for Control-IQ, and at each reading: null for nothing. */
     private var pumpSays: Boolean? = true
@@ -248,7 +250,7 @@ class CarbRatioRoundTest {
     private fun did(what: () -> Unit) { what(); ShadowLooper.idleMainLooper(); look() }
 
     /** The round's own look, as [TuningRounds.follow] has it, then this one's. */
-    private fun look() = if (bolusesFail) withoutHistory(app) { looks() } else looks()
+    private fun look() = if (bolusesFail || historyFails) withoutHistory(app) { looks() } else looks()
 
     private fun looks() {
         runBlocking { rounds.takeOutCarbs() }
@@ -990,6 +992,45 @@ class CarbRatioRoundTest {
                 connected = true; pumpSays = true; answers(); look()
                 asksFor("$name, then on", null)
             }
+            again()
+        }
+    }
+
+    @Test
+    fun `with the history not readable, a bolus the pump was seen giving is the round's, and he is told to eat`() {
+        for (over in listOf(false, true)) {
+            asked(); rang(); historyFails = true
+            now += Duration.ofSeconds(30)
+            live(1, id = bolusId + 1)
+            val began = now
+            look()
+            assertEquals("while the pump gives it", "Bolus and eat 20 g", card!!.says)
+            assertEquals(began, rounds.record.value.running!!.startedAt)
+            if (over) live(0, id = 0) else { now = began + Duration.ofMinutes(5); answers(); reads(118) }
+            look()
+            assertEquals("Eat 20 g now", card!!.says)
+            assertTrue(card!!.bolusEnds); assertTrue(rang())
+            historyFails = false
+            now = began; begins(); now += Duration.ofMinutes(5); over(); look()
+            assertEquals("the history makes it no second one", "Eat 20 g now", card!!.says)
+            again()
+        }
+    }
+
+    @Test
+    fun `with the history, the carb log or the pre-boluses not readable at step 2, it does not ask for a bolus`() {
+        fun carbs(from: String, to: String) = SQLiteDatabase.openDatabase(HarmonicData.storeFile(app).path, null, SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("alter table $from rename to $to") }
+        val fails = mapOf<String, (Boolean) -> Unit>(
+            "history" to { historyFails = it }, "carb log" to { if (it) carbs("carb_entries", "away") else carbs("away", "carb_entries") }, "pre-boluses" to { bolusesFail = it },
+        )
+        for ((what, fail) in fails) {
+            waiting(); rang()
+            fail(true)
+            repeat(8) { five(118) }
+            assertEquals(what, "Waiting for steady glucose", card!!.says)
+            assertFalse(what, rang())
+            fail(false); look()
+            assertEquals("$what again", "Bolus and eat 20 g", card!!.says)
             again()
         }
     }

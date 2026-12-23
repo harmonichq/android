@@ -49,12 +49,16 @@ interface OvernightLink {
 /**
  * [asksAtBedtime] is his switch, and [offered] whether "Test tonight" stands. [round] is what Now shows, from Start until the round has
  * ended and the pump says Control-IQ is on. [report] is there once a round that had begun to measure has ended, until it is answered and the round has left Now.
+ * [otherRuns] with [check], when a round of another kind does.
  */
 data class OvernightState(
-    val asksAtBedtime: Boolean = false, val offered: Boolean = false, val check: StartCheck? = null, val round: OvernightNow? = null, val report: OvernightReport? = null,
+    val asksAtBedtime: Boolean = false, val offered: Boolean = false, val check: StartCheck? = null, val round: OvernightNow? = null, val report: OvernightReport? = null, val otherRuns: Boolean = false,
 ) {
-    /** Whether a Start can be tapped. Every Start of every round is dark otherwise. */
+    /** Nothing is left of this round. Every Start of every round is dark otherwise. */
     val startable: Boolean get() = round == null && report == null
+
+    /** Whether this round's Start can be tapped. */
+    val canStart: Boolean get() = startable && !otherRuns
 
     /** The Now tab's grey 1: something waits for him. The offer has none. */
     val waiting: Boolean get() = round?.asks == true || report?.answered == false

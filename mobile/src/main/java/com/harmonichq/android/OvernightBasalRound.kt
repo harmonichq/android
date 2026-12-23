@@ -150,13 +150,13 @@ class OvernightBasalRound internal constructor(
 
     override suspend fun check() = lock.withLock {
         pump.askLowAlert()
-        state = state.copy(check = startCheck())
+        state = state.copy(check = startCheck(), otherRuns = anotherRound())
     }
 
     override suspend fun start(): Boolean = lock.withLock {
         step()
         val check = startCheck()
-        state = state.copy(check = check)
+        state = state.copy(check = check, otherRuns = anotherRound())
         val tonight = offer.tonight(clock())
         if (night?.onlyWatched == false || anotherRound() || check.inTheWay != null || check.onBoard == null || tonight == null) return@withLock false
         keep(null)
