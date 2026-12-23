@@ -188,6 +188,7 @@ class OvernightCorrectionRound internal constructor(
         val tonight = offer.tonight(clock())
         if (night?.onlyWatched == false || anotherRound() || check.inTheWay != null || check.onBoard == null || lowAlert !is LowAlert.On || tonight == null) return@withLock false
         keep(null)
+        untoldFrom = null
         keep(Night(Instant.ofEpochMilli(clock().toEpochMilli()), tonight.midnight, tonight.morning))
         offer.notTonight(clock())
         outside.round.app.endSuggestion()
@@ -309,8 +310,10 @@ class OvernightCorrectionRound internal constructor(
         when {
             others == true || second || own != null && (own.canceled || own.extended || (own.grams ?: 0) > 0) -> goes(n, now, byHim = true)
             n.bolusAt != null && n.bolusAt > n.bolusUntil -> goes(n, n.bolusUntil, byHim = false)
+            // He may have bolused or eaten, so it sounds.
+            untoldFrom?.let { now >= it + KNOWN_WITHIN } == true -> goes(n.copy(bolused = true), now, byHim = false)
             now >= n.askedUntil -> goes(n, n.askedUntil, byHim = false)
-            safe == false || safe == null && now >= from + KNOWN_WITHIN || untoldFrom?.let { now >= it + KNOWN_WITHIN } == true -> goes(n, now, byHim = false)
+            safe == false || safe == null && now >= from + KNOWN_WITHIN -> goes(n, now, byHim = false)
             safe == true && n.given && read && controlIq.status().state == ControlIqWatch.State.OFF -> {
                 val started = rounds.start(RoundKind.OVERNIGHT_CORRECTION, since = n.startedAt, bolus = n.bolus) as? TuningRounds.Start.Started ?: return
                 keep(n.copy(roundId = started.round.id))
@@ -621,10 +624,14 @@ class OvernightCorrectionRound internal constructor(
         private var instance: OvernightCorrectionRound? = null
 
         /** The process's one. It looks by itself too, so that Now has the round whatever keeps CommService from running. */
-        @Synchronized
-        fun of(context: Context): OvernightCorrectionRound = instance ?: context.applicationContext.let { app ->
-            OvernightCorrectionRound(app, TuningRounds.of(app), ControlIqWatch.of(app), OvernightBasalRound.of(app).pump, sources(app), Instant::now)
-        }.also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
+        fun of(context: Context): OvernightCorrectionRound {
+            // First, and outside the lock: the overnight basal, once made, looks at once, and that asks for this one.
+            val pump = OvernightBasalRound.of(context).pump
+            return synchronized(this) {
+                instance ?: context.applicationContext.let { app -> OvernightCorrectionRound(app, TuningRounds.of(app), ControlIqWatch.of(app), pump, sources(app), Instant::now) }
+                    .also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
+            }
+        }
 
         /** The app's own. */
         internal fun sources(app: Context): Sources {

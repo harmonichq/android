@@ -5,6 +5,7 @@ import android.app.AlarmManager
 import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.Intent
 import android.database.sqlite.SQLiteDatabase
 import android.os.Looper
 import androidx.compose.ui.test.assertIsEnabled
@@ -23,6 +24,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Bound
+import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.history.BadHistory
@@ -67,6 +69,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -115,6 +118,8 @@ class OvernightCorrectionRoundTest {
     private var basalHolds = true
     /** The pump's history, and the pre-boluses, cannot be read. */
     private var bolusesFail = false
+    /** The pre-boluses alone cannot be. */
+    private var preBolusesFail = false
     private var feedFails = false
     private var bolusId = 40
     /** The overnight basal's "Test tonight" stands. */
@@ -175,8 +180,12 @@ class OvernightCorrectionRoundTest {
         pumpX2Log.restore()
         endRounds()
         field(TuningRounds::class.java, "instance").set(null, null)
+        forgetReadings()
         TimeZone.setDefault(zone)
     }
+
+    /** The app's own store of readings, which an earlier test's process may have opened. */
+    private fun forgetReadings() = field(Glucose::class.java, "store").set(null, null)
 
     /** A time of this night, by the clock: from noon on the evening's, before it the morning's. */
     private fun at(hour: Int, minute: Int = 0) = evening.plusDays(if (hour < 12) 1 else 0).atTime(hour, minute).toInstant(ZoneOffset.UTC)
@@ -202,7 +211,7 @@ class OvernightCorrectionRoundTest {
                 pumpClock = { HarmonicData.pumpClock(app) }, preBolusPending = { preBolus }, otherRound = { otherRound },
                 basal = { from, until -> if (basalFails) error("made up") else own.round.basal(from, until) }, correctionFactor = { correctionFactor },
             ), onScreen, { delivered }, { basalOffered },
-                preBolus = { from, until -> if (bolusesFail) error("made up") else preBoluses.any { it in from..until } }, bolusSent = { bolusSent }, basalHolds = { basalHolds }, knownFactor = { highestFactor ?: correctionFactor }),
+                preBolus = { from, until -> if (bolusesFail || preBolusesFail) error("made up") else preBoluses.any { it in from..until } }, bolusSent = { bolusSent }, basalHolds = { basalHolds }, knownFactor = { highestFactor ?: correctionFactor }),
         ) { now }
         field(OvernightCorrectionRound::class.java, "instance").set(null, night)
     }
@@ -708,6 +717,38 @@ class OvernightCorrectionRoundTest {
     }
 
     @Test
+    fun `with no bolus in the history, carbs or pre-boluses that cannot be read for 6 minutes end step 1 with a sound`() {
+        fun carbLog(from: String, to: String) = SQLiteDatabase.openDatabase(HarmonicData.storeFile(app).path, null, SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("alter table $from rename to $to") }
+        val fails = mapOf<String, (Boolean) -> Unit>(
+            "pre-boluses" to { preBolusesFail = it }, "carbs" to { if (it) carbLog("carb_entries", "away") else carbLog("away", "carb_entries") },
+        )
+        for ((what, fail) in fails) for (late in listOf(false, true)) {
+            assertTrue(what, start()); rang(); pumpSays = false; fail(true)
+            five(236)
+            assertEquals(what, "Bolus the correction", card!!.says)
+            // The phone may sleep past the step's own time too.
+            now += Duration.ofMinutes(if (late) 25 else 1); reads(236); answers(); lowAlert(); look()
+            now += Duration.ofMinutes(5); reads(236); answers(); lowAlert(); look()
+            assertEquals(what, "Turn Control-IQ on", card!!.says)
+            assertTrue("$what, late $late", rang())
+            fail(false)
+            again()
+        }
+    }
+
+    @Test
+    fun `what could not be read one night does not end the next`() {
+        assertTrue(start()); preBolusesFail = true; five(236)
+        did(night::end); preBolusesFail = false
+        evening = evening.plusDays(1); now = at(22, 32); readings.clear(); evenings(); answers(); lowAlert(); steady(); look()
+        preBolusesFail = true
+        assertTrue(start())
+        assertEquals("Bolus the correction", card!!.says)
+        five(236)
+        assertEquals("Bolus the correction", card!!.says)
+    }
+
+    @Test
     fun `X and carbs end it at each step with the pump's history unreadable, and it sounds`() {
         val steps = mapOf<String, () -> Unit>("step 1" to { assertTrue(start()) }, "step 2" to { bolused() }, "step 3" to { waiting(); until(at(1)) })
         for ((way, end) in mapOf("X" to { did(night::end) }, "carbs" to { logs() })) for ((step, to) in steps) {
@@ -1053,6 +1094,50 @@ class OvernightCorrectionRoundTest {
             rule.waitUntil("asked", 10_000) { ShadowLooper.idleMainLooper(); OvernightCorrectionRound.of(app).state.round != null }
             assertEquals(1, onNow("Turn Control-IQ on"))
         }
+    }
+
+    /** How many wait for the app to come on screen: each round there is, and the engine's pages once the app was open. */
+    private val looking get() = (field(HarmonicData::class.java, "shown").get(HarmonicData) as MutableStateFlow<*>).subscriptionCount.value
+
+    /** [first] is what makes the rounds in a process that has none; then one is started, now by the phone's clock, and the app is opened and left. */
+    private fun coldStart(name: String, first: () -> Unit) {
+        fun settle() { val end = System.nanoTime() + 300_000_000; while (System.nanoTime() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(5) } }
+        endRounds(); field(TuningRounds::class.java, "instance").set(null, null); forgetReadings()
+        OvernightCorrectionRound.file(app).delete(); manager.cancelAll()
+        settle()
+        val before = looking
+        first(); settle()
+        val own = OvernightCorrectionRound.of(app)
+        val started = Instant.ofEpochMilli(System.currentTimeMillis())
+        Glucose.feed(app).latest() // its file is there
+        SQLiteDatabase.openDatabase(app.getDatabasePath("harmonic-glucose.db").path, null, SQLiteDatabase.OPEN_READWRITE).use {
+            it.execSQL("insert into readings (time_ms, mgdl, bound, arrived_ms, source) values (?, 236, 'NONE', ?, 'PUMP')", arrayOf<Any?>(started.toEpochMilli(), started.toEpochMilli()))
+        }
+        OvernightCorrectionRound.file(app).apply { parentFile!!.mkdirs() }.writeText(
+            JSONObject().put("startedAt", started.toEpochMilli()).put("midnight", started.plusSeconds(3_600).toEpochMilli()).put("morning", started.plusSeconds(8 * 3_600).toEpochMilli())
+                .put("given", false).put("bolused", false).put("byHim", false).put("awake", false).put("dismissed", false).put("reportShown", false).put("backOn", false).toString(),
+        )
+        field(OvernightCorrectionRound::class.java, "loaded").setBoolean(own, false)
+        CoroutineScope(Dispatchers.Main).launch { own.look() }; settle()
+        fun stands(at: String) {
+            assertEquals("$name, $at", "Bolus the correction", round?.title)
+            assertEquals("$name, $at: the alarm", started + Duration.ofMinutes(30), woken())
+        }
+        stands("started")
+        for (on in listOf(true, false)) { HarmonicData.onScreen(on); settle(); stands("on screen $on") }
+        assertTrue(name, own === OvernightCorrectionRound.of(app))
+        assertEquals("$name: one of each kind looks", 4, looking - before)
+    }
+
+    @Test
+    fun `whatever makes the rounds first in a new process, there is one of this kind and it keeps its notification and alarm`() {
+        inApp { }
+        coldStart("this round") { OvernightCorrectionRound.of(app) }
+        coldStart("the overnight basal") { OvernightBasalRound.of(app) }
+        for (action in listOf("LOOK", "DISMISS", "SWIPED")) coldStart(action) {
+            app.sendBroadcast(Intent(app, OvernightCorrectionRound.Actions::class.java).setAction("com.harmonichq.android.correction.$action")); ShadowLooper.idleMainLooper()
+        }
+        coldStart("Start on the offer") { ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra(OvernightCorrectionRound.START, true)).close() }
     }
 
     @Test
