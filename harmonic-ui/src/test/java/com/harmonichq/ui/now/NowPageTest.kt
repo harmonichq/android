@@ -1026,10 +1026,14 @@ class NowPageTest {
         rule.onNode(!inTheList and hasClickAction() and (hasText("Bolus") or hasText("Finish") or hasText("Cancel bolus") or hasText("Check again") or hasText("Sending"))),
     ).map { it.fetchSemanticsNode().boundsInRoot }
 
+    /** One thing is as tall as another, a row under it takes its own height from the chart, and the buttons stay. */
     @Test
-    fun nothingOnNowMovesWhateverTheSlotHolds() {
+    fun onlyARowMoreOrLessMovesTheChart() {
         val link = open(inRange().copy(suggestion = suggested()))
-        val held = places()
+        val alone = places()
+        fun assertStands(name: String, over: Boolean) = assertChartTaller(name, alone, if (over) -row else 0.dp)
+        // Of a round, its offer and its report, what joins what is told elsewhere: here, that there is no third height.
+        fun assertStandsEitherWay(name: String) = assertStands(name, over = places().first() != alone.first())
         val noAnswer = CurrentBolus("b7", 670, 45, Outcome.NO_ANSWER, running = false)
         for ((name, state) in listOf(
             "a suggestion" to inRange().copy(suggestion = suggested()),
@@ -1037,6 +1041,12 @@ class NowPageTest {
             "a pre-bolus" to inRange().copy(preBolus = pending()),
             "a bolus going out" to inRange().copy(bolus = delivering),
             "one with no answer" to inRange().copy(bolus = noAnswer),
+        )) {
+            link.state = state
+            rule.waitForIdle()
+            assertStands(name, over = false)
+        }
+        for ((name, state) in listOf(
             "Carbs needed and a pre-bolus" to inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()),
             "Carbs needed and a bolus" to inRange().copy(carbsNeeded = carbsNeeded(), bolus = delivering),
             "a pre-bolus and its bolus" to inRange().copy(preBolus = pending(), bolus = delivering),
@@ -1044,7 +1054,7 @@ class NowPageTest {
         )) {
             link.state = state
             rule.waitForIdle()
-            assertEquals(name, held, places())
+            assertStands(name, over = true)
         }
         val back = eat().copy(risen = true, notLogged = true, notificationsOff = true)
         for ((name, round) in listOf(
@@ -1057,13 +1067,13 @@ class NowPageTest {
             rounds.state = RoundState(round = round, report = counted().takeIf { round.step == RoundStep.ControlIqOn })
             link.state = state
             rule.waitForIdle()
-            assertEquals("a round's $name, $under", held, places())
+            assertStandsEitherWay("a round's $name, $under")
         }
         rounds.state = RoundState(report = counted())
         link.state = inRange()
         rule.waitForIdle()
         rule.onNodeWithText("Check report").assertIsDisplayed()
-        assertEquals("a report left", held, places())
+        assertStands("a report left", over = false)
         rounds.state = RoundState()
         for ((name, tonight) in listOf(
             "the offer" to OvernightState(offered = true), "the night's step 1" to OvernightState(round = nightOff()), "step 2" to OvernightState(round = morning()),
@@ -1076,7 +1086,7 @@ class NowPageTest {
             night.state = tonight
             link.state = state
             rule.waitForIdle()
-            assertEquals("$name, $under", held, places())
+            assertStandsEitherWay("$name, $under")
         }
         night.state = OvernightState()
         for ((name, round) in listOf(
@@ -1089,28 +1099,29 @@ class NowPageTest {
             ratio.state = CarbRatioState(round = round, report = countedRatio().takeIf { round?.running != true })
             link.state = state
             rule.waitForIdle()
-            assertEquals("the carb ratio round's $name, $under", held, places())
+            assertStandsEitherWay("the carb ratio round's $name, $under")
         }
         ratio.state = CarbRatioState()
         link.state = three()
         rule.waitForIdle()
         tap("2 more")
         rule.onNode(theList).assertIsDisplayed()
-        assertEquals("the list open", held, places())
+        assertStands("the list open", over = true)
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
-        assertEquals("the list closed", held, places())
+        assertStands("the list closed", over = true)
         link.state = inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending())
         rule.waitForIdle()
         tap(line("Pre-bolus", "3.08 U"))
         rule.onNodeWithContentDescription("End pre-bolus").performClick()
         rule.waitForIdle()
         rule.onNodeWithText("Pre-bolus ended").assertIsDisplayed()
-        assertEquals("the ended bar", held, places())
+        assertStands("the ended bar", over = true)
     }
 
-    /** The room the slot takes: its height, and the gap over it. */
-    private val slotRoom = 152.dp
+    /** The room one thing takes, with the gap over it, and what a line or a bar under it adds. */
+    private val slotRoom = 104.dp
+    private val row = 48.dp
 
     /** Asserts that nothing over the chart and neither button moved from [held], and that the chart is [taller]. */
     private fun assertChartTaller(name: String, held: List<Rect>, taller: Dp) {
@@ -1150,11 +1161,11 @@ class NowPageTest {
         link.state = inRange()
         rule.waitForIdle()
         val bar = rule.onNodeWithText("Pre-bolus ended").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center.y
-        assertChartTaller("the bar alone", held, 92.dp)
+        assertChartTaller("the bar alone", held, slotRoom - (row + 12.dp))
         link.state = inRange().copy(suggestion = suggested())
         rule.waitForIdle()
         rule.onNodeWithText("Undo").assertIsDisplayed()
-        assertEquals("the bar under a suggestion", held, places())
+        assertChartTaller("the bar under a suggestion", held, -row)
         assertEquals("the bar stays", bar, rule.onNodeWithText("Pre-bolus ended").fetchSemanticsNode().boundsInRoot.center.y)
         link.state = inRange()
         rule.mainClock.advanceTimeBy(NowPanels.UNDO_FOR_MS + 1_000)
@@ -1221,11 +1232,14 @@ class NowPageTest {
     private val deliver = hasText("Deliver") and hasClickAction()
     private val dismiss = hasContentDescription("Dismiss") and hasClickAction()
 
-    /** Deliver sends at once, and comes over the tall chart's delivery track and the top of its hours. */
+    /** Deliver sends at once, and comes over the tall chart's hours: 24h was there. */
     @Test
     fun aTapMeantForTheChartNeverDelivers() {
         val link = open()
-        landsEarly(deliver) { link.state = inRange().copy(suggestion = suggested()) }
+        rule.mainClock.autoAdvance = false
+        val hours = touches(hasText("24h")).center
+        landsEarlyAt(hours) { changes { link.state = inRange().copy(suggestion = suggested()) } }
+        assertTrue("Deliver is there now", touches(deliver).contains(hours))
         assertEquals(emptyList<String>(), link.sent)
         taps(deliver)
         assertEquals(1, link.sent.size)
@@ -1275,13 +1289,13 @@ class NowPageTest {
         assertEquals(1, link.sent.size)
     }
 
-    /** A card alone stands lower than one with a line under it: its X is where Deliver goes when the offer joins. */
+    /** A card alone stands a row lower than one with a line under it: its X is where Deliver goes when the offer joins. */
     @Test
     fun aTapMeantForItsXNeverDelivers() {
         val link = open(inRange().copy(suggestion = suggested()))
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1_000)
-        val x = touches(dismiss).let { Offset(it.center.x, it.bottom - 12) }
+        val x = touches(dismiss).center
         landsEarlyAt(x) { changes { night.state = OvernightState(offered = true) } }
         assertEquals(emptyList<String>(), link.sent)
         assertTrue("Deliver is there now", touches(deliver).contains(x))
@@ -1298,13 +1312,29 @@ class NowPageTest {
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1_000)
         rule.onNodeWithText("Pre-bolus ended").assertIsDisplayed()
-        val log = touches(hasText("Log") and hasClickAction()).let { Offset(it.right - 16, it.top + 12) }
+        val log = touches(hasText("Log") and hasClickAction()).center
         landsEarlyAt(log) { rule.mainClock.advanceTimeUntil(NowPanels.UNDO_FOR_MS) { rule.onAllNodesWithText("Pre-bolus ended").fetchSemanticsNodes().isEmpty() } }
         assertTrue("the X is there now", touches(dismiss).contains(log))
         assertEquals(listOf("end p1"), link.sent)
         rule.onNodeWithText("Carbs needed").assertIsDisplayed()
         taps(dismiss)
         assertEquals(listOf("end p1", "dismiss carbs n1"), link.sent)
+    }
+
+    /** Deliver itself comes where Undo was when the bar under it ends. */
+    @Test
+    fun aTapMeantForUndoNeverDelivers() {
+        val link = open(inRange().copy(preBolus = pending()))
+        tap(hasContentDescription("End pre-bolus"))
+        rule.mainClock.autoAdvance = false
+        changes { link.state = inRange().copy(suggestion = suggested()) }
+        rule.mainClock.advanceTimeBy(1_000)
+        val undo = touches(hasText("Undo") and hasClickAction()).center
+        landsEarlyAt(undo) { rule.mainClock.advanceTimeUntil(NowPanels.UNDO_FOR_MS) { rule.onAllNodesWithText("Undo").fetchSemanticsNodes().isEmpty() } }
+        assertTrue("Deliver is there now", touches(deliver).contains(undo))
+        assertEquals(listOf("end p1"), link.sent)
+        taps(deliver)
+        assertEquals(2, link.sent.size)
     }
 
     /** One finger rests on the card while it changes: a second that lands early sends nothing either. */
@@ -1384,6 +1414,92 @@ class NowPageTest {
         assertEquals(emptyList<String>(), link.sent)
         taps(deliver and inTheList)
         assertEquals(1, link.sent.size)
+    }
+
+    /** The list slides down under a quick tap when he closes it: its Deliver, and the X on Carbs needed, take nothing. */
+    @Test
+    fun aListThatClosesTakesNoTap() {
+        rounds.state = RoundState(report = counted())
+        night.state = OvernightState(offered = true)
+        val link = open(inRange().copy(suggestion = suggested()))
+        for ((name, target) in listOf("Deliver" to deliver, "the X on Carbs needed" to dismiss)) {
+            tap("2 more")
+            rule.mainClock.autoAdvance = false
+            rule.mainClock.advanceTimeBy(1_000)
+            val stood = touches(target and inTheList)
+            changes { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.mainClock.advanceTimeBy(100)
+            val sliding = touches(target and inTheList)
+            assertTrue("$name slides", sliding.top > stood.top)
+            // Without a move, which would cancel it: the button has slid on.
+            rule.onRoot().performTouchInput { down(sliding.center) }
+            rule.mainClock.advanceTimeBy(48)
+            rule.onRoot().performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onNode(theList).assertDoesNotExist()
+            assertEquals(name, emptyList<String>(), link.sent)
+            rule.mainClock.autoAdvance = true
+            rounds.state = RoundState()
+            night.state = OvernightState()
+            link.state = three()
+            rule.waitForIdle()
+        }
+    }
+
+    /** A finger that landed early and holds while the amount changes sends nothing when it lifts, however long it held. */
+    @Test
+    fun anEarlyFingerThatHoldsNeverDelivers() {
+        val link = open()
+        rule.mainClock.autoAdvance = false
+        changes { link.state = inRange().copy(suggestion = suggested()) }
+        rule.mainClock.advanceTimeBy(420)
+        val at = touches(deliver).center
+        rule.onRoot().performTouchInput { down(at) }
+        changes { link.state = inRange().copy(suggestion = suggested(90)) }
+        rule.mainClock.advanceTimeBy(2_000)
+        assertTrue("still on Deliver", touches(deliver).contains(at))
+        rule.onRoot().performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(emptyList<String>(), link.sent)
+        taps(deliver)
+        assertEquals(1, link.sent.size)
+    }
+
+    /** He never sends an amount he did not read: one that changes under his finger, or just before it lands. */
+    @Test
+    fun aChangedAmountPausesDeliver() {
+        rounds.state = RoundState(report = counted())
+        night.state = OvernightState(offered = true)
+        val link = open(inRange().copy(suggestion = suggested()))
+        fun amount(hundredths: Int) { link.state = inRange().copy(suggestion = suggested(hundredths)) }
+        for ((name, target) in listOf("in the slot" to (deliver and !inTheList), "in the list" to (deliver and inTheList))) {
+            rule.mainClock.advanceTimeBy(1_000)
+            landsEarly(target) { amount(90) }
+            assertEquals(name, emptyList<String>(), link.sent)
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onNode(target).performTouchInput { down(center) }
+            changes { amount(30) }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onNode(target).performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(100)
+            assertEquals("$name, under his finger", emptyList<String>(), link.sent)
+            rule.mainClock.autoAdvance = true
+            if (name == "in the slot") tap("2 more")
+        }
+        rule.mainClock.autoAdvance = false
+        taps(deliver and inTheList)
+        assertEquals(1, link.sent.size)
+    }
+
+    /** X hides Carbs needed until well over the grams it had: a figure he did not read is not dismissed either. */
+    @Test
+    fun aChangedFigurePausesTheXOnCarbsNeeded() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded()))
+        rule.mainClock.advanceTimeBy(1_000)
+        landsEarly(dismiss) { link.state = inRange().copy(carbsNeeded = carbsNeeded(40)) }
+        assertEquals(emptyList<String>(), link.sent)
+        taps(dismiss)
+        assertEquals(listOf("dismiss carbs n1"), link.sent)
     }
 
     @Test
