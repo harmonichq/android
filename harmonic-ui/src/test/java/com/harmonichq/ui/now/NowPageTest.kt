@@ -1386,6 +1386,92 @@ class NowPageTest {
         assertEquals(1, link.sent.size)
     }
 
+    /** The list slides down under a quick tap when he closes it: its Deliver, and the X on Carbs needed, take nothing. */
+    @Test
+    fun aListThatClosesTakesNoTap() {
+        rounds.state = RoundState(report = counted())
+        night.state = OvernightState(offered = true)
+        val link = open(inRange().copy(suggestion = suggested()))
+        for ((name, target) in listOf("Deliver" to deliver, "the X on Carbs needed" to dismiss)) {
+            tap("2 more")
+            rule.mainClock.autoAdvance = false
+            rule.mainClock.advanceTimeBy(1_000)
+            val stood = touches(target and inTheList)
+            changes { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.mainClock.advanceTimeBy(100)
+            val sliding = touches(target and inTheList)
+            assertTrue("$name slides", sliding.top > stood.top)
+            // Without a move, which would cancel it: the button has slid on.
+            rule.onRoot().performTouchInput { down(sliding.center) }
+            rule.mainClock.advanceTimeBy(48)
+            rule.onRoot().performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onNode(theList).assertDoesNotExist()
+            assertEquals(name, emptyList<String>(), link.sent)
+            rule.mainClock.autoAdvance = true
+            rounds.state = RoundState()
+            night.state = OvernightState()
+            link.state = three()
+            rule.waitForIdle()
+        }
+    }
+
+    /** A finger that landed early and holds while the card moves sends nothing when it lifts, however long it held. */
+    @Test
+    fun anEarlyFingerThatHoldsNeverDelivers() {
+        val link = open()
+        rule.mainClock.autoAdvance = false
+        changes { link.state = inRange().copy(suggestion = suggested()) }
+        rule.mainClock.advanceTimeBy(420)
+        val at = touches(deliver).let { Offset(it.center.x, it.top + 16) }
+        rule.onRoot().performTouchInput { down(at) }
+        changes { night.state = OvernightState(offered = true) }
+        rule.mainClock.advanceTimeBy(2_000)
+        assertTrue("still on Deliver, which moved", touches(deliver).contains(at))
+        rule.onRoot().performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(emptyList<String>(), link.sent)
+        taps(deliver)
+        assertEquals(1, link.sent.size)
+    }
+
+    /** He never sends an amount he did not read: one that changes under his finger, or just before it lands. */
+    @Test
+    fun aChangedAmountPausesDeliver() {
+        rounds.state = RoundState(report = counted())
+        night.state = OvernightState(offered = true)
+        val link = open(inRange().copy(suggestion = suggested()))
+        fun amount(hundredths: Int) { link.state = inRange().copy(suggestion = suggested(hundredths)) }
+        for ((name, target) in listOf("in the slot" to (deliver and !inTheList), "in the list" to (deliver and inTheList))) {
+            rule.mainClock.advanceTimeBy(1_000)
+            landsEarly(target) { amount(90) }
+            assertEquals(name, emptyList<String>(), link.sent)
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onNode(target).performTouchInput { down(center) }
+            changes { amount(30) }
+            rule.mainClock.advanceTimeBy(1_000)
+            rule.onNode(target).performTouchInput { up() }
+            rule.mainClock.advanceTimeBy(100)
+            assertEquals("$name, under his finger", emptyList<String>(), link.sent)
+            rule.mainClock.autoAdvance = true
+            if (name == "in the slot") tap("2 more")
+        }
+        rule.mainClock.autoAdvance = false
+        taps(deliver and inTheList)
+        assertEquals(1, link.sent.size)
+    }
+
+    /** X hides Carbs needed until well over the grams it had: a figure he did not read is not dismissed either. */
+    @Test
+    fun aChangedFigurePausesTheXOnCarbsNeeded() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded()))
+        rule.mainClock.advanceTimeBy(1_000)
+        landsEarly(dismiss) { link.state = inRange().copy(carbsNeeded = carbsNeeded(40)) }
+        assertEquals(emptyList<String>(), link.sent)
+        taps(dismiss)
+        assertEquals(listOf("dismiss carbs n1"), link.sent)
+    }
+
     @Test
     fun carbsNeededStandsOverABolusGoingOut() {
         open(inRange().copy(carbsNeeded = carbsNeeded(), bolus = delivering))

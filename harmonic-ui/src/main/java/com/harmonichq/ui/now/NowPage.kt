@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -167,7 +168,7 @@ private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: 
         ) {
             if (card.isNotEmpty()) {
                 // Alone it stands lower than over a line or a bar.
-                val settled = settled(card.first()::class to (undoes || card.size > 1))
+                val settled = settled(card.first().read to (undoes || card.size > 1))
                 Box(Modifier.weight(1f).then(settled.watches).fillMaxWidth(), contentAlignment = Alignment.Center) { FullPart(card.first(), model, link, panels, onForecast, settled) }
             }
             // A report's full form is its panel, which its line opens.
@@ -178,21 +179,36 @@ private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: 
     }
 }
 
+/** What he reads before he taps it: its amount, where a tap acts on it, or else what it is. X on Carbs needed hides it until well over its grams. */
+internal val Part.read: Any get() = when (this) {
+    is Part.Suggested -> this::class to suggestion.hundredths
+    is Part.Carbs -> this::class to carbs.grams
+    else -> this::class
+}
+
 /**
  * Whether [what] stands, and where, has been so for [SETTLES_MS]: a finger on its way to what was there before, the chart
  * included, does not tap what came. Deliver sends at once, and an X takes Carbs needed and its notification away.
  */
 @Composable
 internal fun settled(what: Any): Settled {
-    val settled = remember(what) { Settled() }
-    LaunchedEffect(settled) { delay(SETTLES_MS); settled.stood = true }
+    val settled = remember { Settled() }
+    DisposableEffect(what) { settled.restart(); onDispose {} }
+    LaunchedEffect(what) { delay(SETTLES_MS); settled.stood = true }
     return settled
 }
 
 /** Asked at a tap, so nothing is drawn again for it. A tap counts from when its finger lands on what [watches], not from when it lifts. */
 internal class Settled {
     var stood = false
+    private var down = false
     private var landedBefore = false
+
+    /** What stands is new. A finger already down is on its way to what was there before, however long it holds. */
+    fun restart() {
+        stood = false
+        landedBefore = down
+    }
 
     /** It reaches as far above a card as its X does. */
     val watches: Modifier = Modifier.layout { measurable, constraints ->
@@ -203,8 +219,13 @@ internal class Settled {
         awaitPointerEventScope {
             while (true) {
                 // Any finger, also one that joins another; until all are up and what they tapped has asked.
-                if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDownIgnoreConsumed() } && !stood) landedBefore = true
-                if (awaitPointerEvent(PointerEventPass.Final).changes.none { it.pressed }) landedBefore = false
+                val landing = awaitPointerEvent(PointerEventPass.Initial)
+                down = true
+                if (landing.changes.any { it.changedToDownIgnoreConsumed() } && !stood) landedBefore = true
+                if (awaitPointerEvent(PointerEventPass.Final).changes.none { it.pressed }) {
+                    down = false
+                    landedBefore = false
+                }
             }
         }
     }.padding(top = CARD_GAP)
