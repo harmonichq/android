@@ -427,6 +427,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **Step 1 stops asking for a bolus** once nobody has been able to tell for 6 minutes whether he has given one, and the round goes, with a sound. A bolus the pump was seen giving is the round's own without its history. (design; Connor, as built)
   - **An offer held back because the rate before midnight is another** has no word on the page. (design)
 - **2026-12-23, two ranges in a setting's first card,** after the owner saw them on his phone. Where the pump has several values, the estimate runs from one figure to another too, which the pictures do not show. Measured and Estimate still stand side by side, 12 dp apart or more: their figures take the largest of the app's 22, 20 and 17 sp that fits, both the same. Where none does, as with large text, Estimate stands under Measured, from the same edge. (design)
+- 2026-12-23 Connor (#283): a setting's page is redesigned by time of day, "Locked" in [tuning-by-time.md](tuning-by-time.md). Until it is built, this page describes the app.
 
 ## Build order
 Four work packages, the fourth in two parts that do not depend on each other. Each is for one agent.
