@@ -13,7 +13,7 @@ import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.WaitingPreBolus
 import com.harmonichq.bolus.Quote
 import com.harmonichq.ui.pump.PumpLink
-import com.harmonichq.ui.tuning.RoundLink
+import com.harmonichq.ui.tuning.RoundOnNow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -67,7 +67,7 @@ internal sealed interface Step {
 internal class NowPanels(
     private val link: NowLink,
     private val pump: PumpLink,
-    val rounds: RoundLink,
+    val rounds: List<RoundOnNow>,
     private val scope: CoroutineScope,
 ) {
     var step by mutableStateOf<Step?>(null)
@@ -149,7 +149,7 @@ internal class NowPanels(
     private var suggested: Suggestion? = null
 
     /** Now as it stands. */
-    val model get() = NowModel(link.state, pump.status, rounds.state)
+    val model get() = NowModel(link.state, pump.status, rounds)
 
     val bloodSugarTyped get() = typed != null
 
@@ -264,10 +264,10 @@ internal class NowPanels(
         if (step === Step.Queue && kinds.size < 2) close()
     }
 
-    /** Done on the round. What he swapped it for has the full place again, so that Undo's bar never takes its row. */
-    fun roundDone() {
+    /** Done on [round]. What he swapped it for has the full place again, so that Undo's bar never takes its row. */
+    fun roundDone(round: RoundOnNow) {
         swap = null
-        rounds.done()
+        round.done()
     }
 
     fun openLog() = openLog("")
@@ -491,8 +491,8 @@ internal class NowPanels(
         private var instance: NowPanels? = null
 
         /** The process's panels for [link], [pump] and [rounds]: an activity made again gets the same ones. Main thread only. */
-        fun of(link: NowLink, pump: PumpLink, rounds: RoundLink): NowPanels =
-            instance?.takeIf { it.link === link && it.pump === pump && it.rounds === rounds }
+        fun of(link: NowLink, pump: PumpLink, rounds: List<RoundOnNow>): NowPanels =
+            instance?.takeIf { it.link === link && it.pump === pump && it.rounds == rounds }
                 ?: NowPanels(link, pump, rounds, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { instance = it }
     }
 }

@@ -15,33 +15,38 @@ import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
+import kotlinx.coroutines.CompletableDeferred
 
 /** The overnight basal round with made-up values. It records what it is asked, and [state] stays as a test sets it. */
 class FakeOvernight(state: OvernightState = OvernightState(check = StartCheck(0.0, null))) : OvernightLink {
     override var state by mutableStateOf(state)
     val asked = mutableListOf<String>()
+    /** Start waits for this. */
+    var hold: CompletableDeferred<Unit>? = null
 
     override fun askAtBedtime(on: Boolean) { asked += "ask $on"; state = state.copy(asksAtBedtime = on) }
-    override fun dismissOffer() { asked += "dismiss" }
+    override fun dismissOffer() { asked += "dismiss"; state = state.copy(offered = false) }
     override suspend fun check() {}
     override suspend fun start(): Boolean {
         asked += "start"
-        state = state.copy(round = nightOff())
+        hold?.await()
+        state = state.copy(round = nightOff(), offered = false)
         return true
     }
     override fun end() { asked += "end" }
-    override fun reportShown() { asked += "shown" }
+    override fun reportShown() { asked += "shown"; state = state.copy(report = state.report?.copy(shown = true)) }
     override fun save(carbsEaten: Boolean?) { asked += "save $carbsEaten"; state = state.copy(report = state.report?.copy(answered = true)) }
 }
 
-/** The app with the night's switch on its page, which the real one does not have before Now has the round's card. */
+/** The app with the night's switch on its page, as the real one has it. */
 @Composable
-fun NightWired(overnight: FakeOvernight, panels: OvernightPanels = remember { OvernightPanels() }, rounds: FakeRounds = FakeRounds(), tuning: FakeTuning = FakeTuning(Made.noRounds.copy(programmed = Made.lockProfile))) {
-    val pump = remember { FakePump(connected(onBoard = 0.0)) }
-    val now = remember { FakeNow(inRange()) }
+fun NightWired(
+    overnight: FakeOvernight, rounds: FakeRounds = FakeRounds(), tuning: FakeTuning = FakeTuning(Made.noRounds.copy(programmed = Made.lockProfile)),
+    now: FakeNow = remember { FakeNow(inRange()) }, pump: FakePump = remember { FakePump(connected(onBoard = 0.0)) },
+) {
     HarmonicApp(
         pump = pump, now = now, insights = FakeInsights(Made.threeNights), tuning = tuning,
-        rounds = rounds, carbRiseTest = RoundStart(rounds.state.startable) {}, overnight = overnight, overnightPanels = panels, askAtBedtime = true,
+        rounds = rounds, carbRiseTest = RoundStart(rounds.state.startable) {}, overnight = overnight, askAtBedtime = true,
     )
 }
 

@@ -663,11 +663,11 @@ class CarbRiseTest internal constructor(
 
         private var instance: CarbRiseTest? = null
 
-        /** The process's one. */
+        /** The process's one. It looks once by itself, so that Now has the round whatever keeps CommService from running. */
         @Synchronized
         fun of(context: Context): CarbRiseTest = instance ?: context.applicationContext.let { app ->
             CarbRiseTest(app, TuningRounds.of(app), ControlIqWatch.of(app), sources(app), { OvernightBasalRound.of(app).let { !it.state.startable || it.pausesBoluses } }, Instant::now)
-        }.also { instance = it }
+        }.also { made -> instance = made; made.scope.launch { made.attempt { made.look() } } }
 
         /** The app's own. */
         internal fun sources(app: Context) = Sources(

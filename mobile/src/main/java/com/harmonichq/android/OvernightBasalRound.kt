@@ -569,11 +569,11 @@ class OvernightBasalRound internal constructor(
 
         private var instance: OvernightBasalRound? = null
 
-        /** The process's one. */
+        /** The process's one. It looks once by itself, so that Now has the round whatever keeps CommService from running. */
         @Synchronized
         fun of(context: Context): OvernightBasalRound = instance ?: context.applicationContext.let { app ->
             OvernightBasalRound(app, TuningRounds.of(app), ControlIqWatch.of(app), pump(app, Instant::now, BolusPump::send), sources(app), Instant::now)
-        }.also { instance = it }
+        }.also { made -> instance = made; made.scope.launch { made.attempt { made.look() } } }
 
         internal fun pump(app: Context, clock: () -> Instant, send: (Message) -> Unit) =
             BedtimePump(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE), clock, { HarmonicData.pumpClock(app).instant(it) }, send)

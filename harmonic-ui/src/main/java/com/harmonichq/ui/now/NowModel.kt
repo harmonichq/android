@@ -10,9 +10,9 @@ import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.pump.ago
 import com.harmonichq.ui.theme.CardPalette
-import com.harmonichq.ui.tuning.RoundNow
-import com.harmonichq.ui.tuning.RoundReport
-import com.harmonichq.ui.tuning.RoundState
+import com.harmonichq.ui.tuning.RoundOnNow
+import com.harmonichq.ui.tuning.SlotReport
+import com.harmonichq.ui.tuning.SlotRound
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Duration
@@ -25,8 +25,8 @@ internal enum class Level { InRange, Low, High, Old, None }
 /** What the Bolus button's place holds. Sending and Canceling hold it, dark, until the pump answers. */
 internal enum class Offer { Bolus, CancelBolus, CheckAgain, Sending, Canceling }
 
-/** The rules Now draws by, from what [state], the [pump] and the tuning [rounds] report. */
-internal class NowModel(val state: NowState, val pump: PumpStatus, val rounds: RoundState = RoundState()) {
+/** The rules Now draws by, from what [state], the [pump] and the tuning [rounds], one of each kind, report. */
+internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<RoundOnNow> = emptyList()) {
     val latest: GlucoseReading? = state.readings.lastOrNull { it.timeMs <= state.nowMs + FUTURE_SLACK_MS }
 
     /** Whole minutes since the latest reading. */
@@ -115,22 +115,32 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, val rounds: R
         }
     }
 
+    /** The tuning round that runs, of whatever kind. */
+    val round: Part.Round? = rounds.firstNotNullOfOrNull { kind -> kind.round?.let { r -> Part.Round(r, null, kind) } }
+
+    /** What a round's Done logged, "15 g logged", while Undo is offered; and whose. */
+    val logged: Pair<String, RoundOnNow>? = rounds.firstNotNullOfOrNull { kind -> kind.logged?.let { it to kind } }
+
     /**
      * What is asked of him and what is under way, the most urgent first (docs/design/now.md): Carbs needed, a
-     * pre-bolus, a bolus going out, a suggestion, which stands alone, a tuning round, and once that has ended its report. Neither
-     * Carbs needed nor a suggestion stands without the pump or on an old reading, and no suggestion while a round is there.
+     * pre-bolus, a bolus going out, a suggestion, a test offered at bedtime, a tuning round, and once that has ended its report. None of
+     * Carbs needed, a suggestion and the offer stands without the pump or on an old reading, and no suggestion while a round is there. The offer waits
+     * for all that comes before a suggestion.
      */
     val card: List<Part> = run {
         val current = pump.connected && level != Level.Old && level != Level.None
         val carbs = state.carbsNeeded?.takeIf { current }?.let(Part::Carbs)
         val preBolus = state.preBolus?.let(Part::Pending)
-        val suggested = state.suggestion?.takeIf { current && offer == Offer.Bolus && carbs == null && preBolus == null && rounds.round == null }?.let(Part::Suggested)
+        val free = current && offer == Offer.Bolus && carbs == null && preBolus == null && round == null
+        val suggested = state.suggestion?.takeIf { free }?.let(Part::Suggested)
+        val offered = rounds.firstOrNull { it.offered }?.takeIf { free }?.let(Part::Offered)
         val asked = (forecast as? ForecastNow.Answer)?.carbsNeeded?.takeIf { it > 0 && carbs == null }
-        listOfNotNull(carbs, preBolus, goingOut, suggested, rounds.round?.let { Part.Round(it, asked) }, rounds.report?.let(Part::Report))
+        listOfNotNull(carbs, preBolus, goingOut, suggested, offered, round?.copy(carbsAsked = asked), rounds.firstNotNullOfOrNull { kind -> kind.report?.let { Part.Report(it, kind) } })
     }
 
-    /** A round's report slides up by itself now: it has not yet, and no bolus or Carbs needed comes first. */
-    val reportDue: Boolean = rounds.report?.let { it.ready && !it.shown && !it.answered } == true && offer == Offer.Bolus && card.none { it is Part.Carbs }
+    /** The round whose report slides up by itself now: it has not yet, and no bolus or Carbs needed comes first. */
+    val reportDue: RoundOnNow? = (card.lastOrNull() as? Part.Report)
+        ?.takeIf { (r) -> r.ready && !r.shown && !r.answered && offer == Offer.Bolus && card.none { it is Part.Carbs } }?.of
 
     /**
      * Whether Harmonic knows that nothing is needed: an answer stands, from a reading that could be used
@@ -184,7 +194,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, val rounds: R
      */
     private val drawn: List<Any?>
         get() = listOf(
-            state.copy(nowMs = 0), pump, rounds.round, rounds.report, state.nowMs / 60_000,
+            state.copy(nowMs = 0), pump, card, logged, state.nowMs / 60_000,
             latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard, lowestIn, lastBolusAgo,
             state.readings.count { it.timeMs <= state.nowMs }, state.boluses.count { it.timeMs <= state.nowMs },
         )
@@ -254,10 +264,12 @@ internal sealed interface Part {
     data class Pending(val preBolus: PreBolus) : Part
     data class Suggested(val suggestion: Suggestion) : Part
     data class GoingOut(val hundredths: Int, val going: Going) : Part
+    /** "Test tonight", of a round he can start at bedtime. */
+    data class Offered(val of: RoundOnNow) : Part
     /** A tuning round, with [carbsAsked] the grams needed while Carbs needed is not up. */
-    data class Round(val round: RoundNow, val carbsAsked: Int?) : Part
+    data class Round(val round: SlotRound, val carbsAsked: Int?, val of: RoundOnNow) : Part
     /** The report of a round that has ended, until the round has left Now and it is answered. */
-    data class Report(val report: RoundReport) : Part
+    data class Report(val report: SlotReport, val of: RoundOnNow) : Part
 }
 
 /** What a bolus going out is doing, in the card's words. "Delivering" is the pump's own for it. */

@@ -6,6 +6,16 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.database.sqlite.SQLiteDatabase
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.data.HarmonicData
@@ -20,7 +30,9 @@ import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.InTheWay
+import com.harmonichq.ui.tuning.OvernightNow
 import com.harmonichq.ui.tuning.OvernightStep
+import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -46,6 +58,7 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -56,6 +69,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -72,6 +86,9 @@ class OvernightBasalRoundTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val manager = app.getSystemService(NotificationManager::class.java)
     private val zone = TimeZone.getDefault()
+    @get:Rule
+    val rule = createEmptyComposeRule()
+
     /** A Thursday evening, past by now. */
     private lateinit var evening: LocalDate
     private lateinit var now: Instant
@@ -147,6 +164,8 @@ class OvernightBasalRoundTest {
     private fun field(of: Class<*>, name: String) = of.getDeclaredField(name).apply { isAccessible = true }
 
     private fun newProcess() {
+        // The one before it does nothing more.
+        if (::night.isInitialized) (field(OvernightBasalRound::class.java, "scope").get(night) as CoroutineScope).cancel()
         controlIq = ControlIqWatch(ControlIqWatch.file(app), { connected }, { now }, { Duration.between(Instant.EPOCH, now) }, { HarmonicData.pumpClock(app) }, { if (connected) answers() })
         rounds = TuningRounds(app, controlIq, { _, _, _ -> error("a night logs nothing") }, {}, { now })
         field(TuningRounds::class.java, "instance").set(null, rounds)
@@ -236,6 +255,7 @@ class OvernightBasalRoundTest {
     private fun fetch() { runBlocking { TuningRounds.historyStored() }; look() }
     private val card get() = night.state.round
     private val report get() = night.state.report
+    private val OvernightNow.progress get() = notes.joinToString(" · ") { it.words }
     private fun start() = runBlocking { night.start() }
     private fun inTheWay() = runBlocking { night.check(); night.state.check!!.inTheWay }
     private fun did(what: () -> Unit) { what(); ShadowLooper.idleMainLooper(); look() }
@@ -483,7 +503,7 @@ class OvernightBasalRoundTest {
         until(at(3, 5), perHour = 2.0)
         assertEquals("3 of 6 h · Drift +6 mg/dL", card!!.progress)
         until(at(5, 58), perHour = 2.0)
-        assertEquals("5 of 6 h", card!!.progress!!.substringBefore(" ·"))
+        assertEquals("5 of 6 h", card!!.progress.substringBefore(" ·"))
         assertFalse(rang())
 
         five((118 + 12)); five(130)
@@ -526,7 +546,7 @@ class OvernightBasalRoundTest {
         turns(controlIqOn = false)
         assertEquals("0 of 5 h", card!!.progress)
         until(at(2, 10))
-        assertEquals("1 of 5 h", card!!.progress!!.substringBefore(" ·"))
+        assertEquals("1 of 5 h", card!!.progress.substringBefore(" ·"))
         until(at(6, 5)); fetch()
         assertEquals(5, report!!.measured!!.hours)
         did { night.save(carbsEaten = false) }
@@ -552,7 +572,7 @@ class OvernightBasalRoundTest {
         turns(controlIqOn = false)
         until(at(1, 5))
         newProcess(); answers(); look()
-        assertEquals("1 of 6 h", card!!.progress!!.substringBefore(" ·"))
+        assertEquals("1 of 6 h", card!!.progress.substringBefore(" ·"))
         assertTrue(night.pausesBoluses)
         newProcess(); now = at(7, 30); answers(); look()
         assertEquals("over at 6 AM, though the app was away", at(6), rounds.record.value.rounds.single().ending!!.at)
@@ -882,7 +902,7 @@ class OvernightBasalRoundTest {
         val broken = { f: File -> f.writeText("{\"startedAt\":") }
         waiting(); until(at(1, 5)); rang()
         without(broken)
-        assertEquals("1 of 6 h", card!!.progress!!.substringBefore(" ·"))
+        assertEquals("1 of 6 h", card!!.progress.substringBefore(" ·"))
         assertTrue(night.pausesBoluses)
         without { it.delete() }
         assertEquals(OvernightStep.Morning, card!!.step)
@@ -955,6 +975,119 @@ class OvernightBasalRoundTest {
         assertFalse(rang())
         shadowOf(manager).setNotificationsEnabled(true); look()
         assertTrue(rang())
+    }
+
+    // In the running app, with this night in it
+
+    /** The app open on Now; with [restarted] its process is a new one. Its service does not run here: [look] stands in for it. */
+    private fun <T> inApp(restarted: Boolean = false, what: (ActivityScenario<MainActivity>) -> T): T {
+        if (restarted) newProcess()
+        return ActivityScenario.launch(MainActivity::class.java).use(what)
+    }
+
+    private fun onNow(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().size
+
+    /** What Now and the notification ask of him is the same, or there is neither. */
+    private fun asksFor(name: String, step: OvernightStep?) {
+        rule.waitForIdle()
+        for (s in listOf("Turn Control-IQ off", "Waiting for morning", "Turn Control-IQ on")) {
+            val asked = if (step?.ordinal == listOf("Turn Control-IQ off", "Waiting for morning", "Turn Control-IQ on").indexOf(s)) 1 else 0
+            assertEquals("$name: $s on Now", asked, onNow(s))
+        }
+        assertEquals("$name: the notification", card?.says, round?.title)
+        rule.onNodeWithContentDescription("End round").run { if (step == null || step == OvernightStep.ControlIqOn) assertDoesNotExist() else assertExists() }
+        assertEquals("$name: Ends round", if (step == null || step == OvernightStep.ControlIqOn) 0 else 2, rule.onAllNodesWithText("Ends round", useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `the switch is on Overnight basal's page, off, and nothing is offered until he turns it on`() {
+        app.getSharedPreferences("harmonic-tuning", 0).edit().clear().commit()
+        newProcess(); sleeps(); answers(); lowAlert(); look()
+        inApp {
+            assertNull(offer); assertFalse(night.state.offered)
+            rule.onNodeWithContentDescription("Insights").performClick()
+            rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+            rule.onNodeWithText("Overnight basal").performScrollTo().performClick()
+            rule.onNodeWithText("Ask to test at bedtime").performScrollTo().assertIsOff()
+            five(118)
+            assertNull(offer); assertFalse(night.state.offered)
+            rule.onNodeWithText("Ask to test at bedtime").performClick()
+            look()
+            rule.onNodeWithText("Ask to test at bedtime").assertIsOn()
+            assertTrue(night.state.offered)
+            assertEquals("Test tonight", offer!!.title)
+            assertTrue("it starts nothing", rounds.record.value.rounds.isEmpty()); assertNull(card)
+        }
+        inApp(restarted = true) { answers(); lowAlert(); look(); assertTrue("kept", night.state.offered) }
+    }
+
+    @Test
+    fun `Start on the panel puts step 1 on Now`() {
+        look()
+        inApp {
+            it.onActivity { a -> com.harmonichq.ui.tuning.OvernightPanels.of(OvernightBasalRound.of(a)).openStart() }
+            rule.waitUntil("nothing in the way: ${night.state}", 10_000) { ShadowLooper.idleMainLooper(); night.state.check?.let { c -> c.onBoard != null && c.inTheWay == null } == true }
+            rule.onNodeWithText("Start").performClick()
+            rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); card != null }
+            rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+            asksFor("started", OvernightStep.ControlIqOff)
+        }
+    }
+
+    /** The endings of docs/design/tuning-rounds.md against all the pump can say, with the app open, and once more after a restart at that point. */
+    @Test
+    fun `however a night ends, Now and the notification ask for Control-IQ unless the pump says on, after a restart too`() {
+        val pump = mapOf(
+            "On" to { pumpSays = true }, "Off" to { pumpSays = false }, "no answer" to { pumpSays = null },
+            "not connected" to { pumpSays = null; connected = false },
+        )
+        fun x() { rule.onNodeWithContentDescription("End round").performClick(); rule.onNodeWithText("End").performClick(); ShadowLooper.idleMainLooper(); look() }
+        val ends = listOf<Triple<String, Boolean, () -> Unit>>(
+            Triple("X at step 1", false) { x() }, Triple("a bolus at step 1", false) { pumpGaveBolus(); look() }, Triple("carbs at step 1", false) { logs(); look() },
+            Triple("3 AM", false) { now = at(3); look() },
+            Triple("X at step 2", true) { x() }, Triple("a bolus at step 2", true) { pumpGaveBolus(); look() }, Triple("carbs at step 2", true) { logs(); look() },
+            Triple("6 AM", true) { now = at(6); look() },
+        )
+        for ((says, set) in pump) for ((way, waits, end) in ends) {
+            val name = "$way, $says"
+            fun goesOnAfterARestart(step: OvernightStep) = inApp(restarted = true) { if (connected) answers(); look(); asksFor("$name, restarted", step) }
+            assertTrue(start())
+            inApp { asksFor(name, OvernightStep.ControlIqOff) }
+            goesOnAfterARestart(OvernightStep.ControlIqOff)
+            if (waits) {
+                turns(controlIqOn = false)
+                inApp { asksFor(name, OvernightStep.Morning) }
+                goesOnAfterARestart(OvernightStep.Morning)
+            }
+            if (way == "3 AM") until(at(2, 55)); if (way == "6 AM") until(at(5, 55))
+            inApp {
+                set(); end()
+                now += Duration.ofSeconds(10); answers(); look()
+                // An old answer is good for 11 minutes.
+                if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
+                asksFor(name, if (says == "On") null else OvernightStep.ControlIqOn)
+                if (says != "On") rule.onNodeWithContentDescription("Now, 1 waiting").assertExists()
+            }
+            inApp(restarted = true) {
+                answers(); look()
+                asksFor("$name, restarted", if (says == "On") null else OvernightStep.ControlIqOn)
+                connected = true; pumpSays = true; answers(); look()
+                asksFor("$name, then on", null)
+            }
+            again()
+        }
+    }
+
+    /** With the service not running, as without the phone's Bluetooth permission, nothing else would look. */
+    @Test
+    fun `the app opened again shows the round at once, with no service`() {
+        waiting(); until(at(1))
+        val instance = field(OvernightBasalRound::class.java, "instance")
+        instance.set(null, null); field(TuningRounds::class.java, "instance").set(null, null)
+        inApp {
+            rule.waitUntil("asked", 10_000) { ShadowLooper.idleMainLooper(); OvernightBasalRound.of(app).state.round != null }
+            assertEquals(1, onNow("Turn Control-IQ on"))
+        }
     }
 
     // What a night comes to

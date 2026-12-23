@@ -65,7 +65,6 @@ import androidx.compose.ui.semantics.Role
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
-import com.harmonichq.ui.tuning.RoundPanels
 import kotlinx.coroutines.delay
 
 /** What a bolus and other carbs also do while a tuning round runs, on their buttons and beside their panels' titles. */
@@ -77,11 +76,11 @@ private val OnMark = Color(0xFF1A120C)
 private val OnMeal = Color(0xFF071C1C)
 
 /**
- * Bolus, Log carbs and the list of what is asked and under way, sliding up over everything. [controlIq] stands beside Bolus while a round waits for Control-IQ to be turned on. Put it last in the [Box] that holds the
- * tabs, so the panel covers them too. A round's report opens from [roundPanels].
+ * Bolus, Log carbs and the list of what is asked and under way, sliding up over everything. What Control-IQ is stands beside Bolus while a round waits for it to be turned on. Put it last in the [Box] that holds the
+ * tabs, so the panel covers them too. [notOnNow] is what Control-IQ is while a round Now has no place for waits for the same.
  */
 @Composable
-internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, roundPanels: RoundPanels, controlIq: String?, onForecast: () -> Unit) {
+internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, notOnNow: String? = null, onForecast: () -> Unit) {
     // The step leaving keeps drawing while the panel slides away.
     var shown by remember { mutableStateOf<Step?>(null) }
     val step = panels.step
@@ -95,6 +94,7 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, roundPanels
     }
     val kinds by remember(panels) { derivedStateOf { panels.model.card.map { it::class } } }
     LaunchedEffect(kinds) { panels.settle(kinds) }
+    val round = panels.model.round?.round
     HarmonicPanel(
         visible = step != null,
         title = when (shown) {
@@ -107,15 +107,15 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, roundPanels
         onBack = if (shown == Step.Recap || shown == Step.Compare) panels::back else null,
         onScrim = { if (panels.step === Step.Queue) panels.close() },
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
-        warning = controlIq.takeIf { shown == Step.Enter || shown == Step.Compare },
-        note = ENDS_ROUND.takeIf { panels.rounds.state.round?.running == true },
+        warning = (round?.takeIf { !it.running }?.warning ?: notOnNow)?.takeIf { shown == Step.Enter || shown == Step.Compare },
+        note = ENDS_ROUND.takeIf { round?.running == true },
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)
             Step.Compare -> Compare(panels)
             Step.Recap -> Recap(panels)
             Step.Log -> LogCarbs(panels)
-            Step.Queue -> Queue(panels, link, roundPanels, onForecast)
+            Step.Queue -> Queue(panels, link, onForecast)
             is Step.Working -> Working(s)
             is Step.Answered -> Answered(s, panels)
             null -> {}
@@ -125,12 +125,12 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, roundPanels
 
 /** Everything asked of him and under way, the most urgent first, each in full as in Now's slot, the bolus with its own Cancel bolus, and the Undo bar while one stands. */
 @Composable
-private fun Queue(panels: NowPanels, link: NowLink, roundPanels: RoundPanels, onForecast: () -> Unit) {
+private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
     val model = panels.model
     Column(verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
         for (part in model.card) {
             Column(Modifier.fillMaxWidth().background(HarmonicColors.Rail, RoundedCornerShape(16.dp))) {
-                FullPart(part, model, link, panels, roundPanels, onReport = { panels.close(); roundPanels.openReport(panels.rounds.state) }, onForecast = { panels.close(); onForecast() })
+                FullPart(part, model, link, panels, onForecast = { panels.close(); onForecast() })
                 if (part is Part.GoingOut && (model.offer == Offer.CancelBolus || model.offer == Offer.Canceling)) {
                     CancelBolus(model, panels, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth())
                 }

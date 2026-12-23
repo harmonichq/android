@@ -18,7 +18,6 @@ import com.harmonichq.ui.insights.Made
 import com.harmonichq.ui.shell.HarmonicApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -31,11 +30,11 @@ import org.robolectric.annotation.Config
 class OvernightPanelsTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
-    private val panels = OvernightPanels()
 
     private fun text(words: String) = rule.onNodeWithText(words)
     private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
-    private fun open(night: FakeOvernight, rounds: FakeRounds = FakeRounds()) = rule.setContent { NightWired(night, panels, rounds) }
+    private fun open(night: FakeOvernight, rounds: FakeRounds = FakeRounds()) = rule.setContent { NightWired(night, rounds) }
+    private fun OvernightNow.progress() = notes.joinToString(" · ") { it.words }
     private fun toPage() { rule.toTuning(); text("Overnight basal").performScrollTo().performClick() }
 
     @Test
@@ -50,8 +49,8 @@ class OvernightPanelsTest {
     }
 
     @Test
-    fun `without a place for the round on Now there is no switch`() {
-        rule.setContent { HarmonicApp(tuning = FakeTuning(Made.noRounds), overnight = FakeOvernight(), overnightPanels = panels) }
+    fun `the switch is there only where the app asks for it`() {
+        rule.setContent { HarmonicApp(tuning = FakeTuning(Made.noRounds), overnight = FakeOvernight()) }
         toPage()
         assertFalse(shows("Ask to test at bedtime")); assertFalse(shows("Tests"))
     }
@@ -60,12 +59,12 @@ class OvernightPanelsTest {
     fun `Start goes to Now, which asks for him, and the other round's Start is dark`() {
         val night = FakeOvernight()
         open(night); rule.toTuning()
-        rule.runOnIdle { panels.openStart() }
+        rule.runOnIdle { OvernightPanels.of(night).openStart() }
         listOf("Off overnight", "Bolus, carbs, Control-IQ on", "0.00 U").forEach { text(it).assertExists() }
         text("Start").performClick()
         rule.waitForIdle()
         assertEquals(listOf("start"), night.asked)
-        assertNull(panels.up)
+        assertFalse(OvernightPanels.of(night).up)
         rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
         rule.toTuning()
         text("Start test").performScrollTo().assertIsNotEnabled()
@@ -78,7 +77,7 @@ class OvernightPanelsTest {
     fun `Start is dark with a reason, before the pump says what is on board, and while a round stands`() {
         val night = FakeOvernight(OvernightState(check = StartCheck(0.0, InTheWay("Low alert", "Off on pump"))))
         open(night)
-        rule.runOnIdle { panels.openStart() }
+        rule.runOnIdle { OvernightPanels.of(night).openStart() }
         text("Low alert").assertExists(); text("Off on pump").assertExists()
         assertFalse(shows("On board · 0.00 U"))
         text("Start").assertIsNotEnabled()
@@ -91,14 +90,14 @@ class OvernightPanelsTest {
     fun `the report asks about carbs, and No counts it`() {
         val night = FakeOvernight(OvernightState(round = nightOn(), report = countedNight()))
         open(night)
-        rule.runOnIdle { panels.openReport(night.state) }
+        rule.runOnIdle { OvernightPanels.of(night).openReport() }
         assertFalse(shows("Counted")); text("+12 mg/dL").assertExists(); text("0.89 U/h").assertExists(); text("±26 %").assertExists()
         text("Done").assertIsNotEnabled()
         text("Yes").performClick()
         text("Spoiled").assertExists(); text("Carbs eaten").let { assertTrue(shows("Carbs eaten")) }; text("±26 %").assertExists()
         text("No").performClick()
         text("Counted").assertExists(); text("±26 % → ±21 %").assertExists()
-        text("Turn Control-IQ on").assertExists(); text("Off").assertExists()
+        assertEquals("on Now and in the report", 2, rule.onAllNodesWithText("Turn Control-IQ on").fetchSemanticsNodes().size); text("Off").assertExists()
         text("Done").performClick()
         assertEquals(listOf("save false"), night.asked)
     }
@@ -107,7 +106,7 @@ class OvernightPanelsTest {
     fun `a spoiled report has no question`() {
         val night = FakeOvernight(OvernightState(report = spoiledNight()))
         open(night)
-        rule.runOnIdle { panels.openReport(night.state) }
+        rule.runOnIdle { OvernightPanels.of(night).openReport() }
         text("Spoiled").assertExists(); text("2 of 3").assertExists()
         assertFalse(shows("Carbs eaten")); assertFalse(shows("Turn Control-IQ on"))
         text("Done").performClick()
@@ -131,9 +130,9 @@ class OvernightPanelsTest {
     @Test
     fun `the words of each step`() {
         assertEquals(listOf("Overnight basal · Step 1 of 3", "Turn Control-IQ off"), nightOff().run { listOf(title, says) })
-        assertEquals(listOf("Overnight basal · Step 2 of 3", "Waiting for morning", "3 of 6 h · Drift +6 mg/dL"), morning().run { listOf(title, says, progress) })
-        assertEquals("0 of 6 h · Drift −3 mg/dL", morning().copy(hours = 0 to 6, drift = -3).progress)
-        assertEquals("0 of 6 h", morning().copy(hours = 0 to 6, drift = null).progress)
+        assertEquals(listOf("Overnight basal · Step 2 of 3", "Waiting for morning", "3 of 6 h · Drift +6 mg/dL"), morning().run { listOf(title, says, progress()) })
+        assertEquals("0 of 6 h · Drift −3 mg/dL", morning().copy(hours = 0 to 6, drift = -3).progress())
+        assertEquals("0 of 6 h", morning().copy(hours = 0 to 6, drift = null).progress())
         assertEquals(listOf("Overnight basal · Step 3 of 3", "Turn Control-IQ on", "Control-IQ Off"), nightOn().run { listOf(title, says, warning) })
         assertEquals(listOf(true, false, true), listOf(nightOff(), morning(), nightOn()).map { it.asks })
     }

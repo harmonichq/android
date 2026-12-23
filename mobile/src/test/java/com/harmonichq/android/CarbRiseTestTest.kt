@@ -381,6 +381,16 @@ class CarbRiseTestTest {
         assertEquals(kept, rounds.record.value.readings.single())
     }
 
+    /** With the service not running, as without the phone's Bluetooth permission, nothing else would look. */
+    @Test
+    fun `the app opened again has the round at once, with no service`() {
+        assertTrue(start())
+        field(CarbRiseTest::class.java, "instance").set(null, null)
+        val again = CarbRiseTest.of(app)
+        val end = System.nanoTime() + 10_000_000_000
+        while (again.state.round == null) { check(System.nanoTime() < end) { "never looked" }; ShadowLooper.idleMainLooper(); Thread.sleep(1) }
+    }
+
     @Test
     fun `it goes on where it was after a restart`() {
         assertTrue(start())
