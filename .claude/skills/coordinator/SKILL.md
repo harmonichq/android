@@ -35,12 +35,14 @@ Connor follows a private artifact titled "Harmonic status", not the chat. Find i
   comment can be out of date.
 - No health data, ever. This repository is public, so keep the page's link out of it.
 
-In chat, write only for a decision, a problem, or an answer to him. Ask one question at a time.
+In chat, do not narrate, and tell every session you start or take over the same. Write to him only for
+a design decision, a check needed on his phone, a problem only he can solve, or an answer to him: a
+few lines, one question at a time. Everything else goes on the page.
 
 ## What needs Connor
 
-Merge reviewed, tested work without asking him each time, once he has said so in your session. Always
-ask first for:
+Merge reviewed, tested work without asking him, once he has said so in your session. Always ask first
+for:
 
 - anything installed on his phone
 - new wording, layout, or a change to a design lock: bring pictures and one recommendation
@@ -81,6 +83,7 @@ like, the files to stay out of, and these rules:
 - Build with `--no-daemon --max-workers=2`, and run only the tests the change touches.
 - Do not run the full suite, merge, install, or start an emulator without the coordinator.
 - No real health data in the repository, a pull request or an issue.
+- Do not narrate. Write to Connor only for a design decision or a check needed on his phone.
 - Finish with the branch, commit, pull request, tests run, review result, and any question for Connor.
 
 Only one full suite runs at a time, and you say whose turn it is.
