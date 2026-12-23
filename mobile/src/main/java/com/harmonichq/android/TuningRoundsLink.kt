@@ -11,7 +11,9 @@ import com.harmonichq.data.HarmonicData
 import com.harmonichq.suggestions.CapturedProfile
 import com.harmonichq.ui.insights.CARB_RISE_TESTS
 import com.harmonichq.ui.insights.CORRECTION_FACTOR
+import com.harmonichq.ui.insights.LastTest
 import com.harmonichq.ui.insights.SNOOZE_DAYS
+import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.SettingSuggestion
 import com.harmonichq.ui.insights.Source
 import com.harmonichq.ui.insights.TuningLink
@@ -52,7 +54,7 @@ class TuningRoundsLink internal constructor(
 ) : TuningLink {
     private data class Known(
         val captured: CapturedProfile? = null, val measured: CorrectionFactorEstimate? = null, val sources: List<Source> = emptyList(), val testNights: List<TuningReading> = emptyList(),
-        val ratioTests: List<TuningReading> = emptyList(), val nightsHold: Boolean = false,
+        val ratioTests: List<TuningReading> = emptyList(), val nightsHold: Boolean = false, val lastTests: Map<Setting, LastTest> = emptyMap(),
     )
 
     private val prefs = context.getSharedPreferences("harmonic-tuning", Context.MODE_PRIVATE)
@@ -77,7 +79,23 @@ class TuningRoundsLink internal constructor(
             record.readings(TuningSetting.OVERNIGHT_BASAL).filter { it.counted }.mapNotNull { OvernightBasal.reading(it, ZoneId.systemDefault()) },
             record.readings(TuningSetting.CARB_RATIO).filter { it.counted }.mapNotNull { CarbRatio.reading(it, ZoneId.systemDefault(), measured.orOn(captured?.profile, it.at, clock, now())) },
             nightsHold = captured != null && OvernightBasal.holds(record.readings, captured.profile::basalRateAt),
+            lastTests = listOfNotNull(
+                record.lastTest(RoundKind.OVERNIGHT_BASAL, ReadingSource.OVERNIGHT_BASAL_ROUND) { OvernightBasal.reading(it, ZoneId.systemDefault())?.value }?.let { Setting.OvernightBasal to it },
+                record.lastTest(RoundKind.CARB_RATIO, ReadingSource.CARB_RATIO_ROUND) {
+                    CarbRatio.reading(it, ZoneId.systemDefault(), measured.orOn(captured?.profile, it.at, clock, now()))?.value
+                }?.let { Setting.CarbRatio to it },
+                record.lastTest(RoundKind.CARB_RISE_TEST, ReadingSource.CARB_RISE_TEST) { CorrectionFactorEstimate.value(it, ratioAt) }?.let { Setting.CorrectionFactor to it },
+            ).toMap(),
         )
+    }
+
+    /** The latest round of [kind] that was judged, with what [value] makes of its reading from [source]. One he said does not count is spoiled too. A night's is the date of its morning. */
+    private fun TuningRecord.lastTest(kind: RoundKind, source: ReadingSource, value: (Reading) -> Double?): LastTest? {
+        val round = rounds.lastOrNull { it.kind == kind && it.verdict != null } ?: return null
+        val reading = readings(source = source).lastOrNull { it.roundId == round.id }
+        val spoiled = round.verdict != Verdict.Counted || reading?.counted == false
+        val at = (reading?.at ?: round.startedAt).atZone(ZoneId.systemDefault()).toLocalDateTime()
+        return LastTest((if (kind == RoundKind.OVERNIGHT_BASAL) at.plusHours(12) else at).toLocalDate(), reading?.takeIf { !spoiled }?.let(value), spoiled)
     }
 
     /** The readings kept from [source], with the middle one's value; not counted before a round has [measured] anything. Null when there are none. */
@@ -95,7 +113,7 @@ class TuningRoundsLink internal constructor(
 
     override val state: TuningState get() {
         said
-        val (captured, measured, sources, testNights, ratioTests, nightsHold) = known
+        val (captured, measured, sources, testNights, ratioTests, nightsHold, lastTests) = known
         val programmed = captured?.profile?.segments.orEmpty().map {
             ProfileSegment(it.startMinute, (it.basalRate * 1000).roundToInt(), (it.carbRatio * 1000).roundToLong(), it.isf.roundToInt())
         }
@@ -106,7 +124,7 @@ class TuningRoundsLink internal constructor(
             done = said(DONE).filterValues { it == captured?.capturedAt }.keys,
             fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()), testNights = testNights,
             ratioTests = ratioTests, ratioCarbs = prefs.getInt(RATIO, FAST_CARBS.last()), nightsHold = nightsHold, factorWithoutNights = measured?.withoutNights,
-            strongerWaits = measured?.let { strongerWaits(programmed, it) }.orEmpty(),
+            strongerWaits = measured?.let { strongerWaits(programmed, it) }.orEmpty(), lastTests = lastTests,
         )
     }
 

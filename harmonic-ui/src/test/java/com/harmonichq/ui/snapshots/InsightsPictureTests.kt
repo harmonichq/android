@@ -23,6 +23,9 @@ import com.harmonichq.ui.insights.Made
 import com.harmonichq.ui.insights.RoundStart
 import com.harmonichq.ui.insights.TuningState
 import com.harmonichq.ui.shell.HarmonicApp
+import com.harmonichq.ui.tuning.FakeOvernight
+import com.harmonichq.ui.tuning.FakeCarbRatio
+import com.harmonichq.ui.tuning.toPage
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,7 +83,7 @@ class InsightsPictureTests {
     @Test fun insights_correctionFactorEnd() = setting("Correction factor", Made.patternFirst, Made.everySource) { rule.onNodeWithText("Fast carbs").performScrollTo() }
     /** Before any test: No data, and what was kept is not counted. */
     @Test fun insights_correctionFactorNoTests() = setting("Correction factor", Made.patternFirst, Made.onlyRescues)
-    /** A range wholly past the edge: a sliver of the band, the estimate and the goal, at the edge. */
+    /** A range wholly past the edge: a sliver of the band, the estimate and the goal at the edge, and the readings past it faint there. */
     @Test fun insights_correctionFactorPastEdge() = setting("Correction factor", Made.patternFirst, Made.pastTheEdge)
     /** Above 15 readings the dots are small. */
     @Test fun insights_carbRatio() = setting("Carb ratio", Made.severalMoves, Made.everySource)
@@ -108,6 +111,16 @@ class InsightsPictureTests {
     @Test fun insights_tuningTwoRatesLarge() { RuntimeEnvironment.setFontScale(1.6f); tuning(Made.twoRatesAgree, twoRates) }
     private val twoRates = Made.everySource.copy(programmed = Made.twoRates)
 
+    /** Six readings and one rate on the pump; thirty, some far outside, and two rates. */
+    @Test fun insights_bandSix() = setting("Overnight basal", Made.sixNights.first, Made.sixNights.second)
+    @Test fun insights_bandThirty() = setting("Overnight basal", Made.thirtyNights.first, Made.thirtyNights.second)
+    @Test fun insights_bandThirtyLargeText() { RuntimeEnvironment.setFontScale(2f); setting("Overnight basal", Made.thirtyNights.first, Made.thirtyNights.second) }
+    /** What each test is, whole at both sizes of text. */
+    @Test @Config(qualifiers = "w360dp-h1100dp-night-xhdpi") fun insights_testsNight() = tests("Overnight basal")
+    @Test @Config(qualifiers = "w360dp-h1100dp-night-xhdpi") fun insights_testsRatio() = tests("Carb ratio")
+    @Test @Config(qualifiers = "w360dp-h1100dp-night-xhdpi") fun insights_testsFactor() = tests("Correction factor")
+    @Test @Config(qualifiers = "w360dp-h2000dp-night-xhdpi") fun insights_testsNightLargeText() { RuntimeEnvironment.setFontScale(2f); tests("Overnight basal") }
+    @Test @Config(qualifiers = "w360dp-h2000dp-night-xhdpi") fun insights_testsRatioLargeText() { RuntimeEnvironment.setFontScale(2f); tests("Carb ratio") }
     /** A setting's page with text at twice its size. */
     @Test fun insights_settingLargeText() { RuntimeEnvironment.setFontScale(2f); setting("Correction factor", Made.patternFirst, Made.everySource) }
     /** A source's readings, not counted. */
@@ -160,6 +173,17 @@ class InsightsPictureTests {
             then()
         }
 
+    private fun tests(name: String) {
+        rule.setContent {
+            HarmonicApp(
+                insights = FakeInsights(Made.settingFirst), tuning = FakeTuning(Made.rounds().copy(lastTests = Made.lastTests)), overnight = FakeOvernight(), askAtBedtime = true,
+                carbRatio = FakeCarbRatio(), carbRiseTest = RoundStart(true) {}, startsCarbRatio = true,
+            )
+        }
+        rule.toPage(name)
+        take()
+    }
+
     private fun source(name: String, setting: String, answers: InsightsAnswers?) =
         setting(setting, answers, Made.everySource) { rule.onNodeWithText(name).performScrollTo().performClick() }
 
@@ -173,6 +197,10 @@ class InsightsPictureTests {
         if (watched) toTuning()
         if (watched) rule.onNodeWithContentDescription("Watched change").performClick()
         then()
+        take()
+    }
+
+    private fun take() {
         if (rule.mainClock.autoAdvance) rule.waitForIdle()
         val name = Throwable().stackTrace.first { it.className == javaClass.name && it.methodName.startsWith("insights_") }.methodName
         val path = "src/test/snapshots/roborazzi/InsightsPictureTests/$name.png"

@@ -27,7 +27,7 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
 - **Suggested** and the value, only while there is a suggestion. With several, or one for daytime hours, the hours of the first stand there and "+2" for the rest: "12 to 2 AM +2". (design)
 - The count reads nights, meals or tests, and "35 readings" once Carb ratio has both meals and tests. Weak readings are not in it. (design)
 
-**A setting's page** has three cards.
+**A setting's page** has three cards. Since 2026-12-23 [tuning.md](tuning.md), "A setting's page: its band and its Tests card", changes how the readings stand in the band and what the Tests card says, and wins where this differs.
 1. **Measured**, the range; **Estimate** with its ±; the band, larger, with a dot for each reading in the range, weak ones too, and a blue line at the estimate; a dot outside the band is greyer, as Insights draws it today. **Goal ±10 %** is a bracket as wide as a well-measured band would be. There is no other progress bar. (Connor: a page for each setting; the bracket is the design's) Above 15 readings the dots are small. (design)
    - One suggestion: old → new, Snooze and Done, in this card.
    - Several: their own card, **Suggested**, a row each with its hours and Done. The chosen row has the raised ground, Snooze and the filled Done. The first card and Readings are that row's hours. A tap on a row chooses it. (design)

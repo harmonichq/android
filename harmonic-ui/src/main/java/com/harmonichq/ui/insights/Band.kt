@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -80,7 +79,7 @@ internal fun ReportBand(before: Measurement, after: Measurement?, modifier: Modi
 internal fun BandPlot(s: SettingTuning, m: Measurement, modifier: Modifier = Modifier) {
     val scale = Scale(m)
     Column(modifier.fillMaxWidth()) {
-        OnPump(s, m, Modifier.align(Alignment.CenterHorizontally).padding(bottom = 4.dp))
+        OnPump(s, m, Modifier.padding(bottom = 4.dp))
         val range = m.range
         if (range == null) {
             Canvas(Modifier.fillMaxWidth().height(42.dp)) {
@@ -154,23 +153,36 @@ private fun DrawScope.pump(at: Float, top: Dp, height: Dp) {
     }
 }
 
-/** Each reading at its value, on those it would touch, greyer outside the [range]. Above 15 they are small. */
+/**
+ * Each reading at its value, greyer outside the [range] and never across the band's ends. Above 15 they are small. One that would touch another is on it, in a
+ * stack that stays under the band's middle; once that is full, the next stands beside it. One past the scale is at its edge.
+ */
 private fun DrawScope.dots(values: List<Double>, range: Estimate, scale: Scale) {
     val small = values.size > 15
     val r = (if (small) 2.5.dp else 4.dp).toPx()
-    val placed = mutableListOf<Pair<Float, Int>>()
-    for (v in values.sorted()) {
-        val x = scale.at(v) * size.width
-        val near = placed.filter { abs(it.first - x) < r * 2 + 1.dp.toPx() }.map { it.second }
-        placed += x to generateSequence(0) { it + 1 }.first { it !in near }
+    val rise = (if (small) 6.dp else 8.dp).toPx()
+    val high = if (small) 3 else 2
+    val (left, right) = r to size.width - r
+    val (from, to) = listOf(range.lo, range.hi).map { (scale.at(it) * size.width).coerceIn(left, right) }
+
+    fun stand(those: List<Double>, start: Float, end: Float, color: Color) {
+        if (those.isEmpty()) return
+        // Too many for the room stand closer together rather than leave it.
+        val apart = minOf(r * 2 + 1.dp.toPx(), (end - start) / ((those.size + high - 1) / high))
+        val placed = mutableListOf<Pair<Float, Int>>()
+        val middle = those.sorted()[those.size / 2]
+        for (v in those.sortedBy { abs(it - middle) }) {
+            val at = (scale.at(v) * size.width).coerceIn(start, end)
+            fun free(x: Float) = (0 until high).firstOrNull { level -> placed.none { it.second == level && abs(it.first - x) < apart } }
+            val beside = generateSequence(0f) { it + 1f }.takeWhile { it <= end - start }.flatMap { sequenceOf(at + it, at - it) }.filter { it in start..end }
+            val x = beside.firstOrNull { free(it) != null } ?: at
+            placed += x to (free(x) ?: 0)
+        }
+        placed.forEach { (x, level) -> drawCircle(color, r, Offset(x, 48.dp.toPx() - r - rise * level)) }
     }
-    val lowest = 48.dp.toPx() - r
-    // Many at one value stand closer together rather than leave the band.
-    val gap = minOf((if (small) 6.dp else 11.dp).toPx(), (lowest - r - 10.dp.toPx()) / (placed.maxOfOrNull { it.second } ?: 0).coerceAtLeast(1))
-    values.sorted().forEachIndexed { i, v ->
-        val (x, level) = placed[i]
-        if (x in 0f..size.width) drawCircle(if (v in range.lo..range.hi) HarmonicColors.Ink else DotOut, r, Offset(x, lowest - gap * level))
-    }
+    stand(values.filter { it < range.lo }, left, (from - r).coerceAtLeast(left), DotOut)
+    stand(values.filter { it > range.hi }, (to + r).coerceAtMost(right), right, DotOut)
+    stand(values.filter { it in range.lo..range.hi }, minOf(from + r, right), (to - r).coerceIn(minOf(from + r, right), right), HarmonicColors.Ink)
 }
 
 /** A dot outside the range. */

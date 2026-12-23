@@ -353,6 +353,9 @@ object Made {
         suggestions = listOf(0 to 450, 1080 to 1440).map { (start, end) -> correction(start, end, 30, 33, correctionSuggested.correctionFactor!!, listOf(fiveTests)) },
     )
 
+    /** A test of each kind: one that counted, one spoiled, and none of the correction factor. */
+    val lastTests = mapOf(Setting.OvernightBasal to LastTest(LocalDate.of(2026, 12, 14), 0.92), Setting.CarbRatio to LastTest(LocalDate.of(2026, 12, 9), null, spoiled = true))
+
     /** No round has counted. */
     val noRounds = TuningState(oneSegment)
 
@@ -396,6 +399,21 @@ object Made {
         analyze = severalMoves.analyze.copy(basal = lockBasal(0..11, 0.85, 0.85, Estimate(0.93, 0.69, 1.17), listOf(.80, .92, 1.07), moves = false)),
     )
 
+    /** An overnight basal of 0.93 give or take [margin] %, from [values], a night each, against [pump]'s rates. */
+    private fun nightsOf(values: List<Double>, margin: Double, pump: List<Int>): Pair<InsightsAnswers, TuningState> {
+        val slots = pump.flatMapIndexed { i, rate -> lockBasal(12 / pump.size * i until 12 / pump.size * (i + 1), rate / 1000.0, rate / 1000.0, Estimate(0.93, 0.93 - 0.93 * margin / 100, 0.93 + 0.93 * margin / 100), values, moves = false) }
+        return threeNights.copy(analyze = threeNights.analyze.copy(basal = slots)) to noRounds.copy(programmed = pump.mapIndexed { i, rate -> ProfileSegment(i * 180, rate, 10_000, 36) })
+    }
+
+    /** Six nights, all in the range, and one rate on the pump. */
+    val sixNights = nightsOf(listOf(.76, .88, .93, .97, 1.04, 1.13), 25.0, listOf(850))
+
+    /** Thirty, eleven of them outside the range and one of those over 60 % off, and two rates. */
+    val thirtyNights = nightsOf(
+        listOf(.31, .52, .66, .71, .75, .79, .82, .84, .86, .87, .89, .90, .91, .92, .93, .94, .95, .96, .98, .99, 1.01, 1.03, 1.05, 1.07, 1.10, 1.14, 1.21, 1.30, 1.44, 1.52),
+        16.0, listOf(800, 950),
+    )
+
     /** [rates] that would have held, a Test night each, on nights with none of the everyday ones. */
     fun testNights(vararg rates: Double) = rates.mapIndexed { i, r -> TuningReading(LocalDateTime.of(2026, 11, 10 + i * 2, 0, 0), r, drift = (r - 0.85) * 40 * 6) }
 
@@ -419,8 +437,9 @@ object Made {
     /** [severalMoves] a day later: each half hour's suggestion is a hair off. */
     val severalMovesNextDay = severalMoves.copy(analyze = severalMoves.analyze.copy(basal = severalMoves.analyze.basal.map { it.copy(recommended = it.recommended!! + 0.002) }))
 
+    private val farTests = tests("Carb-rise tests", 68.0, 71.0, 80.0, 86.0, 92.0, value = "80")
     /** So far off the pump's 36 that its whole range is past the edge. */
-    val pastTheEdge = Estimate(80.0, 70.0, 90.0, margin = 12.5).let { e -> TuningState(lockProfile, e, listOf(fiveTests), listOf(correction(0, 1440, 36, 39, e, listOf(fiveTests))), factorWithoutNights = e) }
+    val pastTheEdge = Estimate(80.0, 70.0, 90.0, margin = 12.5).let { e -> TuningState(lockProfile, e, listOf(farTests), listOf(correction(0, 1440, 36, 39, e, listOf(farTests))), factorWithoutNights = e) }
 
     private val lockCorrections = listOf(
         tests("Carb-rise tests", 43.0, 46.0, 48.0, 50.0, value = "47"), tests("Overnight corrections", 47.0, value = "47").let { o -> o.copy(readings = o.readings.map { it.copy(grams = null, rise = null, from = 236.0, to = 118.0) }) },
