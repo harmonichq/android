@@ -74,7 +74,7 @@ class StatusGlanceTest {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or (if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO)
             this.fontScale = fontScale
         }
-        val shade = context.createConfigurationContext(config)
+        val shade = context.asShade().createConfigurationContext(config)
         val parent = FrameLayout(shade)
         val v = views.apply(shade, parent)
         parent.addView(v)
@@ -100,11 +100,12 @@ class StatusGlanceTest {
     /** The colour an ImageView is tinted, as a filter. */
     private fun View.tint(id: Int) = findViewById<ImageView>(id).colorFilter
 
+    private fun tinted(color: Color) = android.graphics.PorterDuffColorFilter(color.toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+
     /** The number and arrow in [text], on a chip of [chip] or on none. */
     private fun assertNumber(v: View, chip: Color?, text: Color) {
         assertEquals(chip?.toArgb(), v.chip())
-        assertColor(text, v.color(R.id.status_number))
-        assertColor(text, v.color(R.id.status_arrow))
+        assertEquals(tinted(text), v.tint(R.id.status_number))
     }
 
     @Test fun `in range, the number and arrow are plain ink in each theme, with On board`() {
@@ -166,7 +167,7 @@ class StatusGlanceTest {
     @Test fun `with no trend there is no arrow`() {
         val g = glance(one(140, trend = null))
         assertEquals("140", g.title.toString())
-        assertEquals(View.GONE, applied(g).findViewById<View>(R.id.status_arrow).visibility)
+        assertTrue(applied(g).number().width < applied(glance(one(140))).number().width)
     }
 
     @Test fun `with the pump not connected it says so in each theme's ink, and the reading still shows`() {
@@ -237,6 +238,8 @@ class StatusGlanceTest {
         }
     }
 
+    private fun View.number() = (findViewById<ImageView>(R.id.status_number).drawable as BitmapDrawable).bitmap
+
     private fun View.chart() = (findViewById<ImageView>(R.id.status_chart).drawable as BitmapDrawable).bitmap
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE) // so the charts are really drawn and can differ
@@ -264,21 +267,22 @@ class StatusGlanceTest {
             val themed = context.createConfigurationContext(config)
             return g.expanded(themed, g.charts(themed)).apply(themed, FrameLayout(themed))
         }
-        assertColor(CardPalette.Light.ink, builtIn(night = false).color(R.id.status_number))
-        assertColor(CardPalette.Dark.ink, builtIn(night = true).color(R.id.status_number))
+        assertNumber(builtIn(night = false), chip = null, text = CardPalette.Light.ink)
+        assertNumber(builtIn(night = true), chip = null, text = CardPalette.Dark.ink)
     }
 
-    /** The words a person sees: the visible TextViews' text. */
+    /** The words a person sees: the visible TextViews' text, and the number's picture as it is described. */
     private fun View.shownWords(): List<String> = when {
         visibility != View.VISIBLE -> emptyList()
         this is TextView -> listOf(text.toString())
+        id == R.id.status_number -> listOf(contentDescription.toString())
         this is android.view.ViewGroup -> (0 until childCount).flatMap { getChildAt(it).shownWords() }
         else -> emptyList()
     }
 
-    @Test fun `expanded, in range, shows the number, arrow and On board`() {
+    @Test fun `expanded, in range, shows the number and On board`() {
         val v = applied(glance(day(140, Trend.FORTY_FIVE_UP)))
-        assertEquals(listOf("140", " ↗", "On board", "2.45", " U"), v.shownWords())
+        assertEquals(listOf("140", "On board", "2.45", " U"), v.shownWords())
     }
 
     @Test fun `expanded, with no reading, shows No reading under the dashes`() {
@@ -289,7 +293,7 @@ class StatusGlanceTest {
 
     @Test fun `expanded, with the pump not connected, says so in On board's place`() {
         val v = applied(glance(connected = false))
-        assertEquals(listOf("140", " ↗", "Pump not connected"), v.shownWords())
+        assertEquals(listOf("140", "Pump not connected"), v.shownWords())
     }
 
     @Test fun `expanded, the chart is described as Now's chart is`() {
@@ -324,7 +328,7 @@ class StatusGlanceTest {
         val g = glance(day(140, Trend.FORTY_FIVE_UP))
         for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
             val v = collapsed(g, night)
-            assertEquals(listOf("140", " ↗"), v.shownWords())
+            assertEquals(listOf("140"), v.shownWords())
             assertNumber(v, chip = null, text = palette.ink)
             assertEquals("Glucose, 3 hours", v.findViewById<ImageView>(R.id.status_chart).contentDescription)
         }
@@ -357,7 +361,7 @@ class StatusGlanceTest {
     @Test fun `collapsed, with the pump not connected, says so under the number in each theme's ink`() {
         for ((night, palette) in listOf(false to CardPalette.Light, true to CardPalette.Dark)) {
             val v = collapsed(glance(connected = false), night)
-            assertEquals(listOf("140", " ↗", "Pump not connected"), v.shownWords())
+            assertEquals(listOf("140", "Pump not connected"), v.shownWords())
             assertColor(palette.ink, v.color(R.id.status_not_connected))
         }
     }
@@ -427,7 +431,7 @@ class StatusGlanceTest {
 
     @Test fun `collapsed, at larger font sizes the warning yields to the number, and still shows expanded`() {
         val v = collapsed(glance(one(250), connected = false), fontScale = 1.3f)
-        assertEquals(listOf("250", " →"), v.shownWords())
+        assertEquals(listOf("250"), v.shownWords())
         assertTrue(applied(glance(one(250), connected = false)).shownWords().contains("Pump not connected"))
     }
 
@@ -459,13 +463,13 @@ class StatusGlanceTest {
             val themed = context.createConfigurationContext(config)
             return g.collapsed(themed, g.charts(themed)).apply(themed, FrameLayout(themed))
         }
-        assertColor(CardPalette.Light.ink, builtIn(glance(one(140)), night = false).color(R.id.status_number))
-        assertColor(CardPalette.Dark.ink, builtIn(glance(one(140)), night = true).color(R.id.status_number))
+        assertNumber(builtIn(glance(one(140)), night = false), chip = null, text = CardPalette.Light.ink)
+        assertNumber(builtIn(glance(one(140)), night = true), chip = null, text = CardPalette.Dark.ink)
         assertNumber(builtIn(glance(one(250)), night = false), chip = CardPalette.HighChip, text = CardPalette.OnHighChip)
     }
 
     @Test fun `the warning words' dot is the palette's warning yellow, collapsed and expanded`() {
-        val expected = android.graphics.PorterDuffColorFilter(CardPalette.Warning.toArgb(), android.graphics.PorterDuff.Mode.SRC_ATOP)
+        val expected = tinted(CardPalette.Warning)
         for (v in listOf(collapsed(glance(connected = false)), applied(glance(connected = false)))) {
             assertEquals(expected, v.tint(R.id.status_not_connected_dot))
         }
@@ -481,15 +485,37 @@ class StatusGlanceTest {
             for (g in listOf(glance(one(250), connected = false), glance(day(140, Trend.FORTY_FIVE_UP), connected = false), glance(one(250), onBoard = 13.25))) {
                 // 291 dp: the content width the emulator gave the expanded card.
                 val v = applied(g, fontScale = scale, widthDp = 291)
-                for (id in listOf(R.id.status_number, R.id.status_arrow)) {
-                    val text = v.findViewById<TextView>(id)
-                    val needs = kotlin.math.ceil(text.paint.measureText(text.text.toString())).toInt() + text.paddingLeft + text.paddingRight
-                    assertTrue("at $scale ${context.resources.getResourceEntryName(id)} is ${text.width} px of $needs", text.width >= needs)
-                }
+                val shown = v.findViewById<View>(R.id.status_number).width
+                assertTrue("at $scale the number is $shown px of ${v.number().width}", shown >= v.number().width)
                 assertEquals("at $scale", emptyList<String>(), cutOff(v as android.view.ViewGroup))
             }
         }
         // At the usual size the warning is one line.
         assertEquals(1, applied(glance(one(140), connected = false), widthDp = 291).findViewById<TextView>(R.id.status_not_connected).lineCount)
+    }
+
+    /** What [v] draws on a dark card. */
+    private fun drawn(v: View): android.graphics.Bitmap {
+        val bitmap = android.graphics.Bitmap.createBitmap(v.width, v.height, android.graphics.Bitmap.Config.ARGB_8888)
+        v.draw(android.graphics.Canvas(bitmap))
+        return bitmap
+    }
+
+    // On his phone the number showed in the system's thin font, though the layout named Inter.
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // really drawn
+    @Test fun `the number and arrow draw the same where the app's fonts are not loaded, as in the shade`() {
+        val g = glance(day(140, Trend.FORTY_FIVE_DOWN))
+        val charts = g.charts(context)
+        for (views in listOf(g.collapsed(context, charts), g.expanded(context, charts))) {
+            val (app, shade) = listOf(context, context.asShade()).map { at ->
+                val parent = FrameLayout(at)
+                val v = views.apply(at, parent)
+                val any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                v.measure(any, any)
+                v.layout(0, 0, v.measuredWidth, v.measuredHeight)
+                drawn(v.findViewById(R.id.status_reading))
+            }
+            assertTrue("drawn differently in the shade", app.sameAs(shade))
+        }
     }
 }

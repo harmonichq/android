@@ -4,6 +4,8 @@
     when it is, beside a sparkline of the same hours as the expanded chart (docs/design/harmonic-app.md,
     Notification chart). Android gives a decorated custom view 48 dp collapsed, so the row is 48 dp;
     the words fill its height and centre in it, and the sparkline keeps at least 48 dp of width.
+    The number and arrow are a picture (StatusNumber), and the words are in the phone's font: Android
+    draws these views without the app's fonts.
     The ids are the expanded view's, set by the same code (StatusGlance).
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -25,25 +27,10 @@
             android:layout_height="wrap_content"
             android:orientation="horizontal">
 
-            <TextView
+            <ImageView
                 android:id="@+id/status_number"
                 android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter_semibold"
-                android:includeFontPadding="false"
-                android:letterSpacing="-0.02"
-                android:maxLines="1"
-                android:textSize="24sp" />
-
-            <TextView
-                android:id="@+id/status_arrow"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/inter_semibold"
-                android:importantForAccessibility="no"
-                android:includeFontPadding="false"
-                android:maxLines="1"
-                android:textSize="24sp" />
+                android:layout_height="wrap_content" />
         </LinearLayout>
 
         <LinearLayout
@@ -95,7 +82,7 @@
                     android:id="@+id/status_no_reading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/inter_medium"
+                    android:fontFamily="sans-serif-medium"
                     android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textSize="12sp" />
@@ -124,7 +111,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
-                android:fontFamily="@font/inter_medium"
+                android:fontFamily="sans-serif-medium"
                 android:includeFontPadding="false"
                 android:maxLines="1"
                 android:maxWidth="120dp"
