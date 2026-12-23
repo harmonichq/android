@@ -22,7 +22,7 @@ Times: Python on Android has no zone database, so `zoneinfo` cannot load the pum
 
 The phone's readings (Dexcom's, or the pump's own as they arrive) go in through `upsert_cgm` wherever the pump's history has no reading of the same moment, and a pump reading replaces the phone's copy of it (amended 2026-12-17 and 2026-12-22, below).
 
-`HarmonicData.start`, called from `CommService`, writes both every five minutes. Pump history is written a week at a time, each week with the day before it, so a delivery's length is never cut at a week's edge. The bolus requests of one day more go with it, so a bolus always meets its request (#170). Each pass writes every record ControlX2 stored since the pass before, whatever its pump time (amended 2026-12-17, below). The parts of a pass (pump history, then Dexcom's readings, then the pump's settings) do not depend on each other: one that fails is logged and tried again at the next pass (#183).
+`HarmonicData.start`, called from `CommService`, writes both every five minutes. Pump history is written a week at a time, each week with the day before it, so a delivery's length is never cut at a week's edge. The bolus requests of one day more go with it, so a bolus always meets its request (#170). Boluses that lost theirs before that get them back once, from the pump history on the phone, after the first sync that reads all of it. Each pass writes every record ControlX2 stored since the pass before, whatever its pump time (amended 2026-12-17, below). The parts of a pass (pump history, then Dexcom's readings, then the pump's settings) do not depend on each other: one that fails is logged and tried again at the next pass (#183).
 
 ## The pump's settings (issue #58)
 

@@ -4,6 +4,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.BolusRequests
+import com.harmonichq.clock.PumpClock
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
@@ -36,6 +37,9 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
+import java.time.ZoneId
+import java.util.TimeZone
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -85,12 +89,17 @@ class ControlX2NowTest {
     private var keepFails = false
 
     private var roundRuns = false
+    private var pumpClock: PumpClock? = null
+    private val phoneZone = TimeZone.getDefault()
+
+    @After
+    fun zoneBack() = TimeZone.setDefault(phoneZone)
 
     private val now by lazy {
         ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
             harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
-            roundRuns = { roundRuns }, carbsLeft = { carbsLeft })
+            roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) })
     }
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and 0.60 U still needed, from 212 going down to 168, with 1.12 U acting and 12 g on board. */
@@ -581,5 +590,41 @@ class ControlX2NowTest {
         HarmonicSuggestions.Settings(context).apply { turnBoluses(false); turnForecast(true) }
         assertEquals(listOf(false, true, true), settings().run { listOf(boluses, carbs, forecast) })
         prefs.edit().clear().apply()
+    }
+
+    /** F23: the chart's clock times are the phone's, whatever zone Now started in. */
+    @Test
+    fun theChartFollowsThePhonesZone() {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Phoenix"))
+        now.refresh()
+        assertEquals(ZoneId.of("America/Phoenix"), now.state.zone)
+
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        now.refresh()
+
+        assertEquals(ZoneId.of("America/New_York"), now.state.zone)
+    }
+
+    /** F23: started again after the phone moved, the chart has the bolus and the basal where they were. */
+    @Test
+    fun theChartsBolusesAndBasalStayBesideTheirGlucoseAfterAMoveEast() = theChartKeepsItsPlacesAfterAMoveTo("America/New_York")
+
+    @Test
+    fun theChartsBolusesAndBasalStayBesideTheirGlucoseAfterAMoveWest() = theChartKeepsItsPlacesAfterAMoveTo("Pacific/Honolulu")
+
+    private fun theChartKeepsItsPlacesAfterAMoveTo(zone: String) {
+        val real = Instant.ofEpochMilli(clockMs)
+        val pump = { at: Instant -> at.epochSecond - 7 * 3600 - 1199145600L }
+        val home = (-600L..-4 step 5).fold(PumpClock.unmeasured(ZoneId.of("America/Phoenix"))) { c, m -> real.plusSeconds(60 * m).let { c.measured(pump(it), it) } }
+        pumpClock = PumpClock.decode(ZoneId.of(zone), home.encode()).measured(pump(real), real)
+        val bolus = real.minusSeconds(1800)
+        val basal = real.minusSeconds(600)
+
+        now
+        history.value = listOf(basalLog(pump(basal), 800), bolusLog(pump(bolus), delivered = 3_200))
+        await { now.state.boluses.isNotEmpty() }
+
+        assertEquals(listOf(DeliveredBolus(7, 3_200, bolus.toEpochMilli())), now.state.boluses)
+        assertEquals(listOf(BasalStep(basal.toEpochMilli(), 0.8)), now.state.basal)
     }
 }

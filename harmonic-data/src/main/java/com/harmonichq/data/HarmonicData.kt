@@ -161,6 +161,7 @@ object HarmonicData {
                         }
                     }
                 }
+                step("bolus repair") { pumpSid()?.let { repairBoluses(app, historyLogRepo, it) } }
                 // After the pump's readings, which Dexcom's give way to.
                 step("glucose") { syncGlucose(app) }
                 // Last: with the pump away the read waits a minute for it, then fails.
@@ -297,12 +298,7 @@ object HarmonicData {
 
     private suspend fun syncPumpHistory(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
         val prefs = prefs(context)
-        val sync = PumpHistorySync(object : PumpHistorySync.Log {
-            override suspend fun addedAfter(addedAfterMs: Long) = repo.getItemsForTypesAddedAfter(pumpSid, PumpEvents.TYPE_IDS,
-                LocalDateTime.ofInstant(Instant.ofEpochMilli(addedAfterMs), ZoneId.systemDefault())).first()
-            override suspend fun since(pumpTimeSec: Long) =
-                repo.getItemsForTypesSince(pumpSid, PumpEvents.TYPE_IDS, pumpTimeSec.coerceAtLeast(0)).first()
-        }) { window ->
+        val sync = PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.TYPE_IDS)) { window ->
             val written = feed(context).callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context)))
             Timber.i("HarmonicData: pump history %s", written)
             val rows = JSONObject(written.toString())
@@ -315,6 +311,29 @@ object HarmonicData {
         if (wanted >= 0 && (repo.getOldest(pumpSid).first()?.seqId ?: Long.MAX_VALUE) <= wanted + 1) {
             prefs.edit().remove(MOVED_THROUGH_SEQ).apply()
         }
+    }
+
+    /**
+     * Once: boluses that lost their carbs and settings (#170) get them back from ControlX2's history log.
+     * It waits for [pumpHistoryReady], so a log that could not be opened does not count as done.
+     */
+    private suspend fun repairBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
+        val prefs = prefs(context)
+        if (prefs.getBoolean(BOLUSES_REPAIRED, false) || !pumpHistoryReady) return
+        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window ->
+            val repaired = feed(context).callAttr("repair_boluses", storeFile(context).path, pumpZone(), records(window, pumpClock(context))).toInt()
+            Timber.i("HarmonicData: %s boluses repaired", repaired)
+            if (repaired > 0) wrote()
+        }.pass(0)
+        // Still so: the log could have been lost while it was read.
+        if (pumpHistoryReady) prefs.edit().putBoolean(BOLUSES_REPAIRED, true).apply()
+    }
+
+    private fun historyLog(repo: HistoryLogRepo, pumpSid: Int, types: List<Int>) = object : PumpHistorySync.Log {
+        override suspend fun addedAfter(addedAfterMs: Long) = repo.getItemsForTypesAddedAfter(pumpSid, types,
+            LocalDateTime.ofInstant(Instant.ofEpochMilli(addedAfterMs), ZoneId.systemDefault())).first()
+        override suspend fun since(pumpTimeSec: Long) =
+            repo.getItemsForTypesSince(pumpSid, types, pumpTimeSec.coerceAtLeast(0)).first()
     }
 
     /** Record the pump's settings hourly and on a change, as the website's fetch did. */
@@ -423,6 +442,7 @@ object HarmonicData {
     private const val PUMP_ADDED_THROUGH = "pumpAddedThroughMs"
     private const val MOVED_THROUGH_SEQ = "movedThroughSeq"
     private const val DEXCOM_APART = "dexcomApart"
+    private const val BOLUSES_REPAIRED = "bolusesRepaired"
 
     /** The engine has been handed what [Glucose.after] gave up to this mark. */
     private const val GLUCOSE_MARK = "glucoseMark"

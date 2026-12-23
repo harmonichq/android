@@ -40,7 +40,10 @@ object PumpEvents {
     val TYPE_IDS: List<Int> = listOf(279, 256, 399, 372, 16, 20, 64, 65, 66, 33, 61, 63, 11, 229)
 
     /** Of those, a bolus's three request records. The engine reads them only together with its completion. */
-    val BOLUS_REQUEST_TYPE_IDS: Set<Int> = setOf(64, 65, 66)
+    val BOLUS_REQUEST_TYPE_IDS: List<Int> = listOf(64, 65, 66)
+
+    /** A bolus's requests and its completion. */
+    val BOLUS_TYPE_IDS: List<Int> = BOLUS_REQUEST_TYPE_IDS + 20
 
     /**
      * The record for one pump event: `name`, `seqNum`, `pumpTimeSec` (seconds since 2008 on
