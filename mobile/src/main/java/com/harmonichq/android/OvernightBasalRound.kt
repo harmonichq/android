@@ -129,7 +129,7 @@ class OvernightBasalRound internal constructor(
     }
 
     /** What [follow] does, with no service: [lookOnScreen]. */
-    internal suspend fun followOnScreen() = lookOnScreen(outside.onScreen, held = { night != null }) { attempt { look() } }
+    internal suspend fun followOnScreen() = lookOnScreen(outside.onScreen, held = { night != null }) { attempt { look() } && read }
 
     private val said = Channel<Unit>(Channel.CONFLATED)
 
@@ -233,11 +233,14 @@ class OvernightBasalRound internal constructor(
 
     /** What the last look saw, for [show]. */
     private var points = emptyList<OvernightBasal.Point>()
+    /** Whether it could read them. */
+    private var read = true
     /** Whether he is asked aloud to turn Control-IQ on. */
     private var aloud = false
 
-    /** Moves the night on as far as it goes now. */
+    /** Moves the night on as far as it goes now. Readings it could not read are read at a later look: it is shown and ends all the same, for Control-IQ may be off. */
     private suspend fun step() {
+        read = true
         val now = clock()
         atApp.look()
         var n = night ?: return
@@ -274,11 +277,11 @@ class OvernightBasalRound internal constructor(
     /** Steps 2 and 3: ends the round at 6 AM, and works out what it came to once it is settled. */
     private suspend fun running(n: Night, now: Instant): Round? {
         val at = round() ?: return null
-        points = withContext(Dispatchers.IO) { outside.round.app.feed.since(at.startedAt.toEpochMilli()) }.map { OvernightBasal.Point(Instant.ofEpochMilli(it.timeMs), it.mgdl?.toDouble()) }
+        read = attempt { points = withContext(Dispatchers.IO) { outside.round.app.feed.since(at.startedAt.toEpochMilli()) }.map { OvernightBasal.Point(Instant.ofEpochMilli(it.timeMs), it.mgdl?.toDouble()) } }
         if (now >= n.morning && !at.settled && (at.ending == null || at.ending.at > n.morning)) rounds.finish(at.id, n.morning)
         val round = round()!!
         // What cannot be read now is read at a later look: Control-IQ is asked for meanwhile.
-        if (round.settled && n.found == null) attempt { keep(n.copy(found = withContext(Dispatchers.IO) { found(n, round) })) }
+        if (round.settled && n.found == null && read) attempt { keep(n.copy(found = withContext(Dispatchers.IO) { found(n, round) })) }
         return round
     }
 

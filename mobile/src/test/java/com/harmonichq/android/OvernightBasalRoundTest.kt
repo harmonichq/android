@@ -113,6 +113,8 @@ class OvernightBasalRoundTest {
     private var correctionFactor: Double? = 40.0
     private var basalFails = false
     private var feedFails = false
+    /** The pump's history cannot be read. */
+    private var historyFails = false
     private val pumpX2Log = PumpX2Log()
     private val asked = mutableListOf<String>()
 
@@ -261,11 +263,12 @@ class OvernightBasalRoundTest {
     private val OvernightNow.progress get() = notes.joinToString(" · ") { it.words }
     private fun start() = runBlocking { night.start() }
     private fun inTheWay() = runBlocking { night.check(); night.state.check!!.inTheWay }
-    private fun did(what: () -> Unit) { what(); ShadowLooper.idleMainLooper(); look() }
+    private fun did(what: () -> Unit) { orWithout { what(); ShadowLooper.idleMainLooper() }; look() }
+    private fun orWithout(then: () -> Unit) = if (historyFails) withoutHistory(app, then) else then()
     private fun asks() = did { night.askAtBedtime(true) }
 
     /** The round's own look, as [TuningRounds.follow] has it, then the night's. */
-    private fun look() {
+    private fun look() = orWithout {
         runBlocking { rounds.takeOutCarbs() }
         val after = CoroutineScope(Dispatchers.Main).launch { night.look() }
         val end = System.nanoTime() + 10_000_000_000
@@ -1081,6 +1084,39 @@ class OvernightBasalRoundTest {
         }
     }
 
+    /** Control-IQ may be off: nothing that cannot be read takes the night off Now, or keeps it from its last step. */
+    @Test
+    fun `with the readings or the history not readable, it is on Now after a restart and still ends`() {
+        val fails = mapOf("readings" to { on: Boolean -> feedFails = on }, "history" to { on: Boolean -> historyFails = on })
+        val pump = mapOf("On" to { pumpSays = true }, "Off" to { pumpSays = false }, "no answer" to { pumpSays = null })
+        val ends = listOf<Triple<String, Boolean, () -> Unit>>(
+            Triple("X at step 1", false) { did(night::end) }, Triple("carbs at step 1", false) { logs(); look() }, Triple("3 AM", false) { now = at(3); look() },
+            Triple("X at step 2", true) { did(night::end) }, Triple("carbs at step 2", true) { logs(); look() }, Triple("6 AM", true) { now = at(6); look() },
+        )
+        for ((what, fail) in fails) for ((says, set) in pump) for ((way, waits, end) in ends) {
+            val name = "$way, $says, no $what"
+            if (waits) waiting() else assertTrue(start())
+            if (way == "3 AM") until(at(2, 55)); if (way == "6 AM") until(at(5, 55))
+            fail(true)
+            inApp(restarted = true) {
+                answers(); look()
+                asksFor(name, if (waits) OvernightStep.Morning else OvernightStep.ControlIqOff)
+                set(); end()
+                now += Duration.ofSeconds(10); answers(); look()
+                if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
+                asksFor("$name, ended", if (says == "On") null else OvernightStep.ControlIqOn)
+            }
+            fail(false)
+            again()
+        }
+        waiting(); until(at(5, 55)); feedFails = true
+        until(at(6, 5)); fetch()
+        assertEquals("Turn Control-IQ on", card!!.says)
+        assertFalse("not worked out from readings it does not have", report!!.ready)
+        feedFails = false; look()
+        assertNotNull(report!!.measured)
+    }
+
     /** With the service not running, as without the phone's Bluetooth permission, nothing else would look. */
     @Test
     fun `the app opened again shows the round at once, with no service`() {
@@ -1101,10 +1137,10 @@ class OvernightBasalRoundTest {
         val following = CoroutineScope(Dispatchers.Main).launch { night.followOnScreen() }
         try {
             minute()
-            assertNull(card)
+            assertEquals("1 of 6 h", card!!.progress)
             feedFails = false
             minute()
-            assertEquals("1 of 6 h", card!!.progress.substringBefore(" ·"))
+            assertEquals("the drift too", "1 of 6 h · Drift 0 mg/dL", card!!.progress)
             now = at(2, 1); minute()
             assertEquals("not on screen", "1 of 6 h", card!!.progress.substringBefore(" ·"))
             onScreen.value = true; minute()

@@ -164,7 +164,7 @@ class CarbRiseTest internal constructor(
     }
 
     /** What [follow] does, with no service: [lookOnScreen]. */
-    internal suspend fun followOnScreen() = lookOnScreen(HarmonicData.onScreen, held = { test != null }) { attempt { look() } }
+    internal suspend fun followOnScreen() = lookOnScreen(HarmonicData.onScreen, held = { test != null }) { attempt { look() } && read }
 
     private val said = Channel<Unit>(Channel.CONFLATED)
 
@@ -325,9 +325,15 @@ class CarbRiseTest internal constructor(
 
     /** What the last look saw, for [show]. */
     private var points = emptyList<CarbRise.Point>()
+    /** Whether it could read all it goes by. */
+    private var read = true
 
-    /** Moves the test on as far as it goes now. */
+    /**
+     * Moves the test on as far as it goes now. What it could not read is read at a later look: the test is shown and ends all the same, for Control-IQ
+     * may be off. Meanwhile it does not ask him to eat, and has no report.
+     */
     private suspend fun step() {
+        read = true
         var t = test ?: return
         val now = clock()
         if (t.roundId == null && t.endedAt == null) {
@@ -346,13 +352,18 @@ class CarbRiseTest internal constructor(
         }
         var round = round()
         if (round != null) {
-            points = withContext(Dispatchers.IO) { outside.feed.since(round!!.startedAt.toEpochMilli()) }.map(::point)
+            val from = round.startedAt
+            read = attempt { points = withContext(Dispatchers.IO) { outside.feed.since(from.toEpochMilli()) }.map(::point) }
             round.ownCarbs.firstOrNull()?.takeIf { !round!!.settled }?.let { carbs ->
-                (if (t.notFlat) carbs.at else CarbRise.finished(points, t.eaten(carbs), now))?.takeIf { round!!.ending == null || it < round!!.ending!!.at }?.let { rounds.finish(round!!.id, it) }
+                (if (t.notFlat) carbs.at else CarbRise.finished(if (read) points else emptyList(), t.eaten(carbs), now))?.takeIf { round!!.ending == null || it < round!!.ending!!.at }?.let { rounds.finish(round!!.id, it) }
                 round = round()
             }
-            if (round!!.ending == null) t = running(t, round!!, now)
-            if (t.carbRatio == null) round!!.ownCarbs.firstOrNull()?.let { t = t.copy(carbRatio = withContext(Dispatchers.IO) { outside.carbRatio(it.at) }) }
+            if (round!!.ending == null) {
+                // A bolus or carbs since can be there and not be seen.
+                if (round!!.ownCarbs.isEmpty()) read = attempt { rounds.boluses(from); rounds.carbs(from) } && read
+                t = running(t, round!!, now)
+            }
+            if (t.carbRatio == null) round!!.ownCarbs.firstOrNull()?.let { read = attempt { t = t.copy(carbRatio = withContext(Dispatchers.IO) { outside.carbRatio(it.at) }) } && read }
         }
         // Its start was lost with the phone's power: nothing can say what became of it, and Control-IQ is still off.
         if (t.roundId != null && round == null && t.endedAt == null) t = t.copy(endedAt = now)
@@ -370,7 +381,7 @@ class CarbRiseTest internal constructor(
         val riseAt = t.riseAt ?: t.saidEatAt?.let { said -> CarbRise.riseBegan(points.filter { it.at >= said }) }
         val flat = CarbRise.flatSince(points, now)
         // What is not known is not safe.
-        val safe = !steadyIsOver(now) && outside.carbsAsked() == 0 && outside.bolusUnderWay() == false &&
+        val safe = read && !steadyIsOver(now) && outside.carbsAsked() == 0 && outside.bolusUnderWay() == false &&
             outside.connected() && controlIq.status().state == ControlIqWatch.State.OFF
         val flatEnough = flat != null && CarbRise.minutes(flat, points.last().at) >= CarbRise.FLAT_FOR.toMinutes() && CarbRise.isSteady(points)
         return if (riseAt != null || safe && (t.step != RoundStep.Flat || flatEnough)) {
@@ -448,8 +459,8 @@ class CarbRiseTest internal constructor(
         val t = test ?: return null
         if (round.ending == null || endedAsItStarted(round)) return null
         val verdict = round.verdict
-        // The pump's history is still to be read.
-        if (!round.settled) return RoundReport(ready = false)
+        // The pump's history is still to be read, or the readings are.
+        if (!round.settled || !read) return RoundReport(ready = false, answered = verdict != null)
         val by = (verdict as? Verdict.Spoiled)?.by ?: spoiledBy(round)
         val mine = if (by == null) reading(round) else null
         val others = rounds.record.value.readings(TuningSetting.CORRECTION_FACTOR).filter { it.counted && it.roundId != round.id }

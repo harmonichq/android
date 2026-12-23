@@ -457,7 +457,7 @@ Does not exist yet:
 Unsettled: nothing. Amendments has what (b) settled.
 
 ### (c) The carb-ratio round, and the held-back band (#224)
-Built, with its place on Now. While step 3 asks for the round's bolus, neither the Bolus button nor its panel says Ends round; the panel does once Pre-bolus is on, which ends it. (design) Where step 3 waits as the app starts again and glucose cannot be read, it goes back to step 2. (design)
+Built, with its place on Now. While step 3 asks for the round's bolus, neither the Bolus button nor its panel says Ends round; the panel does once Pre-bolus is on, which ends it. (design)
 
 Depends on: (a), (b) for the shared round, and now.md.
 

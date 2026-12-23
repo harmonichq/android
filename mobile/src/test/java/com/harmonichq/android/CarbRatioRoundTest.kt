@@ -36,7 +36,6 @@ import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
-import com.jwoglom.controlx2.db.historylog.HistoryLogTable
 import com.jwoglom.controlx2.db.historylog.itemLruCache
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
@@ -249,13 +248,7 @@ class CarbRatioRoundTest {
     private fun did(what: () -> Unit) { what(); ShadowLooper.idleMainLooper(); look() }
 
     /** The round's own look, as [TuningRounds.follow] has it, then this one's. */
-    private fun look() = if (bolusesFail) without { looks() } else looks()
-
-    private fun without(then: () -> Unit) {
-        val db = HistoryLogDatabase.getDatabase(app).openHelper.writableDatabase
-        db.execSQL("alter table $HistoryLogTable rename to away")
-        try { then() } finally { db.execSQL("alter table away rename to $HistoryLogTable") }
-    }
+    private fun look() = if (bolusesFail) withoutHistory(app) { looks() } else looks()
 
     private fun looks() {
         runBlocking { rounds.takeOutCarbs() }
