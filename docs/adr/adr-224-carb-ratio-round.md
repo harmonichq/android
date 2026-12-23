@@ -23,7 +23,7 @@ A ratio that reads too strong means too much insulin at every meal. So each choi
 
 The correction factor is the measured one or, with none, the pump's at that hour. The units are what the pump says it delivered, never what was asked for.
 
-**A change worth more than half of the bolus** does not count. The correction factor turns the change into units, so its error comes in with the change; half bounds it.
+**A change worth more than half of the bolus** does not count. The correction factor turns the change into units, so its error comes in with the change; half bounds it, as under Limits.
 
 **The app names no dose.** It asks for a bolus with the grams, and records what he gives.
 
@@ -59,7 +59,16 @@ Each of these can still read a stronger ratio than is true. The examples are mad
 
 * **More eaten than the round asked for, and answered No.** 25 g for 20 g reads 25 % too strong. The report asks each time.
 * **Carbs before Start that he never logs.** The same, by how much of them is still to act.
-* **A wrong correction factor.** When glucose ends higher, one that is too low; when it ends lower, one that is too high. With 2 U and a change worth half of it, 17 % wrong gives a ratio up to 7 % too strong and 34 % wrong up to 17 %. The band's widening covers both.
+* **A wrong correction factor.** When glucose ends higher, one that is too low; when it ends lower, one that is too high. With 2 U, how much too strong the ratio reads:
+
+  | The change is worth | Ended higher, factor 17 % off | 34 % off | Ended lower, 17 % off | 34 % off |
+  | --- | --- | --- | --- | --- |
+  | 0.25 U | 2 % | 4 % | 3 % | 5 % |
+  | 0.5 U | 4 % | 7 % | 6 % | 13 % |
+  | 1 U, the most that counts | 6 % | 13 % | 22 % | 57 % |
+
+  So it is large only when glucose ends far lower. Such a round still reads a weaker ratio than the one he gave, only not weak enough, and the band's widening does not cover the last figure. No suggestion rests on it: tests make none, and none shows while the factor is looser than ±10 %.
+* **A round that ends lower by more than half of the bolus is not counted,** so what it says for a weaker ratio is lost. A smaller limit would lose more of those, which is why the falls have none of their own.
 * **Basal Control-IQ cut before it was off,** for up to 15 minutes in the 2 hours before. At 0.8 U/h that is 0.2 U, a tenth of a 2 U bolus. Much of it shows as a rise before the bolus and is taken off.
 * **Still falling at 3 hours,** by up to 10 mg/dL in the last half hour, which is flat. At 40 mg/dL a unit, 10 more is 0.25 U, an eighth of 2 U.
 * **A sensor that reads low at the bolus,** or high at the end: 10 mg/dL is the same eighth. It goes either way by chance, and is what ± 34 % is for.

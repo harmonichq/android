@@ -143,7 +143,7 @@ class CarbRatioRoundTest {
                 CarbRiseTest.Sources(
                     feed, { connected }, { bolusUnderWay }, { carbsAsked }, { placeTaken }, { onBoard },
                     history = { SuggestionInputs(it, emptyList(), emptyList(), emptyList(), eaten, PumpProfile(listOf(ProfileSegment(0, 0.85, 40.0, 10.0, 110.0))), SuggestionLimits(10.0)) },
-                    carbRatio = { 10.0 }, endSuggestion = { suggestionsEnded++ }, plusMinus = { null },
+                    carbRatio = { 10.0 }, endSuggestion = { suggestionsEnded++ }, estimate = { null },
                 ),
                 pumpClock = { HarmonicData.pumpClock(app) }, preBolusPending = { preBolus }, otherRound = { otherRound },
                 basal = { from, until -> if (basalFails) error("made up") else own.round.basal(from, until) }, correctionFactor = { correctionFactor },
