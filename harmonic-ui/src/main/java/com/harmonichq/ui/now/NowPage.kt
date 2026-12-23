@@ -1,5 +1,11 @@
 package com.harmonichq.ui.now
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +28,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
@@ -29,7 +36,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.TextButton
@@ -42,6 +48,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
@@ -294,9 +301,30 @@ private fun GoingOut(part: Part.GoingOut) {
             )
         }
         if (part.going == Going.Delivering) {
-            LinearProgressIndicator(Modifier.padding(top = 6.dp).fillMaxWidth().height(8.dp), color = HarmonicColors.Primary, trackColor = HarmonicColors.Rule)
+            Gliding(Modifier.padding(top = 6.dp).fillMaxWidth().height(8.dp))
         }
     }
+}
+
+/**
+ * A segment a third of its track long, gliding right at one speed without a break: what leaves at the
+ * right edge enters at the left in the same frame.
+ */
+@Composable
+private fun Gliding(modifier: Modifier) {
+    val at by rememberInfiniteTransition(label = "gliding").animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_500, easing = LinearEasing), RepeatMode.Restart),
+        label = "at",
+    )
+    Box(
+        modifier.progressSemantics().clip(RoundedCornerShape(4.dp)).background(HarmonicColors.Rule).drawBehind {
+            val segment = Size(size.width / 3, size.height)
+            for (left in listOf(at * size.width, (at - 1) * size.width)) {
+                drawRoundRect(HarmonicColors.Primary, Offset(left, 0f), segment, CornerRadius(size.height / 2))
+            }
+        },
+    )
 }
 
 /** X left this bar above the buttons: "Pre-bolus ended" and Undo, for [NowPanels.UNDO_FOR_MS]. */

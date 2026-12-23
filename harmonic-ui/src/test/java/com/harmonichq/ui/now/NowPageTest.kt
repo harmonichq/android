@@ -1,6 +1,8 @@
 package com.harmonichq.ui.now
 
 import com.harmonichq.ui.assertNoAutofillFields
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.getValue
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assert
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.test.assertIsDisplayed
@@ -47,6 +50,7 @@ import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.LastBolus
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
+import com.harmonichq.ui.theme.HarmonicColors
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -54,6 +58,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
@@ -340,6 +346,39 @@ class NowPageTest {
         rule.onNodeWithText("Try again").performClick()
         rule.waitForIdle()
         assertEquals(listOf("cancel b7", "cancel b7"), link.sent)
+    }
+
+    /** Each frame of more than a whole loop moves the bar's one segment on by the same distance, off the right edge and in at the left. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theBarOfADeliveringBolusNeverStops() {
+        rule.mainClock.autoAdvance = false
+        open(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.SENT, running = true)))
+        rule.mainClock.advanceTimeBy(700)
+        val width = barPixels().size
+        val fronts = List(110) {
+            rule.mainClock.advanceTimeByFrame()
+            val lit = barPixels()
+            assertEquals("a third of the track is lit", width / 3f, lit.count { it }.toFloat(), 2f)
+            // One segment, counting the right edge as joined to the left.
+            lit.indices.single { lit[it] && !lit[(it + 1) % width] }
+        }
+        val steps = fronts.zipWithNext { from, to -> (to - from + width) % width }
+        assertTrue("moves on at every frame: $steps", steps.all { it in 1..width / 20 })
+        assertTrue("at one speed: $steps", steps.max() - steps.min() <= 2)
+        assertTrue("through a whole loop", steps.sum() > width)
+        assertTrue("enters at the left", fronts.zipWithNext().any { (from, to) -> to < from })
+    }
+
+    /** Along the middle of the bar as drawn, which pixels the segment covers. */
+    private fun barPixels(): List<Boolean> {
+        val bar = moving.fetchSemanticsNode().boundsInWindow
+        val window = rule.activity.window.decorView
+        val drawn = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { window.draw(Canvas(drawn)) }
+        // Its rounded ends are blended with the track: a pixel is the segment's when it is nearer its blue.
+        val between = (HarmonicColors.Primary.blue + HarmonicColors.Rule.blue) / 2
+        return (bar.left.roundToInt() until bar.right.roundToInt()).map { Color(drawn.getPixel(it, bar.center.y.roundToInt())).blue > between }
     }
 
     /** After a cancel with no answer the pump may or may not still be delivering: the card does not say it is. */
