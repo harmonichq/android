@@ -96,8 +96,12 @@ Only one full suite runs at a time, and you say whose turn it is.
 
 It has 16 GB of memory, which runs out before the processor does. Look at swap
 (`sysctl vm.swapusage`), idle Gradle and Kotlin daemons, and emulators. Stop a process only when
-nothing is connected to it and no session is using it. Archive a session once its work is merged and
-it has nothing left to do. Leave other projects' sessions alone.
+nothing is connected to it and no session is using it.
+
+Archive a session you started, without asking, once its pull request is merged, the build with it has
+started cleanly on Connor's phone, and it has nothing left to do. Work that never reaches the phone
+needs only the merge. First copy out anything in its worktree that Git ignores and is still wanted,
+such as a design page: archiving can delete it. Leave Connor's own and other projects' sessions alone.
 
 ## Reports from other sessions
 
