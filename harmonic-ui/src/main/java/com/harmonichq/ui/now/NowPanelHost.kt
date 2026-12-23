@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,10 +38,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -111,6 +115,7 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
         warning = round?.warning?.takeIf { !round.running && (shown == Step.Enter || shown == Step.Compare) },
         note = ENDS_ROUND.takeIf { round != null && if (shown == Step.Log || kind == Kind.PreBolus) round.running else round.bolusEnds },
+        scrolls = shown == Step.Compare,
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)
@@ -227,7 +232,8 @@ private fun NotTakenOff(hundredths: Int, modifier: Modifier) {
 /**
  * Bolus, second step (#123): the pump beside Harmonic, as the first step's Next left them;
  * Harmonic's cells turn while it works, and its error goes under the table. Then the dose, which he
- * can type over, and Next. Nothing of Harmonic's is ever the dose.
+ * can type over, and Next. Nothing of Harmonic's is ever the dose. Where they do not all fit above the
+ * keyboard, as with large text, the table alone scrolls.
  */
 @Composable
 private fun ColumnScope.Compare(panels: NowPanels) {
@@ -235,7 +241,7 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     val h = panels.harmonic
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    AddsUp(panels, q, h)
+    Table { AddsUp(panels, q, h) }
     h?.error?.let { e ->
         Text(
             e,
@@ -247,6 +253,25 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     Row(Modifier.padding(top = 12.dp, bottom = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         NumberBox(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f).focusRequester(focus), insulin = true)
         HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f).fillMaxHeight())
+    }
+}
+
+/** [rows] in the height that is left: whole where they fit, and otherwise scrolling, with a fade and a chevron while there is more below. */
+@Composable
+private fun ColumnScope.Table(rows: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    Box(Modifier.weight(1f, fill = false)) {
+        // Rows that fit leave a swipe down to the panel, which it closes.
+        Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0), content = rows)
+        if (scroll.canScrollForward) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(40.dp)
+                    .background(Brush.verticalGradient(listOf(HarmonicColors.Surface.copy(alpha = 0f), HarmonicColors.Surface))),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                Icon(HarmonicIcons.Next, contentDescription = "More below", tint = HarmonicColors.Ink, modifier = Modifier.size(20.dp).rotate(90f))
+            }
+        }
     }
 }
 

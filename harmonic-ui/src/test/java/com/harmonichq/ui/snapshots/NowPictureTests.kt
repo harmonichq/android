@@ -244,6 +244,8 @@ class NowPictureTests {
     }
     @Test fun compare_finish() = compareFinish(1f)
     @Test fun compare_finishLarge130() = compareFinish(1.3f)
+    /** The height a keyboard leaves at large text: the table scrolls, and the dose keeps its box. */
+    @Test @Config(qualifiers = "w360dp-h445dp-night-xhdpi") fun compare_finishScrolls() = compareFinish(1.3f)
     private fun compareFinish(fontScale: Float) = now(pendingNow(), pumpPending, fontScale = fontScale) { link ->
         link.onBoard = 3.40
         link.harmonic = { adding(142, lowest = 128, acting = 290) }
