@@ -49,4 +49,4 @@ Correction · not used · Below 70, 2.22 U not taken off
 - 2026-12-21 Connor, on Finish with Correction off still taking off what the pre-bolus gave: "yes, still take it off".
 - 2026-12-21 Not put to Connor in chat: the compare step's "not used", and recording these boluses as all food, which is what every bolus does today.
 - 2026-12-22 (#190) oref0 is removed from the app. The module that held it, `harmonic-oref`, is now `harmonic-suggestions`, and `docs/oref0.md` is now [suggestions.md](../suggestions.md).
-- 2026-12-23 (#243) For a bolus, Compare above is replaced by [How a bolus adds up](harmonic-app.md#how-a-bolus-adds-up-issue-243-locked-2026-12-23): with Correction off, the pump's Correction is 0.00 U over "off", red below 70. Finish keeps "not used".
+- 2026-12-23 (#243) For a bolus, Compare above is replaced by [How a bolus adds up](harmonic-app.md#how-a-bolus-adds-up-issue-243-locked-2026-12-23): with Correction off, the pump's Correction is 0.00 U over "off", red below 70. A Finish reads the same.

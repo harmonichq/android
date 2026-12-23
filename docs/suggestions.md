@@ -187,7 +187,9 @@ runs them while CommService runs.
   the pump's On board asked for as the step opens: the carbs entered over the carb ratio in force, plus Harmonic's correction,
   (Lowest less target) over the correction factor, less the bolus insulin acting. The correction can be under zero; Still needed,
   on the card and the Forecast page, cannot. The total stops at 0, and the correction shown is then cut so the column adds up.
-  For a bolus each column adds up on screen: Carbs plus Correction is Insulin.
+  Each column adds up on screen: Carbs plus Correction is Insulin. A pre-bolus has no carbs, and the pump's correction goes
+  down to the pre-bolus's own target. A Finish takes what is left of the pre-bolus off the pump's dose; Harmonic's acting
+  insulin already counts it, so its cell is blank.
   - Harmonic takes off the bolus insulin acting: every bolus, automatic ones too, and no basal, on the forecast's curve, which
     ends at 225 minutes. The pump takes off its On board: boluses and basal above or below the programmed rate, fading more
     slowly (Tandem gives 5 hours). So the two differ, most after a recent bolus.

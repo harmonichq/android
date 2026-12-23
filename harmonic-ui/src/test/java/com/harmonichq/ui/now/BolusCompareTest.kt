@@ -310,19 +310,42 @@ class BolusCompareTest {
         assertTrue(link.compared.isEmpty())
     }
 
-    @Test
-    fun aPreBolusComparesItsOwnTargetAndNoCarbs() {
-        val link = open()
+    /** Bolus, Pre-bolus on, and Next to the compare step. */
+    private fun comparePreBolus() {
         rule.onNodeWithText("Bolus").performClick()
         rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
         settle()
         rule.onNodeWithText("Next").performClick()
         settle()
+    }
+
+    /** Finish with [carbs] g, 3.40 U on board, and Next to the compare step. */
+    private fun openFinish(carbs: String, act: (FakeNow) -> Unit = {}): FakeNow {
+        val link = open(
+            inRange().copy(preBolus = pending()),
+            connected(onBoard = 3.40).copy(lastBolus = delivered(15, 3_080)),
+        )
+        link.onBoard = 3.40
+        act(link)
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput(carbs)
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        return link
+    }
+
+    @Test
+    fun aPreBolusIsAllCorrectionEachToItsOwnTarget() {
+        val link = open()
+        link.harmonic = { adding(212, lowest = 168, acting = 112, grams = 0) }
+        comparePreBolus()
         assertEquals(listOf(0), link.asked)
-        rule.onNodeWithText("target 80").assertIsDisplayed()
-        rule.onNodeWithText("0 g").assertIsDisplayed()
-        // Its dose has a part a bolus has not, so it keeps the four rows (#243).
-        rule.onNodeWithText("Correction").assertDoesNotExist()
+        rule.onNodeWithText("Carbs").assertDoesNotExist()
+        for (reason in listOf("212 now", "target 80", "less 0.80 on board", "168 at lowest", "target 110", "less 1.12 acting")) {
+            rule.onNodeWithText(reason).assertIsDisplayed()
+        }
+        for (units in listOf("+ 3.08 U", "3.08 U", "+ 0.59 U", "0.59 U")) rule.onNodeWithText(units).assertIsDisplayed()
         field("Pre-bolus").assert(hasText("3.08"))
         rule.onNodeWithText("Next").performClick()
         settle()
@@ -332,26 +355,57 @@ class BolusCompareTest {
         assertEquals(308, link.compared.single().offered)
     }
 
+    /** Under the pump's target the calculator gives nothing, so all of it is from 96 down to 80, and nothing on board came off. */
+    @Test
+    fun aPreBolusUnderThePumpsTargetStillAddsUp() {
+        open(inRange().copy(readings = day(96)))
+        comparePreBolus()
+        rule.onNodeWithText("+ 0.47 U").assertIsDisplayed()
+        rule.onNodeWithText("0.47 U").assertIsDisplayed()
+        rule.onNodeWithText("96 now").assertIsDisplayed()
+        rule.onNodeWithText("on board", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun aPreBolusWaitsInItsTwoRowsAndKeepsThePumpsTarget() {
+        open().harmonicHold = CompletableDeferred()
+        comparePreBolus()
+        rings().assertCountEquals(2)
+        rule.onNodeWithText("target 80").assertIsDisplayed()
+        rule.onNodeWithText("target 110").assertDoesNotExist()
+    }
+
     @Test
     fun aFinishIsAskedWhileThePreBolusIsPendingAndOffersTheDoseLessItsLine() {
-        val link = open(
-            inRange().copy(preBolus = pending()),
-            connected(onBoard = 3.40).copy(lastBolus = delivered(15, 3_080)),
-        )
-        link.onBoard = 3.40
-        rule.onNodeWithText("Finish").performClick()
-        field("Carbs").performTextInput("45")
-        settle()
-        rule.onNodeWithText("Next").performClick()
-        settle()
+        val link = openFinish("45") { it.harmonic = { adding(142, lowest = 128, acting = 290) } }
         assertEquals(listOf(45), link.asked)
         field("Finish").assert(hasText("3.62"))
-        rule.onAllNodesWithText("3.62", substring = true).assertCountEquals(2)
-        rule.onNodeWithText("Correction").assertDoesNotExist()
+        // 4.50, 0.00 and − 0.88 are the pump's 3.62; 4.50 and − 2.37 are Harmonic's 2.13, with nothing for the pre-bolus.
+        rule.onAllNodesWithText("4.50 U").assertCountEquals(2)
+        for (units in listOf("0.00 U", "− 2.37 U", "− 0.88 U", "3.62 U", "2.13 U")) rule.onNodeWithText(units).assertIsDisplayed()
+        for (reason in listOf("below target", "142 now", "target 110", "less 0.94 on board", "128 at lowest", "less 2.90 acting")) {
+            rule.onNodeWithText(reason).assertIsDisplayed()
+        }
         rule.onNodeWithText("Next").performClick()
         settle()
         rule.onNodeWithText("Deliver").performClick()
         rule.waitForIdle()
         assertEquals(listOf("finish 362 45 88 b1"), link.sent)
+    }
+
+    /** 5 g is 0.50 U, and the line is 0.88: only 0.50 can come off. */
+    @Test
+    fun aFinishThatStopsAtZeroTakesOffOnlyWhatIsThere() {
+        openFinish("5")
+        rule.onNodeWithText("− 0.50 U").assertIsDisplayed()
+        rule.onNodeWithText("− 0.88 U").assertDoesNotExist()
+        field("Finish").assert(hasText("0.00"))
+    }
+
+    @Test
+    fun aFinishWaitsInHarmonicsThreeCellsAndNotInThePreBolusRow() {
+        openFinish("45") { it.harmonicHold = CompletableDeferred() }
+        rings().assertCountEquals(3)
+        rule.onNodeWithText("− 0.88 U").assertIsDisplayed()
     }
 }
