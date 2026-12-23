@@ -3,7 +3,6 @@ package com.harmonichq.watch.simulator
 import android.content.Context
 import com.harmonichq.android.HarmonicPreBolus
 import com.harmonichq.android.HarmonicSuggestions
-import com.harmonichq.android.InsulinActionsOn
 import com.harmonichq.android.SuggestionsOnWatch
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.ControlX2Quotes
@@ -12,6 +11,7 @@ import com.harmonichq.watch.ConnectIqWatch
 import com.harmonichq.watch.HarmonicWatch
 import com.harmonichq.watch.SdkGarminConnect
 import com.jwoglom.controlx2.DataStore
+import com.jwoglom.controlx2.Prefs
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnapshotResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
@@ -59,7 +59,8 @@ object WatchSimulator {
         val quotes = ControlX2Quotes(ds, { _, messages -> messages.forEach(pump::send) })
         val glucose = MadeUpGlucose(scope)
         val advice = MadeUpAdvice(pump, glucose) { requests }
-        InsulinActionsOn.apply(app)
+        // Deliver looks at it. Not InsulinActionsOn, which also lets the app's own service start.
+        Prefs(app).setInsulinDeliveryActions(true)
         HarmonicSuggestions.useForTesting(advice.sources())
         HarmonicSuggestions.settings(app).run { turnBoluses(true); turnCarbs(true) }
         HarmonicSuggestions.start(app)

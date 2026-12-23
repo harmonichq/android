@@ -97,7 +97,7 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
         settle()
         return when (message) {
             is BolusPermissionRequest -> BolusPermissionResponse(0, nextBolusId++, 0)
-            is TimeSinceResetRequest -> TimeSinceResetResponse(PUMP_TIME, 1_000_000L)
+            is TimeSinceResetRequest -> TimeSinceResetResponse(pumpTime(), 1_000_000L)
             is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0).also { note("carbs ${message.carbs} g for #${message.bolusId}") }
             is InitiateBolusRequest -> if (running != null) {
                 InitiateBolusResponse(1, message.bolusID, 1)
@@ -158,7 +158,8 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
 
     companion object {
         const val TAG = "WatchSimulator"
-        const val PUMP_TIME = 500_000_000L
+        /** Its clock: seconds since 2008, on UTC. */
+        fun pumpTime() = System.currentTimeMillis() / 1000 - 1_199_145_600L
         private const val ANSWER_MS = 300L
         /** 0.05 units a second: a 1.50-unit bolus takes 30 seconds. */
         private const val UNITS_PER_SECOND_THOUSANDTHS = 50L

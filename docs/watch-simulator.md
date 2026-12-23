@@ -24,7 +24,7 @@ Harmonic's debug build can talk to the Garmin watch app running in Connect IQ's 
 
   Nothing on the screen reaches Bluetooth, a pump, Dexcom or Tandem.
 - Garmin's SDK runs in its tethered mode (`SdkGarminConnect(context, toSimulator = true)`). Harmonic listens on port 7381; `adb -s <emulator> forward tcp:7381 tcp:7381` joins it to the simulator.
-- The screen stops the app's normal watch link first: Garmin's SDK is one per process. Use a fresh emulator install, with no pump paired.
+- The screen stops the app's normal watch link first: Garmin's SDK is one per process. Use a fresh emulator install, with no pump paired. If the emulator's image already has Harmonic, clear it first (`adb -s emulator-5620 shell pm clear com.harmonichq.android`): its own service would start and stop the made-up suggestions.
 
 ## What to know
 

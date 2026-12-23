@@ -30,7 +30,7 @@ class MadeUpAdvice(private val pump: SimulatedPump, private val glucose: MadeUpG
         feed = { glucose },
         pump = pump,
         askPump = { app, messages ->
-            HarmonicData.pumpClockRead(app, SimulatedPump.PUMP_TIME, Instant.now())
+            HarmonicData.pumpClockRead(app, SimulatedPump.pumpTime(), Instant.now())
             messages.forEach(pump::send)
         },
         requests = { requests() },
