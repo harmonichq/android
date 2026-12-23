@@ -65,7 +65,7 @@ class FakeNow(state: NowState) : NowLink {
 
     /** What each bolus, pre-bolus and Finish was sent with, in order. */
     val compared = mutableListOf<Compared>()
-    /** Harmonic's answer for the compare step; it answers once [harmonicHold] lets it. Made up, as in bc4-final. */
+    /** Harmonic's answer for the compare step; it answers once [harmonicHold] lets it. Made up. */
     var harmonic: () -> HarmonicAnswer = { answered() }
     var harmonicHold: CompletableDeferred<Unit>? = null
     /** The carbs Harmonic was asked with, once per ask. */
