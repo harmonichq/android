@@ -1,5 +1,5 @@
 title: Harmonic for Android
-description: Finds what keeps happening in your own pump history and which settings to change, for a Tandem pump with Control-IQ.
+description: A phone app for a Tandem pump with Control-IQ. Live glucose, bolusing, a two-hour forecast and suggested boluses.
 theme: just-the-docs
 url: https://harmonichq.github.io
 baseurl: /android
