@@ -14,6 +14,7 @@ The store keeps the phone's wall clock with no offset, and the app reads it in t
 4. **What cannot be dated gives no suggestion**, with a reason. `docs/suggestions.md` lists each case.
 5. **What the pump recorded before the update is dated as it was before it**, and suggestions go on. It is read through the old drifts, in the zone the phone was in when the offset was first measured. A change of zone or daylight saving after that does not move it.
 6. **The store is written as before**, byte for byte. `StoredTimesTest` pins it.
+7. **A pump glucose reading and the pump's rejection of one are dated the same way** (added 2026-12-23), so a rejected reading does not count as good after a change. The reading takes one moment (`PumpClock.moments`). The rejection marks every moment it can be from (`PumpClock.canBe`): when the pump's clock was set near then, that can also mark a reading the pump accepted. Marking the newest one stops the suggestion. Marking an older one feeds the forecast the accepted value before it.
 
 ## Not chosen
 
@@ -23,7 +24,7 @@ The store keeps the phone's wall clock with no offset, and the app reads it in t
 
 ## What is shown (2026-12-23)
 
-`PumpClock.moments` dates what is only shown by the same offset: Now's boluses, basal, last bolus and sensor end, and the watch's boluses. Each keeps the time the drifts give wherever the pump's offset allows that time, so with no change of zone, of daylight saving or of the pump's clock every time stays as it was. A time from before the kept offsets is read in the zone the phone was in then; one the phone's clock read twice, near a move west, takes the reading nearest the zone it is in now. Unlike the advisor's dates it never refuses: what cannot be dated shows as before. What it shows is not used to count insulin on board.
+`PumpClock.moments` dates what is shown by the same offset: Now's boluses, basal, last bolus and sensor end, and the watch's boluses. Each keeps the time the drifts give wherever the pump's offset allows that time, so with no change of zone, of daylight saving or of the pump's clock every time stays as it was. A time from before the kept offsets is read in the zone the phone was in then; one the phone's clock read twice, near a move west, takes the reading nearest the zone it is in now. Unlike the advisor's dates it never refuses: what cannot be dated shows as before. It is not used to count insulin on board.
 
 Day's "Suggested" and "Pre-bolus" compare the moment the dose was sent with each moment the phone's clock can have read the stored time, by the offsets the phone kept. A time from before it kept any is also read in the zone the phone is in now.
 
@@ -47,4 +48,4 @@ These can still be misdated:
 * A pump clock set twice while the phone was away can leave a record up to 15 minutes too old, when no gap or step back in the pump's records shows it.
 * A record can be further off in two rarer cases. Both need the pump's records to be missing for as long as the clock was set back. In one, the clock is set back while the phone is away and then forward in several steps of 10 minutes or less. In the other, the phone is there, and the clock is set back and put right between two measurements: a bolus in those minutes is too old by the full amount.
 * A zone the phone was in only while the pump was out of reach is never seen, so carbs logged there can be misdated.
-* The glucose feed can misdate a pump reading that arrives between a zone change and the next measurement, and the readings the pump rejected are dated the same way. The suggestions read both, so the two must be corrected together (#181).
+* A glucose reading, or the pump's rejection of one, whose record was made after the pump's clock was set and arrives before the phone has measured it again. It is off by the amount the clock was set.

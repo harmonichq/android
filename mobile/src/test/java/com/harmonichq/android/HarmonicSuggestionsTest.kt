@@ -199,7 +199,7 @@ class HarmonicSuggestionsTest {
             inputs = { _, at, _, clock ->
                 val eaten = eaten // as the store has them when the read begins
                 whileStoreRead()
-                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), eaten,
+                unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock, now))) }, emptyList(), emptyList(), eaten,
                     PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0))), SuggestionLimits(10.0)))
             },
             carbsNeeded = carbsNeeded@{ inputs ->

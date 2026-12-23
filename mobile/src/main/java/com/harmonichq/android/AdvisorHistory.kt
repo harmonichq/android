@@ -46,7 +46,7 @@ object AdvisorHistory {
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             SuggestionHistory.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, SuggestionLimits(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
         }.map { inputs ->
-            val rejected = rejected(app, now, clock)
+            val rejected = rejected(app, now, clock, now)
             inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
         }.onFailure { Timber.w("AdvisorHistory: %s", it.message) }
     } catch (e: Exception) {
@@ -70,13 +70,13 @@ object AdvisorHistory {
         }
 
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */
-    fun wasRejected(app: Context, reading: Instant, clock: PumpClock): Boolean = rejected(app, reading, clock).any { it.near(reading) }
+    fun wasRejected(app: Context, reading: Instant, clock: PumpClock, now: Instant): Boolean = rejected(app, reading, clock, now).any { it.near(reading) }
 
-    /** When each reading the pump rejected in the [SuggestionHistory.LOOKBACK] before [until], or since, was taken, on the phone's clock as PumpEvents moves the ones it accepted. */
-    private fun rejected(app: Context, until: Instant, clock: PumpClock): List<Instant> {
+    /** When each reading the pump rejected in the [SuggestionHistory.LOOKBACK] before [until], or since, can have been taken, whatever the phone's zone did since (#181): one that can be from two moments marks both. */
+    private fun rejected(app: Context, until: Instant, clock: PumpClock, now: Instant): List<Instant> {
         val from = (until - SuggestionHistory.LOOKBACK - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
         val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(PumpForecastRecord.REJECTED), from)
-        return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::sensorTime).map(clock::instant)
+        return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::sensorTime).flatMap { clock.canBe(it, now) }
     }
 
     private fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= SAME_READING

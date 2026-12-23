@@ -281,6 +281,18 @@ class PumpClockTest {
         }
     }
 
+    /** What a rejected reading is matched by: only its own moment, across a move and both daylight-saving changes. */
+    @Test
+    fun aTimeCanBeOnlyItsOwnMomentWhenOnlyThePhoneChanged() {
+        for ((change, offset) in listOf("2026-11-01T09:00:00Z" to -7, "2026-03-08T10:00:00Z" to -8)) for (to in listOf(pacific, ZoneId.of("Asia/Kolkata"), ZoneId.of("Pacific/Honolulu"))) {
+            val at = Instant.parse(change)
+            val asked = Asked(ZoneOffset.ofHours(offset), pacific).ask(at.min(-600), at.min(-2)).move(to)
+            for (m in listOf(-90L, -30, -1, 2)) assertEquals("$change $to $m", setOf(at.min(m)), asked.clock.canBe(asked.pump(at.min(m)), at.min(3)))
+            asked.ask(at.min(3), at.min(120))
+            for (m in listOf(-90L, -30, -1, 2, 30, 62)) assertEquals("$change $to $m, after", setOf(at.min(m)), asked.clock.canBe(asked.pump(at.min(m)), at.min(120)))
+        }
+    }
+
     /** A sensor started before the offsets that are kept. */
     @Test
     fun aShownTimeOlderThanTheOffsetsKeepsItsMomentToo() {
