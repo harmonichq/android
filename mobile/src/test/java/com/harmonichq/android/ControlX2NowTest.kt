@@ -14,6 +14,7 @@ import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.BasalStep
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.now.CarbsOnBoard
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
@@ -101,12 +102,12 @@ class ControlX2NowTest {
     }
 
     @Test
-    fun theChartsDotsAreThePumpsBoluses() {
+    fun theChartsBolusesAreThePumpsWithTheirAmounts() {
         now
         history.value = listOf(bolusLog(500_000_000L, delivered = 3_200), bolusLog(500_003_600L, delivered = 0))
-        await { now.state.bolusTimesMs.isNotEmpty() }
+        await { now.state.boluses.isNotEmpty() }
 
-        assertEquals(listOf(at(500_000_000L)), now.state.bolusTimesMs)
+        assertEquals(listOf(DeliveredBolus(7, 3_200, at(500_000_000L))), now.state.boluses)
         assertEquals(emptyList<BasalStep>(), now.state.basal)
     }
 
@@ -120,7 +121,7 @@ class ControlX2NowTest {
         await { now.state.basal.isNotEmpty() }
 
         assertEquals("a step at each change, and the latest record", listOf(BasalStep(at(t), 0.85), BasalStep(at(t + 900), 0.0), BasalStep(at(t + 1_200), 0.0)), now.state.basal)
-        assertEquals(listOf(at(t + 700)), now.state.bolusTimesMs)
+        assertEquals(listOf(DeliveredBolus(7, 3_200, at(t + 700))), now.state.boluses)
     }
 
     /** The phone was away from the pump for three hours: the rate is not known from the last record before to the first after, though it is the same. */

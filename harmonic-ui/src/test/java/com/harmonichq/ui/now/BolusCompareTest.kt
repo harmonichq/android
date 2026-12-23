@@ -20,7 +20,6 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.FakePump
-import com.harmonichq.ui.pump.LastBolus
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
 import kotlinx.coroutines.CompletableDeferred
@@ -265,7 +264,7 @@ class BolusCompareTest {
     fun aFinishIsAskedWhileThePreBolusIsPendingAndOffersTheDoseLessItsLine() {
         val link = open(
             inRange().copy(preBolus = pending()),
-            connected(onBoard = 3.40).copy(lastBolus = LastBolus(3_080, NOW_MS - 15 * 60_000L)),
+            connected(onBoard = 3.40).copy(lastBolus = delivered(15, 3_080)),
         )
         link.onBoard = 3.40
         rule.onNodeWithText("Finish").performClick()

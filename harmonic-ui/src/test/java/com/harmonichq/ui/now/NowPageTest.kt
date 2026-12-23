@@ -16,6 +16,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assert
 import androidx.lifecycle.Lifecycle
@@ -47,7 +48,6 @@ import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.pump.FakePump
-import com.harmonichq.ui.pump.LastBolus
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
 import com.harmonichq.ui.theme.HarmonicColors
@@ -201,7 +201,7 @@ class NowPageTest {
 
     @Test
     fun beforeThePumpHasReportedNoUnitStandsAlone() {
-        open(inRange().copy(forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")), connected(onBoard = null).copy(basal = null, lastBolus = null))
+        open(inRange().copy(boluses = emptyList(), forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")), connected(onBoard = null).copy(basal = null, lastBolus = null))
         rule.onNodeWithText("On board").assertIsDisplayed()
         rule.onAllNodesWithText("–").assertCountEquals(2)
         rule.onNodeWithContentDescription("Basal", substring = true).assertDoesNotExist()
@@ -232,10 +232,45 @@ class NowPageTest {
     /** The track gives the last bolus with its amount while it is inside the chart's hours. */
     @Test
     fun theLastBolusIsOnTheTrackWhileTheChartReachesIt() {
-        open(pumpStatus = connected().copy(lastBolus = LastBolus(3_200, NOW_MS - (4 * 60 + 48) * 60_000L)))
+        open(inRange().copy(boluses = emptyList()), connected().copy(lastBolus = delivered(4 * 60 + 48, 3_200)))
         rule.onNodeWithContentDescription("Basal 0.85 U/h").assertIsDisplayed()
         rule.onNodeWithText("6h").performClick()
         rule.onNodeWithContentDescription("Bolus 3.20 U 4h 48m ago, Basal 0.85 U/h").assertIsDisplayed()
+    }
+
+    /** Boluses minutes apart are one mark with their total; one on its own stays its own. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun bolusesCloseTogetherAreOneMarkWithTheirTotal() {
+        open(inRange().copy(boluses = listOf(delivered(4, 300), delivered(11, 300), delivered(17, 300), delivered(23, 300), delivered(130, 2_100))), connected().copy(lastBolus = delivered(4, 300)))
+        rule.onNodeWithContentDescription("4 boluses 1.20 U, last 4m ago, Basal 0.85 U/h").assertIsDisplayed()
+        assertEquals(2, bolusMarks())
+    }
+
+    /** What is close together depends on the hours: an hour apart is two marks at 3h and one at 24h. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun bolusesFarApartStayTwoWithTheLatestOnesAmount() {
+        open(inRange().copy(boluses = listOf(delivered(40, 3_150), delivered(100, 2_100))))
+        rule.onNodeWithContentDescription("Bolus 3.15 U 40m ago, Basal 0.85 U/h").assertIsDisplayed()
+        assertEquals(2, bolusMarks())
+        rule.onNodeWithText("24h").performClick()
+        rule.onNodeWithContentDescription("2 boluses 5.25 U, last 40m ago, Basal 0.85 U/h").assertIsDisplayed()
+        assertEquals(1, bolusMarks())
+    }
+
+    /** The pump says its last bolus before its history has it: it counts, though it is minutes after one the same size. */
+    @Test
+    fun theLastBolusCountsInTheTotalBeforeTheHistoryHasIt() {
+        open(inRange().copy(boluses = listOf(delivered(7, 300))), connected().copy(lastBolus = delivered(4, 300)))
+        rule.onNodeWithContentDescription("2 boluses 0.60 U, last 4m ago", substring = true).assertIsDisplayed()
+    }
+
+    /** The marks drawn on the track's bolus row, 15 dp down it: runs of their blue. */
+    private fun bolusMarks(): Int {
+        val track = rule.onNodeWithContentDescription("Basal 0.85 U/h", substring = true).fetchSemanticsNode().boundsInWindow
+        val blue = row(track, track.top + 15 * rule.density.density).map { it == HarmonicColors.Primary }
+        return blue.zipWithNext().count { (a, b) -> !a && b }
     }
 
     /** The strip is slim; what he taps is not. */
@@ -373,12 +408,17 @@ class NowPageTest {
     /** Along the middle of the bar as drawn, which pixels the segment covers. */
     private fun barPixels(): List<Boolean> {
         val bar = moving.fetchSemanticsNode().boundsInWindow
+        // Its rounded ends are blended with the track: a pixel is the segment's when it is nearer its blue.
+        val between = (HarmonicColors.Primary.blue + HarmonicColors.Rule.blue) / 2
+        return row(bar, bar.center.y).map { it.blue > between }
+    }
+
+    /** The pixels drawn across [within] at [y]. */
+    private fun row(within: Rect, y: Float): List<Color> {
         val window = rule.activity.window.decorView
         val drawn = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { window.draw(Canvas(drawn)) }
-        // Its rounded ends are blended with the track: a pixel is the segment's when it is nearer its blue.
-        val between = (HarmonicColors.Primary.blue + HarmonicColors.Rule.blue) / 2
-        return (bar.left.roundToInt() until bar.right.roundToInt()).map { Color(drawn.getPixel(it, bar.center.y.roundToInt())).blue > between }
+        return (within.left.roundToInt() until within.right.roundToInt()).map { Color(drawn.getPixel(it, y.roundToInt())) }
     }
 
     /** After a cancel with no answer the pump may or may not still be delivering: the card does not say it is. */

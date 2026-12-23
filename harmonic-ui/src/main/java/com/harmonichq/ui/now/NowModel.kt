@@ -153,7 +153,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
         get() = listOf(
             state.copy(nowMs = 0), pump, state.nowMs / 60_000,
             latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard,
-            state.readings.count { it.timeMs <= state.nowMs }, state.bolusTimesMs.count { it <= state.nowMs },
+            state.readings.count { it.timeMs <= state.nowMs }, state.boluses.count { it.timeMs <= state.nowMs },
         )
 
     companion object {

@@ -33,6 +33,7 @@ import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.ui.now.Suggestion
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.DataStore
@@ -92,9 +93,9 @@ class ControlX2Now(
             history.asFlow().collectLatest { items ->
                 val (boluses, basal) = withContext(Dispatchers.IO) {
                     val logs = items.mapNotNull { runCatching { it.parse() }.getOrNull() }
-                    logs.mapNotNull(::bolusTimeMs) to basal(logs)
+                    boluses(logs) to basal(logs)
                 }
-                state = state.copy(bolusTimesMs = boluses, basal = basal)
+                state = state.copy(boluses = boluses, basal = basal)
             }
         }
         scope.launch {
@@ -328,7 +329,8 @@ class ControlX2Now(
         refresh()
     }
 
-    private fun bolusTimeMs(log: HistoryLog): Long? = log.takeIf { it is BolusDeliveryHistoryLog && it.deliveredTotal > 0 }?.let(::timeMs)
+    private fun boluses(logs: List<HistoryLog>): List<DeliveredBolus> =
+        logs.filterIsInstance<BolusDeliveryHistoryLog>().filter { it.deliveredTotal > 0 }.map { DeliveredBolus(it.bolusID, it.deliveredTotal.toLong(), timeMs(it)) }
 
     /**
      * The rates the pump ran, from the one running a day ago. It records one every five minutes: this keeps a step

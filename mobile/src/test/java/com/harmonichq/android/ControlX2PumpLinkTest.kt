@@ -4,7 +4,7 @@ import android.os.Looper
 import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.harmonichq.ui.pump.LastBolus
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.Pairing
 import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.pump.PumpProfile
@@ -131,7 +131,7 @@ class ControlX2PumpLinkTest {
         assertEquals(2.4, s.onBoard!!, 0.0)
         assertEquals(0.85, s.basal!!, 0.0)
         val at = pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(500_000_000L)).toEpochMilli()
-        assertEquals(LastBolus(3_200, at), s.lastBolus)
+        assertEquals(DeliveredBolus(7, 3_200, at), s.lastBolus)
     }
 
     @Test

@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -48,7 +49,7 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.sp
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
-import com.harmonichq.ui.pump.LastBolus
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.theme.CardPalette
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
@@ -78,8 +79,8 @@ const val GAP_MS = 15 * 60_000L
  * 24 hours, Lowest stands at the right edge, its ring on the chart's own scale. [NowModel.ahead] says what
  * takes its place when there is none; a tap on any of them opens the Forecast page, [onForecast].
  *
- * The track (#238): the boluses as dots, the last with its amount, over the basal rate as a stepped line,
- * with the rate now at its end.
+ * The track (#238): the boluses as dots, those close together as one pill (#245), the latest with its amount or
+ * total, over the basal rate as a stepped line, with the rate now at its end.
  */
 @Composable
 internal fun GlucoseChart(model: NowModel, hours: Int, onForecast: () -> Unit, modifier: Modifier = Modifier) {
@@ -93,7 +94,11 @@ internal fun GlucoseChart(model: NowModel, hours: Int, onForecast: () -> Unit, m
             track(plot, text)
         }
         val track = listOfNotNull(
-            plot.lastBolus?.let { "Bolus ${NowModel.thousandths(it.milliunits)} U ${NowModel.ago(model.state.nowMs - it.timeMs)} ago" },
+            plot.marks.lastOrNull()?.let {
+                val amount = "${NowModel.thousandths(it.sumOf(DeliveredBolus::milliunits))} U"
+                val ago = "${NowModel.ago(model.state.nowMs - it.last().timeMs)} ago"
+                if (it.size == 1) "Bolus $amount $ago" else "${it.size} boluses $amount, last $ago"
+            },
             plot.basalNow?.let { "Basal $it U/h" },
         )
         if (track.isNotEmpty()) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(TRACK).semantics { contentDescription = track.joinToString(", ") })
@@ -171,13 +176,15 @@ private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Floa
     fun placed(points: List<Pair<Long, Int>>) = points.map { (t, g) -> Offset(x(t), y(g)) }
 
     /**
-     * The last bolus, at its dot. The pump's status gives its amount and its history the dots, so the dot
-     * within [SAME_BOLUS_MS] of it is the same one; it has its own where the history is behind.
+     * The boluses' marks, oldest first: each bolus alone, or with its neighbours where their dots would run
+     * together at these hours. The pump's status gives its last bolus before its history has it.
      */
-    val lastBolus: LastBolus? = model.pump.lastBolus?.takeIf { it.milliunits > 0 }
-        ?.let { b -> b.copy(timeMs = state.bolusTimesMs.minByOrNull { abs(it - b.timeMs) }?.takeIf { abs(it - b.timeMs) <= SAME_BOLUS_MS } ?: b.timeMs) }
-        ?.takeIf { it.timeMs in start..now }
-    val boluses = (state.bolusTimesMs.filter { it in start..now } + listOfNotNull(lastBolus?.timeMs)).distinct()
+    val marks: List<List<DeliveredBolus>> =
+        (state.boluses + listOfNotNull(model.pump.lastBolus?.takeIf { it.milliunits > 0 && state.boluses.none { b -> b.id == it.id } }))
+            .filter { it.timeMs in start..now }.sortedBy { it.timeMs }
+            .fold(mutableListOf<MutableList<DeliveredBolus>>()) { marks, b ->
+                marks.apply { if (isNotEmpty() && x(b.timeMs) - x(last().last().timeMs) < TOGETHER * dp) last().add(b) else add(mutableListOf(b)) }
+            }
 
     /** The rate the pump runs now, known only while it is connected. */
     val basalNow: String? = model.pump.basal?.takeIf { model.pump.connected }?.let { NowModel.decimal(it, 2) }
@@ -218,7 +225,8 @@ private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Floa
     private companion object {
         /** The height of the two lines at the right edge, dp. */
         const val EDGE_WORDS = 32
-        const val SAME_BOLUS_MS = 5 * 60_000L
+        /** Boluses with their dots' middles nearer than this, dp, are one mark. */
+        const val TOGETHER = 12
     }
 }
 
@@ -353,16 +361,19 @@ private fun DrawScope.track(plot: Plot, text: TextMeasurer) = with(plot) {
         drawText(rate, topLeft = Offset(left(rate), basalFoot - dp - rate.firstBaseline))
     }
 
-    for (t in boluses) drawCircle(HarmonicColors.Primary, 4.5f * dp, Offset(x(t), bolusY))
-    lastBolus?.let { b ->
-        val m = figure(NowModel.thousandths(b.milliunits), "U")
-        val dot = x(b.timeMs)
-        val left = dot - 10 * dp - m.size.width
-        // Left of its dot; where another dot or the chart's edge is in the way, over the row, still ending at its own.
-        if (left >= 0 && boluses.none { it != b.timeMs && x(it) in left - 5 * dp..dot }) {
+    val r = 4.5f * dp
+    for (mark in marks) {
+        val from = x(mark.first().timeMs)
+        drawRoundRect(HarmonicColors.Primary, Offset(from - r, bolusY - r), Size(x(mark.last().timeMs) - from + 2 * r, 2 * r), CornerRadius(r))
+    }
+    marks.lastOrNull()?.let { mark ->
+        val m = figure(NowModel.thousandths(mark.sumOf(DeliveredBolus::milliunits)), "U")
+        val left = x(mark.first().timeMs) - 10 * dp - m.size.width
+        // Left of its mark; where another mark or the chart's edge is in the way, over the row, still ending at its own.
+        if (left >= 0 && marks.dropLast(1).none { x(it.last().timeMs) >= left - 5 * dp }) {
             m.at(left, bolusY)
         } else {
-            m.at((dot + 4.5f * dp - m.size.width).coerceAtLeast(0f), bolusY - 13 * dp)
+            m.at((x(mark.last().timeMs) + r - m.size.width).coerceAtLeast(0f), bolusY - 13 * dp)
         }
     }
 }

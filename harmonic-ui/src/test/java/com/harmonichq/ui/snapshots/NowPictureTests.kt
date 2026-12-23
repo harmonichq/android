@@ -32,10 +32,10 @@ import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
+import com.harmonichq.ui.now.delivered
 import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.now.lastRead
 import com.harmonichq.ui.now.pending
-import com.harmonichq.ui.pump.LastBolus
 import com.harmonichq.ui.now.suggested
 import com.harmonichq.ui.now.carbsNeeded
 import com.harmonichq.ui.pump.FakePump
@@ -80,6 +80,9 @@ class NowPictureTests {
         LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs <= NOW_MS - 150 * 60_000L } + listOf(BasalStep(NOW_MS - 150 * 60_000L, null), BasalStep(NOW_MS - 30 * 60_000L, 1.4), BasalStep(NOW_MS - 3 * 60_000L, 1.4))), LockedNow.pump,
     )
     @Test @Config(qualifiers = LOCKED) fun lock_quietBasalStopped() = now(LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs < NOW_MS - 60 * 60_000L }), LockedNow.pump)
+    // lock-d.png's boluses, minutes apart: one mark each time, and at 24 hours.
+    @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump)
+    @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether24h() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump) { rule.onNodeWithText("24h").performClick() }
     // The quiet screen at 24 hours, and Lowest at the right edge where it is low and the card is up.
     @Test @Config(qualifiers = LOCKED) fun lock_quiet24h() = now(LockedNow.quiet, LockedNow.pump) { rule.onNodeWithText("24h").performClick() }
     @Test @Config(qualifiers = LOCKED) fun lock_carbsNeededForecastOff() = now(LockedNow.carbsNeeded.copy(forecastOnChart = false), LockedNow.carbsNeededPump)
@@ -254,9 +257,9 @@ class NowPictureTests {
     }
 
     /** 142 at the meal, the pre-bolus sent 15 minutes ago. */
-    private fun pendingNow() = inRange().copy(preBolus = pending(), bolusTimesMs = listOf(NOW_MS - 15 * 60_000L, NOW_MS - 150 * 60_000L, NOW_MS - 7 * 3_600_000L))
+    private fun pendingNow() = inRange().copy(preBolus = pending(), boluses = listOf(delivered(15, 3_080), delivered(150, 2_100), delivered(7 * 60, 4_000)))
     /** The pre-bolus's 3.08 U given 15 minutes ago: 3.40 U on board. */
-    private val pumpPending = connected(onBoard = 3.40).copy(lastBolus = LastBolus(3_080, NOW_MS - 15 * 60_000L))
+    private val pumpPending = connected(onBoard = 3.40).copy(lastBolus = delivered(15, 3_080))
 
     private fun preBolus() {
         rule.onNodeWithText("Bolus").performClick()

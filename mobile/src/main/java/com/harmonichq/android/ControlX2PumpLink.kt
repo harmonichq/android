@@ -8,7 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.LiveData
 import com.harmonichq.data.HarmonicData
-import com.harmonichq.ui.pump.LastBolus
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.Pairing
 import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.pump.PumpAlert
@@ -298,7 +298,7 @@ class ControlX2PumpLink(
             // ControlX2 keeps the basal rate only as it shows it, "0.85u".
             basal = ds.basalRate.value?.removeSuffix("u")?.replace(',', '.')?.toDoubleOrNull(),
             lastBolus = ds.lastBolusStatusResponse.value?.takeIf { it.timestamp > 0 }
-                ?.let { LastBolus(it.deliveredVolume, HarmonicData.pumpClock(context).instant(it.timestamp).toEpochMilli()) },
+                ?.let { DeliveredBolus(it.bolusId, it.deliveredVolume, HarmonicData.pumpClock(context).instant(it.timestamp).toEpochMilli()) },
         )
     }
 

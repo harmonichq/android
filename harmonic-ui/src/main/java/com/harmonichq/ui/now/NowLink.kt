@@ -5,6 +5,7 @@ import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Quote
 import com.harmonichq.glucose.GlucoseReading
+import com.harmonichq.ui.pump.DeliveredBolus
 import java.time.ZoneId
 import java.time.ZoneOffset
 
@@ -96,7 +97,7 @@ interface NowLink : BolusQuotes {
  *
  * [readings] are the day's Dexcom readings, oldest first. [bolusAllowed] is ControlX2's "actions
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
- * in progress. [bolusTimesMs] are the pump's boluses, for the chart's dots, and [basal] the rates it
+ * in progress. [boluses] are the pump's, from its history, for the chart's marks, and [basal] the rates it
  * ran over the last 24 hours, oldest first, empty when they are not known. [carbsOnBoard] is worked out at
  * each reading, whatever pauses the forecast, null until it has been. [suggestion] is
  * the suggested bolus while one is live and not dismissed, [carbsNeeded] Carbs needed
@@ -110,7 +111,7 @@ data class NowState(
     val readings: List<GlucoseReading> = emptyList(),
     val bolusAllowed: Boolean = false,
     val bolus: CurrentBolus? = null,
-    val bolusTimesMs: List<Long> = emptyList(),
+    val boluses: List<DeliveredBolus> = emptyList(),
     val basal: List<BasalStep> = emptyList(),
     val carbsOnBoard: CarbsOnBoard? = null,
     val suggestion: Suggestion? = null,
