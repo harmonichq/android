@@ -206,7 +206,7 @@ class TuningRoundsLinkTest {
     @Test
     fun `one of several from the engine is snoozed and done here by its subject`() {
         val link = link()
-        val (night, day) = listOf("setting:basal_rate:0:0.8>0.72", "setting:basal_rate:840:1.0>0.9")
+        val (night, day) = listOf("setting:basal_rate:0:0.8 lower", "setting:basal_rate:840:1.0 lower")
         link.snooze(night)
         link.done(day)
         assertEquals(mapOf(night to LocalDate.of(2026, 2, 3)) to setOf(day), link().state.let { it.snoozes to it.done })

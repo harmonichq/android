@@ -73,6 +73,8 @@ class InsightsPictureTests {
     @Test fun insights_correctionFactorEnd() = setting("Correction factor", Made.patternFirst, Made.everySource) { rule.onNodeWithText("Fast carbs").performScrollTo() }
     /** Before any test: No data, and what was kept is not counted. */
     @Test fun insights_correctionFactorNoTests() = setting("Correction factor", Made.patternFirst, Made.onlyRescues)
+    /** A range wholly past the edge: a sliver of the band, the estimate and the goal, at the edge. */
+    @Test fun insights_correctionFactorPastEdge() = setting("Correction factor", Made.patternFirst, Made.pastTheEdge)
     /** Above 15 readings the dots are small. */
     @Test fun insights_carbRatio() = setting("Carb ratio", Made.severalMoves, Made.everySource)
     /** Several suggestions: the first is chosen, and what is measured is its hours. */

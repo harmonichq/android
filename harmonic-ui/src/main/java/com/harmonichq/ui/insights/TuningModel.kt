@@ -6,9 +6,14 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
-/** Tuning's three settings, in its order. */
-enum class Setting(val title: String) { OvernightBasal("Overnight basal"), CarbRatio("Carb ratio"), CorrectionFactor(CORRECTION_FACTOR) }
+/** Tuning's three settings, in its order, and what a segment of the pump's profile has for each. */
+enum class Setting(val title: String, val programmed: (ProfileSegment) -> Double) {
+    OvernightBasal("Overnight basal", { it.basalMilliunits / 1000.0 }),
+    CarbRatio("Carb ratio", { it.carbRatioThousandths / 1000.0 }),
+    CorrectionFactor(CORRECTION_FACTOR, { it.correction.toDouble() }),
+}
 
 /**
  * One reading of a setting: when it began, and the [value] it gave; and what it was made of, as far as that is
@@ -41,7 +46,7 @@ data class Measurement(val hours: String?, val measured: List<Double>, val range
     val dots get() = if (range == null) emptyList() else sources.filter { it.counted }.flatMap { s -> s.readings.map { it.value } }
 }
 
-/** One setting as Tuning draws it: the [whole] of it, from what ([evidence], "25 nights"); and its [suggestions], in the day's order. */
+/** One setting as Tuning draws it: the [whole] of it, from what ([evidence], "25 nights"); and its [suggestions], in the day's order; [profile] is all the pump has. */
 data class SettingTuning(
     val setting: Setting,
     val units: String,
@@ -49,6 +54,7 @@ data class SettingTuning(
     val whole: Measurement,
     val evidence: String?,
     val suggestions: List<SettingSuggestion>,
+    val profile: List<ProfileSegment>,
 ) {
     /** How [s] is headed: its hours, after "Basal" for daytime ones, which "Overnight basal" does not say. Nothing for the whole day. */
     fun heading(s: SettingSuggestion): String? =
@@ -59,7 +65,7 @@ data class SettingTuning(
 
     /** What the setting's page shows with [s] chosen: its hours' own evidence. */
     fun of(s: SettingSuggestion?): Measurement =
-        if (s == null) whole else Measurement(s.hours, listOfNotNull(s.estimate?.value), s.estimate, listOf(s.current), s.sources)
+        if (s == null) whole else Measurement(s.hours, listOfNotNull(s.estimate?.value), s.estimate, profile.during(s.startMin, s.endMin).map(setting.programmed), s.sources)
 
     /** "10.0", or "8.0 to 10.0" where they differ. */
     fun lowToHigh(values: List<Double>): String? =
@@ -72,24 +78,26 @@ fun barFill(margin: Double?): Float = if (margin == null) 0f else (10 / margin).
 /**
  * The three settings, in Tuning's order. Overnight basal and carb ratio are what the engine reads from
  * everyday history, until they have rounds of their own (#223, #224). [insights] is null before the engine's
- * first answers. Nothing is suggested while the pump's own values are not known.
+ * first answers. Nothing is suggested while the pump's own values are not known, nor from history for hours whose
+ * programmed value has changed since: the engine's answer can be older than the phone's profile.
  */
 fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
     val basal = insights?.basal ?: Everyday()
     val ratio = insights?.carbRatio ?: Everyday()
-    val known = state.programmed.isNotEmpty()
-    fun open(all: List<SettingSuggestion>) = all.filter { known && it.subject !in state.done && it.subject !in state.snoozes }
+    fun open(all: List<SettingSuggestion>) = all.filter { state.programmed.isNotEmpty() && it.subject !in state.done && it.subject !in state.snoozes }
+    fun current(setting: Setting, all: List<SettingSuggestion>) =
+        open(all).filter { s -> state.programmed.during(s.startMin, s.endMin).all { (setting.programmed(it) * 1000).roundToInt() == (s.current * 1000).roundToInt() } }
     val night = state.programmed.filterIndexed { i, s -> inNight(s.startMinutes, state.programmed.end(i)) }
     return listOf(
-        everyday(Setting.OvernightBasal, "U/h", 2, "night", EVERYDAY_NIGHTS, basal.parts.filter { it.startMin < NIGHT_ENDS }, night.map { it.basalMilliunits / 1000.0 }, open(basal.suggestions)),
+        everyday(Setting.OvernightBasal, "U/h", 2, "night", EVERYDAY_NIGHTS, basal.parts.filter { it.startMin < NIGHT_ENDS }, night, state.programmed, current(Setting.OvernightBasal, basal.suggestions)),
         everyday(
-            Setting.CarbRatio, "g/U", 1, "meal", EVERYDAY_MEALS, ratio.parts, state.programmed.map { it.ratio },
-            if (state.programmed.eachRatioMeasured(ratio.parts)) open(ratio.suggestions) else emptyList(),
+            Setting.CarbRatio, "g/U", 1, "meal", EVERYDAY_MEALS, ratio.parts, state.programmed, state.programmed,
+            if (state.programmed.eachRatioMeasured(ratio.parts)) current(Setting.CarbRatio, ratio.suggestions) else emptyList(),
         ) { it.readings.size.coerceAtLeast(1) },
         SettingTuning(
             Setting.CorrectionFactor, "mg/dL/U", 0,
-            Measurement(null, listOfNotNull(state.correctionFactor?.value), state.correctionFactor, state.programmed.map { it.correction.toDouble() }, state.sources),
-            state.correctionFactor?.let { counted(state.tests, "test") }, open(state.suggestions),
+            Measurement(null, listOfNotNull(state.correctionFactor?.value), state.correctionFactor, state.programmed.map(Setting.CorrectionFactor.programmed), state.sources),
+            state.correctionFactor?.let { counted(state.tests, "test") }, open(state.suggestions), state.programmed,
         ),
     )
 }
@@ -99,21 +107,19 @@ internal fun snoozed(insights: InsightsModel?, state: TuningState): List<Snoozed
     insights?.snoozed.orEmpty() +
         (insights?.run { basal.suggestions + carbRatio.suggestions }.orEmpty() + state.suggestions).mapNotNull { s -> state.snoozes[s.subject]?.let { SnoozedSuggestion(s, it) } }
 
-private val ProfileSegment.ratio get() = carbRatioThousandths / 1000.0
-
 /** Whether each carb ratio on the pump has an estimate at some of its hours: until then none is suggested. */
 private fun List<ProfileSegment>.eachRatioMeasured(parts: List<Everyday.Part>): Boolean {
-    val measured = parts.filter { it.estimate != null }.flatMap { during(it.startMin, it.endMin) }.map { it.ratio }.toSet()
-    return all { it.ratio in measured }
+    val measured = parts.filter { it.estimate != null }.flatMap { during(it.startMin, it.endMin) }.map(Setting.CarbRatio.programmed).toSet()
+    return all { Setting.CarbRatio.programmed(it) in measured }
 }
 
 /**
- * A setting as [parts] of the day measure it. One figure for each programmed value, the mean of its parts by how
- * long they are (all half hours, for basal) or how many meals they had, in their [rangeOf]; a part with no estimate
- * has no share in either. A night is one reading, whatever half hours it was measured in.
+ * A setting as [parts] of the day measure it, against the pump's in its [hours]. One figure for each programmed
+ * value, the mean of its parts by how long they are (all half hours, for basal) or how many meals they had, in their
+ * [rangeOf]; a part with no estimate has no share in either. A night is one reading, whatever half hours it was measured in.
  */
 private fun everyday(
-    setting: Setting, units: String, decimals: Int, noun: String, source: String, parts: List<Everyday.Part>, programmed: List<Double>,
+    setting: Setting, units: String, decimals: Int, noun: String, source: String, parts: List<Everyday.Part>, hours: List<ProfileSegment>, profile: List<ProfileSegment>,
     suggestions: List<SettingSuggestion>, weigh: (Everyday.Part) -> Int = { 1 },
 ): SettingTuning {
     val known = parts.mapNotNull { p -> p.estimate?.let { p to it } }
@@ -121,8 +127,8 @@ private fun everyday(
     val readings = known.flatMap { it.first.readings }.let { all -> if (setting == Setting.OvernightBasal) nights(all) else all }
     val sources = if (readings.isEmpty()) emptyList() else listOf(Source(source, readings, format(measured.average(), decimals)))
     return SettingTuning(
-        setting, units, decimals, Measurement(null, measured, rangeOf(measured, known.map { it.second }, decimals), programmed, sources),
-        counted(readings.size, noun).takeIf { known.isNotEmpty() }, suggestions,
+        setting, units, decimals, Measurement(null, measured, rangeOf(measured, known.map { it.second }, decimals), hours.map(setting.programmed), sources),
+        counted(readings.size, noun).takeIf { known.isNotEmpty() }, suggestions, profile,
     )
 }
 

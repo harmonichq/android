@@ -23,6 +23,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.shell.HarmonicApp
 import com.harmonichq.ui.tuning.RoundPanels
 import org.junit.Assert.assertEquals
@@ -191,7 +192,7 @@ class TuningScreensTest {
         assertEquals(null, settings(Made.settingFirst)[0].suggestedHours)
         assertEquals("Basal 2 to 5 PM", settings(Made.daytimeBasal)[0].suggestedHours)
         assertEquals("the night's own value is left alone", "1.76", settings(Made.daytimeBasal)[0].printed())
-        open(FakeInsights(Made.severalMoves), FakeTuning(Made.correctionSuggested))
+        open(FakeInsights(Made.severalMoves), FakeTuning(Made.correctionSuggested.copy(programmed = Made.lockProfile)))
         openTuning()
         shows("12 to 2 AM +2")
         shows("37 mg/dL/U")
@@ -244,7 +245,7 @@ class TuningScreensTest {
     @Test
     fun oneOfSeveralIsAnsweredAloneAndTheEngineHearsOnlyOfASettingsOnlyOne() {
         val insights = FakeInsights(Made.severalMoves)
-        val tuning = FakeTuning()
+        val tuning = FakeTuning(Made.rounds(Made.lockProfile))
         open(insights, tuning)
         rule.onNodeWithText("12 to 2 AM").performScrollTo().performClick()
         rule.onNodeWithText("Snooze").performScrollTo().performClick()
@@ -253,9 +254,49 @@ class TuningScreensTest {
         rule.onNodeWithText("Undo").performClick()
         shows("12 to 2 AM")
         rule.onAllNodesWithText("Done").onLast().performScrollTo().performClick()
-        val night = "setting:basal_rate:0:0.85>0.76"
-        assertEquals(listOf("snooze $night", "restore $night", "done setting:basal_rate:840:1.1>0.99"), tuning.writes)
+        val night = "setting:basal_rate:0:0.85 lower"
+        assertEquals(listOf("snooze $night", "restore $night", "done setting:basal_rate:840:1.1 lower"), tuning.writes)
         assertEquals(emptyList<String>(), insights.writes)
+    }
+
+    @Test
+    fun aSpanOverTwoProgrammedRatesIsASuggestionForEach() {
+        val profile = listOf(ProfileSegment(0, 800, 10_000, 36), ProfileSegment(120, 950, 10_000, 36))
+        val basal = settings(Made.twoRatesInOneSpan, Made.rounds(profile))[0]
+        assertEquals(listOf("12 to 2 AM 0.8 0.88", "2 to 4 AM 0.95 1.04"), basal.suggestions.map { "${it.hours} ${it.current} ${it.suggested}" })
+        assertEquals(listOf(listOf(0.8), listOf(0.95)), basal.suggestions.map { basal.of(it).programmed })
+        assertEquals("the engine has one answer for both", listOf(null, null), basal.suggestions.map { it.engine })
+    }
+
+    @Test
+    fun aSpanWhoseSuggestedValueChangesIsASuggestionForEach() {
+        val moved = Made.settingFirst.copy(analyze = Made.settingFirst.analyze.copy(basal = Made.settingFirst.analyze.basal.map { if (it.slot >= 12) it.copy(recommended = 1.62) else it }))
+        assertEquals(listOf("4 to 6 AM 1.44", "6 to 7:30 AM 1.62"), settings(moved)[0].suggestions.map { "${it.hours} ${it.suggested}" })
+    }
+
+    @Test
+    fun whatHeSaidOfOneOfSeveralHoldsWhenItsValueMovesALittle() {
+        val tuning = FakeTuning(Made.rounds(Made.lockProfile))
+        val (first, second, third) = settings(Made.severalMoves, tuning.state)[0].suggestions
+        tuning.snooze(first.subject)
+        tuning.done(third.subject)
+        val next = settings(Made.severalMovesNextDay, tuning.state)[0].suggestions
+        assertEquals(listOf(second.subject), next.map { it.subject })
+        assertEquals(second.suggested + 0.002, next.single().suggested, 1e-9)
+    }
+
+    @Test
+    fun nothingIsSuggestedFromAnAnswerOlderThanThePumpsValue() {
+        val before = settings(Made.severalMoves, Made.rounds(Made.lockProfile))[0]
+        assertEquals(3, before.suggestions.size)
+        // He programmed the first: midnight to 2 AM is now 0.76. The saved answer still says 0.85.
+        val changed = listOf(ProfileSegment(0, 760, 10_000, 36), ProfileSegment(120, 850, 10_000, 36)) + Made.lockProfile.drop(1)
+        val basal = settings(Made.severalMoves, Made.rounds(changed))[0]
+        assertEquals(listOf("4 to 6 AM", "2 to 5 PM"), basal.suggestions.map { it.hours })
+        assertEquals("On pump is the profile's", "0.76 to 0.85", basal.lowToHigh(basal.whole.programmed))
+        assertEquals("and so is a suggestion's", listOf(0.76), basal.of(before.suggestions.first()).programmed)
+        val ratio = settings(Made.bothSettings, Made.rounds(Made.oneSegment.map { it.copy(carbRatioThousandths = 9_000) }))[1]
+        assertTrue(ratio.suggestions.isEmpty())
     }
 
     @Test

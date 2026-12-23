@@ -97,7 +97,7 @@ data class Impact(val peak: Boolean, val own: Double, val typical: Double) {
 /**
  * A setting suggestion on its block: the programmed value → the suggestion, the estimate in its
  * range (the engine's, or what tuning rounds measured; none when it rests on lows alone), and the readings
- * behind it, by source. [subject] holds the change itself, so another change is another suggestion.
+ * behind it, by source. [subject] holds the hours it starts at, the programmed value and which way, so another change is another suggestion.
  *
  * [engine] is the engine's own subject, for the one suggestion of a setting: a Snooze or a Done there is of all that the
  * setting's card asks for. It is null for one of several, and for the rounds': what he says of those the phone keeps.
@@ -240,18 +240,29 @@ private fun impact(t: Traces, tone: Tone): Impact? {
     return Impact(peak, own, typical)
 }
 
-/** One for each admitted block of basal; its numbers are those of its first slot that was measured, or its first. */
+/**
+ * One for each run of an admitted block of basal that has one programmed rate and one suggested, as printed: a block can cover
+ * several of either. Its evidence is that of its first slot that was measured, or its lows where none was.
+ */
 private fun basal(a: InsightsAnswers, c: Candidate): List<SettingSuggestion> {
     val rows = a.findings.rows.filter { it.kind == "setting" && it.parameter == "basal_rate" && !it.members.isNullOrEmpty() }
     val (units, decimals) = SettingFormats.getValue("basal_rate")
-    return rows.mapNotNull { it.span }.sortedBy { it.startMin }.mapNotNull { span ->
-        val run = a.analyze.basal.filter { it.assertsMove && it.slot * 30 in span.startMin until span.endMin }
-        val slot = run.firstOrNull { it.estimate != null } ?: run.firstOrNull() ?: return@mapNotNull null
-        val to = slot.recommended ?: return@mapNotNull null
+    val runs = rows.mapNotNull { it.span }.sortedBy { it.startMin }.flatMap { span ->
+        val slots = a.analyze.basal.filter { it.assertsMove && it.recommended != null && it.slot * 30 in span.startMin until span.endMin }.sortedBy { it.slot }
+        slots.fold(emptyList<List<BasalSlot>>()) { runs, s ->
+            val last = runs.lastOrNull()?.last()
+            val same = last != null && last.slot + 1 == s.slot && last.current == s.current && format(last.recommended!!, decimals) == format(s.recommended!!, decimals)
+            if (same) runs.dropLast(1) + listOf(runs.last() + s) else runs + listOf(listOf(s))
+        }
+    }
+    return runs.map { run ->
+        val slot = run.firstOrNull { it.estimate != null } ?: run.first()
+        val (start, end) = run.first().slot * 30 to run.last().slot * 30 + 30
+        val to = slot.recommended!!
         // Only lows to go by: the nights that had one, each at its lowest.
         val lows = run.flatMap { it.lows }.map { TuningReading(LocalDateTime.parse(it.t), it.bg) }.groupBy { it.at!!.toLocalDate() }.values.map { night -> night.minBy { it.value } }
         SettingSuggestion(
-            change(c, span.startMin, slot.current, to), c.title, span.startMin, span.endMin, slot.current, to, slot.estimate, c.units ?: units, decimals,
+            change(c, start, slot.current, to), c.title, start, end, slot.current, to, slot.estimate, c.units ?: units, decimals,
             listOf(if (slot.estimate != null) Source(EVERYDAY_NIGHTS, nights(slot), format(slot.estimate.value, decimals)) else Source("Lows", lows, null, "mg/dL", 0)),
         )
     }
@@ -271,7 +282,8 @@ private fun carbRatio(a: InsightsAnswers, c: Candidate): List<SettingSuggestion>
     }
 }
 
-private fun change(c: Candidate, startMin: Int, from: Double, to: Double) = "${c.subject}:$startMin:$from>$to"
+/** What the phone keeps his answer by. The value suggested moves a little from day to day, so it is only which way. */
+private fun change(c: Candidate, startMin: Int, from: Double, to: Double) = "${c.subject}:$startMin:$from ${if (to > from) "raise" else "lower"}"
 
 /** The active Trial, when the engine's admission names one. A Focus has no card on the phone. */
 private fun watched(a: InsightsAnswers): WatchedChange? {

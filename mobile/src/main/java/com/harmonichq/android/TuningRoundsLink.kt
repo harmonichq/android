@@ -38,7 +38,7 @@ import kotlin.math.roundToLong
  * Tuning's correction factor: [CorrectionFactorEstimate] of the readings the rounds stored, against the profile
  * the pump last gave, worked out again when either changes, and those readings by source. A suggestion only shows a value; the wearer programs it.
  *
- * What he said of a suggestion, one of these or one of several the engine has for a setting, is in the app's preferences, by its subject, which holds the change itself:
+ * What he said of a suggestion, one of these or one of several the engine has for a setting, is in the app's preferences, by its subject, which holds what it changes and which way:
  * another change is another suggestion, that he has said nothing of. As with the engine's, Done hides one until
  * the pump's settings are next captured; it is back if they have not moved. Snooze hides one for [SNOOZE_DAYS]. The fast carbs he chose are there too.
  */

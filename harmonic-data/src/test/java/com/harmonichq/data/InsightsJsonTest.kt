@@ -27,7 +27,7 @@ class InsightsJsonTest {
         val basal = model.basal.suggestions.single()
         assertEquals(180 to 240, basal.startMin to basal.endMin)
         assertEquals(0.6 to 0.48, basal.current to basal.suggested)
-        assertEquals("setting:basal_rate:180:0.6>0.48" to "setting:basal_rate", basal.subject to basal.engine)
+        assertEquals("setting:basal_rate:180:0.6 lower" to "setting:basal_rate", basal.subject to basal.engine)
         assertEquals(30, basal.sources.single().readings.size)
         assertEquals(0.6, model.basal.parts.first().estimate!!.value, 0.0)
         val meal = model.carbRatio.parts.single().readings.also { assertEquals(16, it.size) }.first()

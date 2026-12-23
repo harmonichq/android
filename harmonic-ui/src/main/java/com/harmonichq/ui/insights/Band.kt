@@ -71,11 +71,11 @@ internal fun BandPlot(s: SettingTuning, m: Measurement, modifier: Modifier = Mod
             }
             return@Column
         }
-        val from = scale.at(range.value * 0.9)
-        val to = scale.at(range.value * 1.1)
+        val from = scale.at(range.value * 0.9).coerceIn(0f, 1f)
+        val to = scale.at(range.value * 1.1).coerceIn(0f, 1f)
         Canvas(Modifier.fillMaxWidth().height(72.dp).semantics { contentDescription = "${m.dots.size} readings" }) {
             band(range, scale, 10.dp, 44.dp)
-            drawRect(HarmonicColors.Primary, Offset(scale.at(range.value) * size.width - 1.dp.toPx(), 6.dp.toPx()), Size(2.dp.toPx(), 52.dp.toPx()))
+            drawRect(HarmonicColors.Primary, Offset((scale.at(range.value) * size.width - 1.dp.toPx()).coerceIn(0f, size.width - 2.dp.toPx()), 6.dp.toPx()), Size(2.dp.toPx(), 52.dp.toPx()))
             scale.lines.forEach { pump(scale.at(it), 0.dp, 62.dp) }
             dots(m.dots, range, scale)
             val line = 1.5.dp.toPx()
@@ -115,12 +115,13 @@ private fun DrawScope.track(y: Float) {
     }
 }
 
-/** The dotted line, and over it the [range], cut at the edges: more solid the tighter its ± is. */
+/** The dotted line, and over it the [range], cut at the edges, where one wholly past them still shows: more solid the tighter its ± is. */
 private fun DrawScope.band(range: Estimate?, scale: Scale, top: Dp, height: Dp) {
     track((top + height / 2).toPx())
     if (range == null) return
-    val from = scale.at(range.lo).coerceIn(0f, 1f) * size.width
-    val to = scale.at(range.hi).coerceIn(0f, 1f) * size.width
+    val least = 6.dp.toPx()
+    val from = (scale.at(range.lo) * size.width).coerceIn(0f, size.width - least)
+    val to = (scale.at(range.hi) * size.width).coerceIn(from + least, size.width)
     val solid = range.margin?.let { ((10 / it).pow(1.35) * 0.85).coerceIn(0.3, 0.75) } ?: 0.3
     for (color in listOf(HarmonicColors.Surface, HarmonicColors.Primary.copy(alpha = solid.toFloat()))) {
         drawRoundRect(color, Offset(from, top.toPx()), Size(to - from, height.toPx()), CornerRadius(6.dp.toPx()))
