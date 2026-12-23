@@ -28,7 +28,7 @@ Status: accepted with the pull request for issue #225, 2026-12-22.
 
 **Small drop is the rule against what cannot be seen.** Food he does not say, or a basal need that changed that night, looks like insulin that did little. It looks one way only: a night that reads far higher still counts.
 
-* **Three quarters,** because one test alone is ± 34 %. A night that counts then always has the factor known in its own range, so one night by itself never suggests a stronger one. The other rules let far lower nights by: food at the bolus alone can hide most of the drop and still end level.
+* **Three quarters,** because one test alone is ± 34 %. A night that counts then always has the factor known in its own range, so against that factor one night never reads as if a stronger one were right. The other rules let far lower nights by: food at the bolus alone can hide most of the drop and still end level.
 * **The higher of the two factors,** the measured one and the pump's at that hour. Held against the measured one alone, low nights would bring it down, and it would then let lower ones by.
 
 It costs two things:
@@ -55,6 +55,16 @@ In the morning the pump's own record of what was programmed is held against the 
 **What spoils a night besides:** a temporary basal rate or stopped basal, as ADR 223 has them; a pre-bolus; carbs from the 4 hours before Start that come to light later; no correction factor; a time in which nobody knows whether Control-IQ was off; or history the pump no longer has.
 
 **A counted night is one test**, weight 1, in the same estimate as the carb-rise tests: one test alone is ± 34 %. It measures over more insulin and more glucose than a carb-rise test does, but rests on seven hours in which nobody watches. Neither is known to be the better one, so neither counts for more.
+
+**Nights never ask for more insulin by themselves.** (coordinator, 2026-12-22, after the round was merged.) A stronger correction factor is suggested for a segment only if the carb-rise tests, with the nights left out, also put the pump's value above their range, and its step goes no lower than theirs. What makes one night read low can make every night read low, and one measured where the pump has 30 says nothing sure of hours where it has 45. Nights still count in the one estimate, narrow its band, and can suggest a weaker factor.
+
+It costs one thing: a pump's factor that is too weak is never corrected from nights alone. He needs carb-rise tests for that.
+
+**What else goes by the estimate:**
+
+* **A carb ratio suggestion** waits until the correction factor's ± is inside 10 %, and its range is widened by that ±. Nights narrow it, so they could let through a ratio that asks for more insulin. The same rule holds there: such a ratio also has to pass by the carb-rise tests' own ±. One that asks for less does not.
+* **A Test night's "would have held", and a carb ratio test's value,** divide by the estimate itself, not its ±. Nights that read low make them ask for more insulin where glucose rose, and nights that read high do where it fell. For a drift up of 5 mg/dL an hour, 34 where 45 is true makes 0.15 U/h of 0.11. These are figures and a band he can read, and the band is part of the gate of this round. No suggestion comes from them: those for basal and carb ratio are the engine's, from everyday history. So they are left as they are.
+* **Small drop** takes the higher of the estimate and the pump's.
 
 **What is kept** is the factor itself with its units, drop, basal rates and hours. It needs no carb ratio and no other setting to be read again, so a basal rate, carb ratio or correction factor changed later does not move it.
 
@@ -84,7 +94,7 @@ Each of these can still read too low. The examples are made up: a true factor of
 * **The hours before midnight.** If he needs 0.2 U/h more than is programmed from 10:30 PM to midnight, 13 % after 2.5 U and 21 % after 1.5 U. No round measures those hours.
 * **A sensor that drifts up 20 mg/dL through the night,** likeliest in its first day: 10 % and 16 %. The app does not know at Start how old the sensor is.
 * **The worst a counted night can read is 25 % below the higher factor known then,** from one cause or several. In the test's sweep of made-up nights, of 5 and 7 hours, with insulin as fast as the curve and 1.4 times slower, and glucose that rises all along, from the bolus, from food or toward dawn, the lowest that counted read 75 % of the true factor. Without the three quarters some would have read 28 % of it. So Small drop alone holds this, not the other rules.
-* **The same cause on several nights.** Two or more that agree have a narrower range. Two that each read 25 % too low, or three that each read 20 % too low, do suggest a stronger factor, by its one step of 10 %. Only a cause that comes back does this: a habit of unlogged food, or the evening hours above.
+* **The same cause on several nights.** Two or more that agree have a narrower range. Two that each read 25 % too low, or three that each read 20 % too low, leave the true factor out of it. Only a cause that comes back does this: a habit of unlogged food, or the evening hours above. No stronger factor is suggested from them, but the band and its value are then wrong.
 * **Glucose drifting up at the bolus,** by less than 5 mg/dL in half an hour, passes as steady. If it goes on, a 5-hour night is dropped once it reads 25 % too low, and counts before that.
 * **Carbs he neither logs nor owns to.** Eaten at the bolus, enough to raise glucose 40 mg/dL read 35 % too low after 2.5 U and are dropped, but 22 % too low after 4 U, and count.
 * **Small drop leans one way.** Nights that read low by chance are dropped and those that read high are kept, so many nights together read a little high. That asks for less insulin.

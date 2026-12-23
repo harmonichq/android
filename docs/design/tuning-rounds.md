@@ -415,6 +415,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **While the pump's history cannot be read,** a round that goes sounds: nobody can tell that he has not bolused. One whose record was lost sounds too. (design)
   - **Falling ends steps 1 and 2,** as locked. After a correction that is often within 20 minutes, before the 30 are up. (noted)
   - **A counted night weighs as much as one carb-rise test.** (design)
+  - **Nights never ask for more insulin by themselves.** A stronger correction factor is suggested only where the carb-rise tests alone, with the nights left out, suggest one too; and a carb ratio that asks for more insulin waits until those tests alone put the correction factor inside the Goal. Nights still count in the one band and can suggest a weaker factor. Its cost: a factor that is too weak is never corrected from nights alone; he needs carb-rise tests for that. (coordinator)
   - **An offer held back because the rate before midnight is another** has no word on the page. (design)
 
 ## Build order
