@@ -63,16 +63,26 @@ class Writer:
         for statement in _CREATE:
             conn.execute(statement)
         self._zones = _zones(conn)
-        now = zones[-1][0] if zones else None
-        # A change seen while the phone's clock was ahead has not come yet. With only its offset now,
-        # the phone's clock can be the one that is behind.
-        if len(zones) > 1 and self._zones and self._zones[-1][0] > now:
-            self._change("DELETE FROM lived_zones WHERE since > ?", (now,))
-            self._zones = _zones(conn)
+        if zones:
+            self._set_zones(zones)
+
+    def _set_zones(self, zones) -> None:
+        """Takes the app's changes from its first on, so one seen while the phone's clock was wrong goes
+        once the clock is right. A change held within an hour of the app's stays as it was: the app
+        dates daylight saving by its own moment only while the phone is in that zone."""
+        after = [zone for zone in self._zones if zone[0] < zones[0][0]]
         for since, offset in zones:
-            if since <= now and (not self._zones or (since > self._zones[-1][0] and offset != self._zones[-1][1])):
-                self._change("INSERT INTO lived_zones (since, offset) VALUES (?, ?)", (since, offset))
-                self._zones.append((since, offset))
+            if after and after[-1][1] == offset:
+                continue
+            held = (at for at, own in self._zones if own == offset and abs(at - since) < 3600 and (not after or at > after[-1][0]))
+            after.append((next(held, since), offset))
+        for zone in self._zones:
+            if zone not in after:
+                self._change("DELETE FROM lived_zones WHERE since = ?", zone[:1])
+        for zone in after:
+            if zone not in self._zones:
+                self._change("INSERT INTO lived_zones (since, offset) VALUES (?, ?)", zone)
+        self._zones = after
 
     def _change(self, sql, args) -> None:
         self.rows += self._conn.execute(sql, args).rowcount
