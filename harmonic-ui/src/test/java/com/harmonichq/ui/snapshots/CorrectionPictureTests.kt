@@ -95,7 +95,7 @@ class CorrectionPictureTests {
     private fun page(basal: BasalHeld, state: TuningState = Made.everySource) {
         val switch = FakeCorrection().bedtimeSwitch(basal)
         rule.setContent { HarmonicTheme { Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { CorrectionPage(switch, state) } } }
-        rule.onNodeWithText(if (state.strongerWaits.isEmpty()) "Ask to test at bedtime" else "From overnight corrections only").performScrollTo()
+        rule.onNodeWithText(if (state.strongerWaits.isEmpty()) "Ask to test at bedtime" else "Only with overnight corrections").performScrollTo()
         take()
     }
 

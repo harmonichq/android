@@ -194,7 +194,7 @@ fun SettingPage(
                         Column(Modifier.padding(top = 10.dp)) { Rule() }
                         Column(Modifier.padding(top = 10.dp)) {
                             Text(listOfNotNull("Stronger factor", hours(from, to)).joinToString(" "), style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))
-                            Text("From overnight corrections only", style = Small)
+                            Text("Only with overnight corrections", style = Small)
                         }
                     }
                 }

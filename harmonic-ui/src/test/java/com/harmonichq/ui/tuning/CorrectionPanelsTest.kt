@@ -118,10 +118,10 @@ class CorrectionPanelsTest {
     fun `a stronger factor the nights alone ask for says so, and for which hours`() {
         var state by mutableStateOf(Made.everySource)
         rule.setContent { CorrectionPage(null, state) }
-        assertFalse(shows("From overnight corrections only"))
+        assertFalse(shows("Only with overnight corrections"))
         state = state.copy(strongerWaits = listOf(0 to 1440))
         rule.waitForIdle()
-        listOf("Stronger factor", "From overnight corrections only").forEach { text(it).assertExists() }
+        listOf("Stronger factor", "Only with overnight corrections").forEach { text(it).assertExists() }
         state = state.copy(strongerWaits = listOf(720 to 1440))
         rule.waitForIdle()
         text("Stronger factor 12 PM to 12 AM").assertExists()
