@@ -3,6 +3,7 @@ package com.harmonichq.data
 import com.harmonichq.clock.PumpClock
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BGHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusActivatedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg2HistoryLog
@@ -38,12 +39,12 @@ import java.util.IdentityHashMap
  */
 object PumpEvents {
     /** The pump history types the engine reads, by pumpX2's (and the pump's) type id. */
-    val TYPE_IDS: List<Int> = listOf(279, 256, 399, 372, 16, 20, 64, 65, 66, 33, 61, 63, 11, 229)
+    val TYPE_IDS: List<Int> = listOf(279, 256, 399, 372, 16, 20, 64, 65, 66, 55, 33, 61, 63, 11, 229)
 
-    /** Of those, a bolus's three request records. The engine reads them only together with its completion. */
-    val BOLUS_REQUEST_TYPE_IDS: List<Int> = listOf(64, 65, 66)
+    /** Of those, a bolus's three request records and its start. They are read only together with its completion. */
+    val BOLUS_REQUEST_TYPE_IDS: List<Int> = listOf(64, 65, 66, 55)
 
-    /** A bolus's requests and its completion. */
+    /** A bolus's requests, its start and its completion. */
     val BOLUS_TYPE_IDS: List<Int> = BOLUS_REQUEST_TYPE_IDS + 20
 
     /**
@@ -116,6 +117,11 @@ object PumpEvents {
                 "foodBolusSize" to exact(log.foodBolusSize),
                 "correctionBolusSize" to exact(log.correctionBolusSize),
                 "totalBolusSize" to exact(log.totalBolusSize),
+            )
+            // Not the engine's: `filled.py` reads it, for what the request of a bolus sent over Bluetooth leaves out.
+            is BolusActivatedHistoryLog -> "LidBolusActivated" to mapOf(
+                "bolusId" to log.bolusId,
+                "iob" to exact(log.iob),
             )
             is CartridgeFilledHistoryLog -> "LidCartridgeFilled" to emptyMap()
             is CannulaFilledHistoryLog -> "LidCannulaFilled" to emptyMap()

@@ -1,5 +1,6 @@
 package com.harmonichq.data
 
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusActivatedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.ControlIQUserModeChangeHistoryLog
@@ -86,6 +87,13 @@ class PumpEventsTest {
         assertEquals("LidAaUserModeChange", record["name"])
         assertEquals(2, record["currentUserModeRaw"])
         assertEquals(60, record["exerciseTime"])
+    }
+
+    /** Issue #325: of a bolus sent from the app, only its start and its end say what was on board. */
+    @Test
+    fun aBolusStartHasTheInsulinOnBoard() {
+        val started = fromBytes(55, BolusActivatedHistoryLog(1_000L, 45L, 77, 0, 3.5f, 4f).cargo)!!
+        assertEquals(listOf("LidBolusActivated", 77, 3.5), listOf(started["name"], started["bolusId"], started["iob"]))
     }
 
     @Test

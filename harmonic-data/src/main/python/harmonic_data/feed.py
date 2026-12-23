@@ -139,10 +139,12 @@ def pump_rows(records: list, tz: str) -> dict:
 
 
 def _asked(records: list) -> dict:
-    """When each bolus in these records was asked for by the pump's own clock, and how many seconds before its
-    end, by the sequence number it is stored under."""
+    """What these records say of each bolus's request (``filled.Asked``), by the sequence number it is stored under."""
+    # Its end has what is on board with this bolus in it.
+    started = {r["bolusId"]: r["iob"] for r in records if r["name"] == "LidBolusActivated"}
     requests = {r["bolusId"]: r["ownTimeSec"] for r in records if r["name"] == "LidBolusRequestedMsg1"}
-    return {r["seqNum"]: (_PumpTime(requests[r["bolusId"]], 0).format(), r["ownTimeSec"] - requests[r["bolusId"]])
+    return {r["seqNum"]: filled.Asked(_PumpTime(requests[r["bolusId"]], 0).format(), r["ownTimeSec"] - requests[r["bolusId"]],
+                                      started.get(r["bolusId"], max(0.0, r["iob"] - r["insulinDelivered"])))
             for r in records if r["name"] == "LidBolusCompleted" and r["bolusId"] in requests}
 
 
@@ -202,9 +204,11 @@ def record_pump_history(store_path: str, tz: str, records_json: str, zones_json:
     A record's ``moment`` and its reading's are kept beside them (``lived.py``, #181), with the
     phone's offsets from UTC, ``[[since, seconds], ...]`` up to now. Rows changed there count as "lived".
 
-    A bolus the pump recorded no settings on gets its profile's (``filled.py``, #323), counted as "filled"."""
+    A bolus the pump recorded no settings on gets its profile's (``filled.py``, #323), counted as "filled",
+    and the insulin on board from the pump's other records of it (#325)."""
     records = json.loads(records_json)
     rows = pump_rows(records, tz)
+    asked = _asked(records)
     stored = {row["seq_num"] for table in ("basal", "bolus", "pump") for row in rows[table]}
 
     def keep(moments):
@@ -215,13 +219,13 @@ def record_pump_history(store_path: str, tz: str, records_json: str, zones_json:
                 moments.record(lived.PUMP, r["seqNum"], r.get("moment"))
 
     with _feeding(store_path) as store:
-        filled.restore(store, rows["bolus"])
+        filled.restore(store, rows["bolus"], asked)
         written = {table: getattr(store, upsert)(rows[table]) for table, upsert in _UPSERTS}
         written["cgm"] += _delete_dexcom(store, _pumps_own("cgm_readings.t"))
         changed = lived.write(store, json.loads(zones_json), keep)
         if changed:
             written["lived"] = changed
-        settled = filled.fill(store, _asked(records))
+        settled = filled.fill(store, asked)
         if settled:
             written["filled"] = settled
     return json.dumps(written)
@@ -244,8 +248,8 @@ def repair_boluses(store_path: str, tz: str, records_json: str) -> int:
 
 
 def fill_boluses(store_path: str, records_json: str, others: bool = False) -> int:
-    """Fill in the settings of boluses stored without any, given their pump records; returns how many
-    got theirs. ``others``: also those the phone has no records of, which came from the website (``filled.py``)."""
+    """Fill in the settings and insulin on board of boluses stored without, given their pump records;
+    returns how many changed. ``others``: also those the phone has no records of, which came from the website (``filled.py``)."""
     with _feeding(store_path) as store:
         return filled.fill(store, _asked(json.loads(records_json)), others)
 

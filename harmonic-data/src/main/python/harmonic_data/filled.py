@@ -1,5 +1,5 @@
-"""The settings a bolus sent from the app was given under, filled in from the pump's profile
-(#323, docs/adr/adr-323-filled-settings.md).
+"""What the pump leaves out of its record of a bolus sent from the app: the settings it was given under,
+filled in from the pump's profile, and the insulin on board, from the pump's other records of it (#323, #325, docs/adr/adr-323-filled-settings.md).
 
 The pump records the carb ratio, correction factor and target it worked with on each bolus it works
 out itself. A bolus sent to it over Bluetooth has none of the three, and the engine leaves a meal
@@ -9,10 +9,15 @@ hour and on a change, so what it said at that moment is mostly known.
 ``filled_settings``, in the store beside the engine's tables, has a row for each such bolus: when it
 was asked for by the pump's own clock, how many seconds before its end that was, and the values filled in. A value there was filled in, one
 only in the engine's table was recorded.
+
+Such a bolus's request also says no insulin was on board, whatever there was. The pump's records of its
+start and end do say, and that is the figure stored for it, or none. An engine rule reads it: with much on
+board at a meal, the corrections after it do not count toward its carb ratio.
 """
 
 from __future__ import annotations
 
+from collections import namedtuple
 from datetime import datetime, timedelta
 
 from ciq_autotune.store import Store, format_t, parse_t
@@ -27,38 +32,63 @@ _SETTINGS = ("isf", "target_bg", "carb_ratio")
 # A bolus with its request that carries none of the three. One without its request (#170) is not known to be such.
 _NONE_RECORDED = "bolus_options IS NOT NULL AND isf IS NULL AND target_bg IS NULL AND carb_ratio IS NULL"
 
+# The pump's ``bolus_options`` for a bolus sent to it over Bluetooth.
+_SENT = 4
+
 # A bolus is stored at its end. The longest took a little over 4 minutes from its request.
 _LONGEST = timedelta(minutes=10)
 
 
-def restore(store, boluses: list) -> None:
-    """Puts what was filled in before into these rows, as the engine makes them of the pump's records,
-    so that writing them again changes nothing."""
+#: What the pump's records of one bolus say of its request: ``t`` by the pump's own clock, how many ``seconds``
+#: before the bolus's end that was, and the insulin on board then (``iob``), None where neither its start nor its end says.
+Asked = namedtuple("Asked", "t seconds iob")
+
+
+def restore(store, boluses: list, asked: dict) -> None:
+    """Puts the insulin on board, and the settings filled in before, into these rows, as the engine makes
+    them of the pump's records, so that writing them again changes nothing. ``asked``: an ``Asked`` by
+    sequence number."""
     store.conn.execute(_CREATE)
     for row in boluses:
         if row["bolus_options"] is not None and all(row[s] is None for s in _SETTINGS):
             held = store.conn.execute(
                 f"SELECT {', '.join(_SETTINGS)} FROM filled_settings WHERE seq_num = ?", (row["seq_num"],)).fetchone()
             row.update(zip(_SETTINGS, held or ()))
+            if row["seq_num"] in asked and not row["pump_iob"]:
+                row["pump_iob"] = asked[row["seq_num"]].iob
 
 
 def fill(store, asked: dict, others: bool = False) -> int:
-    """Fills in the stored boluses that have no settings and whose profile is known; returns how many.
+    """Fills in the stored boluses that have no settings and whose profile is known, and the insulin on board
+    of those stored without it; returns how many changed.
 
-    ``asked`` is when boluses were asked for by the pump's own clock and how many seconds before their
-    end, by sequence number, and is kept.
+    ``asked`` is an ``Asked`` by sequence number. Its times are kept.
     A stored bolus it has never been told of is left alone, or with ``others`` is taken to be stored on
     the pump's own clock, as the website's are, which has the time each ended and not when it was asked for.
 
     All in one transaction, so a stop leaves nothing half done, and doing it again changes nothing."""
     store.conn.execute(_CREATE)
-    changed = 0
+    changed = set()
+
+    def put(seq, t, values):
+        store.conn.execute(f"UPDATE bolus_events SET {', '.join(f'{v} = :{v}' for v in values)} WHERE seq_num = :seq", {**values, "seq": seq})
+        changed.add(seq)
+        store.touched.add(t[:10])
+
     with store._write_transaction():
         store.conn.executemany(
             f"INSERT OR IGNORE INTO filled_settings (seq_num, asked_t, seconds) SELECT seq_num, ?, ? FROM bolus_events WHERE seq_num = ? AND {_NONE_RECORDED}",
-            [(t, seconds, seq) for seq, (t, seconds) in asked.items()])
+            [(a.t, a.seconds, seq) for seq, a in asked.items()])
         if others:
             store.conn.execute(f"INSERT OR IGNORE INTO filled_settings (seq_num) SELECT seq_num FROM bolus_events WHERE {_NONE_RECORDED}")
+        for seq, asked_t, t, options, iob in store.conn.execute(
+                "SELECT seq_num, asked_t, t, bolus_options, pump_iob FROM filled_settings JOIN bolus_events USING (seq_num) WHERE ifnull(pump_iob, 0) = 0").fetchall():
+            if seq in asked:
+                if asked[seq].iob != iob:
+                    put(seq, t, {"pump_iob": asked[seq].iob})
+            elif iob == 0 and asked_t is None and options == _SENT:
+                # With no other record to ask, a zero may only mean that it was not written.
+                put(seq, t, {"pump_iob": None})
         for seq, asked_t, seconds, t, carbs in store.conn.execute(
                 f"SELECT seq_num, asked_t, seconds, t, carbs FROM filled_settings JOIN (SELECT seq_num, t, carbs FROM bolus_events WHERE {_NONE_RECORDED}) "
                 "USING (seq_num)").fetchall():
@@ -66,14 +96,12 @@ def fill(store, asked: dict, others: bool = False) -> int:
             if not carbs:
                 values["carb_ratio"] = None  # as the engine has it for the pump's own
             if any(values.values()):
-                for table in ("filled_settings", "bolus_events"):
-                    store.conn.execute(f"UPDATE {table} SET isf = :isf, target_bg = :target_bg, carb_ratio = :carb_ratio WHERE seq_num = :seq",
-                                       {**values, "seq": seq})
-                store.touched.add(t[:10])
-                changed += 1
+                store.conn.execute("UPDATE filled_settings SET isf = :isf, target_bg = :target_bg, carb_ratio = :carb_ratio WHERE seq_num = :seq",
+                                   {**values, "seq": seq})
+                put(seq, t, values)
         if changed:
             store._advance_revision(recorded_data=True)
-    return changed
+    return len(changed)
 
 
 def _in_force(store, ended: datetime, asked: datetime | None, seconds: int | None) -> dict:
