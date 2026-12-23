@@ -894,16 +894,21 @@ class OvernightCorrectionRoundTest {
     @Test
     fun `it looks by itself at each reading, and at what the pump says`() {
         val following = CoroutineScope(Dispatchers.Main).launch { night.follow() }
-        fun settle() = repeat(20) { ShadowLooper.idleMainLooper(); Thread.sleep(5) }
-        settle()
-        assertTrue(night.state.offered)
-        CoroutineScope(Dispatchers.Main).launch { night.start() }; settle()
-        assertEquals("Bolus the correction", card!!.says)
-        begins(); now += Duration.ofMinutes(1); over(); reads(236); settle()
-        assertEquals("Turn Control-IQ off", card!!.says)
-        pumpSays = false; answers(); night.onPumpMessage(ControlIQInfoV2Response(false, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0)); settle()
-        assertEquals("Waiting for morning", card!!.says)
-        following.cancel()
+        fun waits(what: String, holds: () -> Boolean) {
+            val end = System.nanoTime() + 10_000_000_000
+            while (!holds()) { check(System.nanoTime() < end) { "never: $what" }; ShadowLooper.idleMainLooper(); Thread.sleep(1) }
+        }
+        try {
+            waits("the offer") { night.state.offered }
+            CoroutineScope(Dispatchers.Main).launch { night.start() }
+            waits("step 1") { card?.says == "Bolus the correction" }
+            begins(); now += Duration.ofMinutes(1); over(); reads(236)
+            waits("step 2") { card?.says == "Turn Control-IQ off" }
+            pumpSays = false; answers(); night.onPumpMessage(ControlIQInfoV2Response(false, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0))
+            waits("step 3") { card?.says == "Waiting for morning" }
+        } finally {
+            following.cancel()
+        }
     }
 
     /** Another night from nothing, at 10:32 PM or another time of it. */
