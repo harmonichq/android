@@ -312,6 +312,7 @@ class AdvisorHistoryTest {
     fun aRejectedReadingKeptWhileThePhonesClockWasAheadIsStillRejected() {
         val right = home(-70).measured(wall(min(-65)), min(-5)).let { (-45L..0 step 5).fold(it) { c, m -> c.measured(wall(min(m)), min(m)) } }
         assertKeptIsRejected(sensor = -60, kept = 0, right)
+        assertKeptIsRejected(sensor = -60, kept = 0, right, low = true)
     }
 
     /** The app before #181 kept a reading that arrived just after a move three hours early. */
@@ -322,12 +323,15 @@ class AdvisorHistoryTest {
     }
 
     /** Only a reading of the rejected one's value counts as it there: another can have that place by right. */
-    private fun assertKeptIsRejected(sensor: Long, kept: Long, clock: PumpClock) {
+    private fun assertKeptIsRejected(sensor: Long, kept: Long, clock: PumpClock, low: Boolean = false) {
+        forgetReadings()
+        app.deleteDatabase("harmonic-glucose.db")
+        HistoryLogDatabase.getDatabase(app).openHelper.writableDatabase.execSQL("delete from $HistoryLogTable")
         nothingDelivered()
-        Glucose.fromPump(app, listOf(GlucoseReading(min(kept).toEpochMilli(), 200, null)))
+        Glucose.fromPump(app, listOf(if (low) GlucoseReading(min(kept).toEpochMilli(), null, null, com.harmonichq.glucose.Bound.BELOW) else GlucoseReading(min(kept).toEpochMilli(), 200, null)))
         keep(rejected(7, 503, wall(min(sensor)), mgdl = 150))
         assertEquals(false, AdvisorHistory.wasRejected(app, min(kept), clock, now))
-        keep(rejected(7, 504, wall(min(sensor)), mgdl = 200))
+        keep(rejected(7, 504, wall(min(sensor)), mgdl = if (low) 39 else 200))
         assertEquals(true, AdvisorHistory.wasRejected(app, min(kept), clock, now))
         val inputs = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true), clock)
         assertEquals(listOf(false), inputs.getOrThrow().glucose.map { it.accepted })

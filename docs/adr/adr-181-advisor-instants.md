@@ -48,5 +48,5 @@ These can still be misdated:
 * A pump clock set twice while the phone was away can leave a record up to 15 minutes too old, when no gap or step back in the pump's records shows it.
 * A record can be further off in two rarer cases. Both need the pump's records to be missing for as long as the clock was set back. In one, the clock is set back while the phone is away and then forward in several steps of 10 minutes or less. In the other, the phone is there, and the clock is set back and put right between two measurements: a bolus in those minutes is too old by the full amount.
 * A zone the phone was in only while the pump was out of reach is never seen, so carbs logged there can be misdated.
-* A glucose reading the pump recorded after its clock was set and before the phone measured it again. It is off by the amount the clock was set. Its rejection, once the clock is measured, marks both places.
+* A glucose reading the pump recorded after its clock was set and before the phone measured it again. It can be off by the amount the clock was set. Its rejection, once the clock is measured, marks both places.
 * A glucose reading from while the phone's own clock ran behind for longer than its error. The pump's copy is marked when rejected, and Dexcom Share's may not be.

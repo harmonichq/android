@@ -7,6 +7,7 @@ import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.Glucose as Feed
+import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.suggestions.CapturedProfile
 import com.harmonichq.suggestions.Glucose
 import com.harmonichq.suggestions.SuggestionHistory
@@ -43,7 +44,7 @@ object AdvisorHistory {
         check(HarmonicData.pumpHistoryReady) { "the pump's history is not ready" }
         val readings = Feed.feed(app).since(now.toEpochMilli() - SuggestionHistory.LOOKBACK.toMillis())
         // Dexcom's LOW is under 40 and has no value: it is passed as 40, as Now's chart draws it, so that the low check stops a bolus.
-        val glucose = readings.mapNotNull { r -> (r.mgdl ?: LOW.takeIf { r.bound == Bound.BELOW })?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
+        val glucose = readings.mapNotNull { r -> r.value()?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             SuggestionHistory.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, SuggestionLimits(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
         }.map { inputs ->
@@ -72,7 +73,7 @@ object AdvisorHistory {
 
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */
     fun wasRejected(app: Context, reading: Instant, clock: PumpClock, now: Instant): Boolean =
-        rejected(app, reading, clock, now).any { it.isOf(reading, Feed.feed(app).since(reading.toEpochMilli()).firstOrNull()?.takeIf { r -> r.timeMs == reading.toEpochMilli() }?.mgdl) }
+        rejected(app, reading, clock, now).any { it.isOf(reading, Feed.feed(app).since(reading.toEpochMilli()).firstOrNull()?.takeIf { r -> r.timeMs == reading.toEpochMilli() }?.value()) }
 
     /**
      * A reading the pump rejected (#181). It marks every moment it can be from, whatever the phone's zone did
@@ -87,8 +88,11 @@ object AdvisorHistory {
     private fun rejected(app: Context, until: Instant, clock: PumpClock, now: Instant): List<Rejected> {
         val from = (until - SuggestionHistory.LOOKBACK - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
         val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(PumpForecastRecord.REJECTED), from)
-        return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::rejection).map { (t, mgdl) -> Rejected(clock.canBe(t, now), clock.instant(t), mgdl) }
+        return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::rejection).map { (t, mgdl) -> Rejected(clock.canBe(t, now), clock.instant(t), if (Bound.of(mgdl) == Bound.BELOW) LOW else mgdl) }
     }
+
+    /** What the rules are given for it; null for Dexcom's HIGH, which has no number. */
+    private fun GlucoseReading.value() = mgdl ?: LOW.takeIf { bound == Bound.BELOW }
 
     private fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= SAME_READING
 
