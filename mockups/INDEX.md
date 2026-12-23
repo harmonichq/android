@@ -9,3 +9,4 @@
 - now · shipped, its slot and marks locked 2026-12-22 · #238, #244, #245 · docs/design/now.md · mockups/now/lock-a.png, lock-b.png, lock-c.png, lock-d.png, slot3.png (A), slot4.png (rd1-* to rd17, gut1, dots1 and slot2 are the record of the rounds, not approved)
 - tuning-rounds-2 · draft · #222, #223, #224, #225 · docs/design/rounds-structure-draft.md · drawn by mockups/rounds.py, pictures not in the repo
 - tuning-rounds · draft · #222, #223, #224, #225 · docs/design/tuning-rounds.md · drawn by mockups/rounds.py
+- tuning-rounds · locked 2026-12-23, not built · #222, #223, #224, #225 · docs/design/tuning-rounds.md · mockups/now/rounds-lock-1-*.png to rounds-lock-6-*.png

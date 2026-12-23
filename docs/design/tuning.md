@@ -1,10 +1,35 @@
 # Tuning and rounds (issue #218) — design lock
-Status: locked 2026-12-22 by Connor
+Status: locked 2026-12-22 by Connor. Amended 2026-12-23: read "Replaced on 2026-12-23" first.
 Embodiment: shipped (revise). It changes Insights and Now in [harmonic-app.md](harmonic-app.md), whose rules hold for everything not named here. Terms are [ADR 228](../adr/adr-228-measured-correction-factor.md)'s.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
 Pictures: six, drawn by the app's own components and shown to Connor beside this page: Insights, the Tuning page, the start panel, the card at step 3, and the report, counted and spoiled. They are not in the repo. Every value in them is made up, and every number on this page that is not a rule is an example.
 
 Covers the carb-rise test from start to report. The other rounds (#223, #224, #225) take this card and this report, and each adds its own steps, start panel and offer here before it is built.
+
+## Replaced on 2026-12-23
+Connor locked [tuning-rounds.md](tuning-rounds.md): Tuning with a band and a page for each setting, and the other three rounds. Where the two pages disagree, that one holds. The app looks as this page says until the first package under its "Build order" is built.
+
+| On this page | Now |
+| --- | --- |
+| "Insights: Tuning and Patterns": its ± and its bar | the range and the band |
+| A tap on the line opens its evidence in place; an open one has the only filled button | it opens the setting's page |
+| "The bar", all of it, and the bar in "The report" | the band; full at ±10 % is the Goal bracket |
+| "The Tuning page": Suggested or Looks right at the right; Suggested with no value for several | Suggested under the band; hours for several |
+| Programmed | On pump |
+| Offer rounds, a switch on the card | Ask to test at bedtime, on the setting's page |
+| Start | Start test, on the card and the setting's page |
+| The range, then the ± and what it came from | Measured and the count; the ± beside Estimate |
+| "It reads Looks right when…", and "no Looks right beside a suggestion" | gone, with the word |
+| Fast carbs: 15 g each time it opens | what the setting's page says |
+| Turn Control-IQ on alerts every 15 minutes | the same, but silent after a round that reached 6 AM by itself, until his first bolus or carbs |
+| Must survive: the Bolus panel is unchanged | "Control-IQ Off" beside its title |
+| A round he ends is Spoiled; any bolus ends one | Overnight basal keeps 3 hours or more; two rounds have a bolus of their own |
+| Only what he does cuts a round short | also 30 minutes with step 1 or 2 of an Overnight correction not done |
+| Not here: offers, Carb ratio's panel, readings by source | there |
+
+Words that go: Looks right, Offer rounds, Programmed.
+
+**Stands:** what a suggestion is and its 10 % steps, one card for a whole setting from everyday history, the carb-rise test from start to report, the card on the new Now, notifications but for the overnight rule, and Patterns.
 
 ## Insights: Tuning and Patterns
 Under the watched change, when there is one, Insights has two sections. This changes the single ranked list [harmonic-app.md](harmonic-app.md) locked: setting suggestions leave it for the setting they change.
@@ -113,6 +138,7 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - While the round is one line on Now it reads as that line does, with no Done. At step 5 it still alerts, and keeps Dismiss.
 
 ## Words
+- (Offer rounds, Looks right and Programmed went on 2026-12-23.)
 - Approved by Connor: Tuning · Offer rounds · Start · Done · Counted · Spoiled · Looks right · End round
 - Already in the app: Basal, Dismiss, Undo, Carb ratio, Correction factor, Control-IQ, On board, Suggested, No data, Not logged, Old reading, No reading, Pump not connected, Next, Cancel
 - New here: Carb-rise test · Overnight basal · Programmed · Measures · Takes · Fast carbs · Ends on · Off until the end · Last carbs · the five imperatives · Ate the 15 g · Check report · Flat for · Not today · Since carbs · Rise · Unknown · Ends round · End · Report · New · On pump · 15 g logged · Not level · Notifications off · Per gram · This test · Other carbs eaten · Reason · Step · Ended
@@ -153,3 +179,4 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - 2026-12-22 Connor, relayed by the coordinator, on the six pictures: "locked". They do not show the card reading "Ate the 15 g", or the rules in the next entry.
 - 2026-12-22 The coordinator (#221): the round's card follows the new Now Connor locked under #238; "Card on the new Now" above has it. Now no longer says Control-IQ is off in a round; the notification does.
 - 2026-12-22 The coordinator, after an independent review: a daytime basal suggestion stays under Overnight basal, labelled with its hours; fourteen gaps in the rules are closed above, chiefly never asking twice for the test's carbs or while low, step 5 whenever Control-IQ is not known to be on, one line under a pending pre-bolus, no Looks right beside a suggestion, and no Start with notifications off.
+- 2026-12-23 Connor, relayed by the coordinator, on the six pictures of tuning-rounds.md: "honestly, yeah, sure. ... If there's any issues, I'll ask for them to be changed later". "Replaced on 2026-12-23" above lists what changed here.

@@ -1,12 +1,12 @@
 # Tuning pages and the other rounds (issues #222, #223, #224, #225) — design lock
-Status: draft. Waits for Connor's "locked" on the six pictures.
+Status: locked 2026-12-23 by Connor, shown `rounds-lock-1` to `rounds-lock-6`: "honestly, yeah, sure. ... If there's any issues, I'll ask for them to be changed later". He reserved changes for after he has seen it built.
 Embodiment: shipped (revise)
 Stack: Jetpack Compose, the app's own components (screen-grain review, no sync)
 Frames: 360x780
 Button sizes: 5
-Pictures: `rounds-lock-1` to `rounds-lock-6`, drawn by `mockups/rounds.py` and kept outside the repo. Pages longer than 780 dp are drawn whole and scroll. Every value is made up; no number in a picture is a rule.
+Pictures: six, in `mockups/now/`, drawn by `mockups/rounds.py`. Pages longer than 780 dp are drawn whole and scroll. Every value is made up; no number in a picture is a rule.
 
-Extends [tuning.md](tuning.md), which holds for everything not named here; "Replaces in tuning.md" lists what this page changes. About Now, `now.md` (#238, not on main yet) wins; "Needed in now.md" lists what it lacks. Readings and weights are [ADR 229](../adr/adr-229-correction-factor-estimate.md)'s, rounds [ADR 220](../adr/adr-220-round-skeleton.md)'s, and flat, low, level and what blocks Start [ADR 221](../adr/adr-221-carb-rise-test.md)'s.
+Extends [tuning.md](tuning.md), which holds for everything not named here; "Replaces in tuning.md" lists what this page changes. About Now, [now.md](now.md) (#238) wins, so what "Needed in now.md" lists has to be taken up there before it is built. Readings and weights are [ADR 229](../adr/adr-229-correction-factor-estimate.md)'s, rounds [ADR 220](../adr/adr-220-round-skeleton.md)'s, and flat, low, level and what blocks Start [ADR 221](../adr/adr-221-carb-rise-test.md)'s.
 
 **Who decided:** each rule ends in (Connor), (coordinator) or (design). Connor's words are at the end, under the same names. Neither of the other two has been put to Connor as a question; the pictures show them.
 
@@ -309,10 +309,19 @@ Every word on these surfaces. New ones first.
 - Bolus panel: "Control-IQ Off", if now.md comes to own that panel. Today neither page does.
 
 ## Approved screens
-None yet. By words alone, not drawn: a suggestion made on lows alone, Control-IQ Unknown, "Overnight basal outside range", Low alert Unknown.
+All locked 2026-12-23, in `mockups/now/`.
+- Tuning, and the pages of Overnight basal, Carb ratio and Correction factor · `rounds-lock-1-tuning-pages.png`
+- Several suggestions, Tuning's other states, Insights, a report counted and spoiled · `rounds-lock-2-suggestions-insights-report.png`
+- Overnight basal: offer, start panel, night, morning, report, steps and notifications · `rounds-lock-3-overnight-basal.png`
+- Carb ratio: start panel, step 3, every step, the report before and after its answer · `rounds-lock-4-carb-ratio.png`
+- Overnight correction: offer, start panel, low alert off, step 1, every step, report · `rounds-lock-5-overnight-correction.png`
+- Weak readings, a source's list, before any test, the Bolus panel's Control-IQ Off · `rounds-lock-6-weak-readings-bolus.png`
+
+By words alone, not drawn: a suggestion made on lows alone, Control-IQ Unknown, "Overnight basal outside range", Low alert Unknown.
 
 ## Connor's words
 All 2026-12-22 or 23, relayed by the coordinator.
+- **The six pictures,** 2026-12-23: "honestly, yeah, sure. ... If there's any issues, I'll ask for them to be changed later".
 - **Bedtime offer,** a notification only (A) or also on Now (B): "B: also on Now".
 - **The end of the night:** "I don't want to pick a time here. I would just end it myself manually"; "I don't want this to become my alarm clock"; "If you need to cut off the data gathering at six, but I have to go and turn Control IQ back on, that's okay. Maybe I see that as a reminder when I give myself my next bolus".
 - **Low alert,** naming who alerts (A) or the pump's setting (B): "B: pump's setting".
@@ -323,3 +332,68 @@ All 2026-12-22 or 23, relayed by the coordinator.
 
 ## Amendments
 None yet.
+
+## Build order
+Four work packages, the fourth in two parts that do not depend on each other. Each is for one agent.
+
+- (a) comes first. (b) follows it.
+- (c) and (d1) follow (b), which makes the shared round they use.
+- (d2) needs only (a) and a carb-rise test that can be started (#221). It does not wait for (b) or (c).
+- (b), (c) and (d1) change Now, so now.md takes up "Needed in now.md" before the first of them.
+
+### (a) The band, and a page for each setting
+Replaces shipped screens: the Tuning page, Insights' Tuning card and the report's bar. No new round.
+
+Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime until (b), Start test on Carb ratio until (c). Correction factor's Start test is there when #221 gives it one.
+
+Does not exist yet:
+- **The value of each night and meal,** for the dots and for a source's page. Tuning gets each part's estimate and which nights or meals it had, not what each one gave.
+- **The rounds' readings one by one,** by source, with date and counted or not. Tuning gets the estimate and how many tests.
+- **More than one suggestion for a setting from everyday history.** Tuning gets one at most. Correction factor can already have several.
+- **The whole range before and after a test,** for the report. It gets the two ± only.
+- **A kept choice of Fast carbs** for each test.
+
+### (b) The overnight basal round and its bedtime offer (#223)
+Also makes what (c) and (d1) use: a round's card, steps, start panel, notification and report for any kind; the bedtime offer; the end of an overnight round; and the Bolus panel's Control-IQ Off.
+
+Depends on: (a), and now.md.
+
+Does not exist yet:
+- **A round on screen that is not the carb-rise test.** The part that runs and records rounds takes every kind, and has names for all four. The card, the steps, the notification, its 15-minute repeat and the report are written for the carb-rise test alone.
+- **The pump's Sleep schedule, for bedtime.** The app asks the pump for it only while it uploads to Tandem Source. It has to be read and kept for this.
+- **Waking at bedtime and at 6 AM.** The carb-rise test wakes the phone for its own steps only, while one runs.
+- **A silent notification,** and noticing the first bolus or carbs after 6 AM, from the phone, the watch or the pump.
+- **An estimate from test nights and everyday nights together,** with how much each counts. Today's comes from everyday history alone.
+- **How unsteady is Not steady,** and that reason for a spoiled round.
+
+Not settled on this page: what a temporary basal rate does to the night. Ask before building it.
+
+### (c) The carb-ratio round, and the held-back band (#224)
+Depends on: (a), (b) for the shared round, and now.md.
+
+Does not exist yet:
+- **A round recorded from its own bolus.** Any bolus ends a round today, so the record starts once this one is in, and the steps before it are kept by the round's kind.
+- **Matching a bolus to the round by its grams and units.** The pump's history has both, but the part that runs rounds gives only that a bolus was given, and when.
+- **An estimate from tests and everyday meals together.**
+- **How much a loosely known correction factor widens the band,** and what holds while none has been measured. The band still has to show with no round run.
+
+### (d1) The overnight correction round (#225)
+Depends on: (b), for the offer, the night and two counted Test nights; and now.md.
+
+Does not exist yet:
+- **The pump's low-alert setting,** on or off and its level. The app asks for it only while it uploads to Tandem Source. It has to be read fresh at the offer and at Start.
+- **A round recorded from Control-IQ off but measured from its bolus,** with all insulin since, Control-IQ's included.
+
+There already: the pump's own latest reading, for Low alert Unknown, and an estimate that counts this round's readings as a test's.
+
+### (d2) Weak readings (#222)
+Depends on: (a), for the sources and their pages, and #221.
+
+Does not exist yet:
+- **The thresholds** under "To be set from Connor's history". They are worked out first, on Connor's machine, and no record of theirs goes into the repo.
+- **Finding rescue carbs.** Today only carbs logged in answer to Day's low prompt are known as rescue carbs.
+- **The forecast's Lowest at the moment carbs were logged,** kept, or shown to be readable from what is kept now.
+- **The insulin given after a test,** Control-IQ's included, and when glucose had settled.
+- **Leaving out a source that disagrees with the tests,** and taking it back. Today only a single reading can be marked as not counted.
+
+The estimate already holds weak readings to a quarter of a test and to no more than the tests together.
