@@ -23,8 +23,8 @@ from datetime import date, datetime, timedelta, timezone
 from ciq_autotune.store import Store
 
 _CREATE = (
-    # The phone's offset from UTC, in seconds, from each moment it changed.
-    "CREATE TABLE IF NOT EXISTS lived_zones (since INTEGER PRIMARY KEY, offset INTEGER NOT NULL)",
+    # The phone's offset from UTC, in seconds, from each moment it changed. alone: written when the app knew no other.
+    "CREATE TABLE IF NOT EXISTS lived_zones (since INTEGER PRIMARY KEY, offset INTEGER NOT NULL, alone INTEGER NOT NULL)",
     # The pump's record of it is known by its sequence number and the pump's own stamp, both null for a phone's reading.
     "CREATE TABLE IF NOT EXISTS lived_readings (moment INTEGER PRIMARY KEY, bg REAL, seq_num INTEGER, pump_time INTEGER)",
     "CREATE INDEX IF NOT EXISTS lived_readings_seq_num ON lived_readings (seq_num)",
@@ -68,9 +68,12 @@ class Writer:
 
     def _set_zones(self, zones) -> None:
         """Takes the app's changes from its first on, so one seen while the phone's clock was wrong goes
-        once the clock is right. A change held within an hour of the app's stays as it was: the app
+        once the clock is right. One from when the app knew only its offset then can be from such a
+        clock too, so it goes once the app knows more. A change held within an hour of the app's stays as it was: the app
         dates daylight saving by its own moment only while the phone is in that zone."""
-        after = [zone for zone in self._zones if zone[0] < zones[0][0]]
+        alone = len(zones) == 1
+        unsure = set() if alone else {since for (since,) in self._conn.execute("SELECT since FROM lived_zones WHERE alone")}
+        after = [zone for zone in self._zones if zone[0] < zones[0][0] and zone[0] not in unsure]
         for since, offset in zones:
             if after and after[-1][1] == offset:
                 continue
@@ -81,7 +84,7 @@ class Writer:
                 self._change("DELETE FROM lived_zones WHERE since = ?", zone[:1])
         for zone in after:
             if zone not in self._zones:
-                self._change("INSERT INTO lived_zones (since, offset) VALUES (?, ?)", zone)
+                self._change("INSERT INTO lived_zones (since, offset, alone) VALUES (?, ?, ?)", (*zone, alone))
         self._zones = after
 
     def _change(self, sql, args) -> None:

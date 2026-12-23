@@ -279,16 +279,17 @@ class DaysAsLived(Folder):
         store, summer = self.path("phone.sqlite"), self.instant("2027-06-01T12:00")
         feed.record_glucose(store, TZ, "[]", self.told(zones[:1] + [(self.instant("2027-03-14T07:00"), -4)], summer))
         self.live(store, zones, zones[0][0], zones[-1][0] + 20 * HOUR)
-        self.assertEqual(rows(store, "SELECT * FROM lived_zones"), [(since, hours * HOUR) for since, hours in zones])
+        self.assertEqual(rows(store, "SELECT since, offset FROM lived_zones"), [(since, hours * HOUR) for since, hours in zones])
         self.assertEqual(len(self.day(store, "2026-12-03")["timeline"]["cgm"]), 27 * 12)
 
     def test_a_move_outlives_a_phone_clock_that_was_behind_for_a_while(self):
         zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
         store, _ = self.check(zones, "2026-12-03", [(0, "12-03 00:00", "12-03 14:00", None, -180), (1, "12-03 11:00", "12-04 00:00", -180, None)])
-        behind = self.instant("2026-12-02T22:01")
-        feed.record_glucose(store, TZ, "[]", json.dumps([[zones[0][0], -5 * HOUR], [behind, -8 * HOUR]]))
-        feed.record_glucose(store, TZ, "[]", self.told(zones, zones[-1][0] + 41 * HOUR))
-        self.assertEqual(rows(store, "SELECT * FROM lived_zones"), [(since, hours * HOUR) for since, hours in zones])
+        # Behind the move, and behind all the app knows of.
+        for wrong in ([[zones[0][0], -5 * HOUR], [self.instant("2026-12-02T22:01"), -8 * HOUR]], [[self.instant("2026-01-01T08:00"), -8 * HOUR]]):
+            feed.record_glucose(store, TZ, "[]", json.dumps(wrong))
+            feed.record_glucose(store, TZ, "[]", self.told(zones, zones[-1][0] + 41 * HOUR))
+            self.assertEqual(rows(store, "SELECT since, offset FROM lived_zones"), [(since, hours * HOUR) for since, hours in zones])
         self.assertEqual(len(self.drawn(self.day(store, "2026-12-03"))), 27 * 12)
 
     def test_the_moment_daylight_saving_ended_stays_once_he_has_left_that_zone(self):
@@ -298,13 +299,13 @@ class DaysAsLived(Folder):
         zones = [(self.instant("2026-10-31T08:00"), -7), (ended, -8)]
         feed.record_glucose(store, TZ, "[]", self.told(zones, ended + HOUR))
         feed.record_glucose(store, TZ, "[]", self.told([zones[0], (ended + 280, -8), (ended + 9 * HOUR, -5)], ended + 10 * HOUR))
-        self.assertEqual([since for since, _ in rows(store, "SELECT * FROM lived_zones")], [zones[0][0], ended, ended + 9 * HOUR])
+        self.assertEqual([since for (since,) in rows(store, "SELECT since FROM lived_zones")], [zones[0][0], ended, ended + 9 * HOUR])
 
     def test_a_first_look_with_the_phones_clock_ahead_is_put_right(self):
         store, now = self.path("phone.sqlite"), self.instant("2026-12-02T08:00")
         for at in (self.instant("2027-01-20T08:00"), now):
             feed.record_glucose(store, TZ, "[]", json.dumps([[at, -5 * HOUR]]))
-        self.assertEqual(rows(store, "SELECT * FROM lived_zones"), [(now, -5 * HOUR)])
+        self.assertEqual(rows(store, "SELECT since, offset FROM lived_zones"), [(now, -5 * HOUR)])
 
     def test_the_upgrade_keeps_every_stored_row_and_shows_it_where_it_was(self):
         # A store as the app before this one left it, on the morning of a move.
