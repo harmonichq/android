@@ -150,6 +150,17 @@ class HarmonicDataSyncTest {
         assertTrue("97 not in $handed", handed.any { "\"mgdl\":97" in it })
     }
 
+    /** Each reading goes with its moment, and the phone's offset from UTC now, for Day (#181). */
+    @Test
+    fun aReadingIsHandedOverWithItsMomentAndTheZone() {
+        val now = System.currentTimeMillis()
+        Glucose.fromPump(context, listOf(GlucoseReading(now, 120, null)))
+        sync()
+        assertTrue("$handed", "\"moment\":${now / 1000}" in handed.single())
+        val offset = java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds
+        assertTrue("$zones", zones!!.endsWith(",$offset]]"))
+    }
+
     /** One sync, through to its last part: the settings, which are asked for after glucose is done. */
     private fun sync() {
         val asked = CompletableDeferred<Unit>()
@@ -233,7 +244,7 @@ class HarmonicDataSyncTest {
     @Implements(PyObject::class)
     class FakePyObject {
         @Implementation fun callAttr(name: String, vararg args: Any?): PyObject {
-            if (name == "record_glucose") handed += args.last().toString()
+            if (name == "record_glucose") { handed += args[2].toString(); zones = args[3].toString() }
             calls += name
             if (name == failing) error("made-up failure")
             return pyObject()
@@ -250,6 +261,9 @@ class HarmonicDataSyncTest {
 
         /** The readings each write of glucose gave the engine. */
         val handed = CopyOnWriteArrayList<String>()
+
+        /** The phone's offsets from UTC, as the last write of glucose gave them. */
+        @Volatile var zones: String? = null
 
         /** Rows the engine says each write changed. */
         @Volatile var changed = 1

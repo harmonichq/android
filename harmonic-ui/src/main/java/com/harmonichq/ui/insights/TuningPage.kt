@@ -344,6 +344,7 @@ private fun TestsCard(s: SettingTuning, start: RoundStart?, bedtime: BedtimeSwit
             if (night != null) {
                 Rule()
                 BedtimeRow(night)
+                Box(Modifier.padding(bottom = 12.dp)) // the space under Last test, where that is the last row
             }
         }
     }

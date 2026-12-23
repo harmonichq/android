@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -36,11 +38,12 @@ import com.harmonichq.ui.now.CardPart
 import com.harmonichq.ui.now.Chevron
 import com.harmonichq.ui.now.Ring
 import com.harmonichq.ui.theme.HarmonicColors
+import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 
 /**
  * The running round [name] in full, in Now's slot or its list (docs/design/now.md): its step with how one that
- * waits stands, what to do, a bar for how far along that is, and Done where he answers. A step done on the pump says so and has no
+ * waits stands, what to do, a bar for how far along that is, and Done where he answers. A step done on the pump, or by a bolus, says so and has no
  * button. [carbsAsked] is the grams needed while their own part is not up. X asks by [onEnd].
  */
 @Composable
@@ -62,10 +65,12 @@ internal fun RoundPart(name: String, r: SlotRound, carbsAsked: Int?, onDone: () 
             }
             if (notes.isNotEmpty()) Notes(notes)
         }
-        if (r.onPump) Text(
-            "On pump", style = HarmonicType.Label, maxLines = 1,
-            modifier = Modifier.padding(start = 8.dp).border(1.dp, HarmonicColors.Rule, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-        )
+        if (r.onPump || r.byBolus) Row(
+            Modifier.padding(start = 8.dp).border(1.dp, HarmonicColors.Rule, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (r.byBolus) Icon(HarmonicIcons.Drop, contentDescription = null, tint = HarmonicColors.Primary, modifier = Modifier.padding(end = 4.dp).size(12.dp))
+            Text(if (r.byBolus) "Bolus" else "On pump", style = HarmonicType.Label, maxLines = 1)
+        }
         if (done) Box(Modifier.padding(start = 8.dp)) { CardButton("Done", ButtonKind.Log, enabled = !r.logging, onClick = onDone) }
     }
 }
@@ -86,11 +91,14 @@ internal fun ReportPart(name: String, report: SlotReport, onOpen: () -> Unit) = 
     }
 }
 
-/** The bedtime offer of the round [name] in full. Start opens its panel by [onStart], and X ends the offer for tonight. */
+/** The bedtime offer of the round [name] in full, with [note] under it. Start opens its panel by [onStart], and X ends the offer for tonight. */
 @Composable
-internal fun OfferPart(name: String, onStart: () -> Unit, onDismiss: () -> Unit) = CardPart(label = { Label(name, clearOfX = true) }, close = "Dismiss", onClose = onDismiss) {
+internal fun OfferPart(name: String, note: RoundNote?, onStart: () -> Unit, onDismiss: () -> Unit) = CardPart(label = { Label(name, clearOfX = true) }, close = "Dismiss", onClose = onDismiss) {
     Row(Modifier.padding(top = 8.dp).fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 8.dp)) { Says(TEST_TONIGHT) }
+        Column(Modifier.weight(1f).padding(end = 8.dp)) {
+            Says(TEST_TONIGHT, Modifier.weight(1f, fill = false))
+            if (note != null) Notes(listOf(note))
+        }
         CardButton("Start", ButtonKind.Deliver, enabled = true, onClick = onStart)
     }
 }

@@ -235,14 +235,18 @@ class NowPictureTests {
         bolus()
         next()
     }
-    @Test fun compare_preBolus() = now(high(), pumpHigh) { link ->
-        link.harmonic = { adding(212, lowest = 176, acting = 112, grams = 0) }
+    @Test fun compare_preBolus() = comparePreBolus(1f)
+    @Test fun compare_preBolusLarge130() = comparePreBolus(1.3f)
+    private fun comparePreBolus(fontScale: Float) = now(high(), pumpHigh, fontScale = fontScale) { link ->
+        link.harmonic = { adding(212, lowest = 168, acting = 112, grams = 0) }
         preBolus()
         next()
     }
-    @Test fun compare_finish() = now(pendingNow(), pumpPending) { link ->
+    @Test fun compare_finish() = compareFinish(1f)
+    @Test fun compare_finishLarge130() = compareFinish(1.3f)
+    private fun compareFinish(fontScale: Float) = now(pendingNow(), pumpPending, fontScale = fontScale) { link ->
         link.onBoard = 3.40
-        link.harmonic = { adding(142, lowest = 128, acting = 365).copy(carbsOnBoard = 0) }
+        link.harmonic = { adding(142, lowest = 128, acting = 290) }
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         rule.mainClock.advanceTimeBy(300)

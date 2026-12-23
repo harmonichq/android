@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -24,13 +25,12 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import com.harmonichq.ui.now.banded
 import com.harmonichq.ui.now.smooth
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.Inter
-import java.time.LocalDateTime
-import java.time.temporal.ChronoUnit
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -38,6 +38,8 @@ import kotlin.math.max
 
 /** Readings further apart than this, in minutes, break the line: a sensor gap. */
 private const val GAP_MIN = 10
+/** Dp: the least between two hours' words. */
+private const val HOURS_APART = 6
 /** U/h: the least each side of the basal scale reaches, and the room above the largest bar. */
 private const val BASAL_FLOOR = 0.3
 private const val BASAL_HEADROOM = 1.15
@@ -49,6 +51,9 @@ private const val BASAL_HEADROOM = 1.15
  * carbs beneath the line, and basal as its difference from the pump profile's dashed line, a
  * suspend hatched down by the whole programmed rate. No scale numbers on basal. Today's line
  * stops at its last reading and the rest stays empty.
+ *
+ * A day the phone's clock changed on runs in the order it was lived ([DayAxis]), so it is longer or
+ * shorter than 24 hours, with a thin line where the clock moved and by how much beside it.
  */
 @Composable
 internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = Modifier) {
@@ -61,15 +66,17 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
         Mark.Carbs to rememberVectorPainter(HarmonicIcons.Carbs),
         Mark.Pattern to rememberVectorPainter(DayIcons.Pattern),
     )
-    val start = day.date.atStartOfDay()
+    val axis = DayAxis(day)
     val events = day.events()
-    Canvas(modifier.semantics { contentDescription = "Glucose, insulin and carbs, ${DayText.date(day.date)}" }) {
+    val description = (listOf("Glucose, insulin and carbs, ${DayText.date(day.date)}") + axis.moves.map { DayText.clockMoved(it.second) }).joinToString(", ")
+    Canvas(modifier.semantics { contentDescription = description }) {
         val dp = density
         val x1 = size.width - 34 * dp
         val y0 = 8 * dp
         val y1 = size.height - 102 * dp
         val base = y1 + 54 * dp
-        fun x(t: LocalDateTime) = x1 * ChronoUnit.SECONDS.between(start, t).coerceIn(0, 86_400) / 86_400f
+        fun x(at: Long) = x1 * at.coerceIn(0, axis.length) / axis.length.toFloat()
+        fun x(e: DayEvent) = x(axis.at(e.t, e.stretch))
 
         val cgm = day.timeline.cgm
         val lo = minOf(50.0, floor(((cgm.minOfOrNull { it.bg } ?: 50.0) - 10) / 10) * 10).toFloat()
@@ -77,12 +84,16 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
         fun y(g: Number) = y1 - (g.toFloat() - lo) / (hi - lo) * (y1 - y0)
 
         // Sleep, behind everything.
-        for (w in day.timeline.sleepWindows) {
-            val a = x(w.start)
-            val b = x(w.end)
+        val moons = mutableListOf<Rect>()
+        for (w in day.timeline.sleepWindows.flatMap(axis::spans)) {
+            val a = x(w.first)
+            val b = x(w.last)
             if (b <= a) continue
             drawRoundRect(Color.White.copy(alpha = 0.035f), Offset(a, 0f), Size(b - a, y1 + 76 * dp), CornerRadius(8 * dp))
-            if (b - a >= 27 * dp) icon(moon, HarmonicColors.Meta, Offset(a + 6 * dp, 6 * dp), 15 * dp)
+            if (b - a >= 27 * dp) {
+                icon(moon, HarmonicColors.Meta, Offset(a + 6 * dp, 6 * dp), 15 * dp)
+                moons += Rect(Offset(a + 6 * dp, 6 * dp), Size(15 * dp, 15 * dp))
+            }
         }
 
         // The target range's two edges and their numbers.
@@ -99,8 +110,10 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
         val runs = mutableListOf<MutableList<Offset>>()
         var last: Cgm? = null
         for (r in cgm) {
-            if (last == null || ChronoUnit.MINUTES.between(last.t, r.t) > GAP_MIN) runs.add(mutableListOf())
-            runs.last().add(Offset(x(r.t), y(r.bg)))
+            val at = axis.at(r.t, r.stretch)
+            val apart = last == null || (at - axis.at(last.t, last.stretch)) / 60 > GAP_MIN || (last.stretch until r.stretch).any { !axis.runsOn(it) }
+            if (apart) runs.add(mutableListOf())
+            runs.last().add(Offset(x(at), y(r.bg)))
             last = r
         }
         for (run in runs) {
@@ -120,7 +133,7 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
         val glyph = 16 * dp
         for (e in events) {
             val counted = e is DayEvent.Pattern || (e is DayEvent.Meal && e.habits.isNotEmpty()) || (e is DayEvent.Correction && e.habits.isNotEmpty())
-            if (counted) icon(icons.getValue(Mark.Pattern), HarmonicColors.Ink, Offset(clampX(x(e.t), glyph, x1) - glyph / 2, y1 - 10 * dp), glyph)
+            if (counted) icon(icons.getValue(Mark.Pattern), HarmonicColors.Ink, Offset(clampX(x(e), glyph, x1) - glyph / 2, y1 - 10 * dp), glyph)
         }
         var end = Float.NEGATIVE_INFINITY
         for (e in events) {
@@ -132,24 +145,66 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
                 else -> continue
             }
             // Marks close in time are nudged just clear of the one before.
-            val at = clampX(max(x(e.t), end + glyph + 2 * dp), glyph, x1)
+            val at = clampX(max(x(e), end + glyph + 2 * dp), glyph, x1)
             end = at
             icon(icons.getValue(mark), tint, Offset(at - glyph / 2, y1 + 8 * dp), glyph)
         }
 
-        basal(day.timeline.basal, ::x, base)
+        basal(day.timeline.basal, axis, ::x, base)
         drawLine(HarmonicColors.Meta, Offset(0f, base), Offset(x1, base), strokeWidth = 1 * dp, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * dp, 3 * dp)))
         val b = text.measure("Basal", label)
         drawText(b, topLeft = Offset(size.width - b.size.width, base + 4 * dp - b.firstBaseline))
 
-        // The hours.
-        for ((h, words) in listOf(0 to "12 AM", 6 to "6 AM", 12 to "12 PM", 18 to "6 PM", 24 to "12 AM")) {
+        // The hours. Where a clock change brings two too close, the earlier stays, and the day's two ends before any.
+        val hours = axis.hours.map { (at, words) ->
             val m = text.measure(words, label)
-            val at = x1 * h / 24f
-            val left = if (h == 0) 0f else at - m.size.width / 2f
-            drawText(m, topLeft = Offset(left, size.height - 8 * dp - m.firstBaseline))
+            val left = if (at == 0L) 0f else maxOf(0f, x(at) - m.size.width / 2f)
+            m to Rect(Offset(left, size.height - 8 * dp - m.firstBaseline), m.size.toSize())
+        }
+        val shown = mutableListOf<Rect>()
+        for ((m, at) in if (axis.moves.isEmpty()) hours else listOfNotNull(hours.firstOrNull(), hours.lastOrNull()) + hours) {
+            if (axis.moves.isNotEmpty() && shown.any { it.left - HOURS_APART * dp < at.right && at.left < it.right + HOURS_APART * dp }) continue
+            shown += at
+            drawText(m, topLeft = at.topLeft)
+        }
+
+        // Where the clock moved, its words where they cover neither the line nor each other.
+        val taken = moons.toMutableList()
+        for ((at, _) in axis.moves) {
+            drawLine(HarmonicColors.Meta, Offset(x(at), y0), Offset(x(at), y1), strokeWidth = 1 * dp)
+            taken += Rect(x(at), y0, x(at), y1)
+        }
+        for ((at, minutes) in axis.moves) {
+            val m = text.measure(DayText.clockMoved(minutes), label)
+            val spot = clearSpot(x(at), m.size.toSize(), Rect(0f, y0, x1, y1), runs, taken, 4 * dp)
+            taken += Rect(spot, m.size.toSize())
+            drawText(m, topLeft = spot)
         }
     }
+}
+
+/**
+ * Where words of [size] go beside the upright line at [x], wholly inside [chart]: the highest place,
+ * right of it before left, that keeps [apart] from every one of [runs] and from what is [taken]. With
+ * none, the place that covers the fewest of the readings.
+ */
+internal fun clearSpot(x: Float, size: Size, chart: Rect, runs: List<List<Offset>>, taken: List<Rect>, apart: Float): Offset {
+    val lefts = listOf(x + apart, x - apart - size.width).filter { it >= chart.left && it + size.width <= chart.right }
+        .ifEmpty { listOf((x + apart).coerceIn(chart.left, maxOf(chart.left, chart.right - size.width))) }
+    val tops = generateSequence(chart.top) { it + size.height / 2 }.takeWhile { it + size.height <= chart.bottom }.toList().ifEmpty { listOf(chart.top) }
+    // Points close enough that no stretch of the line slips between them.
+    val line = runs.flatMap { run ->
+        run.take(1) + run.zipWithNext().flatMap { (a, b) ->
+            val steps = ceil((b - a).getDistance() / apart).toInt().coerceAtLeast(1)
+            (1..steps).map { a + (b - a) * (it / steps.toFloat()) }
+        }
+    }
+    fun covered(at: Offset): Int {
+        val words = Rect(at, size)
+        val near = words.inflate(apart)
+        return line.count { near.contains(it) } + taken.count { it.right >= words.left && it.left <= words.right && it.bottom >= words.top && it.top <= words.bottom } * line.size.coerceAtLeast(1)
+    }
+    return tops.flatMap { top -> lefts.map { Offset(it, top) } }.minBy(::covered)
 }
 
 private enum class Mark { Meal, Correction, Carbs, Pattern }
@@ -165,7 +220,7 @@ private fun DrawScope.icon(painter: VectorPainter, tint: Color, at: Offset, size
  * A suspend reaches down by the whole programmed rate, hatched. A row with no programmed rate
  * (the pump's suspension sentinel) carries the last one served.
  */
-private fun DrawScope.basal(rows: List<Basal>, x: (LocalDateTime) -> Float, base: Float) {
+private fun DrawScope.basal(rows: List<Basal>, axis: DayAxis, x: (Long) -> Float, base: Float) {
     val dp = density
     val reach = 22 * dp
     var carried: Double? = null
@@ -176,7 +231,8 @@ private fun DrawScope.basal(rows: List<Basal>, x: (LocalDateTime) -> Float, base
         val programmed = carried ?: return@mapNotNull null
         val delivered = r.basalRate ?: 0.0
         val suspended = delivered == 0.0
-        Bar(x(r.t), x(r.t.plusSeconds((minutes * 60).toLong())), if (suspended) -programmed else delivered - programmed, suspended)
+        val at = axis.at(r.t, r.stretch)
+        Bar(x(at), x(at + (minutes * 60).toLong()), if (suspended) -programmed else delivered - programmed, suspended)
     }
     val scale = max(BASAL_FLOOR, (bars.maxOfOrNull { abs(it.diff) } ?: 0.0) * BASAL_HEADROOM)
     for (bar in bars) {

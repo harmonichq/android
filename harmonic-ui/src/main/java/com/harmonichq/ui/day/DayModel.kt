@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * One row of the day's list and one mark on its chart, as the website's Day sorts the engine's
@@ -15,14 +16,14 @@ import java.util.Locale
  * pump's site change is Site change; and a moment the engine counted toward a habit is a Pattern,
  * unless a bolus sits in the same minute, which then carries the habits' titles itself.
  */
-internal sealed class DayEvent(val t: LocalDateTime) {
-    class Meal(t: LocalDateTime, val insulin: Double, val carbs: Double, val habits: List<String>) : DayEvent(t)
-    class Correction(t: LocalDateTime, val insulin: Double, val habits: List<String>, val suggested: Boolean = false) : DayEvent(t)
+internal sealed class DayEvent(val t: LocalDateTime, val stretch: Int) {
+    class Meal(t: LocalDateTime, val insulin: Double, val carbs: Double, val habits: List<String>, stretch: Int = 0) : DayEvent(t, stretch)
+    class Correction(t: LocalDateTime, val insulin: Double, val habits: List<String>, val suggested: Boolean = false, stretch: Int = 0) : DayEvent(t, stretch)
     /** [minutes] to its meal, or null when it ended without one. */
-    class PreBolus(t: LocalDateTime, val insulin: Double, val minutes: Int?) : DayEvent(t)
-    class Carbs(t: LocalDateTime, val grams: Double?, val ofRound: Boolean = false) : DayEvent(t)
-    class Site(t: LocalDateTime) : DayEvent(t)
-    class Pattern(t: LocalDateTime, val habits: List<String>) : DayEvent(t)
+    class PreBolus(t: LocalDateTime, val insulin: Double, val minutes: Int?, stretch: Int = 0) : DayEvent(t, stretch)
+    class Carbs(t: LocalDateTime, val grams: Double?, val ofRound: Boolean = false, stretch: Int = 0) : DayEvent(t, stretch)
+    class Site(t: LocalDateTime, stretch: Int = 0) : DayEvent(t, stretch)
+    class Pattern(t: LocalDateTime, val habits: List<String>, stretch: Int = 0) : DayEvent(t, stretch)
 
     /** What the list calls it: the kind, then any habits, as the website prints them. */
     val name: String
@@ -36,25 +37,25 @@ internal sealed class DayEvent(val t: LocalDateTime) {
         }
 }
 
-/** The day's events in time order. */
+/** The day's events in the order they were lived. */
 internal fun DayAnswer.events(): List<DayEvent> {
-    val minute = { t: LocalDateTime -> t.withSecond(0).withNano(0) }
+    val minute = { t: LocalDateTime, stretch: Int -> stretch to t.withSecond(0).withNano(0) }
     // The findings by minute, each with its habits' titles once.
-    val habits = linkedMapOf<LocalDateTime, Pair<LocalDateTime, MutableList<String>>>()
+    val habits = linkedMapOf<Pair<Int, LocalDateTime>, Pair<Finding, MutableList<String>>>()
     for (f in findings) {
-        val at = habits.getOrPut(minute(f.t)) { f.t to mutableListOf() }
+        val at = habits.getOrPut(minute(f.t, f.stretch)) { f to mutableListOf() }
         for (l in f.levers) if (l.title !in at.second) at.second.add(l.title)
     }
     val boluses = timeline.boluses.map { b ->
-        val counted = habits.remove(minute(b.t))?.second.orEmpty()
+        val counted = habits.remove(minute(b.t, b.stretch))?.second.orEmpty()
         val carbs = b.carbs
-        if (b.preBolus) DayEvent.PreBolus(b.t, b.insulin, b.minutes)
-        else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested)
+        if (b.preBolus) DayEvent.PreBolus(b.t, b.insulin, b.minutes, b.stretch)
+        else if (carbs != null && carbs > 0) DayEvent.Meal(b.t, b.insulin, carbs, counted, b.stretch) else DayEvent.Correction(b.t, b.insulin, counted, b.suggested, b.stretch)
     }
-    val patterns = habits.values.map { (t, titles) -> DayEvent.Pattern(t, titles) }
-    val logged = carbEntries.map { DayEvent.Carbs(it.t, it.grams, it.ofRound) }
-    val sites = timeline.pumpEvents.filter { it.eventType == PumpEvent.SITE_CHANGE }.map { DayEvent.Site(it.t) }
-    return (boluses + logged + sites + patterns).sortedBy { it.t }
+    val patterns = habits.values.map { (f, titles) -> DayEvent.Pattern(f.t, titles, f.stretch) }
+    val logged = carbEntries.map { DayEvent.Carbs(it.t, it.grams, it.ofRound, it.stretch) }
+    val sites = timeline.pumpEvents.filter { it.eventType == PumpEvent.SITE_CHANGE }.map { DayEvent.Site(it.t, it.stretch) }
+    return (boluses + logged + sites + patterns).sortedWith(compareBy({ it.stretch }, { it.t }))
 }
 
 /** The unanswered prompts of one detector, in served order. */
@@ -76,6 +77,12 @@ internal object DayText {
 
     /** "Sat, May 24, 10:35 PM". */
     fun dateTime(t: LocalDateTime): String = "${header.format(t)}, ${time(t)}"
+
+    /** "Clock back 3 h", "Clock ahead 5 h 30 min": the phone's clock moved by [minutes]. */
+    fun clockMoved(minutes: Int): String {
+        val (h, min) = abs(minutes).let { it / 60 to it % 60 }
+        return listOfNotNull(if (minutes < 0) "Clock back" else "Clock ahead", "$h h".takeIf { h > 0 }, "$min min".takeIf { min > 0 }).joinToString(" ")
+    }
 
     /** [v] to [places] decimals, with a point whatever the phone's language. */
     fun fixed(v: Double, places: Int): String = BigDecimal.valueOf(v).setScale(places, RoundingMode.HALF_UP).toPlainString()

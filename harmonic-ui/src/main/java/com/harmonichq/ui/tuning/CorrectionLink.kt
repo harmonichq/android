@@ -73,12 +73,16 @@ sealed interface LowAlert {
 /**
  * [asksAtBedtime] is his switch, and [offered] whether "Test tonight" stands, with the pump's [lowAlert]. [check] has every other thing that stands in the way of a Start. [round] is what
  * Now shows, from Start until the round has ended and the pump says Control-IQ is on. [report] is there once a round that had begun to measure has ended, until it is answered and the round has left Now.
+ * [otherRuns] with [check], when a round of another kind does.
  */
 data class CorrectionState(
-    val asksAtBedtime: Boolean = false, val offered: Boolean = false, val lowAlert: LowAlert = LowAlert.Unknown, val check: StartCheck? = null, val round: CorrectionNow? = null, val report: CorrectionReport? = null,
+    val asksAtBedtime: Boolean = false, val offered: Boolean = false, val lowAlert: LowAlert = LowAlert.Unknown, val check: StartCheck? = null, val round: CorrectionNow? = null, val report: CorrectionReport? = null, val otherRuns: Boolean = false,
 ) {
-    /** Whether a Start can be tapped. Every Start of every round is dark otherwise. */
+    /** Nothing is left of this round. Every Start of every round is dark otherwise. */
     val startable: Boolean get() = round == null && report == null
+
+    /** Whether this round's Start can be tapped: never without the pump's low alert. */
+    val canStart: Boolean get() = startable && !otherRuns && lowAlert is LowAlert.On
 
     /** The Now tab's grey 1: something waits for him. The offer has none. */
     val waiting: Boolean get() = round?.asks == true || report?.answered == false
@@ -97,31 +101,43 @@ enum class CorrectionStep {
 
 /**
  * A running round at [step], with the words the card and the notification share. [hours] is how many of those since the bolus are measured, of how many, and [drop]
- * how far glucose has gone down since, mg/dL. [notificationsOff] once nothing would ask him to turn Control-IQ on.
+ * how far glucose has gone down since, mg/dL. [bolused] once the pump has begun the round's own. [notificationsOff] once nothing would ask him to turn Control-IQ on.
  */
 data class CorrectionNow(
     val step: CorrectionStep,
-    val controlIq: ControlIq,
+    override val controlIq: ControlIq,
+    val bolused: Boolean = false,
     val hours: Pair<Int, Int>? = null,
     val drop: Int? = null,
     val notificationsOff: Boolean = false,
-) {
+) : SlotRound {
     /** "Overnight correction · Step 1 of 4". */
     val title: String get() = "$OVERNIGHT_CORRECTION · Step ${step.count}"
 
-    /** The card's one short line. */
-    val says: String get() = when (step) {
+    override val number: Int get() = step.ordinal + 1
+    override val count: String get() = step.count
+
+    override val says: String get() = when (step) {
         CorrectionStep.Bolus -> "Bolus the correction"
         CorrectionStep.ControlIqOff -> "Turn Control-IQ off"
         CorrectionStep.Morning -> "Waiting for morning"
         CorrectionStep.ControlIqOn -> RoundNow.TURN_ON
     }
 
-    /** "3 of 7 h · Drop 74 mg/dL", under the bar. */
-    val progress: String? get() = hours?.let { (at, of) -> listOfNotNull("$at of $of h", drop?.let { "Drop ${if (it < 0) signed(it) else "$it"} mg/dL" }).joinToString(" · ") }
+    override val along: Pair<Int, Int>? get() = hours
 
-    /** "Control-IQ Off" or "Control-IQ Unknown" while it is either. */
-    val warning: String? get() = "Control-IQ $controlIq".takeIf { controlIq != ControlIq.On }
+    /** "3 of 7 h", under the bar and on the line. */
+    override val brief: RoundNote? get() = hours?.let { (at, of) -> RoundNote("$at of $of h", RoundNote.Tone.Strong) }
+
+    override val notes: List<RoundNote> get() =
+        listOfNotNull(RoundNow.NOTIFICATIONS_OFF.takeIf { notificationsOff }, brief, drop?.let { RoundNote("Drop ${if (it < 0) signed(it) else "$it"} mg/dL") })
+
+    override val onPump: Boolean get() = step == CorrectionStep.ControlIqOff || step == CorrectionStep.ControlIqOn
+    override val byBolus: Boolean get() = step == CorrectionStep.Bolus
+    override val running: Boolean get() = step != CorrectionStep.ControlIqOn
+
+    /** Not while it asks for its own. */
+    override val bolusEnds: Boolean get() = running && (step != CorrectionStep.Bolus || bolused)
 
     /** It asks something of him. */
     val asks: Boolean get() = step != CorrectionStep.Morning
@@ -132,8 +148,8 @@ data class CorrectionNow(
  * about carbs, or [spoiled]. [shown] once it has slid up by itself; [answered] once saved.
  */
 data class CorrectionReport(
-    val ready: Boolean, val measured: MeasuredCorrection? = null, val spoiled: SpoiledCorrection? = null, val shown: Boolean = false, val answered: Boolean = false,
-)
+    override val ready: Boolean, val measured: MeasuredCorrection? = null, override val spoiled: SpoiledCorrection? = null, override val shown: Boolean = false, override val answered: Boolean = false,
+) : SlotReport
 
 /** What a night measured: the [night] as Tuning would have it, how far glucose came down ([drop]), and the correction factor's range [before] it and, with it counted, [after]. */
 data class MeasuredCorrection(val night: TuningReading, val drop: Double, val before: Estimate?, val after: Estimate?)

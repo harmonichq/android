@@ -32,9 +32,6 @@ enum class SpoiledBy {
     TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR, BOLUS_CANCELED, BOLUS_EXTENDED, PRE_BOLUS, BASAL_CHANGED, SMALL_DROP,
 }
 
-/** The names [OvernightCorrectionRound] has for its reasons (#225), until it uses [SpoiledBy]'s: each is kept, and read, as that. */
-enum class NightSpoiledBy { TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR, BOLUS_CANCELED, BOLUS_EXTENDED, PRE_BOLUS, BASAL_CHANGED, SMALL_DROP }
-
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
 
 enum class ReadingSource { CARB_RISE_TEST, RESCUE_CARBS, FOLLOW_UP_CORRECTION, OVERNIGHT_BASAL_ROUND, OVERNIGHT_CORRECTION_ROUND, CARB_RATIO_ROUND }
@@ -44,11 +41,6 @@ enum class ReadingUnit { MGDL_PER_UNIT, MGDL_PER_GRAM, GRAMS_PER_UNIT, MGDL_PER_
 sealed interface Verdict {
     data object Counted : Verdict
     data class Spoiled(val by: SpoiledBy) : Verdict
-
-    companion object {
-        /** As [NightSpoiledBy] says. */
-        @Suppress("FunctionName") fun NightSpoiled(by: NightSpoiledBy) = Spoiled(SpoiledBy.valueOf(by.name))
-    }
 }
 
 data class Ending(val by: EndedBy, val at: Instant)

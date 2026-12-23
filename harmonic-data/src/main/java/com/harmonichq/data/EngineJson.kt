@@ -14,6 +14,7 @@ import com.harmonichq.ui.day.NavigatorDay
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PumpEvent
 import com.harmonichq.ui.day.Span
+import com.harmonichq.ui.day.Stretch
 import com.harmonichq.ui.day.TargetRange
 import com.harmonichq.ui.day.Timeline
 import com.harmonichq.ui.overview.BasalEstimate
@@ -170,13 +171,13 @@ internal object EngineJson {
             timeline = Timeline(
                 cgm = t.getJSONArray("cgm").objects().mapNotNull(::cgm),
                 boluses = t.getJSONArray("boluses").objects().map {
-                    Bolus(time(it.getString("t")), it.getDouble("insulin"), it.num("carbs"), it.num("bg"), it.getBoolean("extended"))
+                    Bolus(time(it.getString("t")), it.getDouble("insulin"), it.num("carbs"), it.num("bg"), it.getBoolean("extended"), stretch = it.optInt("stretch"))
                 },
                 basal = t.getJSONArray("basal").objects().map {
-                    Basal(time(it.getString("t")), it.str("delivery_type"), it.num("duration_mins"), it.num("basal_rate"), it.num("profile_basal_rate"))
+                    Basal(time(it.getString("t")), it.str("delivery_type"), it.num("duration_mins"), it.num("basal_rate"), it.num("profile_basal_rate"), it.optInt("stretch"))
                 },
                 pumpEvents = t.getJSONArray("pump_events").objects().map {
-                    PumpEvent(time(it.getString("t")), it.getString("event_type"), it.num("duration_mins"))
+                    PumpEvent(time(it.getString("t")), it.getString("event_type"), it.num("duration_mins"), it.optInt("stretch"))
                 },
                 sleepWindows = t.getJSONArray("sleep_windows").objects().map { Span(time(it.getString("start")), time(it.getString("end"))) },
                 insulinTotals = t.optJSONObject("insulin_totals")?.let {
@@ -185,13 +186,17 @@ internal object EngineJson {
                         it.getDouble("control_iq_bolus"), it.getDouble("total"), it.num("basal_programmed"),
                     )
                 },
+                // Only on a day the phone's clock changed (`lived.py`).
+                stretches = t.optJSONArray("stretches")?.objects()?.map {
+                    Stretch(time(it.getString("start")), time(it.getString("end")), it.int("before"), it.int("after"))
+                }.orEmpty(),
             ),
             carbEntries = o.getJSONArray("carb_entries").objects().map {
-                CarbEntry(it.getLong("id"), time(it.getString("t")), it.num("grams"), it.getString("certainty"), it.getString("source"), it.optString("note").takeIf { n -> n.isNotEmpty() && !it.isNull("note") })
+                CarbEntry(it.getLong("id"), time(it.getString("t")), it.num("grams"), it.getString("certainty"), it.getString("source"), it.optString("note").takeIf { n -> n.isNotEmpty() && !it.isNull("note") }, it.optInt("stretch"))
             },
             findings = o.getJSONArray("findings").objects().map {
                 Finding(time(it.getString("t")), it.getString("kind"), it.num("bg"),
-                    it.getJSONArray("levers").objects().map { l -> Lever(l.getString("lever"), l.getString("title")) })
+                    it.getJSONArray("levers").objects().map { l -> Lever(l.getString("lever"), l.getString("title")) }, it.optInt("stretch"))
             },
         )
     }
@@ -223,7 +228,7 @@ internal object EngineJson {
      * records disagree (its ADR 519). Left out, as the website's Day leaves it out, it is a gap
      * in the line, as a missing reading is.
      */
-    private fun cgm(o: JSONObject): Cgm? = o.num("bg")?.let { Cgm(time(o.getString("t")), it) }
+    private fun cgm(o: JSONObject): Cgm? = o.num("bg")?.let { Cgm(time(o.getString("t")), it, o.optInt("stretch")) }
 
     // --- JSON helpers --------------------------------------------------------------------------
 

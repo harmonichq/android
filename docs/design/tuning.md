@@ -101,7 +101,7 @@ Opened from the section; Back returns to Insights, whose tab stays selected. One
 - The measured value, and **Programmed** with the active profile's. Where its segments differ it reads "30 to 38", and Looks right needs the range to include them all. For Overnight basal, only the night's segments count.
 - The bar; under it the range, then the ± and what it came from ("3 tests", "4 nights", "31 meals").
 - **Offer rounds**, a switch, off until he turns it on: on Overnight basal and Correction factor only. Carb ratio has none, because the app never offers its round.
-- **Start**, tinted: on Correction factor and Carb ratio. It opens the start panel. A Start or a switch appears once the round behind it is built; Correction factor's switch waits for the overnight correction round (#225). The picture shows the page with all of them.
+- **Start**, tinted: on Correction factor and Carb ratio. It opens the start panel. A Start or a switch appears once the round behind it is built; all of them are. The picture shows the page with all of them.
 - With no readings: the empty bar, "No data" and Programmed; no measured value, range or Looks right.
 - **One card for a whole setting, from everyday history** (amended 2026-12-22, #229; coordinator's call, not put to Connor). Overnight basal is its half hours from midnight to 6 AM. Carb ratio is all of its meal blocks.
   - The measured value is one figure where the programmed value is the same throughout: the mean of the parts, by how long each is, or by meals for carb ratio. Where programmed values differ, it reads low to high, as Programmed does, with one figure for each.

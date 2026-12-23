@@ -334,12 +334,12 @@ Every word on these surfaces. New ones first.
 **Stands:** what a suggestion is and its 10 % steps, one card for a whole setting from everyday history, the carb-rise test from start to report, the card on the new Now, notifications but for the overnight rule, and Patterns.
 
 ## Needed in now.md
-- The card has a sixth kind: a bedtime offer, with Start and X, and the pump's low alert under it for the Overnight correction. Done for Overnight basal (#223); the low alert is open.
+- The card has a sixth kind: a bedtime offer, with Start and X, and the pump's low alert under it for the Overnight correction. Done for Overnight basal (#223) and the Overnight correction (#225). As the line under a suggested bolus it does not say the low alert: the line has no Start, and a tap brings the offer in full. (design; Connor, as built)
 - An offer beside a Suggested bolus: done (#223), the other way round from the first decision here. The Suggested bolus is in full and the offer is the line. So that a tap meant for Start never delivers, Deliver takes no tap in the half second after an offer stood in its place. (coordinator)
 - An offer waits while Carbs needed stands; it does not stack. Done (#223); a pre-bolus and a bolus going out hold it back too.
-- A round's last step has the row Report, and other rounds have 3 or 4 steps. Done for the carb-rise test (#221), Overnight basal (#223) and Carb ratio (#224): the report is a thing of its own in the slot, after the round, and any kind of round takes the same place with its own steps and words.
+- A round's last step has the row Report, and other rounds have 3 or 4 steps. Done for the carb-rise test (#221), Overnight basal (#223), Carb ratio (#224) and the Overnight correction (#225): the report is a thing of its own in the slot, after the round, and any kind of round takes the same place with its own steps and words.
 - A bolus going out together with a round: at a round's own bolus step both are there. Done for Carb ratio (#224): the bolus is in full, as it is over a round at any step, and the round is the line. (design)
-- At step 1 of the Overnight correction, the tag "Bolus" where a pump step has "On pump".
+- At step 1 of the Overnight correction, the tag "Bolus" where a pump step has "On pump". Done (#225).
 - **Now's card is becoming a fixed slot** (#245): one thing in full and one 48 dp line, which swap on a tap. The offer with a suggested bolus, and a round under Carbs needed, will be redrawn to that slot once it is on main. Until then the six sheets show the card with several parts. Done for a round under Carbs needed or a pre-bolus (#221, #223), and for the offer under a suggested bolus (#223).
 - Bolus panel: "Control-IQ Off", if now.md comes to own that panel. Today neither page does.
 
@@ -405,14 +405,15 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **Not today** after 2 hours at step 2, as for the carb-rise test. (design)
   - **A round whose record was lost** is Spoiled, "No history", and asks for Control-IQ. (design) One whose own notes are lost does not say "Eat 20 g now" again more than 10 minutes after its bolus. (coordinator)
   - **Snoozed** does not list a carb ratio that is held back. (coordinator)
-- **2026-12-22, what (d1) had to settle.** Connor's words above hold for these too, and he has not been shown them one by one. Each is the cautious choice; the numbers, the reasons and which way each mistake errs are in [ADR 225](../adr/adr-225-overnight-correction.md). A correction factor that reads too low is the unsafe one.
+- **2026-12-23, Connor approved (d1) as built,** relayed by the main coordinator. Asked "Should the overnight correction round go in as built?": "yep". Four points were named to him: the offer as one line under a suggested bolus, without the low alert; step 1 ending after 6 minutes in which history cannot be read; the reasons "Basal changed" and "Small drop"; and the round's name cut on the card at the largest text.
+- **2026-12-22, what (d1) had to settle.** Connor's words above hold for these too. But for those marked Connor, he has not been shown them one by one. Each is the cautious choice; the numbers, the reasons and which way each mistake errs are in [ADR 225](../adr/adr-225-overnight-correction.md). A correction factor that reads too low is the unsafe one.
   - **The gate's hours.** Both Test nights have to have measured all of midnight to 6 AM. (coordinator) Before midnight nothing is measured: it is open for 2 hours at most, and only at the rate that follows midnight, so there is no offer before 10 PM. (design)
   - **A small drift** is (b)'s, 2.5 mg/dL an hour. (design)
-  - **Basal changed:** the rates on the pump in the night were not those the two Test nights measured. Spoiled. (design; the word is new)
+  - **Basal changed:** the rates on the pump in the night were not those the two Test nights measured. Spoiled. (design; the word: Connor, as built)
   - **A temporary basal rate or stopped basal** spoils it as it does a night. (design, from (b))
   - **Not steady** at the bolus, as for the carb ratio's. (design)
   - **Not level:** a half hour over 15 mg/dL above an earlier one, or still falling faster than 10 mg/dL an hour at the end. (design)
-  - **Small drop:** under 40 mg/dL, or under three quarters of what the highest correction factor known at that hour expects: measured, with the nights or without, or the pump's. Spoiled. It never drops a night for reading too high. (coordinator; the word is new)
+  - **Small drop:** under 40 mg/dL, or under three quarters of what the highest correction factor known at that hour expects: measured, with the nights or without, or the pump's. Spoiled. It never drops a night for reading too high. (coordinator; the word: Connor, as built)
   - **Its own bolus canceled, given over time or with carbs** ends the round. (design)
   - **No word that the bolus was delivered:** step 2 comes 5 minutes after it began, as in (c). (design)
   - **A bolus begun after step 1's time was up** ends the round, and it sounds. (design)
@@ -422,6 +423,8 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **A counted night weighs as much as one carb-rise test.** (design)
   - **Nights feed only Correction factor's own band.** A stronger correction factor is suggested only where one is with the nights left out too; nights alone can still suggest a weaker one. Overnight basal's Test nights, Carb ratio's tests, and how far the correction factor holds a carb ratio back all go by the correction factor with the nights left out. Its cost: a factor that is too weak is never corrected from nights alone, for which he needs carb-rise tests, and nights never improve the other two settings' readings. (coordinator)
   - **Stronger factor, Only with overnight corrections:** a row under the band on Correction factor's page, under Suggested when there is one, while the nights ask for a stronger factor than is suggested. The words hold with no carb-rise test and with tests that do not support it. Where the pump has other hours it does not hold for, it names its own: Stronger factor 12 PM to 12 AM; one row for each stretch. (that the page says why, and which hours: coordinator; the words and the place: design)
+  - **Of the two bedtime offers the Overnight basal's stands,** and the other's is not there, on Now or as a notification: the correction needs what that round measures. Their glucose does not overlap, 70 to 180 and over 180, so the rule is for a change of either. (coordinator)
+  - **Step 1 stops asking for a bolus** once nobody has been able to tell for 6 minutes whether he has given one, and the round goes, with a sound. A bolus the pump was seen giving is the round's own without its history. (design; Connor, as built)
   - **An offer held back because the rate before midnight is another** has no word on the page. (design)
 - **2026-12-23, two ranges in a setting's first card,** after the owner saw them on his phone. Where the pump has several values, the estimate runs from one figure to another too, which the pictures do not show. Measured and Estimate still stand side by side, 12 dp apart or more: their figures take the largest of the app's 22, 20 and 17 sp that fits, both the same. Where none does, as with large text, Estimate stands under Measured, from the same edge. (design)
 
@@ -434,11 +437,11 @@ Four work packages, the fourth in two parts that do not depend on each other. Ea
 - (b), (c) and (d1) change Now, so now.md takes up "Needed in now.md" before the first of them.
 
 ### (a) The band, and a page for each setting
-Built, the report's band with #221. Correction factor's bedtime switch is left out, as said below.
+Built, the report's band with #221.
 
 Replaces shipped screens: the Tuning page, Tuning on Insights and the report's bar. No new round.
 
-Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime on Correction factor until (d1). Correction factor's Start test (#221) and Carb ratio's (#224) are there.
+Depends on: nothing. Rows with nothing behind them yet are left out. Correction factor's Start test (#221) and Ask to test at bedtime (#225), and Carb ratio's Start test (#224), are there.
 
 Does not exist yet:
 - **The value of each night and meal,** for the dots and for a source's page. Tuning gets each part's estimate and which nights or meals it had, not what each one gave.
@@ -478,7 +481,7 @@ Does not exist yet:
 Unsettled: nothing. Amendments has what (c) settled.
 
 ### (d1) The overnight correction round (#225)
-Built, but for its place on Now: the offer's card and the round's with X, the report's row and its slide-up, the grey 1, and Ends round on the buttons, which Bolus does not have at step 1. Until those are, Ask to test at bedtime is left out of Correction factor's page, so nothing is offered. Before it is, a carb-rise test must not start while this round runs: the change that gives it its place on Now adds that check.
+Built, with its place on Now. Ask to test at bedtime on Correction factor's page is off until he turns it on, dark until the overnight basal has been tested, and nothing is offered before that. At step 1 the Bolus button and its panel say Ends round only once the pump has begun the round's bolus; the panel does with Pre-bolus on too. (design)
 
 Depends on: (b), for the offer, the night and its two latest counted Test nights; and now.md.
 

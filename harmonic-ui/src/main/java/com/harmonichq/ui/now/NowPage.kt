@@ -270,7 +270,7 @@ internal fun FullPart(
             }
         }
         is Part.GoingOut -> GoingOut(part)
-        is Part.Offered -> OfferPart(part.of.name, onStart = { panels.close(); part.of.openStart() }, onDismiss = { if (settled()) part.of.dismissOffer() })
+        is Part.Offered -> OfferPart(part.of.name, part.of.offerNote, onStart = { panels.close(); part.of.openStart() }, onDismiss = { if (settled()) part.of.dismissOffer() })
         is Part.Round -> RoundPart(part.of.name, part.round, part.carbsAsked, onDone = { if (settled()) panels.roundDone(part.of) }, onEnd = part.of::askToEnd)
         is Part.Report -> ReportPart(part.of.name, part.report) { panels.close(); part.of.openReport() }
     }

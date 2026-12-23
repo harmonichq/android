@@ -75,7 +75,13 @@ data class DayAnswer(
     val findings: List<Finding>,
 )
 
-/** Every time below is the pump's wall clock, as the engine serves it ("YYYY-MM-DD HH:MM:SS"). */
+/**
+ * Every time below is the pump's wall clock, as the engine serves it ("YYYY-MM-DD HH:MM:SS").
+ *
+ * [stretches] is empty unless the phone's clock changed that day, by a move or daylight saving. Then
+ * it is the day in the order it was lived, and each item's `stretch` is the one it was in, since a
+ * clock that goes back reads the same times twice.
+ */
 data class Timeline(
     val cgm: List<Cgm>,
     val boluses: List<Bolus>,
@@ -84,9 +90,16 @@ data class Timeline(
     val sleepWindows: List<Span>,
     /** Null for a day with no insulin data. */
     val insulinTotals: InsulinTotals?,
+    val stretches: List<Stretch> = emptyList(),
 )
 
-data class Cgm(val t: LocalDateTime, val bg: Double)
+/**
+ * A part of the day through which the phone's clock ran on from [start] to [end]. The clock moved by
+ * [before] minutes as it began and [after] as it ended (negative: back), null where it did not.
+ */
+data class Stretch(val start: LocalDateTime, val end: LocalDateTime, val before: Int?, val after: Int?)
+
+data class Cgm(val t: LocalDateTime, val bg: Double, val stretch: Int = 0)
 
 /**
  * A delivered bolus; [carbs] is null or 0 for a correction. [suggested]: he delivered it from a
@@ -101,6 +114,7 @@ data class Bolus(
     val suggested: Boolean = false,
     val preBolus: Boolean = false,
     val minutes: Int? = null,
+    val stretch: Int = 0,
 )
 
 /** One basal row: what Control-IQ delivered ([basalRate], U/h) against the pump profile's rate. */
@@ -110,9 +124,10 @@ data class Basal(
     val durationMins: Double?,
     val basalRate: Double?,
     val profileBasalRate: Double?,
+    val stretch: Int = 0,
 )
 
-data class PumpEvent(val t: LocalDateTime, val eventType: String, val durationMins: Double?) {
+data class PumpEvent(val t: LocalDateTime, val eventType: String, val durationMins: Double?, val stretch: Int = 0) {
     companion object {
         /** The pump event the Day list names: a site and cartridge change. */
         const val SITE_CHANGE = "Site/Cartridge Change"
@@ -136,7 +151,7 @@ data class InsulinTotals(
 )
 
 /** A carb log entry; [grams] is null when he did not know how much. [note] says who asked for it, or nothing. */
-data class CarbEntry(val id: Long, val t: LocalDateTime, val grams: Double?, val certainty: String, val source: String, val note: String? = null) {
+data class CarbEntry(val id: Long, val t: LocalDateTime, val grams: Double?, val certainty: String, val source: String, val note: String? = null, val stretch: Int = 0) {
     /** A tuning round's own carbs. */
     val ofRound: Boolean get() = note?.startsWith(ROUND_NOTE) == true
 
@@ -147,7 +162,7 @@ data class CarbEntry(val id: Long, val t: LocalDateTime, val grams: Double?, val
 }
 
 /** A moment of the day the engine counted toward one or more habits. */
-data class Finding(val t: LocalDateTime, val kind: String, val bg: Double?, val levers: List<Lever>)
+data class Finding(val t: LocalDateTime, val kind: String, val bg: Double?, val levers: List<Lever>, val stretch: Int = 0)
 
 data class Lever(val lever: String, val title: String)
 

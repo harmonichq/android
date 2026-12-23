@@ -78,6 +78,280 @@ class Folder(unittest.TestCase):
         return path
 
 
+HOUR = 3600
+
+
+class DaysAsLived(Folder):
+    """Day on a day the phone's clock changed (#181). A made-up phone lives through ``zones``, its offset
+    from UTC in hours from each moment, and hands over what the app does, as it happens."""
+
+    def instant(self, utc: str) -> int:
+        return int(datetime.fromisoformat(utc).replace(tzinfo=timezone.utc).timestamp())
+
+    def wall(self, moment: int, offset: float) -> str:
+        return datetime.fromtimestamp(moment + int(offset * HOUR), timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+
+    def offset(self, zones, moment):
+        return [hours for since, hours in zones if since <= moment][-1]
+
+    def told(self, zones, now):
+        """What ``PumpClock.phoneZones`` gives at ``now``."""
+        seen = [[since, int(hours * HOUR)] for since, hours in zones if since <= now]
+        return json.dumps(seen + [[now, seen[-1][1]]])
+
+    def bg(self, moment):
+        return 90 + moment // 300 % 97  # each reading its own for eight hours
+
+    def pump_batch(self, zones, moments, pump_offset):
+        """A reading, and a basal record two minutes after it, at each moment. The pump's clock keeps ``pump_offset``."""
+        batch = []
+        for m in moments:
+            for name, at, seq, fields in (
+                    ("LidCgmDataG7", m, m // 300 * 2, dict(glucoseValueStatusRaw=0, currentGlucoseDisplayValue=self.bg(m),
+                     egvTimeStamp=pump_time(self.wall(m, self.offset(zones, m))), readingMoment=m,
+                     readingPumpTime=pump_time(self.wall(m, pump_offset)))),
+                    ("LidBasalDelivery", m + 120, m // 300 * 2 + 1, dict(commandedRateSourceRaw=3, commandedRate=800, profileBasalRate=600))):
+                batch.append({"name": name, "seqNum": seq, "moment": at, "epochSec": at,
+                              "pumpTimeSec": pump_time(self.wall(at, self.offset(zones, at))), **fields})
+        return batch
+
+    def live(self, store, zones, start, end, source="pump"):
+        """From ``start`` to ``end``, a reading every five minutes, handed over an hour at a time with the
+        hour before it, as the app hands over a day again."""
+        moments = range(start, end, 300)
+        for i in range(0, len(moments), 12):
+            batch, now = moments[max(0, i - 12):i + 12], moments[min(i + 11, len(moments) - 1)] + 200
+            if source == "pump":
+                feed.record_pump_history(store, TZ, json.dumps(self.pump_batch(zones, batch, zones[0][1])), self.told(zones, now))
+            else:
+                feed.record_glucose(store, TZ, json.dumps(
+                    [{"t": self.wall(m, self.offset(zones, m)), "mgdl": self.bg(m), "moment": m} for m in moments[i:i + 12]]),
+                    self.told(zones, now))
+
+    def day(self, store, iso):
+        return json.loads(answers.day(store, iso))["answer"]
+
+    def drawn(self, day):
+        return [(r["stretch"], r["t"], r["bg"]) for r in day["timeline"]["cgm"]]
+
+    def lived(self, zones, start, end, iso, stretches):
+        """Every reading of ``iso``, by its stretch, in the order lived. ``stretches``: each one's zone, by number."""
+        found = []
+        for m in range(start, end, 300):
+            wall, zone = self.wall(m, self.offset(zones, m)), [i for i, (since, _) in enumerate(zones) if since <= m][-1]
+            if wall[:10] == iso:
+                found.append((stretches.index(zone), wall, float(self.bg(m))))
+        return found
+
+    def check(self, zones, iso, stretches, source="pump"):
+        """The day has every reading lived on it and no other, its stretches as given."""
+        store = self.path(f"{source} {iso} {len(os.listdir(self.dir))}.sqlite")
+        start, end = zones[0][0], zones[-1][0] + 40 * HOUR
+        self.live(store, zones, start, end, source)
+        day = self.day(store, iso)
+        self.assertEqual([(s["start"][5:16], s["end"][5:16], s["before"], s["after"]) for s in day["timeline"]["stretches"]],
+                         [s[1:] for s in stretches])
+        self.assertEqual(self.drawn(day), self.lived(zones, start, end, iso, [s[0] for s in stretches]))
+        return store, day
+
+    def test_after_a_move_west_no_reading_is_lost_and_the_day_is_three_hours_longer(self):
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        for source in ("pump", "phone"):
+            store, day = self.check(zones, "2026-12-03", [(0, "12-03 00:00", "12-03 14:00", None, -180),
+                                                          (1, "12-03 11:00", "12-04 00:00", -180, None)], source)
+            self.assertEqual(len(day["timeline"]["cgm"]), 27 * 12)
+            # The engine's own table lost some: this is what Day had to draw from before.
+            stored = rows(store, "SELECT count(*) FROM cgm_readings WHERE t LIKE '2026-12-03%'")[0][0]
+            self.assertLess(stored, 27 * 12)
+
+    def test_after_a_move_east_the_day_is_shorter_and_has_no_hole(self):
+        zones = [(self.instant("2026-12-02T09:00"), -8), (self.instant("2026-12-03T22:00"), -5)]
+        for source in ("pump", "phone"):
+            _, day = self.check(zones, "2026-12-03", [(0, "12-03 00:00", "12-03 14:00", None, 180),
+                                                      (1, "12-03 17:00", "12-04 00:00", 180, None)], source)
+            self.assertEqual(len(day["timeline"]["cgm"]), 21 * 12)
+
+    def test_a_move_across_midnight_gives_each_day_the_hours_lived_on_it(self):
+        west = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-04T06:00"), -8)]  # 1 AM on the 4th
+        self.check(west, "2026-12-03", [(0, "12-03 00:00", "12-04 00:00", None, None), (1, "12-03 22:00", "12-04 00:00", -180, None)])
+        self.check(west, "2026-12-04", [(0, "12-04 00:00", "12-04 01:00", None, -180), (1, "12-04 00:00", "12-05 00:00", None, None)])
+        east = [(self.instant("2026-12-02T09:00"), -8), (self.instant("2026-12-04T06:00"), -5)]  # 10 PM on the 3rd
+        self.check(east, "2026-12-03", [(0, "12-03 00:00", "12-03 22:00", None, 180)])
+        self.check(east, "2026-12-04", [(1, "12-04 01:00", "12-05 00:00", 180, None)])
+
+    def test_the_days_daylight_saving_begins_and_ends(self):
+        self.check([(self.instant("2026-10-31T08:00"), -7), (self.instant("2026-11-01T09:00"), -8)], "2026-11-01",
+                   [(0, "11-01 00:00", "11-01 02:00", None, -60), (1, "11-01 01:00", "11-02 00:00", -60, None)])
+        self.check([(self.instant("2026-03-07T09:00"), -8), (self.instant("2026-03-08T10:00"), -7)], "2026-03-08",
+                   [(0, "03-08 00:00", "03-08 02:00", None, 60), (1, "03-08 03:00", "03-09 00:00", 60, None)])
+
+    def test_two_moves_in_a_day_and_an_offset_of_half_an_hour(self):
+        zones = [(self.instant("2026-12-02T20:00"), 4), (self.instant("2026-12-03T06:00"), 5.5), (self.instant("2026-12-03T12:00"), 4)]
+        self.check(zones, "2026-12-03", [(0, "12-03 00:00", "12-03 10:00", None, 90), (1, "12-03 11:30", "12-03 17:30", 90, -90),
+                                         (2, "12-03 16:00", "12-04 00:00", -90, None)])
+
+    def test_a_day_with_no_clock_change_is_the_engines_own(self):
+        zones = [(self.instant("2026-12-01T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store = self.path("phone.sqlite")
+        self.live(store, zones, zones[0][0], zones[-1][0] + 40 * HOUR)
+        for iso in ("2026-12-02", "2026-12-04"):
+            day = self.day(store, iso)
+            self.assertNotIn("stretches", day["timeline"])
+            start = datetime.fromisoformat(iso)
+            with Store.open(store) as s:
+                self.assertEqual(day["timeline"], json.loads(json.dumps(
+                    answers.timeline(s, start, start + answers.timedelta(days=1)))))
+
+    def test_boluses_and_basal_of_a_repeated_hour_stay_in_their_own_pass(self):
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store = self.path("phone.sqlite")
+        self.live(store, zones, zones[0][0], zones[-1][0] + 20 * HOUR)
+        # One at 1 PM before the move and one at 12:30 PM after it: by the clock alone they would swap.
+        doses = [(900001, self.instant("2026-12-03T18:00"), 1.0), (900002, self.instant("2026-12-03T20:30"), 2.0)]
+        feed.record_pump_history(store, TZ, json.dumps(
+            [{**event("LidBolusCompleted", seq, self.wall(m, self.offset(zones, m)), bolusId=seq, completionStatusRaw=3,
+                      insulinDelivered=units, insulinRequested=units), "epochSec": m, "moment": m} for seq, m, units in doses]),
+            self.told(zones, zones[-1][0] + 20 * HOUR))
+        eaten = self.instant("2026-12-03T21:15")
+        feed.log_carbs(store, TZ, "2026-12-03 13:15:00", 20.0, None, eaten, self.told(zones, eaten))
+        day = self.day(store, "2026-12-03")
+        self.assertEqual([(b["stretch"], b["t"][11:16], b["insulin"]) for b in day["timeline"]["boluses"]],
+                         [(0, "13:00", 1.0), (1, "12:30", 2.0)])
+        self.assertEqual([(c["stretch"], c["t"][11:16]) for c in day["carb_entries"]], [(1, "13:15")])
+        basals = [(b["stretch"], b["t"]) for b in day["timeline"]["basal"]]
+        self.assertEqual(basals, sorted(basals))
+        self.assertEqual(len([1 for stretch, t in basals if stretch == 0 and "11:00" <= t[11:16] < "14:00"]), 36)
+        self.assertEqual(len([1 for stretch, t in basals if stretch == 1 and "11:00" <= t[11:16] < "14:00"]), 36)
+
+    def test_the_pumps_copy_replaces_the_phones_and_only_its_own(self):
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store = self.path("phone.sqlite")
+        start, end = zones[0][0], zones[-1][0] + 20 * HOUR
+        self.live(store, zones, start, end, "phone")
+        self.live(store, zones, start, zones[-1][0] + 2 * HOUR)
+        self.assertEqual(self.drawn(self.day(store, "2026-12-03")), self.lived(zones, start, end, "2026-12-03", [0, 1]))
+        before = rows(store, "SELECT revision FROM recorded_data_revision")
+        batch = json.dumps(self.pump_batch(zones, range(zones[-1][0], zones[-1][0] + 2 * HOUR, 300), -5))
+        self.assertNotIn("lived", json.loads(feed.record_pump_history(store, TZ, batch, self.told(zones, end))))
+        self.assertEqual(before, rows(store, "SELECT revision FROM recorded_data_revision"))
+
+    def test_a_reading_dated_before_the_pumps_set_clock_was_measured_moves_when_it_is(self):
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store = self.path("phone.sqlite")
+        end = zones[-1][0] + 20 * HOUR
+        self.live(store, zones, zones[0][0], end)
+        m = end + 300
+        [reading, _] = self.pump_batch(zones, [m], -8)
+        for wrong in (-3 * HOUR, 0):
+            batch = [{**reading, "moment": m + wrong, "readingMoment": m + wrong + 7}]
+            feed.record_pump_history(store, TZ, json.dumps(batch), self.told(zones, m + 60))
+        # The reading three hours before has the same stamp, from before the pump was set back, and stays.
+        self.assertEqual(rows(store, "SELECT moment, bg FROM lived_readings WHERE pump_time = "
+                                     f"{reading['readingPumpTime']} ORDER BY moment"),
+                         [(m - 3 * HOUR, float(self.bg(m - 3 * HOUR))), (m + 7, float(self.bg(m)))])
+
+    def test_two_readings_with_one_pump_stamp_and_value_are_both_kept(self):
+        """The pump is set back as he lands, so its stamps come round again, and his glucose is flat."""
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store, end = self.path("phone.sqlite"), zones[-1][0] + 12 * HOUR
+        self.bg = lambda moment: 120
+
+        def batch(moments):
+            return [{**r, "readingPumpTime": r["egvTimeStamp"]} if "egvTimeStamp" in r else r for r in self.pump_batch(zones, moments, -5)]
+        for now in range(zones[0][0] + HOUR, end + 1, HOUR):
+            last = json.dumps(batch(range(max(zones[0][0], now - 24 * HOUR), now, 300)))
+            feed.record_pump_history(store, TZ, last, self.told(zones, now))
+        self.assertEqual(self.drawn(self.day(store, "2026-12-03")), self.lived(zones, zones[0][0], end, "2026-12-03", [0, 1]))
+        self.assertNotIn("lived", json.loads(feed.record_pump_history(store, TZ, last, self.told(zones, end))))
+
+    def test_a_time_the_engine_no_longer_gives_a_reading_is_not_drawn_as_another(self):
+        """Once the pump is set to the new zone, the engine's table gets the readings before it again, under other times."""
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store, end = self.path("phone.sqlite"), zones[-1][0] + 20 * HOUR
+        self.live(store, zones, zones[0][0], end)
+        again = [{**r, "egvTimeStamp": r["egvTimeStamp"] + 90} for r in self.pump_batch(zones, range(zones[-1][0] - 6 * HOUR, zones[-1][0], 300), -5)
+                 if "egvTimeStamp" in r]
+        feed.record_pump_history(store, TZ, json.dumps(again), self.told(zones, end))
+        self.assertEqual(self.drawn(self.day(store, "2026-12-03")), self.lived(zones, zones[0][0], end, "2026-12-03", [0, 1]))
+
+    def test_a_change_seen_while_the_phones_clock_was_ahead_is_forgotten(self):
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store, summer = self.path("phone.sqlite"), self.instant("2027-06-01T12:00")
+        feed.record_glucose(store, TZ, "[]", self.told(zones[:1] + [(self.instant("2027-03-14T07:00"), -4)], summer))
+        self.live(store, zones, zones[0][0], zones[-1][0] + 20 * HOUR)
+        self.assertEqual(rows(store, "SELECT since, offset FROM lived_zones"), [(since, hours * HOUR) for since, hours in zones])
+        self.assertEqual(len(self.day(store, "2026-12-03")["timeline"]["cgm"]), 27 * 12)
+
+    def test_a_move_outlives_a_phone_clock_that_was_behind_for_a_while(self):
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store, _ = self.check(zones, "2026-12-03", [(0, "12-03 00:00", "12-03 14:00", None, -180), (1, "12-03 11:00", "12-04 00:00", -180, None)])
+        # Behind the move, and behind all the app knows of.
+        for wrong in ([[zones[0][0], -5 * HOUR], [self.instant("2026-12-02T22:01"), -8 * HOUR]], [[self.instant("2026-01-01T08:00"), -8 * HOUR]]):
+            feed.record_glucose(store, TZ, "[]", json.dumps(wrong))
+            feed.record_glucose(store, TZ, "[]", self.told(zones, zones[-1][0] + 41 * HOUR))
+            self.assertEqual(rows(store, "SELECT since, offset FROM lived_zones"), [(since, hours * HOUR) for since, hours in zones])
+        self.assertEqual(len(self.drawn(self.day(store, "2026-12-03"))), 27 * 12)
+
+    def test_the_moment_daylight_saving_ended_stays_once_he_has_left_that_zone(self):
+        """The app then has it from when the phone was first asked after it."""
+        ended = self.instant("2026-11-01T09:00")
+        store = self.path("phone.sqlite")
+        zones = [(self.instant("2026-10-31T08:00"), -7), (ended, -8)]
+        feed.record_glucose(store, TZ, "[]", self.told(zones, ended + HOUR))
+        feed.record_glucose(store, TZ, "[]", self.told([zones[0], (ended + 280, -8), (ended + 9 * HOUR, -5)], ended + 10 * HOUR))
+        self.assertEqual([since for (since,) in rows(store, "SELECT since FROM lived_zones")], [zones[0][0], ended, ended + 9 * HOUR])
+
+    def test_a_first_look_with_the_phones_clock_ahead_is_put_right(self):
+        store, now = self.path("phone.sqlite"), self.instant("2026-12-02T08:00")
+        for at in (self.instant("2027-01-20T08:00"), now):
+            feed.record_glucose(store, TZ, "[]", json.dumps([[at, -5 * HOUR]]))
+        self.assertEqual(rows(store, "SELECT since, offset FROM lived_zones"), [(now, -5 * HOUR)])
+
+    def test_the_upgrade_keeps_every_stored_row_and_shows_it_where_it_was(self):
+        # A store as the app before this one left it, on the morning of a move.
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store, upgraded = self.path("phone.sqlite"), self.instant("2026-12-03T15:02")  # 10:02 AM
+        with mock.patch.object(feed.lived, "write", return_value=0):
+            self.live(store, zones, zones[0][0], upgraded)
+        tables = "SELECT name FROM sqlite_master WHERE type = 'table'"
+        self.assertFalse([t for (t,) in rows(store, tables) if t.startswith("lived")])
+        everything = {t: rows(store, f"SELECT * FROM {t}") for (t,) in rows(store, tables) if t in
+                      ("cgm_readings", "basal_events", "bolus_events", "pump_events", "carb_entries")}
+        before = self.day(store, "2026-12-02")
+        with Store.open(store) as s:
+            version = s.conn.execute("PRAGMA user_version").fetchone()[0]
+
+        # The new app starts: the phone had kept its offset since noon the day before.
+        since = self.instant("2026-12-02T17:00")
+        known = [(since, -5), zones[1]]
+        self.live(store, known, upgraded // 300 * 300 + 300, zones[-1][0] + 20 * HOUR)
+        for table, stored in everything.items():
+            self.assertLessEqual(set(r for r in stored if "2026-12-03 11" > max(str(v) for v in r if isinstance(v, str))),
+                                 set(rows(store, f"SELECT * FROM {table}")), table)
+        self.assertEqual(self.day(store, "2026-12-02"), before)
+        with Store.open(store) as s:
+            self.assertEqual(s.conn.execute("PRAGMA user_version").fetchone()[0], version)
+        day = self.day(store, "2026-12-03")
+        self.assertEqual(self.drawn(day), self.lived(zones, zones[0][0], zones[-1][0] + 20 * HOUR, "2026-12-03", [0, 1]))
+
+    def test_a_time_whose_zone_is_not_known_gets_none(self):
+        zones = [(self.instant("2026-12-03T12:00"), -5)]
+        store = self.path("phone.sqlite")
+        m = self.instant("2026-12-01T12:00")
+        feed.record_glucose(store, TZ, json.dumps([{"t": self.wall(m, -5), "mgdl": 120, "moment": m}]), self.told(zones, zones[0][0]))
+        self.assertEqual(rows(store, "SELECT t FROM cgm_readings"), [("2026-12-01 07:00:00",)])
+        self.assertEqual(rows(store, "SELECT count(*) FROM lived_readings"), [(0,)])
+
+    def test_a_kept_travel_day_is_worked_out_again_when_only_its_moments_change(self):
+        zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
+        store, _ = self.check(zones, "2026-12-03", [(0, "12-03 00:00", "12-03 14:00", None, -180), (1, "12-03 11:00", "12-04 00:00", -180, None)])
+        first = self.drawn(self.day(store, "2026-12-03"))
+        with Store.open(store) as s, s._write_transaction():
+            s.conn.execute("DELETE FROM lived_readings WHERE moment = ?", (zones[-1][0] - HOUR,))
+            s._advance_revision(recorded_data=True)
+        self.assertEqual(len(self.drawn(self.day(store, "2026-12-03"))), len(first) - 1)
+
+
 class PumpHistory(Folder):
     def test_pump_records_land_on_the_pumps_wall_clock_keyed_by_seq_num(self):
         store = self.path("phone.sqlite")
