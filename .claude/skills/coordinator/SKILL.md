@@ -39,6 +39,9 @@ In chat, do not narrate, and tell every session you start or take over the same.
 a design decision, a check needed on his phone, a problem only he can solve, or an answer to him: a
 few lines, one question at a time. Everything else goes on the page.
 
+A background task that finishes, or a report from another session, is not an answer to him. Act on it,
+put it on the page, and say nothing in chat. If the app needs a closing line, use a few words.
+
 ## What needs Connor
 
 Merge reviewed, tested work without asking him, once he has said so in your session. Always ask first
