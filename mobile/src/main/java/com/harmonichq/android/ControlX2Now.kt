@@ -227,6 +227,8 @@ class ControlX2Now(
             bolusInsulinActing = hundredths(a.figures.bolusInsulinActing),
             carbsOnBoard = a.carbsOnBoard.roundToInt(),
             required = hundredths(a.required),
+            stillNeeded = hundredths(a.figures.stillNeeded),
+            target = a.figures.target.roundToInt(),
         )
     }
 
@@ -275,6 +277,8 @@ class ControlX2Now(
             with(HarmonicSuggestions) { putFigures(a.figures) }
         } else {
             put("required", shown.required?.let { it / 100.0 } ?: JSONObject.NULL)
+            put("stillNeeded", shown.stillNeeded?.let { it / 100.0 } ?: JSONObject.NULL)
+            put("target", shown.target ?: JSONObject.NULL)
             put("carbsOnBoard", shown.carbsOnBoard ?: JSONObject.NULL)
             put("lowest", shown.lowest ?: JSONObject.NULL)
             put("bolusInsulinActing", shown.bolusInsulinActing?.let { it / 100.0 } ?: JSONObject.NULL)

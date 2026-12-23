@@ -311,7 +311,7 @@ class ControlX2NowTest {
     fun harmonicsAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
         val shown = now.askHarmonic(45)
         assertEquals("it is asked with the panel's carbs", listOf(45), askedGrams)
-        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 510), shown)
+        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 510, stillNeeded = 60, target = 110), shown)
     }
 
     /** No answer is said in the words of the Forecast page, and no number comes with it. */
@@ -362,8 +362,8 @@ class ControlX2NowTest {
         now.bolus(670, 45, compared(shown))
         val h = kept.single().getJSONObject("harmonic")
         assertEquals(
-            listOf(5.1, 12.0, 168.0, 1.12, 212.0),
-            listOf("required", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
+            listOf(5.1, 0.6, 110.0, 12.0, 168.0, 1.12, 212.0),
+            listOf("required", "stillNeeded", "target", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
         )
     }
 

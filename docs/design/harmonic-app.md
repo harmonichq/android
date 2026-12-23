@@ -176,6 +176,7 @@ Harmonic (`docs/suggestions.md`) suggests small boluses beside Control-IQ, from 
 - Amounts are in hundredths of a unit, as every insulin amount here; suggestions are in the pump's 0.05 U steps.
 
 ## Bolus compare (issue #123), locked 2026-12-20
+Amended 2026-12-23, #243, for a bolus: Connor, on `mockups/now/bc6-adds-up.png`, relayed by the coordinator: "locked". The table shows how each dose adds up, in units, and [How a bolus adds up](#how-a-bolus-adds-up-issue-243-locked-2026-12-23) wins over the four rows below. A pre-bolus and a Finish keep the four rows until Connor has seen theirs.
 Amended 2026-12-22, #190, by the coordinating session's ruling: the second column is headed "Harmonic" and holds Harmonic's own figures, and oref0 is not asked. Insulin, "required", is the entry step's carbs over the carb ratio in force plus Still needed ([oref0-on-now.md](oref0-on-now.md)); Blood sugar is the one the forecast used, over "heading to" and the forecast's Lowest; On board is the bolus insulin acting; Carbs, "on board", are Harmonic's own, from earlier meals only. With no answer the reason is in amber, in the Forecast page's words. Kept with the bolus is Harmonic's answer. Where the lines below say oref0, read this one; the layout and every other word stand.
 The Bolus panel shows the pump's calculator beside oref0 before he types the dose, so he can audit where they disagree. Display only: Harmonic works out no dose of its own, and oref0's answer never fills, changes or sends the dose. Pictures: `mockups/now/bc4-final.png`, drawn by `mockups/compare.py`; the rounds are `bc1` to `bc3`. Every value in them is made up.
 - Steps: entry, compare, confirm. Back on compare returns to entry; back on confirm returns to compare. Pre-bolus and Finish take the same three steps.
@@ -192,6 +193,19 @@ The Bolus panel shows the pump's calculator beside oref0 before he types the dos
 - Confirm: today's recap, unchanged except that with Correction off Blood sugar and On board are 0.00 U with the amounts not used (amended 2026-12-21, #165), as the Bolus panel and the Pre-bolus section have it: Carbs for a bolus or Finish, Blood sugar (correction), Below target for a pre-bolus, On board (what the calculator took off), Pre-bolus for a Finish, Adjusted for a typed dose, adding up to the dose; then Deliver. Then the bolus states locked above.
 - Kept with each bolus sent from the panel, in the phone's store: oref0's whole answer as the compare step last showed it (or its error, or none if it had not answered), beside the pump's quote and the typed dose, and whether Correction was off: then the quote's blood sugar and on board parts are the amounts not used (#165).
 - Words: Pump, oref0, Blood sugar, target, heading to, On board, Carbs, on board, Insulin, required, Next, and oref0's own error text. Amounts in hundredths of a unit; carbs whole grams; glucose mg/dL.
+
+## How a bolus adds up (issue #243), locked 2026-12-23
+The compare step of a bolus: Carbs plus Correction equals Insulin, in units, Pump and Harmonic side by side. It shows which part makes the two doses differ. Picture: `mockups/now/bc6-adds-up.png`; every value in it is made up. No dose or arithmetic changes, and the dose box, Next, waiting and error stay as in Bolus compare.
+- **Carbs**, over the grams entered. Pump: the calculator's units for them. Harmonic: the same grams over the carb ratio.
+- **Correction**, over "target 110". Its sign is shown.
+  - Pump: Blood sugar plus On board, exactly as the recap has them. Under it "212 now" and "less 2.40 on board", which is only what the calculator took off, so it can be under Now's On board. With Correction off, 0.00 U over "off", red below 70.
+  - Harmonic: Still needed. Under it "168 at lowest", the lowest point of the forecast from 5 to 120 minutes, and "less 0.65 acting", the bolus insulin acting. When that covers the whole correction, "0.55 acting". When the lowest point is not over target, nothing about insulin.
+- **Insulin**, under a line: the dose offered, and Harmonic's.
+- The two parts add up to the total in every column, rounding included.
+- Not shown: carbs on board, which Harmonic's dose does not use, and "heading to": the figure is the lowest point, and the forecast does not count the carbs just entered.
+- **Not final:** that Harmonic's correction never goes below 0.00 U. Connor asked why on 2026-12-23.
+- The builder's calls, not Connor's: a blood sugar he typed, or a reading that is old, reads "blood sugar 212", not "212 now"; with none, the pump's says "no blood sugar"; if the two targets differ, each column gives its own.
+- Words: Carbs, Correction, Insulin, target, now, at lowest, less, on board, acting, off, blood sugar, no blood sugar.
 
 ## Carbs needed (issue #97), locked 2026-12-17
 oref0's own carbs figure (`carbsReq`), from the oref0 already in the app: the grams it asks for when its forecast reaches its low threshold within 45 minutes even with the basal cut to zero. It doses nothing. Pictures: the picture tests `now_carbsNeeded` and `carbsNeeded_log`; every value in them is made up.

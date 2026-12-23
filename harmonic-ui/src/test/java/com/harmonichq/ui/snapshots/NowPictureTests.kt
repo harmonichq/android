@@ -30,6 +30,7 @@ import com.harmonichq.ui.now.LockedNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.HarmonicAnswer
+import com.harmonichq.ui.now.adding
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
 import com.harmonichq.ui.now.delivered
@@ -205,6 +206,16 @@ class NowPictureTests {
 
     // The compare step (#123), as in bc4-final: the pump beside Harmonic, then the dose.
     @Test fun compare_answered() = now(high(), pumpHigh) {
+        bolus()
+        next()
+    }
+    @Test fun compare_answeredLarge130() = now(high(), pumpHigh, fontScale = 1.3f) {
+        bolus()
+        next()
+    }
+    /** The insulin acting covers all that the lowest point calls for. */
+    @Test fun compare_harmonicNoCorrection() = now(high(), pumpHigh) { link ->
+        link.harmonic = { adding(212, lowest = 118, acting = 55) }
         bolus()
         next()
     }

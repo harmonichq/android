@@ -86,7 +86,7 @@ The rise is averaged over the last 15 minutes. Absorbed grams come off the oldes
 
 ## On the Bolus panel
 
-The compare step shows Harmonic's figure beside the pump's calculator: the carbs you entered over the carb ratio, plus the insulin still needed from the rule above. It is there to compare. The dose is the one you type.
+The compare step shows Harmonic's figure beside the pump's calculator: the carbs you entered over the carb ratio, plus the insulin still needed from the rule above. For a bolus, both columns show how the dose adds up: carbs plus correction. It is there to compare. The dose is the one you type.
 
 ## How the rule did on real history
 

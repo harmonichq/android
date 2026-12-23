@@ -184,7 +184,11 @@ runs them while CommService runs.
   `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.
 - The Bolus panel's compare step (#123, #190) shows Harmonic's own figure beside the pump's: the carbs entered
   over the carb ratio in force, plus Still needed, worked out afresh with the pump's On board asked for as the step
-  opens. The carbs are only priced; the forecast and the carbs on board never see them. With no answer the step gives
+  opens. For a bolus each column adds up (#243): Carbs plus Correction is Insulin. Harmonic's Correction is Still needed. It
+  takes off the bolus insulin acting: every bolus, automatic ones too, and no basal, on the forecast's curve, which ends at 225 minutes.
+  The pump's takes off its On board: boluses and basal above or below the programmed rate, fading more slowly (Tandem gives
+  5 hours). So the two differ, most after a recent bolus. Harmonic's carbs are shown as its total less its Correction, so
+  they can be 0.01 U from the pump's, which rounds down. The carbs are only priced; the forecast and the carbs on board never see them. With no answer the step gives
   the reason and no number. A bolus sent from the panel keeps it in `runs.jsonl` (`"what": "panel"`) under
   `harmonic`: `required`, `carbRatio`, `carbsOnBoard` and the figures an offer keeps, or `error`. Until #190 that
   was oref0's answer, under `oref0`.

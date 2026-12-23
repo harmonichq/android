@@ -184,7 +184,13 @@ fun asSent(state: NowState): NowState {
 }
 
 /** Harmonic's answer in bc4-final, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
-fun answered(id: String = "o1") = HarmonicAnswer(id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 210)
+fun answered(id: String = "o1") = adding(212, lowest = 168, acting = 112).copy(id = id)
+
+/** Harmonic's answer for 45 g by its own rule, at the fake pump's settings: target 110, 1 U per 34, 1 U per 10 g. */
+fun adding(bloodSugar: Int, lowest: Int, acting: Int): HarmonicAnswer {
+    val still = max(0.0, (lowest - 110) / 34.0 - acting / 100.0)
+    return HarmonicAnswer("o1", bloodSugar, lowest, acting, carbsOnBoard = 12, required = ((4.5 + still) * 100).roundToInt(), stillNeeded = (still * 100).roundToInt(), target = 110)
+}
 
 /** The design's pre-bolus: 3.08 U at 2:15, down to 80, 0.88 U of it below the pump's target. */
 fun pending(sentMinAgo: Int = 15) = PreBolus("p1", NOW_MS - sentMinAgo * 60_000L, 308, 80, 88)

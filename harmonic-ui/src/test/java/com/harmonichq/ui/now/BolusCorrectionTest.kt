@@ -209,7 +209,7 @@ class BolusCorrectionTest {
         start()
         turn()
         tap("Next")
-        rule.onAllNodesWithText("not used").assertCountEquals(2)
+        rule.onNodeWithText("off").assertIsDisplayed()
         redLine().assertDoesNotExist()
         field("Bolus").assert(hasText("4.50"))
         tap("Next")
@@ -229,16 +229,15 @@ class BolusCorrectionTest {
         turn()
         tap("Next")
         assertEquals("Harmonic is asked as ever", listOf(45), link.asked)
-        // The reading behind the panel, the pump's column and Harmonic's.
-        rule.onAllNodesWithText("212").assertCountEquals(3)
-        // Now's own cell behind the panel, and the pump's column.
-        rule.onAllNodesWithText("0.80 U").assertCountEquals(2)
-        rule.onNodeWithText("target 110").assertDoesNotExist()
-        rule.onAllNodesWithText("not used").assertCountEquals(2)
-        rule.onNodeWithText("heading to 168").assertIsDisplayed()
-        rule.onNodeWithText("1.12 U").assertIsDisplayed()
-        rule.onNodeWithText("2.10 U").assertIsDisplayed()
-        rule.onNodeWithText("4.50 U").assertIsDisplayed()
+        rule.onNodeWithText("0.00 U").assertIsDisplayed()
+        rule.onNodeWithText("off").assertIsDisplayed()
+        rule.onNodeWithText("212 now").assertDoesNotExist()
+        rule.onNodeWithText("on board", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("168 at lowest").assertIsDisplayed()
+        rule.onNodeWithText("+ 0.59 U").assertIsDisplayed()
+        rule.onNodeWithText("5.09 U").assertIsDisplayed()
+        // Both columns' carbs, and the pump's dose.
+        rule.onAllNodesWithText("4.50 U").assertCountEquals(3)
         field("Bolus").assert(hasText("4.50"))
     }
 
@@ -284,7 +283,8 @@ class BolusCorrectionTest {
         val link = open(noReading)
         start()
         tap("Next")
-        rule.onNodeWithText("not used").assertDoesNotExist()
+        rule.onNodeWithText("off").assertDoesNotExist()
+        rule.onNodeWithText("no blood sugar").assertIsDisplayed()
         tap("Next")
         rule.onNodeWithText("Blood sugar").assertDoesNotExist()
         // Only Now's own cell, behind the panel.
