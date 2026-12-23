@@ -1,5 +1,6 @@
 package com.harmonichq.ui.dexcom
 
+import com.harmonichq.ui.assertStaysAboveTheKeyboard
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
@@ -87,6 +88,14 @@ class DexcomScreensTest {
     }
 
     private fun typed(field: String) = rule.onNodeWithContentDescription(field).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    @Test
+    fun thePasswordStaysAboveTheKeyboard() {
+        openDexcom(FakeDexcom())
+        val password = rule.onNodeWithContentDescription("Password")
+        password.performClick()
+        rule.assertStaysAboveTheKeyboard(password)
+    }
 
     @Test
     fun settingsShowsNotSignedIn() {
