@@ -114,10 +114,10 @@ O = {
                 ("Report in the morning", report(now("dawn"), "Overnight correction", (("Drop", "118", "mg/dL"), ("This night", "44", "mg/dL/U"), ("Carb-rise tests", "38", "mg/dL/U")), "", "Correction factor", 20, 17))),
  "weak-readings": (("Log carbs in a low", RES(True)), ("Readings by source", tuning(ratio=HELD, cf=CFB(SRC), scroll=106)))}
 # Q7: the Tuning card redrawn. The same three settings in both: barely measured, a suggestion, well measured and in agreement.
-CSS += f""".k{{background:{SURF};border-radius:16px;margin-bottom:12px;padding:14px 16px}}.k .hd7{{display:flex;justify-content:space-between;align-items:center}}.k .m7{{display:flex;align-items:baseline;gap:6px;font-size:20px;line-height:26px;font-weight:600;margin-top:2px;white-space:nowrap}}.k h4{{font-size:17px;font-weight:600;line-height:22px}}.go7{{height:36px;border-radius:18px;padding:0 16px;white-space:nowrap;display:grid;place-items:center;font-size:15px;font-weight:600;background:#2f4058;color:{BLUE}}}
-.k .sug{{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid {RULE};margin-top:8px;padding-top:9px;font-size:15px;color:{BLUE}}}.k .sug b{{font-size:20px;font-weight:600}}.k u{{text-decoration:none;font-size:13px;font-weight:400;color:{META}}}
-.k .c3{{display:grid;grid-template-columns:88px 1fr auto;margin-top:7px}}.k .c3 i{{font-style:normal;display:block;font-size:12px;line-height:16px;color:{META}}}.k .c3 b{{font-size:20px;line-height:26px;font-weight:600;white-space:nowrap}}.k .dt{{display:flex;align-items:center;gap:12px;font-size:13px;color:{META};margin-top:7px;height:18px}}.k .dt .br{{flex:1}}
-.k .do{{display:flex;align-items:center;justify-content:space-between;height:48px;font-size:15px;border-top:1px solid {RULE}}}.k .acts{{margin:10px 0 -14px}}"""
+CSS += f""".k7{{background:{SURF};border-radius:16px;margin-bottom:12px;padding:14px 16px}}.k7 .hd7{{display:flex;justify-content:space-between;align-items:center}}.k7 .m7{{display:flex;align-items:baseline;gap:6px;font-size:20px;line-height:26px;font-weight:600;margin-top:2px;white-space:nowrap}}.k7 h4{{font-size:17px;font-weight:600;line-height:22px}}.go7{{height:36px;border-radius:18px;padding:0 16px;white-space:nowrap;display:grid;place-items:center;font-size:15px;font-weight:600;background:#2f4058;color:{BLUE}}}
+.k7 .sug{{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid {RULE};margin-top:8px;padding-top:9px;font-size:15px;color:{BLUE}}}.k7 .sug b{{font-size:20px;font-weight:600}}.k7 u{{text-decoration:none;font-size:13px;font-weight:400;color:{META}}}
+.k7 .c3{{display:grid;grid-template-columns:88px 1fr auto;margin-top:7px}}.k7 .c3 i{{font-style:normal;display:block;font-size:12px;line-height:16px;color:{META}}}.k7 .c3 b{{font-size:20px;line-height:26px;font-weight:600;white-space:nowrap}}.k7 .dt{{display:flex;align-items:center;gap:12px;font-size:13px;color:{META};margin-top:7px;height:18px}}.k7 .dt .br{{flex:1}}
+.k7 .do{{display:flex;align-items:center;justify-content:space-between;height:48px;font-size:15px;border-top:1px solid {RULE}}}.k7 .acts{{margin:10px 0 -14px}}"""
 SET7 = (("Overnight basal", "U/h", 0.85, 0.61, 1.21, "3 nights", 32, None, 2), ("Carb ratio", "g/U", 10.0, 7.1, 9.3, "34 meals", 13.5, "9.0", 1), ("Correction factor", "mg/dL/U", 36, 33, 41, "12 tests", 10, None, 0))
 TIME7 = {"Carb ratio": "3 h 30 min", "Correction factor": "2 h"}
 def strip7(on, lo, hi, d, sug, pm):   # the pump's value is the middle of every strip, 50 % either way; the less is known, the wider and fainter the band
@@ -130,15 +130,15 @@ def a7():
     o = ""
     for n, u, on, lo, hi, ev, pm, sug, d in SET7:
         go = '<div class="go7">Start test</div>' if n in TIME7 else ""
-        o += f'<div class="k"><div class="hd7" style="height:{32 if go else 24}px"><h4>{n}</h4>{go}</div><div class="m7"><u>Measured</u> {lo:.{d}f} to {hi:.{d}f} <u>{u}</u><u style="margin-left:auto">{ev}</u></div>{strip7(on, lo, hi, d, sug, pm)}' + (f'<div class="sug"><span>Suggested</span><b>{sug} <u>{u}</u></b></div>' if sug else "") + '</div>'
-    return page7(o + f'<div class="k" style="display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 16px;font-size:15px">Ask to test at bedtime{sw(True)}</div>')
+        o += f'<div class="k7"><div class="hd7" style="height:{32 if go else 24}px"><h4>{n}</h4>{go}</div><div class="m7"><u>Measured</u> {lo:.{d}f} to {hi:.{d}f} <u>{u}</u><u style="margin-left:auto">{ev}</u></div>{strip7(on, lo, hi, d, sug, pm)}' + (f'<div class="sug"><span>Suggested</span><b>{sug} <u>{u}</u></b></div>' if sug else "") + '</div>'
+    return page7(o + f'<div class="k7" style="display:flex;align-items:center;justify-content:space-between;height:56px;padding:0 16px;font-size:15px">Ask to test at bedtime{sw(True)}</div>')
 def b7():
     o = ""
     for n, u, on, lo, hi, ev, pm, sug, d in SET7:
         f = lambda v: f"{v:.{d}f}"
         cols = f'<div><i>On pump</i><b>{f(on)}</b></div><div><i>Measured</i><b style="font-weight:400">{f(lo)} to {f(hi)}</b></div>' + (f'<div style="text-align:right"><i style="color:{BLUE}">Suggested</i><b style="color:{BLUE}">{sug}</b></div>' if sug else "<div></div>")
         acts = (f'<div class="do"><span>Test now <u>{TIME7[n]}</u></span><div class="go7">Start</div></div>' if n in TIME7 else "") + (f'<div class="do"><span>Ask to test at bedtime</span>{sw(n == "Overnight basal")}</div>' if n != "Carb ratio" else "")
-        o += f'<div class="k" style="padding-top:11px;margin-bottom:10px"><h4>{n} <u>{u}</u></h4><div class="c3">{cols}</div><div class="dt">Data<div style="flex:1">{bar(6, pm)}</div><span style="width:58px;text-align:right">{ev}</span></div><div class="acts">{acts}</div></div>'
+        o += f'<div class="k7" style="padding-top:11px;margin-bottom:10px"><h4>{n} <u>{u}</u></h4><div class="c3">{cols}</div><div class="dt">Data<div style="flex:1">{bar(6, pm)}</div><span style="width:58px;text-align:right">{ev}</span></div><div class="acts">{acts}</div></div>'
     return page7(o)
 Q["q7-tuning-card"] = (("A: range against pump", a7()), ("B: columns and rows", b7()))
 def shoot(name, items, cls):
