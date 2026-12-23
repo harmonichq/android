@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.unit.dp
@@ -114,6 +115,9 @@ class NowPageTest {
         }
         return link
     }
+
+    /** What came has stood its half second, and takes taps. */
+    private fun stood() = rule.mainClock.advanceTimeBy(600)
 
     private fun field(label: String) = rule.onNode(hasSetTextAction() and hasText(label, substring = true))
 
@@ -929,6 +933,7 @@ class NowPageTest {
         val deliver = rule.onNodeWithText("Deliver").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         rule.onNodeWithText("needed").assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
         assertTrue(x.fetchSemanticsNode().boundsInRoot.bottom <= deliver.fetchSemanticsNode().boundsInRoot.top)
+        stood()
         x.performTouchInput { click(Offset(centerX, bottom - 1)) }
         rule.waitForIdle()
         assertEquals(listOf("dismiss s1"), link.sent)
@@ -940,6 +945,7 @@ class NowPageTest {
         val link = open(inRange().copy(carbsNeeded = carbsNeeded()))
         rule.onNodeWithText("Low in 25 min").assertHeightIsAtLeast(48.dp)
         rule.onNodeWithText("Log").assertHeightIsAtLeast(48.dp)
+        stood()
         rule.onNodeWithContentDescription("Dismiss").performTouchInput { click(Offset(centerX, 1f)) }
         rule.waitForIdle()
         assertEquals(listOf("dismiss carbs n1"), link.sent)
@@ -958,6 +964,7 @@ class NowPageTest {
     @Test
     fun dismissHidesCarbsNeeded() {
         val link = open(inRange().copy(carbsNeeded = carbsNeeded()))
+        stood()
         rule.onNodeWithContentDescription("Dismiss").performClick()
         rule.waitForIdle()
         assertEquals(listOf("dismiss carbs n1"), link.sent)
@@ -1164,20 +1171,96 @@ class NowPageTest {
         assertEquals(tall, places())
     }
 
-    /** Lowest on the tall chart can stand where Deliver comes, and Deliver sends at once. */
+    /** Changes what stands, then lands a finger on [target] 420 ms later, inside its half second, and lifts it at 520 ms, outside. */
+    private fun landsEarly(target: SemanticsMatcher, at: TouchInjectionScope.() -> Offset = { center }, change: () -> Unit) {
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread(change)
+        Snapshot.sendApplyNotifications()
+        rule.mainClock.advanceTimeBy(420)
+        rule.onNode(target).performTouchInput { down(at()) }
+        rule.mainClock.advanceTimeBy(100)
+        rule.onNode(target).performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(100)
+    }
+
+    /** Then a tap of its own does what it says. */
+    private fun taps(target: SemanticsMatcher) {
+        rule.onNode(target).performClick()
+        rule.mainClock.advanceTimeBy(100)
+    }
+
+    private val deliver = hasText("Deliver") and hasClickAction()
+    private val dismiss = hasContentDescription("Dismiss") and hasClickAction()
+
+    /** Deliver sends at once, and comes over the tall chart's delivery track and the top of its hours. */
     @Test
     fun aTapMeantForTheChartNeverDelivers() {
         val link = open()
-        rule.mainClock.autoAdvance = false
-        rule.runOnUiThread { link.state = inRange().copy(suggestion = suggested()) }
-        Snapshot.sendApplyNotifications()
-        rule.mainClock.advanceTimeBy(400)
-        rule.onNodeWithText("Deliver").performClick()
-        rule.mainClock.advanceTimeBy(50)
+        landsEarly(deliver) { link.state = inRange().copy(suggestion = suggested()) }
         assertEquals(emptyList<String>(), link.sent)
-        rule.mainClock.advanceTimeBy(600)
-        rule.onNodeWithText("Deliver").performClick()
-        rule.mainClock.advanceTimeBy(100)
+        taps(deliver)
+        assertEquals(1, link.sent.size)
+    }
+
+    /** A low Lowest on the tall chart is under the X that comes, which takes the prompt and its notification away. */
+    @Test
+    fun aTapMeantForLowestNeverDismisses() {
+        val low = inRange().copy(forecast = needingCarbs())
+        val link = open(low)
+        fun goesTo(state: NowState) {
+            rule.runOnUiThread { link.state = state }
+            Snapshot.sendApplyNotifications()
+            rule.mainClock.advanceTimeBy(1_000)
+        }
+        for ((name, state) in listOf("Carbs needed" to low.copy(carbsNeeded = carbsNeeded()), "Carbs needed over a pre-bolus" to low.copy(carbsNeeded = carbsNeeded(), preBolus = pending()), "a suggestion" to low.copy(suggestion = suggested()))) {
+            val lowest = rule.onNode(opensForecast).fetchSemanticsNode().touchBoundsInRoot
+            landsEarly(dismiss) { link.state = state }
+            assertTrue("$name: Lowest is under its X", lowest.overlaps(rule.onNode(dismiss).fetchSemanticsNode().touchBoundsInRoot))
+            assertEquals(name, emptyList<String>(), link.sent)
+            goesTo(low)
+            rule.onNode(dismiss).assertDoesNotExist()
+            // The X's top edge, over its card.
+            landsEarly(dismiss, at = { Offset(centerX, 1f) }) { link.state = state }
+            assertEquals("$name, by its top edge", emptyList<String>(), link.sent)
+            goesTo(low)
+            rule.onNode(dismiss).assertDoesNotExist()
+        }
+        goesTo(low.copy(carbsNeeded = carbsNeeded()))
+        taps(dismiss)
+        assertEquals(listOf("dismiss carbs n1"), link.sent)
+    }
+
+    /** Whatever stood there before a suggestion: Log, or a finished round's Check report. */
+    @Test
+    fun aTapMeantForWhatStoodThereNeverDelivers() {
+        val link = open(inRange().copy(carbsNeeded = carbsNeeded()))
+        landsEarly(deliver) { link.state = inRange().copy(suggestion = suggested()) }
+        assertEquals("after Log", emptyList<String>(), link.sent)
+        rounds.state = RoundState(report = counted())
+        link.state = inRange()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Check report").assertIsDisplayed()
+        landsEarly(deliver) { link.state = inRange().copy(suggestion = suggested()) }
+        assertEquals("after a report", emptyList<String>(), link.sent)
+        taps(deliver)
+        assertEquals(1, link.sent.size)
+    }
+
+    /** In the open list too, where what comes moves the others. */
+    @Test
+    fun aSuggestionThatJoinsTheListTakesNoTapAtOnce() {
+        rounds.state = RoundState(report = counted())
+        night.state = OvernightState(offered = true)
+        val link = open(inRange().copy(suggestion = suggested()))
+        tap("2 more")
+        rule.onNode(theList).assertIsDisplayed()
+        link.state = inRange()
+        rule.waitForIdle()
+        rule.onNode(deliver).assertDoesNotExist()
+        rule.onNode(theList).assertIsDisplayed()
+        landsEarly(deliver and inTheList) { link.state = inRange().copy(suggestion = suggested()) }
+        assertEquals(emptyList<String>(), link.sent)
+        taps(deliver and inTheList)
         assertEquals(1, link.sent.size)
     }
 
@@ -1356,6 +1439,7 @@ class NowPageTest {
     fun theListsButtonsActOnTheirOwnAndItClosesWithOneLeft() {
         val link = open(three())
         tap("2 more")
+        stood()
         rule.onNode(hasContentDescription("Dismiss") and inTheList).performClick()
         rule.waitForIdle()
         assertEquals(listOf("dismiss carbs n1"), link.sent)

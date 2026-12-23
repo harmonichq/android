@@ -161,6 +161,7 @@ class RoundOnNowTest {
         gone("Done")
         has("more").performClick()
         text("Ate the 15 g").assertExists()
+        rule.mainClock.advanceTimeBy(600)
         text("Done").performClick()
         rule.onNodeWithContentDescription("End round").performClick()
         text("End").performClick()

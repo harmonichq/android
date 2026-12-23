@@ -64,7 +64,7 @@ private fun shownOn(model: NowModel): Shown {
         ForecastNow.Working -> Shown(null, "", HarmonicColors.Ink, null, null, null)
         is ForecastNow.Paused -> Shown("Paused", "", HarmonicColors.Meta, o.cause.words, null, null)
         is ForecastNow.NoAnswer -> Shown("No answer", "", HarmonicColors.Amber, o.why, ran(o), null)
-        is ForecastNow.Answer -> if (o.reason == ForecastNow.Reason.NothingNeeded && !o.checked) Shown("No answer", "", HarmonicColors.Amber, null, ran(o), null) else {
+        is ForecastNow.Answer -> if (!o.checked && o.suggested == 0 && o.carbsNeeded == 0 && o.stillNeeded == 0) Shown("No answer", "", HarmonicColors.Amber, null, ran(o), null) else {
             val (title, unit) = when {
                 o.carbsNeeded > 0 -> "Carbs needed ${o.carbsNeeded}" to "g"
                 o.suggested > 0 -> "Suggested ${NowModel.hundredths(o.suggested)}" to "U"

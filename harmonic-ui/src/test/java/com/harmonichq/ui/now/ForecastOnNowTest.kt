@@ -96,6 +96,7 @@ class ForecastOnNowTest {
     fun aDismissedSuggestionLeavesNoCard() {
         open(inRange().copy(forecast = suggesting(), suggestion = suggested()))
         shown("Suggested bolus"); shown("Deliver"); shown("164")
+        rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithContentDescription("Dismiss").performClick()
         rule.waitForIdle()
         shown("164")
@@ -108,6 +109,7 @@ class ForecastOnNowTest {
     fun dismissedCarbsLeaveNoCard() {
         open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()))
         shown("Carbs needed"); shown("Log")
+        rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithContentDescription("Dismiss").performClick()
         rule.waitForIdle()
         shown("58")
@@ -217,8 +219,14 @@ class ForecastOnNowTest {
     fun nothingNeededIsNeverAGuess() {
         open(inRange().copy(forecast = noBolus().copy(checked = false)))
         openPage()
-        shown("No answer"); shown("2:27 PM, 3 min ago")
-        none("Nothing needed"); none("No bolus"); none("Still needed"); none("Used")
+        // Also where another reason would stand before it.
+        for (answer in listOf(noBolus(), noBolus().copy(maxOnBoardReached = true), noBolus().copy(bolusJustGiven = true), noBolus().copy(lowest = 85))) {
+            show(inRange().copy(forecast = answer.copy(checked = false)))
+            shown("No answer"); shown("2:27 PM, 3 min ago")
+            for (w in listOf("Nothing needed", "Max on board reached", "Bolus just given", "Heading below target", "No bolus", "Still needed", "Used")) none(w)
+        }
+        show(inRange().copy(forecast = suggesting().copy(checked = false)))
+        shown("Suggested 0.30 U"); none("No answer")
         show(inRange())
         shown("No bolus"); shown("Nothing needed"); none("No answer")
     }

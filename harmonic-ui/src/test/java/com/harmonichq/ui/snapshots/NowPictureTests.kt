@@ -153,15 +153,18 @@ class NowPictureTests {
     @Test fun suggested_bolusOff() = now(inRange().copy(suggestion = suggested(), bolusAllowed = false))
     @Test fun suggested_sending() = now(inRange().copy(suggestion = suggested())) { link ->
         link.hold = CompletableDeferred()
+        rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithText("Deliver").performClick()
     }
     @Test fun suggested_sent() = now(inRange().copy(suggestion = suggested())) { link ->
         link.answer = { _, id -> Answer(id, Outcome.SENT, running = true) }
+        rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithText("Deliver").performClick()
     }
     /** A new reading changed it before Deliver: nothing is sent, and the new amount shows. */
     @Test fun suggested_changed() = now(inRange().copy(suggestion = suggested())) { link ->
         link.changedTo = suggested(35)
+        rule.mainClock.advanceTimeBy(600)
         rule.onNodeWithText("Deliver").performClick()
     }
 
