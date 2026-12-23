@@ -1,5 +1,6 @@
 package com.harmonichq.ui.now
 
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -28,6 +29,9 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
@@ -451,6 +455,22 @@ class BolusCompareTest {
         assertTrue("and scrolls into it", bottom("Insulin") <= under)
         rule.onNodeWithText("Next").assertIsDisplayed()
         rule.onNodeWithContentDescription("More below").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h400dp-night-xhdpi")
+    fun aTableThatDoesNotFitLeavesThePanelUnderTheStatusBar() {
+        openFinish("45", fontScale = 1.3f)
+        rule.runOnUiThread {
+            val compose = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            val bar = Insets.of(0, (40 * rule.density.density).toInt(), 0, 0)
+            ViewCompat.dispatchApplyWindowInsets(compose, WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), bar).build())
+        }
+        settle()
+        val back = rule.onNodeWithContentDescription("Back").getBoundsInRoot().top
+        assertTrue("$back is not under a status bar of 40 dp", back >= 40.dp)
+        field("Finish").assertIsDisplayed()
+        rule.onNodeWithText("Next").assertIsDisplayed()
     }
 
     @Test
