@@ -1,12 +1,16 @@
 package com.harmonichq.ui.now
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -16,8 +20,11 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
@@ -78,6 +85,26 @@ class BolusCompareTest {
         settle()
         field("Bolus").assertDoesNotExist()
         rule.onNodeWithText("Next").assertIsEnabled()
+    }
+
+    /** What he types after a tap on a name goes after the number, never in front of it: 6.70 must not become 56.70. */
+    @Test
+    fun aTapOnANamePutsTheCaretAfterItsNumber() {
+        open()
+        rule.onNodeWithText("Bolus").performClick()
+        field("Carbs").performTextInput("45")
+        settle()
+        field("Blood sugar").performTouchInput { click(centerLeft + Offset(20f, 0f)) }
+        rule.waitForIdle()
+        field("Blood sugar").performKeyInput { pressKey(Key.Backspace) }
+        field("Blood sugar").assert(hasText("21"))
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        field("Bolus").performTouchInput { click(centerLeft + Offset(20f, 0f)) }
+        rule.waitForIdle()
+        val dose = field("Bolus").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+        field("Bolus").performKeyInput { pressKey(Key.Backspace) }
+        assertEquals(dose.dropLast(1), field("Bolus").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
     @Test

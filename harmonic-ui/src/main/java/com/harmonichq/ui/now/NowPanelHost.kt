@@ -9,10 +9,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -20,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -158,9 +157,8 @@ private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
 }
 
 /**
- * Bolus, first step: the Pre-bolus switch, unless one is pending; Carbs and Blood sugar side by
- * side, or for a pre-bolus Blood sugar and Target; the Correction switch, but not for a pre-bolus
- * (#165); then Next.
+ * Bolus, first step: the Pre-bolus switch, unless one is pending; Carbs, or for a pre-bolus Target,
+ * and Blood sugar, a line each; the Correction switch, but not for a pre-bolus (#165); then Next.
  */
 @Composable
 private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
@@ -175,31 +173,33 @@ private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
     val pre = panels.kind == Kind.PreBolus
     // Carbs takes the keys, or Target once the switch is on.
     LaunchedEffect(pre) { focus.requestFocus() }
-    // An old reading's age goes beside it, and its box widens to hold both, as in the design.
-    val old = !panels.bloodSugarTyped && reading.level == Level.Old
     if (panels.finishing == null) {
         SwitchRow(Kind.PreBolus.word, pre, panels::switchPreBolus)
     }
-    Row(Modifier.padding(top = if (panels.finishing == null) 6.dp else 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (!pre) NumberBox("Carbs", panels.carbs, { panels.carbs = it }, "g", HarmonicColors.Primary, Modifier.weight(1f).focusRequester(focus))
-        NumberBox(
-            "Blood sugar", panels.bloodSugar, panels::typeBloodSugar, null, HarmonicColors.Primary, Modifier.weight(if (old) 1.25f else 1f),
-            empty = if (reading.bloodSugar == null) "No reading" else null,
-            after = if (old) {
-                { Age(NowModel.ago(reading.state.nowMs - reading.latest!!.timeMs) + " ago") }
-            } else null,
-        )
-        if (pre) NumberBox("Target", panels.target, { panels.target = it }, null, HarmonicColors.Primary, Modifier.weight(1f).focusRequester(focus))
-    }
+    // Target takes the place of Carbs, and Blood sugar stays where it is.
+    if (pre) EntryRow("Target", panels.target, { panels.target = it }, null, Modifier.focusRequester(focus))
+    else EntryRow("Carbs", panels.carbs, { panels.carbs = it }, "g", Modifier.focusRequester(focus))
+    EntryRow(
+        "Blood sugar", panels.bloodSugar, panels::typeBloodSugar, null,
+        empty = if (reading.bloodSugar == null) "No reading" else null,
+        age = if (!panels.bloodSugarTyped && reading.level == Level.Old) NowModel.ago(reading.state.nowMs - reading.latest!!.timeMs) + " ago" else null,
+    )
     if (!pre) {
         val on = panels.correction
         SwitchRow(
-            "Correction", on, panels::switchCorrection, Modifier.padding(top = 6.dp),
+            "Correction", on, panels::switchCorrection,
             enabled = panels.correctable, amount = panels.correctionEffect?.takeIf { on }?.let(::signed),
         )
         NotTakenOff(panels.notTakenOff, Modifier.padding(bottom = 4.dp))
     }
     HarmonicButton("Next", onClick = panels::next, enabled = panels.offersNext, modifier = Modifier.padding(top = if (pre) 12.dp else 6.dp, bottom = 16.dp).fillMaxWidth())
+}
+
+/** [text] on one line: with large text it gets smaller rather than break or lose its end (#292). */
+@Composable
+private fun OneLine(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    val smallest = with(LocalDensity.current) { 10.dp.toSp() }
+    Text(text, style = style, modifier = modifier, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = style.fontSize))
 }
 
 /** A switch with its name, and [amount] units beside it; dimmed and taking no tap unless [enabled]. */
@@ -214,8 +214,7 @@ private fun SwitchRow(name: String, on: Boolean, onSwitch: (Boolean) -> Unit, mo
             .alpha(if (enabled) 1f else 0.45f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // With large text the name gets smaller rather than lose its end (#292).
-        Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = HarmonicType.Body.fontSize))
+        OneLine(name, HarmonicType.Body, Modifier.weight(1f).padding(end = 8.dp))
         if (amount != null) {
             Text(units(amount, "U", 23.5.sp), style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(end = 14.dp))
         }
@@ -229,9 +228,9 @@ private fun NotTakenOff(hundredths: Int, modifier: Modifier) {
     if (hundredths <= 0) return
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(HarmonicIcons.Warn, contentDescription = null, tint = HarmonicColors.GlucoseLow, modifier = Modifier.size(20.dp))
-        Text(
+        OneLine(
             "Below ${NowModel.LOW_UNDER}, ${NowModel.hundredths(hundredths)} U not taken off",
-            style = HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.GlucoseLow),
+            HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.GlucoseLow),
         )
     }
 }
@@ -249,9 +248,9 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     LaunchedEffect(Unit) { focus.requestFocus() }
     val table = addsUp(panels, q, h)
     val dose = @Composable {
-        Row(Modifier.padding(top = 12.dp, bottom = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            NumberBox(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f).focusRequester(focus), insulin = true)
-            HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f).fillMaxHeight())
+        Row(Modifier.padding(top = 12.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AmountField(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(AMOUNT).focusRequester(focus), insulin = true)
+            HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f - AMOUNT))
         }
     }
     if (LocalDensity.current.fontScale > 1f) {
@@ -493,7 +492,7 @@ private fun ColumnScope.Recap(panels: NowPanels) {
     if (panels.recapAdjusted != 0) Line("Adjusted", null, signed(panels.recapAdjusted))
     Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(kind.word, style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
-        Text(units(panels.dose, 44.sp), style = hero(44.sp), maxLines = 1)
+        Text(units(panels.dose, 27.sp), style = Amount.copy(fontSize = 22.sp), maxLines = 1)
     }
     NotTakenOff(panels.recapNotTakenOff, Modifier.padding(bottom = 12.dp))
     HarmonicButton("Deliver", onClick = panels::deliver, modifier = Modifier.fillMaxWidth())
@@ -505,11 +504,11 @@ private fun ColumnScope.Recap(panels: NowPanels) {
 private fun ColumnScope.LogCarbs(panels: NowPanels) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Row(Modifier.padding(top = 12.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        NumberBox("Carbs", panels.grams, { panels.grams = it }, "g", HarmonicColors.Meal, Modifier.weight(1.2f).focusRequester(focus))
+    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        AmountField("Carbs", panels.grams, { panels.grams = it }, "g", HarmonicColors.Meal, Modifier.weight(AMOUNT).focusRequester(focus))
         HarmonicButton(
             "Log", onClick = panels::log, kind = ButtonKind.Meal, enabled = (panels.grams.toIntOrNull() ?: 0) > 0,
-            modifier = Modifier.weight(1f).fillMaxHeight(),
+            modifier = Modifier.weight(1f - AMOUNT),
         )
     }
 }
@@ -628,37 +627,94 @@ private fun Button(text: String, kind: ButtonKind, onClick: () -> Unit) {
 /** One recap line: what, how, and its units, grey when [quiet]. */
 @Composable
 private fun Line(name: String, how: String?, amount: String, quiet: Boolean = false) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(name, style = HarmonicType.Body)
-            if (how != null) Text(how, style = HarmonicType.Secondary.copy(fontSize = 14.sp), modifier = Modifier.padding(top = 3.dp))
+            if (how != null) Text(how, style = HarmonicType.Secondary.copy(fontSize = 14.sp), modifier = Modifier.padding(top = 2.dp))
         }
         Text(
             units(amount, "U", 22.sp),
-            style = HarmonicType.Body.copy(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = if (quiet) HarmonicColors.Meta else HarmonicColors.Ink),
+            style = Amount.copy(color = if (quiet) HarmonicColors.Meta else HarmonicColors.Ink),
         )
     }
     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
 }
 
+/** A number he types, and its unit's size beside it. */
+private val Typed = HarmonicType.Body.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+
+/** How much of its row an [AmountField] takes beside its button. */
+private const val AMOUNT = 0.7f
+
 /**
- * A field for a whole number, or with [insulin] for units in hundredths of a unit on the decimal
- * keyboard: its label, the number large and its unit. [accent] rings it while it has focus. When
- * it is [empty], [empty]'s words stand in the number's place, in amber, until he types; [after]
- * follows the number.
+ * One number of the first step: its name, with an old reading's [age] under it, and the number in a
+ * field at the right. All of the line takes the tap. When it is [empty], [empty]'s words stand in the
+ * number's place, in amber, until he types.
  */
 @Composable
-private fun NumberBox(
-    label: String,
-    value: String,
-    onValue: (String) -> Unit,
-    unit: String?,
-    accent: Color,
-    modifier: Modifier,
-    empty: String? = null,
-    after: (@Composable RowScope.() -> Unit)? = null,
-    insulin: Boolean = false,
-) {
+private fun EntryRow(name: String, value: String, onValue: (String) -> Unit, unit: String?, modifier: Modifier = Modifier, empty: String? = null, age: String? = null) {
+    NumberField(value, onValue, HarmonicColors.Primary, modifier.padding(top = 4.dp).fillMaxWidth()) { focused, field ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                OneLine(name, HarmonicType.Body)
+                if (age != null) OneLine(age, HarmonicType.Secondary.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = HarmonicColors.Amber))
+            }
+            Row(
+                Modifier.fieldEdge(focused, HarmonicColors.Primary, 12.dp).widthIn(min = 92.dp).heightIn(min = 42.dp).padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val none = empty.takeIf { value.isEmpty() && !focused }
+                Number(if (none == null) unit else "", field) {
+                    if (none != null) Text(none, style = HarmonicType.Body.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber), maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** An amount beside the button that takes it, as tall as the button: its name, the number and its unit. */
+@Composable
+private fun AmountField(name: String, value: String, onValue: (String) -> Unit, unit: String, accent: Color, modifier: Modifier, insulin: Boolean = false) {
+    NumberField(value, onValue, accent, modifier, insulin) { focused, field ->
+        Row(
+            Modifier.fillMaxWidth().fieldEdge(focused, accent, 16.dp).heightIn(min = 56.dp).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OneLine(name, HarmonicType.Secondary, Modifier.weight(1f).padding(end = 8.dp))
+            Number(unit, field)
+        }
+    }
+}
+
+/**
+ * The number he types, and its [unit] on the same baseline. With no unit its room is left, so that the
+ * first step's numbers end at one edge. [over] stands in the number's place.
+ */
+@Composable
+private fun Number(unit: String?, field: @Composable () -> Unit, over: @Composable () -> Unit = {}) {
+    Row {
+        Box(Modifier.width(IntrinsicSize.Max).alignByBaseline()) {
+            field()
+            over()
+        }
+        if (unit != "") Text(
+            unit ?: "g", style = HarmonicType.Secondary.copy(color = if (unit == null) Color.Transparent else HarmonicColors.Meta),
+            modifier = Modifier.padding(start = 4.dp).alignByBaseline().then(if (unit == null) Modifier.clearAndSetSemantics {} else Modifier),
+        )
+    }
+}
+
+/** A field's ground and its edge: [accent] while it has the keys, else thin and grey. */
+private fun Modifier.fieldEdge(focused: Boolean, accent: Color, corner: Dp) = RoundedCornerShape(corner).let {
+    background(HarmonicColors.Rail, it).border(if (focused) 2.dp else 1.dp, if (focused) accent else HarmonicColors.Handle, it)
+}
+
+/**
+ * A field for a whole number, or with [insulin] for units in hundredths of a unit on the decimal
+ * keyboard. [look] draws everything around the number, and is told whether it has focus.
+ */
+@Composable
+private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, insulin: Boolean = false, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     // A value filled in for him (a reading, the pre-bolus target) puts the caret after it, as in the design.
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -667,37 +723,17 @@ private fun NumberBox(
         value = field,
         onValueChange = { t ->
             val v = if (insulin) hundredths(t.text) else t.text.filter(Char::isDigit).take(3)
-            field = if (v == t.text) t else TextFieldValue(v, TextRange(v.length))
+            // A tap on the name, left of the number, would put the caret before it, and what he types with it.
+            val before = t.text == field.text && t.selection == TextRange.Zero
+            field = if (v == t.text && !before) t else TextFieldValue(v, TextRange(v.length))
             onValue(v)
         },
         modifier = modifier.noAutofill().onFocusChanged { focused = it.isFocused },
-        textStyle = hero(36.sp),
+        textStyle = Typed,
         cursorBrush = SolidColor(accent),
         singleLine = true,
         keyboardOptions = KeyboardOptions(keyboardType = if (insulin) KeyboardType.Decimal else KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-        decorationBox = { field ->
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(HarmonicColors.Rail, RoundedCornerShape(16.dp))
-                    .border(2.dp, if (focused) accent else Color.Transparent, RoundedCornerShape(16.dp))
-                    .padding(start = 16.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
-            ) {
-                Text(label, style = HarmonicType.Secondary)
-                Row(Modifier.height(48.dp).padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(IntrinsicSize.Max), contentAlignment = Alignment.CenterStart) {
-                        field()
-                        if (value.isEmpty() && !focused && empty != null) {
-                            Text(empty, style = HarmonicType.Body.copy(fontSize = 20.sp, fontWeight = FontWeight.Medium, color = HarmonicColors.Amber), maxLines = 1)
-                        }
-                    }
-                    if (unit != null && (value.isNotEmpty() || focused)) {
-                        Text(unit, style = HarmonicType.Secondary.copy(fontSize = 18.sp), modifier = Modifier.padding(start = 6.dp, top = 8.dp))
-                    }
-                    after?.invoke(this)
-                }
-            }
-        },
+        decorationBox = { look(focused, it) },
     )
 }
 
@@ -706,17 +742,6 @@ private fun hundredths(text: String): String {
     val t = text.replace(',', '.').filter { it.isDigit() || it == '.' }
     val whole = t.substringBefore('.').take(2)
     return if ('.' in t) whole + "." + t.substringAfter('.').filter(Char::isDigit).take(2) else whole
-}
-
-/** An old reading's age beside the blood sugar it filled in. */
-@Composable
-private fun Age(text: String) {
-    Text(
-        text,
-        style = HarmonicType.Secondary.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = HarmonicColors.Amber),
-        modifier = Modifier.padding(start = 8.dp, top = 10.dp),
-        maxLines = 1,
-    )
 }
 
 private fun hero(size: TextUnit) =
