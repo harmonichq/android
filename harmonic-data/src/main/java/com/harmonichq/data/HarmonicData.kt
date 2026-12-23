@@ -284,9 +284,10 @@ object HarmonicData {
      */
     suspend fun moveHistory(context: Context, export: File): Report = withContext(writer) {
         val move = python(context).getModule("harmonic_data.move")
+        // The website's boluses can need theirs ([fillBoluses]). First: were the app to stop in the move, they still get them.
+        prefs(context).edit().remove(BOLUSES_FILLED).commit()
         report(move.callAttr("move_history", storeFile(context).path, export.path)).also { report ->
             wrote()
-            prefs(context).edit().remove(BOLUSES_FILLED).apply() // the website's boluses may need theirs ([fillBoluses])
             // ControlX2's fetcher reaches back to the export's newest record ([historyWantedFrom]).
             move.callAttr("newest_seq", export.path)?.toLong()
                 ?.takeIf { report.ok && it > prefs(context).getLong(MOVED_THROUGH_SEQ, -1) }

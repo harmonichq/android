@@ -271,6 +271,9 @@ class HarmonicDataHistoryReadyTest {
         assertEquals("started over after it failed", listOf(false, false, true), fills)
         sync()
         assertEquals("done once", listOf(false, false, true), fills)
+        runBlocking { HarmonicData.moveHistory(context, java.io.File("made-up")) }
+        sync()
+        assertEquals("again after the website's history is moved", listOf(false, false, true, false, true), fills)
     }
 
     @Implements(Python::class)
@@ -301,6 +304,8 @@ class HarmonicDataHistoryReadyTest {
             }
             return pyObject()
         }
+        @Implementation fun get(key: Any?): PyObject = pyObject()
+        @Implementation fun toBoolean() = true
         @Implementation fun toInt() = 1
         @Implementation override fun toString() = """{"cgm_readings": 1}"""
     }

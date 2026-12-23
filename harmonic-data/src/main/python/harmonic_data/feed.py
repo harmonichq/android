@@ -139,9 +139,10 @@ def pump_rows(records: list, tz: str) -> dict:
 
 
 def _asked(records: list) -> dict:
-    """When each bolus in these records was asked for by the pump's own clock, by the sequence number it is stored under."""
+    """When each bolus in these records was asked for by the pump's own clock, and how many seconds before its
+    end, by the sequence number it is stored under."""
     requests = {r["bolusId"]: r["ownTimeSec"] for r in records if r["name"] == "LidBolusRequestedMsg1"}
-    return {r["seqNum"]: _PumpTime(requests[r["bolusId"]], 0).format()
+    return {r["seqNum"]: (_PumpTime(requests[r["bolusId"]], 0).format(), r["ownTimeSec"] - requests[r["bolusId"]])
             for r in records if r["name"] == "LidBolusCompleted" and r["bolusId"] in requests}
 
 

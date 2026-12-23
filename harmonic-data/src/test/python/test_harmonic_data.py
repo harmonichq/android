@@ -857,6 +857,28 @@ class FilledSettings(Folder):
         self.capture(store, "2026-12-01 09:50:00", active=4)
         self.assertEqual(rows(store, self.SETTINGS), [(604, None, 110.0, 6.0), (614, 40.0, 110.0, None)])
 
+    def test_one_right_after_a_changed_ratio_was_captured_gets_the_new_one(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:05:00", active=4)
+        self.capture(store, "2026-12-01 09:03:00")
+        self.sync(store, self.bolus(601, "2026-12-01 09:06:00", "2026-12-01 09:08:00"))
+        self.capture(store, "2026-12-01 10:03:00")
+        self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
+
+    def test_near_a_clock_that_went_back_it_stays_empty(self):
+        # Landed at 11:10 in the east, 08:10 here: captures from before are stamped later than now.
+        store = self.path("phone.sqlite")
+        for hour in ("08", "09", "10", "11"):
+            self.capture(store, f"2026-12-01 {hour}:00:00")
+        moved = pump_time("2026-12-01 08:10:00") + EPOCH_2008 + 7 * HOUR
+        zones = json.dumps([[moved - 9 * HOUR, -4 * HOUR], [moved, -7 * HOUR], [moved + HOUR, -7 * HOUR]])
+        self.capture(store, "2026-12-01 11:00:01", active=4)  # changed at 08:20 here
+        sent = self.bolus(601, "2026-12-01 08:30:00", "2026-12-01 08:32:00") + self.bolus(611, "2026-12-01 12:30:00", "2026-12-01 12:32:00")
+        feed.record_pump_history(store, TZ, json.dumps(sent), zones)
+        self.capture(store, "2026-12-01 12:00:00", active=4)
+        self.capture(store, "2026-12-01 13:00:00", active=4)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, None, None, None), (614, 40.0, 110.0, 7.0)])
+
     def test_a_capture_that_names_no_profile_the_pump_has_is_passed_over(self):
         store = self.path("phone.sqlite")
         self.capture(store, "2026-12-01 08:00:00")
