@@ -72,7 +72,7 @@ class CarbRatioRound internal constructor(
 
     /**
      * What the readings and the record do not say. [going] is there once it went at step 1, and [offAt] is when the pump said Control-IQ was off. [askedFrom] is when step 3 last
-     * asked for a bolus, and [askedUntil] when it stopped. [ended] is for a round that ended before its own bolus; from that on it is in the record, as [roundId]. [ate] once
+     * asked for a bolus, and [askedUntil] when it stopped. [given] once the round's own is delivered. [ended] is for a round that ended before its own bolus; from that on it is in the record, as [roundId]. [ate] once
      * he said so, or glucose rose. [found] is what a settled round came to. [backOn] once it has ended and the pump said on.
      */
     private data class Test(
@@ -83,6 +83,7 @@ class CarbRatioRound internal constructor(
         val askedFrom: Instant? = null,
         val askedUntil: Instant? = null,
         val roundId: String? = null,
+        val given: Boolean = false,
         val ate: Boolean = false,
         val going: Going? = null,
         val ended: Ended? = null,
@@ -308,15 +309,17 @@ class CarbRatioRound internal constructor(
         // Its record was lost with the phone's power: nothing can say what became of it, and Control-IQ is still off.
         val at = round() ?: return ends(t, "No history", now)
         val until = at.startedAt + CarbRatio.MEASURED_AFTER
-        if (at.ending == null) {
+        // What cannot be read now is read at a later look: the round still ends in time, and Control-IQ is asked for.
+        if (at.ending == null) attempt {
             val bolus = own(at)
+            if (bolus?.over == true) keep(test!!.copy(given = true))
             if (outside.preBolus(t.startedAt, minOf(now, until)) || bolus?.canceled == true || bolus?.extended == true) rounds.end(EndedBy.BOLUS)
             else if (bolus?.grams != null && bolus.grams != at.grams) rounds.end(EndedBy.CARBS)
         }
+        if (now >= at.startedAt + GIVEN_WITHIN) keep(test!!.copy(given = true))
         if (now >= until && !at.settled && (round()!!.ending == null || round()!!.ending!!.at > until)) rounds.finish(at.id, until)
         val round = round()!!
-        if (!t.ate && round.ending == null && CarbRise.riseBegan(points.filter { it.at >= round.startedAt }) != null) keep(t.copy(ate = true))
-        // What cannot be read now is read at a later look: Control-IQ is asked for meanwhile.
+        if (!t.ate && round.ending == null && CarbRise.riseBegan(points.filter { it.at >= round.startedAt }) != null) keep(test!!.copy(ate = true))
         if (round.settled && t.found == null) attempt { keep(test!!.copy(found = withContext(Dispatchers.IO) { found(t, round) })) }
     }
 
@@ -359,7 +362,7 @@ class CarbRatioRound internal constructor(
         return Found(
             Reading(
                 ReadingSource.CARB_RATIO_ROUND, TuningSetting.CARB_RATIO, grams / units, ReadingUnit.GRAMS_PER_UNIT, 1.0, round.startedAt,
-                carbRatio = outside.round.app.carbRatio(round.startedAt), correctionFactor = factor, grams = grams, units = delivered, from = level.before, to = level.after,
+                carbRatio = outside.round.app.carbRatio(round.startedAt), correctionFactor = factor, grams = grams, units = delivered, from = level.before, to = level.after, change = level.change,
             ),
         )
     }
@@ -374,7 +377,7 @@ class CarbRatioRound internal constructor(
         val step = if (t.ate || round.ending.by == EndedBy.FINISHED) RoundStep.Level else RoundStep.Eat
         return CarbRatioReport(
             ready = true,
-            measured = found.reading?.let { CarbRatio.reading(it, outside.round.pumpClock().zone) },
+            measured = found.reading?.let { CarbRatio.reading(it, outside.round.pumpClock().zone, it.correctionFactor) },
             spoiled = spoiled?.let { v -> reason(round, v, carbs = OTHER_CARBS, eaten = OTHER_CARBS).let { (why, at) -> Spoiled(why, at?.toEpochMilli(), step) } },
             shown = t.reportShown,
             answered = round.verdict != null,
@@ -405,10 +408,10 @@ class CarbRatioRound internal constructor(
             step, t.grams, controlIq.shown,
             flatMinutes = CarbRise.flatSince(points, now)?.takeIf { step == RoundStep.Flat }?.let { CarbRise.minutes(it, points.last().at) } ?: 0,
             notToday = step == RoundStep.Flat && t.waitingSince != null && now >= t.waitingSince + CarbRise.NOT_TODAY_AFTER,
-            bolused = step == RoundStep.Eat && round != null,
+            bolused = step == RoundStep.Eat && t.given,
             sinceBolus = bolusAt?.takeIf { step == RoundStep.Level }?.let { Duration.between(it, now).toMinutes().toInt().coerceAtLeast(0) } ?: 0,
             change = bolusAt?.takeIf { step == RoundStep.Level }?.let { CarbRatio.changeSoFar(points, it) }?.roundToInt(),
-            canSayAte = step == RoundStep.Eat && round != null && outside.round.app.carbsAsked()?.let { it > 0 } != true && !outside.round.app.placeTaken(),
+            canSayAte = step == RoundStep.Eat && t.given && outside.round.app.carbsAsked()?.let { it > 0 } != true && !outside.round.app.placeTaken(),
             notificationsOff = !notices.on(),
         )
     }
@@ -444,8 +447,8 @@ class CarbRatioRound internal constructor(
             r.step == RoundStep.ControlIqOff -> once(Ask.CONTROL_IQ_OFF)
             r.notToday -> once(Ask.NOT_TODAY)
             r.step == RoundStep.Eat && r.bolused -> once(Ask.EAT)
-            // Each time it asks anew.
-            r.step == RoundStep.Eat -> (!quiet && (t.bolusAlertedAt == null || t.askedFrom!! > t.bolusAlertedAt)) to t.copy(bolusAlertedAt = now)
+            // Each time it asks anew, and not while the pump gives it.
+            r.step == RoundStep.Eat -> (t.roundId == null && !quiet && (t.bolusAlertedAt == null || t.askedFrom!! > t.bolusAlertedAt)) to t.copy(bolusAlertedAt = now)
             else -> false to t
         }
     }
@@ -455,7 +458,7 @@ class CarbRatioRound internal constructor(
         t?.going?.lookAt(now) != null -> t.going.lookAt(now)
         t == null || r == null -> null
         r.step == RoundStep.ControlIqOn -> if (t.dismissed) null else RoundNotices.next(t.onAlertedAt, now)
-        round != null -> round.startedAt + CarbRatio.MEASURED_AFTER
+        round != null -> round.startedAt + if (t.given) CarbRatio.MEASURED_AFTER else GIVEN_WITHIN
         r.step == RoundStep.Flat -> t.waitingSince?.plus(CarbRise.NOT_TODAY_AFTER)
         else -> null
     }
@@ -504,7 +507,7 @@ class CarbRatioRound internal constructor(
 
     private fun json(t: Test) = JSONObject().put("startedAt", t.startedAt.toEpochMilli()).put("grams", t.grams).putOpt("offAt", t.offAt?.toEpochMilli())
         .putOpt("waitingSince", t.waitingSince?.toEpochMilli()).putOpt("askedFrom", t.askedFrom?.toEpochMilli()).putOpt("askedUntil", t.askedUntil?.toEpochMilli())
-        .putOpt("roundId", t.roundId).put("ate", t.ate)
+        .putOpt("roundId", t.roundId).put("given", t.given).put("ate", t.ate)
         .putOpt("going", t.going?.let { JSONObject().put("at", it.at.toEpochMilli()).put("askedAt", it.askedAt.toEpochMilli()).put("saidOn", it.saidOn).put("stands", it.stands) })
         .putOpt("ended", t.ended?.let { JSONObject().put("reason", it.reason).put("at", it.at.toEpochMilli()).put("step", it.step.name) })
         .putOpt("found", t.found?.json()).put("alerted", JSONArray(t.alerted.map { it.name })).putOpt("bolusAlertedAt", t.bolusAlertedAt?.toEpochMilli())
@@ -514,7 +517,7 @@ class CarbRatioRound internal constructor(
         val o = JSONObject(file.readText())
         fun JSONObject.time(name: String) = if (has(name)) Instant.ofEpochMilli(getLong(name)) else null
         Test(
-            o.time("startedAt")!!, o.getInt("grams"), o.time("offAt"), o.time("waitingSince"), o.time("askedFrom"), o.time("askedUntil"), o.optString("roundId").ifEmpty { null }, o.getBoolean("ate"),
+            o.time("startedAt")!!, o.getInt("grams"), o.time("offAt"), o.time("waitingSince"), o.time("askedFrom"), o.time("askedUntil"), o.optString("roundId").ifEmpty { null }, o.getBoolean("given"), o.getBoolean("ate"),
             o.optJSONObject("going")?.let { Going(it.time("at")!!, it.time("askedAt")!!, it.getBoolean("saidOn"), it.getBoolean("stands")) },
             o.optJSONObject("ended")?.let { Ended(it.getString("reason"), it.time("at")!!, RoundStep.valueOf(it.getString("step"))) },
             o.optJSONObject("found")?.let(Found::of), o.getJSONArray("alerted").let { a -> (0 until a.length()).map { Ask.valueOf(a.getString(it)) }.toSet() },
@@ -524,12 +527,12 @@ class CarbRatioRound internal constructor(
 
     /**
      * The last round there is, when [file] does not have it and it still waits for something: its end, the pump to say Control-IQ is on, or his answer
-     * to its report. One from before its bolus is in no record, and is gone.
+     * to its report. One from before its bolus is in no record, and is gone. It never asks for its bolus again nor, a while after that, for its carbs.
      */
     private fun lost(): Test? = rounds.record.value.rounds.lastOrNull { it.kind == RoundKind.CARB_RATIO }
         ?.takeIf { it.ending == null || it.controlIqBackOn == null || it.verdict == null }?.let { r ->
             val off = controlIq.recorded().lastOrNull { !it.on && it.at <= r.startedAt }?.at
-            Test(r.since, r.grams!!, offAt = maxOf(off ?: r.since, r.since), roundId = r.id)
+            Test(r.since, r.grams!!, offAt = maxOf(off ?: r.since, r.since), roundId = r.id, given = true, ate = clock() > r.startedAt + EATEN_BY)
         }
 
     companion object {
@@ -537,6 +540,10 @@ class CarbRatioRound internal constructor(
         private const val OPEN_APP = "com.harmonichq.android.ratio.OPEN"
         /** He can have had the Bolus panel open as step 3 went back: a bolus is still the one asked for this long after. Whether glucose was steady is judged at the bolus. */
         private val STILL_ASKED: Duration = Duration.ofMinutes(5)
+        /** The pump has given its bolus by then, whether or not it could say so: he must not read that he is to give one. */
+        private val GIVEN_WITHIN: Duration = Duration.ofMinutes(5)
+        /** With nothing kept of whether he ate, he is not told to this long after the bolus. */
+        private val EATEN_BY: Duration = Duration.ofMinutes(10)
         private const val LOOK_EVERY_MS = 30_000L
         private const val NOTIFICATION = 5307
 

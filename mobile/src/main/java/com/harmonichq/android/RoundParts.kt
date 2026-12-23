@@ -18,6 +18,7 @@ import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.Glucose
+import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.InTheWay
 import com.jwoglom.controlx2.Prefs
@@ -87,9 +88,7 @@ internal class RoundSources(
             val measured = CorrectionFactorEstimate.of(TuningRounds.of(app).record.value.readings(TuningSetting.CORRECTION_FACTOR)) { then ->
                 with(AdvisorHistory) { profile?.carbRatioAt(then, clock, Instant.now()) }
             }
-            return (measured?.estimate?.value ?: profile?.let { p ->
-                clock.aheadOfPhone(Instant.now())?.let { ahead -> at.atZone(clock.zone).let { p.onPhoneClock(ahead).segmentAt(it.hour * 60 + it.minute)?.isf } }
-            })?.takeIf { it.isFinite() && it > 0 }
+            return measured.orOn(profile, at, clock, Instant.now())
         }
 
         private const val BASAL = 279
@@ -99,6 +98,12 @@ internal class RoundSources(
         private val TEMPORARY = setOf(2, 4)
     }
 }
+
+/** The correction factor to go by, mg/dL per unit: the measured one or, with none, that of the pump's [profile] at the time of day it had [at] then. Null when neither is known. */
+internal fun CorrectionFactorEstimate?.orOn(profile: PumpProfile?, at: Instant, clock: PumpClock, now: Instant): Double? =
+    (this?.estimate?.value ?: profile?.let { p ->
+        clock.aheadOfPhone(now)?.let { ahead -> at.atZone(clock.zone).let { p.onPhoneClock(ahead).segmentAt(it.hour * 60 + it.minute)?.isf } }
+    })?.takeIf { it.isFinite() && it > 0 }
 
 /** What stands in the way of a Start, but for what is [own] to one kind: glucose outside [glucose] is one. Named in the order the panel gives them. */
 internal suspend fun RoundSources.inTheWay(rounds: TuningRounds, notices: RoundNotices, now: Instant, glucose: IntRange, own: suspend () -> InTheWay? = { null }): InTheWay? {

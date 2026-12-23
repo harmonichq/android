@@ -388,14 +388,16 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **No carb ratio is suggested** while the correction factor's ± is over the Goal, 10 %. (coordinator) So none is while it has never been measured, or while the wider range still has the pump's value in it. (design) This hides suggestions that everyday history gave before.
   - **The bolus is whatever he gives.** The app records it and names no amount. (coordinator)
   - **Rescue carbs stay with (d2).** Its thresholds come from Connor's history and "None is to be guessed while building", so the lock wins over the order to build them here. (c) keeps each round's own bolus and its time, which the 5-hour rule needs, and carbs for a low end the round as Other carbs. (design)
-  - **Not level** at 3 hours: the last half hour is not flat, or the change is worth more than half of the bolus. (design)
+  - **Not level** at 3 hours: the last half hour is not flat, (design) or a rise is worth more than half of the bolus, or a fall more than a quarter. (coordinator) More of the tests that would show the pump's ratio is too strong are dropped by it.
+  - **A kept test's value** is worked out again with the correction factor known now, each time it is shown. One that then passes those limits is left out. (coordinator)
   - **A rise before the bolus** is taken off the change, and a fall is left on. (design)
   - **Its bolus canceled part way,** "Bolus canceled", or given over time, "Extended bolus": Spoiled. (design)
   - **A temporary basal rate or stopped basal** spoils it as it does a night. (design, from (b))
-  - **"Eat 20 g now"** stands as soon as the pump has begun the bolus, not once it is delivered. Its grams are known up to 5 minutes later. (design)
+  - **No word that the bolus was delivered:** "Eat 20 g now" stands 5 minutes after it began all the same, so that he is not asked for another. (design)
   - **A bolus up to 5 minutes after step 3 went back** is still the round's own. It is Spoiled, "Not steady", if glucose was moving. (design)
   - **Not today** after 2 hours at step 2, as for the carb-rise test. (design)
-  - **A round whose record was lost** is Spoiled, "No history", and asks for Control-IQ. (design)
+  - **A round whose record was lost** is Spoiled, "No history", and asks for Control-IQ. (design) One whose own notes are lost does not say "Eat 20 g now" again more than 10 minutes after its bolus. (coordinator)
+  - **Snoozed** does not list a carb ratio that is held back. (coordinator)
 
 ## Build order
 Four work packages, the fourth in two parts that do not depend on each other. Each is for one agent.

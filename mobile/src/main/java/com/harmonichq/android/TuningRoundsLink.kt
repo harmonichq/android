@@ -74,7 +74,7 @@ class TuningRoundsLink internal constructor(
         return Known(
             captured, measured, SOURCES.mapNotNull { (source, name) -> source(record, source, name, measured != null, ratioAt) },
             record.readings(TuningSetting.OVERNIGHT_BASAL).filter { it.counted }.mapNotNull { OvernightBasal.reading(it, ZoneId.systemDefault()) },
-            record.readings(TuningSetting.CARB_RATIO).filter { it.counted }.map { CarbRatio.reading(it, ZoneId.systemDefault()) },
+            record.readings(TuningSetting.CARB_RATIO).filter { it.counted }.mapNotNull { CarbRatio.reading(it, ZoneId.systemDefault(), measured.orOn(captured?.profile, it.at, clock, now())) },
         )
     }
 

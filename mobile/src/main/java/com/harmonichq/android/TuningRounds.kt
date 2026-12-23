@@ -72,9 +72,9 @@ class TuningRounds internal constructor(
 
     /**
      * A bolus he gave: begun [at], or with its last record then while the first is missing. [grams] is what was entered with it, [requested] and [delivered] units; each is null
-     * until the pump's history has it, the last two once it is over. [extended] when some of it was to come later.
+     * until the pump's history has it, the last two once it is over. [extended] when some of it was to come later. [over] once the pump gives no more of it, by what it says or by its history.
      */
-    data class GivenBolus(val id: Int, val at: Instant, val grams: Int? = null, val requested: Double? = null, val delivered: Double? = null, val extended: Boolean = false) {
+    data class GivenBolus(val id: Int, val at: Instant, val grams: Int? = null, val requested: Double? = null, val delivered: Double? = null, val extended: Boolean = false, val over: Boolean = false) {
         /** It ended before it was all in. */
         val canceled get() = delivered != null && requested != null && delivered < requested - ROUNDED
     }
@@ -90,13 +90,21 @@ class TuningRounds internal constructor(
      * for an answer about Control-IQ. That comes at least every five minutes: time to look at the carb logs too.
      */
     private val said = Channel<Delivering?>(capacity = 16, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    private class Delivering(val bolus: CurrentBolusStatusResponse, val at: Instant)
+    private class Delivering(val bolus: CurrentBolusStatusResponse, val at: Instant) {
+        val over get() = bolus.status != CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING
+    }
+
+    /** On the pump thread: whether the last it said of a bolus was that it gives one. */
+    private var delivers = false
 
     /** How many fetches have asked for each hole in the pump's history in vain, by the record just above it. */
     private var inVain = mapOf<Long, Int>()
 
     /** The bolus last seen while it was delivered, with its number, which the pump's history has only minutes later. */
     private var seenDelivering: Pair<Int, Ending>? = null
+
+    /** The number of the one seen until it was over. */
+    private var seenOver: Int? = null
 
     /**
      * Starts a round with [bolus], its own, for the [grams] it asked him to eat: it began with that, and any other bolus of his, or carbs, since [since] end it. He can have turned Control-IQ on again since,
@@ -142,7 +150,7 @@ class TuningRounds internal constructor(
     suspend fun boluses(since: Instant): List<GivenBolus> = changing {
         val kept = History(since, clock()).given()
         val seen = seenDelivering?.takeIf { (id, e) -> e.by == EndedBy.BOLUS && e.at >= since && kept.none { it.id == id } }
-        (kept + listOfNotNull(seen?.let { (id, e) -> GivenBolus(id, e.at) })).sortedBy { it.at }
+        (kept + listOfNotNull(seen?.let { (id, e) -> GivenBolus(id, e.at) })).map { if (it.id == seenOver) it.copy(over = true) else it }.sortedBy { it.at }
     }
 
     /** When carbs were last logged, by hand or on the watch, since [since], with an amount or without; null for never. Throws when a log cannot be read. */
@@ -202,13 +210,17 @@ class TuningRounds internal constructor(
     fun onPumpMessage(message: Message) {
         when (message) {
             is ControlIQInfoAbstractResponse -> said.trySend(null)
-            is CurrentBolusStatusResponse ->
-                if (message.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING) said.trySend(Delivering(message, clock()))
+            is CurrentBolusStatusResponse -> {
+                val was = delivers
+                delivers = message.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING
+                if (was || delivers) said.trySend(Delivering(message, clock()))
+            }
         }
     }
 
     /** One seen before the round started is for the pump's history to tell. */
     private fun delivering(seen: Delivering) {
+        if (seen.over) { seenOver = seenDelivering?.first; return }
         // It is being given now, so of the moments its time can be from, the last is the one.
         val began = HarmonicData.pumpClock(context).inSequence(listOf(seen.bolus.timestamp), seen.at).single()?.latest ?: seen.at
         val ending = Ending(by(seen.bolus.bolusSource), minOf(began, seen.at)).also { seenDelivering = seen.bolus.bolusId to it }
@@ -401,7 +413,7 @@ class TuningRounds internal constructor(
             return records.filter { it.bolus != null }.groupBy { it.bolus!!.bolusID }.mapNotNull { (id, all) ->
                 val began = all.first()
                 if (began.date.at < from || by(began.bolus!!.bolusSource) != EndedBy.BOLUS) return@mapNotNull null
-                GivenBolus(id, began.date.at, grams[id], over[id]?.insulinRequested?.toDouble(), over[id]?.insulinDelivered?.toDouble(), all.any { it.bolus!!.requestedLater > 0 })
+                GivenBolus(id, began.date.at, grams[id], over[id]?.insulinRequested?.toDouble(), over[id]?.insulinDelivered?.toDouble(), all.any { it.bolus!!.requestedLater > 0 }, over = id in over || all.any { it.bolus!!.bolusDeliveryStatusId != STARTED })
             }
         }
 

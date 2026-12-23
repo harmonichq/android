@@ -106,6 +106,8 @@ data class Reading(
     /** Glucose as it began and as it ended, mg/dL. */
     val from: Double? = null,
     val to: Double? = null,
+    /** How much of the difference the round counted, mg/dL: a rise there was before is not in it. */
+    val change: Double? = null,
     val id: String = UUID.randomUUID().toString(),
 )
 
@@ -199,7 +201,7 @@ internal class TuningFile(private val file: File) {
         fun reading(r: Reading) = line(READING, r.id).put("source", r.source.name).put("setting", r.setting.name).put("value", r.value)
             .put("unit", r.unit.name).put("weight", r.weight).put("t", r.at.toEpochMilli()).putOpt("roundId", r.roundId).put("counted", r.counted)
             .putOpt("carbRatio", r.carbRatio).putOpt("hours", r.hours).putOpt("basalRate", r.basalRate).putOpt("correctionFactor", r.correctionFactor)
-            .putOpt("grams", r.grams).putOpt("units", r.units).putOpt("from", r.from).putOpt("to", r.to)
+            .putOpt("grams", r.grams).putOpt("units", r.units).putOpt("from", r.from).putOpt("to", r.to).putOpt("change", r.change)
             .putOpt("basal", r.basal.takeIf { it.isNotEmpty() }?.let { all -> JSONArray(all.map { JSONObject().put("minute", it.minute).put("rate", it.rate) }) })
 
         /** What [reading] made of a reading. */
@@ -211,7 +213,7 @@ internal class TuningFile(private val file: File) {
                 roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"), carbRatio = number("carbRatio"), hours = number("hours"),
                 basal = o.optJSONArray("basal")?.objects().orEmpty().map { BasalFrom(it.getInt("minute"), it.getDouble("rate")) },
                 basalRate = number("basalRate"), correctionFactor = number("correctionFactor"),
-                grams = number("grams"), units = number("units"), from = number("from"), to = number("to"), id = o.getString("id"),
+                grams = number("grams"), units = number("units"), from = number("from"), to = number("to"), change = number("change"), id = o.getString("id"),
             )
         }
 

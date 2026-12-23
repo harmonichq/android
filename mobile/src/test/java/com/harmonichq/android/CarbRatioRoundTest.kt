@@ -24,6 +24,7 @@ import com.harmonichq.ui.tuning.RoundStep
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
+import com.jwoglom.controlx2.db.historylog.HistoryLogTable
 import com.jwoglom.controlx2.db.historylog.itemLruCache
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
@@ -92,6 +93,8 @@ class CarbRatioRoundTest {
     private var suggestionsEnded = 0
     private var correctionFactor: Double? = 40.0
     private var basalFails = false
+    /** The pump's history, and the pre-boluses, cannot be read. */
+    private var bolusesFail = false
 
     /** What the pump answers when it is asked for Control-IQ, and at each reading: null for nothing. */
     private var pumpSays: Boolean? = true
@@ -147,7 +150,7 @@ class CarbRatioRoundTest {
                 ),
                 pumpClock = { HarmonicData.pumpClock(app) }, preBolusPending = { preBolus }, otherRound = { otherRound },
                 basal = { from, until -> if (basalFails) error("made up") else own.round.basal(from, until) }, correctionFactor = { correctionFactor },
-            ), { from, until -> preBoluses.any { it in from..until } }),
+            ), { from, until -> if (bolusesFail) error("made up") else preBoluses.any { it in from..until } }),
         ) { now }
         field(CarbRatioRound::class.java, "instance").set(null, ratio)
     }
@@ -225,7 +228,15 @@ class CarbRatioRoundTest {
     private fun did(what: () -> Unit) { what(); ShadowLooper.idleMainLooper(); look() }
 
     /** The round's own look, as [TuningRounds.follow] has it, then this one's. */
-    private fun look() {
+    private fun look() = if (bolusesFail) without { looks() } else looks()
+
+    private fun without(then: () -> Unit) {
+        val db = HistoryLogDatabase.getDatabase(app).openHelper.writableDatabase
+        db.execSQL("alter table $HistoryLogTable rename to away")
+        try { then() } finally { db.execSQL("alter table away rename to $HistoryLogTable") }
+    }
+
+    private fun looks() {
         runBlocking { rounds.takeOutCarbs() }
         val after = CoroutineScope(Dispatchers.Main).launch { ratio.look() }
         val end = System.nanoTime() + 10_000_000_000
@@ -523,28 +534,48 @@ class CarbRatioRoundTest {
 
     // Its own bolus, and others
 
-    private fun live(status: Int, id: Int, by: BolusSource = BolusSource.GUI) {
+    private fun live(vararg statuses: Int, id: Int) {
         val following = CoroutineScope(Dispatchers.Main).launch { rounds.follow() }
         ShadowLooper.idleMainLooper()
-        rounds.onPumpMessage(CurrentBolusStatusResponse(status, id, pumpTime(now), 2_000, by.id(), 1))
-        ShadowLooper.idleMainLooper()
+        statuses.forEach { rounds.onPumpMessage(CurrentBolusStatusResponse(it, id, pumpTime(now), 2_000, BolusSource.GUI.id(), 1)) }
+        val end = System.nanoTime() + 300_000_000
+        while (System.nanoTime() < end) { ShadowLooper.idleMainLooper(); Thread.sleep(5) }
         following.cancel()
         look()
     }
 
     @Test
-    fun `as the pump begins the bolus it says to eat, and the history makes it no second one`() {
-        asked()
+    fun `it says to eat once the bolus is delivered, and the history makes it no second one`() {
+        asked(); rang()
         bolusUnderWay = true
-        live(1, bolusId + 1)
-        assertEquals("Eat 20 g now", card!!.says)
+        live(1, id = bolusId + 1)
         val kept = rounds.record.value.rounds.single()
-        now += Duration.ofSeconds(1); begins(); now += Duration.ofMinutes(1); over(); bolusUnderWay = false
+        assertEquals("while the pump gives it", "Bolus and eat 20 g", card!!.says)
+        assertFalse(card!!.canSayAte)
+        assertFalse("with no second sound", rang())
+        live(0, id = 0)
+        assertEquals("Eat 20 g now", card!!.says)
+        assertTrue(rang())
+        bolusUnderWay = false
+        now += Duration.ofSeconds(1); begins(); now += Duration.ofMinutes(1); over()
         five(118); five(119)
         assertEquals("Eat 20 g now", card!!.says)
         assertEquals(kept, rounds.record.value.rounds.single())
         levels(); fetch()
         assertEquals(8.8, report!!.measured!!.value, 0.1)
+    }
+
+    @Test
+    fun `with no word that it was delivered, it says to eat after 5 minutes and never asks for another`() {
+        asked()
+        begins(); look()
+        assertEquals("Bolus and eat 20 g", card!!.says)
+        assertEquals("the phone wakes for it", now + Duration.ofMinutes(5), woken())
+        connected = false
+        now += Duration.ofMinutes(4); look()
+        assertEquals("Bolus and eat 20 g", card!!.says)
+        now += Duration.ofMinutes(1); look()
+        assertEquals("Eat 20 g now", card!!.says)
     }
 
     @Test
@@ -726,8 +757,10 @@ class CarbRatioRoundTest {
         val broken = { f: File -> f.writeText("{\"startedAt\":") }
         for (spoil in listOf<(File) -> Unit>(broken, { it.delete() })) {
             fun without() { spoil(CarbRatioRound.file(app)); newProcess(); answers(); look() }
-            eaten(); five(121); without()
-            assertEquals("Eat 20 g now", card!!.says)
+            given(); now += Duration.ofMinutes(8); answers(); without()
+            assertEquals("9 minutes after the bolus", "Eat 20 g now", card!!.says)
+            now += Duration.ofMinutes(2); answers(); without()
+            assertEquals("11 minutes after, he is not told to eat again", RoundStep.Level, card!!.step)
             assertTrue(ratio.pausesBoluses)
             levels(); without(); fetch()
             assertEquals("Turn Control-IQ on", card!!.says)
@@ -772,6 +805,18 @@ class CarbRatioRoundTest {
         sounds()
         basalFails = false; look()
         assertTrue(report!!.ready)
+    }
+
+    @Test
+    fun `with the boluses not readable all through, it ends at 3 hours and asks for Control-IQ`() {
+        eaten(); rang()
+        bolusesFail = true
+        val bolusAt = rounds.record.value.running!!.startedAt
+        levels()
+        assertEquals(Ending(EndedBy.FINISHED, bolusAt + Duration.ofHours(3)), rounds.record.value.rounds.single().ending)
+        sounds()
+        bolusesFail = false; fetch()
+        assertEquals(8.83, report!!.measured!!.value, 0.01)
     }
 
     @Test
@@ -829,8 +874,8 @@ class CarbRatioRoundTest {
         assertEquals("No correction factor", spoiled())
         correctionFactor = 40.0
         again()
-        // 60 lower at 40 a unit is 1.5 units, more than half of the 2.
-        eaten(); repeat(36) { five(maxOf(58, 118 - it * 4)) }; fetch()
+        // 21 lower at 40 a unit is over a quarter of the 2 units.
+        eaten(); levels(after = 97); fetch()
         assertEquals("Not level", spoiled())
         again()
         // Carbs from before Start, logged once it ran.

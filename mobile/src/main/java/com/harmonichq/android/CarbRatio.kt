@@ -7,7 +7,6 @@ import com.harmonichq.ui.tuning.CarbRatioNow
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
@@ -19,8 +18,9 @@ internal object CarbRatio {
     /** Glucose is measured this long after the bolus. */
     val MEASURED_AFTER: Duration = Duration.ofHours(CarbRatioNow.HOURS.toLong())
 
-    /** The change counts for no more than this share of the bolus: its units are only as well known as the correction factor. */
-    private const val MOST_OF_BOLUS = 0.5
+    /** A rise counts for no more than this share of the bolus, and a fall for no more than that: the units are only as well known as the correction factor, and after a fall a wrong one errs further toward more insulin. */
+    private const val MOST_RISE = 0.5
+    private const val MOST_FALL = 0.25
 
     /** Of the readings in half an hour, one may be missing. */
     private const val ENOUGH = 5
@@ -60,13 +60,15 @@ internal object CarbRatio {
 
     /**
      * The units that would have ended level: those [delivered], less what is still to act, and what the [change] asks for by the [correctionFactor].
-     * Null when that is more than half of the bolus.
+     * Null when that is more of the bolus than counts.
      */
     fun units(delivered: Double, change: Double, correctionFactor: Double): Double? {
         val more = change / correctionFactor
-        if (abs(more) > delivered * MOST_OF_BOLUS) return null
-        return delivered * (1 - ForecastSuggestion.shareStillToAct(MEASURED_AFTER.toMinutes().toDouble())) + more
+        if (more > delivered * MOST_RISE || -more > delivered * MOST_FALL) return null
+        return acted(delivered) + more
     }
+
+    private fun acted(delivered: Double) = delivered * (1 - ForecastSuggestion.shareStillToAct(MEASURED_AFTER.toMinutes().toDouble()))
 
     /** How far glucose is from what it was as he bolused; null before there is a reading since. */
     fun changeSoFar(points: List<CarbRise.Point>, bolusAt: Instant): Double? {
@@ -74,8 +76,17 @@ internal object CarbRatio {
         return halfHour(points, bolusAt)?.let { last - StraightLine.through(it).at(bolusAt) }
     }
 
-    /** A round's reading as Tuning has it. */
-    fun reading(r: Reading, zone: ZoneId) = TuningReading(r.at.atZone(zone).toLocalDateTime(), r.value, r.grams, r.from, r.to)
+    /**
+     * A round's reading as Tuning has it, with its value worked out again by the [correctionFactor] known now or, with none, the one it was kept with.
+     * Null when its change is then more of the bolus than counts.
+     */
+    fun reading(r: Reading, zone: ZoneId, correctionFactor: Double?): TuningReading? {
+        val grams = r.grams ?: return null
+        val delivered = r.units ?: return null
+        val then = r.correctionFactor ?: return null
+        val change = r.change ?: ((grams / r.value - acted(delivered)) * then)
+        return units(delivered, change, correctionFactor ?: then)?.let { TuningReading(r.at.atZone(zone).toLocalDateTime(), grams / it, grams, r.from, r.to) }
+    }
 
     /** How far a reading may be from its five minutes. */
     private val A_MINUTE: Duration = Duration.ofMinutes(1)

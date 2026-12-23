@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 import kotlin.math.hypot
 
@@ -74,6 +75,22 @@ class RatioTestsTest {
         assertEquals("never tested", 0, suggested(null))
         assertEquals(0, suggested(10.1))
         assertEquals("the wider range reaches 10.0", 0, suggested(9.9))
+    }
+
+    @Test
+    fun `a carb ratio held back is not in Snoozed either, kept by the phone or by the engine`() {
+        val moves = InsightsModel.of(Made.bothSettings)
+        val s = moves.carbRatio.suggestions.single()
+        val until = LocalDate.of(2026, 12, 31)
+        fun listed(insights: InsightsModel, margin: Double?, vararg subjects: String) = snoozed(
+            insights, TuningState(Made.oneSegment, correctionFactor = margin?.let { Estimate(45.0, 40.0, 50.0, margin = it) }, snoozes = subjects.associateWith { until }),
+        ).map { it.suggestion.title }
+        assertEquals(listOf(s.title), listed(moves, 1.0, s.subject))
+        assertEquals(emptyList<String>(), listed(moves, 10.1, s.subject))
+        assertEquals(emptyList<String>(), listed(moves, null, s.subject))
+        val engines = moves.copy(snoozed = listOf(SnoozedSuggestion(s, until)))
+        assertEquals(listOf(s.title), listed(engines, 1.0))
+        assertEquals(emptyList<String>(), listed(engines, null))
     }
 
     @Test

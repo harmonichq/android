@@ -3,6 +3,7 @@ package com.harmonichq.android
 import com.harmonichq.android.CarbRatio.Outcome
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -62,8 +63,28 @@ class CarbRatioTest {
     }
 
     @Test
-    fun `a change of more than half the bolus is not counted`() {
-        assertNotNull(CarbRatio.units(2.0, 40.0, 40.0)); assertNotNull(CarbRatio.units(2.0, -40.0, 40.0))
-        assertNull(CarbRatio.units(2.0, 41.0, 40.0)); assertNull(CarbRatio.units(2.0, -41.0, 40.0))
+    fun `a rise counts up to half the bolus and a fall up to a quarter`() {
+        assertNotNull(CarbRatio.units(2.0, 40.0, 40.0)); assertNull(CarbRatio.units(2.0, 41.0, 40.0))
+        assertNotNull(CarbRatio.units(2.0, -20.0, 40.0)); assertNull(CarbRatio.units(2.0, -21.0, 40.0))
+    }
+
+    @Test
+    fun `a correction in the bolus with a correction factor that is too high does not count`() {
+        // 20 g at 10 and 130 mg/dL at 40 are 5.25 U. By a true 30 glucose falls 93.
+        assertNull(CarbRatio.units(5.25, -93.0, 40.0))
+    }
+
+    private fun kept(change: Double?, factor: Double?) = Reading(
+        ReadingSource.CARB_RATIO_ROUND, TuningSetting.CARB_RATIO, 20 / CarbRatio.units(2.0, 12.0, 40.0)!!, ReadingUnit.GRAMS_PER_UNIT, 1.0, bolusAt,
+        correctionFactor = factor, grams = 20.0, units = 2.0, from = 118.0, to = 131.0, change = change,
+    )
+
+    @Test
+    fun `a kept test is worked out again by the correction factor known now`() {
+        val at50 = 20 / CarbRatio.units(2.0, 12.0, 50.0)!!
+        assertEquals(at50, CarbRatio.reading(kept(12.0, 40.0), ZoneOffset.UTC, 50.0)!!.value, 1e-9)
+        assertEquals("its change from what else it was kept with", at50, CarbRatio.reading(kept(null, 40.0), ZoneOffset.UTC, 50.0)!!.value, 1e-9)
+        assertEquals("with none known now, its own", kept(12.0, 40.0).value, CarbRatio.reading(kept(12.0, 40.0), ZoneOffset.UTC, null)!!.value, 1e-9)
+        assertNull("12 at 11 a unit is over half of 2 units", CarbRatio.reading(kept(12.0, 40.0), ZoneOffset.UTC, 11.0))
     }
 }

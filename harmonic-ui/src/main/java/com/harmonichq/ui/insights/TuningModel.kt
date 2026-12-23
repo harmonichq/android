@@ -111,10 +111,15 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
     )
 }
 
-/** Every suggestion set aside, the engine's and those the phone keeps. */
-internal fun snoozed(insights: InsightsModel?, state: TuningState): List<SnoozedSuggestion> =
-    insights?.snoozed.orEmpty() +
+/** Every suggestion set aside, the engine's and those the phone keeps. A carb ratio that would not be suggested now is none. */
+internal fun snoozed(insights: InsightsModel?, state: TuningState): List<SnoozedSuggestion> {
+    val all = insights?.snoozed.orEmpty() +
         (insights?.run { basal.suggestions + carbRatio.suggestions }.orEmpty() + state.suggestions).mapNotNull { s -> state.snoozes[s.subject]?.let { SnoozedSuggestion(s, it) } }
+    return all.filter { (s, _) -> s !is SettingSuggestion || !s.subject.startsWith(CARB_RATIO_SUBJECT) || s.heldBack(state.correctionFactor?.margin) != null }
+}
+
+/** What the subject of every carb ratio suggestion begins with, as the engine names it. */
+private const val CARB_RATIO_SUBJECT = "setting:carb_ratio"
 
 /** Whether each carb ratio on the pump has an estimate, or a test, at some of its hours: until then none is suggested. */
 private fun List<ProfileSegment>.eachRatioMeasured(parts: List<Everyday.Part>, tests: List<TuningReading>): Boolean {
@@ -224,20 +229,20 @@ private fun List<ProfileSegment>.inForce(r: TuningReading) = r.at?.let { at -> l
 
 /**
  * Carb ratio as well as the correction factor is known, which has the [factorMargin], %: null before any test of it, which is taken as one test's. Every range is as much wider,
- * for a ratio is worked out with that factor. Nothing is suggested until the factor is inside the Goal, nor where the wider range reaches the pump's value.
+ * for a ratio is worked out with that factor.
  */
-private fun SettingTuning.heldBack(factorMargin: Double?): SettingTuning {
-    val factor = factorMargin ?: TEST_OFF_BY
-    fun wider(e: Estimate, measured: List<Double> = listOf(e.value)): Estimate {
-        val margin = e.margin?.let { hypot(it, factor) } ?: return e
-        val unit = 10.0.pow(decimals)
-        return e.copy(
-            lo = min(e.lo, max(0.0, floor(measured.min() * (1 - margin / 100) * unit + HAIR) / unit)), hi = max(e.hi, ceil(measured.max() * (1 + margin / 100) * unit - HAIR) / unit), margin = margin,
-        )
-    }
+private fun SettingTuning.heldBack(factorMargin: Double?) =
+    copy(whole = whole.copy(range = whole.range?.wider(factorMargin, decimals, whole.measured)), suggestions = suggestions.mapNotNull { it.heldBack(factorMargin) })
+
+/** This carb ratio's suggestion with its wider range; null while the factor is outside the Goal, or where that range reaches the pump's value. */
+private fun SettingSuggestion.heldBack(factorMargin: Double?): SettingSuggestion? =
+    if ((factorMargin ?: TEST_OFF_BY) > GOAL) null else copy(estimate = estimate?.wider(factorMargin, decimals)).takeIf { it.estimate?.includes(current) != true }
+
+private fun Estimate.wider(factorMargin: Double?, decimals: Int, measured: List<Double> = listOf(value)): Estimate {
+    val margin = margin?.let { hypot(it, factorMargin ?: TEST_OFF_BY) } ?: return this
+    val unit = 10.0.pow(decimals)
     return copy(
-        whole = whole.copy(range = whole.range?.let { wider(it, whole.measured) }),
-        suggestions = if (factor > GOAL) emptyList() else suggestions.map { it.copy(estimate = it.estimate?.let(::wider)) }.filter { it.estimate?.includes(it.current) != true },
+        lo = min(lo, max(0.0, floor(measured.min() * (1 - margin / 100) * unit + HAIR) / unit)), hi = max(hi, ceil(measured.max() * (1 + margin / 100) * unit - HAIR) / unit), margin = margin,
     )
 }
 
