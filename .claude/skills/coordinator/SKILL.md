@@ -86,6 +86,8 @@ like, the files to stay out of, and these rules:
 
 - Build with `--no-daemon --max-workers=2`, and run only the tests the change touches.
 - Do not run the full suite, merge, install, or start an emulator without the coordinator.
+- You may copy and read Connor's data from the phone without asking (Connor, 2026-12-23). Copy it read
+  only, keep it on this Mac outside the repository, and delete the copy when you are done.
 - No real health data in the repository, a pull request or an issue.
 - Do not narrate. Write to Connor only for a design decision or a check needed on his phone.
 - Finish with the branch, commit, pull request, tests run, review result, and any question for Connor.
