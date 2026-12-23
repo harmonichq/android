@@ -84,6 +84,13 @@ class BolusLargeTextTest {
         }
     }
 
+    /** Harmonic's error may take two lines, all of them in sight. */
+    private fun assertErrorWhole(case: LargeText, keyboardTop: Int) {
+        val n = rule.onNodeWithText(LONG_ERROR).fetchSemanticsNode()
+        assertTrue("$case at $keyboardTop: the error is cut", !n.layout().didOverflowHeight && n.boundsInRoot.height >= n.size.height - 1)
+        assertTrue("$case at $keyboardTop: the error is out of sight", n.boundsInRoot.bottom <= keyboardTop * dp + 1)
+    }
+
     private fun assertDoseAndNextInSight(case: LargeText, keyboardTop: Int) {
         for (node in listOf(dose(case).fetchSemanticsNode(), rule.onNodeWithText("Next").fetchSemanticsNode())) {
             assertTrue("$case at $keyboardTop: cut off", node.boundsInRoot.height >= node.size.height - 1 && node.size.height >= 70 * dp)
@@ -96,7 +103,7 @@ class BolusLargeTextTest {
         Kind.PreBolus -> arrayOf("Pre-bolus", "Correction", "+ 3.08 U", "Insulin", "3.08 U")
         Kind.Finish -> arrayOf("Finish", "Carbs", "45 g", "4.50 U", "Correction", "0.00 U", "Pre-bolus", "− 0.88 U", "Insulin", "3.62 U")
     } + arrayOf("Pump", "Harmonic") + when {
-        !case.answered -> emptyArray()
+        case.harmonics != Harmonics.ANSWER -> emptyArray()
         case.kind == Kind.Bolus -> arrayOf("+ 1.06 U", "5.56 U")
         case.kind == Kind.PreBolus -> arrayOf("+ 0.59 U", "0.59 U")
         else -> arrayOf("− 2.37 U", "2.13 U")
@@ -108,16 +115,17 @@ class BolusLargeTextTest {
     @Test fun allIsInSightAndWholeAt160() = assertAllInSightAndWhole(1.6f)
     @Test fun allIsInSightAndWholeAt200() = assertAllInSightAndWhole(2f)
 
-    /** Above Google's keyboard, and one 40 dp taller. */
+    /** Above Google's keyboard, and ones 40 and 80 dp taller. */
     private fun assertAllInSightAndWhole(scale: Float) {
-        for (kind in Kind.entries) for (answered in listOf(true, false)) {
-            val case = LargeText(kind, scale, answered)
+        for (kind in Kind.entries) for (harmonics in Harmonics.entries) {
+            val case = LargeText(kind, scale, harmonics)
             open(case)
-            for (top in listOf(KEYBOARD_TOP, KEYBOARD_TOP - 40)) {
+            for (top in listOf(KEYBOARD_TOP, KEYBOARD_TOP - 40, KEYBOARD_TOP - 80)) {
                 keyboard(top)
                 if (top == KEYBOARD_TOP) case.next(rule)
                 assertDoseAndNextInSight(case, top)
                 assertWhole(case, top, *words(case))
+                if (harmonics == Harmonics.ERROR) assertErrorWhole(case, top)
             }
         }
     }

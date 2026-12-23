@@ -215,7 +215,7 @@ private fun SwitchRow(name: String, on: Boolean, onSwitch: (Boolean) -> Unit, mo
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // With large text the name gets smaller rather than lose its end (#292).
-        Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f), maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = HarmonicType.Body.fontSize))
+        Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f).padding(end = 8.dp), maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = HarmonicType.Body.fontSize))
         if (amount != null) {
             Text(units(amount, "U", 23.5.sp), style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(end = 14.dp))
         }
@@ -362,7 +362,7 @@ private fun AddsUp(table: AddsUp, fit: Fit?, modifier: Modifier = Modifier) {
  * [table] over [dose] at large text (#292), so that the dose and Next always stand above the keyboard and every name,
  * head, amount and unit is whole. The table stays as designed while it fits. Else its text takes the largest size that
  * fits across, and the small lines are left out while there is no room for them, which is until the keyboard closes.
- * Only then does the text get smaller to fit the height. Nothing scrolls (Connor, 2026-12-23).
+ * Only then do the text and its rows get smaller to fit the height. Nothing scrolls (Connor, 2026-12-23).
  */
 @Composable
 private fun FittedAddsUp(table: AddsUp, dose: @Composable () -> Unit) {
@@ -429,7 +429,7 @@ private fun PartRow(row: AddsUpRow, fit: Fit?) {
     val lines = fit?.lines != false
     val size = fit?.size ?: 1f
     Columns(
-        fit, Modifier.heightIn(min = if (lines) 44.dp else 36.dp).padding(vertical = if (lines) 8.dp else 4.dp),
+        fit, Modifier.heightIn(min = if (lines) 44.dp else 36.dp * size).padding(vertical = if (lines) 8.dp else 4.dp * size),
         name = {
             if (lines) Column {
                 Text(row.name, style = HarmonicType.Body.at(size), maxLines = 1)
@@ -442,8 +442,8 @@ private fun PartRow(row: AddsUpRow, fit: Fit?) {
         pump = { PartCell(row.pump, lines, size, Modifier.padding(start = if (fit == null) 2.dp else 0.dp)) },
         harmonic = {
             if (row.waiting) {
-                Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(Modifier.size(16.dp), color = HarmonicColors.Meta, trackColor = HarmonicColors.Rule, strokeWidth = 2.dp)
+                Box(Modifier.height(24.dp * size), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(16.dp * size), color = HarmonicColors.Meta, trackColor = HarmonicColors.Rule, strokeWidth = 2.dp)
                 }
             } else if (row.harmonic != null) {
                 PartCell(row.harmonic, lines, size, Modifier.padding(start = if (fit == null) 2.dp else 0.dp))

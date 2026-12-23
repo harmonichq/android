@@ -11,20 +11,26 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
+import kotlinx.coroutines.CompletableDeferred
 
 /** Where Google's number keyboard starts on the design's 360 x 780 dp, as measured on the emulator, under its status bar. */
 const val KEYBOARD_TOP = 477
 const val STATUS_BAR = 24
 
-/** One Bolus panel at large text (#292), with made-up values: [kind], its text size, and whether Harmonic has an answer. */
-internal data class LargeText(val kind: Kind, val scale: Float, val answered: Boolean = true) {
+/** What Harmonic's column has: its answer, nothing yet, or the longest reason the app gives for having none. */
+internal enum class Harmonics { ANSWER, WAITING, ERROR }
+const val LONG_ERROR = "Could not read the pump's On board or profile"
+
+/** One Bolus panel at large text (#292), with made-up values: [kind], its text size, and what Harmonic's column has. */
+internal data class LargeText(val kind: Kind, val scale: Float, val harmonics: Harmonics = Harmonics.ANSWER) {
     private val finish get() = kind == Kind.Finish
     private val onBoard get() = if (finish) 3.40 else 0.80
     private val link = FakeNow(if (finish) inRange().copy(preBolus = pending()) else inRange().copy(readings = day(212))).also {
         it.onBoard = onBoard
+        if (harmonics == Harmonics.WAITING) it.harmonicHold = CompletableDeferred()
         it.harmonic = {
             when {
-                !answered -> HarmonicAnswer("o1", error = "Could not read the pump's basal")
+                harmonics == Harmonics.ERROR -> HarmonicAnswer("o1", error = LONG_ERROR)
                 finish -> adding(142, lowest = 128, acting = 290)
                 kind == Kind.PreBolus -> adding(212, lowest = 168, acting = 112, grams = 0)
                 else -> adding(212, lowest = 168, acting = 65)
