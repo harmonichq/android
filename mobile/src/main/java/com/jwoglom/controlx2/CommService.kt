@@ -631,7 +631,6 @@ class CommService : Service(), CommServiceCallbacks {
         }
 
         started = true
-        Toast.makeText(this, "ControlX2 service starting", Toast.LENGTH_SHORT).show()
 
         updateNotification("Initializing...")
 
