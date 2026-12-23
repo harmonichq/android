@@ -89,7 +89,7 @@ class DayScreen {
         internal set
     var picking by mutableStateOf(false)
     internal var asking by mutableStateOf<Asking?>(null)
-    /** The day a swipe stepped to: named and drawn bare while its answer is worked out. */
+    /** The day a swipe stepped to: named, with [Working] for its body, while its answer is worked out. */
     internal var stepped by mutableStateOf<LocalDate?>(null)
 
     /** Opens the Lows ("low") or Rises ("missed-meal") panel on the first unanswered one. */
@@ -126,7 +126,7 @@ fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onChart: (
     LaunchedEffect(wanted) { wanted?.let(link::open) }
     val onScreen = wanted?.takeIf { it in state.days } ?: screen.shown?.takeIf { it in state.days }
     SideEffect { screen.shown = onScreen }
-    // A swiped-to day is named at once, its body bare until answered.
+    // A swiped-to day is named at once, its body [Working] until answered.
     val date = screen.stepped?.takeIf { it == wanted } ?: onScreen
     val day = date?.let(state.days::get)
     if (date == null) {
@@ -162,11 +162,11 @@ fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onChart: (
     }
 }
 
-/** Day's body for [day]: the chart, the questions, the Insulin card and the day's list; bare while it is null. */
+/** Day's body for [day]: the chart, the questions, the Insulin card and the day's list; [Working] while it is null, still being worked out. */
 @Composable
 private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, onChart: () -> Unit, modifier: Modifier) {
     if (day == null) {
-        Box(modifier.fillMaxSize())
+        Working(modifier)
         return
     }
     Column(
