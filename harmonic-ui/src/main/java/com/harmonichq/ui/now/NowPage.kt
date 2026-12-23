@@ -1,5 +1,6 @@
 package com.harmonichq.ui.now
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -59,6 +60,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.invalidateDraw
@@ -78,6 +83,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.HarmonicButton
@@ -95,14 +101,13 @@ import com.harmonichq.ui.tuning.RoundPart
 import com.harmonichq.ui.tuning.TEST_TONIGHT
 import com.harmonichq.ui.tuning.color
 import kotlinx.coroutines.delay
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** The chart's hours. */
 private val HOURS = listOf(3, 6, 12, 24)
 
 /**
  * Now (docs/design/now.md): the reading with its arrow and age, and beside it what is on board; the chart,
- * with Lowest, the boluses and basal on it, and its hours; the slot, always there; then Bolus and Log
+ * with Lowest, the boluses and basal on it, and its hours; the slot, while there is something for it; then Bolus and Log
  * carbs side by side. Insulin on board, the last bolus, the basal rate and the connection are [pump]'s, as
  * the Devices tab reads them. [panels] opens Bolus and Log carbs over it, and over the tabs. The reading and
  * "Pump not connected" each open the Devices tab, [onDevices]. Lowest, and the card's "Low in" and "needed",
@@ -143,50 +148,68 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
 }
 
 /**
- * The slot between the chart's hours and the buttons (docs/design/now.md): one height whatever it holds, so
- * nothing on Now moves. One thing stands in full in its middle. With more, the most urgent does at the top, or
- * the one he swapped to, over a line for the next; an Undo bar takes the line's row while it stands. With
- * none it says that nothing is needed, and why, when that is known ([NowModel.nothingNeeded]), and is empty when it is not.
+ * The slot between the chart's hours and the buttons (docs/design/now.md): there only while something is asked,
+ * under way or can be undone, and one height whatever is in it. Without it the chart has its room; the chart's height
+ * moves to the new one, and the buttons never move. One thing stands in full in its middle. With more, the most
+ * urgent does at the top, or the one he swapped to, over a line for the next; an Undo bar takes the line's row
+ * while it stands, and alone is all there is of the slot.
  */
 @Composable
 private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) {
     val card = panels.inPlace(model.card)
     val undoes = model.undoes(panels)
-    val afterStart = afterStart(card.firstOrNull())
-    Column(
-        Modifier
-            .padding(top = CARD_GAP).fillMaxWidth().height(FULL + LINE)
-            .then(if (card.isNotEmpty() || model.nothingNeeded) Modifier.background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
-    ) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (card.isNotEmpty()) FullPart(card.first(), model, link, panels, onForecast, settled = settled(card.first()), afterStart = afterStart)
-            else if (model.nothingNeeded) QuietCard(model, why = !undoes)
+    // From the bottom, so that what comes stands still while the chart gives it room.
+    Box(Modifier.fillMaxWidth().animateContentSize(alignment = Alignment.BottomStart)) {
+        if (card.isNotEmpty() || undoes) Column(
+            Modifier
+                .padding(top = CARD_GAP).fillMaxWidth()
+                .then(if (card.isNotEmpty()) Modifier.height(FULL + LINE).background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
+        ) {
+            if (card.isNotEmpty()) {
+                // Alone it stands lower than over a line or a bar.
+                val settled = settled(card.first()::class to (undoes || card.size > 1))
+                Box(Modifier.weight(1f).then(settled.watches).fillMaxWidth(), contentAlignment = Alignment.Center) { FullPart(card.first(), model, link, panels, onForecast, settled) }
+            }
+            // A report's full form is its panel, which its line opens.
+            val report = (card.lastOrNull() as? Part.Report)?.takeIf { card.size == 2 }
+            if (undoes) UndoBar(model, panels)
+            else if (card.size > 1) NextLine(card, model, turns = report?.report?.ready == false, up = report == null) { if (report != null) report.of.openReport() else panels.tapLine(card) }
         }
-        // A report's full form is its panel, which its line opens.
-        val report = (card.lastOrNull() as? Part.Report)?.takeIf { card.size == 2 }
-        if (undoes) UndoBar(model, panels)
-        else if (card.size > 1) NextLine(card, model, turns = report?.report?.ready == false, up = report == null) { if (report != null) report.of.openReport() else panels.tapLine(card) }
     }
 }
 
-/** Whether [part] has been in the slot's full place for [SETTLES_MS]: a finger on its way to another thing's button does not tap its own. Asked at a tap, so nothing is drawn again for it. */
-@Composable
-private fun settled(part: Part): () -> Boolean {
-    val settled = remember(part::class) { AtomicBoolean() }
-    LaunchedEffect(settled) { delay(SETTLES_MS); settled.set(true) }
-    return settled::get
-}
-
 /**
- * Whether the offer's Start stood in the slot's full place, as [part] does now, in the last [SETTLES_MS]. A suggestion's Deliver comes to the very same place and sends at once,
- * and what ends the offer, a reading over 180, is what brings a suggestion. Asked at a tap, as [settled] is.
+ * Whether [what] stands, and where, has been so for [SETTLES_MS]: a finger on its way to what was there before, the chart
+ * included, does not tap what came. Deliver sends at once, and an X takes Carbs needed and its notification away.
  */
 @Composable
-private fun afterStart(part: Part?): () -> Boolean {
-    val stood = remember { AtomicBoolean() }
-    val stands = part is Part.Offered
-    LaunchedEffect(stands) { if (stands) stood.set(true) else { delay(SETTLES_MS); stood.set(false) } }
-    return stood::get
+internal fun settled(what: Any): Settled {
+    val settled = remember(what) { Settled() }
+    LaunchedEffect(settled) { delay(SETTLES_MS); settled.stood = true }
+    return settled
+}
+
+/** Asked at a tap, so nothing is drawn again for it. A tap counts from when its finger lands on what [watches], not from when it lifts. */
+internal class Settled {
+    var stood = false
+    private var landedBefore = false
+
+    /** It reaches as far above a card as its X does. */
+    val watches: Modifier = Modifier.layout { measurable, constraints ->
+        val above = CARD_GAP.roundToPx()
+        val placeable = measurable.measure(constraints.offset(vertical = above))
+        layout(placeable.width, placeable.height - above) { placeable.place(0, -above) }
+    }.pointerInput(this) {
+        awaitPointerEventScope {
+            while (true) {
+                // Any finger, also one that joins another; until all are up and what they tapped has asked.
+                if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDownIgnoreConsumed() } && !stood) landedBefore = true
+                if (awaitPointerEvent(PointerEventPass.Final).changes.none { it.pressed }) landedBefore = false
+            }
+        }
+    }.padding(top = CARD_GAP)
+
+    operator fun invoke() = stood && !landedBefore
 }
 
 private const val SETTLES_MS = 500L
@@ -195,24 +218,24 @@ private const val SETTLES_MS = 500L
 private val FULL = 92.dp
 private val LINE = 48.dp
 
-/** One thing in full, with its own button and X, in the slot or the list. A round's X asks first. What opens a panel closes the list. Deliver goes dark where Bolus would, and takes no tap just [afterStart]. A round's Done and the offer's X, which stands where a suggestion's did, take none until they have [settled]. */
+/** One thing in full, with its own button and X, in the slot or the list. A round's X asks first. What opens a panel closes the list. Deliver goes dark where Bolus would. What cannot be taken back by a tap, Deliver, a round's Done and the X of Carbs needed, a suggestion and the offer, takes none until it has [settled]. */
 @Composable
 internal fun FullPart(
-    part: Part, model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit, settled: () -> Boolean = { true }, afterStart: () -> Boolean = { false },
+    part: Part, model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit, settled: Settled,
 ) = Box(Modifier.fillMaxWidth().height(FULL)) {
     when (part) {
         is Part.Carbs -> {
             val c = part.carbs
-            FigurePart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { link.dismiss(c) }) {
+            FigurePart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { if (settled()) link.dismiss(c) }) {
                 Box(Modifier.weight(1f).padding(end = 8.dp)) { if (c.lowInMinutes != null) LowTag(c.lowInMinutes, onForecast) }
                 CardButton("Log", ButtonKind.Log, enabled = true) { panels.openLog(c) }
             }
         }
         is Part.Suggested -> {
             val s = part.suggestion
-            FigurePart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { link.dismiss(s) }) {
+            FigurePart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { if (settled()) link.dismiss(s) }) {
                 Box(Modifier.weight(1f)) { if (s.stillNeeded != null) Needed(s.stillNeeded, onForecast) }
-                CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { if (!afterStart()) panels.deliver(s) }
+                CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { if (settled()) panels.deliver(s) }
             }
         }
         is Part.Pending -> {
@@ -335,7 +358,7 @@ internal fun CardPart(label: @Composable () -> Unit, close: String?, onClose: ()
 }
 
 @Composable
-internal fun CardLabel(text: String) = Text(text, style = HarmonicType.Secondary.copy(fontSize = 13.sp, lineHeight = 16.sp), maxLines = 1)
+private fun CardLabel(text: String) = Text(text, style = HarmonicType.Secondary.copy(fontSize = 13.sp, lineHeight = 16.sp), maxLines = 1)
 
 /** A card's button: shaped like the screen's others, and tinted, so Bolus stays the one filled button. */
 @Composable

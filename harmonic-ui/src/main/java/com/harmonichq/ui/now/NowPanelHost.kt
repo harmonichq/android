@@ -127,16 +127,20 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
 @Composable
 private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
     val model = panels.model
-    Column(verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
+    val undoes = model.undoes(panels)
+    val cancels = model.offer == Offer.CancelBolus || model.offer == Offer.Canceling
+    // Any that comes or goes, Cancel bolus and the bar can move the others.
+    val settled = settled(Triple(model.card.map { it::class }, cancels, undoes))
+    Column(settled.watches, verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
         for (part in model.card) {
             Column(Modifier.fillMaxWidth().background(HarmonicColors.Rail, RoundedCornerShape(16.dp))) {
-                FullPart(part, model, link, panels, onForecast = { panels.close(); onForecast() })
-                if (part is Part.GoingOut && (model.offer == Offer.CancelBolus || model.offer == Offer.Canceling)) {
+                FullPart(part, model, link, panels, onForecast = { panels.close(); onForecast() }, settled = settled)
+                if (part is Part.GoingOut && cancels) {
                     CancelBolus(model, panels, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth())
                 }
             }
         }
-        if (model.undoes(panels)) UndoBar(model, panels)
+        if (undoes) UndoBar(model, panels)
     }
 }
 

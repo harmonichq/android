@@ -147,7 +147,6 @@ class NightOnNowTest {
         x("Dismiss").performClick()
         assertEquals(listOf("dismiss"), night.asked)
         gone("Test tonight")
-        text("Nothing needed").assertExists()
     }
 
     @Test

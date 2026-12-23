@@ -30,7 +30,8 @@ import com.harmonichq.ui.theme.HarmonicType
 /**
  * The Forecast page (#166, #177, docs/design/oref0-on-now.md), opened from Lowest on Now's chart or a card's
  * figures. Read only: the answer and a short reason, and what it used. Paused and
- * No answer give their cause, and nothing follows. It sends nothing, and has no button but Back.
+ * No answer give their cause, and nothing follows. An answer that found nothing needed from a reading it could not
+ * use, or without carbs, is No answer too ([ForecastNow.Answer.checked]). It sends nothing, and has no button but Back.
  */
 @Composable
 internal fun ForecastPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
@@ -63,7 +64,7 @@ private fun shownOn(model: NowModel): Shown {
         ForecastNow.Working -> Shown(null, "", HarmonicColors.Ink, null, null, null)
         is ForecastNow.Paused -> Shown("Paused", "", HarmonicColors.Meta, o.cause.words, null, null)
         is ForecastNow.NoAnswer -> Shown("No answer", "", HarmonicColors.Amber, o.why, ran(o), null)
-        is ForecastNow.Answer -> {
+        is ForecastNow.Answer -> if (!o.checked && o.suggested == 0 && o.carbsNeeded == 0 && o.stillNeeded == 0) Shown("No answer", "", HarmonicColors.Amber, null, ran(o), null) else {
             val (title, unit) = when {
                 o.carbsNeeded > 0 -> "Carbs needed ${o.carbsNeeded}" to "g"
                 o.suggested > 0 -> "Suggested ${NowModel.hundredths(o.suggested)}" to "U"
