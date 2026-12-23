@@ -71,7 +71,7 @@ class StatusNotification(
     }
 
     // The last charts and sparklines drawn, both themes', and what they show: reused while that is unchanged, so
-    // an On board or connection change, or the theme changing, posts without drawing.
+    // an On board or connection change, or the theme changing, posts without drawing them.
     private var charts: StatusCharts? = null
     private var chartKey: ChartKey? = null
 
