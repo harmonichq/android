@@ -1,10 +1,6 @@
 package com.harmonichq.ui.tuning
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -12,16 +8,11 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -32,36 +23,41 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.harmonichq.ui.components.ConfirmDialog
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
+import com.harmonichq.ui.components.Segments
+import com.harmonichq.ui.insights.ReportBand
 import com.harmonichq.ui.insights.Better
-import com.harmonichq.ui.insights.barFill
+import com.harmonichq.ui.insights.CORRECTION_FACTOR
+import com.harmonichq.ui.insights.Estimate
+import com.harmonichq.ui.insights.Measurement
 import com.harmonichq.ui.now.Figure
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowModel
 import com.harmonichq.ui.pump.PumpLink
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-/** The part of the bar there was before. */
-private val Before = Color(0xFF4F7257)
+import kotlin.math.roundToInt
 
 /** Which of the round's panels is up: the start panel or the report. */
 @Stable
-class RoundPanels {
+class RoundPanels private constructor(private val link: RoundLink) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
     internal enum class Panel { Start, Report }
 
     internal var up by mutableStateOf<Panel?>(null)
@@ -85,12 +81,45 @@ class RoundPanels {
         up = Panel.Report
     }
 
+    /** X on the round asks first. */
+    internal var ending by mutableStateOf(false)
+
+    /** Start was tapped, and the test looks things up. */
+    internal var starting by mutableStateOf(false)
+        private set
+    /** A test has started, and Now is not open yet. */
+    internal var started by mutableStateOf(false)
+
+    /** Start. It runs to its end on the main thread, never cut off with the screen. */
+    internal fun start() {
+        starting = true
+        scope.launch {
+            try {
+                if (link.start(grams)) { close(); started = true }
+            } finally {
+                starting = false
+            }
+        }
+    }
+
     internal fun close() { up = null }
+
+    companion object {
+        private var instance: RoundPanels? = null
+
+        /** The process's panels for [link]: turning the phone, or any activity made again, finds them as they were. Main thread only. */
+        fun of(link: RoundLink): RoundPanels = instance?.takeIf { it.link === link } ?: RoundPanels(link).also { instance = it }
+    }
 }
 
-/** The start panel and the report, sliding up over everything. [onStarted] opens Now. */
+/** The start panel and the report, sliding up over everything, and the End round question. [onStarted] opens Now. The report's band is against the [programmed] correction factors. */
 @Composable
-internal fun BoxScope.RoundPanelHost(panels: RoundPanels, link: RoundLink, now: NowLink, pump: PumpLink, onStarted: () -> Unit) {
+internal fun BoxScope.RoundPanelHost(panels: RoundPanels, link: RoundLink, now: NowLink, pump: PumpLink, programmed: List<Double>, onStarted: () -> Unit) {
+    // A round that ends by itself takes the question with it.
+    val running = link.state.round?.running == true
+    LaunchedEffect(panels.started) { if (panels.started) { panels.started = false; onStarted() } }
+    LaunchedEffect(running) { if (!running) panels.ending = false }
+    if (panels.ending && running) ConfirmDialog("End round", confirm = "End", onConfirm = { panels.ending = false; link.end() }, onDismiss = { panels.ending = false })
     // The panel leaving keeps drawing while it slides away.
     var shown by remember { mutableStateOf<RoundPanels.Panel?>(null) }
     if (panels.up != null) shown = panels.up
@@ -100,8 +129,8 @@ internal fun BoxScope.RoundPanelHost(panels: RoundPanels, link: RoundLink, now: 
         // Large text can be taller than the screen.
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             when (shown) {
-                RoundPanels.Panel.Start -> StartPanel(panels, link, pump, onStarted)
-                RoundPanels.Panel.Report -> report?.let { ReportContent(it, panels, link, now) }
+                RoundPanels.Panel.Start -> StartPanel(panels, link, pump)
+                RoundPanels.Panel.Report -> report?.let { ReportContent(it, panels, link, now, programmed) }
                 null -> {}
             }
         }
@@ -109,9 +138,7 @@ internal fun BoxScope.RoundPanelHost(panels: RoundPanels, link: RoundLink, now: 
 }
 
 @Composable
-private fun ColumnScope.StartPanel(panels: RoundPanels, link: RoundLink, pump: PumpLink, onStarted: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var starting by remember { mutableStateOf(false) }
+private fun ColumnScope.StartPanel(panels: RoundPanels, link: RoundLink, pump: PumpLink) {
     val open = panels.up == RoundPanels.Panel.Start
     LaunchedEffect(open, link) {
         if (!open) return@LaunchedEffect
@@ -134,17 +161,8 @@ private fun ColumnScope.StartPanel(panels: RoundPanels, link: RoundLink, pump: P
     else Fact("On board", check?.onBoard?.let(::onBoardText).orEmpty())
     HarmonicButton(
         "Start",
-        onClick = {
-            starting = true
-            scope.launch {
-                try {
-                    if (link.start(panels.grams)) { panels.close(); onStarted() }
-                } finally {
-                    starting = false
-                }
-            }
-        },
-        enabled = !starting && link.state.startable && check?.onBoard != null && inTheWay == null,
+        onClick = panels::start,
+        enabled = !panels.starting && link.state.canStart && check?.onBoard != null && inTheWay == null,
         modifier = Modifier.padding(top = 16.dp).fillMaxWidth(),
     )
 }
@@ -155,24 +173,24 @@ private const val CHECK_EVERY_MS = 5_000L
 /** The report [r], all but the panel it is in. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ColumnScope.ReportContent(r: RoundReport, panels: RoundPanels, link: RoundLink, now: NowLink) {
+internal fun ColumnScope.ReportContent(r: RoundReport, panels: RoundPanels, link: RoundLink, now: NowLink, programmed: List<Double>) {
     val spoiled = r.spoiled ?: Spoiled("Other carbs", null, RoundStep.Level).takeIf { panels.otherCarbs == true && !r.answered }
     val counted = spoiled == null && (r.answered || panels.otherCarbs == false)
     if (spoiled != null) {
         Verdict("Spoiled", HarmonicColors.Amber)
-        Fact("Reason", listOfNotNull(spoiled.reason, spoiled.at?.let { NowModel.at12(it, now.state) }).joinToString(" "), divider = false)
+        Fact("Reason", listOfNotNull(spoiled.reason, spoiled.at?.let { NowModel.at12(it, now.state) }).joinToString(", "), divider = false)
         Fact("Step", spoiled.step.count)
     } else {
         if (counted) Verdict("Counted", Better)
         r.measured?.let { m ->
-            FlowRow(Modifier.padding(top = 12.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Figure("Rise", "${m.rise}", "mg/dL", Modifier)
                 Figure("Per gram", NowModel.decimal(m.perGram, 1), "mg/dL", Modifier)
                 Figure("This test", "${m.correctionFactor}", "mg/dL/U", Modifier)
             }
         }
     }
-    Known(r.before, r.after.takeIf { counted })
+    Known(r.before, r.after.takeIf { counted }, programmed)
     if (r.spoiled == null && !r.answered) {
         Labeled("Other carbs eaten", divider = false) {
             Segments(listOf("No", "Yes"), panels.otherCarbs?.let { if (it) 1 else 0 }) { panels.otherCarbs = it == 1 }
@@ -202,27 +220,16 @@ internal fun ColumnScope.ReportContent(r: RoundReport, panels: RoundPanels, link
 private fun Verdict(word: String, color: Color) =
     Text(word, style = HarmonicType.Title.copy(fontSize = 28.sp, color = color), modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
 
-/**
- * The correction factor's ± and its bar, [before] this test and, once it counts, [after] it. What the test adds is brighter and grows from the old end.
- */
+/** The correction factor's band [before] this test, and once it counts [after] it, over the old range's outline; and the ± of each. */
 @Composable
-private fun Known(before: Int?, after: Int?) {
-    fun fill(plusMinus: Int?) = barFill(plusMinus?.toDouble())
-    val to by animateFloatAsState(fill(after ?: before), tween(600), label = "bar")
+private fun Known(before: Estimate?, after: Estimate?, programmed: List<Double>) {
+    fun plusMinus(e: Estimate?) = e?.margin?.let { "±${it.roundToInt()} %" }
+    fun measured(e: Estimate?) = Measurement(null, listOfNotNull(e?.value), e, programmed, emptyList())
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Correction factor", style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
-        val words = when {
-            before == null && after == null -> "No data"
-            after == null || after == before -> "±$before %"
-            before == null -> "±$after %"
-            else -> "±$before % → ±$after %"
-        }
-        Text(words, style = HarmonicType.Secondary)
+        Text(CORRECTION_FACTOR, style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+        Text(listOfNotNull(plusMinus(before), plusMinus(after)).distinct().joinToString(" → ").ifEmpty { "No data" }, style = HarmonicType.Secondary)
     }
-    Box(Modifier.padding(top = 8.dp, bottom = 10.dp).fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(HarmonicColors.Rule)) {
-        Box(Modifier.fillMaxWidth(maxOf(to, fill(before))).fillMaxHeight().background(Better))
-        Box(Modifier.fillMaxWidth(fill(before)).fillMaxHeight().background(Before))
-    }
+    ReportBand(measured(before), after?.let(::measured), Modifier.padding(top = 8.dp, bottom = 6.dp))
 }
 
 /** A row of the panel: what it is, and its value on the right. A long one takes a second line. */
@@ -245,25 +252,3 @@ private fun Labeled(label: String, divider: Boolean = true, color: Color? = null
 
 @Composable
 private fun Rule() = HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
-
-/** Two choices side by side, as Now's hours are; none chosen while [chosen] is null. */
-@Composable
-private fun Segments(words: List<String>, chosen: Int?, onChoose: (Int) -> Unit) {
-    Row(Modifier.background(HarmonicColors.Rail, RoundedCornerShape(12.dp)).padding(3.dp).selectableGroup()) {
-        words.forEachIndexed { i, word ->
-            val on = i == chosen
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(if (on) HarmonicColors.Rule else Color.Transparent)
-                    .selectable(selected = on, onClick = { onChoose(i) }, role = Role.RadioButton)
-                    .heightIn(min = 42.dp)
-                    .widthIn(min = 66.dp)
-                    .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(word, style = HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = if (on) HarmonicColors.Ink else HarmonicColors.Meta))
-            }
-        }
-    }
-}

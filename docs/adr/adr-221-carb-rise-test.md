@@ -80,7 +80,7 @@ This rule, when a rise began, and the lines that end at each reading were added 
 
 These were tried and rejected, because each could make a rise read low: taking off only half of a fall; taking off a rise, or carrying one on; one line over up to an hour, which misses a fall that began or turned within it; for carbs logged late, only the readings up to "Eat 15 g now", which misses a fall that begins while he waits; and only the lines that end at the lowest readings, which miss a fall after glucose crept up.
 
-**Nothing starts a test yet.** It lands without its Start, because Now is being redesigned (#238) and has no place for a round. A test with no card would leave only the notification to say that Control-IQ is off. With no round there is no notification and no pause.
+**One round at a time.** The test does not start while the tuning record has another round running, and every Start is dark until that one ends.
 
 ## Not chosen
 

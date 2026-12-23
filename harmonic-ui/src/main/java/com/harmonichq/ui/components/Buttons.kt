@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -41,11 +43,9 @@ enum class ButtonKind(internal val container: Color, internal val content: Color
     Meal(HarmonicColors.Meal, Color(0xFF071C1C)),
     /** An action that must not outshine the screen's primary one: Start test on Tuning. Blue on dark blue. */
     Tinted(HarmonicColors.NavIndicator, HarmonicColors.Primary),
-    /** Food beside the screen's primary action. Teal on dark teal. */
-    MealTinted(HarmonicColors.MealTint, HarmonicColors.Meal),
     /** On Now's card, a suggestion's Deliver. Blue on a deeper blue. */
     Deliver(HarmonicColors.DeliverTint, HarmonicColors.Primary),
-    /** On Now's card, Carbs needed's Log. Teal on a deeper teal. */
+    /** On Now's card, Carbs needed's Log and a round's Done. Teal on a deeper teal. */
     Log(HarmonicColors.LogTint, HarmonicColors.Meal),
     /** Stopping something under way: a cancel tried again. Red. */
     Stop(HarmonicColors.GlucoseLow, HarmonicColors.OnLow),
@@ -55,7 +55,7 @@ enum class ButtonKind(internal val container: Color, internal val content: Color
 
 /**
  * Harmonic's button: 56 dp tall, 16 dp corners, Inter 17 semibold, an optional
- * 22 dp icon before the words. A disabled button goes dark and cannot be tapped.
+ * 22 dp icon before the words. A [note] is a small second line for what the job also does. A disabled button goes dark and cannot be tapped.
  */
 @Composable
 fun HarmonicButton(
@@ -66,6 +66,7 @@ fun HarmonicButton(
     icon: ImageVector? = null,
     iconTint: Color? = null,
     enabled: Boolean = true,
+    note: String? = null,
 ) {
     Button(
         onClick = onClick,
@@ -90,7 +91,11 @@ fun HarmonicButton(
             Spacer(Modifier.width(8.dp))
         }
         // With large text two words take two lines rather than lose the second.
-        Text(text, style = HarmonicType.Button, maxLines = 2)
+        if (note == null) Text(text, style = HarmonicType.Button, maxLines = 2)
+        else Column {
+            Text(text, style = HarmonicType.Button, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = HarmonicType.Button.fontSize))
+            Text(note, style = HarmonicType.Label.copy(color = Color.Unspecified, lineHeight = 14.sp), maxLines = 1)
+        }
     }
 }
 

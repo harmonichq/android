@@ -58,7 +58,7 @@ import kotlin.math.roundToInt
  *
  * A tap on the dimmed screen behind it is [onScrim], nothing unless given. Swiping it down or Back closes it,
  * and so does the "Close" accessibility action, so closing never needs a gesture alone.
- * Put it last in a [Box] that fills the screen. [title] names the job; a result has none. [spokenTitle] is one a
+ * Put it last in a [Box] that fills the screen. [title] names the job, and [note] beside it what the job also does; a result has neither. [spokenTitle] is one a
  * screen reader says and the panel does not show.
  * With [onBack], a Back arrow before the title returns to the step before. The panel rises
  * above the keyboard.
@@ -72,6 +72,7 @@ fun BoxScope.HarmonicPanel(
     onScrim: () -> Unit = {},
     spokenTitle: String? = null,
     warning: String? = null,
+    note: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onClose)
@@ -127,7 +128,9 @@ fun BoxScope.HarmonicPanel(
                                 Icon(HarmonicIcons.Back, contentDescription = "Back", tint = HarmonicColors.Ink, modifier = Modifier.size(22.dp))
                             }
                         }
-                        Text(title, style = HarmonicType.PanelTitle, modifier = Modifier.offset(x = if (onBack != null) (-20).dp else 0.dp))
+                        val from = Modifier.offset(x = if (onBack != null) (-20).dp else 0.dp)
+                        Text(title, style = HarmonicType.PanelTitle, modifier = from)
+                        if (note != null) Text(note, style = HarmonicType.Secondary, modifier = from.padding(start = 10.dp))
                         if (warning != null) Text(
                             warning, style = HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber, textAlign = TextAlign.End),
                             modifier = Modifier.weight(1f), maxLines = 1,

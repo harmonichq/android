@@ -13,6 +13,7 @@ import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.WaitingPreBolus
 import com.harmonichq.bolus.Quote
 import com.harmonichq.ui.pump.PumpLink
+import com.harmonichq.ui.tuning.RoundLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -50,7 +51,7 @@ internal sealed interface Step {
 /**
  * Bolus and Log carbs: which panel is up, what is typed in it, and the requests it sends.
  *
- * One per process for a link and pump ([of]), so turning the phone, or any activity made
+ * One per process for a link, pump and [rounds] ([of]), so turning the phone, or any activity made
  * again, finds the panel as it was, a request under way included. Every request runs to its end
  * on the process's main thread, never cut off with the screen; Now then shows it as the bolus in
  * progress. Deliver sends only from the recap, once; Deliver and Try again send only while Bolus
@@ -66,6 +67,7 @@ internal sealed interface Step {
 internal class NowPanels(
     private val link: NowLink,
     private val pump: PumpLink,
+    val rounds: RoundLink,
     private val scope: CoroutineScope,
 ) {
     var step by mutableStateOf<Step?>(null)
@@ -147,7 +149,7 @@ internal class NowPanels(
     private var suggested: Suggestion? = null
 
     /** Now as it stands. */
-    val model get() = NowModel(link.state, pump.status)
+    val model get() = NowModel(link.state, pump.status, rounds.state)
 
     val bloodSugarTyped get() = typed != null
 
@@ -260,6 +262,12 @@ internal class NowPanels(
     fun settle(kinds: List<KClass<out Part>>) {
         if (swap?.second != kinds) swap = null
         if (step === Step.Queue && kinds.size < 2) close()
+    }
+
+    /** Done on the round. What he swapped it for has the full place again, so that Undo's bar never takes its row. */
+    fun roundDone() {
+        swap = null
+        rounds.done()
     }
 
     fun openLog() = openLog("")
@@ -477,14 +485,14 @@ internal class NowPanels(
         /** Results that close by themselves, after [CLOSE_AFTER_MS]; the others wait for him. */
         val CLOSES = setOf(Outcome.SENT, Outcome.CANCELED, Outcome.LOGGED)
         const val CLOSE_AFTER_MS = 2_500L
-        /** How long "Pre-bolus ended" offers Undo. */
+        /** How long "Pre-bolus ended" and "15 g logged" offer Undo. */
         const val UNDO_FOR_MS = 10_000L
 
         private var instance: NowPanels? = null
 
-        /** The process's panels for [link] and [pump]: an activity made again gets the same ones. Main thread only. */
-        fun of(link: NowLink, pump: PumpLink): NowPanels =
-            instance?.takeIf { it.link === link && it.pump === pump }
-                ?: NowPanels(link, pump, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { instance = it }
+        /** The process's panels for [link], [pump] and [rounds]: an activity made again gets the same ones. Main thread only. */
+        fun of(link: NowLink, pump: PumpLink, rounds: RoundLink): NowPanels =
+            instance?.takeIf { it.link === link && it.pump === pump && it.rounds === rounds }
+                ?: NowPanels(link, pump, rounds, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { instance = it }
     }
 }

@@ -1,10 +1,18 @@
 package com.harmonichq.android
 
-import android.app.NotificationManager
+import android.Manifest
+import android.app.Application
 import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
 import android.graphics.Color
 import androidx.core.view.WindowCompat
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -12,8 +20,17 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.data.HarmonicData
+import com.harmonichq.glucose.GlucoseFeed
+import com.harmonichq.glucose.GlucoseReading
+import com.harmonichq.suggestions.ProfileSegment
+import com.harmonichq.suggestions.PumpProfile
+import com.harmonichq.suggestions.SuggestionInputs
+import com.harmonichq.suggestions.SuggestionLimits
+import com.harmonichq.ui.tuning.StartCheck
 import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -21,7 +38,10 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import java.time.Instant
 
 /**
  * Harmonic's shell inside the real app: ControlX2's activity, which shows nothing of ControlX2's
@@ -61,22 +81,72 @@ class HarmonicShellInAppTest {
         }
     }
 
-    /** Until a round has its place on Now, nothing in the app starts one (#221). */
+    /** Start test is on the correction factor, and opens the panel on the grams he chose. The panel says what stands in the way: here no reading. */
     @Test
-    fun nothingStartsATuningRound() {
+    fun startTestOpensTheCarbRiseTestsPanel() {
         setUpAsPaired()
         ActivityScenario.launch(MainActivity::class.java).use {
-            rule.onNodeWithContentDescription("Insights").performClick()
-            rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
-            rule.onNodeWithText("Start test").assertDoesNotExist()
+            toTuning()
             rule.onNodeWithText("Correction factor").performClick()
-            rule.onNodeWithText("No data").assertExists()
-            rule.onNodeWithText("Start test").assertDoesNotExist()
-            val test = CarbRiseTest.of(context)
-            assertNull(test.state.round)
-            assertFalse(test.pausesBoluses)
-            assertEquals(0, context.getSystemService(NotificationManager::class.java).activeNotifications.count { it.notification.channelId == "harmonic-rounds" })
+            rule.onNodeWithText("20 g").performScrollTo().performClick()
+            rule.onNodeWithText("Start test").performScrollTo().performClick()
+            rule.onNodeWithText("Measures").assertExists()
+            rule.onAllNodes(hasText("20 g") and isSelected()).assertCountEquals(2) // on the page and in the panel
+            rule.onNodeWithText("No reading").assertExists()
+            rule.onNodeWithText("Start").assertIsNotEnabled()
+            assertNull(CarbRiseTest.of(context).state.round)
+            it.recreate() // as turning the phone does
+            rule.onNodeWithText("Measures").assertExists()
+            rule.onAllNodes(hasText("20 g") and isSelected()).assertCountEquals(2)
         }
+    }
+
+    /** The app's own test, over a made-up pump and sensor. */
+    @Test
+    fun aStartedRoundShowsOnNow() {
+        setUpAsPaired()
+        shadowOf(context as Application).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val reading = GlucoseReading(System.currentTimeMillis(), 120, null)
+        val feed = object : GlucoseFeed {
+            override val changes = MutableStateFlow<GlucoseReading?>(reading)
+            override fun latest() = reading
+            override fun since(sinceMs: Long) = listOf(reading)
+        }
+        SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(context), null).use {
+            it.execSQL("create table carb_entries (id integer primary key, t text not null, grams real, certainty text not null, source text not null, note text, created_at text not null)")
+        }
+        val instance = CarbRiseTest::class.java.getDeclaredField("instance").apply { isAccessible = true }
+        val test = CarbRiseTest(
+            context, TuningRounds.of(context), ControlIqWatch.of(context),
+            CarbRiseTest.Sources(
+                feed, { true }, { false }, { 0 }, { false }, { 0.0 },
+                history = { SuggestionInputs(it, emptyList(), emptyList(), emptyList(), emptyList(), PumpProfile(listOf(ProfileSegment(0, 0.8, 40.0, 10.0, 110.0))), SuggestionLimits(10.0)) },
+                carbRatio = { 10.0 }, endSuggestion = {}, estimate = { null },
+            ), { false }, Instant::now,
+        )
+        instance.set(null, test)
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use {
+                toTuning()
+                rule.onNodeWithText("Start test").performScrollTo().performClick()
+                rule.waitUntil("nothing in the way: ${test.state}", 10_000) { ShadowLooper.idleMainLooper(); test.state.check == StartCheck(0.0, null) }
+                rule.onNodeWithText("Start").performClick()
+                rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); test.state.round != null }
+                rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+                rule.onNodeWithText("Step 1 of 5", substring = true).assertExists()
+                rule.onNodeWithText("Turn Control-IQ off").assertExists()
+                rule.onAllNodesWithText("Ends round", useUnmergedTree = true).assertCountEquals(2)
+            }
+        } finally {
+            instance.set(null, null)
+            CarbRiseTest.file(context).delete()
+            HarmonicData.storeFile(context).delete()
+        }
+    }
+
+    private fun toTuning() {
+        rule.onNodeWithContentDescription("Insights").performClick()
+        rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
     }
 
     @Test

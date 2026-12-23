@@ -329,10 +329,10 @@ Every word on these surfaces. New ones first.
 - The card has a sixth kind: a bedtime offer, with Start and X, and the pump's low alert under it for the Overnight correction.
 - "Two at once" gains the offer on top and a Suggested bolus as the second part, each with its own X and button.
 - An offer waits while Carbs needed stands; it does not stack.
-- A round's last step has the row Report, and other rounds have 3 or 4 steps.
+- A round's last step has the row Report, and other rounds have 3 or 4 steps. Done for the carb-rise test (#221): the report is a thing of its own in the slot, after the round. Other rounds' steps are open.
 - A bolus going out together with a round: at a round's own bolus step both are there, and now.md has to say which shows in full.
 - At step 1 of the Overnight correction, the tag "Bolus" where a pump step has "On pump".
-- **Now's card is becoming a fixed slot** (#245): one thing in full and one 48 dp line, which swap on a tap. The offer with a suggested bolus, and a round under Carbs needed, will be redrawn to that slot once it is on main. Until then the six sheets show the card with several parts. Which of the two shows in full stays as decided here: the offer over a suggested bolus, Carbs needed over a round.
+- **Now's card is becoming a fixed slot** (#245): one thing in full and one 48 dp line, which swap on a tap. The offer with a suggested bolus, and a round under Carbs needed, will be redrawn to that slot once it is on main. Until then the six sheets show the card with several parts. Which of the two shows in full stays as decided here: the offer over a suggested bolus, Carbs needed over a round. Done for the carb-rise round under Carbs needed or a pre-bolus (#221); the offer is open.
 - Bolus panel: "Control-IQ Off", if now.md comes to own that panel. Today neither page does.
 
 ## Approved screens
@@ -391,17 +391,16 @@ Four work packages, the fourth in two parts that do not depend on each other. Ea
 - (b), (c) and (d1) change Now, so now.md takes up "Needed in now.md" before the first of them.
 
 ### (a) The band, and a page for each setting
-Built, but for the band in the report and the whole range before and after a test that it needs. The bedtime switches and Carb ratio's Start test are left out, as said below.
+Built, the report's band with #221. The bedtime switches and Carb ratio's Start test are left out, as said below.
 
 Replaces shipped screens: the Tuning page, Tuning on Insights and the report's bar. No new round.
 
-Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime until (b) on Overnight basal and until (d1) on Correction factor, Start test on Carb ratio until (c). Correction factor's Start test is there when #221 gives it one.
+Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime until (b) on Overnight basal and until (d1) on Correction factor, Start test on Carb ratio until (c). Correction factor's Start test is there (#221).
 
 Does not exist yet:
 - **The value of each night and meal,** for the dots and for a source's page. Tuning gets each part's estimate and which nights or meals it had, not what each one gave.
 - **The rounds' readings one by one,** by source, with date and counted or not. Tuning gets the estimate and how many tests.
 - **More than one suggestion for a setting from everyday history.** Tuning gets one at most. Correction factor can already have several.
-- **The whole range before and after a test,** for the report. It gets the two ± only.
 - **A kept choice of Fast carbs** for each test.
 
 ### (b) The overnight basal round and its bedtime offer (#223)

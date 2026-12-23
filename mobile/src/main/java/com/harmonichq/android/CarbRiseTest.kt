@@ -22,6 +22,7 @@ import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.suggestions.SuggestionInputs
+import com.harmonichq.ui.insights.Estimate
 import com.harmonichq.ui.now.LOW_UNDER
 import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.InTheWay
@@ -76,6 +77,8 @@ class CarbRiseTest internal constructor(
     private val rounds: TuningRounds,
     private val controlIq: ControlIqWatch,
     private val outside: Sources,
+    /** A round of another kind has started and not ended, or its report is not answered, as that kind says. The rounds kept do not have all of that. */
+    private val otherRound: () -> Boolean,
     private val clock: () -> Instant,
 ) : RoundLink {
     /** What else the steps go by: the app's own, or a test's. */
@@ -86,7 +89,7 @@ class CarbRiseTest internal constructor(
         val bolusUnderWay: () -> Boolean?,
         /** The carbs asked for now, grams, whether or not their card is up: 0 for none, null when that is not known. */
         val carbsAsked: () -> Int?,
-        /** Carbs needed's card, or a pending pre-bolus's, has the round's place on Now. */
+        /** Carbs needed's card, or a pending pre-bolus's, comes before the round on Now: its notification then has no Done, and only step 5 alerts. */
         val placeTaken: () -> Boolean,
         /** The pump's On board, units, as it last said; null when it has not lately. */
         val onBoard: () -> Double?,
@@ -96,8 +99,8 @@ class CarbRiseTest internal constructor(
         val carbRatio: (Instant) -> Double?,
         /** Ends the suggested bolus that is live. */
         val endSuggestion: () -> Unit,
-        /** The ± of a correction factor these readings give, %; null for none. */
-        val plusMinus: (List<Reading>) -> Int?,
+        /** The correction factor these readings give; null for none. */
+        val estimate: (List<Reading>) -> Estimate?,
     )
 
     /**
@@ -170,12 +173,12 @@ class CarbRiseTest internal constructor(
 
     // What he does
 
-    override suspend fun check() = lock.withLock { state = state.copy(check = startCheck()) }
+    override suspend fun check() = lock.withLock { state = state.copy(check = startCheck(), otherRuns = otherRuns()) }
 
     override suspend fun start(grams: Int): Boolean = lock.withLock {
         val check = startCheck()
-        state = state.copy(check = check)
-        if (test != null || rounds.record.value.running != null || check.inTheWay != null || check.onBoard == null) return@withLock false
+        state = state.copy(check = check, otherRuns = otherRuns())
+        if (test != null || otherRuns() || check.inTheWay != null || check.onBoard == null) return@withLock false
         keep(Test(Instant.ofEpochMilli(clock().toEpochMilli()), grams))
         outside.endSuggestion()
         step(); show()
@@ -192,7 +195,7 @@ class CarbRiseTest internal constructor(
     }
 
     /**
-     * Done, on the card or the notification. It logs once: only while the card has it. At step 3 it is one of step 3 also
+     * Done, on Now or the notification. It logs once: only while Now has it. At step 3 it is one of step 3 also
      * when the pump has stopped answering since: the gap that leaves decides later whether the test counts.
      */
     internal suspend fun logOwnCarbs() {
@@ -304,6 +307,9 @@ class CarbRiseTest internal constructor(
     }
 
     private val com.harmonichq.glucose.GlucoseReading.isLow get() = mgdl?.let { it < LOW_UNDER } ?: (bound == Bound.BELOW)
+
+    /** A round of another kind runs, or its report is not answered: one at a time. */
+    private fun otherRuns() = otherRound() || rounds.record.value.running.let { it != null && it.id != test?.roundId }
 
     // The steps
 
@@ -442,8 +448,8 @@ class CarbRiseTest internal constructor(
             ready = true,
             measured = mine?.let { Measured((it.value * round.ownCarbs.first().grams).roundToInt(), it.value, (it.value * it.carbRatio!!).roundToInt()) },
             spoiled = by?.let { b -> reason(round, b).let { (why, at) -> Spoiled(why, at?.toEpochMilli(), if (b == SpoiledBy.NOT_LEVEL && t.notFlat) RoundStep.Flat else t.step) } },
-            before = outside.plusMinus(others),
-            after = mine?.let { outside.plusMinus(others + it) },
+            before = outside.estimate(others),
+            after = mine?.let { outside.estimate(others + it) },
             shown = t.reportShown,
             answered = verdict != null,
         )
@@ -456,7 +462,7 @@ class CarbRiseTest internal constructor(
         val now = clock()
         val round = round()
         val shown = t?.takeIf { !it.backOn && !awaitsAnswer(it, now) }?.let { roundNow(it, round, now) }
-        state = state.copy(round = shown, report = round?.let(::report))
+        state = state.copy(round = shown, report = round?.let(::report), held = t != null, otherRuns = otherRuns())
         notify(t, shown, now)
         wakeAt(t, shown, round, now)
     }
@@ -480,7 +486,7 @@ class CarbRiseTest internal constructor(
             risen = step == RoundStep.Eat && t.riseAt != null,
             sinceCarbs = eaten?.takeIf { step == RoundStep.Level }?.let { Duration.between(it.at, now).toMinutes().toInt().coerceAtLeast(0) } ?: 0,
             rise = eaten?.takeIf { step == RoundStep.Level }?.let { CarbRise.riseSoFar(points, t.eaten(it)) },
-            canLog = !logging && !outside.placeTaken() && (step == RoundStep.Eat || step == RoundStep.Flat && t.saidEatAt != null),
+            canLog = !logging && (step == RoundStep.Eat || step == RoundStep.Flat && t.saidEatAt != null),
             logging = logging,
             notLogged = notLogged && (step == RoundStep.Eat || step == RoundStep.Flat),
             undo = step == RoundStep.Level && t.undo,
@@ -501,9 +507,11 @@ class CarbRiseTest internal constructor(
             posted = null
             return
         }
-        val (alert, then) = alerting(t, r, now, quiet = outside.placeTaken())
+        val quiet = outside.placeTaken()
+        val done = r.canLog && !quiet
+        val (alert, then) = alerting(t, r, now, quiet)
         val text = listOfNotNull(r.title, r.warning).joinToString(" · ")
-        val saying = listOf(r.says, text, r.canLog, r.step)
+        val saying = listOf(r.says, text, done, r.step)
         if (!alert && saying == posted) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channel()
@@ -520,7 +528,7 @@ class CarbRiseTest internal constructor(
             .setContentIntent(PendingIntent.getActivity(context, 0, context.packageManager.getLaunchIntentForPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE))
             .setDeleteIntent(action(Actions.SWIPED))
             .apply {
-                if (r.canLog) addAction(0, "Done", action(Actions.DONE))
+                if (done) addAction(0, "Done", action(Actions.DONE))
                 if (r.step == RoundStep.ControlIqOn) addAction(0, "Dismiss", action(Actions.DISMISS))
             }
             .build()
@@ -658,7 +666,7 @@ class CarbRiseTest internal constructor(
         /** The process's one. */
         @Synchronized
         fun of(context: Context): CarbRiseTest = instance ?: context.applicationContext.let { app ->
-            CarbRiseTest(app, TuningRounds.of(app), ControlIqWatch.of(app), sources(app), Instant::now)
+            CarbRiseTest(app, TuningRounds.of(app), ControlIqWatch.of(app), sources(app), { OvernightBasalRound.of(app).let { !it.state.startable || it.pausesBoluses } }, Instant::now)
         }.also { instance = it }
 
         /** The app's own. */
@@ -676,7 +684,7 @@ class CarbRiseTest internal constructor(
             carbRatio = { at -> AdvisorHistory.profile(app)?.profile?.carbRatioAt(at, HarmonicData.pumpClock(app), Instant.now())?.takeIf { it.isFinite() && it > 0 } },
             endSuggestion = { HarmonicSuggestions.roundStarted(app) },
             // Each of these has its carb ratio with it.
-            plusMinus = { CorrectionFactorEstimate.of(it) { null }?.estimate?.margin?.roundToInt() },
+            estimate = { CorrectionFactorEstimate.of(it) { null }?.estimate },
         )
     }
 }

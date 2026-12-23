@@ -21,9 +21,9 @@ import androidx.compose.ui.unit.dp
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 
-/** A few choices side by side at a row's end, with the [chosen] one raised. */
+/** A few choices side by side at a row's end, with the [chosen] one raised; none while it is null. */
 @Composable
-fun Segments(words: List<String>, chosen: Int, onChoose: (Int) -> Unit) {
+fun Segments(words: List<String>, chosen: Int?, onChoose: (Int) -> Unit) {
     Row(Modifier.background(HarmonicColors.Rail, RoundedCornerShape(12.dp)).padding(3.dp).selectableGroup()) {
         words.forEachIndexed { i, word ->
             val on = i == chosen

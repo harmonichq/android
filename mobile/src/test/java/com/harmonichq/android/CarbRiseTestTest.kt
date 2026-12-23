@@ -18,6 +18,7 @@ import com.harmonichq.suggestions.ProfileSegment
 import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.SuggestionLimits
+import com.harmonichq.ui.insights.Estimate
 import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.InTheWay
 import com.harmonichq.ui.tuning.RoundReport
@@ -85,6 +86,7 @@ class CarbRiseTestTest {
     private var ownAnswers = false
     private var ownCarbRatio = false
     private var placeTaken = false
+    private var otherRound = false
     private var onBoard: Double? = 0.0
     private var eaten = listOf<Carbs>()
     private var historyRead = true
@@ -137,8 +139,9 @@ class CarbRiseTestTest {
                 history = { at -> if (historyRead) SuggestionInputs(at, emptyList(), emptyList(), emptyList(), eaten, PumpProfile(listOf(ProfileSegment(0, 0.8, 40.0, 10.0, 110.0))), SuggestionLimits(10.0)) else null },
                 carbRatio = { if (ownCarbRatio) own.carbRatio(it) else 10.0 }, endSuggestion = { suggestionsEnded++ },
                 // Made up: the more readings, the closer.
-                plusMinus = { it.size.takeIf { n -> n > 0 }?.let { n -> 30 / n } },
+                estimate = { it.size.takeIf { n -> n > 0 }?.let { n -> Estimate(40.0, 40 - 12.0 / n, 40 + 12.0 / n) } },
             ),
+            { otherRound },
         ) { now }
         field(CarbRiseTest::class.java, "instance").set(null, test)
     }
@@ -359,7 +362,7 @@ class CarbRiseTestTest {
         assertEquals(57.0, measured.rise.toDouble(), 3.0)
         assertEquals(measured.rise / 15.0, measured.perGram, 0.05)
         assertEquals(measured.perGram * 10, measured.correctionFactor.toDouble(), 0.51)
-        assertEquals(null to 30, report!!.before to report!!.after)
+        assertEquals(null to Estimate(40.0, 28.0, 52.0), report!!.before to report!!.after)
         assertEquals("New", report!!.word)
 
         turns(controlIqOn = true)
@@ -576,6 +579,8 @@ class CarbRiseTestTest {
         did(test::end)
         assertNull("the pump has a moment", card)
         assertTrue(test.pausesBoluses)
+        assertFalse("the test is still held", test.state.startable)
+        assertFalse(start())
         now += Duration.ofSeconds(11); look()
         assertEquals("Turn Control-IQ on" to ControlIq.Unknown, card!!.says to card!!.controlIq)
         assertTrue(posted!!.alerts())
@@ -1138,11 +1143,34 @@ class CarbRiseTestTest {
         assertEquals("Waiting for steady glucose" to "Carb-rise test · 2 of 5 · Control-IQ Off", title to text)
         assertEquals(emptyList<String>(), actions)
         assertFalse(posted!!.alerts())
-        assertFalse(card!!.canLog)
+        assertTrue("on Now it stays, for when he opens the round there", card!!.canLog)
         did(test::end)
         assertEquals("Turn Control-IQ on" to "Carb-rise test · 5 of 5 · Control-IQ Off", title to text)
         assertTrue(posted!!.alerts())
         assertEquals(listOf("Dismiss"), actions)
+    }
+
+    @Test
+    fun `nothing starts while another round runs`() {
+        on = false; answers(on)
+        runBlocking { assertTrue(rounds.start(RoundKind.OVERNIGHT_BASAL) is TuningRounds.Start.Started) }
+        look()
+        assertFalse("Start is dark", test.state.canStart)
+        assertTrue("this test is not what is in the way", test.state.startable)
+        assertFalse(start())
+        assertNull(card)
+        assertFalse(CarbRiseTest.file(app).exists())
+        assertFalse("its own rules, not this test's", test.pausesBoluses)
+        assertEquals(RoundKind.OVERNIGHT_BASAL, rounds.record.value.running!!.kind)
+        now += Duration.ofMinutes(1)
+        runBlocking { rounds.end() }
+        otherRound = true; look() // such as an overnight round's first step or its report, which the rounds kept do not say
+        assertFalse(test.state.canStart)
+        assertFalse(start())
+        otherRound = false; look()
+        assertTrue(test.state.canStart)
+        assertTrue(start())
+        assertFalse("its own round is not another", test.state.otherRuns)
     }
 
     private companion object {
