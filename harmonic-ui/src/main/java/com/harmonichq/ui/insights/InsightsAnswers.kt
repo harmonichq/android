@@ -104,6 +104,8 @@ data class BasalSlot(
     val assertsMove: Boolean,
     val estimate: Estimate?,
     val nightRoster: List<Night>,
+    /** The lows a move with no estimate rests on, in this half hour. */
+    val lows: List<Low> = emptyList(),
 )
 
 /**
@@ -119,8 +121,11 @@ data class Estimate(
     fun includes(programmed: Double) = programmed in lo..hi
 }
 
-/** One night the slot's estimate counts: `evidence.night_roster`. */
-data class Night(val date: String, val deliveredRate: Double)
+/** One night the slot's estimate counts: `evidence.night_roster`, with glucose as its half hour began and ended. */
+data class Night(val date: String, val deliveredRate: Double, val entry: Double? = null, val exit: Double? = null)
+
+/** One low, at its lowest: `evidence.harm.lows`. */
+data class Low(val t: String, val bg: Double)
 
 /** One `analyze.ic_blocks` carb-ratio block with an estimate, [assertsMove] as a [BasalSlot]'s. Its runs are `evidence.counted_runs`. */
 data class IcBlock(
@@ -134,7 +139,8 @@ data class IcBlock(
     val countedRuns: List<MealRun>,
 )
 
-data class MealRun(val trueIc: Double)
+/** One counted meal run, from [t]: its [carbs], and glucose before and after. Answers kept before these were served have the ratio alone. */
+data class MealRun(val trueIc: Double, val t: String? = null, val carbs: Double? = null, val startBg: Double? = null, val outcomeBg: Double? = null)
 
 // --- GET /api/diagnose/finding-case-file -------------------------------------
 

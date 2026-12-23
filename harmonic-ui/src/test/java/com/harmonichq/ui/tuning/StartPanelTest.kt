@@ -39,29 +39,29 @@ class StartPanelTest {
     private fun gone(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().let { assertEquals(words, 0, it.size) }
 
     @Test
-    fun `Start opens the panel, and its Start goes to Now`() {
+    fun `Start test opens the panel, and its Start goes to Now`() {
         val rounds = open(FakeRounds())
         rule.toTuning()
-        text("Start").performScrollTo().performClick()
+        text("Start test").performScrollTo().performClick()
         text("20 g").performClick()
-        rule.onAllNodesWithText("Start")[1].performClick()
+        text("Start").performClick()
         rule.waitForIdle()
         assertEquals(listOf("start 20"), rounds.asked)
         rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
         rule.toTuning()
-        text("Start").performScrollTo().assertIsNotEnabled()
+        text("Start test").performScrollTo().assertIsNotEnabled()
     }
 
     @Test
     fun `Start is dark while something is in the way, or the pump has not said what is on board`() {
         val rounds = open(FakeRounds(RoundState(check = StartCheck(0.0, InTheWay.bloodSugar(64)))))
         rule.toTuning()
-        text("Start").performScrollTo().performClick()
+        text("Start test").performScrollTo().performClick()
         text("Blood sugar").assertExists(); text("64").assertExists(); gone("On board")
-        rule.onAllNodesWithText("Start")[1].assertIsNotEnabled()
+        text("Start").assertIsNotEnabled()
         rounds.state = RoundState(check = StartCheck(null, null))
-        rule.onAllNodesWithText("Start")[1].assertIsNotEnabled()
+        text("Start").assertIsNotEnabled()
         rounds.state = RoundState(check = StartCheck(0.0, null))
-        rule.onAllNodesWithText("Start")[1].assertIsEnabled()
+        text("Start").assertIsEnabled()
     }
 }

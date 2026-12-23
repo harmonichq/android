@@ -99,7 +99,7 @@ class RoundPictureTests {
     private fun start(check: StartCheck) {
         rule.setContent { StartWired(FakeRounds(RoundState(check = check))) }
         rule.toTuning()
-        rule.onNodeWithText("Start").performScrollTo().performClick()
+        rule.onNodeWithText("Start test").performScrollTo().performClick()
         take()
     }
 

@@ -11,7 +11,7 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
 **Who decided:** each rule ends in (Connor), (coordinator) or (design). Connor's words are at the end, under the same names. Neither of the other two has been put to Connor as a question; the pictures show them.
 
 ## Navigation
-- Insights — the tab; its Tuning card opens Tuning, and a suggestion's line opens that setting's page with it chosen (design)
+- Insights — the tab; its Tuning section's title opens Tuning, a setting's row opens that setting's page, and a suggestion's line opens it with that suggestion chosen (design; the section and its rows: Connor, 2026-12-23, "Amendments")
 - Tuning — a card for each setting; a tap on a card opens the setting's page (Connor: a page for each setting)
 - Overnight basal, Carb ratio, Correction factor — a setting's page; Back returns to where it was opened from (design)
 - A row under Readings — that source's readings, one by one; Back returns to the setting (design)
@@ -40,7 +40,7 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
    - **Start test:** Carb-rise test and Carb ratio, with how long it takes. Overnight basal has none: it can only start at bedtime. (design)
    - **Fast carbs,** 15 g or 20 g: what the start panel opens on. It starts at 15 g for the Carb-rise test and 20 g for Carb ratio, whose bolus holds the rise down. The panel can still change it for one test. (design)
 
-**Insights, Tuning.** Each setting: its name, its range, its band, small, with no words under it. Under it a line for each suggestion, with its hours, old → new and a tinted Done. Swiping it left snoozes it, as today. (design, from the band)
+**Insights, Tuning.** A section laid out as Patterns under it: the title "Tuning", then a row for each setting, on the canvas, with no filled card round them. (Connor, 2026-12-23, "Amendments") Each setting: its name, its range, its band, small, with no words under it. Under it a line for each suggestion, with its hours, old → new and a tinted Done. Swiping it left snoozes it, as today. (design, from the band)
 
 **A round's report** is tuning.md's, with the setting's band for its bar: the old range as a dashed outline, the new one filled, and "±26 % → ±22 %". Spoiled shows the band as it was. (design, from the band)
 
@@ -358,6 +358,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
 - **Rescue carbs:** "why do we even need to flag them as rescue? If I'm low and logging carbs, they're rescued. We just use the nadir of the low."; "I don't think we need a checkbox".
 
 ## Amendments
+- **2026-12-23, Connor's change, on seeing Insights in the app.** Tuning there is laid out the same way as Patterns: a "Tuning" title, then each setting as its own row under it, and no single filled card holding the title and the rows. "why would tuning not be its own set of cards just like Patterns is?"; "With its own header. Seems silly. Inconsistent". `rounds-lock-2-suggestions-insights-report.png` shows the older container, one filled card; the rest of its Insights holds. The title keeps the chevron that opens Tuning. (design: that it stays)
 - **2026-12-23, rules the coordinator added after Connor's lock,** from independent reviews. The six pictures do not show them. Connor was told of them in the session.
   - The going rule, with its 30 minutes for a pump that says On and then Off.
   - The silent lapse, and the two cases that sound at once.
@@ -375,7 +376,9 @@ Four work packages, the fourth in two parts that do not depend on each other. Ea
 - (b), (c) and (d1) change Now, so now.md takes up "Needed in now.md" before the first of them.
 
 ### (a) The band, and a page for each setting
-Replaces shipped screens: the Tuning page, Insights' Tuning card and the report's bar. No new round.
+Built, but for the band in the report and the whole range before and after a test that it needs. The bedtime switches and Carb ratio's Start test are left out, as said below.
+
+Replaces shipped screens: the Tuning page, Tuning on Insights and the report's bar. No new round.
 
 Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime until (b) on Overnight basal and until (d1) on Correction factor, Start test on Carb ratio until (c). Correction factor's Start test is there when #221 gives it one.
 

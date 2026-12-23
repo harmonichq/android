@@ -7,7 +7,7 @@ Pictures: six, drawn by the app's own components and shown to Connor beside this
 Covers the carb-rise test from start to report. The other rounds (#223, #224, #225) take this card and this report, and each adds its own steps, start panel and offer here before it is built.
 
 ## Replaced on 2026-12-23
-Connor locked [tuning-rounds.md](tuning-rounds.md): Tuning with a band and a page for each setting, and the other three rounds. Where the two pages disagree, that one holds. The app looks as this page says until the first package under its "Build order" is built.
+Connor locked [tuning-rounds.md](tuning-rounds.md): Tuning with a band and a page for each setting, and the other three rounds. Where the two pages disagree, that one holds. Its first package is built: Tuning, on Insights and on its own page, looks as that page says. The report still has this page's bar.
 
 | On this page | Now |
 | --- | --- |

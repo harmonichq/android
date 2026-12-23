@@ -123,22 +123,29 @@ def _estimate(b: dict, samples: int) -> Optional[dict]:
 
 def _slot(b: dict) -> dict:
     """A basal slot, with its estimate if it has one, its nights, and whether it stages a move.
-    Recurring lows stage one with no estimate: one step down where there are no clean nights."""
+    Recurring lows stage one with no estimate: one step down where there are no clean nights. Then
+    the lows in its half hour are served as what the move rests on."""
+    estimate = _estimate(b, b["days"])
+    lows = (b["evidence"].get("harm") or {}).get("lows") if b["asserts_move"] and not estimate else None
     return {
         "slot": b["slot"], "current": b["current"], "recommended": b["recommended"], "days": b["days"],
-        "asserts_move": b["asserts_move"], "estimate": _estimate(b, b["days"]),
-        "night_roster": [{"date": n["date"], "delivered_rate": n["delivered_rate"]}
+        "asserts_move": b["asserts_move"], "estimate": estimate,
+        "night_roster": [{k: n[k] for k in ("date", "delivered_rate", "glucose_entry", "glucose_exit")}
                          for n in b["evidence"]["night_roster"]],
+        "lows": [{"t": low["t"], "bg": low["bg"]} for low in lows or []],
     }
 
 
 def _block(b: dict) -> dict:
-    """A carb-ratio block, with its estimate if it has one, its runs, and whether it stages a move."""
+    """A carb-ratio block, with its estimate if it has one, its runs, and whether it stages a move.
+    Which runs count is ``counted_runs``' to say; ``runs`` has what each was made of."""
+    runs = {run["t"]: run for run in b["evidence"]["runs"]}
     return {
         "block_id": b["block_id"], "start_min": b["start_min"], "end_min": b["end_min"],
         "current_values": b["current_values"], "recommended": b["recommended"],
         "asserts_move": b["asserts_move"], "estimate": _estimate(b, b["n_runs"]),
-        "counted_runs": [{"true_ic": run["true_ic"]} for run in b["evidence"]["counted_runs"]],
+        "counted_runs": [{"t": run["t"], "true_ic": run["true_ic"], **{k: runs[run["t"]][k] for k in ("carbs", "start_bg", "outcome_bg")}}
+                         for run in b["evidence"]["counted_runs"]],
     }
 
 
@@ -207,7 +214,7 @@ def _digest(store_path: str) -> str:
     store's revision and not its recorded data's, so the difference counts them."""
     with kept.snapshot(store_path) as store:
         follow_up = store.input_data_revision() - store.recorded_data_revision()
-        return f"insights-v2 {kept.Finished(store_path, store).all()} {follow_up}"
+        return f"insights-v3 {kept.Finished(store_path, store).all()} {follow_up}"
 
 
 def saved(store_path: str) -> str:

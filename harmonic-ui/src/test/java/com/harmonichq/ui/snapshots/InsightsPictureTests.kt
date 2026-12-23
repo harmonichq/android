@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -42,45 +43,60 @@ class InsightsPictureTests {
 
     /** The watched change, Tuning, then Patterns with the first open. */
     @Test fun insights_patternOpen() = insights(Made.patternFirst)
-    /** The lock's Insights: a basal suggestion under its bar, closed; nothing watched, so no card above Tuning. */
-    @Test fun insights_settingSuggested() = insights(Made.settingFirst)
-    /** The same suggestion opened in its place: its evidence, and the filled Done. */
-    @Test fun insights_settingOpen() = insights(Made.settingFirst) { rule.onNodeWithText("4 to 7:30 AM").performClick() }
-    /** One for recurring lows has no estimate: opened, only its count and Done. */
-    @Test fun insights_recurringLowsOpen() = insights(Made.lowerForLows) { rule.onNodeWithText("4 to 7:30 AM").performClick() }
-    /** A daytime basal suggestion is under Overnight basal by name, whose own bar is the night's. */
+    /** The lock's Insights: a line for each suggestion under its setting's band. */
+    @Test fun insights_severalSuggested() = insights(Made.severalMoves, tuning = Made.everySource)
+    /** A daytime basal suggestion is under Overnight basal by name, whose own band is the night's. */
     @Test fun insights_daytimeBasal() = insights(Made.daytimeBasal)
-    /** A correction factor the rounds put outside the pump's, in two of three segments. */
-    @Test fun insights_correctionSuggested() = insights(Made.patternFirst, tuning = Made.correctionTwice)
-    /** One for the whole day has no hours; opened, its five tests. */
-    @Test fun insights_correctionOpen() = insights(Made.patternFirst, tuning = Made.correctionSuggested) { rule.onNodeWithText("37 mg/dL/U", substring = true).performClick() }
     /** A setting's suggestion held part way over the Snooze reveal. */
     @Test fun insights_settingSwiping() = insights(Made.settingFirst) {
         rule.onNodeWithText("4 to 7:30 AM").performTouchInput { down(centerRight - Offset(20f, 0f)); moveBy(Offset(-300f, 0f)) }
     }
 
-    /** The Tuning page: a suggestion, two that look right, and Start. */
-    @Test fun insights_tuning() = tuning(Made.settingFirst, Made.rounds())
-    /** Two settings suggested from everyday history. */
-    @Test fun insights_tuningBothSettings() = tuning(Made.bothSettings, Made.correctionSuggested)
-    /** Everyday history agrees with the pump: overnight basal and carb ratio look right. */
-    @Test fun insights_tuningLooksRight() = tuning(Made.allAgrees, Made.rounds())
-    /** Each part of the day has its own carb ratio, and its own measured one. */
+    /** The Tuning page: several suggestions, one, and Start test. */
+    @Test fun insights_tuning() = tuning(Made.severalMoves, Made.everySource)
+    /** Each part of the day has its own carb ratio: a line at the lowest and at the highest. */
     @Test fun insights_tuningTwoRatios() = tuning(Made.twoRatios, Made.rounds(Made.threeSegments))
-    /** A lower basal for recurring lows, at hours with no nights to measure: Suggested over the other hours' figure. */
-    @Test fun insights_tuningRecurringLows() = tuning(Made.lowerForLows, Made.rounds())
-    /** A carb ratio range that excludes the pump's, with nothing suggested: neither word. */
-    @Test fun insights_tuningHeld() = tuning(Made.heldForMeals, Made.rounds())
-    /** Segments that differ, and more than one suggestion: no value beside Suggested. */
-    @Test fun insights_tuningSegments() = tuning(Made.daytimeBasal, Made.correctionTwice)
-    /** No readings: empty bars, No data and Programmed. */
+    /** No readings: the dotted line, the pump's value and No data. */
     @Test fun insights_tuningNoReadings() = tuning(null, Made.noRounds)
-    /** A round runs, or its report is not answered: Start is dark. */
+    /** The pump's settings are not known: no line, and nothing suggested. */
+    @Test fun insights_tuningPumpUnknown() = tuning(Made.bothSettings, Made.rounds(emptyList()))
+    /** A round runs, or its report is not answered: Start test is dark. */
     @Test fun insights_tuningStartDark() = tuning(Made.patternFirst, Made.rounds(), RoundStart(enabled = false) {})
-    /** Before the carb-rise test is in the app there is no Start. */
+    /** Before the carb-rise test is in the app there is no Start test. */
     @Test fun insights_tuningNoStart() = tuning(Made.patternFirst, Made.rounds(), start = null)
     /** Text at twice its size: no value is split or cut. */
     @Test fun insights_tuningLargeText() { RuntimeEnvironment.setFontScale(2f); tuning(Made.settingFirst, Made.rounds()) }
+
+    /** A setting's page: one suggestion in its first card, a row for each source, and the test. */
+    @Test fun insights_correctionFactor() = setting("Correction factor", Made.patternFirst, Made.everySource)
+    /** The same page down to its end. */
+    @Test fun insights_correctionFactorEnd() = setting("Correction factor", Made.patternFirst, Made.everySource) { rule.onNodeWithText("Fast carbs").performScrollTo() }
+    /** Before any test: No data, and what was kept is not counted. */
+    @Test fun insights_correctionFactorNoTests() = setting("Correction factor", Made.patternFirst, Made.onlyRescues)
+    /** A range wholly past the edge: a sliver of the band, the estimate and the goal, at the edge. */
+    @Test fun insights_correctionFactorPastEdge() = setting("Correction factor", Made.patternFirst, Made.pastTheEdge)
+    /** Above 15 readings the dots are small. */
+    @Test fun insights_carbRatio() = setting("Carb ratio", Made.severalMoves, Made.everySource)
+    /** Several suggestions: the first is chosen, and what is measured is its hours. */
+    @Test fun insights_overnightBasalSeveral() = setting("Overnight basal", Made.severalMoves, Made.everySource)
+    /** Another chosen. */
+    @Test fun insights_overnightBasalChosen() = setting("Overnight basal", Made.severalMoves, Made.everySource) { rule.onNodeWithText("4 to 6 AM").performClick() }
+    /** A lower basal on lows alone: No data over its suggestion, and Lows under Readings. */
+    @Test fun insights_overnightBasalLows() = setting("Overnight basal", Made.lowerForLows, Made.rounds())
+    /** A snooze on a setting's page has its Undo there. */
+    @Test fun insights_overnightBasalSnoozed() = setting("Overnight basal", Made.settingFirst, Made.rounds()) {
+        rule.onNodeWithText("Snooze").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1_000)
+    }
+    /** A setting's page with text at twice its size. */
+    @Test fun insights_settingLargeText() { RuntimeEnvironment.setFontScale(2f); setting("Correction factor", Made.patternFirst, Made.everySource) }
+    /** A source's readings, not counted. */
+    @Test fun insights_sourceNotCounted() = source("Rescue carbs", "Correction factor", Made.patternFirst)
+    /** A counted source's. */
+    @Test fun insights_sourceNights() = source("Everyday nights", "Overnight basal", Made.severalMoves)
+
     /** u2-open, right: the change being watched, while the engine does not yet accept End. */
     @Test fun insights_watchedChange() = insights(Made.patternFirst, watched = true)
     /** The watched change once the engine accepts End: End Trial at its foot. */
@@ -115,6 +131,16 @@ class InsightsPictureTests {
 
     private fun tuning(answers: InsightsAnswers?, state: TuningState, start: RoundStart? = RoundStart(enabled = true) {}) =
         insights(answers, tuning = state, start = start) { rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick() }
+
+    private fun setting(name: String, answers: InsightsAnswers?, state: TuningState, then: () -> Unit = {}) =
+        insights(answers, tuning = state, start = RoundStart(enabled = true) {}) {
+            rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+            rule.onNodeWithText(name).performScrollTo().performClick()
+            then()
+        }
+
+    private fun source(name: String, setting: String, answers: InsightsAnswers?) =
+        setting(setting, answers, Made.everySource) { rule.onNodeWithText(name).performScrollTo().performClick() }
 
     private fun insights(
         answers: InsightsAnswers?, watched: Boolean = false, updating: Boolean = false, tuning: TuningState = Made.rounds(), start: RoundStart? = null, then: () -> Unit = {},
