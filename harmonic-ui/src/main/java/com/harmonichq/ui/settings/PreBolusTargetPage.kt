@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,7 +49,8 @@ interface PreBolusTargetLink {
 
 /**
  * Settings → Pre-bolus target: one row, the target typed in mg/dL. A value in
- * [PreBolusTargetLink.RANGE] is kept as he types; any other is not, and the target stays as it was.
+ * [PreBolusTargetLink.RANGE] is kept as he types. While any other stands there, the range says so in amber,
+ * the target stays as it was, and Done brings it back.
  */
 @Composable
 fun PreBolusTargetPage(link: PreBolusTargetLink, onBack: () -> Unit) {
@@ -57,9 +59,15 @@ fun PreBolusTargetPage(link: PreBolusTargetLink, onBack: () -> Unit) {
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             HarmonicCard {
                 Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Pre-bolus target", style = HarmonicType.Body, modifier = Modifier.weight(1f))
                     val start = link.target.toString()
                     var field by remember { mutableStateOf(TextFieldValue(start, TextRange(start.length))) }
+                    Column(Modifier.weight(1f)) {
+                        Text("Pre-bolus target", style = HarmonicType.Body)
+                        if (field.text.toIntOrNull() !in PreBolusTargetLink.RANGE) Text(
+                            "${PreBolusTargetLink.RANGE.first} to ${PreBolusTargetLink.RANGE.last}",
+                            style = HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber),
+                        )
+                    }
                     BasicTextField(
                         value = field,
                         onValueChange = { t ->
@@ -72,6 +80,10 @@ fun PreBolusTargetPage(link: PreBolusTargetLink, onBack: () -> Unit) {
                         cursorBrush = SolidColor(HarmonicColors.Primary),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            link.target.toString().let { field = TextFieldValue(it, TextRange(it.length)) }
+                            defaultKeyboardAction(ImeAction.Done)
+                        }),
                     )
                     Text(" mg/dL", style = HarmonicType.Body.copy(fontSize = 15.sp, color = HarmonicColors.Meta))
                 }

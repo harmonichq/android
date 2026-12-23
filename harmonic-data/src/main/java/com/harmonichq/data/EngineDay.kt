@@ -7,15 +7,18 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.harmonichq.ui.components.Tab
+import com.harmonichq.ui.day.CarbEntry
 import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.day.DayLink
 import com.harmonichq.ui.day.DayNavigator
 import com.harmonichq.ui.day.DayState
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.Instant
@@ -35,6 +38,8 @@ internal interface DayEngine {
     /** Works out ahead every finished day and past month that is not kept ([Engine.fill]). */
     suspend fun fill()
     suspend fun answer(prompt: Prompt, answer: PromptAnswer)
+    suspend fun changeCarbs(entry: CarbEntry, grams: Int)
+    suspend fun removeCarbs(entry: CarbEntry)
 }
 
 /** The phone's [DayEngine]: [Engine] over the store, and the phone's own records. */
@@ -55,6 +60,9 @@ internal class PhoneDayEngine(private val context: Context) : DayEngine {
     override suspend fun answer(prompt: Prompt, answer: PromptAnswer) {
         HarmonicData.answerPrompt(context, prompt.detector, EngineJson.time(prompt.anchorT), answer.wire, (answer as? PromptAnswer.Carbs)?.grams)
     }
+
+    override suspend fun changeCarbs(entry: CarbEntry, grams: Int) = HarmonicData.changeCarbs(context, entry.id, grams.toDouble())
+    override suspend fun removeCarbs(entry: CarbEntry) = HarmonicData.takeOutCarbs(context, entry.id)
 }
 
 /**
@@ -189,6 +197,29 @@ class EngineDay internal constructor(
             asks.ask()
         }
     }
+
+    override suspend fun changeCarbs(entry: CarbEntry, grams: Int) =
+        logged({ engine.changeCarbs(entry, grams) }) { if (it.id == entry.id) it.copy(grams = grams.toDouble()) else it }
+
+    override suspend fun removeCarbs(entry: CarbEntry) = logged({ engine.removeCarbs(entry) }) { it.takeIf { it.id != entry.id } }
+
+    /**
+     * [write] to the carb log, then every held day with the entries as [now] has them, at once: the engine's own answer
+     * follows. It is finished even if the panel that asked for it has closed.
+     */
+    private suspend fun logged(write: suspend () -> Unit, now: (CarbEntry) -> CarbEntry?): Boolean = scope.async {
+        try {
+            write()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Harmonic engine: the carb log was not changed")
+            return@async false
+        }
+        state = state.copy(days = state.days.mapValues { (_, day) -> day.copy(carbEntries = day.carbEntries.mapNotNull(now)) })
+        asks.ask()
+        true
+    }.await()
 
     private fun showFrame(answer: Engine.Answer<EngineJson.Frame>) {
         val frame = answer.value ?: return

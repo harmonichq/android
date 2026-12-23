@@ -7,6 +7,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,6 +31,7 @@ import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.Made
 import com.harmonichq.ui.shell.HarmonicApp
+import com.harmonichq.ui.tuning.CARB_RISE_TEST
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -330,5 +336,90 @@ class DayPageTest {
         rule.onNodeWithContentDescription("Settings").assertExists()
         rule.onNodeWithText("Insulin").assertDoesNotExist()
         rule.onNodeWithContentDescription("Open the chart").assertDoesNotExist()
+    }
+
+    /** Day with [bunched]'s mistyped 50 g open in its panel. */
+    private fun openCarbs(): FakeDay {
+        val link = open(dayState(prompts = emptyList(), day = bunched()))
+        rule.onNodeWithText("50 g").performScrollTo().performClick()
+        rule.onNodeWithText("Sun, May 25, 11:40 AM · 50 g").assertExists()
+        return link
+    }
+    private fun type(grams: String) {
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNode(hasSetTextAction()).performTextInput(grams)
+    }
+    private fun FakeDay.logged() = state.days.getValue(SUNDAY).carbEntries.map { it.grams }
+
+    @Test fun loggedCarbsAreChanged() {
+        val link = openCarbs()
+        rule.onNodeWithText("Change").assertIsNotEnabled()
+        for (none in listOf("", "0")) { type(none); rule.onNodeWithText("Change").assertIsNotEnabled() }
+        type("5")
+        rule.onNodeWithText("Change").assertIsEnabled().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(5.0, 15.0), link.logged())
+        rule.onNodeWithText("Change").assertDoesNotExist()
+        rule.onNodeWithText("5 g").assertExists()
+    }
+
+    @Test fun loggedCarbsAreRemovedOnceItIsConfirmed() {
+        val link = openCarbs()
+        rule.onNodeWithText("Remove").performClick()
+        rule.onNodeWithText("Remove 50 g carbs").assertExists()
+        rule.onNodeWithText("Cancel").performClick()
+        assertEquals(listOf(50.0, 15.0), link.logged())
+        rule.onNodeWithText("Remove").performClick()
+        rule.onNode(hasText("Remove") and hasAnyAncestor(isDialog())).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(15.0), link.logged())
+        rule.onNodeWithText("Change").assertDoesNotExist()
+        rule.onNodeWithText("50 g").assertDoesNotExist()
+    }
+
+    @Test fun carbsThatCouldNotBeWrittenSaySoAndCanBeTriedAgain() {
+        val link = openCarbs()
+        link.writes = false
+        type("5")
+        val change = rule.onNodeWithText("Change").getBoundsInRoot()
+        rule.onNodeWithText("Change").performClick()
+        rule.onNodeWithText("Couldn't change").assertExists()
+        assertEquals("nothing moves", change, rule.onNodeWithText("Change").getBoundsInRoot())
+        assertEquals(listOf(50.0, 15.0), link.logged())
+        link.writes = true
+        rule.onNodeWithText("Change").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(5.0, 15.0), link.logged())
+    }
+
+    @Test fun carbsOfABolusOrARoundDoNotOpen() {
+        open(dayState(prompts = emptyList(), day = bunched()))
+        for (row in listOf("13 g", CARB_RISE_TEST)) {
+            rule.onNodeWithText(row).performScrollTo().performClick()
+            rule.onNodeWithText("Remove").assertDoesNotExist()
+        }
+    }
+
+    @Test fun whatControlIqGaveByItselfIsNamedControlIq() {
+        val controlIq = bunched().events().filterIsInstance<DayEvent.Correction>().filter { it.name == "Control-IQ" }
+        assertEquals(listOf(SUNDAY.atTime(4, 10), SUNDAY.atTime(16, 20)), controlIq.map { it.t })
+    }
+
+    /** 12 dp an hour, as the chart has it on a phone. */
+    private fun marked(events: List<DayEvent>) = marks(events, { (it.t.hour * 60 + it.t.minute) / 5f }, glyph = 16f, together = 6f, right = 288f)
+
+    @Test fun marksStandAtTheirOwnTimesHoweverCloseTheNextIs() {
+        val events = bunched().events()
+        val marks = marked(events)
+        // The five from 3:22 to 3:34 PM are one mark at 3:28, and Control-IQ's at 4:20 PM stands where it was given.
+        assertEquals(listOf(5 to 928 / 5f), marks.filter { it.count > 1 }.map { it.count to it.x })
+        assertTrue(marks.any { it.kind == MarkKind.ControlIq && it.x == 980 / 5f })
+        assertEquals(events.count { MarkKind.of(it) != null }, marks.sumOf { it.count })
+    }
+
+    @Test fun onlyOnesOfAKindWithinHalfAnHourAreOneMark() {
+        fun given(minute: Int, controlIq: Boolean = false) = DayEvent.Correction(SUNDAY.atTime(12, 0).plusMinutes(minute.toLong()), 1.0, emptyList(), controlIq = controlIq)
+        assertEquals(listOf(2, 1), marked(listOf(given(0), given(25), given(35))).map { it.count })
+        assertEquals(listOf(1, 1, 1), marked(listOf(given(0), given(5, controlIq = true), given(10))).map { it.count })
     }
 }

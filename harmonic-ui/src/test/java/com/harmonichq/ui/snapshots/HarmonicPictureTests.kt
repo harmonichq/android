@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -301,6 +302,14 @@ class HarmonicPictureTests {
     @Test fun settings_suggestions() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(boluses = true, carbs = true)))
     /** Settings → Pre-bolus target: its one row, 80 mg/dL as it starts. */
     @Test fun settings_preBolusTarget() = page { PreBolusTargetPage(FakePreBolusTarget(), onBack = {}) }
+
+    /** 20 typed, which is not kept: the range in amber (#310). */
+    @Test fun settings_preBolusTargetOutside() {
+        rule.setContent { HarmonicTheme { Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { PreBolusTargetPage(FakePreBolusTarget(), onBack = {}) } } }
+        rule.onNodeWithContentDescription("Pre-bolus target").performTextClearance()
+        rule.onNodeWithContentDescription("Pre-bolus target").performTextInput("20")
+        save()
+    }
 
     /** Settings, with Dexcom Share's account [dexcom] at Now's clock. */
     private fun settings(status: SettingsStatus, dexcom: DexcomAccount, tandemSource: TandemSourceAccount? = null, suggestions: SuggestionsLink? = null) {

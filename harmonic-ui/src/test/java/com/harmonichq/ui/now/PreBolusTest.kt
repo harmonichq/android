@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.FakePump
@@ -258,8 +259,14 @@ class PreBolusTest {
         rule.onNodeWithText("Pre-bolus target").performClick()
         val box = rule.onNodeWithContentDescription("Pre-bolus target")
         box.performTextClearance()
+        rule.onNodeWithText("70 to 180").assertIsDisplayed()
         box.performTextInput("200")
+        rule.onNodeWithText("70 to 180").assertIsDisplayed()
         assertEquals(80, target.target)
+        // Done brings back the target that is kept.
+        box.performImeAction()
+        box.assert(hasText("80"))
+        rule.onNodeWithText("70 to 180").assertDoesNotExist()
         box.performTextClearance()
         box.performTextInput("90")
         assertEquals(90, target.target)

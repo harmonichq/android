@@ -234,6 +234,16 @@ Status: locked by Connor, in Connor's own word: "Locked". It wins over the secti
 - A field without the keys has a thin grey edge, so that it reads as one. (design)
 - **Large text:** nothing more is designed for it. Connor, 2026-12-23, relayed by the coordinator: "Tell everyone to chill on large text fixes, this app is just for me, and it's pretty data dense." What was built for it before stays.
 
+## Wrong carbs, and Day's marks (issue #310), locked 2026-12-23
+Status: locked by Connor, in Connor's own word: "Locked". Seen as a page to tap through, today's app beside the new one, with made-up data. Pictures: `carbs_open`, `carbs_changed`, `carbs_notChanged`, `carbs_remove`, `day_bunched`, `day_bunchedList`, `chart_bunched`, `insights_patternNoLine`, `settings_preBolusTargetOutside`. The details below are the design's own choices, on the page Connor locked. (design)
+- **Logged carbs open from Day's list,** and only they have an arrow. The panel is Carbs, with their time and grams beside its title: the grams in a field, Change, and Remove beneath in red. Remove asks once, "Remove 50 g carbs". A write that fails says "Couldn't change" or "Couldn't remove" in amber, on a line kept for it, so nothing moves.
+- **Carbs that do not open:** those that came with a pump bolus, which are the pump's record, and a tuning round's own.
+- **Day's marks stand at their own times,** in two rows: food above, insulin alone below. Ones of a kind within about half an hour of the first are one mark, midway between the first and last, with how many in grey beside it.
+- **Control-IQ's own boluses** are named Control-IQ in the list and the chart's key, with a grey drop.
+- **An Insights pattern's key** names Pattern only when its line is drawn.
+- **Pre-bolus target:** while the number is not one that is kept, "70 to 180" stands under the name in amber. Done brings back the target that is kept.
+- **Review:** a newcomer read the pictures, then scored Flow 8, Hierarchy 8, Type 8, Alignment 7, Controls 7, Drill-downs 8, Chart 6, Wording 8. The number of boluses, the old grams in the panel and the kept line for a failure came from it, and were not scored again. Left: grams on a row that opens end left of the arrow, not in line with a bolus's.
+
 ## The app stays upright on a phone (issue #293), 2026-12-23
 Sideways, the keyboard left no room for the Bolus panel's boxes or Next. Connor, shown `mockups/now/bc12-sideways-ab.png` with A (the app stays upright) recommended: "Yeah, looks good Your recommendation." Connor was told this was read as A here too and asked to say if not. What it gives up, Day's wider chart above all, is drawn in `mockups/now/bc10-sideways.png`.
 - On a phone the app does not turn. On a screen at least 600 dp across it still does (the builder's call: the design keeps a rail for wide windows).

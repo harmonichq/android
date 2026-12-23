@@ -1,13 +1,16 @@
 package com.harmonichq.data
 
 import com.harmonichq.ui.components.Tab
+import com.harmonichq.ui.day.CarbEntry
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,10 +40,11 @@ class EngineDayTest {
 
     /** The engine, busy until [computing] lets its computations finish; what it keeps is read at once. */
     private inner class Fake(val keptCurrent: Boolean, val nothingKept: Boolean = false) : DayEngine {
+        val logged = listOf(CarbEntry(1, latest.atTime(9, 0), 50.0, "exact", "manual", null), CarbEntry(2, latest.atTime(15, 0), 20.0, "exact", "manual", null))
         val computing = CompletableDeferred<Unit>()
         val computed = mutableListOf<String>()
         override suspend fun status(saved: Boolean) = answer(saved, "status", EngineJson.frame(read("status.json")), keptCurrent)
-        override suspend fun day(date: LocalDate, saved: Boolean) = answer(saved, "day $date", EngineJson.day(date, read("day.json")), keptCurrent)
+        override suspend fun day(date: LocalDate, saved: Boolean) = answer(saved, "day $date", EngineJson.day(date, read("day.json")).copy(carbEntries = logged), keptCurrent)
         override suspend fun navigator(month: YearMonth, saved: Boolean) = answer(saved, "month $month", EngineJson.navigator(read("navigator.json")), keptCurrent)
         private suspend fun <T : Any> answer(saved: Boolean, name: String, value: T, current: Boolean): Engine.Answer<T> {
             if (saved) return Engine.Answer(value.takeUnless { nothingKept && name != "status" }, current)
@@ -51,6 +55,11 @@ class EngineDayTest {
         override suspend fun fill() { filled++ }
         var filled = 0
         override suspend fun answer(prompt: Prompt, answer: PromptAnswer) {}
+        val wrote = mutableListOf<String>()
+        /** Lets a write to the carb log finish; completed exceptionally, it fails. */
+        val writing = CompletableDeferred<Unit>()
+        override suspend fun changeCarbs(entry: CarbEntry, grams: Int) { writing.await(); wrote += "change ${entry.id} $grams" }
+        override suspend fun removeCarbs(entry: CarbEntry) { writing.await(); wrote += "remove ${entry.id}" }
     }
 
     @Test fun aDayOpenedWhileTheEngineIsBusyShowsWhatIsKeptAtOnce() {
@@ -126,5 +135,41 @@ class EngineDayTest {
         val engine = Fake(keptCurrent = true)
         EngineDay(engine, { latest }, scope)
         assertEquals(1, engine.filled)
+    }
+
+    @Test fun carbsChangedOrRemovedShowAtOnceWhileTheEngineIsStillBusy() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Fake(keptCurrent = false).apply { writing.complete(Unit) }
+        val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)
+        day.open(latest)
+        val (entry, other) = engine.logged
+        assertTrue(day.changeCarbs(entry, 5))
+        assertEquals(listOf(entry.copy(grams = 5.0), other), day.state.days.getValue(latest).carbEntries)
+        assertTrue(day.removeCarbs(entry))
+        assertEquals(listOf(other), day.state.days.getValue(latest).carbEntries)
+        assertEquals(listOf("change ${entry.id} 5", "remove ${entry.id}"), engine.wrote)
+        assertTrue(day.updating)
+    }
+
+    @Test fun carbsThatCouldNotBeWrittenStayAsTheyWere() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Fake(keptCurrent = true).apply { writing.completeExceptionally(IllegalStateException("no carb entry")) }
+        val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)
+        day.open(latest)
+        val before = day.state
+        val entry = engine.logged.first()
+        assertFalse(day.changeCarbs(entry, 5))
+        assertFalse(day.removeCarbs(entry))
+        assertEquals(before, day.state)
+    }
+
+    /** He taps Change and closes the panel before the store is free. */
+    @Test fun aChangeIsFinishedAfterItsPanelCloses() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Fake(keptCurrent = true)
+        val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)
+        day.open(latest)
+        val entry = engine.logged.first()
+        val panel = launch { day.changeCarbs(entry, 5) }
+        panel.cancel()
+        engine.writing.complete(Unit)
+        assertEquals(5.0, day.state.days.getValue(latest).carbEntries.first().grams!!, 0.0)
     }
 }

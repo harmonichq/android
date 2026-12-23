@@ -38,6 +38,17 @@ class FakeDay(state: DayState) : DayLink {
         state = state.copy(prompts = state.prompts.map { if (it == prompt) it.copy(answer = answer.wire) else it })
     }
 
+    /** Whether the carb log can be written. */
+    var writes = true
+
+    override suspend fun changeCarbs(entry: CarbEntry, grams: Int) = log { if (it == entry) it.copy(grams = grams.toDouble()) else it }
+    override suspend fun removeCarbs(entry: CarbEntry) = log { it.takeIf { it != entry } }
+
+    private fun log(change: (CarbEntry) -> CarbEntry?): Boolean {
+        if (writes) state = state.copy(days = state.days.mapValues { (_, d) -> d.copy(carbEntries = d.carbEntries.mapNotNull(change)) })
+        return writes
+    }
+
     fun answerLater(date: LocalDate) {
         state = state.copy(days = state.days + (date to later.getValue(date)))
     }
@@ -133,6 +144,17 @@ fun travelled(at: Double, hours: Double): DayAnswer {
             stretches = (-hours * 60).roundToInt().let { back -> listOf(Stretch(midnight, moved, null, -back), Stretch(moved.plusHours(hours), end, -back, null)) },
         ),
         findings = s.findings.lived({ it.t }) { f, t, i -> f.copy(t = t, stretch = i) },
+    )
+}
+
+/** [sunday] with five boluses from 3:22 to 3:34 PM, a mistyped 50 g at 11:40 AM, a tuning round's own 15 g, and two boluses Control-IQ gave by itself. */
+fun bunched(): DayAnswer = sunday(logged = true).let { s ->
+    fun at(h: Int, m: Int) = SUNDAY.atTime(h, m)
+    val own = listOf(22 to 0.40, 25 to 0.35, 28 to 0.30, 31 to 0.25, 34 to 0.20).map { (m, units) -> Bolus(at(15, m), units, null, null, false) }
+    val controlIq = listOf(at(4, 10) to 0.24, at(16, 20) to 0.24).map { (t, units) -> Bolus(t, units, null, null, false, controlIq = true) }
+    s.copy(
+        timeline = s.timeline.copy(boluses = (s.timeline.boluses.filter { it.t != at(16, 20) } + own + controlIq).sortedBy { it.t }),
+        carbEntries = listOf(s.carbEntries.single().copy(grams = 50.0), CarbEntry(2, at(20, 5), 15.0, "exact", "manual", CarbEntry.ROUND_NOTE + "r")),
     )
 }
 

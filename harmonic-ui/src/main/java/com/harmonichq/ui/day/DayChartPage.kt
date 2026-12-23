@@ -31,6 +31,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,7 +60,7 @@ fun DayChartPage(link: DayLink, screen: DayScreen, onClose: () -> Unit) {
             }
         })
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
-            DayChart(day, link.state.targetRange, Modifier.fillMaxWidth().height(360.dp))
+            DayChart(day, link.state.targetRange, Modifier.fillMaxWidth().height(376.dp))
             Key(day, events)
         }
         LazyColumn(
@@ -69,7 +70,7 @@ fun DayChartPage(link: DayLink, screen: DayScreen, onClose: () -> Unit) {
                 .background(HarmonicColors.Surface, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                 .padding(start = 20.dp, end = 20.dp, top = 4.dp),
         ) {
-            items(events) { EventRow(it) }
+            items(events) { EventRow(it, onCarbs = { entry -> screen.changing = Changing(entry) }) }
             item { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
         }
     }
@@ -87,7 +88,8 @@ private fun Key(day: DayAnswer, events: List<DayEvent>) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (events.any { it is DayEvent.Meal }) Entry("Meal") { Glyph(HarmonicIcons.Drop, true) }
-        if (events.any { it is DayEvent.Correction || it is DayEvent.PreBolus }) Entry("Correction") { Glyph(DayIcons.Correction, false) }
+        if (events.any { (it is DayEvent.Correction && !it.controlIq) || it is DayEvent.PreBolus }) Entry("Correction") { Glyph(DayIcons.Correction, false) }
+        if (events.any { it is DayEvent.Correction && it.controlIq }) Entry("Control-IQ") { Glyph(DayIcons.Correction, HarmonicColors.Meta) }
         if (events.any { it is DayEvent.Carbs }) Entry("Carbs") { Glyph(HarmonicIcons.Carbs, true) }
         if (counted) Entry("Pattern") { Glyph(DayIcons.Pattern, false) }
         Entry("Basal") {
@@ -132,5 +134,7 @@ private fun Entry(name: String, glyph: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Glyph(icon: ImageVector, food: Boolean) =
-    Icon(icon, contentDescription = null, tint = if (food) HarmonicColors.Meal else HarmonicColors.Ink, modifier = Modifier.size(16.dp))
+private fun Glyph(icon: ImageVector, food: Boolean) = Glyph(icon, if (food) HarmonicColors.Meal else HarmonicColors.Ink)
+
+@Composable
+private fun Glyph(icon: ImageVector, tint: Color) = Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))

@@ -46,6 +46,11 @@ def basal(seq, wall, rate_mu, profile_mu=600, source=3):
                  commandedRate=rate_mu, profileBasalRate=profile_mu)
 
 
+def engines_own(timeline):
+    """A served day's timeline without what the phone adds to it: which boluses Control-IQ gave."""
+    return {**timeline, "boluses": [{k: v for k, v in b.items() if k != "control_iq"} for b in timeline["boluses"]]}
+
+
 def rows(path, sql):
     with Store.open_readonly(path) as store:
         return [tuple(r) for r in store.conn.execute(sql)]
@@ -208,7 +213,7 @@ class DaysAsLived(Folder):
             self.assertNotIn("stretches", day["timeline"])
             start = datetime.fromisoformat(iso)
             with Store.open(store) as s:
-                self.assertEqual(day["timeline"], json.loads(json.dumps(
+                self.assertEqual(engines_own(day["timeline"]), json.loads(json.dumps(
                     answers.timeline(s, start, start + answers.timedelta(days=1)))))
 
     def test_boluses_and_basal_of_a_repeated_hour_stay_in_their_own_pass(self):
@@ -708,6 +713,20 @@ class PumpHistory(Folder):
         self.assertEqual(0, feed.take_out_carbs(store, out))
         self.assertEqual([(kept, 30.0)], rows(store, "SELECT id, grams FROM carb_entries"))
 
+    def test_an_entrys_grams_are_corrected_and_nothing_else_of_it(self):
+        store = self.path("phone.sqlite")
+        other = feed.log_carbs(store, TZ, "2026-12-01 12:30:00", 30.0)
+        wrong = feed.log_carbs(store, TZ, "2026-12-01 12:31:00", 50.0, "apple")
+        columns = "SELECT id, t, source, note, created_at FROM carb_entries ORDER BY id"
+        before = rows(store, columns)
+        self.assertEqual(1, feed.change_carbs(store, wrong, 5.0))
+        self.assertEqual(before, rows(store, columns))
+        self.assertEqual([(other, 30.0), (wrong, 5.0)], rows(store, "SELECT id, grams FROM carb_entries ORDER BY id"))
+        # One taken out meanwhile stays out.
+        feed.take_out_carbs(store, wrong)
+        self.assertEqual(0, feed.change_carbs(store, wrong, 6.0))
+        self.assertEqual([(other, 30.0)], rows(store, "SELECT id, grams FROM carb_entries"))
+
 
 def settings_details(active_idp, isf_at_0830):
     """The pump's settings as the phone reads them, in Tandem Source's shape: two made-up
@@ -946,7 +965,7 @@ class Answers(Folder):
             self.assertEqual(outcomes[w], got["overview"][str(w)]["outcomes"])
             self.assertEqual(48, len(got[f"basal {w}"]))
         self.assertEqual([s["estimate"] for s in slots], [s["estimate"] for s in got["basal 90"]])
-        self.assertEqual(json.loads(json.dumps(today)), got["day"]["timeline"])
+        self.assertEqual(json.loads(json.dumps(today)), engines_own(got["day"]["timeline"]))
         self.assertEqual(json.loads(json.dumps(june)), got["navigator"])
         self.assertEqual(("2024-05-20", "2024-06-30"),
                          (got["frame"]["earliest_data_day"], got["frame"]["latest_data_day"]))
@@ -970,6 +989,48 @@ class Answers(Folder):
         self.assertEqual([(e["t"], e["grams"]) for e in after["answer"]["carb_entries"]],
                          [("2024-06-30 15:00:00", 30.0)])
         self.assertEqual(after, json.loads(answers.day(path, "2024-06-30", saved=True)))
+
+    def everything(self, path):
+        """All that is worked out from the carb log here, but for its entries' ids: Day, Overview, the date picker and Insights with Tuning."""
+        day = json.loads(answers.day(path, "2024-06-20"))["answer"]
+        for entry in day["carb_entries"]:
+            del entry["id"], entry["created_at"]
+        insights = json.loads(server.read(path))
+        del insights["analysis_generation"], insights["input_revision"]  # which server start, and which write, not what was found
+        return {"day": day, "month": answers.navigator(path, "2024-06"), "overview": answers.overview(path),
+                "basal": answers.basal(path, 90), "insights": insights}
+
+    def test_an_entry_changed_or_taken_out_leaves_every_answer_as_if_it_never_was(self):
+        path, right = self.store(), self.path("right.sqlite")
+        shutil.copyfile(path, right)
+        at = "2024-06-20 02:00:00"  # overnight, where it takes the night out of the basal's
+
+        def logged(store, grams):
+            entry = feed.log_carbs(store, TZ, at, grams)
+            with sqlite3.connect(store) as raw:  # logged at the time: the engine skips entries made after the last reading
+                raw.execute("UPDATE carb_entries SET created_at = t WHERE id = ?", (entry,))
+            raw.close()
+            return entry
+
+        without = self.everything(path)
+        entry = logged(path, 90.0)
+        wrong = self.everything(path)
+        self.assertNotEqual(without["day"], wrong["day"])
+        self.assertNotEqual(without["basal"], wrong["basal"])
+        feed.change_carbs(path, entry, 9.0)
+        logged(right, 9.0)
+        self.assertEqual(self.everything(right), self.everything(path))
+        feed.take_out_carbs(path, entry)
+        self.assertEqual(without, self.everything(path))
+
+    def test_day_says_which_boluses_control_iq_gave(self):
+        path = self.store()
+        with Store.open(path) as store:
+            automatic = {b.t.strftime("%Y-%m-%d %H:%M:%S") for b in store.bolus_events() if b.insulin and b.is_automatic_bolus}
+        day = max(t[:10] for t in automatic)
+        drawn = json.loads(answers.day(path, day))["answer"]["timeline"]
+        self.assertEqual({t for t in automatic if t[:10] == day}, {b["t"] for b in drawn["boluses"] if b["control_iq"]})
+        self.assertAlmostEqual(drawn["insulin_totals"]["control_iq_bolus"], sum(b["insulin"] for b in drawn["boluses"] if b["control_iq"]))
 
     def new_reading(self, path, wall="2024-07-01 00:05:00"):
         """One Dexcom reading past the pump's newest, as the app writes every five minutes."""
@@ -1016,7 +1077,7 @@ class Answers(Folder):
         kept = json.loads(answers.day(path, "2024-05-25"))["answer"]
         with Store.open(path) as store:
             fresh = timeline(store, datetime(2024, 5, 25), datetime(2024, 5, 26))
-        self.assertEqual(json.loads(json.dumps(fresh)), kept["timeline"])
+        self.assertEqual(json.loads(json.dumps(fresh)), engines_own(kept["timeline"]))
 
     def test_one_read_is_shared_only_while_the_store_is_unchanged(self):
         from harmonic_data.shared_reads import one_read

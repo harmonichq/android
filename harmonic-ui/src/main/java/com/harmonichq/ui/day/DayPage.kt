@@ -89,6 +89,8 @@ class DayScreen {
         internal set
     var picking by mutableStateOf(false)
     internal var asking by mutableStateOf<Asking?>(null)
+    /** The logged carbs he is changing or removing. */
+    internal var changing by mutableStateOf<Changing?>(null)
     /** The day a swipe stepped to: named, with [Working] for its body, while its answer is worked out. */
     internal var stepped by mutableStateOf<LocalDate?>(null)
 
@@ -109,6 +111,17 @@ internal class Asking(val detector: String, val prompts: List<Prompt>) {
     var yes by mutableStateOf(false)
     var grams by mutableStateOf("")
     val prompt: Prompt get() = prompts[index]
+}
+
+/** The panel for one logged carb [entry]: the grams he types, whether Remove is being confirmed, and what became of it. */
+@Stable
+internal class Changing(val entry: CarbEntry) {
+    val was = entry.grams?.let(DayText::whole).orEmpty()
+    var grams by mutableStateOf(was)
+    var confirming by mutableStateOf(false)
+    var writing by mutableStateOf(false)
+    /** What could not be done, or null. */
+    var failed by mutableStateOf<String?>(null)
 }
 
 /**
@@ -176,7 +189,7 @@ private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, onChart
             .padding(horizontal = 20.dp),
     ) {
         Box(Modifier.padding(top = 4.dp)) {
-            DayChart(day, state.targetRange, Modifier.fillMaxWidth().height(262.dp))
+            DayChart(day, state.targetRange, Modifier.fillMaxWidth().height(278.dp))
             IconButton(onClick = onChart, modifier = Modifier.align(Alignment.TopEnd).offset(x = 14.dp, y = (-16).dp).size(48.dp)) {
                 Icon(DayIcons.Grow, contentDescription = "Open the chart", tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
             }
@@ -184,7 +197,7 @@ private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, onChart
         Questions(state.prompts, onOpen = { screen.ask(it, state.prompts) })
         day.timeline.insulinTotals?.let { InsulinCard(it) }
         Spacer(Modifier.height(8.dp))
-        remember(day) { day.events() }.forEach { EventRow(it) }
+        remember(day) { day.events() }.forEach { EventRow(it, onCarbs = { entry -> screen.changing = Changing(entry) }) }
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -445,9 +458,9 @@ private fun Hatch() {
     }
 }
 
-/** One row of the day's list: the time, the glyph, what it was, the grams and the units. */
+/** One row of the day's list: the time, the glyph, what it was, the grams and the units. Carbs logged on the phone open with [onCarbs]. */
 @Composable
-internal fun EventRow(e: DayEvent) {
+internal fun EventRow(e: DayEvent, onCarbs: (CarbEntry) -> Unit) {
     val (icon, tint) = glyph(e)
     val grams = when (e) {
         is DayEvent.Meal -> e.carbs
@@ -461,11 +474,16 @@ internal fun EventRow(e: DayEvent) {
         else -> null
     }
     Column {
-        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        val entry = (e as? DayEvent.Carbs)?.takeIf { it.changeable }?.entry
+        Row(
+            Modifier.fillMaxWidth().then(if (entry != null) Modifier.clickable(role = Role.Button, onClickLabel = "Change") { onCarbs(entry) } else Modifier).height(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(DayText.time(e.t), style = HarmonicType.Secondary, modifier = Modifier.width(80.dp), maxLines = 1)
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
             Text(e.name, style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.padding(start = 10.dp).weight(1f), maxLines = 1)
-            if (grams != null) Text("${DayText.whole(grams)} g", style = HarmonicType.Secondary, modifier = Modifier.padding(end = 16.dp))
+            if (grams != null) Text("${DayText.whole(grams)} g", style = HarmonicType.Secondary, modifier = Modifier.padding(end = if (entry != null) 8.dp else 16.dp))
+            if (entry != null) Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
             if (e is DayEvent.PreBolus && e.minutes != null) Text("${e.minutes} min", style = HarmonicType.Secondary, modifier = Modifier.padding(end = 16.dp))
             if (insulin != null) Text(units(DayText.fixed(insulin, 2), 15), style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
         }
@@ -475,7 +493,7 @@ internal fun EventRow(e: DayEvent) {
 
 internal fun glyph(e: DayEvent): Pair<ImageVector, Color> = when (e) {
     is DayEvent.Meal -> HarmonicIcons.Drop to HarmonicColors.Meal
-    is DayEvent.Correction -> DayIcons.Correction to if (e.suggested) HarmonicColors.Primary else HarmonicColors.Ink
+    is DayEvent.Correction -> DayIcons.Correction to if (e.suggested) HarmonicColors.Primary else if (e.controlIq) HarmonicColors.Meta else HarmonicColors.Ink
     is DayEvent.PreBolus -> DayIcons.Clock to HarmonicColors.Primary
     is DayEvent.Carbs -> HarmonicIcons.Carbs to HarmonicColors.Meal
     is DayEvent.Site -> DayIcons.Site to HarmonicColors.Ink

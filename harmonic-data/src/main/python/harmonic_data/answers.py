@@ -175,8 +175,13 @@ def _day(iso: str):
         d = date.fromisoformat(iso)
         start = datetime(d.year, d.month, d.day)
         end = start + timedelta(days=1)
+        drawn = timeline(store, start, end)
+        # The engine's timeline has these same boluses without whose they are, which its totals count them by.
+        given = [b for b in store.bolus_events(format_t(start), format_t(end)) if b.insulin]
+        for item, bolus in zip(drawn["boluses"], given):
+            item["control_iq"] = bolus.is_automatic_bolus is True
         return lived.as_lived(store.conn, d, {
-            "timeline": timeline(store, start, end),
+            "timeline": drawn,
             "carb_entries": store.list_carb_entries(format_t(start), format_t(end)),
             "findings": build_model_view(store, d)["findings"],
             # The profile's rate as the day began, for a suspend with no rate of its own that runs over
@@ -196,7 +201,7 @@ def _day_digests(iso: str):
         d = date.fromisoformat(iso)
         if finished.today is None or d >= finished.today:
             return _today(finished)
-        digest = "phone-day-v2 " + finished.day(d)
+        digest = "phone-day-v3 " + finished.day(d)
         # Worked out while the engine's window starts inside the day, a record holds only
         # until the window has moved on. One from before that holds for good.
         return (digest, digest + " cut short") if finished.cut_short(d) else (digest,)

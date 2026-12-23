@@ -48,7 +48,7 @@ private const val BASAL_HEADROOM = 1.15
  * One day, midnight to midnight, as `mockups/now/d1-day.png` draws it: sleep washed faintly
  * behind with its moon, the dotted 70 and 180 lines, the glucose line broken at sensor gaps over
  * its fill, a Pattern glyph over each moment the engine counted, the day's boluses and logged
- * carbs beneath the line, and basal as its difference from the pump profile's dashed line, a
+ * carbs beneath the line, food over insulin and each at its own time, and basal as its difference from the pump profile's dashed line, a
  * suspend hatched down by the whole programmed rate. No scale numbers on basal. Today's line
  * stops at its last reading and the rest stays empty.
  *
@@ -73,8 +73,8 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
         val dp = density
         val x1 = size.width - 34 * dp
         val y0 = 8 * dp
-        val y1 = size.height - 102 * dp
-        val base = y1 + 54 * dp
+        val y1 = size.height - 118 * dp
+        val base = y1 + 70 * dp
         fun x(at: Long) = x1 * at.coerceIn(0, axis.length) / axis.length.toFloat()
         fun x(e: DayEvent) = x(axis.at(e.t, e.stretch))
 
@@ -89,7 +89,7 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             val a = x(w.first)
             val b = x(w.last)
             if (b <= a) continue
-            drawRoundRect(Color.White.copy(alpha = 0.035f), Offset(a, 0f), Size(b - a, y1 + 76 * dp), CornerRadius(8 * dp))
+            drawRoundRect(Color.White.copy(alpha = 0.035f), Offset(a, 0f), Size(b - a, y1 + 92 * dp), CornerRadius(8 * dp))
             if (b - a >= 27 * dp) {
                 icon(moon, HarmonicColors.Meta, Offset(a + 6 * dp, 6 * dp), 15 * dp)
                 moons += Rect(Offset(a + 6 * dp, 6 * dp), Size(15 * dp, 15 * dp))
@@ -129,25 +129,25 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             if (run.size == 1) drawCircle(HarmonicColors.InRangeLine, 1.5f * dp, run[0]) else banded(path, y(range.high), y(range.low), 3 * dp)
         }
 
-        // A Pattern glyph over each moment the engine counted, then boluses and carbs in one row.
+        // A Pattern glyph over each moment the engine counted, then the day's boluses and carbs, each at its own time.
         val glyph = 16 * dp
         for (e in events) {
             val counted = e is DayEvent.Pattern || (e is DayEvent.Meal && e.habits.isNotEmpty()) || (e is DayEvent.Correction && e.habits.isNotEmpty())
             if (counted) icon(icons.getValue(Mark.Pattern), HarmonicColors.Ink, Offset(clampX(x(e), glyph, x1) - glyph / 2, y1 - 10 * dp), glyph)
         }
-        var end = Float.NEGATIVE_INFINITY
-        for (e in events) {
-            val (mark, tint) = when (e) {
-                is DayEvent.Meal -> Mark.Meal to HarmonicColors.Meal
-                is DayEvent.Correction -> Mark.Correction to HarmonicColors.Ink
-                is DayEvent.PreBolus -> Mark.Correction to HarmonicColors.Ink
-                is DayEvent.Carbs -> Mark.Carbs to HarmonicColors.Meal
-                else -> continue
-            }
-            // Marks close in time are nudged just clear of the one before.
-            val at = clampX(max(x(e), end + glyph + 2 * dp), glyph, x1)
-            end = at
-            icon(icons.getValue(mark), tint, Offset(at - glyph / 2, y1 + 8 * dp), glyph)
+        val marks = marks(events, ::x, glyph, TOGETHER * dp, x1)
+        for (m in marks) {
+            val at = Offset(m.x, y1 + (if (m.kind.food) 16 else 32) * dp)
+            // Food that falls on the one before it stands in front, with an edge around it. Insulin's outlines cross, so each still reads as a drop.
+            if (m.kind.food && marks.any { it.kind.food && it.x < m.x && it.x > m.x - glyph }) drawCircle(HarmonicColors.Canvas, glyph / 2 + 1 * dp, at)
+            icon(icons.getValue(m.kind.mark), m.kind.tint, at - Offset(glyph / 2, glyph / 2), glyph)
+        }
+        // How many a mark stands for, on its left, or on its right where another mark is in the way.
+        for (m in marks) if (m.count > 1) {
+            val n = text.measure("${m.count}", label)
+            val left = m.x - glyph / 2 - n.size.width
+            val clear = left >= 0 && marks.none { it.kind.food == m.kind.food && it.x < m.x && it.x + glyph / 2 > left }
+            drawText(n, topLeft = Offset(if (clear) left else m.x + glyph / 2, y1 + (if (m.kind.food) 20 else 36) * dp - n.firstBaseline))
         }
 
         basal(day.timeline.basal, day.profileRateBefore, axis, ::x, base)
@@ -205,6 +205,55 @@ internal fun clearSpot(x: Float, size: Size, chart: Rect, runs: List<List<Offset
         return line.count { near.contains(it) } + taken.count { it.right >= words.left && it.left <= words.right && it.bottom >= words.top && it.top <= words.bottom } * line.size.coerceAtLeast(1)
     }
     return tops.flatMap { top -> lefts.map { Offset(it, top) } }.minBy(::covered)
+}
+
+/** What a mark beneath the glucose line stands for: food in the row above, insulin alone in the one below. */
+internal enum class MarkKind(val food: Boolean) {
+    Meal(true), Carbs(true), Correction(false), ControlIq(false);
+
+    companion object {
+        /** The kind of [e], or null for what has no mark there. */
+        fun of(e: DayEvent) = when (e) {
+            is DayEvent.Meal -> Meal
+            is DayEvent.Carbs -> Carbs
+            is DayEvent.Correction -> if (e.controlIq) ControlIq else Correction
+            is DayEvent.PreBolus -> Correction
+            else -> null
+        }
+    }
+}
+
+private val MarkKind.mark get() = when (this) {
+    MarkKind.Meal -> Mark.Meal
+    MarkKind.Carbs -> Mark.Carbs
+    MarkKind.Correction, MarkKind.ControlIq -> Mark.Correction
+}
+
+private val MarkKind.tint get() = when (this) {
+    MarkKind.Meal, MarkKind.Carbs -> HarmonicColors.Meal
+    MarkKind.Correction -> HarmonicColors.Ink
+    MarkKind.ControlIq -> HarmonicColors.Meta
+}
+
+/** [count] boluses or logged carbs of one [kind], centred on [x]. */
+internal class ChartMark(val kind: MarkKind, val x: Float, val count: Int)
+
+/** How near, in dp, ones of a kind stand to be drawn as one with their number: about half an hour. Their outlines could not be told apart. */
+private const val TOGETHER = 6
+
+/**
+ * The marks of [events] at their own times, however close the next is: only the chart's edges, 0 and
+ * [right], move one. Ones of a kind within [together] of the first, one after the other in their row, are one mark, midway.
+ */
+internal fun marks(events: List<DayEvent>, x: (DayEvent) -> Float, glyph: Float, together: Float, right: Float): List<ChartMark> {
+    val groups = mutableListOf<Pair<MarkKind, MutableList<Float>>>()
+    for (e in events) {
+        val kind = MarkKind.of(e) ?: continue
+        val at = x(e)
+        val last = groups.lastOrNull { it.first.food == kind.food }?.takeIf { it.first == kind && at - it.second.first() < together }
+        if (last != null) last.second += at else groups += kind to mutableListOf(at)
+    }
+    return groups.map { (kind, xs) -> ChartMark(kind, clampX((xs.first() + xs.last()) / 2, glyph, right), xs.size) }
 }
 
 private enum class Mark { Meal, Correction, Carbs, Pattern }

@@ -57,6 +57,8 @@ class InsightsPictureTests {
 
     /** Patterns, the first open, with nothing waiting on Tuning. */
     @Test fun insights_patternOpen() = insights(Made.patternFirst)
+    /** Its key names only the line that is drawn (#310). */
+    @Test fun insights_patternNoLine() = insights(Made.tooFewForALine)
     /** The same with text at twice its size: both tabs' words and the count are whole. */
     @Test fun insights_patternsLargeText() { RuntimeEnvironment.setFontScale(2f); insights(Made.severalMoves, tuning = Made.everySource) }
     /** The Tuning tab's count while Patterns is on screen. */
