@@ -197,6 +197,7 @@ class HarmonicSuggestionsTest {
             },
             log = { PumpLog { emptyMap() } },
             inputs = { _, at, _, clock ->
+                val eaten = eaten // as the store has them when the read begins
                 whileStoreRead()
                 unread?.let { Result.failure(IllegalStateException(it)) } ?: Result.success(SuggestionInputs(at, Instant.ofEpochMilli(feed.latest()!!.timeMs).let { history?.invoke(it) ?: listOf(Glucose(it, 200.0, accepted = !AdvisorHistory.wasRejected(app, it, clock))) }, emptyList(), emptyList(), eaten,
                     PumpProfile(listOf(ProfileSegment(0, 0.85, 34.0, 10.0, 110.0))), SuggestionLimits(10.0)))
@@ -869,21 +870,23 @@ class HarmonicSuggestionsTest {
         until("both on board") { HarmonicSuggestions.carbsLeft?.grams == 17.0 }
     }
 
-    @Test fun `carbs logged while a reading is worked out are on board after it`() {
+    @Test fun `carbs logged after a reading has read the store are on board after it`() {
         history = straight(150.0, 150.0)
         reading()
         later(5)
-        val held = CompletableDeferred<Unit>().also { hold = it }
+        val storeRead = CountDownLatch(1)
+        val goOn = CountDownLatch(1)
+        val reads = AtomicInteger()
+        whileStoreRead = { if (reads.incrementAndGet() == 1) { storeRead.countDown(); check(goOn.await(10, TimeUnit.SECONDS)) } }
         val before = workedOut.get()
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 150, Trend.FLAT)
-        until("the reading being worked out, from the store as it was") { workedOut.get() > before }
+        until("the store read without the carbs") { storeRead.count == 0L }
         log(12.0)
-        ShadowLooper.idleMainLooper()
-        hold = null
-        held.complete(Unit)
-        until("the logged carbs on board") { HarmonicSuggestions.carbsLeft == CarbsLeft(12.0, Instant.ofEpochMilli(now.toEpochMilli())) }
+        until("on board at once") { HarmonicSuggestions.carbsLeft?.grams == 12.0 }
+        goOn.countDown()
+        until("the reading worked out") { workedOut.get() > before }
         drawn()
-        assertEquals(12.0, HarmonicSuggestions.carbsLeft!!.grams, 0.0)
+        until("still on board") { HarmonicSuggestions.carbsLeft == CarbsLeft(12.0, Instant.ofEpochMilli(now.toEpochMilli())) }
     }
 
     @Test fun `a forecast that is not warmed up asks for no carbs`() {
