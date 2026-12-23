@@ -7,6 +7,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.shell.HarmonicApp
@@ -257,6 +259,20 @@ class TuningScreensTest {
         val night = "setting:basal_rate:0:0.85 lower"
         assertEquals(listOf("snooze $night", "restore $night", "done setting:basal_rate:840:1.1 lower"), tuning.writes)
         assertEquals(emptyList<String>(), insights.writes)
+    }
+
+    @Test
+    fun aRangeAndAnEstimateThatIsOneTooStandSideBySide() {
+        open(FakeInsights(Made.twoRatesAgree), FakeTuning(Made.everySource.copy(programmed = Made.twoRates)))
+        for ((setting, figures) in listOf("Overnight basal" to ("0.64 to 1.27" to "0.84 to 1.02"), "Carb ratio" to ("6.7 to 11.7" to "8.3 to 9.8"))) {
+            openPage(setting)
+            fun at(text: String) = rule.onNodeWithText(text, substring = true).getUnclippedBoundsInRoot()
+            val (range, estimate) = at(figures.first) to at(figures.second)
+            assertEquals(setting, range.top, estimate.top)
+            assertTrue(setting, estimate.left - range.right >= 11.dp)
+            assertEquals(setting, at("Estimate").right.value, estimate.right.value, 1f)
+            rule.onNodeWithContentDescription("Back").performClick()
+        }
     }
 
     @Test

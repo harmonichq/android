@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -34,10 +35,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.TextUnit
@@ -56,6 +61,7 @@ import com.harmonichq.ui.theme.HarmonicType
 import com.harmonichq.ui.tuning.CARB_RATIO
 import com.harmonichq.ui.tuning.CARB_RISE_TEST
 import com.harmonichq.ui.tuning.FAST_CARBS
+import kotlin.math.max
 
 // --- Pieces -------------------------------------------------------------------
 
@@ -67,13 +73,14 @@ private fun SettingTuning.printed(range: Estimate) = "${format(range.lo, decimal
 
 /** A figure with its unit after it in grey: "0.67 to 1.15 U/h". */
 @Composable
-private fun Figure(value: String, unit: String?, size: TextUnit, modifier: Modifier = Modifier) = Text(
-    buildAnnotatedString {
-        append(value)
-        if (unit != null) withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, color = HarmonicColors.Meta)) { append(" $unit") }
-    },
-    modifier, style = HarmonicType.Body.copy(fontSize = size, fontWeight = FontWeight.SemiBold),
-)
+private fun Figure(value: String, unit: String?, size: TextUnit, modifier: Modifier = Modifier) = Text(figure(value, unit), modifier, style = figureStyle(size))
+
+private fun figure(value: String, unit: String?) = buildAnnotatedString {
+    append(value)
+    if (unit != null) withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, color = HarmonicColors.Meta)) { append(" $unit") }
+}
+
+private fun figureStyle(size: TextUnit) = HarmonicType.Body.copy(fontSize = size, fontWeight = FontWeight.SemiBold)
 
 @Composable
 private fun NoData(size: TextUnit, modifier: Modifier = Modifier) =
@@ -196,17 +203,38 @@ fun SettingPage(
 /** The suggestion a page shows: the one with [subject] or, once that has gone, the first. */
 private fun SettingTuning.chosen(subject: String?) = suggestions.firstOrNull { it.subject == subject } ?: suggestions.firstOrNull()
 
+/** The range at one end and the estimate at the other, in the largest of [FIGURES] that leaves both on one line; one under the other, from the same edge, where none does. */
 @Composable
-private fun MeasuredFigures(s: SettingTuning, m: Measurement) = Ends {
-    Column {
-        Text(listOfNotNull("Measured", m.hours).joinToString(" "), style = Small)
-        if (m.range == null) NoData(22.sp) else Figure(s.printed(m.range), s.units, 22.sp)
+private fun MeasuredFigures(s: SettingTuning, m: Measurement) {
+    val measured = listOfNotNull("Measured", m.hours).joinToString(" ")
+    if (m.range == null) return Column {
+        Text(measured, style = Small)
+        NoData(FIGURES.first())
     }
-    if (m.range != null) Column(horizontalAlignment = Alignment.End) {
-        Text("Estimate", style = Small)
-        Figure(s.lowToHigh(m.measured).orEmpty(), m.range.margin?.let { "±${format(it, 0)} %" }, 22.sp)
+    val range = figure(s.printed(m.range), s.units)
+    val estimate = figure(s.lowToHigh(m.measured).orEmpty(), m.range.margin?.let { "±${format(it, 0)} %" })
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val room = constraints.maxWidth - with(LocalDensity.current) { 12.dp.roundToPx() }
+        fun wide(text: AnnotatedString, style: TextStyle) = measurer.measure(text, style, softWrap = false).size.width
+        val labels = listOf(measured, "Estimate").map { wide(AnnotatedString(it), Small) }
+        val size = FIGURES.firstOrNull { size -> max(labels[0], wide(range, figureStyle(size))) + max(labels[1], wide(estimate, figureStyle(size))) <= room }
+        val figures = @Composable { end: Alignment.Horizontal ->
+            Column {
+                Text(measured, style = Small)
+                Text(range, style = figureStyle(size ?: FIGURES.first()))
+            }
+            Column(horizontalAlignment = end) {
+                Text("Estimate", style = Small)
+                Text(estimate, style = figureStyle(size ?: FIGURES.first()))
+            }
+        }
+        if (size == null) Column { figures(Alignment.Start) } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { figures(Alignment.End) }
     }
 }
+
+/** A setting's page's figures, then a suggestion's, then a row's. */
+private val FIGURES = listOf(22.sp, 20.sp, 17.sp)
 
 /** Snooze, and Done as the screen's filled button. */
 @Composable

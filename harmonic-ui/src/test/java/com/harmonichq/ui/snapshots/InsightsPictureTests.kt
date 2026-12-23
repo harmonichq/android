@@ -97,6 +97,17 @@ class InsightsPictureTests {
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1_000)
     }
+    /** Several values on the pump: the range and the estimate both run from one figure to another, and stand side by side. */
+    @Test fun insights_overnightBasalTwoRates() = setting("Overnight basal", Made.twoRatesAgree, twoRates)
+    @Test fun insights_carbRatioTwoRatios() = setting("Carb ratio", Made.twoRatesAgree, twoRates)
+    @Test fun insights_correctionFactorTwoFactors() = setting("Correction factor", Made.twoRatesAgree, twoRates.copy(programmed = Made.twoRates.mapIndexed { i, s -> s.copy(correction = 44 + i * 2) }, suggestions = emptyList()))
+    @Test fun insights_tuningTwoRates() = tuning(Made.twoRatesAgree, twoRates)
+    @Test fun insights_overnightBasalTwoRatesLarge() { RuntimeEnvironment.setFontScale(1.6f); setting("Overnight basal", Made.twoRatesAgree, twoRates) }
+    @Test fun insights_carbRatioTwoRatiosLarge() { RuntimeEnvironment.setFontScale(1.6f); setting("Carb ratio", Made.twoRatesAgree, twoRates) }
+    @Test fun insights_correctionFactorLarge() { RuntimeEnvironment.setFontScale(1.6f); setting("Correction factor", Made.twoRatesAgree, twoRates) }
+    @Test fun insights_tuningTwoRatesLarge() { RuntimeEnvironment.setFontScale(1.6f); tuning(Made.twoRatesAgree, twoRates) }
+    private val twoRates = Made.everySource.copy(programmed = Made.twoRates)
+
     /** A setting's page with text at twice its size. */
     @Test fun insights_settingLargeText() { RuntimeEnvironment.setFontScale(2f); setting("Correction factor", Made.patternFirst, Made.everySource) }
     /** A source's readings, not counted. */

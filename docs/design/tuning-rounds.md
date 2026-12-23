@@ -420,6 +420,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **A counted night weighs as much as one carb-rise test.** (design)
   - **Nights never ask for more insulin by themselves.** A stronger correction factor is suggested only where the carb-rise tests alone, with the nights left out, suggest one too; and a carb ratio that asks for more insulin waits until those tests alone put the correction factor inside the Goal. Nights still count in the one band and can suggest a weaker factor. Its cost: a factor that is too weak is never corrected from nights alone; he needs carb-rise tests for that. (coordinator)
   - **An offer held back because the rate before midnight is another** has no word on the page. (design)
+- **2026-12-23, two ranges in a setting's first card,** after the owner saw them on his phone. Where the pump has several values, the estimate runs from one figure to another too, which the pictures do not show. Measured and Estimate still stand side by side, 12 dp apart or more: their figures take the largest of the app's 22, 20 and 17 sp that fits, both the same. Where none does, as with large text, Estimate stands under Measured, from the same edge. (design)
 
 ## Build order
 Four work packages, the fourth in two parts that do not depend on each other. Each is for one agent.
