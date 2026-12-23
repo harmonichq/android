@@ -108,17 +108,16 @@ internal object OvernightBasal {
 
     fun hours(d: Duration) = d.toMillis() / 3_600_000.0
 
-    /** What the pump gave [at] a time, [minute] of the day by its clock: the [programmed] rate, U/h, and whether it was a [temporary] rate or [stopped]. */
-    data class Basal(val at: Instant, val minute: Int, val programmed: Double, val temporary: Boolean, val stopped: Boolean)
+    /** What the pump gave [at] a time: the [programmed] rate, U/h, and whether it was a [temporary] rate, [stopped], or set [byControlIq]. */
+    data class Basal(val at: Instant, val programmed: Double, val temporary: Boolean, val stopped: Boolean, val byControlIq: Boolean)
 
-    /** The programmed rates from [from] to [until], and their mean; null with no record from before [from]. */
-    fun programmed(basal: List<Basal>, from: Instant, until: Instant): Pair<List<BasalFrom>, Double>? {
+    /** The programmed rates from [from] to [until], each from a minute after [midnight], and their mean; null with no record from before [from]. */
+    fun programmed(basal: List<Basal>, midnight: Instant, from: Instant, until: Instant): Pair<List<BasalFrom>, Double>? {
         val first = basal.lastOrNull { it.at <= from } ?: return null
         val after = basal.filter { it.at > from && it.at < until }
         val each = listOf(from to first.programmed) + after.map { it.at to it.programmed }
         val total = each.zip(each.drop(1).map { it.first } + until) { (at, rate), next -> rate * hours(Duration.between(at, next)) }.sum()
-        val start = Math.floorMod(first.minute + Duration.between(first.at, from).toMinutes().toInt(), DAY)
-        val rates = (listOf(BasalFrom(start, first.programmed)) + after.map { BasalFrom(it.minute, it.programmed) })
+        val rates = each.map { (at, rate) -> BasalFrom(Duration.between(midnight, at).toMinutes().toInt(), rate) }
         return rates.filterIndexed { i, r -> i == 0 || r.rate != rates[i - 1].rate } to total / hours(Duration.between(from, until))
     }
 
@@ -143,8 +142,16 @@ internal object OvernightBasal {
 
     private fun Reading.isOf(profile: PumpProfile): Boolean {
         val from = basal.firstOrNull()?.minute ?: return false
-        return (from until MORNING).all { m -> profile.basalRateAt(m)?.let { abs(it - basal.last { b -> b.minute <= m }.rate) < SAME } == true }
+        val until = min(MORNING, from + ((hours ?: return false) * 60).toInt())
+        fun measuredAt(minute: Int) = (basal.lastOrNull { it.minute <= minute } ?: basal.first()).rate
+        return from < until && (from until until).all { m ->
+            val now = profile.basalRateAt(m) ?: return false
+            (m - STAMPED_WITHIN..m + STAMPED_WITHIN).any { abs(now - measuredAt(it)) < SAME }
+        }
     }
+
+    /** A change of the rate is known from the pump's next basal record, one every five minutes: this many minutes with one missing. */
+    private const val STAMPED_WITHIN = 10
 
     /** The pump keeps thousandths. */
     private const val SAME = 0.0005

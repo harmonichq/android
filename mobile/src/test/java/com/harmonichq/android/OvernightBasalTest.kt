@@ -79,9 +79,39 @@ class OvernightBasalTest {
         assertFalse(OvernightBasal.holds(listOf(small, small), PumpProfile(listOf(segment(0, 0.85), segment(300, 0.9)))))
     }
 
+    @Test
+    fun `a night from midnight is one from minute 0, whatever the seconds of the pump's record before it`() {
+        val before = OvernightBasal.Basal(Instant.parse("2026-12-10T23:57:20Z"), 0.85, temporary = false, stopped = false, byControlIq = false)
+        val (rates, mean) = OvernightBasal.programmed(listOf(before), midnight, midnight, morning)!!
+        assertEquals(listOf(BasalFrom(0, 0.85)), rates)
+        assertEquals(0.85, mean, 1e-9)
+        val night = reading(1.0).copy(basal = rates)
+        assertTrue(OvernightBasal.holds(listOf(night, night), PumpProfile(listOf(segment(0, 0.85)))))
+        assertFalse("another rate since", OvernightBasal.holds(listOf(night, night), PumpProfile(listOf(segment(0, 0.95)))))
+    }
+
+    @Test
+    fun `a night that begins at 6 AM or later measured nothing of the profile`() {
+        val late = reading(1.0).copy(basal = listOf(BasalFrom(1439, 0.85)))
+        assertFalse(OvernightBasal.holds(listOf(late, late), PumpProfile(listOf(segment(0, 0.85)))))
+    }
+
+    @Test
+    fun `a change of the rate is the profile's though the pump's record of it comes minutes later`() {
+        fun at(minute: Int) = Instant.parse("2026-12-11T00:00:40Z") + Duration.ofMinutes(minute - 1L)
+        fun record(minute: Int, rate: Double) = OvernightBasal.Basal(at(minute), rate, temporary = false, stopped = false, byControlIq = false)
+        val (rates, _) = OvernightBasal.programmed(listOf(record(-3, 0.85), record(60, 0.85), record(185, 1.05)), midnight, midnight, morning)!!
+        val night = reading(1.0).copy(basal = rates)
+        fun holds(vararg s: ProfileSegment) = OvernightBasal.holds(listOf(night, night), PumpProfile(s.toList()))
+        assertTrue(holds(segment(0, 0.85), segment(180, 1.05)))
+        assertFalse("the second changed since", holds(segment(0, 0.85), segment(180, 0.95)))
+        assertFalse("it begins at another hour since", holds(segment(0, 0.85), segment(210, 1.05)))
+        assertFalse("one rate now", holds(segment(0, 0.85)))
+    }
+
     private fun segment(start: Int, rate: Double) = ProfileSegment(start, rate, 40.0, 10.0, 110.0)
     private fun reading(drift: Double) = Reading(
         ReadingSource.OVERNIGHT_BASAL_ROUND, TuningSetting.OVERNIGHT_BASAL, drift, ReadingUnit.MGDL_PER_HOUR, 1.0, midnight,
-        basal = listOf(BasalFrom(0, 0.85)), basalRate = 0.85, correctionFactor = 40.0,
+        hours = 6.0, basal = listOf(BasalFrom(0, 0.85)), basalRate = 0.85, correctionFactor = 40.0,
     )
 }

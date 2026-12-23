@@ -66,7 +66,6 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
-import java.time.ZoneOffset
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import com.harmonichq.bolus.ControlX2PumpLink as BolusPump
@@ -256,6 +255,10 @@ class OvernightBasalRound internal constructor(
         return OvernightBasal.night(now, LocalDateTime.ofInstant(now + ahead, clock.zone), pump.schedules ?: return null)
     }
 
+    /** Whether the offer is over for [tonight]: he turned it down or took it, or a suggested bolus was delivered since bedtime began. */
+    private suspend fun over(tonight: OvernightBasal.Night, now: Instant) = prefs.getString(OVER, null) == tonight.evening.toString() ||
+        withContext(Dispatchers.IO) { outside.delivered() }.any { it >= tonight.opens && it <= now }
+
     private fun anotherRound() = outside.otherRound() || rounds.record.value.running != null
 
     private suspend fun startCheck(): StartCheck {
@@ -290,7 +293,8 @@ class OvernightBasalRound internal constructor(
             onBoard != null && onBoard > CarbRise.MAX_ON_BOARD -> InTheWay.onBoard(onBoard)
             outside.preBolusPending() != false -> InTheWay("Pre-bolus", "Pending")
             tonight == null -> InTheWay("Bedtime", "Unknown")
-            now !in tonight.opens..tonight.closes -> InTheWay("Bedtime", "Over")
+            now !in tonight.opens..tonight.closes || over(tonight, now) -> InTheWay("Bedtime", "Over")
+            !asks -> InTheWay("Ask to test at bedtime", "Off")
             !notificationsOn() -> InTheWay.NotificationsOff
             else -> lastCarbsInTheWay(now)
         }
@@ -321,8 +325,8 @@ class OvernightBasalRound internal constructor(
         if (!asks) return false
         if (outside.app.connected()) pump.askSchedules()
         val tonight = tonight(now)?.takeIf { now in it.opens..it.closes } ?: return false
-        if (night?.onlyWatched == false || anotherRound() || prefs.getString(OVER, null) == tonight.evening.toString()) return false
-        if (withContext(Dispatchers.IO) { outside.delivered() }.any { it >= tonight.opens && it <= now }) { notTonight(); return false }
+        if (night?.onlyWatched == false || anotherRound()) return false
+        if (over(tonight, now)) { notTonight(); return false }
         if (outside.app.connected()) pump.askLowAlert()
         val onBoard = outside.app.onBoard() ?: return false
         return inTheWay(onBoard) == null
@@ -440,9 +444,11 @@ class OvernightBasalRound internal constructor(
         if (!round.unconfirmed.isNullOrEmpty()) return Found(spoiled = Verdict.Spoiled(SpoiledBy.CONTROL_IQ_UNCONFIRMED))
         if (round.missing.isNotEmpty()) return Found(spoiled = Verdict.Spoiled(SpoiledBy.HISTORY_MISSING))
         val basal = outside.basal(minOf(round.since, from), until)
-        val (rates, mean) = OvernightBasal.programmed(basal, from, until) ?: return Found(spoiled = Verdict.Spoiled(SpoiledBy.HISTORY_MISSING))
+        val (rates, mean) = OvernightBasal.programmed(basal, n.midnight, from, until) ?: return Found(spoiled = Verdict.Spoiled(SpoiledBy.HISTORY_MISSING))
         if (basal.any { it.temporary }) return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL))
-        if (basal.any { it.stopped }) return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.BASAL_STOPPED))
+        // Until he has turned Control-IQ off, it may stop the basal itself.
+        val asItBegan = basal.lastOrNull { it.at <= round.startedAt }
+        if (basal.any { it.stopped && (it.at > round.startedAt || it === asItBegan && !it.byControlIq) }) return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.BASAL_STOPPED))
         val drift = when (val o = OvernightBasal.outcome(points, from, until)) {
             is OvernightBasal.Outcome.Drift -> o.perHour
             OvernightBasal.Outcome.NotSteady -> return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.NOT_STEADY))
@@ -686,7 +692,7 @@ class OvernightBasalRound internal constructor(
         })
         .putOpt("onAlertedAt", n.onAlertedAt?.toEpochMilli()).put("dismissed", n.dismissed).put("reportShown", n.reportShown).put("backOn", n.backOn)
 
-    private fun read(): Night? = file.takeIf { it.exists() }?.let { f ->
+    private fun read(): Night? = if (!file.exists()) lost { it.ending == null } else file.let { f ->
         runCatching {
             val o = JSONObject(f.readText())
             fun time(name: String) = if (o.has(name)) Instant.ofEpochMilli(o.getLong(name)) else null
@@ -702,8 +708,17 @@ class OvernightBasalRound internal constructor(
                 },
                 time("onAlertedAt"), o.getBoolean("dismissed"), o.getBoolean("reportShown"), o.getBoolean("backOn"),
             )
-        }.onFailure { Timber.e(it, "OvernightBasalRound: the running night could not be read") }.getOrNull()
+        }.onFailure { Timber.e(it, "OvernightBasalRound: the running night could not be read") }
+            .getOrElse { lost { r -> r.ending == null || r.verdict == null && r.ending.at > r.startedAt } }
     }
+
+    /** The night of the last round there is, when it [stands] and [file] does not have it. Its step 1 is behind it. */
+    private fun lost(stands: (Round) -> Boolean): Night? =
+        rounds.record.value.rounds.lastOrNull { it.kind == RoundKind.OVERNIGHT_BASAL }?.takeIf(stands)?.let { r ->
+            val clock = outside.pumpClock()
+            val that = OvernightBasal.night(r.since, LocalDateTime.ofInstant(r.since + (clock.aheadOfPhone(r.since) ?: Duration.ZERO), clock.zone), emptyList())
+            Night(r.since, that.midnight, that.morning, offAlerted = true, roundId = r.id)
+        }
 
     companion object {
         /** On the intent that opens the app with the start panel up. */
@@ -768,8 +783,9 @@ class OvernightBasalRound internal constructor(
             val all = items.zip(HarmonicData.pumpClock(app).inSequence(items.map { it.pumpTimeSec }, Instant.now())).mapNotNull { (item, dated) ->
                 val log = item.parse() as? BasalDeliveryHistoryLog ?: return@mapNotNull null
                 OvernightBasal.Basal(
-                    dated?.at ?: return@mapNotNull null, LocalDateTime.ofEpochSecond(item.pumpTimeSec, 0, ZoneOffset.UTC).let { it.hour * 60 + it.minute }, log.profileBasalRate / 1000.0,
+                    dated?.at ?: return@mapNotNull null, log.profileBasalRate / 1000.0,
                     temporary = log.commandedRateSource in TEMPORARY, stopped = log.commandedRateSource == SUSPENDED || log.commandedRate == 0 && log.profileBasalRate > 0,
+                    byControlIq = log.commandedRateSource in CONTROL_IQ,
                 )
             }
             return listOfNotNull(all.lastOrNull { it.at <= from }) + all.filter { it.at > from && it.at <= until }
@@ -791,5 +807,6 @@ class OvernightBasalRound internal constructor(
         /** What the pump says drives the basal: 0 suspended, 1 the profile, 2 a temporary rate, 3 Control-IQ, 4 Control-IQ over a temporary rate. */
         private const val SUSPENDED = 0
         private val TEMPORARY = setOf(2, 4)
+        private val CONTROL_IQ = setOf(3, 4)
     }
 }

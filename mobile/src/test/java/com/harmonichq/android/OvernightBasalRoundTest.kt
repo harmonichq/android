@@ -102,6 +102,8 @@ class OvernightBasalRoundTest {
     /** The rate programmed, and what drives it: 1 the profile. */
     private var rate = 850
     private var source = 1
+    /** What it gives, when that is not the rate programmed. */
+    private var given: Int? = null
 
     private lateinit var controlIq: ControlIqWatch
     private lateinit var rounds: TuningRounds
@@ -122,6 +124,7 @@ class OvernightBasalRoundTest {
         SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(app), null).use {
             it.execSQL("create table carb_entries (id integer primary key, t text not null, grams real, certainty text not null, source text not null, note text, created_at text not null)")
         }
+        app.getSharedPreferences("harmonic-tuning", 0).edit().putBoolean("ask at bedtime", true).commit()
         basal()
         newProcess()
         answers()
@@ -194,7 +197,7 @@ class OvernightBasalRoundTest {
     /** The pump's basal record, one every five minutes. */
     private fun basal() = ByteArray(26).let { b ->
         fun put(i: Int, v: Long, n: Int) = repeat(n) { b[i + it] = (v shr (8 * it)).toByte() }
-        put(0, 279, 2); put(2, pumpTime(now), 4); put(6, seq, 4); put(10, source.toLong(), 2); put(14, if (source == 0) 0 else rate.toLong(), 2); put(16, rate.toLong(), 2)
+        put(0, 279, 2); put(2, pumpTime(now), 4); put(6, seq, 4); put(10, source.toLong(), 2); put(14, if (source == 0) 0 else (given ?: rate).toLong(), 2); put(16, rate.toLong(), 2)
         keep(HistoryLogItem(seq, SID, 279, b, pumpTime(now), LocalDateTime.now(), LocalDateTime.now())); seq++
     }
 
@@ -334,7 +337,7 @@ class OvernightBasalRoundTest {
 
     @Test
     fun `it is not offered while the switch is off, or the pump never said when he sleeps`() {
-        look()
+        did { night.askAtBedtime(false) }
         assertNull(offer)
         assertTrue("nor is the pump asked anything", asked.isEmpty())
         app.getSharedPreferences("harmonic-tuning", 0).edit().remove("sleep schedules").commit()
@@ -425,11 +428,30 @@ class OvernightBasalRoundTest {
         blocked(InTheWay("No reading"), { now += Duration.ofMinutes(40) }, { now -= Duration.ofMinutes(40) })
         blocked(InTheWay("Low alert", "Unknown"), { now += Duration.ofMinutes(12); reads(118) }, { readings.removeLast(); now -= Duration.ofMinutes(12) })
         blocked(InTheWay("Bedtime", "Over"), { now = at(0, 1); reads(118); answers(); lowAlert() }, { readings.removeLast(); now = at(22, 32); lowAlert(); answers() })
+        blocked(InTheWay("Ask to test at bedtime", "Off"), { did { night.askAtBedtime(false) } }, { asks() })
         blocked(InTheWay("Notifications off"), { shadowOf(manager).setNotificationsEnabled(false) }, { shadowOf(manager).setNotificationsEnabled(true) })
         onBoard = null
         assertFalse(start())
         onBoard = 0.0; otherRound = true
         assertFalse(start())
+    }
+
+    @Test
+    fun `what ends the offer while the start panel is open darkens its Start`() {
+        fun ends(how: () -> Unit) {
+            asks()
+            assertNotNull(offer)
+            assertNull(inTheWay())
+            how()
+            assertFalse("at the tap, before anything looked again", start())
+            assertEquals(InTheWay("Bedtime", "Over"), night.state.check!!.inTheWay)
+            look()
+            assertNull(card)
+            again()
+        }
+        ends { delivered = listOf(now) }
+        delivered = emptyList()
+        ends { did(night::dismissOffer) }
     }
 
     // The steps
@@ -793,9 +815,19 @@ class OvernightBasalRoundTest {
     fun `a restart while the pump is asked, or watched, changes nothing`() {
         assertTrue(start()); rang(); pumpSays = null
         did(night::end)
-        newProcess(); now += Duration.ofSeconds(10); look()
+        now += Duration.ofSeconds(4); newProcess(); look()
+        assertNull("the pump still has a moment", card); assertNull(round)
+        assertTrue(night.pausesBoluses)
+        assertEquals("the phone wakes for its end", now + Duration.ofSeconds(6), woken())
+        now += Duration.ofSeconds(6); look()
         assertEquals(ControlIq.Unknown, card!!.controlIq)
         assertTrue(rang())
+        again()
+        assertTrue(start()); rang(); pumpSays = null
+        did(night::end)
+        now += Duration.ofSeconds(4); newProcess(); pumpSays = true; answers(); look()
+        gone()
+        assertFalse("it said on in time", night.pausesBoluses)
         again()
         assertTrue(start()); rang(); did(night::end); gone()
         newProcess(); gone()
@@ -811,7 +843,9 @@ class OvernightBasalRoundTest {
         gone()
         again()
         assertTrue(start()); did(night::end); gone()
-        assertTrue("one of its own", start())
+        assertFalse("once a night", start())
+        pumpSays = null; evening = evening.plusDays(1); now = at(22, 32); reads(118); lowAlert(); look(); gone()
+        assertTrue("one of its own, the next night", start())
         turns(controlIqOn = false)
         assertEquals(OvernightStep.Morning, card!!.step)
     }
@@ -823,6 +857,52 @@ class OvernightBasalRoundTest {
         newProcess(); answers(); look()
         assertNull(report)
         silent()
+    }
+
+    @Test
+    fun `a night's own file that is lost or cannot be read is made again from its round`() {
+        fun without(spoil: (File) -> Unit) { spoil(OvernightBasalRound.file(app)); newProcess(); answers(); look() }
+        val broken = { f: File -> f.writeText("{\"startedAt\":") }
+        waiting(); until(at(1, 5)); rang()
+        without(broken)
+        assertEquals("1 of 6 h", card!!.progress!!.substringBefore(" ·"))
+        assertTrue(night.pausesBoluses)
+        without { it.delete() }
+        assertEquals(OvernightStep.Morning, card!!.step)
+        until(at(6, 5)); fetch()
+        without(broken)
+        silent()
+        assertEquals(6, report!!.measured!!.hours)
+        did { night.save(false) }; turns(controlIqOn = true)
+        assertNull(card)
+        // It stands in the way of nothing after.
+        without { it.delete() }
+        assertNull(report)
+        evening = evening.plusDays(1); now = at(22, 32); reads(118); answers(); lowAlert(); look()
+        assertNotNull("the next offer", offer)
+        // Nor does one that was over before it began, with no file.
+        assertTrue(start()); did(night::end)
+        without(broken)
+        gone()
+    }
+
+    @Test
+    fun `it looks by itself at each reading, and at what the pump says`() {
+        assertTrue(start()); rang()
+        val following = CoroutineScope(Dispatchers.Main).launch { night.follow() }
+        fun waits(what: String, holds: () -> Boolean) {
+            val end = System.nanoTime() + 10_000_000_000
+            while (!holds()) { check(System.nanoTime() < end) { "never: $what" }; ShadowLooper.idleMainLooper(); Thread.sleep(1) }
+        }
+        try {
+            now += Duration.ofMinutes(1); pumpSays = false; answers()
+            night.onPumpMessage(ControlIQInfoV2Response(false, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0))
+            waits("Control-IQ off") { card?.step == OvernightStep.Morning }
+            now = at(6, 1); answers(); reads(118)
+            waits("6 AM") { card?.step == OvernightStep.ControlIqOn }
+        } finally {
+            following.cancel()
+        }
     }
 
     @Test
@@ -892,6 +972,14 @@ class OvernightBasalRoundTest {
         again()
         during(0, at(2))
         assertEquals("Basal stopped" to null, spoiled())
+        // At step 1 Control-IQ is on, and may stop it itself.
+        fun atStep1(then: () -> Unit) { again(); assertTrue(start()); then(); turns(controlIqOn = false); source = 1; given = null; until(at(6, 5)); fetch() }
+        atStep1 { source = 3; given = 0; five(118) }
+        assertNotNull("by Control-IQ, until it was off", report!!.measured)
+        atStep1 { source = 0; five(118) }
+        assertEquals("by him, and still so as it began", "Basal stopped" to null, spoiled())
+        atStep1 { source = 2; five(118); source = 1; five(118) }
+        assertEquals("a temporary rate then does spoil it", "Temporary basal" to null, spoiled())
     }
 
     @Test
