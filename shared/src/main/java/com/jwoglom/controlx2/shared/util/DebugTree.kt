@@ -8,6 +8,12 @@ import java.io.RandomAccessFile
 import java.time.Instant
 
 const val failedForCharacteristicMsg = "writeCharacteristic failed for characteristic: "
+
+/** Harmonic (#309): where PumpX2 logs the pairing code and the keys made from it: as it pairs, with every message, and in the error for a damaged reply, whose key is raw bytes. */
+private val pairingSecrets = Regex("((?:authentication_?key|derived_?secret|nonce[0-9]?|pairingcode)=|PUMP-PAIR\\(LONG_16CHAR, |validate\\()[^\\s,)]+|(authkey=)[\\s\\S]*?(?=\\n\\tat |$)", RegexOption.IGNORE_CASE)
+
+private fun withoutPairingSecrets(text: String) = text.replace(pairingSecrets) { "${it.groupValues[1]}${it.groupValues[2]}[removed]" }
+
 class DebugTree(
     val prefix: String,
     val context: Context,
@@ -46,20 +52,23 @@ class DebugTree(
         }
     }
     override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+        @Suppress("NAME_SHADOWING")
+        val message = withoutPairingSecrets(message) // Harmonic (#309)
         // HACK: a bug in timber / Android 13 does not properly notify for characteristic write failures
         if (tag == "BluetoothPeripheral") {
             if (message.startsWith(failedForCharacteristicMsg)) {
                 writeCharacteristicFailedCallback(message.removePrefix(failedForCharacteristicMsg).trim())
             }
         }
+        val thrown = t?.let { withoutPairingSecrets(it.toString()) }
         super.log(priority, "CX2:${prefix}:$tag", message, t)
         tag?.let {
             val isPumpx2Tag = it.startsWith("L:")
             if (shouldLog(priority, it) || isPumpx2Tag) {
-                appendLogLine("${Instant.now()},$prefix,$tag,$priority,$message,$t\n")
+                appendLogLine("${Instant.now()},$prefix,$tag,$priority,$message,$thrown\n")
             }
             if (isPumpx2Tag) {
-                appendLogLine("${Instant.now()},$prefix,$tag,$priority,$message,$t\n", pumpx2LogFile)
+                appendLogLine("${Instant.now()},$prefix,$tag,$priority,$message,$thrown\n", pumpx2LogFile)
             }
         }
     }

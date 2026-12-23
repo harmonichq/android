@@ -47,6 +47,24 @@ class DebugLogFileTest {
         assertTrue(pumpx2Log.readText().contains(",L:Messages,${Log.DEBUG},from the pump,"))
     }
 
+    // Harmonic (#309): what PumpX2 logs as it pairs, with made-up values.
+    @Test fun thePairingCodeIsLeftOut() {
+        Timber.tag("TandemPump").i("PUMP-PAIR(LONG_16CHAR, aaaa-bbbb-cccc-dddd)")
+        Timber.tag("L:TandemPump").i("PUMP-PAIR(SHORT_6CHAR, CONFIRM, pairingCode=000111, derivedSecret=00ff00ff)")
+        Timber.tag("L:PumpStateSupplier").d("DETERMINE-PUMP-AUTH-KEY-LINE PUMP_AUTHENTICATION_KEY=000111 PUMP_JPAKE=NULL")
+        Timber.tag("L:PumpStateSupplier").d("DETERMINE-PUMP-AUTH-KEY-LINE PUMP_AUTHENTICATION_KEY=00ff00ff PUMP_JPAKE_DERIVED_SECRET=00ff00ff PUMP_JPAKE_SERVER_NONCE=00ff00ff")
+        Timber.tag("L:Packetize").d("using authenticationKey=00ff00ff pumpTimeSinceReset=12345")
+        Timber.tag("L:JpakeAuthBuilder").w("derivedSecret=00ff00ff")
+        Timber.tag("L:Message").d("validate(00ff00ff) messageData: 0102")
+        assertTrue("the rest of the line stays", log.readText().contains("using authenticationKey=[removed] pumpTimeSinceReset=12345"))
+        Timber.tag("L:TandemBluetoothHandler").e(IllegalStateException("CRC validation failed for: 0102 authKey=000111 a, b\n00ff00ff"), "Unable to parse pump response message")
+        assertTrue("where it failed stays", log.readText().contains("DebugLogFileTest.thePairingCodeIsLeftOut"))
+        for (text in listOf(log.readText(), pumpx2Log.readText())) {
+            assertTrue(text.contains("pairingCode=[removed], derivedSecret=[removed])"))
+            for (secret in listOf("aaaa", "000111", "00ff00ff")) assertFalse(text.contains(secret))
+        }
+    }
+
     @Test fun aFileCutToItsCapKeepsTakingLines() {
         Timber.tag("CommService").w("x".repeat(cap))
         assertEquals(cap.toLong(), log.length())

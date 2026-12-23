@@ -27,13 +27,15 @@ A phone app for a Tandem t:slim X2 running Control-IQ. Live glucose, bolusing fr
 
 **Bolus from your phone.** The pump's calculator and Harmonic's own figure sit side by side before you confirm. Pre-bolus doses the correction early and finishes at the meal.
 
-**Glucose that keeps arriving.** Readings come from the pump, from a Dexcom G7 read directly, or from Dexcom Share, whichever has the newest.
+**Glucose that keeps arriving.** Readings come from the pump. When it is late or out of reach, the phone reads a paired Dexcom G7 directly, and only then, to save battery. Dexcom Share covers when the sensor cannot be read.
 
-**Your history, on the phone.** Day shows every bolus and basal change against glucose. Insights ranks recurring patterns. Overview gives time in range, GMI and a glucose profile over 14, 30 and 90 days. All of it is worked out on the phone.
+**Your history, on the phone.** Day shows every bolus and basal change against glucose. Overview gives time in range, GMI and a glucose profile over 14, 30 and 90 days. All of it is worked out on the phone.
+
+**What keeps happening, and which settings to change.** Insights ranks recurring patterns. Tuning measures your basal, carb ratio and correction factor by time of day and suggests changes, which you enter on the pump yourself. [Insights →](https://harmonichq.github.io/android/insights.html) · [Tuning →](https://harmonichq.github.io/android/tuning.html)
 
 ## Docs
 
-[The app](https://harmonichq.github.io/android/screens.html) · [How it works](https://harmonichq.github.io/android/how-it-works.html) · [The forecast](https://harmonichq.github.io/android/forecast.html) · [Suggestions](https://harmonichq.github.io/android/suggestions.html) · [Safety](https://harmonichq.github.io/android/safety.html) · [Build and install](https://harmonichq.github.io/android/build.html)
+[The app](https://harmonichq.github.io/android/screens.html) · [How it works](https://harmonichq.github.io/android/how-it-works.html) · [The forecast](https://harmonichq.github.io/android/forecast.html) · [Suggestions](https://harmonichq.github.io/android/suggestions.html) · [Insights](https://harmonichq.github.io/android/insights.html) · [Tuning](https://harmonichq.github.io/android/tuning.html) · [Safety](https://harmonichq.github.io/android/safety.html) · [Build and install](https://harmonichq.github.io/android/build.html)
 
 The pictures are drawn by the app's own screens from real pump and sensor history, with the dates changed.
 

@@ -5,7 +5,7 @@ nav_order: 5
 
 # Suggestions
 
-At each reading Harmonic works out three things from its [forecast]({% link forecast.md %}): carbs on board, whether carbs are needed, and a bolus to suggest. None of them can dose. Only a tap on Deliver sends insulin.
+At each reading Harmonic works out three things from its [forecast]({{ site.baseurl }}{% link forecast.md %}): carbs on board, whether carbs are needed, and a bolus to suggest. None of them can dose. Only a tap on Deliver sends insulin.
 
 ## The bolus rule
 
@@ -26,7 +26,7 @@ Steps 2 to 5 follow OpenAPS oref0's microbolus sizing. Halving means each sugges
 
 $$ \frac{179 - 110}{36} - 1.41 = 0.52\ \text{U still needed} $$
 
-Half of that is 0.26 U, which rounds down to 0.25 U.
+The app works with unrounded figures, so the numbers as printed give 0.51. Half of 0.52 is 0.26 U, which rounds down to 0.25 U.
 
 <div class="screens" markdown="0">
 {% include screen.html file="RealMomentPictureTests/now_suggested.png" alt="A suggested bolus" %}
@@ -47,7 +47,7 @@ The first of these that holds stops the suggestion:
 
 The low threshold is $$\text{target} - 0.5 \times (\text{target} - 40)$$: 75 mg/dL for a target of 110.
 
-Nothing is worked out at all while the pump is not connected, a bolus is running or unanswered, a pre-bolus is pending, or the forecast is still warming up.
+Nothing is worked out at all while the pump is not connected, a bolus is running or unanswered, a pre-bolus is pending, or the forecast is still warming up. While a [tuning test]({{ site.baseurl }}{% link tuning.md %}#the-tests) runs, no bolus is suggested, but Carbs needed still is.
 
 ## The insulin curve
 

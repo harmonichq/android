@@ -71,7 +71,8 @@ Decided 2026-12-17. Connor: "Shouldn't we just treat it like a framework that we
 - `mobile/src/main/java/com/jwoglom/controlx2/presentation/**` (the phone screens);
 - `wear/**` (the watch app and its complications);
 - `mobile/src/main/res/xml/shortcuts.xml` and the shortcut strings;
-- `mobile/src/test/snapshots/**` and the tests of the removed screens.
+- `mobile/src/test/snapshots/**` and the tests of the removed screens;
+- `mobile/src/main/java/com/jwoglom/controlx2/util/AppVersionCheck.kt` and `VolleyQueue.kt` (its update check, #309).
 
 Check each such conflict for a change to a piece that was moved out (the pairing stages in `PumpSetup.kt`, the status reads in `Dashboard.kt`, the calculator calls in `BolusWindow.kt`, the error rule in `PumpSetupStageDescription.kt`) and copy it to the piece's new home by hand. `DataStore.kt` and `ShouldLogToFile.kt` were moved whole, so Git follows them.
 

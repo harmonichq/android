@@ -54,7 +54,7 @@ class BackupRulesTest {
         // The activity's and the service's logs (setupTimber), and the copy each is trimmed through.
         listOf("MUA", "MUA-pumpx2L", "MWC", "MWC-pumpx2L").flatMap { listOf(file("debugLog-$it.txt"), file("debugLog-$it.txt.tmp")) } +
         // Android keeps a preferences file as .bak while it writes the new one.
-        listOf("harmonic-glucose-mark", "LocalStateSyncBus", "MobileClientState").flatMap { listOf(preferences(it), File(preferences(it).path + ".bak")) }
+        listOf("harmonic-glucose-mark", "LocalStateSyncBus", "MobileClientState", "harmonic-asked").flatMap { listOf(preferences(it), File(preferences(it).path + ".bak")) }
 
     /** One in every other place Android looks, none of them written by the app today. */
     private val elsewhere = listOf(

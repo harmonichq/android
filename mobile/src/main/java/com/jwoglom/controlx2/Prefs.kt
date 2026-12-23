@@ -157,17 +157,6 @@ class Prefs(val context: Context) {
     }
 
     /**
-     * Sends basic application version telemetry to the server and enables automatic update checks.
-     */
-    fun checkForUpdates(): Boolean {
-        return prefs().getBoolean("check-for-updates", true)
-    }
-
-    fun setCheckForUpdates(b: Boolean) {
-        prefs().edit().putBoolean("check-for-updates", b).commit()
-    }
-
-    /**
      * The current pumpSid for use when initializing the database ViewModel
      */
     fun currentPumpSid(): Int {

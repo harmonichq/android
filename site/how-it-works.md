@@ -5,7 +5,7 @@ nav_order: 3
 
 # How it works
 
-Harmonic is a fork of [ControlX2](https://github.com/jwoglom/controlX2). ControlX2 supplies the pump connection, built on [PumpX2](https://github.com/jwoglom/pumpx2). Harmonic supplies the screens, the glucose sources, the forecast, the suggestions and the history engine.
+Harmonic is a fork of [ControlX2](https://github.com/jwoglom/controlX2), which supplies the pump connection, built on [PumpX2](https://github.com/jwoglom/pumpx2). Harmonic supplies the screens, the glucose sources, the forecast, the suggestions and the history engine.
 
 ```mermaid
 flowchart TD
@@ -18,8 +18,11 @@ flowchart TD
   history --> forecast
   forecast --> rules[Suggestion rules]
   rules --> now[Now and notifications]
+  service --> tests[Tuning tests]
   history --> engine[History engine]
+  carbs[Carbs you log] --> engine
   engine --> tabs[Day, Insights, Overview]
+  tests --> tabs
   now -->|your tap on Deliver| bolus[Bolus layer]
   bolus --> service
 ```
@@ -33,8 +36,12 @@ Every bolus goes through one layer, whichever screen asked for it. That layer se
 ## Where glucose comes from
 
 1. **The pump.** The phone asks for the pump's reading just after each one is due.
-2. **The sensor.** If the pump's reading is two minutes late and a G7 is paired, the phone reads the sensor directly. With no pump connected it reads the sensor at each reading.
+2. **The sensor.** If the pump's reading is two minutes late and a G7 is paired, the phone reads the sensor directly. It answers at its next five-minute wake, so the reading can take a few minutes more. With no pump connected it reads the sensor at each reading.
 3. **Dexcom Share.** If the sensor cannot be asked or its last read missed, the phone asks Share.
+
+**The sensor is read only when it is needed, to save the phone's battery.** The phone already holds a Bluetooth link to the pump, and the pump already gets every sensor reading, so taking them from the pump costs little. Pairing a G7 does not open a second constant link. When a reading is needed, the phone finds the sensor, takes the reading and hangs up. While the pump delivers on time, neither the sensor nor Share is asked, and when the pump comes back the sensor reads stop.
+
+One read also fills in readings missed in the last 24 hours. A sensor that cannot be found is tried less and less often.
 
 A reading seen by two sources is kept once. The G7 sign-on is ported from [xDrip+](https://github.com/NightscoutFoundation/xDrip), which is why the app is GPLv3.
 
@@ -42,16 +49,20 @@ A reading seen by two sources is kept once. The G7 sign-on is ported from [xDrip
 
 1. The phone asks the pump for its insulin on board, last bolus, clock, Control-IQ mode and whether a bolus is running.
 2. It builds the last 12 hours of readings, boluses, basal and carbs from the pump's history.
-3. The [forecast model]({% link forecast.md %}) runs over those 12 hours and gives a line from 5 to 120 minutes ahead.
-4. [Carbs needed]({% link suggestions.md %}#carbs-needed) is worked out from the line.
-5. If no carbs are needed, the [bolus rule]({% link suggestions.md %}#the-bolus-rule) runs.
+3. The [forecast model]({{ site.baseurl }}{% link forecast.md %}) runs over those 12 hours and gives a line from 5 to 120 minutes ahead.
+4. [Carbs needed]({{ site.baseurl }}{% link suggestions.md %}#carbs-needed) is worked out from the line.
+5. If no carbs are needed, the [bolus rule]({{ site.baseurl }}{% link suggestions.md %}#the-bolus-rule) runs.
 6. Now shows the answer, and a notification alerts if a suggestion or a carb request starts.
 
 An answer is good for ten minutes after its reading. After that the card goes and Deliver sends nothing.
 
 ## History on the phone
 
-Day, Insights and Overview come from Harmonic's analysis engine, the same Python code that runs the Harmonic website. It runs inside the app through Chaquopy, over a SQLite store on the phone, with no server. Finished days are worked out once and kept.
+Day, [Insights]({{ site.baseurl }}{% link insights.md %}), [Tuning]({{ site.baseurl }}{% link tuning.md %}) and Overview come from the app's history engine. It is written in Python and runs inside the app through Chaquopy, over a SQLite store on the phone, with no server.
+
+It works only while Harmonic is on screen. A finished day is worked out once and kept, and Insights and Tuning are worked out once a day. Your logged carbs, your answers on Day, and what the pump's settings were over time sit in the same store.
+
+Test results are kept beside it. [Tuning]({{ site.baseurl }}{% link tuning.md %}#the-tests) puts the two together.
 
 Pump history can also be uploaded to your Tandem Source account from Settings. It is off until you sign in.
 

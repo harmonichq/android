@@ -67,8 +67,15 @@ class StatusNotification(
             .setSilent(true)
             .setLocalOnly(true)
             .setOngoing(true)
+            .setGroup(StandsAlone.group(ID))
             .build()
     }
+
+    /** Call it each time the service has posted [notification]: it keeps Android from folding it with a suggestion. */
+    fun posted(notification: Notification) = StandsAlone.summary(context, ID, CHANNEL, notification.contentIntent)
+
+    /** Call it when the service ends, which takes its notification away. */
+    fun ended() = StandsAlone.cancelSummary(context, ID)
 
     // The last charts and sparklines drawn, both themes', and what they show: reused while that is unchanged, so
     // an On board or connection change, or the theme changing, posts without drawing them.
@@ -98,11 +105,11 @@ class StatusNotification(
     fun onAllowed(repost: () -> Unit): () -> Unit {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (!intent.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, true)) repost()
+                if (intent.action == ALLOWED || !intent.getBooleanExtra(NotificationManager.EXTRA_BLOCKED_STATE, true)) repost()
             }
         }
         ContextCompat.registerReceiver(
-            context, receiver, IntentFilter(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+            context, receiver, IntentFilter(NotificationManager.ACTION_APP_BLOCK_STATE_CHANGED).apply { addAction(ALLOWED) }, ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         return { context.unregisterReceiver(receiver) }
     }
@@ -163,5 +170,9 @@ class StatusNotification(
         /** The low-importance channel it was on before the chart (#137). */
         private const val LOW_CHANNEL = "harmonic-status"
         private const val DISMISSED = "com.harmonichq.android.STANDING_NOTIFICATION_DISMISSED"
+        private const val ALLOWED = "com.harmonichq.android.NOTIFICATIONS_ALLOWED"
+
+        /** Call it when notifications are allowed in Android's prompt, which Android tells no running service of (#309). */
+        fun nowAllowed(context: Context) = context.sendBroadcast(Intent(ALLOWED).setPackage(context.packageName))
     }
 }

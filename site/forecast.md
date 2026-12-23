@@ -94,6 +94,6 @@ The line runs low on average: by 6 mg/dL at 60 minutes and 13 at 120. The readin
 - The model needs about seven and a half hours of history before its forecasts count. After a gap of more than three hours in the readings it starts again, and nothing is suggested until it has warmed up.
 - It is least close in the three cycles after the pump rejects a reading.
 - No Exercise session and no firmware update is in the data it was fitted on.
-- The line is never used to turn a glucose gap into units. The model gives a unit of insulin far less effect than a correction factor does, so the [bolus rule]({% link suggestions.md %}) reads the line for where glucose is heading and uses the pump's correction factor for the dose.
+- The line is never used to turn a glucose gap into units. The model gives a unit of insulin far less effect than a correction factor does, so the [bolus rule]({{ site.baseurl }}{% link suggestions.md %}) reads the line for where glucose is heading and uses the pump's correction factor for the dose.
 
 The research behind the model, with every script that fitted it, is in [`docs/research/control-iq-forecast-model`](https://github.com/harmonichq/android/tree/main/docs/research/control-iq-forecast-model).

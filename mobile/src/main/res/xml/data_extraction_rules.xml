@@ -34,6 +34,9 @@
         <exclude domain="sharedpref" path="LocalStateSyncBus.xml.bak"/>
         <exclude domain="sharedpref" path="MobileClientState.xml"/>
         <exclude domain="sharedpref" path="MobileClientState.xml.bak"/>
+        <!-- That this phone was asked about notifications. A new phone has its own answer to give. -->
+        <exclude domain="sharedpref" path="harmonic-asked.xml"/>
+        <exclude domain="sharedpref" path="harmonic-asked.xml.bak"/>
         <!-- The record of the pump's forecasts, which no screen reads. Those of suggestions and pre-boluses go: Day reads them. -->
         <exclude domain="file" path="harmonic-forecast/"/>
         <!-- When the pump last answered about Control-IQ, in part by the time since this phone started, which means nothing on another. The changes and gaps go. -->

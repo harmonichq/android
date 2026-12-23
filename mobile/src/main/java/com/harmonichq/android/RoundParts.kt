@@ -233,12 +233,11 @@ internal class RoundNotices(private val context: Context, private val actions: C
             .setContentIntent(tap)
             .setDeleteIntent(action(swiped))
             .apply { buttons.forEach { (name, does) -> addAction(0, name, does) } }
-            .build()
-        NotificationManagerCompat.from(context).notify(id, n)
+        StandsAlone.post(context, id, n)
         return true
     }
 
-    fun cancel(id: Int) = NotificationManagerCompat.from(context).cancel(id)
+    fun cancel(id: Int) = StandsAlone.cancel(context, id)
 
     /** Opens the app, with [extra] set on the intent when there is one. */
     fun open(what: String, extra: String? = null): PendingIntent = PendingIntent.getActivity(
