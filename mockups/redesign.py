@@ -329,3 +329,33 @@ def lst(back, parts): return back[:-6] + f'<div class="over"></div><div class="s
 BACK3 = gH(B17, CARB + MORE, 140)
 N.shoot("slot4", [("A. Swap: two things", gH(B17, CARB + LINE48, 140)), ("A. Swap: after tapping the line", gH(B17, RND + CARB48, 140)),
                   ("B. List: three things", BACK3), ("B. List: after tapping the line", lst(BACK3, [CARB, pre13("4.50", "18 min"), RND]))])
+
+# Quiet slot round (2026-12-22): the empty "Nothing needed" box feels dead on the phone. A: the quiet slot holds the pump's status, no box. B: no slot when quiet, the chart takes the room.
+N.CSS += f""".rq.pl{{background:none}}.rq .ps{{display:flex;justify-content:space-between;padding:0 4px}}.rq .ps div{{flex:1}}.rq .ps i{{font-style:normal;display:block;font-size:13px;color:{META};line-height:18px}}.rq .ps b{{font-size:22px;font-weight:600;line-height:30px}}.rq .ps b u{{text-decoration:none;font-size:14px;font-weight:400;color:{META}}}"""
+PS = '<div class="ps"><div><i>Control-IQ</i><b>On</b></div><div><i>Insulin left</i><b>142 <u>U</u></b></div><div><i>Battery</i><b>78 <u>%</u></b></div></div>'
+def gP(s): return gH(s, PS, 140).replace('class="rq fx"', 'class="rq fx pl"')
+def gT(s, rows=""): return phone(head3(s) + chart8(s, MAIN - 99 - 6 - 36 - (12 + 140 if rows else 0), True) + SW4 + (f'<div class="rq fx" style="height:140px">{rows}</div>' if rows else ""))
+N.shoot("quiet2", [("A. Pump status: quiet", gP(C17)), ("A. Pump status: suggestion", gH(S17, SUG, 140)),
+                   ("B. Tall chart: quiet", gT(C17)), ("B. Tall chart: suggestion", gT(S17, SUG))])
+
+# Quiet slot round 2 (2026-12-22): the quiet slot says why nothing is needed, from the forecast and the last bolus. Beside the tall chart.
+N.CSS += f""".rq .ps b s{{text-decoration:none;display:block;font-size:13px;font-weight:400;color:{META};line-height:17px}}.rq .why{{font-size:13px;color:{META};padding:0 4px 10px}}"""
+WHY = '<div class="why">Nothing needed</div><div class="ps"><div><i>Lowest</i><b>104<s>in 45 min</s></b></div><div><i>Bolus needed</i><b>0 <u>U</u><s>2.45 U acting</s></b></div><div><i>Last bolus</i><b>3.15 <u>U</u><s>25 min ago</s></b></div></div>'
+def gW(s): return gH(s, WHY, 140).replace('class="rq fx"', 'class="rq fx pl"')
+N.shoot("quiet3", [("C. Says why: quiet", gW(C17)), ("C. Says why: suggestion", gH(S17, SUG, 140)),
+                   ("B. Tall chart: quiet", gT(C17)), ("B. Tall chart: suggestion", gT(S17, SUG))])
+
+# Quiet slot round 3 (2026-12-22): "says why", drawn properly. Three takes on the same quiet view.
+TICK = f'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8fd28a" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px;margin-right:6px"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+N.CSS += f""".rq .qh{{font-size:13px;line-height:16px;color:{META};padding:0 16px}}.rq .c3{{display:grid;grid-template-columns:1fr 1fr 1fr;margin-top:10px}}.rq .c3 div{{padding:0 0 0 16px;border-left:1px solid {RULE}}}.rq .c3 div:first-child{{border-left:0}}.rq .c3 i{{font-style:normal;display:block;font-size:12px;line-height:15px;color:{META}}}.rq .c3 b{{display:block;font-size:22px;font-weight:600;line-height:30px;white-space:nowrap}}.rq .c3 b u{{text-decoration:none;font-size:12px;font-weight:400;color:{META}}}.rq .c3 s{{text-decoration:none;display:block;font-size:12px;line-height:15px;color:{META};white-space:nowrap}}
+.rq .r2{{display:flex;justify-content:space-between;align-items:baseline;padding:0 16px;height:34px;line-height:34px;font-size:14px;color:{META}}}.rq .r2+.r2{{border-top:1px solid {RULE}}}.rq .r2 b{{font-size:16px;font-weight:600;color:{INK}}}.rq .r2 b u{{text-decoration:none;font-size:13px;font-weight:400;color:{META}}}.rq .r2 em{{font-style:normal;color:{META};font-size:13px;margin-left:8px}}
+.rq .big{{padding:0 16px;font-size:20px;font-weight:600;line-height:26px}}.rq .sen{{padding:6px 16px 0;font-size:14px;line-height:20px;color:{META}}}.rq .sen em{{font-style:normal;color:{INK}}}"""
+QW1 = f'<div class="qh">{TICK}Nothing needed</div><div class="c3"><div><i>Forecast low</i><b>104 <u>mg/dL</u></b><s>in 45 min</s></div><div><i>Needed</i><b>0 <u>U</u></b><s>2.45 U on board</s></div><div><i>Last bolus</i><b>3.15 <u>U</u></b><s>25 min ago</s></div></div>'
+QW2 = f'<div class="qh" style="padding-bottom:6px">{TICK}Nothing needed</div><div class="r2"><span>Forecast low</span><span><b>104 <u>mg/dL</u></b><em>in 45 min</em></span></div><div class="r2"><span>Bolus needed</span><span><b>0 <u>U</u></b><em>2.45 U acting</em></span></div><div class="r2"><span>Last bolus</span><span><b>3.15 <u>U</u></b><em>25 min ago</em></span></div>'
+QW3 = f'<div class="big">{TICK}Nothing needed</div><div class="sen">Forecast stays above <em>104 mg/dL</em>, with <em>2.45 U</em> still acting.<br>Last bolus <em>3.15 U</em>, 25 min ago.</div>'
+N.shoot("quiet4", [("C1. Three columns", gH(C17, QW1, 140)), ("C2. Three rows", gH(C17, QW2, 140)), ("C3. A sentence", gH(C17, QW3, 140))])
+
+# Quiet slot round 4 (2026-12-22): C2's "Nothing needed" line at the top of the card, over C1's three columns.
+N.CSS += f""".rq.tp{{justify-content:flex-start}}.rq.tp .qh{{padding-top:14px}}.rq.tp .c3{{margin-top:14px}}"""
+QW4 = QW1
+N.shoot("quiet5", [("Quiet", gH(C17, QW4, 140).replace('class="rq fx"', 'class="rq fx tp"')), ("Suggestion", gH(S17, SUG, 140))])

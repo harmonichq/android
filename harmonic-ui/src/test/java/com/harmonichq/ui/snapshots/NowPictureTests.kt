@@ -69,6 +69,7 @@ class NowPictureTests {
 
     // The phones docs/design/now.md locks, without the 32 dp status bar its pictures draw.
     @Test @Config(qualifiers = LOCKED) fun lock_quiet() = now(LockedNow.quiet, LockedNow.pump)
+    @Test @Config(qualifiers = LOCKED) fun lock_quietNoBolus() = now(LockedNow.quiet.copy(boluses = emptyList()), LockedNow.pump.copy(lastBolus = null))
     @Test @Config(qualifiers = LOCKED) fun lock_quietForecastOff() = now(LockedNow.quietForecastOff, LockedNow.pump)
     @Test @Config(qualifiers = LOCKED) fun lock_carbsNeeded() = now(LockedNow.carbsNeeded, LockedNow.carbsNeededPump)
     @Test @Config(qualifiers = LOCKED) fun lock_suggested() = now(LockedNow.suggested, LockedNow.suggestedPump)
@@ -96,6 +97,7 @@ class NowPictureTests {
     }
     @Test @Config(qualifiers = LOCKED) fun lock_twoNoAnswer() = now(LockedNow.carbsNeeded.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.NO_ANSWER, running = false)), LockedNow.carbsNeededPump)
     // The phone's larger text sizes: every figure and button in the slot stays whole.
+    @Test @Config(qualifiers = LOCKED) fun large_quiet130() = now(LockedNow.quiet, LockedNow.pump, fontScale = 1.3f)
     @Test @Config(qualifiers = LOCKED) fun large_twoSwapped115() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.15f) { rule.onNodeWithText("4.50 U").performClick() }
     @Test @Config(qualifiers = LOCKED) fun large_twoSwapped130() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.3f) { rule.onNodeWithText("4.50 U").performClick() }
     @Test @Config(qualifiers = LOCKED) fun large_two130() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.3f)

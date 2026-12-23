@@ -177,11 +177,10 @@ private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Floa
 
     /**
      * The boluses' marks, oldest first: each bolus alone, or with its neighbours where their dots would run
-     * together at these hours. The pump's status gives its last bolus before its history has it.
+     * together at these hours.
      */
     val marks: List<List<DeliveredBolus>> =
-        (state.boluses + listOfNotNull(model.pump.lastBolus?.takeIf { it.milliunits > 0 && state.boluses.none { b -> b.id == it.id } }))
-            .filter { it.timeMs in start..now }.sortedBy { it.timeMs }
+        model.boluses.filter { it.timeMs >= start }
             .fold(mutableListOf<MutableList<DeliveredBolus>>()) { marks, b ->
                 marks.apply { if (isNotEmpty() && x(b.timeMs) - x(last().last().timeMs) < TOGETHER * dp) last().add(b) else add(mutableListOf(b)) }
             }

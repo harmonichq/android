@@ -25,6 +25,7 @@ object HarmonicIcons {
     )
     val Back = line("M20 12H5M11 6l-6 6 6 6")
     val Next = line("M9 5l7 7-7 7", width = 2f)
+    val Tick = line("M5 12.5l4.5 4.5L19 7.5", width = 2.6f)
     val Close = line("M6 6l12 12M18 6L6 18")
     /** Bolus: a filled drop. */
     val Drop = line("M12 2.7l5.7 5.7a8 8 0 1 1-11.3 0z", filled = true)
