@@ -28,7 +28,7 @@ from ciq_autotune.settings import parse_pump_settings
 from ciq_autotune.store import Store, format_t, parse_t, wall_clock_now
 from ciq_autotune.tandemsource_map import events_to_rows
 
-from harmonic_data import filled, kept, lived
+from harmonic_data import captures, filled, kept, lived
 
 # Seconds from 1970 to the pump's 2008-01-01 epoch.
 _TANDEM_EPOCH = 1199145600
@@ -303,12 +303,14 @@ def record_settings(store_path: str, tz: str, settings_json: str) -> int:
     pump's own units. It goes through the engine's own parser and capture write, exactly as
     a website fetch does, stamped now on the pump's wall clock after every earlier capture.
     It can settle what the boluses since the capture before it were given under (``filled.py``).
+    Earlier captures that name the wrong active profile are put right with it (``captures.py``).
     """
     use_zone(tz)
     settings = parse_pump_settings(json.loads(settings_json))
     with _feeding(store_path) as store:
         captured_at = wall_clock_now(after=store.latest_server_stamp())
         rows = store.upsert_settings_snapshot(captured_at.strftime("%Y-%m-%d %H:%M:%S"), settings)
+        captures.repair(store)
         filled.fill(store, {})
         return rows
 

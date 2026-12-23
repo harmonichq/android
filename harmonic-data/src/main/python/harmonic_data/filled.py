@@ -32,8 +32,8 @@ _SETTINGS = ("isf", "target_bg", "carb_ratio")
 # A bolus with its request that carries none of the three. One without its request (#170) is not known to be such.
 _NONE_RECORDED = "bolus_options IS NOT NULL AND isf IS NULL AND target_bg IS NULL AND carb_ratio IS NULL"
 
-# The pump's ``bolus_options`` for a bolus sent to it over Bluetooth.
-_SENT = 4
+#: The pump's ``bolus_options`` for a bolus sent to it over Bluetooth.
+SENT = 4
 
 # A bolus is stored at its end. The longest took a little over 4 minutes from its request.
 _LONGEST = timedelta(minutes=10)
@@ -89,7 +89,7 @@ def fill(store, asked: dict, others: bool = False) -> int:
             if seq in asked:
                 if asked[seq].iob != iob:
                     put(seq, t, {"pump_iob": asked[seq].iob})
-            elif iob == 0 and asked_t is None and options == _SENT:
+            elif iob == 0 and asked_t is None and options == SENT:
                 # With no other record to ask, a zero may only mean that it was not written.
                 put(seq, t, {"pump_iob": None})
         for seq, asked_t, seconds, t, carbs in store.conn.execute(
@@ -135,7 +135,7 @@ def _around(store, asked: datetime, ended: datetime) -> list:
 
 def _capture(store, nearest: str, side: str, t: datetime):
     """The nearest capture on one side of ``t`` that says which profile was active. Those of the app's first
-    day name one the pump does not have (#65), and so say nothing."""
+    day name one the pump does not have (#65) until ``captures.py`` has put them right, and so say nothing."""
     rows = store.conn.execute(
         f"SELECT * FROM profile_settings WHERE captured_at = (SELECT {nearest}(captured_at) FROM profile_settings WHERE idp = active_idp AND captured_at {side} ?)",
         (format_t(t),)).fetchall()

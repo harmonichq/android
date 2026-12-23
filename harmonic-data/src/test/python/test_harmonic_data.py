@@ -935,9 +935,9 @@ class FilledSettings(Folder):
     def test_a_capture_that_names_no_profile_the_pump_has_is_passed_over(self):
         store = self.path("phone.sqlite")
         self.capture(store, "2026-12-01 08:00:00")
-        self.capture(store, "2026-12-01 08:55:00", active=2562)  # as the app's first captures did (#65)
+        self.capture(store, "2026-12-01 08:55:00", active=7)
         self.sync(store, self.bolus(601, "2026-12-01 09:10:00", "2026-12-01 09:11:00"))
-        self.capture(store, "2026-12-01 09:20:00", active=2562)
+        self.capture(store, "2026-12-01 09:20:00", active=7)
         self.assertEqual(rows(store, self.SETTINGS), [(604, None, None, None)])
         self.capture(store, "2026-12-01 09:30:00")
         self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
@@ -1324,6 +1324,93 @@ class RealShapes(Folder):
         shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], path)
         cgm = json.loads(answers.day(path, "2024-06-30", saved=False))["answer"]["timeline"]["cgm"]
         self.assertEqual([{"t": "2024-06-30 08:00:00", "bg": None}], [c for c in cgm if c["bg"] is None])
+
+
+class AppBolusesOnOverview(Folder):
+    """How Overview counts a bolus sent from the app, whose size the pump says was changed, always (#328)."""
+
+    def store(self, *boluses):
+        """Three days of basal and readings, and each bolus as (options, override, food, correction, carbs)."""
+        path = os.path.join(tempfile.mkdtemp(dir=self.dir), "phone.sqlite")
+        records = [basal(n, f"2026-12-0{n} 00:00:00", 600) for n in (1, 2, 3)]
+        for n, (options, override, food, correction, carbs) in enumerate(boluses):
+            seq, wall, total = 100 + 10 * n, f"2026-12-02 {8 + n:02d}:00:00", food + correction
+            records += [
+                event("LidBolusRequestedMsg1", seq, wall, bolusId=seq, carbAmount=carbs, bg=0, iob=0.0, carbRatioRaw=0),
+                event("LidBolusRequestedMsg2", seq + 1, wall, bolusId=seq, optionsRaw=options, standardPercent=100, duration=0,
+                      isf=0, targetBg=0, userOverrideRaw=override, declinedCorrectionRaw=0, selectedIobRaw=0),
+                event("LidBolusRequestedMsg3", seq + 2, wall, bolusId=seq, foodBolusSize=food, correctionBolusSize=correction, totalBolusSize=total),
+                event("LidBolusCompleted", seq + 3, wall, bolusId=seq, completionStatusRaw=3, iob=0.0, insulinDelivered=total, insulinRequested=total)]
+        feed.record_pump_history(path, TZ, json.dumps(records))
+        feed.record_glucose(path, TZ, json.dumps([{"t": "2026-12-03 12:00:00", "mgdl": 120}]))
+        return path
+
+    def insulin(self, path):
+        """Overview's units over its 14 days, as (food, correction, override), and Standard's."""
+        served = json.loads(answers.overview(path))["answer"]["14"]["insulin"]
+        days = served["delivery_days"]
+        kinds = tuple(round(served["by_type"][k]["units"] * days, 6) for k in ("food", "correction", "override"))
+        return kinds, round(served["by_method"]["standard"]["units"] * days, 6)
+
+    def test_it_is_food_or_correction_as_on_day_and_standard(self):
+        path = self.store((4, 1, 4.0, 0.0, 30), (4, 1, 0.0, 1.5, 0), (4, 1, 3.0, 1.0, 25), (4, 0, 2.0, 0.0, 20))
+        self.assertEqual(((9.0, 2.5, 0.0), 11.5), self.insulin(path))
+        totals = json.loads(answers.day(path, "2026-12-02"))["answer"]["timeline"]["insulin_totals"]
+        self.assertEqual((9.0, 2.5), (totals["meal"], totals["correction"]))
+
+    def test_override_keeps_a_size_changed_on_the_pump(self):
+        path = self.store((0, 1, 4.0, 0.0, 30), (0, 0, 2.0, 0.0, 20), (4, 1, 1.0, 0.0, 10))
+        self.assertEqual(((3.0, 0.0, 4.0), 7.0), self.insulin(path))
+
+
+class WrongProfileNumbers(Folder):
+    """Captures whose active profile's number has the active segment's index in its high byte, as those of the
+    app's first day do (#65), put right, with the changes they made up (#329)."""
+
+    def captured(self, wrong=()):
+        """The synthetic history with a capture a day, a changed correction factor in the last two, those ``wrong``
+        numbered as the app's first day's were."""
+        path = os.path.join(tempfile.mkdtemp(dir=self.dir), "harmonic.sqlite")
+        shutil.copyfile(os.environ["HARMONIC_SYNTHETIC_DB"], path)
+        with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("DELETE FROM profile_settings")
+        for day, isf in ((24, 45), (25, 45), (26, 45), (27, 40), (28, 40)):
+            self.capture(path, day, isf)
+        with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+            for day in wrong:
+                self.assertEqual(2, conn.execute("UPDATE profile_settings SET active_idp = 2562 WHERE date(captured_at) = ?", (f"2024-06-{day}",)).rowcount)
+        return path
+
+    def capture(self, path, day, isf=40):
+        with mock.patch.object(feed, "wall_clock_now", return_value=datetime(2024, 6, day, 8)):
+            feed.record_settings(path, TZ, settings_details(2, isf))
+
+    def changes(self, path):
+        """Each change Insights watches, by when: which setting, from what to what, and how it ended."""
+        json.loads(server.read(path))
+        with Store.open_readonly(path) as store:
+            return {(r["changed_at"], r["parameter"], r["before"], r["after"], r["ending"].get("kind"), r["ending"].get("effective_at"))
+                    for r in store.follow_up_records("trial")}, store.follow_up_frontier()["trial_id"]
+
+    def test_the_next_capture_puts_them_right_and_the_changes_with_them(self):
+        path, right = self.captured(wrong=(25, 26)), self.captured()
+        false, _ = self.changes(path)
+        self.assertEqual({"2024-06-25 08:00:00", "2024-06-27 08:00:00"}, {at for at, parameter, *_ in false if parameter == "profile"})
+        for store in (path, right):
+            self.capture(store, 29)
+        self.assertEqual(rows(right, "SELECT * FROM profile_settings ORDER BY 1, 2"), rows(path, "SELECT * FROM profile_settings ORDER BY 1, 2"))
+        changes, newest = self.changes(path)
+        self.assertIn(("2024-06-27 08:00:00", "isf", 45.0, 40.0, None, None), changes)
+        self.assertEqual((changes, newest), self.changes(right))
+
+    def test_a_number_that_names_no_profile_either_way_is_left(self):
+        path = self.captured()
+        with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("UPDATE profile_settings SET active_idp = CASE date(captured_at) WHEN '2024-06-25' THEN 7 ELSE 2567 END "
+                         "WHERE date(captured_at) IN ('2024-06-25', '2024-06-26')")
+        self.capture(path, 29)
+        self.assertEqual([(2,), (7,), (2567,), (2,), (2,), (2,)],
+                         rows(path, "SELECT max(active_idp) FROM profile_settings GROUP BY captured_at ORDER BY captured_at"))
 
 
 class Server(Folder):

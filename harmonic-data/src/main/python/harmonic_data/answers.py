@@ -48,7 +48,7 @@ from ciq_autotune.pending_prompts import build_pending_prompts
 from ciq_autotune.store import Store
 from ciq_autotune.timeline import timeline
 
-from harmonic_data import kept, lived
+from harmonic_data import app_boluses, kept, lived  # noqa: F401  (app_boluses changes the engine as it loads)
 from harmonic_data.shared_reads import one_read
 from harmonic_data.stopping import stoppable
 
@@ -135,7 +135,7 @@ def overview(p: _Pass):
     of them has no answer (only with ``saved``). Its basal estimate is ``basal``."""
     time_of_day = p.fixed(("explore-time-of-day",), "time-of-day-v2", build_time_of_day_windows)
     meal_size = p.fixed(("meal-size",), "meal-size-v4", build_meal_size_windows)
-    insulin = p.fixed(("insulin",), "insulin-v1", build_insulin_windows)
+    insulin = p.fixed(("insulin",), "phone-insulin-v1", build_insulin_windows)
     out = {}
     for w in WINDOWS:
         outcomes = p.fixed(("outcomes", w), "outcomes-v1",
