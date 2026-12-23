@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
@@ -41,7 +40,6 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
 import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.BottomBar
 import com.harmonichq.ui.components.NavRail
@@ -65,16 +63,22 @@ import com.harmonichq.ui.insights.InsightsModel
 import com.harmonichq.ui.insights.basalHeld
 import com.harmonichq.ui.insights.InsightsPage
 import com.harmonichq.ui.insights.InsightsTab
-import com.harmonichq.ui.insights.PreviousPage
 import com.harmonichq.ui.insights.RoundStart
 import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.SettingPage
-import com.harmonichq.ui.insights.SettingSuggestion
 import com.harmonichq.ui.insights.SnoozedPage
-import com.harmonichq.ui.insights.Source
 import com.harmonichq.ui.insights.SourcePage
+import com.harmonichq.ui.insights.BasalHeld
+import com.harmonichq.ui.insights.ChangePage
+import com.harmonichq.ui.insights.FactorReadingsPage
+import com.harmonichq.ui.insights.LowsPage
+import com.harmonichq.ui.insights.ReadingsPage
+import com.harmonichq.ui.insights.Test
+import com.harmonichq.ui.insights.TestControl
+import com.harmonichq.ui.insights.TestPage
+import com.harmonichq.ui.insights.TuningPages
+import com.harmonichq.ui.tuning.SlotRound
 import com.harmonichq.ui.insights.TuningLink
-import com.harmonichq.ui.insights.WatchedChangePage
 import com.harmonichq.ui.now.KeepNowCurrent
 import com.harmonichq.ui.now.ForecastPage
 import com.harmonichq.ui.now.NowLink
@@ -121,10 +125,13 @@ private const val GLOSSARY = "glossary"
 private const val DEXCOM = "dexcom"
 private const val PAIR_SENSOR = "pair-sensor"
 private const val DAY_CHART = "day-chart"
-private const val WATCHED = "watched-change"
-private const val SETTING = "tuning-setting/{setting}?chosen={chosen}"
-private const val SOURCE = "tuning-source/{setting}/{source}?chosen={chosen}"
-private const val PREVIOUS = "insights-previous"
+private const val SETTING = "tuning-setting/{setting}"
+private const val TEST = "tuning-test/{test}"
+private const val READINGS = "tuning-readings/{setting}/{minute}"
+private const val LOWS = "tuning-lows/{minute}"
+private const val FACTOR_READINGS = "tuning-factor-readings"
+private const val SOURCE = "tuning-source/{source}"
+private const val CHANGE = "tuning-change/{trial}"
 private const val SNOOZED = "insights-snoozed"
 private const val TANDEM_SOURCE = "tandem-source"
 private const val SUGGESTIONS = "suggestions"
@@ -151,21 +158,21 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  *
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
- * [insights] feeds Insights; its watched card, Previous and Snoozed each open their page, with Back. So does each
- * setting on its Tuning tab, and that a page for each source of its readings.
- * [tuning] feeds them with [insights], and [carbRiseTest] is Start test on the correction factor, not there without it.
+ * [insights] feeds Insights; its Snoozed opens its page, with Back. So does each setting on its Tuning tab, and that
+ * its tests, its readings and its changes.
+ * [tuning] feeds them with [insights], and [carbRiseTest] is Start on the carb-rise test, not there without it.
  *
  * [rounds] feeds the carb-rise test (#221): its place in Now's slot, the 1 on Now's tab while it waits for him, and its
  * start panel and report, which [roundPanels] opens over everything.
  *
  * [overnight] feeds the overnight basal round (#223) and its bedtime offer the same way, with its panels in [overnightPanels]; one round runs at a time, so each darkens
- * the others' Start. Its switch, Ask to test at bedtime, is on Overnight basal's page with [askAtBedtime]. It is off until he turns it on, and until then no round is offered.
+ * the others' Start. Its switch is on Basal's page with [askAtBedtime]. It is off until he turns it on, and until then no round is offered.
  *
- * [carbRatio] feeds the carb ratio round (#224) the same way, with its panels in [carbRatioPanels]. Start test is on Carb ratio's page
+ * [carbRatio] feeds the carb ratio round (#224) the same way, with its panels in [carbRatioPanels]. Start is on Carb ratio's page
  * once [startsCarbRatio]: without it nothing starts one.
  *
  * [correction] feeds the overnight correction round (#225) and its bedtime offer the same way, with its panels in [correctionPanels]. Its switch is on Correction factor's page with
- * [askAtBedtime] too, off until he turns it on, and dark until two Test nights say that the overnight basal holds. Of two offers the overnight basal's stands.
+ * [askAtBedtime] too, off until he turns it on, and dark until two overnight tests say that the overnight basal holds. Of two offers the overnight basal's stands.
  * From any round's last step until the pump says Control-IQ is on, Bolus says what it is.
  *
  * [overview] feeds Overview with the engine's answers for each window.
@@ -227,8 +234,8 @@ fun HarmonicApp(
     HarmonicTheme {
         val entry by navController.currentBackStackEntryAsState()
         val route = entry?.destination?.route
-        // The watched change, a setting, Previous and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
-        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in listOf(WATCHED, SETTING, SOURCE, PREVIOUS, SNOOZED) }
+        // A setting, all it opens, and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
+        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { (route in InTuning || route == SNOOZED) }
         // The tab on screen, the Day chart counting as Day, for the engine to compute for first.
         val shownTab = tab ?: Tab.Day.takeIf { route == DAY_CHART }
         LaunchedEffect(shownTab) { onTab(shownTab) }
@@ -241,6 +248,7 @@ fun HarmonicApp(
         val dayScreen = remember(day) { DayScreen() }
         // Kept while the app runs, also once Back has left Insights.
         var insightsTab by rememberSaveable { mutableStateOf(InsightsTab.Patterns) }
+        var startedInTuning by rememberSaveable { mutableStateOf(false) }
         val panels = remember(now, pump, roundPanels, overnightPanels, carbRatioPanels, correctionPanels) { NowPanels.of(now, pump, listOf(roundPanels, overnightPanels, carbRatioPanels, correctionPanels)) }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
@@ -276,10 +284,7 @@ fun HarmonicApp(
                                         }
                                         Tab.Insights -> InsightsPage(
                                             insights, tuning, insightsTab, onTab = { insightsTab = it },
-                                            reports = listOf(rounds.state.report, overnight.state.report, carbRatio.state.report).count { it?.answered == false },
-                                            onSettings, onWatched = { navController.navigate(WATCHED) },
-                                            onSetting = { setting, suggestion -> navController.navigate(settingRoute(setting, suggestion)) },
-                                            onPrevious = { navController.navigate(PREVIOUS) }, onSnoozed = { navController.navigate(SNOOZED) },
+                                            onSettings, onSetting = { navController.navigate("tuning-setting/${it.name}") }, onSnoozed = { navController.navigate(SNOOZED) },
                                         )
                                         else -> TabPage(t, onSettings)
                                     }
@@ -371,33 +376,33 @@ fun HarmonicApp(
                             page(DAY_CHART) {
                                 DayChartPage(day, dayScreen, onClose = { navController.popBackStack() })
                             }
-                            page(WATCHED) {
-                                WatchedChangePage(insights, onBack = { navController.popBackStack() }, onEnd = insights::endTrial)
-                            }
-                            // Each test's start panel opens on the grams he keeps for it.
-                            fun starts() = listOfNotNull(
-                                carbRiseTest?.let {
-                                    Setting.CorrectionFactor to RoundStart(it.enabled && overnight.state.startable && carbRatio.state.startable && correction.state.startable) { it.open(); roundPanels.grams = tuning.state.fastCarbs }
-                                },
-                                if (!startsCarbRatio) null
-                                else Setting.CarbRatio to RoundStart(rounds.state.startable && overnight.state.startable && carbRatio.state.startable && correction.state.startable) { carbRatioPanels.openStart(tuning.state.ratioCarbs) },
-                            ).toMap()
-                            page(SETTING, chosen) { entry ->
-                                val setting = entry.setting
+                            val back = { navController.popBackStack(); Unit }
+                            fun tests() = tests(
+                                tuning, basalHeld = { basalHeld(insights.answers?.let(InsightsModel::of), tuning.state) }, carbRiseTest, rounds, roundPanels, overnight, askAtBedtime,
+                                carbRatio, carbRatioPanels.takeIf { startsCarbRatio }, correction, onNow = { navController.selectTab(Tab.Now) },
+                            )
+                            page(SETTING) { entry ->
                                 SettingPage(
-                                    setting, entry.arguments?.getString("chosen"), insights, tuning, starts(),
-                                    BedtimeSwitch(overnight.state.asksAtBedtime, overnight::askAtBedtime).takeIf { askAtBedtime },
-                                    onSource = { source, suggestion -> navController.navigate(sourceRoute(setting, source, suggestion)) },
-                                    onBack = { navController.popBackStack() },
-                                    correction = if (askAtBedtime) correction.bedtimeSwitch(basalHeld(insights.answers?.let(InsightsModel::of), tuning.state)) else null,
+                                    Setting.valueOf(entry.named("setting")), insights, tuning, tests(),
+                                    TuningPages(
+                                        test = { navController.navigate("tuning-test/${it.name}") }, readings = { setting, minute -> navController.navigate("tuning-readings/${setting.name}/$minute") },
+                                        lows = { navController.navigate("tuning-lows/$it") }, factorReadings = { navController.navigate(FACTOR_READINGS) },
+                                        change = { navController.navigate("tuning-change/${Uri.encode(it)}") },
+                                    ),
+                                    back,
                                 )
                             }
-                            page(SOURCE, chosen) { entry ->
-                                val name = entry.arguments?.getString("source").orEmpty()
-                                SourcePage(entry.setting, name, entry.arguments?.getString("chosen"), insights, tuning, onBack = { navController.popBackStack() })
+                            page(TEST) { entry -> Test.valueOf(entry.named("test")).let { TestPage(it, tuning, tests()[it], back) } }
+                            page(READINGS) { entry -> ReadingsPage(Setting.valueOf(entry.named("setting")), entry.named("minute").toInt(), insights, tuning, back) }
+                            page(LOWS) { entry -> LowsPage(entry.named("minute").toInt(), insights, tuning, back) }
+                            page(FACTOR_READINGS) {
+                                FactorReadingsPage(
+                                    tuning, onTest = { navController.navigate("tuning-test/${it.name}") }, onSource = { navController.navigate("tuning-source/${Uri.encode(it)}") }, back,
+                                )
                             }
-                            page(PREVIOUS) { PreviousPage(insights, onBack = { navController.popBackStack() }) }
-                            page(SNOOZED) { SnoozedPage(insights, tuning, insightsTab, onBack = { navController.popBackStack() }) }
+                            page(SOURCE) { entry -> SourcePage(entry.named("source"), tuning, back) }
+                            page(CHANGE) { entry -> ChangePage(entry.named("trial"), insights, back, onEnd = insights::endTrial) }
+                            page(SNOOZED) { SnoozedPage(insights, tuning, onBack = back) }
                             page(GLOSSARY) {
                                 GlossaryPage(onBack = { navController.popBackStack() })
                             }
@@ -407,10 +412,13 @@ fun HarmonicApp(
                 }
             }
             NowPanelHost(panels, now, onForecast = { navController.navigate(FORECAST) })
-            RoundPanelHost(roundPanels, now, pump, tuning.state.programmed.map(Setting.CorrectionFactor.programmed), onStarted = { navController.selectTab(Tab.Now) })
-            OvernightPanelHost(overnightPanels, insights, tuning, now, pump, onStarted = { navController.selectTab(Tab.Now) })
-            CarbRatioPanelHost(carbRatioPanels, insights, tuning, now, pump, onStarted = { navController.selectTab(Tab.Now) })
-            CorrectionPanelHost(correctionPanels, tuning, now, pump, onStarted = { navController.selectTab(Tab.Now) })
+            // A test started from Tuning goes back there once its report is answered.
+            val onStarted = { startedInTuning = tab == Tab.Insights; navController.selectTab(Tab.Now) }
+            val onOver = { if (startedInTuning && tab == Tab.Now) navController.selectTab(Tab.Insights); startedInTuning = false }
+            RoundPanelHost(roundPanels, now, pump, tuning, onStarted, onOver)
+            OvernightPanelHost(overnightPanels, insights, tuning, now, pump, onStarted, onOver)
+            CarbRatioPanelHost(carbRatioPanels, insights, tuning, now, pump, onStarted, onOver)
+            CorrectionPanelHost(correctionPanels, tuning, now, pump, onStarted, onOver)
             DayHost(dayScreen, day)
         }
     }
@@ -426,24 +434,39 @@ private fun NavHostController.selectTab(tab: Tab) = navigate(tab.name) {
 }
 
 /** A destination, drawn on the canvas so a page sliding over another hides it. */
-private fun NavGraphBuilder.page(route: String, arguments: List<NamedNavArgument> = emptyList(), content: @Composable (NavBackStackEntry) -> Unit) = composable(route, arguments) {
+private fun NavGraphBuilder.page(route: String, content: @Composable (NavBackStackEntry) -> Unit) = composable(route) {
     Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { content(it) }
 }
 
-/** The suggestion a setting's page opens on, or a source's readings are for; none is the first there is. */
-private val chosen = listOf(navArgument("chosen") { nullable = true })
+/** What a page's route says of it. */
+private fun NavBackStackEntry.named(argument: String) = arguments?.getString(argument)!!
 
-private fun asked(s: SettingSuggestion?) = if (s == null) "" else "?chosen=${Uri.encode(s.subject)}"
-private fun settingRoute(setting: Setting, suggestion: SettingSuggestion?) = "tuning-setting/${setting.name}${asked(suggestion)}"
-private fun sourceRoute(setting: Setting, source: Source, suggestion: SettingSuggestion?) = "tuning-source/${setting.name}/${Uri.encode(source.name)}${asked(suggestion)}"
-private val NavBackStackEntry.setting get() = Setting.valueOf(arguments?.getString("setting")!!)
+/** Each test with what starts it or asks for it, and the way to Now while it runs. Each start panel opens on the grams he keeps for it. */
+private fun tests(
+    tuning: TuningLink, basalHeld: () -> BasalHeld, carbRiseTest: RoundStart?, rounds: RoundLink, roundPanels: RoundPanels, overnight: OvernightLink, askAtBedtime: Boolean,
+    carbRatio: CarbRatioLink, carbRatioPanels: CarbRatioPanels?, correction: CorrectionLink, onNow: () -> Unit,
+): Map<Test, TestControl> {
+    val others = overnight.state.startable && carbRatio.state.startable && correction.state.startable
+    fun now(round: SlotRound?) = onNow.takeIf { round != null }
+    return listOfNotNull(
+        carbRiseTest?.let {
+            Test.CarbRise to TestControl(RoundStart(it.enabled && others) { it.open(); roundPanels.grams = tuning.state.fastCarbs }, onNow = now(rounds.state.round))
+        },
+        carbRatioPanels?.let { panels -> Test.Ratio to TestControl(RoundStart(rounds.state.startable && others) { panels.openStart(tuning.state.ratioCarbs) }, onNow = now(carbRatio.state.round)) },
+        if (askAtBedtime) Test.Night to TestControl(switch = BedtimeSwitch(overnight.state.asksAtBedtime, overnight::askAtBedtime), onNow = now(overnight.state.round)) else null,
+        if (askAtBedtime) Test.NightCorrection to TestControl(switch = correction.bedtimeSwitch(basalHeld()), onNow = now(correction.state.round)) else null,
+    ).toMap()
+}
+
+/** A setting's page, those it opens, and those one of these does. */
+private val InTuning = mapOf(SETTING to 1, TEST to 3, READINGS to 2, LOWS to 2, FACTOR_READINGS to 2, SOURCE to 3, CHANGE to 2)
 
 /** Where a page sits: the tab it belongs to (null for one of no tab, such as Settings) and how deep it is. */
 private class Place(val tab: Tab?, val depth: Int)
 
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
-    WATCHED, SETTING, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
-    SOURCE -> Place(Tab.Insights, 2)
+    in InTuning -> Place(Tab.Insights, InTuning.getValue(route!!))
+    SNOOZED -> Place(Tab.Insights, 1)
     DAY_CHART -> Place(Tab.Day, 1)
     FORECAST -> Place(Tab.Now, 1)
     BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)

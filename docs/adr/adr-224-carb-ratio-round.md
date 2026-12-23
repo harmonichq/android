@@ -39,6 +39,8 @@ The correction factor is the measured one, with the overnight corrections left o
 
 **Tests and everyday meals are one estimate,** as ADR 223 has it for nights. A test alone is ± 34 %. The everyday figure counts for (34 ÷ its own ±)² tests, less the share of its meals that were tests: a meal within 30 minutes of a test's bolus is the test's own.
 
+*Replaced on 2026-12-23 by [ADR 283](adr-283-tuning-by-time.md), the next three paragraphs but for which ± is used: a carb ratio is suggested without carb-rise tests, and the correction factor moves the range only as far as it moves the readings.*
+
 **The correction factor widens the band.** Every change of glucose becomes units through it, everyday meals' too. The carb ratio's ± becomes √(its own ±² + the correction factor's ±²), rounded outward. With no correction factor measured, ± 34 % stands for it, as one test alone would have.
 
 **No carb ratio is suggested** while the correction factor's ± is over the Goal's 10 %, or has never been measured, or while the widened range still has the pump's value in it. One he snoozed is not in Snoozed meanwhile. So a ratio everyday history would have suggested is not shown until the correction factor is known.

@@ -8,4 +8,4 @@
 - devices-tab · shipped · #139 · docs/design/harmonic-app.md#devices-issue-139-locked-2026-12-20 · mockups/now/dv2-sensor-first.png, dv2-states.png, dv2-more.png, dv2-settings.png, dv2-path.png (dv2-pump-first and dv1-* are the record of the rounds, not approved)
 - now · shipped, its slot and marks locked 2026-12-22 · #238, #244, #245, #252, #264, #272 · docs/design/now.md · mockups/now/lock-a.png, lock-b.png, lock-c.png, lock-d.png, slot3.png (A), slot4.png (rd1-* to rd17, gut1, dots1, slot2 and quiet2 to quiet5 are the record of the rounds, not approved)
 - tuning-rounds · locked 2026-12-23, the Tuning pages, Overnight basal (#223), Carb ratio (#224) and the Overnight correction (#225) built, weak readings (#222) not · #222, #223, #224, #225 · docs/design/tuning-rounds.md · mockups/now/rounds-lock-1-*.png to rounds-lock-6-*.png
-- tuning-by-time · locked 2026-12-23, not built · #283 · docs/design/tuning-by-time.md · pictures not in the repository, they show real data
+- tuning-by-time · shipped 2026-12-23 · #283 · docs/design/tuning-by-time.md · pictures not in the repository, they show real data

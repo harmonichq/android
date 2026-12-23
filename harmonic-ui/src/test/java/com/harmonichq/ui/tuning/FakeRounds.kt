@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onAllNodesWithText
 import com.harmonichq.ui.insights.Estimate
+import java.time.LocalDateTime
 import com.harmonichq.ui.insights.RoundStart
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.NOW_MS
@@ -61,11 +62,17 @@ fun ComposeTestRule.toTuning() {
     onNodeWithText("Tuning", useUnmergedTree = true).performClick()
 }
 
-/** To [setting]'s page, where its Start test is. */
+/** To [setting]'s page, where its tests are. */
 fun ComposeTestRule.toPage(setting: String = "Correction factor") {
     toTuning()
     onNodeWithText(setting).performScrollTo().performClick()
 }
+
+/** Start on [test]'s row, "carb-rise test". */
+fun ComposeTestRule.start(test: String = "carb-rise test") = onNodeWithContentDescription("Start $test").performScrollTo()
+
+/** [test]'s switch. */
+fun ComposeTestRule.atBedtime(test: String = "overnight test") = onNodeWithContentDescription("Ask for $test at bedtime").performScrollTo()
 
 /** [words] in the panel that is up: the page under it can say them too. */
 fun ComposeTestRule.inPanel(words: String) = onAllNodesWithText(words).onLast()
@@ -78,5 +85,5 @@ fun level() = RoundNow(RoundStep.Level, 15, ControlIq.Off, flatMinutes = 34, sin
 fun controlIqOn() = RoundNow(RoundStep.ControlIqOn, 15, ControlIq.Off)
 
 /** The lock's reports: 57 mg/dL for 15 g is 3.8 a gram, and at 10 g/U 38 mg/dL/U. */
-fun counted() = RoundReport(ready = true, measured = Measured(57, 3.8, 38), before = Estimate(38.0, 30.0, 46.0, margin = 20.0), after = Estimate(38.0, 31.0, 45.0, margin = 18.0), shown = true)
+fun counted() = RoundReport(ready = true, measured = Measured(LocalDateTime.of(2026, 12, 21, 14, 10), 57, 3.8, 38), before = Estimate(38.0, 30.0, 46.0, margin = 20.0), after = Estimate(38.0, 31.0, 45.0, margin = 18.0), shown = true)
 fun spoiled() = RoundReport(ready = true, spoiled = Spoiled("Bolus", NOW_MS - 4 * 60_000L, RoundStep.Level), before = Estimate(38.0, 30.0, 46.0, margin = 20.0), shown = true)

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -936,16 +937,16 @@ class CarbRatioRoundTest {
     )
 
     @Test
-    fun `Start test on Carb ratio's page opens the panel, and Start puts step 1 on Now`() {
+    fun `Start on Carb ratio's page opens the panel, and Start puts step 1 on Now`() {
         look()
         inApp {
             rule.onNodeWithContentDescription("Insights").performClick()
             rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
             rule.onNodeWithText("Carb ratio").performScrollTo().performClick()
-            rule.onNodeWithText("Start test").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Start ratio test").performScrollTo().performClick()
             rule.onNodeWithText("Fast carbs only").assertExists()
             rule.waitUntil("nothing in the way: ${ratio.state}", 10_000) { ShadowLooper.idleMainLooper(); ratio.state.check?.let { c -> c.onBoard != null && c.inTheWay == null } == true }
-            rule.onNodeWithText("Start").performClick()
+            rule.onAllNodesWithText("Start").onLast().performClick()
             rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); card != null }
             rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
             asksFor("started", "Turn Control-IQ off")

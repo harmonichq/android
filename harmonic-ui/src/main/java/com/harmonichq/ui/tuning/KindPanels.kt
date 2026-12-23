@@ -25,6 +25,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -36,9 +37,9 @@ import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
 import com.harmonichq.ui.components.Segments
 import com.harmonichq.ui.insights.Better
-import com.harmonichq.ui.insights.Estimate
-import com.harmonichq.ui.insights.Measurement
-import com.harmonichq.ui.insights.ReportBand
+import com.harmonichq.ui.insights.DayChart
+import com.harmonichq.ui.insights.Rounded
+import com.harmonichq.ui.insights.Scale
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowModel
 import com.harmonichq.ui.pump.PumpLink
@@ -89,6 +90,8 @@ abstract class KindPanels<R : SlotReport> internal constructor(override val name
         private set
     /** A round has started, and Now is not open yet. */
     internal var started by mutableStateOf(false)
+    /** Its report is answered, and nothing is left of it on Now. */
+    internal var over by mutableStateOf(false)
 
     override fun openStart() { panel = Panel.Start }
 
@@ -115,14 +118,15 @@ abstract class KindPanels<R : SlotReport> internal constructor(override val name
     internal fun close() { panel = null }
 }
 
-/** The [start] panel and the [report], sliding up over everything, and the End round question. [onStarted] opens Now. */
+/** The [start] panel and the [report], sliding up over everything, and the End round question. [onStarted] opens Now, and [onOver] is called once its report is answered with nothing left of it there. */
 @Composable
 internal fun <R : SlotReport> BoxScope.KindPanelHost(
-    panels: KindPanels<R>, onStarted: () -> Unit, start: @Composable ColumnScope.() -> Unit, report: @Composable ColumnScope.(R) -> Unit,
+    panels: KindPanels<R>, onStarted: () -> Unit, onOver: () -> Unit, start: @Composable ColumnScope.() -> Unit, report: @Composable ColumnScope.(R) -> Unit,
 ) {
     // A round that ends by itself takes the question with it.
     val running = panels.round?.running == true
     LaunchedEffect(panels.started) { if (panels.started) { panels.started = false; onStarted() } }
+    LaunchedEffect(panels.over) { if (panels.over) { panels.over = false; onOver() } }
     LaunchedEffect(running) { if (!running) panels.ending = false }
     if (panels.ending && running) ConfirmDialog("End round", confirm = "End", onConfirm = { panels.ending = false; panels.end() }, onDismiss = { panels.ending = false })
     // The panel leaving keeps drawing while it slides away.
@@ -168,6 +172,9 @@ internal fun ColumnScope.StartContent(panels: KindPanels<*>, pump: PumpLink, las
     )
 }
 
+/** The space either side of a panel's rows. */
+private val PANEL_EDGE = 20.dp
+
 /** What the start panel shows is looked at again this often: glucose, the pump and what he ate can change while it is open. */
 private const val CHECK_EVERY_MS = 5_000L
 
@@ -192,15 +199,30 @@ internal class Why(val reason: String, val at: Long?, val step: String)
 private fun Verdict(word: String, color: Color) =
     Text(word, style = HarmonicType.Title.copy(fontSize = 28.sp, color = color), modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
 
-/** The [setting]'s band [before] this round, and once it counts [after] it, over the old range's outline; and the ± of each. */
+/**
+ * The [setting]'s day before this round, and once it is [counted] with it, over the old ranges' outlines, and the ± of each.
+ * Of its readings only this round's is there, and the time of day it was taken is the one chosen.
+ */
 @Composable
-internal fun Known(setting: String, before: Measurement, after: Measurement?) {
-    fun plusMinus(e: Estimate?) = e?.margin?.let { "±${it.roundToInt()} %" }
+internal fun Known(setting: String, rounded: Rounded, counted: Boolean) {
+    fun plusMinus(margin: Double?) = margin?.let { "±${it.roundToInt()} %" }
+    val shown = if (counted) rounded.after else rounded.before
+    val own = listOfNotNull(rounded.reading.takeIf { counted })
     Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(setting, style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
-        Text(listOfNotNull(plusMinus(before.range), plusMinus(after?.range)).distinct().joinToString(" → ").ifEmpty { "No data" }, style = HarmonicType.Secondary)
+        Text(listOfNotNull(plusMinus(rounded.beforeMargin), plusMinus(rounded.afterMargin.takeIf { counted })).distinct().joinToString(" → ").ifEmpty { "No data" }, style = HarmonicType.Secondary)
     }
-    ReportBand(before, after, Modifier.padding(top = 8.dp, bottom = 6.dp))
+    // The day needs none of its suggestions here, and runs to the panel's edges.
+    val day = shown.copy(stretches = shown.stretches.map { it.copy(suggestion = null, readings = emptyList()) }, tests = own)
+    if (day.stretches.all { it.measured == null }) return
+    val chosen = rounded.reading?.minute?.let { at -> day.stretches.indexOfFirst { at in it } }?.takeIf { it >= 0 } ?: 0
+    val before = if (counted) rounded.before.stretches else emptyList()
+    val scale = Scale.of(day, *(if (counted) arrayOf(rounded.before.copy(stretches = before.map { it.copy(suggestion = null, readings = emptyList()) }, tests = emptyList())) else emptyArray())) ?: return
+    DayChart(day, chosen, scale, Modifier.layout { child, room ->
+        val out = PANEL_EDGE.roundToPx()
+        val placed = child.measure(room.copy(minWidth = room.maxWidth + 2 * out, maxWidth = room.maxWidth + 2 * out))
+        layout(room.maxWidth, placed.height) { placed.place(-out, 0) }
+    }, plot = 120.dp, before = before.map { it.measured })
 }
 
 /** The end of the report [r]: the [question] about carbs, for one that is not spoiled or answered; Turn Control-IQ on; and Done. */
@@ -225,7 +247,12 @@ internal fun <R : SlotReport> ReportEnd(r: R, panels: KindPanels<R>, question: S
     }
     HarmonicButton(
         "Done",
-        onClick = { if (!r.answered) panels.save(panels.ate.takeIf { r.spoiled == null }); panels.close() },
+        onClick = {
+            if (!r.answered) panels.save(panels.ate.takeIf { r.spoiled == null })
+            // While Now still asks for Control-IQ, he stays there.
+            panels.over = panels.round == null
+            panels.close()
+        },
         enabled = r.answered || r.spoiled != null || panels.ate != null,
         modifier = Modifier.padding(top = 14.dp).fillMaxWidth(),
     )

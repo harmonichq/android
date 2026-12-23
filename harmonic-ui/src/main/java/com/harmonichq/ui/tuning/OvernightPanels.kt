@@ -39,10 +39,10 @@ class OvernightPanels private constructor(private val link: OvernightLink) : Kin
     }
 }
 
-/** The round's panels, over everything. [onStarted] opens Now. */
+/** The round's panels, over everything. [onStarted] opens Now, and [onOver] is called once its report is answered. */
 @Composable
-internal fun BoxScope.OvernightPanelHost(panels: OvernightPanels, insights: InsightsLink, tuning: TuningLink, now: NowLink, pump: PumpLink, onStarted: () -> Unit) = KindPanelHost(
-    panels, onStarted,
+internal fun BoxScope.OvernightPanelHost(panels: OvernightPanels, insights: InsightsLink, tuning: TuningLink, now: NowLink, pump: PumpLink, onStarted: () -> Unit, onOver: () -> Unit) = KindPanelHost(
+    panels, onStarted, onOver,
     start = {
         StartContent(panels, pump) {
             Fact("Measures", OVERNIGHT_BASAL, divider = false)
@@ -64,7 +64,6 @@ private fun ColumnScope.NightReport(r: OvernightReport, panels: OvernightPanels,
             Figure("This night", format(m.night.value, 2), "U/h", Modifier)
         }
     }
-    val (before, after) = withNight(insights.answers?.let(InsightsModel::of), tuning.state, r.measured?.night)
-    Known(OVERNIGHT_BASAL, before.whole, after.whole.takeIf { counted })
+    Known(OVERNIGHT_BASAL, withNight(insights.answers?.let(InsightsModel::of), tuning.state, r.measured?.night), counted)
     ReportEnd(r, panels, "Carbs eaten")
 }

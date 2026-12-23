@@ -121,6 +121,9 @@ internal class Engine(context: Context) : OverviewEngine {
 
         private var checked = false
 
+        /** The engine, and how many times the app's own changes to what it answers (`harmonic_data/lows.py`) have changed. */
+        private const val ANSWERS = "${BuildConfig.HARMONIC_ENGINE_REF} 1"
+
         /**
          * Answers saved by another engine version are deleted once per process, and again if that failed. The engine
          * marks each saved answer with a hash of its own source files, but on the phone it
@@ -131,14 +134,14 @@ internal class Engine(context: Context) : OverviewEngine {
         fun forgetOtherEngines(app: Context) {
             if (checked) return
             val prefs = app.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE)
-            if (prefs.getString("engineRef", null) == BuildConfig.HARMONIC_ENGINE_REF) {
+            if (prefs.getString("engineRef", null) == ANSWERS) {
                 checked = true
                 return
             }
             val saved = File(HarmonicData.storeFile(app).path + ".derived.sqlite")
             listOf("", "-wal", "-shm").forEach { File(saved.path + it).delete() }
             HarmonicData.python(app).getModule("harmonic_data.answers").callAttr("new_engine", HarmonicData.storeFile(app).path)
-            prefs.edit().putString("engineRef", BuildConfig.HARMONIC_ENGINE_REF).apply()
+            prefs.edit().putString("engineRef", ANSWERS).apply()
             checked = true // only now: had it failed, the other engine's answers would be served as this one's
         }
     }

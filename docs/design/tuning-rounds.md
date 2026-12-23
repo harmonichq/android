@@ -112,7 +112,7 @@ Start panel: Measures, Carb ratio · Checks, Fast carbs only · Takes, About 3 h
 - The bolus logs the grams, so Done logs nothing: it only takes the reminder to eat away. The 3 hours run from the bolus either way. A bolus with other grams is Spoiled, Other carbs. (design)
 - **Ends early, Spoiled:** any bolus before step 3, a pre-bolus, a second bolus, other carbs, Control-IQ on, X. At 3 hours: Not level, No reading.
 - **Report:** Before · After · This test · Checks, Fast carbs only. This test is the grams over the units that would have ended level.
-- **The band** is there from everyday meals with no round run. It is never tighter than the correction factor allows: a loosely known one widens it. (coordinator) No suggestion until every programmed ratio has an estimate. (design)
+- **The band** is there from everyday meals with no round run. It is never tighter than the correction factor allows: a loosely known one widens it. (coordinator) No suggestion until every programmed ratio has an estimate. (design) *Both replaced on 2026-12-23 by [ADR 283](../adr/adr-283-tuning-by-time.md).*
 
 ## Overnight correction (#225)
 Start panel: Measures, Correction factor · Correction, Pump's calculator · Control-IQ, Off overnight · Ends on, Second bolus, carbs, Control-IQ on · On board · **Low alert**, Pump, under 70.
@@ -427,7 +427,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **Step 1 stops asking for a bolus** once nobody has been able to tell for 6 minutes whether he has given one, and the round goes, with a sound. A bolus the pump was seen giving is the round's own without its history. (design; Connor, as built)
   - **An offer held back because the rate before midnight is another** has no word on the page. (design)
 - **2026-12-23, two ranges in a setting's first card,** after the owner saw them on his phone. Where the pump has several values, the estimate runs from one figure to another too, which the pictures do not show. Measured and Estimate still stand side by side, 12 dp apart or more: their figures take the largest of the app's 22, 20 and 17 sp that fits, both the same. Where none does, as with large text, Estimate stands under Measured, from the same edge. (design)
-- 2026-12-23 Connor (#283): a setting's page is redesigned by time of day, "Locked" in [tuning-by-time.md](tuning-by-time.md). Until it is built, this page describes the app.
+- 2026-12-23 Connor (#283): a setting's page is redesigned by time of day, "Locked" in [tuning-by-time.md](tuning-by-time.md), and built. Where the two disagree, that page holds: the Tuning tab, a setting's page, what holds a suggestion back, and the drawing in the reports.
 
 ## Build order
 Four work packages, the fourth in two parts that do not depend on each other. Each is for one agent.

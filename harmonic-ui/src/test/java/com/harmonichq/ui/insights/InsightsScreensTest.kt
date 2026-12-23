@@ -26,9 +26,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.geometry.Offset
-import com.harmonichq.ui.tuning.FakeRounds
-import com.harmonichq.ui.tuning.RoundState
-import com.harmonichq.ui.tuning.counted
 import com.harmonichq.ui.shell.HarmonicApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -91,39 +88,57 @@ class InsightsScreensTest {
         val link = FakeInsights(Made.settingFirst)
         open(link)
         toTuning()
-        rule.onNodeWithText("Done").performClick()
+        rule.onNodeWithText("Basal").performClick()
+        rule.onNodeWithText("Done").performScrollTo().performClick()
         assertEquals(listOf("done setting:basal_rate"), link.writes)
     }
 
-    @Test
-    fun theWatchedCardOpensTheChangeAndBackReturns() {
-        open(FakeInsights(Made.patternFirst))
-        rule.onNodeWithContentDescription("Watched change").assertDoesNotExist()
+    /** To Basal's page, which opens on the hours being watched. */
+    private fun toChange() {
         toTuning()
-        rule.onNodeWithContentDescription("Watched change").performClick()
+        rule.onNodeWithText("Basal").performClick()
+        rule.onNodeWithContentDescription("Watched change").performScrollTo().performClick()
+    }
+
+    @Test
+    fun theWatchedChangeIsAtItsHoursAndBackReturnsThere() {
+        open(FakeInsights(Made.patternFirst))
+        toTuning()
+        rule.onNodeWithText("Day 6 of 14", useUnmergedTree = true).assertExists()
+        rule.onNodeWithText("Basal").performClick()
+        rule.onNodeWithContentDescription("Watched change").performScrollTo().performClick()
         rule.onNodeWithText("In range").assertExists()
+        rule.onNodeWithText("2 to 5 AM").assertExists()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Tuning").assertIsSelected()
         rule.onNodeWithContentDescription("Watched change").assertExists()
     }
 
     @Test
-    fun endTrialShowsOnlyOnceTheEngineAcceptsIt() {
+    fun endTrialShowsOnlyOnceTheEngineAcceptsItAndThenItsResultIsThere() {
         val link = FakeInsights(Made.patternFirst)
         open(link)
-        toTuning()
-        rule.onNodeWithContentDescription("Watched change").performClick()
+        toChange()
         rule.onNodeWithText("End Trial").assertDoesNotExist()
         link.answers = Made.matured
         rule.onNodeWithText("End Trial").performScrollTo().performClick()
-        assertEquals(listOf("end basal_rate-02-00-20261111000000"), link.writes)
+        val id = "basal_rate-02-00-20261111000000"
+        assertEquals(listOf("end $id"), link.writes)
+        val trial = Made.matured.changes.trials.single()
+        link.answers = Made.matured.copy(changes = Changes(trials = listOf(trial.copy(targetMetrics = listOf("tbr"), ending = Ending(listOf(Assessed("tbr", "favorable")))))))
+        rule.onNodeWithText("Better").assertExists()
+        rule.onNodeWithText("End Trial").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Changes").performScrollTo().assertExists()
+        rule.onNodeWithText("Better").assertExists()
     }
 
     @Test
-    fun nothingWatchedHasNoCard() {
+    fun nothingWatchedHasNoRow() {
         open(FakeInsights(Made.settingFirst))
         toTuning()
+        rule.onNodeWithText("Basal").performClick()
         rule.onNodeWithContentDescription("Watched change").assertDoesNotExist()
+        rule.onNodeWithText("Changes").assertDoesNotExist()
     }
 
     @Test
@@ -136,7 +151,7 @@ class InsightsScreensTest {
         link.answers = Made.settingFirst
         rule.onNodeWithText("41 of 136 meals").assertExists()
         toTuning()
-        rule.onNodeWithText("Done").assertExists()
+        rule.onNodeWithText("1.80 → 1.44", useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -168,15 +183,14 @@ class InsightsScreensTest {
     }
 
     @Test
-    fun previousListsEveryEarlierTrialNewestFirstWithItsResult() {
-        open(FakeInsights(Made.withLists))
+    fun earlierChangesOfTheHoursAreListedNewestFirstWithTheirResult() {
+        open(FakeInsights(Made.withLists.copy(changes = Made.withLists.changes.copy(activeId = null, activeKind = null))))
         toTuning()
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Previous"))
-        rule.onNodeWithText("Previous").performClick()
-        val dates = listOf("0.95 → 0.85 U/h · Oct 14", "9.0 → 8.0 g/U · Sep 20", "1.25 → 1.40 U/h · Sep 2")
-        val tops = dates.map { rule.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        rule.onNodeWithText("Basal").performClick()
+        val dates = listOf("12 to 2 AM · Oct 14", "5 to 8 AM · Sep 2")
+        val tops = dates.map { rule.onNodeWithText(it).performScrollTo(); it }.map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertEquals(tops.sorted(), tops)
-        listOf("Better", "Unclear", "Worse").forEach { rule.onNodeWithText(it).assertExists() }
+        listOf("0.95 → 0.85", "1.25 → 1.40", "Better", "Worse").forEach { rule.onNodeWithText(it).assertExists() }
     }
 
     @Test
@@ -194,19 +208,17 @@ class InsightsScreensTest {
 
     @Test
     fun itOpensOnPatternsWithWhatWaitsCountedOnTuningUntilHeIsThere() {
-        val rounds = FakeRounds()
-        rule.setContent { HarmonicApp(insights = FakeInsights(Made.severalMoves), tuning = FakeTuning(Made.everySource), rounds = rounds) }
+        val link = FakeInsights(Made.severalMoves)
+        rule.setContent { HarmonicApp(insights = link, tuning = FakeTuning(Made.everySource)) }
         rule.onNodeWithContentDescription("Insights").performClick()
         rule.onNodeWithText("Patterns").assertIsSelected()
-        rule.onNodeWithText("Overnight basal").assertDoesNotExist()
+        rule.onNodeWithText("Basal").assertDoesNotExist()
         rule.onNodeWithContentDescription("Tuning, 4 waiting").assertExists()
-        rounds.state = RoundState(report = counted())
-        rule.onNodeWithContentDescription("Tuning, 5 waiting").assertExists()
-        rounds.state = RoundState(report = counted().copy(answered = true))
-        rule.onNodeWithContentDescription("Tuning, 4 waiting").performClick()
+        link.answers = Made.severalMoves.copy(changes = Made.matured.changes) // one he can end
+        rule.onNodeWithContentDescription("Tuning, 5 waiting").performClick()
         rule.onNodeWithText("Tuning").assertIsSelected()
         rule.onNodeWithText("Highs after meals").assertDoesNotExist()
-        rule.onNodeWithContentDescription("Tuning, 4 waiting").assertDoesNotExist()
+        rule.onNodeWithContentDescription("waiting", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -220,12 +232,12 @@ class InsightsScreensTest {
     fun eachSettingIsListedOnceAndItsRowIsTheOneWayIn() {
         open(FakeInsights(Made.settingFirst))
         toTuning()
-        listOf("Overnight basal", "Carb ratio", "Correction factor").forEach { rule.onAllNodesWithText(it).assertCountEquals(1) }
+        listOf("Basal", "Carb ratio", "Correction factor").forEach { rule.onAllNodesWithText(it).assertCountEquals(1) }
         // A tap on Tuning where he is already goes nowhere.
         rule.onNodeWithText("Tuning").performClick()
         rule.onNodeWithContentDescription("Back").assertDoesNotExist()
         rule.onNodeWithText("Carb ratio").performClick()
-        rule.onNodeWithText("Everyday meals").assertExists()
+        rule.onNodeWithText("Meals").assertExists()
     }
 
     @Test
@@ -249,7 +261,7 @@ class InsightsScreensTest {
         toTuning()
         saved.emulateSavedInstanceStateRestore()
         rule.onNodeWithText("Tuning").assertIsSelected()
-        rule.onNodeWithText("Overnight basal").assertExists()
+        rule.onNodeWithText("Basal").assertExists()
     }
 
     @Test
@@ -257,7 +269,6 @@ class InsightsScreensTest {
         val link = FakeInsights(Made.settingFirst)
         open(link)
         toTuning()
-        // Under the last setting: a row's own swipes are its Snooze and its tap.
         val list = rule.onNode(hasScrollToNodeAction())
         list.performTouchInput { swipe(bottomRight - Offset(20f, 20f), bottomLeft + Offset(20f, -20f)) }
         list.performTouchInput { swipe(bottomLeft + Offset(20f, -20f), bottomRight - Offset(20f, 20f)) }

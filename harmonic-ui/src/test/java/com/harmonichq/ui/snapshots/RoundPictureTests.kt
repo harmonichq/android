@@ -44,6 +44,7 @@ import com.harmonichq.ui.tuning.eat
 import com.harmonichq.ui.tuning.flat
 import com.harmonichq.ui.tuning.level
 import com.harmonichq.ui.tuning.spoiled
+import com.harmonichq.ui.tuning.start
 import com.harmonichq.ui.tuning.toPage
 import org.junit.Rule
 import org.junit.Test
@@ -127,7 +128,7 @@ class RoundPictureTests {
     private fun start(check: StartCheck) {
         rule.setContent { StartWired(FakeRounds(RoundState(check = check))) }
         rule.toPage()
-        rule.onNodeWithText("Start test").performScrollTo().performClick()
+        rule.start().performClick()
         take()
     }
 
@@ -140,7 +141,7 @@ class RoundPictureTests {
     private fun report(report: RoundReport, round: RoundNow? = controlIqOn(), act: () -> Unit = {}) {
         val link = FakeRounds(RoundState(round = round, report = report))
         val panels = RoundPanels.of(link).apply { openReport() }
-        alone { Column { ReportContent(report, panels, FakeNow(inRange()), listOf(45.0)) } }
+        alone { Column { ReportContent(report, panels, FakeNow(inRange()), FakeTuning()) } }
         act()
         take()
     }

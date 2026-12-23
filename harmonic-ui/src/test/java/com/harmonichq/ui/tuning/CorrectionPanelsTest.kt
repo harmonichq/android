@@ -16,6 +16,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.insights.BasalHeld
 import com.harmonichq.ui.insights.BedtimeSwitch
+import com.harmonichq.ui.insights.Test as InsightsTest
+import com.harmonichq.ui.insights.TestControl
+import com.harmonichq.ui.insights.TuningPages
 import com.harmonichq.ui.insights.FakeInsights
 import com.harmonichq.ui.insights.FakeTuning
 import com.harmonichq.ui.insights.InsightsModel
@@ -98,13 +101,13 @@ class CorrectionPanelsTest {
         val correction = FakeCorrection()
         var held = BasalHeld.NotTested
         fun switch() = correction.bedtimeSwitch(held)
-        assertFalse(switch().enabled); assertEquals(listOf("Overnight correction", "After 2 test nights"), switch().under)
+        assertFalse(switch().enabled); assertEquals("After 2 overnight tests", switch().under)
         held = BasalHeld.OutsideRange
-        assertTrue(switch().enabled); assertEquals(listOf("Overnight correction", "Overnight basal outside range"), switch().under)
+        assertTrue(switch().enabled); assertEquals("Overnight basal outside range", switch().under)
         held = BasalHeld.Known
-        assertTrue(switch().enabled); assertEquals(listOf("Overnight correction"), switch().under)
+        assertTrue(switch().enabled); assertEquals("At bedtime", switch().under)
         rule.setContent { CorrectionPage(switch()) }
-        text("Ask to test at bedtime").performScrollTo().performClick()
+        rule.atBedtime("overnight correction").performClick()
         assertEquals(listOf("ask true"), correction.asked)
         held = BasalHeld.NotTested
         assertTrue("one that is on can be turned off", switch().enabled)
@@ -113,8 +116,8 @@ class CorrectionPanelsTest {
     @Test
     fun `without the switch the page has only its test by day`() {
         rule.setContent { CorrectionPage(null) }
-        text("Fast carbs").assertExists()
-        assertFalse(shows("Ask to test at bedtime"))
+        text("Carb-rise test").assertExists()
+        assertFalse(shows("Overnight correction"))
     }
 
     @Test
@@ -163,7 +166,7 @@ class CorrectionPanelsTest {
 @androidx.compose.runtime.Composable
 fun CorrectionPage(switch: BedtimeSwitch?, state: TuningState = Made.everySource) = HarmonicTheme {
     SettingPage(
-        Setting.CorrectionFactor, null, FakeInsights(Made.severalMoves), FakeTuning(state), mapOf(Setting.CorrectionFactor to RoundStart(true) {}),
-        bedtime = null, onSource = { _, _ -> }, onBack = {}, correction = switch,
+        Setting.CorrectionFactor, FakeInsights(Made.severalMoves), FakeTuning(state),
+        listOfNotNull(InsightsTest.CarbRise to TestControl(RoundStart(true) {}), switch?.let { InsightsTest.NightCorrection to TestControl(switch = it) }).toMap(), TuningPages(), onBack = {},
     )
 }

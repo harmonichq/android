@@ -91,7 +91,7 @@ class OneRoundAtATimeTest {
     private lateinit var ratio: CarbRatioRound
     private lateinit var correction: OvernightCorrectionRound
 
-    /** A kind of round, as this test uses it: the setting whose page has its Start test, or for a night whether it is offered; the glucose it starts at; and what he does. */
+    /** A kind of round, as this test uses it: the setting whose page has its Start, or for a night whether it is offered; the glucose it starts at; and what he does. */
     private class Kind(val setting: String?, val offered: () -> Boolean = { false }, val glucose: Int = 118, val start: suspend () -> Boolean, val canStart: suspend () -> Boolean, val shows: () -> Boolean, val end: () -> Unit, val reports: () -> Boolean, val answer: () -> Unit)
 
     private val carbRise = Kind("Correction factor", start = { rise.start(15) }, canStart = { rise.check(); rise.state.canStart }, shows = { rise.state.round != null }, end = { rise.end() }, reports = { rise.state.report?.ready == true }, answer = { rise.save(null) })
@@ -209,7 +209,7 @@ class OneRoundAtATimeTest {
     /** To glucose [kind] can start at. */
     private fun glucoseFor(kind: Kind) { if (mgdl != kind.glucose) { mgdl = kind.glucose; moment() } }
 
-    /** In the app, [other]'s Start test is dark, the night is not offered, and Start starts nothing, until [first] is over. */
+    /** In the app, [other]'s Start is dark, the night is not offered, and Start starts nothing, until [first] is over. */
     private fun keepsOut(first: Kind, other: Kind) = openApp {
         other.setting?.let {
             rule.onNodeWithContentDescription("Insights").performClick()
@@ -222,7 +222,7 @@ class OneRoundAtATimeTest {
             // Glucose has come down, or up, to where the other could start, once that ends nothing.
             if (!first.shows() || first.reports()) glucoseFor(other)
             rule.waitForIdle()
-            if (other.setting != null) rule.onNodeWithText("Start test").performScrollTo().assertIsNotEnabled() else assertFalse(at, other.offered())
+            if (other.setting != null) rule.onNodeWithContentDescription("Start", substring = true).performScrollTo().assertIsNotEnabled() else assertFalse(at, other.offered())
             assertFalse("$at, in its open panel", runBlocking { other.canStart() })
             assertFalse(at, runBlocking { other.start() })
             assertFalse(at, other.shows())
@@ -240,7 +240,7 @@ class OneRoundAtATimeTest {
         out("answered, Control-IQ off")
         pumpSays = true; repeat(2) { moment() }
         assertFalse(first.shows())
-        if (other.setting != null) rule.onNodeWithText("Start test").performScrollTo().assertIsEnabled() else assertTrue(other.offered())
+        if (other.setting != null) rule.onNodeWithContentDescription("Start", substring = true).performScrollTo().assertIsEnabled() else assertTrue(other.offered())
 
         // The report unanswered, with Control-IQ on. A night starts once an evening.
         nextEvening(); glucoseFor(first)

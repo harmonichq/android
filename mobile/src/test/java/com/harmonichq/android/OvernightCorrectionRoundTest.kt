@@ -1149,7 +1149,7 @@ class OvernightCorrectionRoundTest {
             rule.onNodeWithContentDescription("Insights").performClick()
             rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
             rule.onNodeWithText("Correction factor").performScrollTo().performClick()
-            rule.onNodeWithText("Ask to test at bedtime").performScrollTo().assertIsOff().assertIsNotEnabled()
+            rule.onNodeWithContentDescription("Ask for overnight correction at bedtime").performScrollTo().assertIsOff().assertIsNotEnabled()
             five(236)
             assertFalse(night.state.offered); assertNull(offer)
         }

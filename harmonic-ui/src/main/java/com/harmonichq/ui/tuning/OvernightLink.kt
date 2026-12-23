@@ -12,7 +12,7 @@ const val OVERNIGHT_BASAL = "Overnight basal"
 interface OvernightLink {
     val state: OvernightState
 
-    /** Ask to test at bedtime, on or off. */
+    /** Whether he has it asked for at bedtime. */
     fun askAtBedtime(on: Boolean)
 
     /** Not tonight: X on the offer. */

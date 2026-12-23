@@ -16,6 +16,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.insights.BasalHeld
 import com.harmonichq.ui.insights.Estimate
 import com.harmonichq.ui.insights.Made
+import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.SettingSuggestion
 import com.harmonichq.ui.insights.Source
 import com.harmonichq.ui.insights.TuningReading
@@ -70,9 +71,7 @@ class CorrectionPictureTests {
     @Test fun correction_pageOutside() = page(BasalHeld.OutsideRange)
 
     @Test fun correction_pageWaits() = page(BasalHeld.Known, waits)
-    @Test fun correction_largePageWaits() { large(); page(BasalHeld.Known, waits) }
     @Test fun correction_pageWaitsForHours() = page(BasalHeld.Known, waitsForHours)
-    @Test fun correction_largePageWaitsForHours() { large(); page(BasalHeld.Known, waitsForHours) }
 
     @Test fun correction_start() = start(LowAlert.On(70))
     @Test fun correction_startAlertOff() = start(LowAlert.Off)
@@ -104,7 +103,6 @@ class CorrectionPictureTests {
 
     @Test fun correction_largeStart() { large(); start(LowAlert.Off) }
     @Test fun correction_largeReport() { large(); report(countedCorrection()) { rule.onNodeWithText("No").performScrollTo().performClick() } }
-    @Test fun correction_largePage() { large(); page(BasalHeld.NotTested) }
 
     private fun large() = RuntimeEnvironment.setFontScale(1.6f)
 
@@ -119,14 +117,14 @@ class CorrectionPictureTests {
         val sources = listOf(Source("Overnight corrections", listOf(59.0, 61.0).mapIndexed { i, it -> TuningReading(LocalDateTime.of(2026, 12, 3 + i, 23, 0), it, from = 236.0, to = 236 - 1.5 * it) }, "60"))
         Made.everySource.copy(
             programmed = listOf(0 to 30, 720 to 90).map { (start, factor) -> Made.oneSegment.single().copy(startMinutes = start, correction = factor) }, correctionFactor = e, sources = sources,
-            suggestions = listOf(SettingSuggestion("setting:correction_factor:0:30>33", "Correction factor", 0, 720, 30.0, 33.0, e, "mg/dL/U", 0, sources)), strongerWaits = listOf(720 to 1440),
+            suggestions = listOf(SettingSuggestion("setting:correction_factor:0:30>33", Setting.CorrectionFactor, 0, 720, 30.0, 33.0)), strongerWaits = listOf(720 to 1440),
         )
     }
 
     private fun page(basal: BasalHeld, state: TuningState = Made.everySource) {
         val switch = FakeCorrection().bedtimeSwitch(basal)
         rule.setContent { HarmonicTheme { Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { CorrectionPage(switch, state) } } }
-        rule.onNodeWithText(if (state.strongerWaits.isEmpty()) "Ask to test at bedtime" else "Only with overnight corrections").performScrollTo()
+        rule.onNodeWithText(if (state.strongerWaits.isEmpty()) "Overnight correction" else "Only with overnight corrections").performScrollTo()
         take()
     }
 

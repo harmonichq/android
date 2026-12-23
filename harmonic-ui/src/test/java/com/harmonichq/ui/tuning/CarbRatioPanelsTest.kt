@@ -36,17 +36,16 @@ class CarbRatioPanelsTest {
     private fun toPage() = rule.toPage("Carb ratio")
 
     @Test
-    fun `Start test on its page opens the panel on the grams he keeps, and Start goes to Now`() {
+    fun `Start on its page opens the panel on the grams he keeps, which it keeps, and Start goes to Now`() {
         val ratio = FakeCarbRatio(); val tuning = FakeTuning(Made.everySource)
         rule.setContent { RatioWired(ratio, tuning = tuning) }
         toPage()
-        text("About 3 h 30 min").performScrollTo()
+        rule.start("ratio test").performClick()
         text("20 g").assertIsSelected()
         text("15 g").performClick()
         assertEquals(listOf("ratio carbs 15"), tuning.writes)
-        text("Start test").performScrollTo().performClick()
         listOf("Fast carbs only", "About 3 h 30 min", "Off until the end", "Second bolus, other carbs, Control-IQ on", "0.00 U").forEach { rule.onNode(hasTextExactly(it)).assertExists() }
-        text("Start").performClick()
+        rule.inPanel("Start").performClick()
         rule.waitForIdle()
         assertEquals(listOf("start 15"), ratio.asked)
         assertFalse(CarbRatioPanels.of(ratio).up)
@@ -57,28 +56,52 @@ class CarbRatioPanelsTest {
     }
 
     @Test
-    fun `each round darkens the other's Start test`() {
+    fun `each round darkens the other's Start, and its own leads to Now`() {
         val ratio = FakeCarbRatio(); val rounds = FakeRounds(); val night = FakeOvernight()
         rule.setContent { RatioWired(ratio, rounds, night) }
         rule.toTuning()
-        fun starts(lit: Boolean) = listOf("Carb ratio", "Correction factor").forEach { setting ->
+        /** What each has at the end of its row: Start, lit or dark, or On Now. */
+        fun starts(ratioTest: Boolean?, carbRise: Boolean?) = listOf(Triple("Carb ratio", "ratio test", ratioTest), Triple("Correction factor", "carb-rise test", carbRise)).forEach { (setting, test, lit) ->
             text(setting).performScrollTo().performClick()
-            text("Start test").performScrollTo().run { if (lit) assertIsEnabled() else assertIsNotEnabled() }
+            when (lit) { null -> text("On Now").assertExists(); true -> rule.start(test).assertIsEnabled(); false -> rule.start(test).assertIsNotEnabled() }
             rule.onNodeWithContentDescription("Back").performClick()
         }
-        starts(lit = true)
-        ratio.state = ratio.state.copy(round = ratioLevel()); starts(lit = false)
-        ratio.state = CarbRatioState(report = countedRatio()); starts(lit = false)
-        ratio.state = CarbRatioState(); starts(lit = true)
-        rounds.state = RoundState(round = controlIqOn()); starts(lit = false)
-        rounds.state = RoundState(); night.state = OvernightState(round = morning()); starts(lit = false)
+        starts(true, true)
+        ratio.state = ratio.state.copy(round = ratioLevel()); starts(null, false)
+        ratio.state = CarbRatioState(report = countedRatio()); starts(false, false)
+        ratio.state = CarbRatioState(); starts(true, true)
+        rounds.state = RoundState(round = controlIqOn()); starts(false, null)
+        rounds.state = RoundState(); night.state = OvernightState(round = morning()); starts(false, false)
     }
 
     @Test
-    fun `without startsCarbRatio there is no Start test`() {
+    fun `a report he answers goes back to the page its test was started on, but stays on Now while Control-IQ is off`() {
+        val ratio = FakeCarbRatio()
+        rule.setContent { RatioWired(ratio) }
+        toPage()
+        fun run(round: CarbRatioNow?) {
+            rule.start("ratio test").performClick()
+            rule.inPanel("Start").performClick()
+            rule.waitForIdle()
+            ratio.state = CarbRatioState(round = round, report = countedRatio(), check = StartCheck(0.0, null))
+            rule.runOnIdle { CarbRatioPanels.of(ratio).openReport() }
+            text("No").performClick()
+            text("Done").performClick()
+            rule.waitForIdle()
+        }
+        run(null)
+        rule.onNodeWithContentDescription("Insights").assertIsSelected()
+        text("Ratio test").assertExists()
+        ratio.state = CarbRatioState(check = StartCheck(0.0, null))
+        run(ratioOn())
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Now", substring = true) and androidx.compose.ui.test.isSelectable()).assertIsSelected()
+    }
+
+    @Test
+    fun `without startsCarbRatio there is no test to start`() {
         rule.setContent { HarmonicApp(tuning = FakeTuning(Made.everySource), carbRatio = FakeCarbRatio()) }
         toPage()
-        assertFalse(shows("Start test")); assertFalse(shows("3 h 30 min"))
+        assertFalse(shows("Start")); assertFalse(shows("Ratio test"))
     }
 
     @Test
@@ -100,12 +123,12 @@ class CarbRatioPanelsTest {
         rule.setContent { RatioWired(ratio) }
         rule.runOnIdle { CarbRatioPanels.of(ratio).openReport() }
         assertFalse(shows("Counted"))
-        listOf("118 mg/dL", "131 mg/dL", "8.8 g/U", "Fast carbs only", "±22 %").forEach { text(it).assertExists() }
+        listOf("118 mg/dL", "131 mg/dL", "8.8 g/U", "Fast carbs only", "±17 %").forEach { text(it).assertExists() }
         text("Done").assertIsNotEnabled()
         text("Yes").performClick()
         text("Spoiled").assertExists(); text("Other carbs").assertExists(); text("4 of 5").assertExists()
         text("No").performClick()
-        text("Counted").assertExists(); assertTrue(rule.onAllNodesWithText("±22 % → ±", substring = true).fetchSemanticsNodes().isNotEmpty() || shows("±22 %"))
+        text("Counted").assertExists(); assertTrue(rule.onAllNodesWithText("±17 % → ±", substring = true).fetchSemanticsNodes().isNotEmpty() || shows("±17 %"))
         assertEquals("on the card and in the report", 2, rule.onAllNodesWithText("Turn Control-IQ on").fetchSemanticsNodes().size); text("Off").assertExists()
         text("Done").performClick()
         assertEquals(listOf("save false"), ratio.asked)

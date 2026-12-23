@@ -1,11 +1,11 @@
 # Tuning by time of day (issue #283) — design lock
-Status: locked 2026-12-23 by Connor. Not built.
+Status: locked 2026-12-23 by Connor. Built (#283).
 Embodiment: shipped (revise)
 Stack: Jetpack Compose, the app's own components (plain-DOM path: screen-grain review, no sync)
 Frames: 360x780, normal text size only
 Button sizes: Done 40 dp, Start 36 dp, both with 48 dp to touch; the panel's button 56 dp
 
-Replaces, once built: in [tuning.md](tuning.md), what the Tuning tab lists and "A setting's page: its band and its Tests card"; in [tuning-rounds.md](tuning-rounds.md), what a setting's page draws, "held back" suggestions, and the band in the reports. The rounds themselves, their panels, Now and the notifications stay.
+Replaces: in [tuning.md](tuning.md), what the Tuning tab lists and "A setting's page: its band and its Tests card"; in [tuning-rounds.md](tuning-rounds.md), what a setting's page draws, "held back" suggestions, and the band in the reports. The rounds themselves, their panels, Now and the notifications stay.
 
 The pictures Connor locked are drawn from their own data, so they are not in the repository. The picture tests that ship with the build are the record.
 
@@ -50,7 +50,7 @@ Is this setting right at each time of day, how sure is that, and what is there t
 
 ## Glossary
 - Basal — replaces "Overnight basal" as the setting's name, since the page covers the whole day
-- Possible — the range with the correction factor's own uncertainty added
+- Possible — the measured range, moved as far as the correction factor's own uncertainty moves these meals
 - the rest as shipped
 
 ## Served vocabulary
@@ -77,7 +77,6 @@ Is this setting right at each time of day, how sure is that, and what is there t
 
 ## Not settled
 - Whether readings far outside the rest leave the calculation, or only the drawing.
-- Whether a carb ratio is suggested before carb-rise tests have measured the correction factor. The locked pictures show one; the shipped app holds it back until that factor is within ±10 %.
 
 ## Amendments
 - 2026-12-23 Connor, shown a card with a dotted band for each time of day: "it's a good concept, but the dots for every meal and the way that they end up stacking up, it just looks like a brick wall"; "mixing in ... setting cards such as the tests carbs versus a readings card that says everyday meals. Like you there's no design happening here"; "showing the The time blocks as words, like six eleven AM is not not great".
@@ -98,6 +97,18 @@ Is this setting right at each time of day, how sure is that, and what is there t
 - 2026-12-23 Connor, asked whether a plain list of the three settings, each opening its own page, feels right: "yep!"
 - 2026-12-23 Connor, relayed by the coordinator: "Tell everyone to chill on large text fixes, this app is just for me, and it's pretty data dense." Normal text size only.
 - 2026-12-23 Connor, on the six harder cases, after the layout: "Locked".
+- 2026-12-23 Connor, again on lows: "I don't want lows to hold back". Settled. On a carb ratio before carb-rise tests, first "Suggest it", then "WAIT! I don't know": not settled.
+- 2026-12-23 Connor, asked "Do we feel confident in the data that we have if we don't wait for those carbise tests?", and shown that a correction factor a third off moves the measured ratio by less than 1 %: "Yes, do that". A carb ratio is suggested without carb-rise tests, and Possible is worked out from how much the factor moves the meals, not from the factor's whole uncertainty.
+- 2026-12-23, as built. (design)
+  - A stretch is also cut where a suggestion begins or ends inside one pump value, so that it stands at its own hours.
+  - An earlier change is a row with its verdict and opens nothing: the engine keeps the before and after of the running one only.
+  - After a report the app returns to where the test was started only once Control-IQ is on. Until then it stays on Now, which asks for it.
+  - A suggested lower basal's Lows opens the list of them, as before.
+  - Basal's dots, one for each night, stand side by side across the stretch: a night has no one time in it.
+  - The page also opens on a snoozed time of day, when that is what the tab says.
+  - Snoozed, at the end of Insights' list, is there for patterns only. A setting's is on its page, with Show.
+  - The grams for a test are chosen in its start panel, which keeps them.
+  - A carb ratio no longer waits until every one on the pump has an estimate.
 
 ## Reviews
 - The layout: newcomer 6.5 of 10, design reviewer 7, then 7.5. The harder cases: newcomer 7 before the fixes, design reviewer 7.5, then 8.

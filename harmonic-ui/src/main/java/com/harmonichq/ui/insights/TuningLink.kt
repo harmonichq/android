@@ -73,8 +73,10 @@ data class TuningState(
 /** The [day] of a test and the [value] it gave, null when it was [spoiled] or cannot be worked out yet. */
 data class LastTest(val day: LocalDate, val value: Double?, val spoiled: Boolean = false)
 
-/** Start test on a setting: [open] opens its test's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */
+/** Start on a test's row: [open] opens its test's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */
 class RoundStart(val enabled: Boolean, val open: () -> Unit)
 
-/** Ask to test at bedtime, his switch on a setting's page: [on], and what a tap makes it, with [under] it each a line. Dark while not [enabled]. */
-class BedtimeSwitch(val on: Boolean, val onChange: (Boolean) -> Unit, val under: List<String> = emptyList(), val enabled: Boolean = true)
+/** Whether a test is asked for at bedtime, his switch on its row: [on], and what a tap makes it, with [under] the test's name. Dark while not [enabled]. */
+class BedtimeSwitch(val on: Boolean, val onChange: (Boolean) -> Unit, val under: String = AT_BEDTIME, val enabled: Boolean = true)
+
+const val AT_BEDTIME = "At bedtime"

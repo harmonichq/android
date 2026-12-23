@@ -36,8 +36,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * The overnight basal round (#223) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its switch and Test nights on
- * Overnight basal's page, its start panel, its report, its place on Now, and Bolus until Control-IQ is on. Every value is made up.
+ * The overnight basal round (#223) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its page of
+ * tests, its start panel, its report, its place on Now, and Bolus until Control-IQ is on. Every value is made up.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -47,8 +47,6 @@ class OvernightPictureTests {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun night_page() = page(asks = true)
-    @Test fun night_pageOff() = page(asks = false)
-    @Test fun night_source() = page(asks = true) { rule.onNodeWithText("Test nights").performScrollTo().performClick() }
 
     @Test fun night_start() = start(StartCheck(0.0, null))
     @Test fun night_startLowAlertOff() = start(StartCheck(0.0, InTheWay("Low alert", "Off on pump")))
@@ -87,12 +85,12 @@ class OvernightPictureTests {
         take()
     }
 
-    private fun page(asks: Boolean, then: () -> Unit = {}) {
-        val nights = FakeTuning(Made.noRounds.copy(programmed = Made.lockProfile, testNights = Made.testNights(0.88, 0.92)))
+    private fun page(asks: Boolean) {
+        val nights = FakeTuning(Made.noRounds.copy(programmed = Made.lockProfile, testNights = Made.testNights(0.88, 0.92), lastTests = Made.lastTests))
         rule.setContent { NightWired(FakeOvernight(OvernightState(asksAtBedtime = asks)), tuning = nights) }
         rule.toTuning()
-        rule.onNodeWithText("Overnight basal").performScrollTo().performClick()
-        then()
+        rule.onNodeWithText("Basal").performScrollTo().performClick()
+        rule.onNodeWithText("Overnight test").performScrollTo().performClick()
         take()
     }
 

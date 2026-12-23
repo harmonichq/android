@@ -1006,20 +1006,20 @@ class OvernightBasalRoundTest {
     }
 
     @Test
-    fun `the switch is on Overnight basal's page, off, and nothing is offered until he turns it on`() {
+    fun `the switch is on Basal's page, off, and nothing is offered until he turns it on`() {
         app.getSharedPreferences("harmonic-tuning", 0).edit().clear().commit()
         newProcess(); sleeps(); answers(); lowAlert(); look()
         inApp {
             assertNull(offer); assertFalse(night.state.offered)
             rule.onNodeWithContentDescription("Insights").performClick()
             rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
-            rule.onNodeWithText("Overnight basal").performScrollTo().performClick()
-            rule.onNodeWithText("Ask to test at bedtime").performScrollTo().assertIsOff()
+            rule.onNodeWithText("Basal").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Ask for overnight test at bedtime").performScrollTo().assertIsOff()
             five(118)
             assertNull(offer); assertFalse(night.state.offered)
-            rule.onNodeWithText("Ask to test at bedtime").performClick()
+            rule.onNodeWithContentDescription("Ask for overnight test at bedtime").performClick()
             look()
-            rule.onNodeWithText("Ask to test at bedtime").assertIsOn()
+            rule.onNodeWithContentDescription("Ask for overnight test at bedtime").assertIsOn()
             assertTrue(night.state.offered)
             assertEquals("Test tonight", offer!!.title)
             assertTrue("it starts nothing", rounds.record.value.rounds.isEmpty()); assertNull(card)

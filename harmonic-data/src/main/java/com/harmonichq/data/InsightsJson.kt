@@ -123,7 +123,10 @@ internal object InsightsJson {
         assertsMove = assertsMove(o),
         estimate = estimate(o.getJSONObject("estimate")),
         countedRuns = o.getJSONArray("counted_runs").objects()
-            .map { MealRun(it.getDouble("true_ic"), it.str("t"), it.num("carbs"), it.num("start_bg"), it.num("outcome_bg")) },
+            .map { MealRun(it.getDouble("true_ic"), it.str("t"), it.num("carbs"), it.num("start_bg"), it.num("outcome_bg"), it.num("share") ?: 1.0) },
+        byFactor = o.num("by_factor"),
+        lowDays = o.int("low_days"),
+        windowDays = o.int("window_days"),
     )
 
     // An answer kept before the app served something says nothing of it. Here: it holds only those that assert a move.
