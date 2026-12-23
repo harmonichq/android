@@ -601,17 +601,17 @@ class TuningRoundsTest {
 
     @Test
     fun `readings are listed by setting and by source, and kept when they no longer count`() = runBlocking {
-        val rescue = reading(ReadingSource.RESCUE_CARBS)
+        val rise = reading(ReadingSource.CARB_RISE_TEST)
         val followUp = reading(ReadingSource.FOLLOW_UP_CORRECTION)
         val basal = reading(ReadingSource.OVERNIGHT_BASAL_ROUND, TuningSetting.OVERNIGHT_BASAL)
-        listOf(rescue, followUp, basal).forEach { rounds.add(it) }
-        rounds.doNotCount(rescue.id)
+        listOf(rise, followUp, basal).forEach { rounds.add(it) }
+        rounds.doNotCount(rise.id)
         repeat(2) {
             val record = rounds.record.value
-            assertEquals(listOf(rescue.copy(counted = false), followUp, basal), record.readings())
-            assertEquals(listOf(rescue.copy(counted = false), followUp), record.readings(TuningSetting.CORRECTION_FACTOR))
+            assertEquals(listOf(rise.copy(counted = false), followUp, basal), record.readings())
+            assertEquals(listOf(rise.copy(counted = false), followUp), record.readings(TuningSetting.CORRECTION_FACTOR))
             assertEquals(listOf(basal), record.readings(source = ReadingSource.OVERNIGHT_BASAL_ROUND))
-            assertEquals(emptyList<Reading>(), record.readings(TuningSetting.CARB_RATIO, ReadingSource.RESCUE_CARBS))
+            assertEquals(emptyList<Reading>(), record.readings(TuningSetting.CARB_RATIO, ReadingSource.CARB_RISE_TEST))
             newProcess()
         }
     }
@@ -784,7 +784,7 @@ class TuningRoundsTest {
 
     @Test
     fun `a reading that does not count from the start is kept so`() {
-        val reading = reading(ReadingSource.RESCUE_CARBS).copy(counted = false)
+        val reading = reading(ReadingSource.CARB_RISE_TEST).copy(counted = false)
         runBlocking { rounds.add(reading) }
         newProcess()
         assertEquals(listOf(reading), rounds.record.value.readings)

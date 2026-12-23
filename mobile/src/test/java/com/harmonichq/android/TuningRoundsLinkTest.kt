@@ -341,22 +341,36 @@ class TuningRoundsLinkTest {
     @Test
     fun `weak readings alone change nothing`() {
         val link = link()
-        repeat(20) { test(9.0, hour = 9, source = ReadingSource.RESCUE_CARBS) }
+        repeat(20) { test(9.0, hour = 9, source = ReadingSource.FOLLOW_UP_CORRECTION) }
         assertNull(link.state.correctionFactor)
         assertEquals(emptyList<String>(), link.state.suggestions.lines())
         val source = link.state.sources.single()
-        assertEquals("kept, and not counted", listOf("Rescue carbs", 20, "90", false), listOf(source.name, source.readings.size, source.value, source.counted))
+        assertEquals("kept, and not counted", listOf("After-test corrections", 20, "90", false), listOf(source.name, source.readings.size, source.value, source.counted))
     }
 
     @Test
     fun `each source has its readings with their time and value, and counts once there is a test`() {
-        test(6.0, hour = 9, source = ReadingSource.RESCUE_CARBS)
+        test(6.0, hour = 9, source = ReadingSource.FOLLOW_UP_CORRECTION)
         test(4.0, hour = 8)
         test(5.0, hour = 9, minute = 30)
-        val (tests, rescues) = link().state.sources
+        val (tests, corrections) = link().state.sources
         assertEquals(listOf("Carb-rise tests", "45", true), listOf(tests.name, tests.value, tests.counted)) // halfway between 40 and 50
         assertEquals(listOf(LocalDateTime.of(2026, 1, 15, 8, 0) to 40.0, LocalDateTime.of(2026, 1, 15, 9, 30) to 50.0), tests.readings.map { it.at to it.value })
-        assertEquals("Rescue carbs" to true, rescues.name to rescues.counted)
+        assertEquals("After-test corrections" to true, corrections.name to corrections.counted)
+    }
+
+    @Test
+    fun `corrections that disagree with the tests are not counted, and are again once they agree`() {
+        val link = link()
+        test(5.0, hour = 9) // 50: 33 to 67
+        val alone = link.state.correctionFactor
+        repeat(3) { test(2.0, hour = 9, source = ReadingSource.FOLLOW_UP_CORRECTION) }
+        fun counted() = link.state.sources.single { it.name == "After-test corrections" }.counted
+        assertFalse(counted())
+        assertEquals(alone, link.state.correctionFactor)
+        test(6.0, hour = 9, source = ReadingSource.FOLLOW_UP_CORRECTION)
+        assertTrue(counted())
+        assertTrue("they are in the range", link.state.correctionFactor != alone)
     }
 
     /** A round of [kind] from [day], judged: counted with [value], or spoiled with none. */

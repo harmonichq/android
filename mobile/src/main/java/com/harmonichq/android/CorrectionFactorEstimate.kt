@@ -13,9 +13,10 @@ import kotlin.math.sqrt
  * The correction factor the tuning rounds have measured, in mg/dL per unit: its [estimate], and the value
  * each round gave ([tests]). [withoutNights] is the estimate with the overnight corrections left out, null without a carb-rise test: something unseen can make every night
  * read wrong the same way, so a stronger factor has to hold by that too, and all but the correction factor itself goes by it alone. The method and its reasons are docs/adr/adr-229-correction-factor-estimate.md.
+ * [leftOut] are the sources of weak readings that disagree with the rounds, which are in none of it (docs/adr/adr-222-after-test-corrections.md).
  */
-internal class CorrectionFactorEstimate private constructor(val estimate: Estimate, val tests: List<Double>, val withoutNights: Estimate?) {
-    private class Counted(val value: Double, val weight: Double, val round: Boolean)
+internal class CorrectionFactorEstimate private constructor(val estimate: Estimate, val tests: List<Double>, val withoutNights: Estimate?, val leftOut: Set<ReadingSource>) {
+    private class Counted(val value: Double, val weight: Double, val source: ReadingSource)
 
     /**
      * What the pump's [programmed] value should become: one step of 10 % toward the measured one, which it
@@ -49,6 +50,9 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
         /** The most a reading that is not a round's counts for, in tests. */
         private const val WEAK = 0.25
 
+        /** Fewer weak readings than this from a source do not show that it disagrees. */
+        private const val DISAGREE = 3
+
         private val ROUNDS = setOf(ReadingSource.CARB_RISE_TEST, ReadingSource.OVERNIGHT_CORRECTION_ROUND)
 
         /** Null until a round has given a reading. A rise per gram is taken times the carb ratio kept with it, or else the one [ratioAt] its time, and left out when neither is known. */
@@ -56,14 +60,25 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
             val (nights, others) = readings.partition { it.source == ReadingSource.OVERNIGHT_CORRECTION_ROUND }
             val all = readings.filter { it.setting == TuningSetting.CORRECTION_FACTOR && it.counted }.mapNotNull { r ->
                 val value = value(r, ratioAt) ?: return@mapNotNull null
-                val round = r.source in ROUNDS
-                Counted(value, min(r.weight, if (round) 1.0 else WEAK), round)
+                Counted(value, min(r.weight, if (r.source in ROUNDS) 1.0 else WEAK), r.source)
             }.filter { it.value > 0 && it.weight > 0 }
-            val (rounds, weak) = all.partition { it.round }
+            val (rounds, weaker) = all.partition { it.source in ROUNDS }
             if (rounds.isEmpty()) return null
+            val alone = estimate(rounds, rounds)
+            val leftOut = weaker.groupBy { it.source }.filterValues { disagrees(it, alone) }.keys
+            val weak = weaker.filter { it.source !in leftOut }
             val share = min(1.0, rounds.sumOf { it.weight } / weak.sumOf { it.weight })
-            val counted = rounds + weak.map { Counted(it.value, it.weight * share, round = false) }
+            val counted = rounds + weak.map { Counted(it.value, it.weight * share, it.source) }
+            val estimate = estimate(counted, rounds)
+            return CorrectionFactorEstimate(estimate, rounds.map { it.value }, if (nights.isEmpty()) estimate else of(others, ratioAt)?.estimate, leftOut)
+        }
 
+        /** Whether all of a source's readings are to the same side of what the rounds [alone] give, and their middle one is outside its range. */
+        private fun disagrees(source: List<Counted>, alone: Estimate) =
+            source.size >= DISAGREE && (source.all { it.value > alone.value } || source.all { it.value < alone.value }) && !alone.includes(median(source))
+
+        /** What the [counted] readings give, never surer than the [rounds] among them are of each other. */
+        private fun estimate(counted: List<Counted>, rounds: List<Counted>): Estimate {
             val middle = median(counted)
             // A reading of a quarter of a test's weight is expected to be off by twice as much.
             fun off(by: List<Counted>, least: Double): Double {
@@ -73,8 +88,7 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
             // Weak readings that agree never hide how far apart the rounds are.
             val off = max(off(counted, ONE_TEST_OFF_BY * middle), off(rounds, 0.0))
             // The pump holds whole numbers. Rounded outward, the range on screen is the one judged by, and never narrower.
-            val estimate = Estimate(middle, max(0.0, floor(middle - off)), ceil(middle + off), margin = off / middle * 100)
-            return CorrectionFactorEstimate(estimate, rounds.map { it.value }, if (nights.isEmpty()) estimate else of(others, ratioAt)?.estimate)
+            return Estimate(middle, max(0.0, floor(middle - off)), ceil(middle + off), margin = off / middle * 100)
         }
 
         /** What [r] alone makes the correction factor, or null when that is not known. */

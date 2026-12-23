@@ -359,15 +359,8 @@ object Made {
     /** No round has counted. */
     val noRounds = TuningState(oneSegment)
 
-    /** Carbs for lows, each made of a rise: before any test, they are kept and not counted. */
-    private val rescue = Source(
-        "Rescue carbs",
-        listOf(63.0 to 58, 64.0 to 61, 61.0 to 64, 63.0 to 52, 68.0 to 66, 58.0 to 55).mapIndexed { i, (v, low) ->
-            TuningReading(LocalDateTime.of(2026, 12, 20 - i * 3, 2 + i * 3, 14 + i), v, 15.0, low.toDouble(), low + 90.0 + i)
-        },
-        "63", counted = false,
-    )
-    val onlyRescues = noRounds.copy(sources = listOf(rescue))
+    /** After-test corrections, which always come after a test: [counted] unless they disagree with it. */
+    private fun afterTest(counted: Boolean) = tests("After-test corrections", 44.0, 45.0, 49.0, value = "45").let { o -> o.copy(readings = o.readings.map { it.copy(grams = null, rise = null, from = 186.0, to = 121.0) }, counted = counted) }
 
     // --- The lock sheets' own values (`mockups/rounds.py`), for pictures beside them ---
 
@@ -439,13 +432,16 @@ object Made {
 
     private val lockCorrections = listOf(
         tests("Carb-rise tests", 43.0, 46.0, 48.0, 50.0, value = "47"), tests("Overnight corrections", 47.0, value = "47").let { o -> o.copy(readings = o.readings.map { it.copy(grams = null, rise = null, from = 236.0, to = 118.0) }) },
-        tests("After-test corrections", 44.0, 45.0, 49.0, value = "45").let { o -> o.copy(readings = o.readings.map { it.copy(grams = null, rise = null, from = 186.0, to = 121.0) }) }, rescue,
+        afterTest(counted = true),
     )
 
     /** The correction factor from every source it can have, 47 in 40 to 54, for the pump's 36. */
     val everySource = Estimate(47.0, 40.0, 54.0, margin = 14.0).let { e ->
         TuningState(lockProfile, e, lockCorrections, listOf(correction(0, 1440, 36, 39)), factorWithoutNights = e)
     }
+
+    /** The same, with after-test corrections that disagree with the tests. */
+    val leftOut = everySource.copy(sources = lockCorrections.dropLast(1) + afterTest(counted = false))
 
     // --- A whole day in three carb ratios, as docs/design/tuning-by-time.md draws it ---
 

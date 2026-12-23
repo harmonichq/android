@@ -155,6 +155,15 @@ class TuningRounds internal constructor(
     /** The last bolus he gave that the pump was seen giving, if since [since]: that much of [boluses] needs no history. */
     suspend fun seenBolus(since: Instant): GivenBolus? = changing { seen(since) }
 
+    /** What the pump gave from one time to another: the boluses [his], in order, and Control-IQ's [automatic] ones, each when it began and its units. */
+    data class Given(val his: List<GivenBolus>, val automatic: List<Pair<Instant, Double>>)
+
+    /** What the pump gave from [since] to [until]; null while its history does not reach that far, or may lack a bolus of it. Throws when that cannot be read. */
+    suspend fun given(since: Instant, until: Instant): Given? = changing {
+        History(since, clock()).takeIf { h -> h.reaches(until) && h.holes.none { it.from <= until } && h.unfinished().none { it.from <= until } }
+            ?.let { h -> Given(h.given().filter { it.at <= until }, h.automatic().filter { it.first <= until }) }
+    }
+
     private fun seen(since: Instant) = seenDelivering?.takeIf { (_, e) -> e.by == EndedBy.BOLUS && e.at >= since }?.let { (id, e) -> GivenBolus(id, e.at, over = id == seenOver) }
 
     /** What Control-IQ gave by itself since [since]: each bolus that began then, with the units it came to. Throws when the pump's history cannot be read. */
@@ -204,6 +213,11 @@ class TuningRounds internal constructor(
 
     /** Keeps a reading that no round gave. */
     suspend fun add(reading: Reading) = changing { add(TuningFile.reading(reading)) }
+
+    /** Has [readings] as the only ones from [source]. Whoever works them out keeps what they are made from: they are never in this file. */
+    suspend fun workedOut(source: ReadingSource, readings: List<Reading>) = changing {
+        current.value = current.value.let { record -> record.copy(readings = record.readings.filter { it.source != source } + readings) }
+    }
 
     /** Marks a reading as not counted. It is kept. */
     suspend fun doNotCount(readingId: String) = changing { add(TuningFile.notCounted(readingId, clock())) }

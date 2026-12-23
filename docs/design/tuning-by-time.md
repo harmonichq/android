@@ -26,7 +26,7 @@ Is this setting right at each time of day, how sure is that, and what is there t
   3. For the chosen time of day: the suggestion with Snooze and Done, and the lows under it as a fact; or the change being watched; or what is snoozed, with Show.
   4. Its test, one row: the name opens the test's page; Start, the bedtime switch, or On Now. Correction factor has a second row, Overnight correction.
   5. Changes: earlier ones and their verdicts.
-- **Correction factor's Readings** — owns: its four kinds with Count and mg/dL/U. Each opens its own list. Rescue carbs are Not counted.
+- **Correction factor's Readings** — owns: its three kinds with Count and mg/dL/U. Each opens its own list. After-test corrections that disagree with the tests are Not counted ([#222](tuning-rounds.md)).
 - **A test's page** — owns: what it needs, asks and takes, For ±10 %, its last result and its readings.
 - **A change** — owns: before and after, as shipped, with its hours in the title. End Trial comes when the trial can end; then the verdict, which stays under Changes.
 - **A test's report** — as shipped, with the day drawn small for its band and only that test's ring.

@@ -529,9 +529,9 @@ fun FactorReadingsPage(tuning: TuningLink, onTest: (Test) -> Unit, onSource: (St
         Line()
     }
     Row("", "Count", Setting.CorrectionFactor.units, head = true)
-    listOf(CARB_RISE_TESTS, OVERNIGHT_CORRECTIONS, AFTER_TEST_CORRECTIONS, RESCUE_CARBS).forEach { name ->
+    listOf(CARB_RISE_TESTS, OVERNIGHT_CORRECTIONS, AFTER_TEST_CORRECTIONS).forEach { name ->
         val source = tuning.state.of(name)
-        val counted = source?.counted ?: (name != RESCUE_CARBS)
+        val counted = source?.counted ?: true
         Row(
             name, "${source?.readings?.size ?: 0}", source?.value ?: "–", "Not counted".takeIf { !counted }, if (counted) HarmonicColors.Ink else HarmonicColors.Meta,
             onClick = when {
