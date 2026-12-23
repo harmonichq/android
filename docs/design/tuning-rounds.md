@@ -49,11 +49,11 @@ Everything about the carb-rise test's card, X and its dialog, badge, restart, Co
 - **On board** over 0.30 U, carbs in the last 4 hours, and the rest of tuning.md's list, darken Start. The reason stands in the On board row; Low alert keeps its own row. (design)
 - **Start on an overnight round's panel** is dark whenever any condition of its offer no longer holds, checked again at the tap. (coordinator) The On board row then reads, in amber: Blood sugar, with the reading, for glucose outside the window; Blood sugar, Falling; Overnight basal, Outside range, when it is not known to hold; Bedtime, Over; Pre-bolus, Pending; and for the rest tuning.md's words. (design)
 - **The last step** is always Turn Control-IQ on, "On pump", with the row Report, but for a round that went before its waiting step. Its number is the round's own. (coordinator)
-- **A glucose level never ends a round once it waits.** Before that, an Overnight correction goes when glucose no longer fits its steps. Carbs needed comes first as today; carbs logged for a low end the round. They are Rescue carbs, but where the round's own bolus is still working they end it as other carbs and are left out as a reading.
+- **A glucose level never ends a round once it waits.** Before that, an Overnight correction goes when glucose no longer fits its steps. (coordinator: this narrows Connor's settled rule only for a round that has not begun to measure) Carbs needed comes first as today; carbs logged for a low end the round. They are Rescue carbs, but where the round's own bolus is still working they end it as other carbs and are left out as a reading.
 - The app names no dose. A step that needs a bolus uses Now's Bolus and the pump's own calculator. (coordinator) On that step Bolus does not say "Ends round"; Log carbs does. On every other step but the last both do. (design)
 - **The grey 1** on the Now tab is there on every step that asks something of him, which is all but the waiting ones, and until the report is answered. The offer has none. (design)
 - **The bolus is the round's own.** Carb ratio's round is recorded from its bolus. The Overnight correction's is recorded from when the pump says Control-IQ is off, and measures from its bolus, up to 30 minutes before. What Control-IQ gave in between counts as insulin and is not a second bolus. Steps before the record are kept by the round's kind, as ADR 221 keeps step 1. (design) With Control-IQ already off at step 1, the record starts once the bolus is in. (coordinator)
-- **The going rule.** A round that goes before its waiting step, for any reason, asks the pump. If it says On, the card goes; if Off, no answer or not connected, the last step stands and alerts every 15 minutes, until the pump says On, or Dismiss. (coordinator) That is step 1 of Overnight basal and Carb ratio, and steps 1 and 2 of the Overnight correction. There is no report, so that last step has no Report row. "Spoiled" below is for a round that got further. (design)
+- **The going rule.** A round that goes before its waiting step, for any reason, asks the pump. If it says On, the card goes; if Off, no answer or not connected, the last step stands and alerts every 15 minutes, until the pump says On, or Dismiss. An overnight round that lapses or goes by itself, not by anything he did, stands silently instead: "The end of an overnight round" has it. (coordinator) That is step 1 of Overnight basal and Carb ratio, and steps 1 and 2 of the Overnight correction. There is no report, so that last step has no Report row. "Spoiled" below is for a round that got further. (design)
 - **A round lapses only before its waiting step has begun.** Once it waits, only what he does ends it. (coordinator) This departs from tuning.md, where only what he does cuts any round short.
 - **A pre-bolus is never the round's own bolus;** sending one ends the round. (coordinator)
 - **The Bolus panel's compare step is unchanged** during a round's own bolus step. The round asks for the dose of the pump's calculator and names none itself. (coordinator)
@@ -72,8 +72,10 @@ Everything about the carb-rise test's card, X and its dialog, badge, restart, Co
 - **A round that reaches 6 AM, silently:** Turn Control-IQ on, on Now and as a notification with no sound or vibration. The badge and the report wait on Now as after any round. (Connor: the end of the night)
 - **His first bolus or logged carbs after 6 AM,** from the phone, the watch or the pump: the notification sounds then and every 15 minutes, until the pump says Control-IQ is on, or Dismiss. (coordinator)
 - **Dismiss on the silent notification** stops the alerts, including the ones that would begin at his first bolus. The notification, the card and the Bolus panel's mark remain. (coordinator)
-- **Ended before 6 AM** by anything he does, X, a bolus or carbs: he is awake, so the notification sounds then and every 15 minutes, until the pump says Control-IQ is on, or Dismiss, exactly as after a carb-rise test. The silent rule is only for a round that reaches 6 AM by itself. (coordinator)
-- **Gone before its waiting step,** with the pump saying Off, not answering or not connected: the same 15-minute repeat, by the going rule. (coordinator)
+- **Ended before 6 AM** by anything he does, X, a bolus or carbs: he is awake, so the notification sounds then and every 15 minutes, until the pump says Control-IQ is on, or Dismiss, exactly as after a carb-rise test. At night the sounding repeat is only for a round that ends by something he does. (coordinator)
+- **Lapsed or gone by itself before its waiting step,** with the pump saying Off, not answering or not connected: the card and the silent notification, exactly as for a night that reaches 6 AM. The sounding 15-minute repeat begins at his first bolus or logged carbs after 6 AM. This is Overnight basal's step 1 at 3 AM, and the Overnight correction's 30 minutes, its 1 AM limit, and a condition of its steps that stops holding. If he has used the app since that step was asked for, he is awake, and it sounds at once. (coordinator)
+  - Why: Connor, "I don't want this to become my alarm clock". A night that reaches 6 AM with Control-IQ certainly off is already silent, so a lapse where it is merely unknown cannot be louder.
+- **Gone before its waiting step by something he does,** X, a bolus or carbs: the sounding repeat, by the going rule. (coordinator)
 - **Bolus panel:** from any round's last step until the pump says Control-IQ is on, "Control-IQ Off" in amber beside its title, or "Control-IQ Unknown". It blocks nothing and changes no amount. (Connor: a reminder at his next bolus after a night; design: that it stands beside the title, after any round and not only a night's, Control-IQ Unknown, and that it blocks nothing)
 
 ## Overnight basal (#223)
@@ -287,7 +289,7 @@ Every word on these surfaces. New ones first.
 - No sentence on any screen. No word that says a setting is right. No Looks right, Offer rounds, Programmed, Rescue switch, or Don't count.
 - No insulin amount on a round's card, offer or panel, and nothing sent for one.
 - No low alert of Harmonic's own, shown or implied.
-- A round that reaches 6 AM by itself makes no sound from Waiting for morning until his first bolus or carbs after 6 AM.
+- An overnight round that reaches 6 AM, lapses or goes by itself makes no sound for Control-IQ until his first bolus or carbs after 6 AM.
 - No request for a correction, or to turn Control-IQ off after one, while the pump's low alert is off or not known.
 - One filled button on a screen. Color is never the only signal.
 
@@ -312,7 +314,7 @@ Every word on these surfaces. New ones first.
 | The range, then the ± and what it came from | Measured and the count; the ± beside Estimate |
 | "It reads Looks right when…", and "no Looks right beside a suggestion" | gone, with the word |
 | Fast carbs: 15 g each time it opens | what the setting's page says |
-| Turn Control-IQ on alerts every 15 minutes | the same, but silent after a round that reached 6 AM by itself, until his first bolus or carbs |
+| Turn Control-IQ on alerts every 15 minutes | the same, but silent after an overnight round that reached 6 AM, lapsed or went by itself, until his first bolus or carbs after 6 AM |
 | Must survive: the Bolus panel is unchanged | "Control-IQ Off" beside its title |
 | A round he ends is Spoiled; any bolus ends one | Overnight basal keeps 3 hours or more; two rounds have a bolus of their own |
 | Only what he does cuts a round short | a round whose waiting step has not begun lapses; once waiting, only what he does ends it |
