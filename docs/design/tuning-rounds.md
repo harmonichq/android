@@ -36,7 +36,7 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
    - Overnight basal: Test nights, Everyday nights. Carb ratio: Tests, Everyday meals. Correction factor: Carb-rise tests, Overnight corrections, After-test corrections, Rescue carbs.
    - A source's page lists its readings, newest first: date and time, what it was made of, its value. Nothing on it can be changed. (coordinator: no control for a single reading)
 3. **Tests:** the setting's test and its controls. (Connor: a page for each setting)
-   - **Ask to test at bedtime,** off until he turns it on: Overnight basal, and Correction factor for the Overnight correction. Correction factor's names its round, Overnight correction. It is dark until two Test nights count, with "Test nights 0 of 2". From then he can turn it on; while the pump's rate is outside Overnight basal's whole-night range it says "Overnight basal outside range", and nothing is offered. (design) Carb ratio has none.
+   - **Ask to test at bedtime,** off until he turns it on: Overnight basal, and Correction factor for the Overnight correction. Correction factor's names its round, Overnight correction. It is dark until two Test nights count, with "After 2 test nights" in grey under it. (coordinator) From then he can turn it on; while the pump's rate is outside Overnight basal's whole-night range it says "Overnight basal outside range", and nothing is offered. (design) Carb ratio has none.
    - **Start test:** Carb-rise test and Carb ratio, with how long it takes. Overnight basal has none: it can only start at bedtime. (design)
    - **Fast carbs,** 15 g or 20 g: what the start panel opens on. It starts at 15 g for the Carb-rise test and 20 g for Carb ratio, whose bolus holds the rise down. The panel can still change it for one test. (design)
 
@@ -60,13 +60,13 @@ Everything about the carb-rise test's card, X and its dialog, badge, restart, Co
 - **Bedtime** is an hour either side of the start of the pump's Sleep schedule tonight, and 10 PM to midnight with none. An offer, and Start on its panel, stop when too little of the night is left: 1 AM for the Overnight correction, which needs 5 hours, 3 AM for Overnight basal, which needs 3. (design)
 - The notification: "Test tonight"; the round's name, glucose and On board; "Control-IQ off overnight"; the low alert, for the Overnight correction; Start and Dismiss. (design)
 - It alerts once a night, goes when a condition stops holding, and comes back silently. Dismiss, or X, ends it for that night only. (design)
-- Carbs needed: the offer waits. A Suggested bolus: the offer is the second part of that card. Delivering that bolus puts insulin on board, and the offer goes. (design)
+- Carbs needed: the offer waits. (design) A Suggested bolus: the offer is the top part of the card and the Suggested bolus the second, so Start is not under Deliver. (coordinator) Delivering that bolus puts insulin on board, and the offer goes. (design)
 
 ### The end of an overnight round
 - **Measuring stops at 6 AM by itself.** No time is picked. He turns Control-IQ on when he chooses. (Connor: the end of the night)
-- **From 6 AM, silently:** Turn Control-IQ on, on Now and as a notification with no sound or vibration. The badge and the report wait on Now as after any round. (Connor: the end of the night)
+- **A round that reaches 6 AM, silently:** Turn Control-IQ on, on Now and as a notification with no sound or vibration. The badge and the report wait on Now as after any round. (Connor: the end of the night)
 - **His first bolus or logged carbs after 6 AM,** from the phone, the watch or the pump: the notification sounds then and every 15 minutes, until the pump says Control-IQ is on, or Dismiss. (coordinator)
-- **Ended before 6 AM** by a bolus, carbs or X: the notification sounds once then, since he is awake, and is silent until his first bolus or carbs after 6 AM. (coordinator)
+- **Ended before 6 AM** by anything he does, X, a bolus or carbs: he is awake, so the notification sounds then and every 15 minutes, until the pump says Control-IQ is on, or Dismiss, exactly as after a carb-rise test. The silent rule is only for a round that reaches 6 AM by itself. (coordinator)
 - **Bolus panel:** from any round's last step until the pump says Control-IQ is on, "Control-IQ Off" in amber beside its title, or "Control-IQ Unknown". It blocks nothing and changes no amount. (Connor: the end of the night; that it stands beside the title is the design's)
 
 ## Overnight basal (#223)
@@ -102,16 +102,18 @@ Start panel: Measures, Carb ratio · Checks, Fast carbs only · Takes, About 3 h
 
 ## Overnight correction (#225)
 Start panel: Measures, Correction factor · Correction, Pump's calculator · Control-IQ, Off overnight · Ends on, Second bolus, carbs, Control-IQ on · On board · **Low alert**, Pump, under 70.
-- **Low alert is the pump's own setting.** Off, or not known, it is amber with a warning mark, "Off on pump" or "Unknown", and Start is dark. (Connor: low alert) It is Unknown too while the pump itself has no current reading, since its alert is then silent. It is read at the offer and at Start. If it changes during the night the round goes on, and nothing is shown. (design)
+- **Low alert is the pump's own setting.** Off, or not known, it is amber with a warning mark, "Off on pump" or "Unknown", and Start is dark. (Connor: low alert) It is Unknown too while the pump itself has no current reading, since its alert is then silent. It is read at the offer and at Start. (design)
+- **Known limit:** the pump's low alert turned off during the night does not end the round, and nothing is shown. (coordinator)
 - It is on the offer every time, on Now, in the notification and in the panel, always naming the pump. (#225) An offer with it off still shows, reads "Low alert: Off on pump", and opens the dark panel. (design)
 
 | Step | It reads | With it | Moves on when |
 | --- | --- | --- | --- |
-| 1 | Bolus the correction | X | the pump has delivered a bolus with no carbs |
+| 1 | Bolus the correction | Bolus, X | the pump has delivered a bolus with no carbs |
 | 2 | Turn Control-IQ off | On pump, X | the pump says it is off |
 | 3 | Waiting for morning | bar, "3 of 7 h · Drop 74 mg/dL", X | 6 AM |
 | 4 | Turn Control-IQ on | On pump, Report | the pump says it is on |
 
+- Step 1's tag is the drop and "Bolus", where On pump stands on a pump step: the bolus is given from Now's Bolus button. One given on the pump counts too. (coordinator; the tag's word: design)
 - The bolus comes first, so a round dropped at step 1 leaves Control-IQ on. Step 1 not done in 30 minutes, or by 1 AM: the round goes. Step 2 not done in 30 minutes: it goes too if the pump says Control-IQ is on; if it says off, or cannot be asked, the round goes to its last step, Spoiled, Reason "Control-IQ". (design)
 - **Ends early:** a second bolus, carbs, Control-IQ on, X. Spoiled unless it had 5 hours after the bolus. (design) Also Not level, No reading.
 - **Report:** Drop · This night · Carb-rise tests, their value, or No data. The two stand side by side so a disagreement shows. (#225)
@@ -233,7 +235,7 @@ Every word on these surfaces. New ones first.
 - Day — tab
 - Overview — tab
 - Devices — tab
-- Bolus — opens the panel
+- Bolus — opens the panel; as a tag, the step is done with it
 - Log carbs — opens the panel
 - Deliver — sends the suggested bolus
 - Next — on the Bolus panel
@@ -267,7 +269,7 @@ Every word on these surfaces. New ones first.
 - No sentence on any screen. No word that says a setting is right. No Looks right, Offer rounds, Programmed, Rescue switch, or Don't count.
 - No insulin amount on a round's card, offer or panel, and nothing sent for one.
 - No low alert of Harmonic's own, shown or implied.
-- In an overnight round, no sound from Waiting for morning until his first bolus or carbs after 6 AM, but the one when he ends it early himself.
+- A round that reaches 6 AM by itself makes no sound from Waiting for morning until his first bolus or carbs after 6 AM.
 - One filled button on a screen. Color is never the only signal.
 
 ## Must survive
@@ -291,7 +293,7 @@ Every word on these surfaces. New ones first.
 | The range, then the ± and what it came from | Measured and the count; the ± beside Estimate |
 | "It reads Looks right when…", and "no Looks right beside a suggestion" | gone, with the word |
 | Fast carbs: 15 g each time it opens | what the setting's page says |
-| Turn Control-IQ on alerts every 15 minutes | not after an overnight round until his first bolus or carbs after 6 AM |
+| Turn Control-IQ on alerts every 15 minutes | the same, but silent after a round that reached 6 AM by itself, until his first bolus or carbs |
 | Must survive: the Bolus panel is unchanged | "Control-IQ Off" beside its title |
 | A round he ends is Spoiled; any bolus ends one | Overnight basal keeps 3 hours or more; two rounds have a bolus of their own |
 | Only what he does cuts a round short | also 30 minutes with step 1 or 2 of an Overnight correction not done |
@@ -301,7 +303,7 @@ Every word on these surfaces. New ones first.
 
 ## Needed in now.md
 - The card has a sixth kind: a bedtime offer, with Start and X, and the pump's low alert under it for the Overnight correction.
-- "Two at once" gains a Suggested bolus on top and the offer as the second part, with its own X and Start.
+- "Two at once" gains the offer on top and a Suggested bolus as the second part, each with its own X and button.
 - An offer waits while Carbs needed stands; it does not stack.
 - A round's last step has the row Report, and other rounds have 3 or 4 steps.
 - Bolus panel: "Control-IQ Off", if now.md comes to own that panel. Today neither page does.

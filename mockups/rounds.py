@@ -52,7 +52,7 @@ def now(s, card="", ch=0, float_=""):
     m = " · Step " in card; run = m and "Turn Control-IQ on" not in card; two = lambda t, on: f'<span style="line-height:19px">{t}<small style="display:block;font-size:12px;line-height:15px;font-weight:500">Ends round</small></span>' if on else t
     act = f'<div class="act"><div class="btn p" role="button" data-primary>{icon("drop", 22)}{two("Bolus", run and "Bolus " not in card)}</div><div class="btn" style="background:{RAIL}">{icon("carbs", 22, MEAL)}{two("Log carbs", run)}</div></div>'
     return (f'<div class="ph">{sb(s["t"])}<div class="bar">Now<div class="ib">{icon("gear")}</div></div><div class="main">{head}{chart(s["v"], 530-99-6-36-(ch+12 if card else 0), s["times"], s["low"])}<div class="sw4"><b class="on">3h</b><b>6h</b><b>12h</b><b>24h</b></div>{c}</div>{act}{nav("now", m and WAITS not in card)}{float_}</div>')
-X = f'<div class="x">{icon("x", 18, META)}</div>'; PUMP = '<span class="tag">On pump</span>'
+X = f'<div class="x">{icon("x", 18, META)}</div>'; PUMP = '<span class="tag">On pump</span>'; TAPB = f'<span class="tag" style="display:flex;align-items:center;gap:4px;white-space:nowrap">{icon("drop", 12, BLUE)}Bolus</span>'
 def step(name, n, of, text, right="", pct=None, cap=""):
     bar = f'<div class="pg"><div style="width:{pct}%"></div></div><div class="cap2">{cap}</div>' if pct is not None else ""
     return f'<div class="a"><i>{name} · Step {n} of {of}</i>{X}<div class="r"><b>{text}</b>{right}</div>{bar}</div>'
@@ -181,7 +181,7 @@ def source():
     return page("Rescue carbs", f'<div class="k8" style="padding-bottom:4px"><div class="hr"><span style="color:{META}">Not counted</span><b>mg/dL/U</b></div>{rows}</div>', H)
 def none():
     top = f'<div class="k8"><div class="two"><div><i>Measured</i><b style="color:{META};font-weight:500">No data</b></div></div>{svg(62, onp(12, 36) + track(41) + pump(20, 42), 10)}</div>'
-    return page("Correction factor", top + readings("mg/dL/U", (("Rescue carbs", 3, 62, True),)) + CT(False).replace("Ask to test at bedtime", '<div style="padding-top:9px">Ask to test at bedtime</div>').replace("Overnight correction", "Overnight correction</small><small style=\"margin-bottom:9px\">Test nights 0 of 2"), H)
+    return page("Correction factor", top + readings("mg/dL/U", (("Rescue carbs", 3, 62, True),)) + CT(False).replace("Ask to test at bedtime", '<div style="padding-top:9px">Ask to test at bedtime</div>').replace("Overnight correction", "Overnight correction</small><small style=\"margin-bottom:9px\">After 2 test nights"), H)
 BREP = lambda: report(now("dawn"), OB, (("Drift", "+12", "mg/dL"), ("Over", "6", "h"), ("This night", "0.89", "U/h")), "", OB, (.67, 1.15, 26), (.70, 1.11, 22))
 L = {   # the six lock sheets
  "1-tuning-pages": (("Tuning", tuning(H)), ("Overnight basal", BASAL), ("Carb ratio", RATIO), ("Correction factor", CF)),
@@ -190,8 +190,8 @@ L = {   # the six lock sheets
                        ("Every step, and alerts", stack(step(OB, 1, 3, "Turn Control-IQ off", PUMP), WAIT, last(OB, 3), note("Turn Control-IQ off", "Overnight basal · Step 1 of 3"), note("Turn Control-IQ on", "Overnight basal · Step 3 of 3<br>Control-IQ Off", "Dismiss")))),
  "4-carb-ratio": (("Start", ratio_start()), ("Step 3", now("ratio", step(CR, 3, 5, "Bolus and eat 20 g"), 92)), ("Every step", stack(step(CR, 1, 5, "Turn Control-IQ off", PUMP), step(CR, 2, 5, "Waiting for steady glucose", "", 40, "<em>12 of 30 min</em>"), step(CR, 3, 5, "Bolus and eat 20 g"), step(CR, 3, 5, "Eat 20 g now", '<div class="go" role="button">Done</div>'), step(CR, 4, 5, "Wait to level off", "", 33, "<em>1 of 3 h</em> · Change +22 mg/dL"), last(CR, 5))),
                   ("Report opens", report(now("after"), CR, (("Before", "118", "mg/dL"), ("After", "131", "mg/dL"), ("This test", "8.8", "g/U")), row("Checks", "Fast carbs only"), CR, (8.0, 11.2, 16), (8.0, 11.2, 16), ask=True)), ("Report", report(now("after"), CR, (("Before", "118", "mg/dL"), ("After", "131", "mg/dL"), ("This test", "8.8", "g/U")), row("Checks", "Fast carbs only"), CR, (8.0, 11.2, 16), (8.0, 11.0, 15)))),
- "5-overnight-correction": (("Offer at bedtime", now("high", SUG + offer(OC, "Test tonight", LOWA), 208)), ("Start", cor_start(True)), ("Low alert off", cor_start(False)), ("Step 1", now("high", step(OC, 1, 4, "Bolus the correction"), 92)),
-                            ("Steps, low alert off", stack(step(OC, 1, 4, "Bolus the correction"), step(OC, 2, 4, "Turn Control-IQ off", PUMP), step(OC, 3, 4, "Waiting for morning", "", 42, "<em>3 of 7 h</em> · Drop 74 mg/dL"), last(OC, 4), COR_NOTE)),
+ "5-overnight-correction": (("Offer at bedtime", now("high", offer(OC, "Test tonight", LOWA) + SUG, 208)), ("Start", cor_start(True)), ("Low alert off", cor_start(False)), ("Step 1", now("high", step(OC, 1, 4, "Bolus the correction", TAPB), 92)),
+                            ("Steps, low alert off", stack(step(OC, 1, 4, "Bolus the correction", TAPB), step(OC, 2, 4, "Turn Control-IQ off", PUMP), step(OC, 3, 4, "Waiting for morning", "", 42, "<em>3 of 7 h</em> · Drop 74 mg/dL"), last(OC, 4), COR_NOTE)),
                             ("Report", report(now("dawn"), OC, (("Drop", "118", "mg/dL"), ("This night", "44", "mg/dL/U"), ("Carb-rise tests", "47", "mg/dL/U")), "", "Correction factor", (40, 54, 14), (40, 53, 13)))),
  "6-weak-readings-bolus": (("Weak readings", CF), ("Rescue carbs", source()), ("Before any test", none()), ("Bolus, Control-IQ off", bolus_panel()))}
 def shoot(name, items):
