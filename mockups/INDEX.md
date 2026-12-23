@@ -7,3 +7,4 @@
 - oref0-on-now · shipped · #166, #177, #205, #209 · docs/design/oref0-on-now.md · mockups/now/on1-now.png, on2-page.png, on3-forecast.png, on4-pump-forecast.png
 - devices-tab · shipped · #139 · docs/design/harmonic-app.md#devices-issue-139-locked-2026-12-20 · mockups/now/dv2-sensor-first.png, dv2-states.png, dv2-more.png, dv2-settings.png, dv2-path.png (dv2-pump-first and dv1-* are the record of the rounds, not approved)
 - now · shipped, its slot and marks locked 2026-12-22 · #238, #244, #245 · docs/design/now.md · mockups/now/lock-a.png, lock-b.png, lock-c.png, lock-d.png, slot3.png (A), slot4.png (rd1-* to rd17, gut1, dots1 and slot2 are the record of the rounds, not approved)
+- tuning-rounds · locked 2026-12-23, not built · #222, #223, #224, #225 · docs/design/tuning-rounds.md · mockups/now/rounds-lock-1-*.png to rounds-lock-6-*.png
