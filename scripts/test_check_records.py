@@ -108,8 +108,8 @@ class Phone:
         self.store.execute("INSERT INTO bolus_events VALUES (?,?,'Completed',3,?,?,3,0,1.5,100,40,110,10)", (seq, wall(at), carbs, options))
         return seq
 
-    def request(self, id_, kind, at, outcome, pump_bolus=""):
-        self.requests.append("\t".join(["3", id_, kind, str(epoch(at)), outcome, "300", "12", "", pump_bolus, "true", "", "false", "", "false"]))
+    def request(self, id_, kind, at, outcome, pump_bolus="", delivered=""):
+        self.requests.append("\t".join(["3", id_, kind, str(epoch(at)), outcome, "300", "12", "", pump_bolus, "true", delivered, "false", "", "false"]))
 
     def lines(self, name, lines):
         with open(self.path(name), "w") as f:
@@ -215,10 +215,16 @@ class CheckRecords(unittest.TestCase):
         self.phone.request("sent-2", "BOLUS", START + 5400, "SENT", "77")
         self.assertEqual(self.phone.check(), 0, self.phone.said)
         self.assertIn("1 waiting", self.phone.line("boluses the app sent"))
-        # The pump's glucose goes on arriving, and its history does not.
-        self.phone.glucose.execute("INSERT INTO readings (time_ms, arrived_ms, source) VALUES (?,?,'PUMP')", (epoch(START + 5100) * 1000, epoch(START + 7300) * 1000))
+        self.phone.record(12, START + 5400 + 1900)
         self.assertEqual(self.phone.check(), 1, self.phone.said)
         self.assertIn("NEW GAP", self.phone.line("boluses the app sent"))
+
+    def test_history_that_stops_while_the_pump_is_there(self):
+        # The first reading after an absence can come before the first record; half an hour of them cannot.
+        for arrived, status in ((START + 9000, 0), (START + 9000 + 1900, 1)):
+            self.phone.glucose.execute("INSERT INTO readings (time_ms, arrived_ms, source) VALUES (?,?,'PUMP')", (epoch(START + 300) * 1000, epoch(arrived) * 1000))
+            self.phone.prefs(check_records.GLUCOSE_MARK, glucoseMark=20)
+            self.assertEqual(self.phone.check(), status, self.phone.said)
         self.assertIn("NEW GAP: the pump is there", self.phone.line("history arriving and handed over"))
 
     def test_phone_glucose_the_sync_has_not_taken(self):
@@ -231,6 +237,17 @@ class CheckRecords(unittest.TestCase):
         self.assertEqual(self.phone.check(), 1, self.phone.said)
         self.assertIn("NEW GAP in: suggestions delivered, pre-boluses.", self.phone.said)
 
+    def test_a_reading_the_pumps_history_replaced_is_waiting(self):
+        self.phone.glucose.execute("INSERT INTO readings (time_ms, arrived_ms, source) VALUES (?,?,'PUMP')", (epoch(START) * 1000, epoch(START) * 1000))
+        self.assertEqual(self.phone.check(), 0, self.phone.said)
+        self.assertIn("1 waiting", self.phone.line("glucose from the phone"))
+
+    def test_a_canceled_bolus_counts_when_the_pump_had_it(self):
+        self.phone.request("sent-2", "BOLUS", START + 1500, "CANCELED", "77")
+        self.assertEqual(self.phone.check(known={}), 0, self.phone.said)
+        self.phone.request("sent-3", "BOLUS", START + 1500, "CANCELED", "78", delivered="500")
+        self.assertGap("boluses the app sent")
+
     def test_a_bolus_the_pump_refused_is_no_gap(self):
         self.phone.request("sent-2", "BOLUS", START + 1500, "NOT_SENT", "77")
         self.assertEqual(self.phone.check(known={}), 0, self.phone.said)
@@ -239,6 +256,10 @@ class CheckRecords(unittest.TestCase):
         self.phone.bolus(3, START + 3000, 0, options=4)
         self.phone.check(known={})
         self.assertIn("NEW GAP", self.phone.line("app corrections marked as one"))
+        self.phone.request("pre-1", "BOLUS", START + 2990, "SENT", "3")
+        self.phone.lines(check_records.PRE_BOLUSES, [json.dumps({"kind": "start", "id": "pre-1", "t": 1})])
+        self.phone.check(known={})
+        self.assertNotIn("NEW GAP", self.phone.line("app corrections marked as one"))
 
     def test_a_hole_in_the_pumps_history(self):
         self.phone.history.execute("DELETE FROM pumpdata_historylog WHERE typeId = 12")
@@ -289,6 +310,9 @@ class CheckRecords(unittest.TestCase):
                 hi = str(datetime(1970, 1, 1) + timedelta(seconds=moment + max(OFFSET, after)))
                 for table in ("bolus_events", "basal_events", "pump_events", "cgm_readings"):
                     self.phone.store.execute(f"UPDATE {table} SET t = datetime(t, '+{stored} seconds') WHERE t BETWEEN ? AND ?", (lo, hi))
+                if after < OFFSET:  # the hour that comes twice has readings of both
+                    self.phone.store.execute("INSERT INTO cgm_readings SELECT datetime(t, '+20 seconds'), bg + 50 FROM cgm_readings WHERE t BETWEEN ? AND ?", (lo, hi))
+                    self.phone.store.execute("UPDATE cgm_readings SET bg = 77 WHERE bg = 101")
                 # What the phone itself measured is told by its own offset.
                 self.phone.requests = [r for r in self.phone.requests if "CARBS" not in r]
                 self.phone.check(known={})

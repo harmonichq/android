@@ -11,8 +11,8 @@ nothing to the phone or to a record. With more than one phone connected, set AND
 
 Exit status: 0, only gaps that have an issue (KNOWN); 1, a new gap; 2, the check could not be made.
 When an issue is fixed, take its line out of KNOWN in the same pull request: from then on that gap fails.
-If the fix is in a reader and leaves the records as they are (327 and 328 can be), change or take out the
-comparison too.
+If the fix leaves the records as they are, or only mends new ones (327, 328 and 330 can be), change or
+take out the comparison too.
 
 What it does not see: carbs entered on the phone that were never saved, since the carb log is their
 only record; carbs entered on the pump for a bolus that was not given; the pump's insulin on board
@@ -106,8 +106,6 @@ class Copy:
         self.glucose_mark = int(self._prefs(GLUCOSE_MARK).get("glucoseMark", 0))
         self.drifts, self.offsets = self._clock(self.prefs.get("pumpClock", ""))
         self.newest_ms = self.history.execute("SELECT max(addedTime) FROM pumpdata_historylog").fetchone()[0] or 0
-        # The last sign of the pump: its history, or a glucose reading straight from it.
-        self.pump_seen_ms = max(self.newest_ms, self.glucose.execute("SELECT max(arrived_ms) FROM readings WHERE source = 'PUMP'").fetchone()[0] or 0)
         # The last line for a request is what became of it.
         self.requests = {}
         for line in self._lines(REQUESTS):
@@ -259,7 +257,10 @@ def checks(copy, reached_before):
     given = [s for s in pump if s in stored and pump[s]["delivered"] > 0]
     out.append(kind("boluses Overview can file", added(given), lambda s: stored[s]["bolus_options"] in (0, 1, 2, 3, 6)))
 
-    corrections = [s for s in whole if pump[s]["options"] == 4 and not pump[s]["carbs"] and pump[s]["delivered"] > 0]
+    # A pre-bolus has no carbs either, and is for food.
+    starts = {r["id"] for r in copy.json_lines(PRE_BOLUSES) if r.get("kind") == "start"}
+    for_food = {int(f[8]) for id, f in copy.requests.items() if id in starts and f[8]}
+    corrections = [s for s in whole if pump[s]["options"] == 4 and not pump[s]["carbs"] and pump[s]["delivered"] > 0 and pump[s]["id"] not in for_food]
     out.append(kind("app corrections marked as one", added(corrections), lambda s: (stored[s]["correction_insulin"] or 0) > 0))
 
     gaps = holes(copy)
@@ -278,10 +279,11 @@ def checks(copy, reached_before):
 def requests(copy, pump, fetching):
     """The app's own files against the pump's history and each other. `fetching`: the history is still coming in."""
     ids = {b["id"] for b in pump.values()}
-    # The pump can have refused any other, and it keeps the number it was to have.
-    sent = {id: f for id, f in copy.requests.items() if f[2] == "BOLUS" and f[4] in ("SENT", "CANCELED") and f[8]}
+    # The pump may never have had any other, and it keeps the number it was to have. A canceled one was there
+    # if the pump said how much of it was given.
+    sent = {id: f for id, f in copy.requests.items() if f[2] == "BOLUS" and f[8] and (f[4] == "SENT" or f[4] == "CANCELED" and f[10] or int(f[8]) in ids)}
     lost = [id for id, f in sent.items() if int(f[8]) not in ids]
-    late = [id for id in lost if fetching or copy.pump_seen_ms - int(sent[id][3]) * 1000 <= STUCK_MS]
+    late = [id for id in lost if fetching or copy.newest_ms - int(sent[id][3]) * 1000 <= STUCK_MS]
     out = [Kind("boluses the app sent", len(sent), [id for id in lost if id not in late], len(late))]
     delivered = [r["bolusId"] for r in copy.json_lines(SUGGESTIONS) if r.get("kind") == "delivered" and r.get("outcome") == "sent"]
     out.append(kind("suggestions delivered", dict.fromkeys(delivered), lambda id: id in copy.requests))
@@ -317,7 +319,8 @@ def the_rest(copy, at_its_time, synced):
     out.append(kind("glucose from the pump", times(pumps), lambda s: has(*pumps[s][:2]), synced))
 
     # The store keeps one reading of a moment, the pump's if it has one, whose time can be 4 minutes before the phone's.
-    phone = {n: (t, arrived) for n, t, arrived in copy.glucose.execute("SELECT number, time_ms, arrived_ms FROM readings")}
+    # A reading the pump's history replaces gets a new number and keeps its old arrival: it came when its neighbors did.
+    phone = {n: (t, arrived) for n, t, arrived in copy.glucose.execute("SELECT number, time_ms, max(arrived_ms) OVER (ORDER BY number) FROM readings")}
     newest = max((arrived for _, arrived in phone.values()), default=0)
     lost, late = [], 0
     for n, (t, arrived) in phone.items():
@@ -339,7 +342,7 @@ def the_rest(copy, at_its_time, synced):
     captures = dict(enumerate(captures.values()))
     out.append(kind("settings that name a real profile", dict.fromkeys(captures), lambda n: captures[n][0] in captures[n][1]))
     # The mark says which change the last capture covers. Reading the settings takes the pump, so a change waits
-    # until the pump has been there for a while.
+    # until the history goes on for a while after it.
     covered = int(copy.prefs.get("settingsChangeSeq", -1))
     changes = {seq: added for seq, _, _, _, added in copy.records(57, 68, 69, 70, 235)}
     out.append(kind("settings changes", changes, lambda s: s <= covered, copy.newest_ms - STUCK_MS))
@@ -371,7 +374,8 @@ def stuck(copy):
     """The history has to keep coming from a pump that is there, and to be handed over every five minutes."""
     oldest = copy.history.execute("SELECT min(addedTime) FROM pumpdata_historylog WHERE typeId IN (20, 279, 399, 256) AND addedTime > ?", (copy.synced_ms,)).fetchone()[0]
     what = []
-    if copy.pump_seen_ms - copy.newest_ms > STUCK_MS:
+    first, last = copy.glucose.execute("SELECT min(arrived_ms), max(arrived_ms) FROM readings WHERE source = 'PUMP' AND arrived_ms > ?", (copy.newest_ms,)).fetchone()
+    if first and last - first > STUCK_MS:
         what.append("the pump is there and its history has stopped")
     if oldest and copy.newest_ms - oldest > STUCK_MS:
         what.append("the sync has stopped")
@@ -456,7 +460,8 @@ def run(folder, last_run):
     new_gaps = report(kinds, last)
     if new_gaps:
         # Not kept, so the next run compares with the last good one and says the same again.
-        print(f"\nNEW GAP in: {', '.join(new_gaps)}. Do not install until it is explained or has an issue in KNOWN.")
+        print(f"\nNEW GAP in: {', '.join(new_gaps)}. Do not install until it is explained or has an issue in KNOWN."
+              "\nIf the pump was away and is just back, run this again in ten minutes first.")
         return 1
     os.makedirs(os.path.dirname(os.path.abspath(last_run)), exist_ok=True)
     with open(last_run, "w") as f:
