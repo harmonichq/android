@@ -2,11 +2,14 @@ package com.harmonichq.ui.insights
 
 import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.tuning.signed
+import java.time.Duration
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
@@ -40,6 +43,7 @@ data class Source(val name: String, val readings: List<TuningReading>, val value
 internal const val TEST_NIGHTS = "Test nights"
 internal const val EVERYDAY_NIGHTS = "Everyday nights"
 internal const val EVERYDAY_MEALS = "Everyday meals"
+internal const val RATIO_TESTS = "Tests"
 
 /**
  * What was measured over some [hours], or all of the setting's: the [measured] value, or values where the
@@ -79,7 +83,7 @@ data class SettingTuning(
 
 /**
  * The three settings, in Tuning's order. Carb ratio is what the engine reads from
- * everyday history, until it has a round of its own (#224), and overnight basal that and the Test nights. [insights] is null before the engine's
+ * everyday history and its own tests, as well as the correction factor is known, and overnight basal that and the Test nights. [insights] is null before the engine's
  * first answers. Nothing is suggested while the pump's own values are not known, nor from history for hours whose
  * programmed value has changed since: the engine's answer can be older than the phone's profile.
  */
@@ -97,8 +101,8 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
         },
         everyday(
             Setting.CarbRatio, "g/U", 1, "meal", EVERYDAY_MEALS, ratio.parts, state.programmed, state.programmed,
-            if (state.programmed.eachRatioMeasured(ratio.parts)) current(Setting.CarbRatio, ratio.suggestions) else emptyList(),
-        ) { it.readings.size.coerceAtLeast(1) },
+            if (state.programmed.eachRatioMeasured(ratio.parts, state.ratioTests)) current(Setting.CarbRatio, ratio.suggestions) else emptyList(),
+        ) { it.readings.size.coerceAtLeast(1) }.withRatioTests(state.ratioTests, ratio.parts).heldBack(state.correctionFactor?.margin),
         SettingTuning(
             Setting.CorrectionFactor, "mg/dL/U", 0,
             Measurement(null, listOfNotNull(state.correctionFactor?.value), state.correctionFactor, state.programmed.map(Setting.CorrectionFactor.programmed), state.sources),
@@ -112,9 +116,9 @@ internal fun snoozed(insights: InsightsModel?, state: TuningState): List<Snoozed
     insights?.snoozed.orEmpty() +
         (insights?.run { basal.suggestions + carbRatio.suggestions }.orEmpty() + state.suggestions).mapNotNull { s -> state.snoozes[s.subject]?.let { SnoozedSuggestion(s, it) } }
 
-/** Whether each carb ratio on the pump has an estimate at some of its hours: until then none is suggested. */
-private fun List<ProfileSegment>.eachRatioMeasured(parts: List<Everyday.Part>): Boolean {
-    val measured = parts.filter { it.estimate != null }.flatMap { during(it.startMin, it.endMin) }.map(Setting.CarbRatio.programmed).toSet()
+/** Whether each carb ratio on the pump has an estimate, or a test, at some of its hours: until then none is suggested. */
+private fun List<ProfileSegment>.eachRatioMeasured(parts: List<Everyday.Part>, tests: List<TuningReading>): Boolean {
+    val measured = (parts.filter { it.estimate != null }.flatMap { during(it.startMin, it.endMin) } + tests.mapNotNull(::inForce)).map(Setting.CarbRatio.programmed).toSet()
     return all { Setting.CarbRatio.programmed(it) in measured }
 }
 
@@ -177,7 +181,70 @@ private fun SettingTuning.withTestNights(nights: List<TuningReading>, parts: Lis
     return copy(whole = whole.copy(measured = measured, range = rangeOf(measured, each, decimals), sources = sources), evidence = counted(nights.size + kept.size, "night"))
 }
 
-/** Values and how many Test nights each counts for, as one: their mean, in a range as wide as their number leaves it or, where that is more, as they lie apart. */
+/** Carb ratio's range before [test] and, with it counted, after, for its report. */
+internal fun withRatioTest(insights: InsightsModel?, state: TuningState, test: TuningReading?): Pair<SettingTuning, SettingTuning> {
+    val others = state.ratioTests.filter { it.at != test?.at }
+    fun of(tests: List<TuningReading>) = tuning(insights, state.copy(ratioTests = tests)).first { it.setting == Setting.CarbRatio }
+    return of(others) to of(others + listOfNotNull(test))
+}
+
+/**
+ * Carb ratio with [tests], its rounds, taken together with what the everyday [parts] of the day measured, as [withTestNights] does
+ * (docs/adr/adr-224-carb-ratio-round.md). A test measures the ratio the pump has at its time of day. The meal that was a test's own is not an everyday one too.
+ */
+private fun SettingTuning.withRatioTests(tests: List<TuningReading>, parts: List<Everyday.Part>): SettingTuning {
+    if (tests.isEmpty()) return this
+    val history = whole.sources.singleOrNull()
+    val kept = history?.readings.orEmpty().filter { meal -> tests.none { it.at != null && meal.at != null && abs(Duration.between(it.at, meal.at).toMinutes()) <= SAME_MEAL } }
+    val share = if (history == null) 0.0 else kept.size.toDouble() / history.readings.size
+    val known = parts.mapNotNull { p -> p.estimate?.let { p to it } }
+    val each = profile.map(setting.programmed).distinct().mapNotNull { ratio ->
+        val here = known.filter { (p, _) -> abs(p.programmed - ratio) < HAIR }.ifEmpty { known.filter { (p, _) -> profile.during(p.startMin, p.endMin).any { setting.programmed(it) == ratio } } }
+        val meals = here.sumOf { (p, _) -> p.readings.size.coerceAtLeast(1) }
+        val everyday = rangeOf(listOf(here.sumOf { (p, e) -> e.value * p.readings.size.coerceAtLeast(1) } / meals), here.map { it.second }, decimals)
+            ?.let { e -> e.margin?.let { e.value to share * (TEST_OFF_BY / it).pow(2) } }
+        val values = tests.filter { t -> profile.inForce(t)?.let(setting.programmed) == ratio }.map { it.value to 1.0 } + listOfNotNull(everyday?.takeIf { it.second > 0 })
+        if (values.isEmpty()) null else together(values)
+    }
+    // While the pump's ratios are not known, the tests are of the day as a whole.
+    val all = each.ifEmpty { listOf(together(tests.map { it.value to 1.0 })) }
+    val sources = listOf(Source(RATIO_TESTS, tests, format(tests.map { it.value }.average(), decimals))) + listOfNotNull(history?.copy(readings = kept)?.takeIf { kept.isNotEmpty() })
+    val measured = all.map { it.value }
+    return copy(
+        whole = whole.copy(measured = measured, range = rangeOf(measured, all, decimals), sources = sources),
+        evidence = if (kept.isEmpty()) counted(tests.size, "test") else counted(tests.size + kept.size, "reading"),
+    )
+}
+
+/** A meal the engine has within this many minutes of a test's bolus is the test's own. */
+private const val SAME_MEAL = 30
+
+/** The segment in force at the time of day [r] was taken. */
+private fun List<ProfileSegment>.inForce(r: TuningReading) = r.at?.let { at -> lastOrNull { it.startMinutes <= at.hour * 60 + at.minute } }
+
+/**
+ * Carb ratio as well as the correction factor is known, which has the [factorMargin], %: null before any test of it, which is taken as one test's. Every range is as much wider,
+ * for a ratio is worked out with that factor. Nothing is suggested until the factor is inside the Goal, nor where the wider range reaches the pump's value.
+ */
+private fun SettingTuning.heldBack(factorMargin: Double?): SettingTuning {
+    val factor = factorMargin ?: TEST_OFF_BY
+    fun wider(e: Estimate, measured: List<Double> = listOf(e.value)): Estimate {
+        val margin = e.margin?.let { hypot(it, factor) } ?: return e
+        val unit = 10.0.pow(decimals)
+        return e.copy(
+            lo = min(e.lo, max(0.0, floor(measured.min() * (1 - margin / 100) * unit + HAIR) / unit)), hi = max(e.hi, ceil(measured.max() * (1 + margin / 100) * unit - HAIR) / unit), margin = margin,
+        )
+    }
+    return copy(
+        whole = whole.copy(range = whole.range?.let { wider(it, whole.measured) }),
+        suggestions = if (factor > GOAL) emptyList() else suggestions.map { it.copy(estimate = it.estimate?.let(::wider)) }.filter { it.estimate?.includes(it.current) != true },
+    )
+}
+
+/** The ± of a well-measured setting, %. */
+internal const val GOAL = 10.0
+
+/** Values and how many tests each counts for, as one: their mean, in a range as wide as their number leaves it or, where that is more, as they lie apart. */
 private fun SettingTuning.together(values: List<Pair<Double, Double>>): Estimate {
     val weight = values.sumOf { it.second }
     val middle = values.sumOf { (v, w) -> v * w } / weight
@@ -187,7 +254,7 @@ private fun SettingTuning.together(values: List<Pair<Double, Double>>): Estimate
     return Estimate(middle, max(0.0, floor((middle - off) * unit + HAIR) / unit), ceil((middle + off) * unit - HAIR) / unit, margin = if (middle > 0) off / middle * 100 else null)
 }
 
-/** The ± one Test night is taken to have, %, as ADR 229 has it for a carb-rise test; and its two numbers for how far apart values lie. */
+/** The ± one Test night, or one carb ratio test, is taken to have, %, as ADR 229 has it for a carb-rise test; and its two numbers for how far apart values lie. */
 private const val TEST_OFF_BY = 34.0
 private const val REACH = 2.0
 private const val DEVIATION = 1.25

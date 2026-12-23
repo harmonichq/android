@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * Tuning's Test nights, and its correction factor: [CorrectionFactorEstimate] of the readings the rounds stored, against the profile
+ * Tuning's Test nights and carb ratio tests, and its correction factor: [CorrectionFactorEstimate] of the readings the rounds stored, against the profile
  * the pump last gave, worked out again when either changes, and those readings by source. A suggestion only shows a value; the wearer programs it.
  *
  * What he said of a suggestion, one of these or one of several the engine has for a setting, is in the app's preferences, by its subject, which holds what it changes and which way:
@@ -49,7 +49,10 @@ class TuningRoundsLink internal constructor(
     io: CoroutineDispatcher,
     private val now: () -> Instant,
 ) : TuningLink {
-    private data class Known(val captured: CapturedProfile? = null, val measured: CorrectionFactorEstimate? = null, val sources: List<Source> = emptyList(), val testNights: List<TuningReading> = emptyList())
+    private data class Known(
+        val captured: CapturedProfile? = null, val measured: CorrectionFactorEstimate? = null, val sources: List<Source> = emptyList(), val testNights: List<TuningReading> = emptyList(),
+        val ratioTests: List<TuningReading> = emptyList(),
+    )
 
     private val prefs = context.getSharedPreferences("harmonic-tuning", Context.MODE_PRIVATE)
     private var known by mutableStateOf(Known())
@@ -71,6 +74,7 @@ class TuningRoundsLink internal constructor(
         return Known(
             captured, measured, SOURCES.mapNotNull { (source, name) -> source(record, source, name, measured != null, ratioAt) },
             record.readings(TuningSetting.OVERNIGHT_BASAL).filter { it.counted }.mapNotNull { OvernightBasal.reading(it, ZoneId.systemDefault()) },
+            record.readings(TuningSetting.CARB_RATIO).filter { it.counted }.map { CarbRatio.reading(it, ZoneId.systemDefault()) },
         )
     }
 
@@ -89,7 +93,7 @@ class TuningRoundsLink internal constructor(
 
     override val state: TuningState get() {
         said
-        val (captured, measured, sources, testNights) = known
+        val (captured, measured, sources, testNights, ratioTests) = known
         val programmed = captured?.profile?.segments.orEmpty().map {
             ProfileSegment(it.startMinute, (it.basalRate * 1000).roundToInt(), (it.carbRatio * 1000).roundToLong(), it.isf.roundToInt())
         }
@@ -99,6 +103,7 @@ class TuningRoundsLink internal constructor(
             snoozes = said(SNOOZE).mapValues { (_, day) -> LocalDate.parse(day).plusDays(SNOOZE_DAYS) }.filterValues { today() < it },
             done = said(DONE).filterValues { it == captured?.capturedAt }.keys,
             fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()), testNights = testNights,
+            ratioTests = ratioTests, ratioCarbs = prefs.getInt(RATIO, FAST_CARBS.last()),
         )
     }
 
@@ -121,6 +126,8 @@ class TuningRoundsLink internal constructor(
 
     override fun fastCarbs(grams: Int) = say { putInt(FAST, grams) }
 
+    override fun ratioCarbs(grams: Int) = say { putInt(RATIO, grams) }
+
     private fun say(what: SharedPreferences.Editor.() -> Unit) {
         prefs.edit().apply(what).apply()
         said++
@@ -131,8 +138,9 @@ class TuningRoundsLink internal constructor(
         private const val SNOOZE = "snooze "
         private const val DONE = "done "
 
-        /** The grams a carb-rise test's start panel opens on. */
+        /** The grams a carb-rise test's start panel opens on, and a carb ratio round's. */
         private const val FAST = "fast carbs"
+        private const val RATIO = "carb ratio carbs"
 
         /** Where a correction factor's readings come from, in the order Tuning lists them. */
         private val SOURCES = listOf(

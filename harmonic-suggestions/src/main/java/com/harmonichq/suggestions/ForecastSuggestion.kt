@@ -236,7 +236,7 @@ object ForecastSuggestion {
         profile.basalRateAt(time.atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute })!!
 
     /** The share of a bolus still to act this many [minutes] after it was given. */
-    internal fun shareStillToAct(minutes: Double): Double {
+    fun shareStillToAct(minutes: Double): Double {
         val next = CURVE.indexOfFirst { it.first > minutes }
         if (next == -1) return 0.0
         val (startMinute, startShare) = CURVE[next - 1]

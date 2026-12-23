@@ -104,6 +104,23 @@ class TuningRoundsLinkTest {
     }
 
     @Test
+    fun `a carb ratio round that counted is one of its tests, and the grams he picks are kept`() {
+        val link = link()
+        assertEquals(20, link.state.ratioCarbs)
+        link.ratioCarbs(15)
+        assertEquals(15, link().state.ratioCarbs)
+        val at = LocalDate.of(2026, 1, 15).atTime(14, 40)
+        fun reading(value: Double, counted: Boolean) = Reading(
+            ReadingSource.CARB_RATIO_ROUND, TuningSetting.CARB_RATIO, value, ReadingUnit.GRAMS_PER_UNIT, 1.0, at.atZone(ZoneId.systemDefault()).toInstant(),
+            counted = counted, grams = 20.0, units = 2.0, from = 118.0, to = 131.0,
+        )
+        runBlocking { rounds.add(reading(8.8, counted = true)); rounds.add(reading(5.0, counted = false)) }
+        val test = link.state.ratioTests.single()
+        assertEquals(listOf(at, 8.8, "20 g · 118 → 131"), listOf(test.at, test.value, test.made))
+        assertEquals("and none of the correction factor's", 0, link.state.tests)
+    }
+
+    @Test
     fun `the pump runs its profile by its own clock`() {
         pumpClockIsAhead(Duration.ofHours(3))
         val link = link()

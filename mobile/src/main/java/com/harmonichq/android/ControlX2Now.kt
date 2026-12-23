@@ -82,7 +82,7 @@ class ControlX2Now(
     private val harmonic: suspend (grams: Int) -> Comparison = { HarmonicSuggestions.compare(context, it) },
     private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
-    private val roundRuns: () -> Boolean = { CarbRiseTest.of(context).pausesBoluses || OvernightBasalRound.of(context).pausesBoluses },
+    private val roundRuns: () -> Boolean = { roundPausesBoluses(context) },
     private val carbsLeft: () -> CarbsLeft? = { HarmonicSuggestions.carbsLeft },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))

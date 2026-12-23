@@ -82,7 +82,7 @@ internal object OvernightBasal {
         val inside = points.filter { it.at in from..until }
         val gap = (listOf(from) + inside.map { it.at } + until).zipWithNext { a, b -> Duration.between(a, b) }.any { it > NO_READING_AFTER }
         if (gap || inside.any { it.mgdl == null }) return Outcome.NoReading
-        val line = line(inside)
+        val line = lineThrough(inside)
         // The last reading, on the hour, is of the half hour before it: one alone decides nothing.
         val last = (Duration.between(from, until).toMinutes() - 1) / 30
         val halfHours = inside.groupBy { minOf(Duration.between(from, it.at).toMinutes() / 30, last) }.values
@@ -94,21 +94,10 @@ internal object OvernightBasal {
     fun driftSoFar(points: List<Point>, from: Instant): Double? {
         val inside = points.filter { it.at >= from && it.mgdl != null }
         val over = if (inside.isEmpty()) return null else Duration.between(inside.first().at, inside.last().at)
-        return if (over < DRIFT_AFTER) null else line(inside).perHour * hours(over)
+        return if (over < DRIFT_AFTER) null else lineThrough(inside).perHour * hours(over)
     }
 
-    private class Line(val from: Instant, val start: Double, val perHour: Double) {
-        fun at(time: Instant) = start + perHour * hours(Duration.between(from, time))
-    }
-
-    private fun line(points: List<Point>): Line {
-        val from = points.first().at
-        val x = points.map { hours(Duration.between(from, it.at)) }
-        val y = points.map { it.mgdl!! }
-        val (mx, my) = x.average() to y.average()
-        val perHour = x.zip(y).sumOf { (a, b) -> (a - mx) * (b - my) } / x.sumOf { (it - mx) * (it - mx) }
-        return Line(from, my - perHour * mx, perHour)
-    }
+    private fun lineThrough(points: List<Point>) = StraightLine.through(points.map { it.at to it.mgdl!! })
 
     fun hours(d: Duration) = d.toMillis() / 3_600_000.0
 
@@ -125,6 +114,20 @@ internal object OvernightBasal {
         val each = since(basal, from).filter { it.at < began }
         return each.zip(each.drop(1).map { it.at } + began).filter { (b, _) -> b.stopped }
             .fold(Duration.ZERO) { sum, (b, until) -> sum + Duration.between(maxOf(b.at, from), until) } > STOPPED_WITHIN
+    }
+
+    /**
+     * What of the [basal] spoils a round he started [since], with Control-IQ off from [off] on: a temporary rate, or one stopped. Until he has turned Control-IQ off,
+     * it may cut the basal to none for a little while. Null for nothing.
+     */
+    fun spoiledBy(basal: List<Basal>, since: Instant, off: Instant): Verdict? {
+        val missed = missedBefore(basal, off) ?: return Verdict.Spoiled(SpoiledBy.HISTORY_MISSING)
+        val sinceStart = since(basal, since)
+        return when {
+            sinceStart.any { it.temporary } -> Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL)
+            missed || sinceStart.any { it.suspended || it.stopped && it.at > off } -> Verdict.NightSpoiled(NightSpoiledBy.BASAL_STOPPED)
+            else -> null
+        }
     }
 
     /** The programmed rates from [from] to [until], each from a minute after [midnight], and their mean; null with no record from before [from]. */

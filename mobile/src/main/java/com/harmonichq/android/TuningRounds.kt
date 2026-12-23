@@ -16,6 +16,8 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbst
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog.BolusSource
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
@@ -68,6 +70,15 @@ class TuningRounds internal constructor(
     /** What came of [logCarbs]: with [ROUND_OVER] they are in the carb log, but the round ended meanwhile. With [NOT_LOGGED] no round was running, so none were. */
     enum class Eaten { LOGGED, ROUND_OVER, NOT_LOGGED }
 
+    /**
+     * A bolus he gave: begun [at], or with its last record then while the first is missing. [grams] is what was entered with it, [requested] and [delivered] units; each is null
+     * until the pump's history has it, the last two once it is over. [extended] when some of it was to come later.
+     */
+    data class GivenBolus(val id: Int, val at: Instant, val grams: Int? = null, val requested: Double? = null, val delivered: Double? = null, val extended: Boolean = false) {
+        /** It ended before it was all in. */
+        val canceled get() = delivered != null && requested != null && delivered < requested - ROUNDED
+    }
+
     private val file = TuningFile(file(context))
     private val current by lazy { MutableStateFlow(file.read()) }
 
@@ -84,8 +95,21 @@ class TuningRounds internal constructor(
     /** How many fetches have asked for each hole in the pump's history in vain, by the record just above it. */
     private var inVain = mapOf<Long, Int>()
 
-    /** The bolus last seen while it was delivered, which the pump's history has only minutes later. */
-    private var seenDelivering: Ending? = null
+    /** The bolus last seen while it was delivered, with its number, which the pump's history has only minutes later. */
+    private var seenDelivering: Pair<Int, Ending>? = null
+
+    /**
+     * Starts a round with [bolus], its own, for the [grams] it asked him to eat: it began with that, and any other bolus of his, or carbs, since [since] end it. He can have turned Control-IQ on again since,
+     * which ends it too.
+     */
+    suspend fun start(kind: RoundKind, since: Instant, bolus: GivenBolus, grams: Int): Start = changing {
+        look()
+        if (current.value.running != null) Start.Refused.ALREADY_RUNNING
+        else {
+            add(TuningFile.started(UUID.randomUUID().toString(), kind, bolus.at, minOf(since, bolus.at), bolus.id, grams))
+            Start.Started(current.value.rounds.last()).also { look() }
+        }
+    }
 
     /** Starts a round now. Control-IQ has to be off by the pump's own word. A bolus or carbs since [since] that only come to light later end it too. */
     suspend fun start(kind: RoundKind, since: Instant? = null): Start = changing {
@@ -110,14 +134,24 @@ class TuningRounds internal constructor(
         val now = clock()
         listOfNotNull(
             read("the watch's carbs") { watchCarbs(since, now) }, read("the carb log") { carbs(since, now).mapNotNull { it.ending } },
-            read("the pump's history") { History(since, now).boluses(whole = false) }, listOfNotNull(seenDelivering?.takeIf { it.at >= since }),
+            read("the pump's history") { History(since, now).boluses(whole = false) }, listOfNotNull(seenDelivering?.second?.takeIf { it.at >= since }),
         ).flatten().filter { it.by != EndedBy.AUTOMATIC_BOLUS }.minByOrNull { it.at }
     }
 
+    /** The boluses he gave since [since], in order, the one the pump is giving now included. Throws when the pump's history cannot be read. */
+    suspend fun boluses(since: Instant): List<GivenBolus> = changing {
+        val kept = History(since, clock()).given()
+        val seen = seenDelivering?.takeIf { (id, e) -> e.by == EndedBy.BOLUS && e.at >= since && kept.none { it.id == id } }
+        (kept + listOfNotNull(seen?.let { (id, e) -> GivenBolus(id, e.at) })).sortedBy { it.at }
+    }
+
     /** When carbs were last logged, by hand or on the watch, since [since], with an amount or without; null for never. Throws when a log cannot be read. */
-    suspend fun lastCarbs(since: Instant): Instant? = changing {
+    suspend fun lastCarbs(since: Instant): Instant? = carbs(since).maxOrNull()
+
+    /** Every time since [since] that carbs were logged for, by hand or on the watch. Throws when a log cannot be read. */
+    suspend fun carbs(since: Instant): List<Instant> = changing {
         val now = clock()
-        (watchCarbs(since, now) + carbs(since, now).mapNotNull { it.ending }).maxOfOrNull { it.at }
+        (watchCarbs(since, now) + carbs(since, now).mapNotNull { it.ending }).map { it.at }
     }
 
     /** Logs [grams] eaten [at] that time, or now, because the running round asked for them, which does not end it. Throws when the carb log fails, with nothing logged. */
@@ -140,10 +174,10 @@ class TuningRounds internal constructor(
         current.value.rounds.firstOrNull { it.id == roundId && !it.settled }?.let { ended(it, Ending(EndedBy.FINISHED, at)) }
     }
 
-    /** The wearer ends the running round, whatever else can be read. */
-    suspend fun end() {
+    /** The wearer ends the running round, or [by] something its kind alone knows of, whatever else can be read. */
+    suspend fun end(by: EndedBy = EndedBy.WEARER) {
         attempt { look() }
-        changing { current.value.running?.let { ended(it, Ending(EndedBy.WEARER, clock())) } }
+        changing { current.value.running?.let { ended(it, Ending(by, clock())) } }
     }
 
     /** Its kind's word on a round that is [Round.settled], with the [readings] it gave. False, with nothing kept, when it is not settled or was judged before. */
@@ -177,8 +211,8 @@ class TuningRounds internal constructor(
     private fun delivering(seen: Delivering) {
         // It is being given now, so of the moments its time can be from, the last is the one.
         val began = HarmonicData.pumpClock(context).inSequence(listOf(seen.bolus.timestamp), seen.at).single()?.latest ?: seen.at
-        val ending = Ending(by(seen.bolus.bolusSource), minOf(began, seen.at)).also { seenDelivering = it }
-        current.value.running?.takeIf { it.startedAt <= seen.at && it.endedBy(ending) }?.let { ended(it, ending) }
+        val ending = Ending(by(seen.bolus.bolusSource), minOf(began, seen.at)).also { seenDelivering = seen.bolus.bolusId to it }
+        current.value.running?.takeIf { it.bolus != seen.bolus.bolusId && it.startedAt <= seen.at && it.endedBy(ending) }?.let { ended(it, ending) }
     }
 
     private suspend fun fetched() = attempt { look(fetched = true) }
@@ -216,7 +250,7 @@ class TuningRounds internal constructor(
             history?.holes?.forEach { asked[it.below] = (inVain[it.below] ?: 0) + 1 }
             val whole = fetched && history != null && history.holes.all { asked.getValue(it.below) >= ENOUGH_ASKS }
             val endings = turnedOn.orEmpty() + watch.orEmpty() + logged.orEmpty().mapNotNull { it.ending } +
-                history?.boluses(whole).orEmpty().filter { round.endedBy(it) }
+                history?.boluses(whole, besides = round.bolus).orEmpty().filter { round.endedBy(it) }
             endings.minByOrNull { it.at }?.let { ended(round, it) }
 
             val ending = current.value.rounds.first { it.id == round.id }.ending
@@ -349,13 +383,26 @@ class TuningRounds internal constructor(
         /**
          * The boluses of the round, by when each began: the pump records that, and again what it gave once
          * it is over. When the history is [whole], one that may be from the round counts as from its start:
-         * a changed pump clock can leave that open.
+         * a changed pump clock can leave that open. The round's own bolus, [besides], is not one.
          */
-        fun boluses(whole: Boolean): List<Ending> = records.mapIndexedNotNull { i, record ->
-            val bolus = record.bolus?.takeIf { it.deliveredTotal > 0 } ?: return@mapIndexedNotNull null
+        fun boluses(whole: Boolean, besides: Int? = null): List<Ending> = records.mapIndexedNotNull { i, record ->
+            val bolus = record.bolus?.takeIf { it.deliveredTotal > 0 && it.bolusID != besides } ?: return@mapIndexedNotNull null
             if (record.date.at < from && !(whole && record.date.latest >= from)) return@mapIndexedNotNull null
             val began = records.subList(0, i).lastOrNull { it.bolus?.bolusID == bolus.bolusID && it.bolus.bolusDeliveryStatusId == STARTED } ?: record
             Ending(by(bolus.bolusSource), maxOf(began.date.at, from))
+        }
+
+        /** The boluses he gave, each once, with what the pump recorded as they were asked for and once they were over. */
+        fun given(): List<GivenBolus> {
+            val more = runBlocking { HistoryLogDatabase.getDatabase(context).historyLogDao().getItemsForTypesSince(Prefs(context).currentPumpSid(), listOf(REQUESTED, COMPLETED), (from - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first() }
+                .mapNotNull { runCatching { it.parse() }.getOrNull() }
+            val grams = more.filterIsInstance<BolusRequestedMsg1HistoryLog>().associate { it.bolusId to it.carbAmount }
+            val over = more.filterIsInstance<BolusCompletedHistoryLog>().associateBy { it.bolusId }
+            return records.filter { it.bolus != null }.groupBy { it.bolus!!.bolusID }.mapNotNull { (id, all) ->
+                val began = all.first()
+                if (began.date.at < from || by(began.bolus!!.bolusSource) != EndedBy.BOLUS) return@mapNotNull null
+                GivenBolus(id, began.date.at, grams[id], over[id]?.insulinRequested?.toDouble(), over[id]?.insulinDelivered?.toDouble(), all.any { it.bolus!!.requestedLater > 0 })
+            }
         }
 
         /** For each bolus begun with no record that it is over, from then until the next bolus: some of it may have been given. */
@@ -386,6 +433,12 @@ class TuningRounds internal constructor(
         /** pumpX2's and the pump's type ids. */
         private const val BOLUS = 280
         private const val BASAL = 279
+        /** The first of the pump's records of a bolus as it is asked for, which has its carbs; and the one of what became of it. */
+        private const val REQUESTED = 64
+        private const val COMPLETED = 20
+
+        /** Units: the pump gives hundredths, so less than this is none of a bolus left out. */
+        private const val ROUNDED = 0.015
 
         /** The status in a bolus's first record. */
         private const val STARTED = 1

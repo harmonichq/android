@@ -52,6 +52,7 @@ import com.harmonichq.ui.components.Working
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
+import com.harmonichq.ui.tuning.CARB_RATIO
 import com.harmonichq.ui.tuning.CARB_RISE_TEST
 import com.harmonichq.ui.tuning.FAST_CARBS
 
@@ -156,13 +157,13 @@ internal fun TuningSection(
 
 /**
  * The Tuning page: a card for each setting, with its range against the pump's value and the first of what is
- * suggested. [carbRiseTest] is Start test on Correction factor, and is not there without it.
+ * suggested. [starts] has Start test for each setting that has one.
  */
 @Composable
-fun TuningPage(insights: InsightsLink, tuning: TuningLink, carbRiseTest: RoundStart?, onSetting: (Setting) -> Unit, onBack: () -> Unit) {
+fun TuningPage(insights: InsightsLink, tuning: TuningLink, starts: Map<Setting, RoundStart>, onSetting: (Setting) -> Unit, onBack: () -> Unit) {
     val settings = tuning(insights.answers?.let(InsightsModel::of), tuning.state)
     CardsPage("Tuning", insights, onBack) {
-        settings.forEach { SettingCard(it, carbRiseTest.takeIf { _ -> it.setting == Setting.CorrectionFactor }) { onSetting(it.setting) } }
+        settings.forEach { SettingCard(it, starts[it.setting]) { onSetting(it.setting) } }
     }
 }
 
@@ -212,11 +213,11 @@ private fun SettingCard(s: SettingTuning, start: RoundStart?, onClick: () -> Uni
 /**
  * One setting: what was measured with every reading in it, what is suggested, where the readings came from, and its
  * test. With several suggestions, [first] is chosen to begin with, or else the first of them, and what is
- * measured is that one's hours. [bedtime] is Overnight basal's Ask to test at bedtime, and is not there without it. [onSource] opens a source's readings, for the suggestion chosen.
+ * measured is that one's hours. [starts] has Start test for each setting that has one. [bedtime] is Overnight basal's Ask to test at bedtime, and is not there without it. [onSource] opens a source's readings, for the suggestion chosen.
  */
 @Composable
 fun SettingPage(
-    setting: Setting, first: String?, insights: InsightsLink, tuning: TuningLink, carbRiseTest: RoundStart?, bedtime: BedtimeSwitch?,
+    setting: Setting, first: String?, insights: InsightsLink, tuning: TuningLink, starts: Map<Setting, RoundStart>, bedtime: BedtimeSwitch?,
     onSource: (Source, SettingSuggestion?) -> Unit, onBack: () -> Unit,
 ) {
     val model = insights.answers?.let(InsightsModel::of)
@@ -242,7 +243,7 @@ fun SettingPage(
             }
             if (s.suggestions.size > 1) SuggestedCard(s, chosen, { subject = it.subject }, snooze, onDone)
             if (shown.sources.isNotEmpty()) ReadingsCard(s, shown.sources) { onSource(it, chosen) }
-            if (setting == Setting.CorrectionFactor && carbRiseTest != null) TestsCard(carbRiseTest, tuning)
+            starts[setting]?.let { TestsCard(setting, it, tuning) }
             if (setting == Setting.OvernightBasal && bedtime != null) BedtimeCard(bedtime)
         }
     }
@@ -329,17 +330,19 @@ private fun ReadingsCard(s: SettingTuning, sources: List<Source>, onSource: (Sou
     }
 }
 
-/** The carb-rise test: [start], and the grams its start panel opens on. */
+/** [setting]'s test by day: [start], and the grams its start panel opens on. */
 @Composable
-private fun TestsCard(start: RoundStart, tuning: TuningLink) {
+private fun TestsCard(setting: Setting, start: RoundStart, tuning: TuningLink) {
+    val ratio = setting == Setting.CarbRatio
     HarmonicCard {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
             CardHeader("Tests", Modifier.padding(bottom = 4.dp))
             Rule()
-            TestRow(CARB_RISE_TEST, "2 h") { PillButton(START_TEST, start.open, enabled = start.enabled) }
+            TestRow(if (ratio) CARB_RATIO else CARB_RISE_TEST, if (ratio) "3 h 30 min" else "2 h") { PillButton(START_TEST, start.open, enabled = start.enabled) }
             Rule()
             TestRow("Fast carbs", null) {
-                Segments(FAST_CARBS.map { "$it g" }, FAST_CARBS.indexOf(tuning.state.fastCarbs)) { tuning.fastCarbs(FAST_CARBS[it]) }
+                val grams = if (ratio) tuning.state.ratioCarbs else tuning.state.fastCarbs
+                Segments(FAST_CARBS.map { "$it g" }, FAST_CARBS.indexOf(grams)) { FAST_CARBS[it].let(if (ratio) tuning::ratioCarbs else tuning::fastCarbs) }
             }
         }
     }
