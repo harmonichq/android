@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.noAutofill
 import com.harmonichq.bolus.Outcome
+import com.harmonichq.bolus.Quote
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
@@ -223,19 +225,124 @@ private fun NotTakenOff(hundredths: Int, modifier: Modifier) {
 }
 
 /**
- * Bolus, second step (#123): the pump beside Harmonic, four rows, as the first step's Next left them;
+ * Bolus, second step (#123): the pump beside Harmonic, as the first step's Next left them;
  * Harmonic's cells turn while it works, and its error goes under the table. Then the dose, which he
- * can type over, and Next. Nothing of Harmonic's is ever the dose. With Correction off, the pump's Blood
- * sugar and On board read "not used", in red below 70 (#165).
+ * can type over, and Next. Nothing of Harmonic's is ever the dose.
  */
 @Composable
 private fun ColumnScope.Compare(panels: NowPanels) {
     val q = panels.recap ?: return
     val h = panels.harmonic
-    val waiting = h == null
-    val answered = h?.takeIf { it.error == null }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    if (panels.recapKind == Kind.Bolus) AddsUp(panels, q, h) else SideBySide(panels, q, h)
+    h?.error?.let { e ->
+        Text(
+            e,
+            style = HarmonicType.Secondary.copy(fontSize = 14.sp, color = HarmonicColors.Amber),
+            textAlign = TextAlign.End,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
+    }
+    Row(Modifier.padding(top = 12.dp, bottom = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        NumberBox(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f).focusRequester(focus), insulin = true)
+        HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f).fillMaxHeight())
+    }
+}
+
+/**
+ * How a bolus adds up, for the pump and for Harmonic (#243): the units for the carbs, plus the
+ * correction, are the dose. Under each correction, what it comes from. With Correction off (#165) the
+ * pump's reads "off", in red below 70.
+ */
+@Composable
+private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
+    val waiting = h == null
+    val a = h?.takeIf { it.error == null }
+    val off = panels.recapCorrectionOff
+    val pumpTook = if (off) 0 else q.forBloodSugar + q.onBoard
+    // One target stands under Correction; two that differ stand each in its own column.
+    val oneTarget = a?.target == null || a.target == q.target
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Spacer(Modifier.weight(1f))
+        Text("Pump", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(PumpPart))
+        Text("Harmonic", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(HarmonicPart))
+    }
+    PartRow("Carbs", "${q.carbs} g", DosePart(signed(q.forCarbs, plus = false)), waiting, a?.forCarbs?.let { DosePart(signed(it, plus = false)) })
+    PartRow(
+        "Correction", "target ${q.target}".takeIf { oneTarget },
+        DosePart(
+            signed(pumpTook),
+            when {
+                off -> listOf("off")
+                q.bloodSugar == null -> listOf("no blood sugar")
+                else -> listOfNotNull(
+                    if (panels.recapBloodSugarNow) "${panels.recapBloodSugar} now" else "blood sugar ${panels.recapBloodSugar}",
+                    "target ${q.target}".takeIf { !oneTarget },
+                    "less ${NowModel.hundredths(-q.onBoard)} on board".takeIf { q.onBoard < 0 },
+                )
+            },
+            warning = off && (q.bloodSugar ?: NowModel.LOW_UNDER) < NowModel.LOW_UNDER,
+        ),
+        waiting,
+        a?.correction?.let { DosePart(signed(it), harmonicsReasons(a, "target ${a.target}".takeIf { !oneTarget })) },
+    )
+    HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Meta)
+    PartRow("Insulin", null, DosePart(NowModel.hundredths(panels.calculated)), waiting, a?.required?.let { DosePart(NowModel.hundredths(it)) })
+}
+
+/** What Harmonic's correction comes from: the forecast's lowest point, its own [target] if it needs saying, and the bolus insulin acting. */
+private fun harmonicsReasons(a: HarmonicAnswer, target: String?) = listOfNotNull(
+    a.lowest?.let { "${mgdlText(it)} at lowest" },
+    target,
+    a.bolusInsulinActing?.takeIf { it > 0 }?.let { "less ${NowModel.hundredths(it)} acting" },
+)
+
+/** The two value columns of [AddsUp]: "less 2.40 on board" fits the pump's on one line. */
+private val PumpPart = 112.dp
+private val HarmonicPart = 104.dp
+
+/** One part of a dose: its signed units, and [under] them what it comes from, red when it is a [warning]. */
+private class DosePart(val units: String, val under: List<String> = emptyList(), val warning: Boolean = false)
+
+/** One row of [AddsUp]: the part over its [input], the pump's, and Harmonic's, or a turning ring while it works. */
+@Composable
+private fun PartRow(name: String, input: String?, pump: DosePart, waiting: Boolean, harmonic: DosePart?) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(name, style = HarmonicType.Body, maxLines = 1)
+            if (input != null) Text(input, style = HarmonicType.Label)
+        }
+        PartCell(pump, Modifier.width(PumpPart))
+        if (waiting) {
+            Box(Modifier.width(HarmonicPart).height(24.dp), contentAlignment = Alignment.CenterEnd) {
+                CircularProgressIndicator(Modifier.size(16.dp), color = HarmonicColors.Meta, trackColor = HarmonicColors.Rule, strokeWidth = 2.dp)
+            }
+        } else if (harmonic != null) {
+            PartCell(harmonic, Modifier.width(HarmonicPart))
+        } else {
+            Spacer(Modifier.width(HarmonicPart))
+        }
+    }
+}
+
+@Composable
+private fun PartCell(p: DosePart, modifier: Modifier) {
+    Column(modifier.padding(start = 2.dp), horizontalAlignment = Alignment.End) {
+        Text(units(p.units, "U", 18.sp), style = HarmonicType.Body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
+        val style = if (p.warning) HarmonicType.Label.copy(fontWeight = FontWeight.SemiBold, color = HarmonicColors.GlucoseLow) else HarmonicType.Label
+        p.under.forEach { Text(it, style = style, textAlign = TextAlign.End) }
+    }
+}
+
+/**
+ * The four rows of a pre-bolus and a Finish, whose doses have parts [AddsUp] does not show yet (#243).
+ * With Correction off, the pump's Blood sugar and On board read "not used", in red below 70 (#165).
+ */
+@Composable
+private fun SideBySide(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
+    val waiting = h == null
+    val answered = h?.takeIf { it.error == null }
     Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp)) {
         Spacer(Modifier.weight(1f))
         Text("Pump", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(CompareColumn))
@@ -252,18 +359,6 @@ private fun ColumnScope.Compare(panels: NowPanels) {
         answered?.let { a -> Figure(a.carbsOnBoard?.toString().orEmpty(), "g", "on board") })
     CompareRow("Insulin", Figure(NowModel.hundredths(panels.calculated), "U"), waiting,
         answered?.let { a -> Figure(a.required?.let(NowModel::hundredths).orEmpty(), "U", "required") }, rule = false)
-    h?.error?.let { e ->
-        Text(
-            e,
-            style = HarmonicType.Secondary.copy(fontSize = 14.sp, color = HarmonicColors.Amber),
-            textAlign = TextAlign.End,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        )
-    }
-    Row(Modifier.padding(top = 12.dp, bottom = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        NumberBox(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f).focusRequester(focus), insulin = true)
-        HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f).fillMaxHeight())
-    }
 }
 
 /** The compare table's two value columns. */

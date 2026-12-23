@@ -14,8 +14,8 @@ sealed interface ForecastAnswer {
     data class Figures(
         /** The lowest point of [line], in mg/dL. */
         val lowest: Double,
-        /** The insulin [lowest] calls for less [bolusInsulinActing], in units, never under zero. */
-        val stillNeeded: Double,
+        /** The insulin [lowest] calls for less [bolusInsulinActing], in units: under zero when more is acting than that. */
+        val needed: Double,
         /** In units. */
         val bolusInsulinActing: Double,
         /** The forecasts 5, 10 and so on to 120 minutes ahead, in mg/dL. */
@@ -30,7 +30,10 @@ sealed interface ForecastAnswer {
         val atMaxOnBoard: Boolean,
         /** The newest bolus was 3 minutes ago or less. */
         val bolusWait: Boolean,
-    )
+    ) {
+        /** Still needed: [needed], never under zero. */
+        val stillNeeded get() = max(0.0, needed)
+    }
 
     /** A bolus to suggest, of [hundredths] of a unit. */
     data class Amount(val hundredths: Int, val figures: Figures) : ForecastAnswer
@@ -111,7 +114,7 @@ object ForecastSuggestion {
         val hundredths = floor(amount * 20).toInt() * 5
 
         val bolusWait = inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
-        val figures = ForecastAnswer.Figures(lowest, max(0.0, needed), acting, basis.line, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait)
+        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait)
             .takeUnless { lowest.isNaN() }
 
         val glucose = status.glucose

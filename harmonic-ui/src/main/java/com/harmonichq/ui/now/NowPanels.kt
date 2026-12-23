@@ -94,6 +94,9 @@ internal class NowPanels(
         private set
     var recapBloodSugar by mutableStateOf<String?>(null)
         private set
+    /** Whether [recapBloodSugar] was the current reading's: not typed, and not old. */
+    var recapBloodSugarNow by mutableStateOf(false)
+        private set
     /** The pump's whole insulin on board, as Now printed it at the first step's Next. */
     var recapOnBoard by mutableStateOf<Double?>(null)
         private set
@@ -315,6 +318,7 @@ internal class NowPanels(
         calculated = doseOf(q) ?: return
         recap = q
         recapBloodSugar = bloodSugar.takeIf { q.bloodSugar != null }
+        recapBloodSugarNow = !bloodSugarTyped && model.level != Level.Old
         recapOnBoard = model.pump.onBoard
         recapKind = kind
         recapTarget = target.toIntOrNull() ?: 0
