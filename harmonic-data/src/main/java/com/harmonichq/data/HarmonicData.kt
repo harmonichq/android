@@ -201,7 +201,7 @@ object HarmonicData {
     /** Log carbs eaten without a bolus at [timeMs]; returns the entry's id in the carb log. */
     suspend fun logCarbs(context: Context, timeMs: Long, grams: Double, note: String? = null): Long =
         withContext(writer) {
-            feed(context).callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note)
+            feed(context).callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note, timeMs / 1000, zones(context))
                 .toLong().also { wroteCarbs() }
         }
 
@@ -299,7 +299,7 @@ object HarmonicData {
     private suspend fun syncPumpHistory(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
         val prefs = prefs(context)
         val sync = PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.TYPE_IDS)) { window ->
-            val written = feed(context).callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context)))
+            val written = feed(context).callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context), withMoments = true), zones(context))
             Timber.i("HarmonicData: pump history %s", written)
             val rows = JSONObject(written.toString())
             if (rows.keys().asSequence().sumOf { rows.getInt(it) } > 0) wrote()
@@ -371,8 +371,8 @@ object HarmonicData {
         val markPrefs = markPrefs(context)
         val (readings, nextMark) = Glucose.after(context, markPrefs.getLong(GLUCOSE_MARK, 0))
         if (readings.isNotEmpty()) {
-            val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL) })
-            if (feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString()).toInt() > 0) wrote()
+            val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL).put("moment", it.timeMs / 1000) })
+            if (feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString(), zones(context)).toInt() > 0) wrote()
         }
         // Also with nothing to hand over: a mark past every reading starts over while the phone's store is still empty.
         markPrefs.edit().putLong(GLUCOSE_MARK, nextMark).apply()
@@ -392,8 +392,16 @@ object HarmonicData {
         prefs(context).edit().putBoolean(DEXCOM_APART, true).apply()
     }
 
-    private fun records(items: List<HistoryLogItem>, clock: PumpClock): String =
-        JSONArray(items.mapNotNull { item -> PumpEvents.record(item.parse(), clock)?.let { JSONObject(it) } }).toString()
+    /** [items] as the engine reads them. [withMoments], each also has when it was, for Day (`lived.py`, #181). */
+    private fun records(items: List<HistoryLogItem>, clock: PumpClock, withMoments: Boolean = false): String {
+        val logs = items.map { it.parse() }
+        val moments = if (withMoments) PumpEvents.moments(logs, clock, Instant.now()) else emptyMap()
+        return JSONArray(logs.mapNotNull { log -> PumpEvents.record(log, clock)?.let { JSONObject(it + moments[log].orEmpty()) } }).toString()
+    }
+
+    /** The phone's offsets from UTC (`[[since, seconds], ...]`, the last as of now), which Python cannot look up. */
+    private fun zones(context: Context): String =
+        JSONArray(pumpClock(context).phoneZones(Instant.now()).map { (since, offset) -> JSONArray(listOf(since.epochSecond, offset.totalSeconds)) }).toString()
 
     private fun wrote() = written.update { it + 1 }
 

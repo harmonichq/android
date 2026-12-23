@@ -110,6 +110,32 @@ fun sunday(until: LocalTime? = null, logged: Boolean = false, suggested: Boolean
     )
 }
 
+/**
+ * [sunday] on a day the clock moved by [hours] at [at] o'clock, in the order it was lived, as the
+ * phone answers it: with no gap in the sensor, and running on past midnight after a move back.
+ */
+fun travelled(at: Double, hours: Double): DayAnswer {
+    val s = sunday()
+    val midnight = SUNDAY.atStartOfDay()
+    fun LocalDateTime.plusHours(h: Double) = plusSeconds((h * 3600).roundToInt().toLong())
+    val moved = midnight.plusHours(at)
+    val end = midnight.plusDays(1)
+    fun <T> List<T>.lived(t: (T) -> LocalDateTime, put: (T, LocalDateTime, Int) -> T) =
+        map { if (t(it) < moved) it else put(it, t(it).plusHours(hours), 1) }.filter { t(it) < end }
+    val gap = (108 until 135).map { Cgm(midnight.plusMinutes(it * 5L), 176 - (it - 108) * 1.9) }
+    val line = s.timeline.cgm.filter { it.t.hour < 9 } + gap + s.timeline.cgm.filter { it.t.hour >= 9 }
+    val night = line.take(120).map { Cgm(it.t.plusDays(1), it.bg + 98) }
+    return s.copy(
+        timeline = s.timeline.copy(
+            cgm = (line + night).lived({ it.t }) { r, t, i -> r.copy(t = t, stretch = i) },
+            basal = (s.timeline.basal + s.timeline.basal.take(30).map { it.copy(t = it.t.plusDays(1)) }).lived({ it.t }) { r, t, i -> r.copy(t = t, stretch = i) },
+            boluses = s.timeline.boluses.lived({ it.t }) { r, t, i -> r.copy(t = t, stretch = i) },
+            stretches = (-hours * 60).roundToInt().let { back -> listOf(Stretch(midnight, moved, null, -back), Stretch(moved.plusHours(hours), end, -back, null)) },
+        ),
+        findings = s.findings.lived({ it.t }) { f, t, i -> f.copy(t = t, stretch = i) },
+    )
+}
+
 /** A quieter Saturday 24 May, for picking another day. */
 fun saturday(): DayAnswer {
     val date = SUNDAY.minusDays(1)

@@ -17,6 +17,8 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.DexcomG7CGMHistoryLo
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.PumpingSuspendedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.TubingFilledHistoryLog
+import java.time.Instant
+import java.util.IdentityHashMap
 
 /**
  * The pump's own history, as the records Harmonic's engine reads.
@@ -136,6 +138,33 @@ object PumpEvents {
             "pumpTimeSec" to clock.onPhoneClock(log.pumpTimeSec),
             "epochSec" to clock.instant(log.pumpTimeSec).epochSecond,
         ) + fields.second
+    }
+
+    /**
+     * When each of [logs] was, in seconds since 1970, whatever the phone's zone did since: `moment`,
+     * and for a reading `readingMoment` and the pump's own stamp `readingPumpTime`. Beside a [record],
+     * which stays as it was, and for Day's drawing only: [PumpClock.moments] never refuses.
+     */
+    fun moments(logs: List<HistoryLog>, clock: PumpClock, now: Instant): Map<HistoryLog, Map<String, Any>> {
+        val inOrder = logs.sortedBy { it.sequenceNum }
+        val moments = IdentityHashMap<HistoryLog, Map<String, Any>>()
+        for ((log, at) in inOrder.zip(clock.moments(inOrder.map { it.pumpTimeSec }, now))) {
+            val stamp = when (log) {
+                is DexcomG6CGMHistoryLog -> log.timeStampSeconds
+                is DexcomG7CGMHistoryLog -> log.egvTimestamp
+                is CgmDataFsl2HistoryLog -> log.timestamp
+                else -> null
+            }?.toLong()
+            // The pump can fill a reading in later, so it is dated apart from its record, but never after it: that tells
+            // which pass a time is from when the pump's clock was set back. No stamp: the record's time.
+            val reading = stamp?.let {
+                if (it == 0L) log.pumpTimeSec to at
+                else it to (clock.canBe(it, now).filter { can -> can <= at.plusSeconds(60) }.maxOrNull() ?: clock.moments(listOf(it), now).single())
+            }
+            moments[log] = mapOf("moment" to at.epochSecond) +
+                reading?.let { (pumpTime, readAt) -> mapOf("readingMoment" to readAt.epochSecond, "readingPumpTime" to pumpTime) }.orEmpty()
+        }
+        return moments
     }
 
     /** A reading's own time on the phone's clock; 0, no time, stays 0 for the engine to fall back on. */

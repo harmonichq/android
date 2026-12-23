@@ -9,9 +9,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.harmonichq.clock.PumpClock
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.DexcomG7CGMHistoryLog
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -109,5 +111,55 @@ class PumpEventsTest {
         val g7 = DexcomG7CGMHistoryLog(pump("2026-12-17T17:16:00"), 44L, 0, 1, 1, 1, 1, 120, pump("2026-12-17T17:15:00").toInt(), 1, 1)
         val reading = fromBytes(399, g7.cargo, slow)!!
         assertEquals(pump("2026-12-17T17:17:30"), reading["egvTimeStamp"])
+    }
+
+    /**
+     * Issue #181: he flies east and the pump keeps its clock. Each record's moment is when it was, beside
+     * the record, which stays as it was; a reading the pump filled in later has its own.
+     */
+    @Test
+    fun momentsAreWhenEachRecordWasWhateverThePhonesZoneDidSince() {
+        fun at(utc: String) = Instant.parse("2026-12-17T$utc:00Z")
+        fun stamp(at: Instant) = at.epochSecond - 7 * 3600 - 1199145600L // the pump stays on Phoenix's time
+        val home = listOf("17:00", "17:10", "17:20").fold(PumpClock.unmeasured(phoenix)) { c, t -> c.measured(stamp(at(t)), at(t)) }
+        val away = listOf("17:30", "17:40").fold(PumpClock.decode(ZoneId.of("America/New_York"), home.encode())) { c, t -> c.measured(stamp(at(t)), at(t)) }
+        val before = BolusCompletedHistoryLog(stamp(at("17:15")), 50L, 3, 77, 0.5f, 1f, 1f)
+        val late = DexcomG7CGMHistoryLog(stamp(at("17:36")), 52L, 0, 1, 1, 1, 1, 120, stamp(at("17:05")).toInt(), 1, 1)
+        val unstamped = DexcomG7CGMHistoryLog(stamp(at("17:38")), 53L, 0, 1, 1, 1, 1, 121, 0, 1, 1)
+        val moments = PumpEvents.moments(listOf(late, unstamped, before), away, at("17:41"))
+        assertEquals(mapOf("moment" to at("17:15").epochSecond), moments[before])
+        assertEquals(mapOf("moment" to at("17:36").epochSecond, "readingMoment" to at("17:05").epochSecond, "readingPumpTime" to stamp(at("17:05"))), moments[late])
+        assertEquals(mapOf("moment" to at("17:38").epochSecond, "readingMoment" to at("17:38").epochSecond, "readingPumpTime" to stamp(at("17:38"))), moments[unstamped])
+    }
+
+    /**
+     * Issue #181: he flies west, and an hour after landing sets the pump to local time, so the pump's stamps
+     * come round again. Handed over at every sync since, each reading keeps the moment it was measured.
+     */
+    @Test
+    fun aReadingKeepsItsMomentWhenThePumpIsSetBack() {
+        val east = ZoneId.of("America/New_York")
+        val west = ZoneId.of("America/Los_Angeles")
+        val landed = Instant.parse("2026-12-17T19:00:00Z")
+        for (phase in listOf(0L, 90L)) {
+            val set = landed.plusSeconds(3600)
+            fun stamp(at: Instant) = at.epochSecond - 1199145600L - if (at < set) 5 * 3600 else 8 * 3600 + phase
+            var clock = PumpClock.unmeasured(east)
+            val readings = mutableListOf<Instant>()
+            var at = landed.minusSeconds(8 * 3600)
+            while (at < landed.plusSeconds(9 * 3600)) {
+                if (at == landed) clock = PumpClock.decode(west, clock.encode())
+                clock = clock.measured(stamp(at), at)
+                readings += at
+                val logs = readings.mapIndexed { i, r -> DexcomG7CGMHistoryLog(stamp(r), i.toLong(), 0, 1, 1, 1, 1, 120, stamp(r).toInt() - 10, 1, 1) }
+                val moments = PumpEvents.moments(logs, clock, at.plusSeconds(60))
+                // The sync at which the pump's clock is first seen changed can still date the last few by the old one.
+                if (at >= set.plusSeconds(300) || at < set) for ((r, log) in readings.zip(logs)) {
+                    val found = moments.getValue(log).getValue("readingMoment") as Long
+                    assertTrue("$phase at $at: $r is ${Instant.ofEpochSecond(found)}", Math.abs(found - (r.epochSecond - 10)) <= 60)
+                }
+                at = at.plusSeconds(300)
+            }
+        }
     }
 }
