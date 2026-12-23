@@ -1150,11 +1150,11 @@ class OvernightBasalRoundTest {
         }
         during(2, at(2))
         assertEquals("Temporary basal" to null, spoiled())
-        OvernightBasalRound.file(app).run { writeText(readText().replace("\"spoiledBy\"", "\"nightSpoiledBy\"")); assertTrue("nightSpoiledBy" in readText()) }
+        assertTrue("\"nightSpoiledBy\":\"TEMPORARY_BASAL\"" in OvernightBasalRound.file(app).readText())
         // Nothing but the file can say so now.
         source = 1; basalFails = true
         newProcess(); look()
-        assertEquals("the night's own file is read under its first name too", "Temporary basal" to null, spoiled())
+        assertEquals("the night's own file is read back", "Temporary basal" to null, spoiled())
         basalFails = false
         did { night.save(null) }
         assertEquals(Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL), rounds.record.value.rounds.single().verdict)

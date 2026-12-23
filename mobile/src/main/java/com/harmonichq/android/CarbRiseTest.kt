@@ -665,7 +665,7 @@ class CarbRiseTest internal constructor(
         private val GOOD_FOR: Duration = Duration.ofMinutes(11)
         private const val LOOK_EVERY_MS = 30_000L
         private const val CHANNEL = "harmonic-rounds"
-        private const val NOTIFICATION_ID = 5307 // 5304 is HistoryNotice's
+        private const val NOTIFICATION_ID = 5308 // 5304 is HistoryNotice's, 5305 to 5307 the other rounds'
 
         fun file(context: Context) = File(context.filesDir, "harmonic-tuning/test.json")
 
