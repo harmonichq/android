@@ -1,10 +1,7 @@
 package com.harmonichq.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.jwoglom.controlx2.DataStore
 import com.jwoglom.controlx2.MainActivity
-import com.jwoglom.controlx2.dataStore
-import com.jwoglom.controlx2.messaging.MessageBusFactory
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.PumpMessageSerializer
 import com.jwoglom.controlx2.testutil.RecordingMessageBus
@@ -13,9 +10,7 @@ import com.jwoglom.pumpx2.pump.messages.calculator.BolusParameters
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnapshotResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
-import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -32,34 +27,23 @@ import org.robolectric.annotation.Config
 class BolusTypesSentTest {
     private val bus = RecordingMessageBus()
 
-    @Before
-    fun setUp() {
-        dataStore = DataStore()
-        MessageBusFactory.setInstanceForTesting(bus)
-    }
-
-    @After
-    fun tearDown() = MessageBusFactory.setInstanceForTesting(null)
-
     @Test
     fun eachKindOfBolusKeepsItsNumbers() {
-        val app = Robolectric.buildActivity(MainActivity::class.java).setup()
-        try {
-            val sent = { carbs: Double, bg: Double, iob: Double -> app.get().sends(carbs, bg, iob).let { listOf(it.bolusTypeBitmask, it.foodVolume.toInt(), it.correctionVolume.toInt()) } }
+        // Made but never started: a started one leaves the process's links behind for the tests after this.
+        val app = Robolectric.buildActivity(MainActivity::class.java).get()
+        MainActivity::class.java.getDeclaredField("messageBus").apply { isAccessible = true }.set(app, bus)
+        val sent = { carbs: Double, bg: Double, iob: Double -> app.sends(carbs, bg, iob).let { listOf(it.bolusTypeBitmask, it.foodVolume.toInt(), it.correctionVolume.toInt()) } }
 
-            assertEquals("units only", listOf(8, 0, 0), sent(0.0, 0.0, 0.0))
-            assertEquals("carbs", listOf(9, 2000, 0), sent(2.0, 0.0, 0.0))
-            assertEquals("correction", listOf(10, 0, 1000), sent(0.0, 1.0, 0.0))
-            assertEquals("carbs and correction", listOf(11, 2000, 750), sent(2.0, 1.0, -0.25))
-            assertEquals("carbs, with insulin on board over the correction", listOf(9, 2000, 0), sent(2.0, 0.5, -1.0))
-            // The whole message: total 3000, bolus id 7, type 11, food 2000, correction 1000, 20 g, 180 mg/dL, 500 on board.
-            assertEquals(
-                "b80b0000" + "0700" + "0000" + "0b" + "d0070000" + "e8030000" + "1400" + "b400" + "f4010000" + "00".repeat(12),
-                app.get().sends(2.0, 1.0, 0.0).cargo.joinToString("") { "%02x".format(it) },
-            )
-        } finally {
-            app.pause().stop().destroy()
-        }
+        assertEquals("units only", listOf(8, 0, 0), sent(0.0, 0.0, 0.0))
+        assertEquals("carbs", listOf(9, 2000, 0), sent(2.0, 0.0, 0.0))
+        assertEquals("correction", listOf(10, 0, 1000), sent(0.0, 1.0, 0.0))
+        assertEquals("carbs and correction", listOf(11, 2000, 750), sent(2.0, 1.0, -0.25))
+        assertEquals("carbs, with insulin on board over the correction", listOf(9, 2000, 0), sent(2.0, 0.5, -1.0))
+        // The whole message: total 3000, bolus id 7, type 11, food 2000, correction 1000, 20 g, 180 mg/dL, 500 on board.
+        assertEquals(
+            "b80b0000" + "0700" + "0000" + "0b" + "d0070000" + "e8030000" + "1400" + "b400" + "f4010000" + "00".repeat(12),
+            app.sends(2.0, 1.0, 0.0).cargo.joinToString("") { "%02x".format(it) },
+        )
     }
 
     /** The bolus message the sender puts on the bus for 3 U, 20 g and 180 mg/dL, with the units divided as given. */
