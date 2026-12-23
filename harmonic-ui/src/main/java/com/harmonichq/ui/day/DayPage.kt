@@ -371,14 +371,14 @@ private fun Triangle(down: Boolean) {
 /**
  * The day's insulin: the total, a bar of its parts, and each part's units ([InsulinParts]). Suggested
  * only on a day with one. When Control-IQ held back more than it gave, its part is a negative number and
- * has no piece in the bar, and Basal's piece is shorter by it: the bar is the insulin delivered. Where the
+ * has no piece in the bar, and Basal's piece is shorter by it: the bar is the insulin delivered. "Set basal" says its number is not what was delivered. Where the
  * profile's rate is not known, Basal and Control-IQ print "–" and share one plain piece.
  */
 @Composable
 private fun InsulinCard(t: InsulinTotals) {
     val units = remember(t) { t.parts() }
     val parts = listOfNotNull(
-        Part("Basal", units.basal, DayColors.BasalLow, drawn = units.basalDrawn),
+        Part("Set basal", units.basal, DayColors.BasalLow, drawn = units.basalDrawn),
         Part("Meal", units.meal, HarmonicColors.Meal),
         Part("Correction", units.correction, DayColors.Correction),
         Part("Suggested", units.suggested, HarmonicColors.Primary).takeIf { units.suggested > 0 },

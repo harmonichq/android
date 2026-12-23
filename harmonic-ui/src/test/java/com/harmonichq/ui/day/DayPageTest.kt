@@ -181,12 +181,12 @@ class DayPageTest {
         rule.onNodeWithText("Suggested").assertDoesNotExist()
     }
 
-    /** The Insulin card's printed figures for a day of [totals]: Basal, Meal, Correction, Control-IQ and the total, in that order. */
+    /** The Insulin card's printed figures for a day of [totals]: Set basal, Meal, Correction, Control-IQ and the total, in that order. */
     private fun card(totals: InsulinTotals, vararg printed: String) {
         val day = sunday()
         open(dayState(day = day.copy(timeline = day.timeline.copy(insulinTotals = totals, boluses = emptyList()))))
         val left = { text: String -> rule.onAllNodesWithText(text).fetchSemanticsNodes().map { it.boundsInRoot.left } }
-        listOf("Basal", "Meal", "Correction", "Control-IQ").zip(printed.toList()).forEach { (name, units) ->
+        listOf("Set basal", "Meal", "Correction", "Control-IQ").zip(printed.toList()).forEach { (name, units) ->
             // A figure starts at its label's square, a little left of the label's words.
             val label = left(name).single()
             assertTrue("$units under $name", left(units).any { label - it in 0f..with(rule.density) { 16.dp.toPx() } })
