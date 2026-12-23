@@ -48,8 +48,8 @@ fun Segments(words: List<String>, chosen: Int?, onChoose: (Int) -> Unit) {
 }
 
 /**
- * A page's own tabs across its top, such as Overview's 14, 30 and 90 days, changed by a tap. A tab not [chosen] can carry
- * how many things wait on it, by its place in [waiting]. Drawn 40 dp tall as the pictures draw it, and taller for large text;
+ * A page's own tabs across its top, such as Overview's 14, 30 and 90 days, changed by a tap. A tab can carry how
+ * many things wait on it, by its place in [waiting]: grey, and blue on the [chosen] one. Drawn 40 dp tall as the pictures draw it, and taller for large text;
  * each tab takes touches over 48 dp, the 4 dp above and below it falling in the space the pictures leave there.
  */
 @Composable
@@ -59,7 +59,7 @@ fun TabSwitch(words: List<String>, chosen: Int, waiting: Map<Int, Badge.Count> =
         Row(Modifier.padding(horizontal = 3.dp).selectableGroup()) {
             words.forEachIndexed { i, word ->
                 val on = i == chosen
-                val badge = waiting[i]?.takeIf { !on }
+                val badge = waiting[i]
                 Row(
                     Modifier.weight(1f).selectable(selected = on, onClick = { onChoose(i) }, role = Role.Tab)
                         .then(if (badge != null) Modifier.semantics { contentDescription = describe(word, badge) } else Modifier)
@@ -72,7 +72,7 @@ fun TabSwitch(words: List<String>, chosen: Int, waiting: Map<Int, Badge.Count> =
                         style = HarmonicType.Body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (on) HarmonicColors.Ink else HarmonicColors.Meta),
                     )
                     // The dot keeps its size, so its count keeps it too: large text would be cut.
-                    if (badge != null) CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density)) { BadgeDot(badge) }
+                    if (badge != null) CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density)) { BadgeDot(badge, on = on) }
                 }
             }
         }

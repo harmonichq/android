@@ -207,7 +207,7 @@ class InsightsScreensTest {
     }
 
     @Test
-    fun itOpensOnPatternsWithWhatWaitsCountedOnTuningUntilHeIsThere() {
+    fun itOpensOnPatternsWithWhatWaitsCountedOnTuning() {
         val link = FakeInsights(Made.severalMoves)
         rule.setContent { HarmonicApp(insights = link, tuning = FakeTuning(Made.everySource)) }
         rule.onNodeWithContentDescription("Insights").performClick()
@@ -216,9 +216,8 @@ class InsightsScreensTest {
         rule.onNodeWithContentDescription("Tuning, 4 waiting").assertExists()
         link.answers = Made.severalMoves.copy(changes = Made.matured.changes) // one he can end
         rule.onNodeWithContentDescription("Tuning, 5 waiting").performClick()
-        rule.onNodeWithText("Tuning").assertIsSelected()
+        rule.onNodeWithContentDescription("Tuning, 5 waiting").assertIsSelected()
         rule.onNodeWithText("Highs after meals").assertDoesNotExist()
-        rule.onNodeWithContentDescription("waiting", substring = true).assertDoesNotExist()
     }
 
     @Test

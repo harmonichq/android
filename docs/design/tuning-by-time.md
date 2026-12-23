@@ -102,7 +102,7 @@ Is this setting right at each time of day, how sure is that, and what is there t
 - 2026-12-23, as built. (design)
   - A stretch is also cut where a suggestion begins or ends inside one pump value, so that it stands at its own hours.
   - An earlier change is a row with its verdict and opens nothing: the engine keeps the before and after of the running one only.
-  - After a report the app returns to where the test was started only once Control-IQ is on. Until then it stays on Now, which asks for it.
+  - After a report the app returns to where the test was started, if Control-IQ is on by then. If not, it stays on Now, which asks for it.
   - A suggested lower basal's Lows opens the list of them, as before.
   - Basal's dots, one for each night, stand side by side across the stretch: a night has no one time in it.
   - The page also opens on a snoozed time of day, when that is what the tab says.
@@ -111,5 +111,6 @@ Is this setting right at each time of day, how sure is that, and what is there t
   - A carb ratio no longer waits until every one on the pump has an estimate.
 
 ## Reviews
+- As built, against the approved pictures: 7.5 of 10 for keeping to them and 7.5 for polish, before the fixes. Fixed: the count while Tuning is open, basal's dots at the chosen hours only, tests dimmed with their hours, the setting's name in the overnight report, right edges and bright hours. Left as shipped: the round's names in its panels, Start's colour, the height of the arrow between two values.
 - The layout: newcomer 6.5 of 10, design reviewer 7, then 7.5. The harder cases: newcomer 7 before the fixes, design reviewer 7.5, then 8.
 - Left: "Stronger factor / Only with overnight corrections", which the newcomer did not understand; "Unknown" with no reason; "Done"; a setting with too few readings differs from one that needs no change only by its count.

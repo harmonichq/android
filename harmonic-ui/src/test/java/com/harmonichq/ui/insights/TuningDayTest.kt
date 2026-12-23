@@ -49,6 +49,26 @@ class TuningDayTest {
     }
 
     @Test
+    fun `a night across midnight is one, from its evening on`() {
+        fun half(slot: Int, day: Int, rate: Double) = BasalSlot(slot, 0.8, 0.8, 30, assertsMove = false, Estimate(0.8, 0.7, 0.9), listOf(Night("2026-11-%02d".format(day), rate, 100.0 + slot, 101.0 + slot)))
+        val answers = Made.allAgrees.copy(analyze = Analyze(basal = listOf(half(44, 4, 0.9), half(2, 5, 0.7))))
+        val state = Made.rounds(listOf(ProfileSegment(0, 800, 10_000, 36), ProfileSegment(180, 950, 10_000, 36), ProfileSegment(1320, 800, 10_000, 36)))
+        val night = settings(answers, state)[0].at(60).readings.single()
+        assertEquals("2026-11-04T22:00", night.at.toString())
+        assertEquals(0.8, night.value, 1e-9)
+        assertEquals(listOf(144.0, 103.0), listOf(night.from, night.to))
+    }
+
+    @Test
+    fun `however far apart carb-rise tests lie, Possible is round what was measured`() {
+        val loose = Made.dayTested.let { it.copy(factorWithoutNights = Estimate(60.0, 0.0, 131.0, margin = 118.0)) }
+        for (stretch in settings(Made.day, loose)[1].stretches) {
+            val (measured, possible) = stretch.measured!! to stretch.possible!!
+            assertTrue("$possible", possible.lo < measured.lo && possible.hi >= measured.hi && possible.hi < 2 * measured.hi)
+        }
+    }
+
+    @Test
     fun `lows hold no suggestion back, and are said beside it`() {
         val basal = settings(Made.lowerForLows)[0].at(240)
         assertNull("nothing measured", basal.measured)

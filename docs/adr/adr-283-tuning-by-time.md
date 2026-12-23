@@ -22,6 +22,7 @@ the engine serves `by_factor`, the second term's part for each block's meals. Wi
 
 * Everyday meals were read with the pump's factor P. With one measured, M give or take m, `k` is M(1 - m) / P and M(1 + m) / P, for each P in those hours. With none, it is 1 - 0.34 and 1 + 0.34, a single test's ±.
 * A carb ratio test is read with the measured factor, so its `k` is 1 - m and 1 + m, and its part is its own change.
+* `k` is never under a tenth: tests far apart can make m more than the factor itself.
 * Both of Measured's ends are moved, and Possible holds those and Measured. It is never narrower than Measured.
 * m leaves the overnight corrections out, but where they lie so far apart that the ± with them is wider, that one is used, as before.
 

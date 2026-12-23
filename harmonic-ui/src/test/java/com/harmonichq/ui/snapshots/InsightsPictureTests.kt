@@ -1,15 +1,17 @@
 package com.harmonichq.ui.snapshots
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,25 +23,26 @@ import com.harmonichq.ui.insights.Guidance
 import com.harmonichq.ui.insights.InsightsAnswers
 import com.harmonichq.ui.insights.LastTest
 import com.harmonichq.ui.insights.Made
-import com.harmonichq.ui.insights.Setting
-import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.insights.RoundStart
+import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.TuningState
+import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.shell.HarmonicApp
-import com.harmonichq.ui.tuning.FakeOvernight
+import com.harmonichq.ui.tuning.CarbRatioState
 import com.harmonichq.ui.tuning.FakeCarbRatio
-import com.harmonichq.ui.tuning.toPage
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.performSemanticsAction
 import com.harmonichq.ui.tuning.FakeCorrection
+import com.harmonichq.ui.tuning.FakeOvernight
+import com.harmonichq.ui.tuning.StartCheck
+import com.harmonichq.ui.tuning.ratioOn
+import com.harmonichq.ui.tuning.toPage
+import java.io.File
+import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.time.LocalDate
 
 /**
  * Insights in every state the design lists, at the design's 360 x 780 dp, dark, each the size of
@@ -90,7 +93,11 @@ class InsightsPictureTests {
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1_000)
     }
-    /** The change being watched at its hours, and earlier ones. */
+    /** One value all day, with a change being watched in part of it, and earlier ones. */
+    @Test fun insights_basalChanges() = setting("Basal", Made.withLists, Made.rounds()) { rule.onNodeWithText("Changes").performScrollTo() }
+    /** Its ratio test is running, on Now: there is no Start. */
+    @Test fun insights_carbRatioTestOnNow() = setting("Carb ratio", Made.day, Made.dayRounds, onNow = true) { choose(2) }
+    /** The change being watched at its hours. */
     @Test fun insights_basalWatched() = setting("Basal", Made.withLists, Made.rounds(listOf(0 to 1_800, 120 to 1_000, 300 to 1_800).map { (start, rate) -> ProfileSegment(start, rate, 10_000, 34) }))
     @Test fun insights_correctionFactor() = setting("Correction factor", Made.day, Made.dayTested)
     @Test fun insights_correctionFactorNoTests() = setting("Correction factor", Made.day, Made.onlyRescues)
@@ -135,11 +142,11 @@ class InsightsPictureTests {
     private fun tuning(answers: InsightsAnswers?, state: TuningState, then: () -> Unit = {}) = insights(answers, tuning = state) { toTuning(); then() }
 
     /** The app as it is wired, on [name]'s page. */
-    private fun setting(name: String, answers: InsightsAnswers?, state: TuningState, updating: Boolean = false, then: () -> Unit = {}) {
+    private fun setting(name: String, answers: InsightsAnswers?, state: TuningState, updating: Boolean = false, onNow: Boolean = false, then: () -> Unit = {}) {
         rule.setContent {
             HarmonicApp(
                 insights = FakeInsights(answers).also { it.updating = updating }, tuning = FakeTuning(state.copy(lastTests = Made.lastTests + listOfNotNull(state.sources.firstOrNull { it.name == "Carb-rise tests" }?.readings?.last()?.let { Setting.CorrectionFactor to LastTest(it.at!!.toLocalDate(), it.value) }))), overnight = FakeOvernight(), askAtBedtime = true,
-                carbRatio = FakeCarbRatio(), carbRiseTest = RoundStart(true) {}, startsCarbRatio = true, correction = FakeCorrection(),
+                carbRatio = FakeCarbRatio(if (onNow) CarbRatioState(round = ratioOn()) else CarbRatioState(check = StartCheck(0.0, null))), carbRiseTest = RoundStart(true) {}, startsCarbRatio = true, correction = FakeCorrection(),
             )
         }
         rule.toPage(name)

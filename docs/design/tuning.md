@@ -40,7 +40,7 @@ Connor's change, 2026-12-23: "Amendments" has his words. It replaces the two sec
 - **Tuning** has, in this order: the change being watched; Overnight basal, Carb ratio and Correction factor, each with its range, its band and its suggestions; then Previous. A setting's row opens its page, and that is the one way in. The watched change and Previous are changes to settings, so they are here.
 - **Each tab ends with its own Snoozed:** patterns under Patterns, settings' suggestions under Tuning.
 - **The Tuning page is gone,** with the title and chevron that opened it. Start test is on each setting's page only.
-- **It opens on Patterns.** Suggestions can stand for days, so opening on Tuning for them would keep Patterns out of sight. While Patterns is shown the Tuning tab has a grey count instead, of the suggestions there and a round's report he has not answered. A screen reader reads "Tuning, 4 waiting".
+- **It opens on Patterns.** Suggestions can stand for days, so opening on Tuning for them would keep Patterns out of sight. The Tuning tab has a count of the suggestions there and a change that can end, grey while Patterns is shown and blue on Tuning (2026-12-23, #283). A screen reader reads "Tuning, 4 waiting".
 - **The tab is kept** while the app runs, when the phone is turned, and when Android closes the app in the background and restores it. Back from a setting, the watched change, Previous or Snoozed returns to the tab he left. A fresh start opens on Patterns.
 - **The bottom bar still says Insights,** with its light bulb. The five tabs do not change.
 - **A running round and its report stay on Now,** and so do the rounds' notifications: they ask something of him there, and none of them opens Tuning. (design)

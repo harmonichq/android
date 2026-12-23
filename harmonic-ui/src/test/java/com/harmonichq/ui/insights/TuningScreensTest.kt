@@ -216,6 +216,8 @@ class TuningScreensTest {
         tap("Correction factor")
         listOf("On pump", "34", "No data").forEach(::shows)
         rule.onNodeWithContentDescription("Time of day").assertDoesNotExist()
+        tap("Readings")
+        shows("Not counted")
     }
 
     @Test

@@ -218,7 +218,7 @@ internal fun Known(setting: String, rounded: Rounded, counted: Boolean) {
     val chosen = rounded.reading?.minute?.let { at -> day.stretches.indexOfFirst { at in it } }?.takeIf { it >= 0 } ?: 0
     val before = if (counted) rounded.before.stretches else emptyList()
     val scale = Scale.of(day, *(if (counted) arrayOf(rounded.before.copy(stretches = before.map { it.copy(suggestion = null, readings = emptyList()) }, tests = emptyList())) else emptyArray())) ?: return
-    DayChart(day, chosen, scale, Modifier.layout { child, room ->
+    DayChart(day, chosen, scale, Modifier.padding(top = 6.dp).layout { child, room ->
         val out = PANEL_EDGE.roundToPx()
         val placed = child.measure(room.copy(minWidth = room.maxWidth + 2 * out, maxWidth = room.maxWidth + 2 * out))
         layout(room.maxWidth, placed.height) { placed.place(-out, 0) }

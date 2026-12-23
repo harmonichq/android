@@ -137,7 +137,7 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> = 
             }
             fun ours(from: Int?, until: Int?) = from == null || until == null || hours.any { overlap(it, from, until) }
             Stretch(
-                hours, programmed, known.measured, known.possible, if (setting == Setting.Basal) nights(everyday.parts.filter { it.startMin in hours }) else meals(everyday.parts, hours),
+                hours, programmed, known.measured, known.possible, if (setting == Setting.Basal) nights(everyday.parts.filter { it.startMin in hours }, hours.evening) else meals(everyday.parts, hours),
                 s.takeIf { it in open }, s.takeIf { it in snoozed },
                 insights?.watched?.takeIf { it.setting == setting && ours(it.startMin, it.endMin) },
                 insights?.previous.orEmpty().filter { it.setting == setting && ours(it.startMin, it.endMin) },
@@ -177,8 +177,14 @@ private operator fun List<Hours>.contains(minute: Int) = any { minute in it }
 
 // --- Basal --------------------------------------------------------------------
 
-/** Each night's half hours in [parts] as one reading: their mean, from glucose as the first began to as the last ended. */
-private fun nights(parts: List<Everyday.Part>) = parts.filter { it.estimate != null }.flatMap { it.readings }.groupBy { it.at?.toLocalDate() }.values.map { night ->
+/** Where hours that go on past midnight begin, in the evening; [DAY] where they do not. */
+private val List<Hours>.evening get() = if (size > 1) last().from else DAY
+
+/** The day whose night a reading is of: one from the [evening] before midnight is of the next day's. */
+private fun TuningReading.night(evening: Int) = at?.toLocalDate()?.plusDays(if (minute!! >= evening) 1 else 0)
+
+/** Each night's half hours in [parts] as one reading, across midnight from the [evening]: their mean, from glucose as the first began to as the last ended. */
+private fun nights(parts: List<Everyday.Part>, evening: Int = DAY) = parts.filter { it.estimate != null }.flatMap { it.readings }.groupBy { it.night(evening) }.values.map { night ->
     val inOrder = night.sortedBy { it.at }
     TuningReading(inOrder.first().at, night.map { it.value }.average(), from = inOrder.first().from, to = inOrder.last().to)
 }
@@ -187,16 +193,16 @@ private fun nights(parts: List<Everyday.Part>) = parts.filter { it.estimate != n
 private fun basal(hours: List<Hours>, programmed: Double?, parts: List<Everyday.Part>, state: TuningState): Estimate? {
     val here = parts.filter { it.startMin in hours && it.estimate != null }
     val everyday = here.mapNotNull { it.estimate }.takeIf { it.isNotEmpty() }?.let { all -> rangeOf(listOf(all.map { it.value }.average()), all, Setting.Basal.decimals) }
-    return if (hours.none { it.from < NIGHT_ENDS }) everyday else withNights(everyday, nights(here), state.testNights, (programmed ?: state.programmed.meanAtNight) - state.programmed.meanAtNight)
+    return if (hours.none { it.from < NIGHT_ENDS }) everyday else withNights(everyday, nights(here, hours.evening), state.testNights, (programmed ?: state.programmed.meanAtNight) - state.programmed.meanAtNight, hours.evening)
 }
 
 /**
  * [everyday], what the [kept] nights measured, taken together with the overnight tests (docs/adr/adr-223-overnight-basal.md). A test measures the night as
  * a whole: how far off that is, a rate that is [apart] from the night's mean is too. A night that was a test is not an everyday one too.
  */
-private fun withNights(everyday: Estimate?, kept: List<TuningReading>, tests: List<TuningReading>, apart: Double): Estimate? {
+private fun withNights(everyday: Estimate?, kept: List<TuningReading>, tests: List<TuningReading>, apart: Double, evening: Int = DAY): Estimate? {
     val dates = tests.map { it.at?.toLocalDate() }
-    return withTests(everyday, share(kept) { it.at?.toLocalDate() !in dates }, tests.map { max(0.0, it.value + apart) }, Setting.Basal.decimals)
+    return withTests(everyday, share(kept) { it.night(evening) !in dates }, tests.map { max(0.0, it.value + apart) }, Setting.Basal.decimals)
 }
 
 private val List<ProfileSegment>.meanAtNight get() = indices.sumOf { i -> Setting.Basal.programmed(this[i]) * (min(end(i), NIGHT_ENDS) - this[i].startMinutes).coerceAtLeast(0) } / NIGHT_ENDS
@@ -260,7 +266,8 @@ private fun carbRatio(hours: List<Hours>, programmed: Double?, parts: List<Every
         ((t.to ?: 0.0) - (t.from ?: 0.0)) / factor / (t.grams ?: return Known(measured))
     } / all
     val moves = listOf(-1, 1).flatMap { way ->
-        val off = 1 + way * (state.factorMargin ?: TEST_OFF_BY) / 100
+        // Tests that lie far apart can be off by more than the factor itself: it is still above none.
+        val off = max(0.1, 1 + way * (state.factorMargin ?: TEST_OFF_BY) / 100)
         val pumps = state.factorWithoutNights?.let { f -> state.programmed.filterIndexed { i, s -> hours.any { overlap(it, s.startMinutes, state.programmed.end(i)) } }.map { f.value * off / Setting.CorrectionFactor.programmed(it) } }
         pumps.orEmpty().ifEmpty { listOf(off) }.map { byPumps * (1 / it - 1) + byMeasured * (1 / off - 1) }
     }

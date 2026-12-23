@@ -7,6 +7,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import com.harmonichq.ui.insights.InsightsLink
 import com.harmonichq.ui.insights.InsightsModel
+import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.TuningLink
 import com.harmonichq.ui.insights.format
 import com.harmonichq.ui.insights.withNight
@@ -64,6 +65,6 @@ private fun ColumnScope.NightReport(r: OvernightReport, panels: OvernightPanels,
             Figure("This night", format(m.night.value, 2), "U/h", Modifier)
         }
     }
-    Known(OVERNIGHT_BASAL, withNight(insights.answers?.let(InsightsModel::of), tuning.state, r.measured?.night), counted)
+    Known(Setting.Basal.title, withNight(insights.answers?.let(InsightsModel::of), tuning.state, r.measured?.night), counted)
     ReportEnd(r, panels, "Carbs eaten")
 }

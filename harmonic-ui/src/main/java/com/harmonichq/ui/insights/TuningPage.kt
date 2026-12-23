@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -204,7 +205,13 @@ fun SettingPage(setting: Setting, insights: InsightsLink, tuning: TuningLink, te
                     Scale.of(s)?.let { scale -> Box(Modifier.height(40.dp).clipToBounds()) { DayChart(s, chosen, scale, rings = emptyList()) } }
                     WorkingMark(Modifier.fillMaxWidth().padding(top = 110.dp, bottom = 110.dp))
                 }
-                nothing -> NeverMeasured(s)
+                nothing -> {
+                    NeverMeasured(s)
+                    if (setting == Setting.CorrectionFactor && tuning.state.sources.any { it.readings.isNotEmpty() }) Line(onClick = pages.factorReadings) {
+                        Text("Readings", style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink), modifier = Modifier.weight(1f))
+                        Next()
+                    }
+                }
                 else -> {
                     Legend(s, p)
                     Scale.of(s)?.let { scale -> DayChart(s, chosen, scale) { minute = s.stretches[it].hours.first().from } }
@@ -225,7 +232,10 @@ fun SettingPage(setting: Setting, insights: InsightsLink, tuning: TuningLink, te
                 }
             }
             Test.entries.filter { it.setting == setting && (it != Test.Night || p.atNight || nothing) }.forEach { test ->
-                tests[test]?.let { control -> TestRow(test, control, test.title, under(test, control, s, p, tuning.state)) { pages.test(test) } }
+                tests[test]?.let { control ->
+                    Line()
+                    TestRow(test, control, test.title, under(test, control, s, p, tuning.state)) { pages.test(test) }
+                }
             }
             Line()
             if (p.changes.isNotEmpty()) {
@@ -334,7 +344,7 @@ private fun Suggested(s: SettingSuggestion, onSnooze: () -> Unit, onDone: () -> 
 }
 
 @Composable
-private fun Blue(words: String, onClick: () -> Unit) = TextButton(onClick) { Text(words, style = HarmonicType.Button.copy(fontSize = 15.sp, color = HarmonicColors.Primary)) }
+private fun Blue(words: String, onClick: () -> Unit, modifier: Modifier = Modifier) = TextButton(onClick, modifier) { Text(words, style = HarmonicType.Button.copy(fontSize = 15.sp, color = HarmonicColors.Primary)) }
 
 @Composable
 private fun Watched(w: WatchedChange, onClick: () -> Unit) {
@@ -355,7 +365,7 @@ private fun Snoozed(s: SettingSuggestion, onShow: () -> Unit) = Line(least = 60)
         Text("Snoozed", style = Small)
         Text(s.setting.print(s.current, s.suggested), style = Big.copy(color = HarmonicColors.Meta))
     }
-    Blue("Show", onShow)
+    Blue("Show", onShow, Modifier.offset(x = 12.dp)) // Its words end where the rows do.
 }
 
 /** An earlier change and what the engine made of it. That is all it keeps, so there is nothing to open. */
@@ -384,13 +394,15 @@ private fun TuningState.readings(test: Test) = when (test) {
 }.orEmpty()
 
 private fun under(test: Test, control: TestControl, s: SettingTuning, p: Stretch, state: TuningState): String = control.switch?.under ?: when (test) {
-    Test.CarbRise -> "${state.readings(test).size} of about 12"
+    Test.CarbRise -> "${state.readings(test).size.takeIf { it > 0 } ?: "None"} of about 12"
     else -> s.tests(p).size.let { if (it == 0) "None" else "$it test${if (it == 1) "" else "s"}" }
 }
 
 /** A test: [name] over [under], and what starts it or asks for it. The name leads on with [onOpen]. */
 @Composable
-private fun TestRow(test: Test, control: TestControl, name: String, under: String?, onOpen: (() -> Unit)? = null) = Line {
+private fun TestRow(test: Test, control: TestControl, name: String, under: String?, onOpen: (() -> Unit)? = null) = Row(
+    Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+) {
     Column(Modifier.weight(1f).then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier).heightIn(min = 44.dp), verticalArrangement = Arrangement.Center) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(name, style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))
@@ -510,7 +522,7 @@ fun FactorReadingsPage(tuning: TuningLink, onTest: (Test) -> Unit, onSource: (St
                 Text(name, style = style)
                 if (under != null) Text(under, style = HarmonicType.Label)
             }
-            Text(count, style = style.copy(textAlign = TextAlign.End), modifier = Modifier.width(44.dp))
+            Text(count, style = style.copy(textAlign = TextAlign.End, fontWeight = if (head) FontWeight.Normal else FontWeight.SemiBold), modifier = Modifier.width(44.dp))
             Text(value, style = style.copy(textAlign = TextAlign.End, fontWeight = if (head) FontWeight.Normal else FontWeight.SemiBold), modifier = Modifier.width(72.dp))
             Box(Modifier.width(24.dp), contentAlignment = Alignment.CenterEnd) { if (onClick != null) Next() }
         }

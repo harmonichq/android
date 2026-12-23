@@ -150,7 +150,7 @@ object Made {
     fun ratioTests(vararg ratios: Double) = ratios.mapIndexed { i, ratio -> TuningReading(LocalDateTime.of(2026, 12, 3 + i, 14, 40), ratio, 20.0, 118.0, 131.0) }
 
     /** One carb ratio all day, from 34 meals: 9.6 in 8.6 to 10.6, which holds the programmed 10.0. */
-    private val ratioAgrees = IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.6, 8.6, 10.6), meals(List(34) { 7.9 + it * 0.1 }))
+    private val ratioAgrees = IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.6, 8.6, 10.6), meals(List(34) { 7.9 + it * 0.1 }), byFactor = 0.01)
 
     private fun answers(basalFirst: Boolean, highsAfterMealsCount: Pair<Int, Int>, watched: Boolean) = InsightsAnswers(
         guidance = Guidance(
@@ -316,7 +316,7 @@ object Made {
     val bothSettings = settingFirst.copy(
         guidance = Guidance(settingFirst.guidance.candidates.map { if (it.subject == "setting:carb_ratio") it.copy(queued = true, admitted = true, priority = 95) else it }),
         analyze = settingFirst.analyze.copy(
-            icBlocks = listOf(IcBlock(0, 0, 1440, listOf(10.0), 9.0, assertsMove = true, Estimate(8.6, 7.4, 9.8), meals(List(31) { 7.0 + it * 0.11 }))),
+            icBlocks = listOf(IcBlock(0, 0, 1440, listOf(10.0), 9.0, assertsMove = true, Estimate(8.6, 7.4, 9.8), meals(List(31) { 7.0 + it * 0.11 }), byFactor = 0.01)),
         ),
     )
 

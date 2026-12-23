@@ -121,7 +121,7 @@ private class Across(private val scope: DrawScope, labels: Dp) {
 /**
  * One setting's day, midnight to midnight, [plot] tall (docs/design/tuning-by-time.md). Each of the pump's values once, over a bar for every piece of the day that has it; under it what is possible and what
  * was measured, the pump's own line and, for the [chosen] stretch, the suggestion. Everyday readings are dots behind it all and tests rings in front. [before], a
- * range for each stretch, is dashed. A tap or a drag across [onChoose]s; with many short stretches there are arrows too, and only the chosen one's value and dots.
+ * range for each stretch, is dashed. A tap or a drag across [onChoose]s; with many short stretches there are arrows too, and only the chosen one's value. Basal's dots are the chosen one's alone.
  */
 @Composable
 internal fun DayChart(
@@ -153,7 +153,7 @@ internal fun DayChart(
             },
         ) { Drawing(this, s, chosen, scale, texts, plot.toPx(), many, rings, before).draw() }
         if (onChoose != null && many) {
-            Arrow("Earlier", Modifier.align(Alignment.TopStart).offset(6.dp, (-9).dp).rotate(180f)) { onChoose((chosen - 1).mod(s.stretches.size)) }
+            Arrow("Earlier", Modifier.align(Alignment.TopStart).offset(0.dp, (-9).dp).rotate(180f)) { onChoose((chosen - 1).mod(s.stretches.size)) }
             Arrow("Later", Modifier.align(Alignment.TopEnd).offset(0.dp, (-9).dp)) { onChoose((chosen + 1) % s.stretches.size) }
         }
     }
@@ -182,9 +182,9 @@ private class Drawing(
             drawLine(HarmonicColors.Rule.copy(alpha = 0.6f), Offset(EDGE.toPx(), y(v)), Offset(x.at(DAY), y(v)), 1.dp.toPx())
             words(words, Hour, size.width - EDGE.toPx(), y(v), 1f)
         }
-        s.stretches.forEachIndexed { i, stretch -> if (!many || i == chosen) dots(stretch, i == chosen) }
+        s.stretches.forEachIndexed { i, stretch -> if (s.setting != Setting.Basal || i == chosen) dots(stretch, i == chosen) }
         s.stretches.forEachIndexed(::stretch)
-        rings.forEach { r -> across(r)?.let { ring(Offset(it, y(r.value))) } }
+        rings.forEach { r -> across(r)?.let { ring(Offset(it, y(r.value)), if (s.stretches[chosen].let { p -> if (s.setting == Setting.Basal) p.atNight else r.minute!! in p }) 1f else 0.65f) } }
         s.stretches[chosen].suggestion?.let(::pill)
         hours()
     }
@@ -247,9 +247,9 @@ private class Drawing(
     /** From [up] to [down] over [hours], its corners round but at midnight, where the day goes on. */
     private fun piece(hours: Hours, up: Float, down: Float, corner: Dp, color: Color, stroke: Stroke? = null) = with(scope) { drawPiece(x.span(hours), hours, up, down, corner, color, stroke) }
 
-    private fun ring(at: Offset) = with(scope) {
+    private fun ring(at: Offset, alpha: Float) = with(scope) {
         drawCircle(HarmonicColors.Canvas, 4.dp.toPx(), at)
-        drawCircle(EstimateLine, 4.dp.toPx(), at, style = Stroke(2.dp.toPx()))
+        drawCircle(EstimateLine.copy(alpha = alpha), 4.dp.toPx(), at, style = Stroke(2.dp.toPx()))
     }
 
     /** The suggested value on its line, clear of the rings where there is room; left off a stretch it would not fit. */
@@ -281,6 +281,8 @@ private class Drawing(
         }
         if (own.size == 2 && x.at(own[1]) - x.at(own[0]) < 48.dp.toPx()) {
             val words = block(own[0], own[1])
+            // Between two pieces of the chosen one, they are another's hours.
+            val style = if (s.stretches[chosen].hours.size == 1) Hour.copy(color = HarmonicColors.Ink) else Hour
             val half = texts.measure(words, style).size.width / 2f
             put(words, ((x.at(own[0]) + x.at(own[1])) / 2).coerceAtLeast(EDGE.toPx() + half), 0.5f, style, always = true)
         } else own.forEach { put(time(it), x.at(it), 0.5f, style, always = true) }
