@@ -417,6 +417,14 @@ class DayPageTest {
         assertEquals(listOf(Triple(false, 146f, 2), Triple(false, 151f, 1)), food(listOf(meal(12, 0), meal(12, 20), meal(12, 35))))
     }
 
+    @Test fun aCountStandsOnItsGlyphWhenNeitherSideIsFree() {
+        fun sides(vararg marks: Pair<Float, Int>) = countSides(marks.map { (x, n) -> FoodMark(false, x, n) }, glyph = 16f, right = 288f) { 7f }
+        assertEquals(listOf(-1), sides(100f to 2))
+        assertEquals(listOf(1), sides(10f to 2)) // the chart's edge is in the way
+        assertEquals(listOf(0, 0, 0), sides(132f to 1, 146f to 2, 162f to 1))
+        assertEquals(listOf(0, 1, 1), sides(90f to 1, 100f to 2, 126f to 2)) // the first count fills the gap
+    }
+
     @Test fun insulinAloneHasABarOfItsOwnColorAndFoodHasNone() {
         val bars = bunched().events().filter { it.alone != null }
         assertEquals(bunched().timeline.boluses.count { (it.carbs ?: 0.0) == 0.0 }, bars.size)

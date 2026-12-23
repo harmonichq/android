@@ -213,8 +213,8 @@ class Finished:
                      _rows(self.conn, "SELECT * FROM prompt_responses ORDER BY id"),
                      # A wrong entry made today must not stay in an answer until tomorrow.
                      _rows(self.conn, "SELECT id, t, grams FROM carb_entries WHERE t >= ? ORDER BY id", (f"{self.today} 00:00:00",)),
-                     [(self._answers_after(end), _rows(self.conn, "SELECT id FROM carb_entries WHERE created_at > ? AND t < ? ORDER BY id",
-                                                       (end, f"{self.today} 00:00:00"))) for end in ends])
+                     [(self._answers_after(end), _rows(self.conn, "SELECT id FROM carb_entries WHERE created_at > ? ORDER BY id", (end,)))
+                      for end in ends])
 
     def _answers_after(self, end: str) -> list:
         """The answers given after ``end``. The engine leaves out an answer, or a carb entry, given

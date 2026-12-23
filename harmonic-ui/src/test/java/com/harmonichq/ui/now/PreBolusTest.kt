@@ -2,6 +2,8 @@ package com.harmonichq.ui.now
 
 import com.harmonichq.ui.assertNoAutofillFields
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -274,6 +276,29 @@ class PreBolusTest {
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.onNodeWithContentDescription("Pre-bolus target").assert(hasText("90"))
+    }
+
+    /** A tap on the row picks the number out, also when the field still has the focus; leaving the field brings the kept target back. */
+    @Test
+    fun aTapOnTheSettingsTargetRowPicksItsNumberOutAndLeavingItRestoresIt() {
+        val target = FakePreBolusTarget()
+        lateinit var focus: FocusManager
+        rule.setContent {
+            focus = LocalFocusManager.current
+            HarmonicApp(pump = FakePump(connected()), now = FakeNow(inRange()), preBolusTarget = target)
+        }
+        rule.onNodeWithContentDescription("Settings").performClick()
+        val box = rule.onNodeWithContentDescription("Pre-bolus target")
+        for (typed in listOf("90", "100")) {
+            rule.onNodeWithText("Pre-bolus target").performClick()
+            box.performTextInput(typed)
+            assertEquals(typed.toInt(), target.target)
+        }
+        rule.onNodeWithText("Pre-bolus target").performClick()
+        box.performTextInput("20")
+        rule.runOnIdle { focus.clearFocus() }
+        box.assert(hasText("100"))
+        assertEquals(100, target.target)
     }
 
     @Test

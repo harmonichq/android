@@ -145,13 +145,12 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             icon(icons.getValue(if (m.carbs) Mark.Carbs else Mark.Meal), HarmonicColors.Meal, Offset(m.x - glyph / 2, row - glyph / 2), glyph)
             drawn += m
         }
-        // How many a glyph stands for, on whichever side is free, the left first.
-        for ((i, m) in food.withIndex()) if (m.count > 1) {
-            val n = text.measure("${m.count}", label)
-            val room = glyph + n.size.width
-            val left = m.x >= glyph / 2 + n.size.width && (i == 0 || m.x - food[i - 1].x >= room)
-            val right = m.x + glyph / 2 + n.size.width <= x1 && (i == food.lastIndex || food[i + 1].x - m.x >= room)
-            if (left || right) drawText(n, topLeft = Offset(if (left) m.x - glyph / 2 - n.size.width else m.x + glyph / 2, row + 4 * dp - n.firstBaseline))
+        // How many a glyph stands for, on whichever side is free, the left first, else on the glyph itself.
+        val sides = countSides(food, glyph, x1) { text.measure("$it", label).size.width.toFloat() }
+        for ((m, side) in food.zip(sides)) if (m.count > 1) {
+            val n = text.measure("${m.count}", if (side == 0) label.copy(color = if (m.carbs) HarmonicColors.Ink else HarmonicColors.Canvas) else label)
+            if (side == 0 && m.carbs) drawCircle(HarmonicColors.Canvas, 5 * dp, Offset(m.x, row))
+            drawText(n, topLeft = Offset(m.x + side * (glyph + n.size.width) / 2 - n.size.width / 2f, row + 4 * dp - n.firstBaseline))
         }
         // Insulin without food: a bar each, taller for more, in the Insulin card's colors.
         for (e in events) {
@@ -238,6 +237,27 @@ internal fun food(events: List<DayEvent>, x: (DayEvent) -> Float, glyph: Float, 
         if (last != null) last.second += at else groups += carbs to mutableListOf(at)
     }
     return groups.map { (carbs, xs) -> FoodMark(carbs, clampX((xs.first() + xs.last()) / 2, glyph, right), xs.size) }
+}
+
+/**
+ * Where the count of each of [food] goes: -1 left of its glyph, 1 right of it, or 0 on it when a
+ * neighbour's glyph or count is in the way on both sides. [width] is a count's.
+ */
+internal fun countSides(food: List<FoodMark>, glyph: Float, right: Float, width: (Int) -> Float): List<Int> {
+    var taken = 0f // up to where the row is filled
+    return food.mapIndexed { i, m ->
+        val start = m.x - glyph / 2
+        val end = m.x + glyph / 2
+        val w = width(m.count)
+        val side = when {
+            m.count == 1 -> 0
+            start - w >= taken -> -1
+            end + w <= (food.getOrNull(i + 1)?.let { it.x - glyph / 2 } ?: right) -> 1
+            else -> 0
+        }
+        taken = maxOf(taken, if (side == 1) end + w else end)
+        side
+    }
 }
 
 /** A bar's width in dp, and the units that make the tallest. Heights follow the square root, so that a small dose still shows. */

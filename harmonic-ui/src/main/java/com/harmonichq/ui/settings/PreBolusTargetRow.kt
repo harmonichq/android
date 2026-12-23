@@ -29,6 +29,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -66,7 +67,13 @@ internal fun PreBolusTargetRow(link: PreBolusTargetLink, divider: Boolean) {
     var opening by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val manager = LocalFocusManager.current
-    Column(Modifier.clickable(remember { MutableInteractionSource() }, indication = null) { focus.requestFocus() }) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(Modifier.clickable(remember { MutableInteractionSource() }, indication = null) {
+        // The field can still have the focus with its keyboard hidden: a tap picks the number out again.
+        if (focused) field = field.copy(selection = TextRange(0, field.text.length)) else focus.requestFocus()
+        opening = false // a tap beside the number asks for no caret
+        keyboard?.show()
+    }) {
         if (divider) HorizontalDivider(Modifier.padding(start = 16.dp, end = 14.dp), thickness = 1.dp, color = HarmonicColors.Rule)
         Row(Modifier.fillMaxWidth().height(60.dp).padding(start = 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
