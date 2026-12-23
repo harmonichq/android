@@ -1,15 +1,16 @@
 package com.harmonichq.ui.now
 
+import com.harmonichq.bolus.Quote
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.PumpStatus
 
 /**
- * Three real moments of Connor's, for the pictures the docs site shows (site/), by his say-so of 2026-12-22
+ * Four real moments of Connor's, for the pictures the docs site shows (site/), by Connor's say-so of 2026-12-22
  * (docs/HARMONIC.md): the 24 hours of [readings] before each, five minutes apart with a null where one is
  * missing, the pump's boluses in them, and what Harmonic's rules answered at the last reading, as
- * `ForecastReplayTest` worked it out from his history. They hold values only: every time is a made-up one of [NOW_MS]'s.
+ * `ForecastReplayTest` worked it out from the history. They hold values only: every time is a made-up one of [NOW_MS]'s.
  */
 class RealMoment(
     private val readings: List<Int?>,
@@ -125,3 +126,31 @@ val easingDown = RealMoment(
     line = listOf(143, 140, 137, 134, 131, 129, 126, 123, 120, 118, 116, 113, 111, 109, 108, 106, 105, 104, 103, 103, 102, 102, 102, 101),
 )
 
+/** Falling before a 65 g meal, as the Bolus panel is opened. */
+val fallingBeforeMeal = RealMoment(
+    readings = listOf(222, 225, 232, 234, 244, 265, 278, 273, 257, 270, 279, 279, 283, 279, 268, 263, 260, 250, 233, 224, 216, 227, 221, 216, 203, 218, 212, 199, 196, 192, 188, 171, 161, 158, 154, 154, 152, 148, 147, 146, 142, 140, 138, 134, 131, 130, 127, 126, 122, 121, 118, 118, 114, 112, 109, 105, 113, 111, 107, 105, 104, 103, 98, 87, 87, 86, 82, 81, 77, 75, 74, 72, 79, 92, 84, 81, 81, 72, 62, 64, 68, 64, 64, 65, 68, 60, 55, 74, 78, 82, 91, 103, 115, 126, 136, 146, 154, 159, 162, 162, 159, 157, 155, 153, 152, 148, 143, 146, 140, 139, 138, 140, 139, 139, 133, 133, 124, 121, 130, 140, 137, 139, 141, 142, 147, 143, 140, 139, 134, 133, 134, 137, 139, 140, 136, 140, 143, 137, 133, 134, 145, 141, 136, 136, 137, 148, 140, 136, 140, 140, 132, 134, 142, 140, 136, 136, 135, 135, 124, 131, 133, 138, 143, 146, 142, 144, 150, 166, 184, 180, 177, 174, 178, 176, 175, 174, 174, 170, 167, 169, 178, 178, 176, 168, 165, 160, 156, 156, 154, 156, 144, 150, 160, 157, 152, 125, 108, 112, 116, 112, 116, 120, 120, 118, 115, 115, 119, 121, 116, 127, 137, 139, 143, 151, 156, 162, 163, 166, 166, 168, 165, 170, 182, 175, 180, 179, 184, 217, 228, 236, 228, 236, 248, 244, 249, 246, 241, 241, 233, 229, 234, 228, 231, 231, 227, 236, 237, 258, 251, 263, 278, 269, 266, 268, 271, 274, 269, 261, 253, 250, 239, 231, 221, 212, 194, 180, 170, 163, 160, 131, 115, 100, 98, 97, 86, 90, 97, 108, 117, 123, 132, 142, 140, 135, 127, 115, 110, 108, 100),
+    trend = Trend.FORTY_FIVE_DOWN,
+    bolusMinutesAgo = listOf(1415, 1349, 592, 528, 359, 333, 227, 160),
+    lastBolusMilliunits = 1464,
+    onBoard = 0.26,
+    basal = 0.00,
+    suggested = 0,
+    carbsNeeded = 1,
+    lowInMinutes = 35,
+    stillNeeded = 0,
+    bolusInsulinActing = 8,
+    carbsOnBoard = 0,
+    target = 110,
+    correctionFactor = 36,
+    line = listOf(96, 91, 87, 83, 79, 76, 73, 71, 70, 69, 68, 68, 68, 68, 69, 70, 71, 73, 74, 76, 77, 79, 81, 83),
+)
+
+/** The pump's calculator for that meal, with the settings then: 5.6 g/U, 36 mg/dL per unit, target 110 and 0.264 U on board. */
+fun mealQuote(carbs: Int, bloodSugar: Int?): Quote {
+    val forCarbs = carbs / 5.6
+    val forBloodSugar = bloodSugar?.let { (it - 110) / 36.0 } ?: 0.0
+    return Quote.of(carbs, bloodSugar, forCarbs + forBloodSugar - 0.264, forCarbs, forBloodSugar, 5_600, 110, 36)
+}
+
+/** Harmonic's answer for it: its forecast goes to 68, 1.17 U under target, with 0.08 U still acting. */
+val mealAnswer = HarmonicAnswer("r1", bloodSugar = 100, lowest = 68, bolusInsulinActing = 8, uncovered = 8, carbsOnBoard = 0, required = 1035, correction = -125, target = 110)
