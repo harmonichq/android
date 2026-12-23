@@ -16,7 +16,7 @@ class RatioTestsTest {
     private val known = Estimate(45.0, 45.0, 45.0, margin = 0.0)
 
     private fun ratio(insights: InsightsModel?, tests: List<TuningReading>, factor: Estimate? = known, programmed: List<ProfileSegment> = Made.oneSegment) =
-        tuning(insights, TuningState(programmed, correctionFactor = factor, ratioTests = tests)).first { it.setting == Setting.CarbRatio }
+        tuning(insights, TuningState(programmed, correctionFactor = factor, ratioTests = tests, factorByDay = factor)).first { it.setting == Setting.CarbRatio }
 
     @Test
     fun `one test alone is 34 percent either way, and four half that`() {
@@ -78,12 +78,33 @@ class RatioTestsTest {
     }
 
     @Test
+    fun `one that asks for more insulin waits for the carb-rise tests too, and one that asks for less does not`() {
+        val moves = InsightsModel.of(Made.bothSettings)
+        val stronger = moves.carbRatio.suggestions.single()
+        val weaker = stronger.copy(suggested = 11.0, estimate = Estimate(12.0, 11.5, 12.5))
+        fun suggested(s: SettingSuggestion, byDay: Double?): List<Double> {
+            fun factor(margin: Double) = Estimate(45.0, 40.0, 50.0, margin = margin)
+            val state = TuningState(Made.oneSegment, correctionFactor = factor(1.0), factorByDay = byDay?.let(::factor), snoozes = mapOf("setting:carb_ratio:snoozed" to LocalDate.of(2026, 12, 31)))
+            val insights = moves.copy(carbRatio = moves.carbRatio.copy(suggestions = listOf(s, s.copy(subject = "setting:carb_ratio:snoozed"))))
+            val shown = tuning(insights, state).first { it.setting == Setting.CarbRatio }.suggestions.map { it.suggested }
+            assertEquals("the same in Snoozed", shown, snoozed(insights, state).map { (it.suggestion as SettingSuggestion).suggested })
+            return shown
+        }
+        assertEquals(listOf(stronger.suggested), suggested(stronger, 1.0))
+        for (byDay in listOf(null, 10.1)) {
+            assertEquals(emptyList<Double>(), suggested(stronger, byDay))
+            assertEquals(listOf(11.0), suggested(weaker, byDay))
+        }
+    }
+
+    @Test
     fun `a carb ratio held back is not in Snoozed either, kept by the phone or by the engine`() {
         val moves = InsightsModel.of(Made.bothSettings)
         val s = moves.carbRatio.suggestions.single()
         val until = LocalDate.of(2026, 12, 31)
         fun listed(insights: InsightsModel, margin: Double?, vararg subjects: String) = snoozed(
-            insights, TuningState(Made.oneSegment, correctionFactor = margin?.let { Estimate(45.0, 40.0, 50.0, margin = it) }, snoozes = subjects.associateWith { until }),
+            insights,
+            margin?.let { Estimate(45.0, 40.0, 50.0, margin = it) }.let { TuningState(Made.oneSegment, correctionFactor = it, snoozes = subjects.associateWith { until }, factorByDay = it) },
         ).map { it.suggestion.title }
         assertEquals(listOf(s.title), listed(moves, 1.0, s.subject))
         assertEquals(emptyList<String>(), listed(moves, 10.1, s.subject))

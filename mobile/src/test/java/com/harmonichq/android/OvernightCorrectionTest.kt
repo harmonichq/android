@@ -81,6 +81,8 @@ class OvernightCorrectionTest {
 
     private fun reading(factor: Double) = Reading(ReadingSource.OVERNIGHT_CORRECTION_ROUND, TuningSetting.CORRECTION_FACTOR, factor, ReadingUnit.MGDL_PER_UNIT, 1.0, bolusAt)
 
+    private fun estimate(readings: List<Reading>) = CorrectionFactorEstimate.of(readings) { null }!!
+
     /** What makes glucose rise besides, by the hours since the bolus, for sizes in mg/dL. */
     private val rises = mapOf<String, (Double, Double) -> Double>(
         "a steady rise, before the bolus too" to { h, size -> size / 5 * h },
@@ -105,16 +107,19 @@ class OvernightCorrectionTest {
 
     /** The figures in the ADR's Limits. Too low is the way that asks for more insulin. */
     @Test
-    fun `nothing that raises glucose takes a night that counts under 75 percent of the factor known, or makes one night suggest a stronger one`() {
+    fun `nothing that raises glucose takes a night that counts under 75 percent of the factor known, or makes nights suggest a stronger one`() {
         var worst = 1.0
         var counted = 0
         sweep { night, read, factor ->
             counted++
             worst = minOf(worst, read / factor)
             assertTrue("$night read $read", read >= factor * 0.75)
-            val alone = CorrectionFactorEstimate.of(listOf(reading(read))) { null }!!.estimate
-            assertTrue("$night: $alone", alone.includes(factor))
-            CorrectionFactorEstimate.step(factor.toInt(), alone)?.let { assertTrue(night, it > factor) }
+            assertTrue(night, estimate(listOf(reading(read))).estimate.includes(factor))
+            // The same thing wrong on several nights, against a pump that is right, and with carb-rise tests that say so.
+            for (nights in 1..6) for (tests in listOf(0, 4)) {
+                val measured = estimate(List(nights) { reading(read) } + List(tests) { reading(factor).copy(source = ReadingSource.CARB_RISE_TEST) })
+                measured.step(factor.toInt())?.let { assertTrue("$nights nights, $tests tests, $night: $it", it > factor) }
+            }
         }
         assertTrue("$counted nights", counted > 4_000)
         assertEquals("the floor is what holds them", 0.75, worst, 0.005)

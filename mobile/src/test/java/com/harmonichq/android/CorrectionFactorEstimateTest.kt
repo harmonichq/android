@@ -108,28 +108,48 @@ class CorrectionFactorEstimateTest {
 
     // What it suggests
 
-    private val measured = Estimate(38.0, 30.0, 46.0)
+    private fun nights(vararg values: Int) = values.map { reading(it.toDouble(), OVERNIGHT_CORRECTION_ROUND) }
+
+    private val measured = of(tests(38, 38, 38))!! // 30 to 46
 
     @Test
     fun `a programmed value in the range is left alone, its ends included`() {
-        for (programmed in listOf(30, 34, 46)) assertNull(CorrectionFactorEstimate.step(programmed, measured))
-        assertTrue(measured.includes(30.0))
-        assertFalse(measured.includes(29.0))
+        for (programmed in listOf(30, 34, 46)) assertNull(measured.step(programmed))
+        assertTrue(measured.estimate.includes(30.0))
+        assertFalse(measured.estimate.includes(29.0))
     }
 
     @Test
     fun `one outside it moves one 10 percent step, never more`() {
-        assertEquals(22, CorrectionFactorEstimate.step(20, measured))
-        assertEquals(27, CorrectionFactorEstimate.step(25, measured)) // 27.5 is more than the pump's whole numbers can hold
-        assertEquals(54, CorrectionFactorEstimate.step(60, measured))
-        assertEquals("the smallest the pump has", 6, CorrectionFactorEstimate.step(5, measured))
+        assertEquals(22, measured.step(20))
+        assertEquals(27, measured.step(25)) // 27.5 is more than the pump's whole numbers can hold
+        assertEquals(54, measured.step(60))
+        assertEquals("the smallest the pump has", 6, measured.step(5))
     }
 
     @Test
     fun `the step stops at the measured value`() {
-        val tight = Estimate(41.6, 40.0, 44.0)
-        assertEquals(41, CorrectionFactorEstimate.step(39, tight)) // 42.9 would pass 41.6
-        assertEquals(42, CorrectionFactorEstimate.step(45, tight)) // 40.5 would pass it
-        assertNull("the pump has no value nearer", CorrectionFactorEstimate.step(39, Estimate(39.9, 39.5, 41.0)))
+        val tight = of(List(100) { reading(41.6) })!! // 40 to 44
+        assertEquals(41, tight.step(39)) // 42.9 would pass 41.6
+        assertEquals(42, tight.step(45)) // 40.5 would pass it
+    }
+
+    @Test
+    fun `overnight corrections alone never ask for more insulin, however many agree, and can ask for less`() {
+        for (count in 1..12) {
+            val nights = of(nights(*IntArray(count) { 30 }))!!
+            assertNull("nothing by day", nights.byDay)
+            for (programmed in 30..90) assertNull(nights.step(programmed))
+            assertEquals(16, nights.step(15))
+        }
+    }
+
+    @Test
+    fun `with them a step to more insulin is no longer than the carb-rise tests alone make it`() {
+        val byDay = tests(*IntArray(16) { 46 }, *IntArray(14) { 40 }) // 46, 43 to 49
+        assertEquals(46, of(byDay)!!.step(50))
+        val both = of(byDay + nights(40, 40, 40))!!
+        assertEquals("the middle has moved", 40.0, both.estimate.value, 0.0)
+        assertEquals(46, both.step(50))
     }
 }

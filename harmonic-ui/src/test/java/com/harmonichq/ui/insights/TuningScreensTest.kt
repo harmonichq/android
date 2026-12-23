@@ -51,7 +51,7 @@ class TuningScreensTest {
 
     /** The carb ratio with the correction factor known exactly, so that it widens nothing. */
     private fun ratio(answers: InsightsAnswers, programmed: List<ProfileSegment> = Made.oneSegment) =
-        settings(answers, Made.rounds(programmed).copy(correctionFactor = Estimate(38.0, 38.0, 38.0, margin = 0.0)))[1]
+        settings(answers, Estimate(38.0, 38.0, 38.0, margin = 0.0).let { Made.rounds(programmed).copy(correctionFactor = it, factorByDay = it) })[1]
 
     private fun SettingTuning.printed() = lowToHigh(whole.measured)
     private fun SettingTuning.span() = whole.range!!.let { listOf(it.lo, it.hi) }

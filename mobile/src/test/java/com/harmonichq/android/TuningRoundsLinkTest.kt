@@ -114,6 +114,67 @@ class TuningRoundsLinkTest {
         assertEquals(listOf(35.0, 40.0), listOf(highest(1), highest(23)))
     }
 
+    /** Overnight corrections that read [factors], mg/dL per unit. */
+    private fun nights(vararg factors: Double) = runBlocking {
+        factors.forEachIndexed { i, it -> rounds.add(Reading(ReadingSource.OVERNIGHT_CORRECTION_ROUND, TuningSetting.CORRECTION_FACTOR, it, ReadingUnit.MGDL_PER_UNIT, 1.0, now - Duration.ofDays(i + 1L))) }
+    }
+
+    /** The pump has these correction factors, by night and by day. */
+    private fun factors(night: Int, day: Int) = captured("2026-01-20 08:05:00", "[[0, 0.8, $night, 10.0, 110], [720, 1.0, $day, 10.0, 110]]")
+
+    @Test
+    fun `a night never suggests a stronger factor for other hours`() {
+        factors(30, 45)
+        val link = link()
+        nights(30.0)
+        assertEquals("it counts, and its range leaves out 45", listOf(19.0, 41.0), link.state.correctionFactor!!.let { listOf(it.lo, it.hi) })
+        assertEquals(emptyList<String>(), link.state.suggestions.lines())
+    }
+
+    @Test
+    fun `nor do several that read low together`() {
+        factors(45, 45)
+        val link = link()
+        nights(33.75, 33.75)
+        assertTrue(link.state.correctionFactor!!.hi < 45)
+        assertEquals(emptyList<String>(), link.state.suggestions.lines())
+        rounds.record.value.readings.forEach { runBlocking { rounds.doNotCount(it.id) } }
+        nights(36.0, 36.0, 36.0)
+        assertTrue(link.state.correctionFactor!!.hi < 45)
+        assertEquals(emptyList<String>(), link.state.suggestions.lines())
+    }
+
+    @Test
+    fun `with nights a stronger factor is suggested only where the carb-rise tests alone suggest it`() {
+        factors(45, 45)
+        val link = link()
+        for (rise in listOf(3.8, 3.8, 4.2, 4.2)) test(rise, hour = 9)
+        nights(34.0)
+        assertTrue("together they leave out 45", link.state.correctionFactor!!.hi < 45)
+        assertEquals("the tests alone do not", emptyList<String>(), link.state.suggestions.lines())
+        rounds.record.value.readings.forEach { runBlocking { rounds.doNotCount(it.id) } }
+        repeat(4) { test(3.6, hour = 9) }
+        nights(34.0)
+        assertEquals(listOf("0-720 45 41", "720-1440 45 41"), link.state.suggestions.lines())
+    }
+
+    @Test
+    fun `nights alone still suggest a weaker factor`() {
+        factors(30, 45)
+        nights(60.0)
+        assertEquals(listOf("0-720 30 33"), link().state.suggestions.lines())
+    }
+
+    @Test
+    fun `what the carb-rise tests alone make the factor is there for the carb ratio`() {
+        val link = link()
+        repeat(11) { test(4.0, hour = 9) }
+        nights(40.0)
+        assertTrue(link.state.correctionFactor!!.margin!! < 10)
+        assertTrue(link.state.factorByDay!!.margin!! > 10)
+        assertEquals(12, link.state.tests)
+    }
+
     /** A carb ratio round at 2:40 PM: 20 g and 2 units, and [change] mg/dL, worked out by [factor]. */
     private fun ratioTest(day: Int, change: Double, factor: Double = 40.0, counted: Boolean = true) = runBlocking {
         val at = LocalDate.of(2026, 1, day).atTime(14, 40).atZone(ZoneId.systemDefault()).toInstant()

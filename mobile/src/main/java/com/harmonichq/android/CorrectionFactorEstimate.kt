@@ -11,10 +11,27 @@ import kotlin.math.sqrt
 
 /**
  * The correction factor the tuning rounds have measured, in mg/dL per unit: its [estimate], and the value
- * each round gave ([tests]). The method and its reasons are docs/adr/adr-229-correction-factor-estimate.md.
+ * each round gave ([tests]). [byDay] is the estimate with the overnight corrections left out, null without a carb-rise test: something unseen can make every night
+ * read low, so what asks for more insulin has to hold by that too. The method and its reasons are docs/adr/adr-229-correction-factor-estimate.md.
  */
-internal class CorrectionFactorEstimate private constructor(val estimate: Estimate, val tests: List<Double>) {
+internal class CorrectionFactorEstimate private constructor(val estimate: Estimate, val tests: List<Double>, val byDay: Estimate?) {
     private class Counted(val value: Double, val weight: Double, val round: Boolean)
+
+    /**
+     * What the pump's [programmed] value should become: one step of 10 % toward the measured one, which it
+     * never passes. Null when the range includes [programmed].
+     * A lower one, which asks for more insulin, is no lower than [byDay] alone makes it, and none when that makes none.
+     */
+    fun step(programmed: Int): Int? {
+        val to = step(programmed, estimate) ?: return null
+        return if (to > programmed) to else byDay?.let { step(programmed, it) }?.takeIf { it < programmed }?.let { max(it, to) }
+    }
+
+    private fun step(programmed: Int, measured: Estimate): Int? {
+        if (measured.includes(programmed.toDouble())) return null
+        val step = max(1, programmed / 10)
+        return if (measured.value > programmed) min(programmed + step, floor(measured.value).toInt()) else max(programmed - step, ceil(measured.value).toInt())
+    }
 
     companion object {
         /** What one test is taken to be off by, however well a few agree: twelve then come to ±10 %. */
@@ -33,6 +50,7 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
 
         /** Null until a round has given a reading. A rise per gram is taken times the carb ratio kept with it, or else the one [ratioAt] its time, and left out when neither is known. */
         fun of(readings: List<Reading>, ratioAt: (Instant) -> Double?): CorrectionFactorEstimate? {
+            val (nights, others) = readings.partition { it.source == ReadingSource.OVERNIGHT_CORRECTION_ROUND }
             val all = readings.filter { it.setting == TuningSetting.CORRECTION_FACTOR && it.counted }.mapNotNull { r ->
                 val value = value(r, ratioAt) ?: return@mapNotNull null
                 val round = r.source in ROUNDS
@@ -52,7 +70,8 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
             // Weak readings that agree never hide how far apart the rounds are.
             val off = max(off(counted, ONE_TEST_OFF_BY * middle), off(rounds, 0.0))
             // The pump holds whole numbers. Rounded outward, the range on screen is the one judged by, and never narrower.
-            return CorrectionFactorEstimate(Estimate(middle, max(0.0, floor(middle - off)), ceil(middle + off), margin = off / middle * 100), rounds.map { it.value })
+            val estimate = Estimate(middle, max(0.0, floor(middle - off)), ceil(middle + off), margin = off / middle * 100)
+            return CorrectionFactorEstimate(estimate, rounds.map { it.value }, if (nights.isEmpty()) estimate else of(others, ratioAt)?.estimate)
         }
 
         /** What [r] alone makes the correction factor, or null when that is not known. */
@@ -73,17 +92,6 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
                 if (below > half) return c.value
             }
             return sorted.last().value
-        }
-
-        /**
-         * What the pump's [programmed] value should become: one step of 10 % toward the measured one, which it
-         * never passes. Null when the range includes [programmed], or the pump has no whole number nearer.
-         */
-        fun step(programmed: Int, measured: Estimate): Int? {
-            if (measured.includes(programmed.toDouble())) return null
-            val step = max(1, programmed / 10)
-            val to = if (measured.value > programmed) min(programmed + step, floor(measured.value).toInt()) else max(programmed - step, ceil(measured.value).toInt())
-            return to.takeIf { it != programmed }
         }
     }
 }
