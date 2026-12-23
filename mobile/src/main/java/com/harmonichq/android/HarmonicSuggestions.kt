@@ -545,9 +545,18 @@ object HarmonicSuggestions {
             .setCategory(NotificationCompat.CATEGORY_ERROR)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(app, 0, app.packageManager.getLaunchIntentForPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE))
+            .setContentIntent(PendingIntent.getActivity(
+                app, NOT_SENT_NOTIFICATION_ID,
+                app.packageManager.getLaunchIntentForPackage(app.packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)?.putExtra(FROM_NOT_SENT, true) ?: Intent(),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
             .setDeleteIntent(cleared(app, Actions.NOT_SENT_CLEARED))
         StandsAlone.post(app, NOT_SENT_NOTIFICATION_ID, n)
+    }
+
+    /** Call it with what opened the app. A tap takes Not sent away without its delete intent, so its summary is taken away here. */
+    fun opened(app: Context, intent: Intent?) {
+        if (intent?.getBooleanExtra(FROM_NOT_SENT, false) == true) StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
     }
 
     private fun cleared(app: Context, what: String) =
@@ -758,6 +767,8 @@ object HarmonicSuggestions {
     private const val NOTIFICATION_ID = 5301
     private const val CARBS_NOTIFICATION_ID = 5302
     private const val NOT_SENT_NOTIFICATION_ID = 5303
+    /** On the intent that opens the app from Not sent. */
+    private const val FROM_NOT_SENT = "from-not-sent"
     /** A Sleep answer older than this counts as none: with no answer, a suggestion is quiet. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
 }

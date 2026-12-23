@@ -63,7 +63,11 @@ class MainActivityNotificationPermissionTest {
         val screen = open()
         assertEquals(listOf(POST_NOTIFICATIONS), screen.asked.requestedPermissions.toList())
         assertNull("it starts once its notification can show", serviceStarted())
+        var reposts = 0
+        val stop = com.harmonichq.android.StatusNotification(app).onAllowed { reposts++ } // as a service already running does
         screen.answer(true)
+        stop()
+        assertEquals(1, reposts)
         assertEquals(CommService::class.java.name, serviceStarted())
     }
 

@@ -683,6 +683,7 @@ class CommService : Service(), CommServiceCallbacks {
         if (statusText != null) {
             currentPumpData.statusText = statusText
         }
+        if (notificationEnded) return // Harmonic (#309)
         // Harmonic (#137): the reading as Now shows it, On board and the chart.
         val glance = statusNotification.glance(currentPumpData.iobUnits, pumpConnected)
         if (glance.key == postedNotification) return
@@ -692,6 +693,15 @@ class CommService : Service(), CommServiceCallbacks {
             postedNotification = glance.key
             Timber.i("Standing notification posted")
         }
+    }
+
+    // Harmonic (#309): the pump's thread can still report after the service has ended, when a post would leave a summary alone.
+    private var notificationEnded = false
+
+    @Synchronized
+    private fun endNotification() {
+        notificationEnded = true
+        statusNotification.ended()
     }
 
     // Harmonic (#137): from Android 12 the notification carries both themes' colours and Android
@@ -910,7 +920,7 @@ class CommService : Service(), CommServiceCallbacks {
         stopStatusReposts()
         stopScreenOn()
         stopDismissedReposts()
-        statusNotification.ended() // Harmonic (#309)
+        endNotification() // Harmonic (#309)
         pumpCommHandler?.stopHistoryLogSyncWorker()
         pumpCommHandler?.apply { post { stopReconnecting() } }
         scope.cancel()

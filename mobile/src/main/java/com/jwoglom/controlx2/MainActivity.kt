@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
     private fun openStartPanel(intent: Intent?) {
         if (intent?.getBooleanExtra(com.harmonichq.android.OvernightBasalRound.START, false) == true) overnightPanels.openStart()
         if (intent?.getBooleanExtra(com.harmonichq.android.OvernightCorrectionRound.START, false) == true) correctionPanels.openStart()
+        com.harmonichq.android.HarmonicSuggestions.opened(this, intent) // Harmonic (#309)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1245,6 +1246,7 @@ class MainActivity : ComponentActivity() {
     ) { isGranted: Boolean ->
         notificationPermissionRequestInFlight = false
         askedForNotifications.edit().putBoolean("notifications", true).apply() // Harmonic (#309)
+        if (isGranted) com.harmonichq.android.StatusNotification.nowAllowed(this) // Harmonic (#309)
         val callback = requestNotificationCallback
         requestNotificationCallback = {}
         callback(isGranted)

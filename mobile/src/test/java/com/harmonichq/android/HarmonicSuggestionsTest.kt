@@ -639,8 +639,16 @@ class HarmonicSuggestionsTest {
         carbs!!.deleteIntent.send()
         ShadowLooper.idleMainLooper()
         assertEquals(listOf(5303), manager.summaries())
+        val tap = shadowOf(notSent!!.contentIntent).savedIntent
         notSent!!.deleteIntent.send()
         ShadowLooper.idleMainLooper()
+        assertEquals(emptyList<Int>(), manager.summaries())
+
+        // Tapped, Android takes it away and calls nothing, but the app opens.
+        press(dose!!, "Deliver")
+        until("Not sent said again") { notSent != null }
+        manager.cancel(5303)
+        HarmonicSuggestions.opened(app, tap)
         assertEquals(emptyList<Int>(), manager.summaries())
         assertNotNull("clearing them leaves the suggestion", dose)
     }

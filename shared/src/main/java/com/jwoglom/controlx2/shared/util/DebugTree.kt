@@ -8,6 +8,10 @@ import java.io.RandomAccessFile
 import java.time.Instant
 
 const val failedForCharacteristicMsg = "writeCharacteristic failed for characteristic: "
+
+/** Harmonic (#309): where PumpX2 logs the pairing code and the keys made from it: as it pairs, and with every message. */
+private val pairingSecrets = Regex("((?:authentication_?key|derived_?secret|nonce[0-9]?|pairingcode)=|PUMP-PAIR\\(LONG_16CHAR, |validate\\()[^\\s,)]+", RegexOption.IGNORE_CASE)
+
 class DebugTree(
     val prefix: String,
     val context: Context,
@@ -46,9 +50,8 @@ class DebugTree(
         }
     }
     override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
-        // Harmonic (#309): PumpX2 logs the pairing code, and the secret made from it, on these lines.
         @Suppress("NAME_SHADOWING")
-        val message = if ("PUMP-PAIR(" in message) "PUMP-PAIR([removed])" else message
+        val message = message.replace(pairingSecrets, "$1[removed]") // Harmonic (#309)
         // HACK: a bug in timber / Android 13 does not properly notify for characteristic write failures
         if (tag == "BluetoothPeripheral") {
             if (message.startsWith(failedForCharacteristicMsg)) {

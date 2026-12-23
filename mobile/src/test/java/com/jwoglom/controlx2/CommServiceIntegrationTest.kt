@@ -379,7 +379,6 @@ class CommServiceIntegrationTest {
     // the service stops announcing itself after about 30 s instead of every 2 s for ever.
     @Test
     fun routing_serviceStatusUnacknowledged_stopsAfterFifteenSends() {
-        prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
         serviceController.create()
         service = serviceController.get()
         // 80 s in 2 s steps. The service's own thread runs as the clock moves, but can miss a
@@ -441,6 +440,9 @@ class CommServiceIntegrationTest {
         assertEquals("Not posted again after a swipe", 1, summaries().size)
         serviceController.destroy()
         assertEquals(0, summaries().size)
+        // The pump's thread can still report.
+        service.updateNotificationWithPumpData(ControlIQIOBResponse(1450, 0, 0, 0, 0))
+        assertEquals("A summary with no notification", 0, summaries().size)
     }
 
     // Harmonic (#137): made-up readings, kept as the pump's, [agoMin] minutes before the phone's clock.
@@ -531,7 +533,6 @@ class CommServiceIntegrationTest {
 
     @Test
     fun notification_readingTurnsOld_showsByTheNextRefresh() {
-        prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
         val old = keepReadingAboutToTurnOld()
         startServiceNormal()
         val inRange = shadowOf(service).lastForegroundNotification
@@ -798,7 +799,6 @@ class CommServiceIntegrationTest {
     // the next attempt.
 
     private fun startServiceAndLosePump() {
-        prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
         startServiceAndConnectPump()
         capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
         clearAttempts()
@@ -939,7 +939,7 @@ class CommServiceIntegrationTest {
 
     @Test
     fun thePumpsHistoryIsNeverErased_howeverItIsAskedFor() {
-        prefs.edit().putBoolean("insulin-delivery-actions", true).putBoolean("check-for-updates", false).commit()
+        prefs.edit().putBoolean("insulin-delivery-actions", true).commit()
         // A made-up pairing, so that a signed message let through really is written.
         PumpState.setJpakeDerivedSecret(context, "01".repeat(32))
         PumpState.setJpakeServerNonce(context, "02".repeat(8))
