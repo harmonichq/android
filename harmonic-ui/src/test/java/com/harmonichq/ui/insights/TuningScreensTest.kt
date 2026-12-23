@@ -35,7 +35,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.LocalDateTime
 
-/** Tuning on Insights, its page and its settings' pages, driven through the shell as he would use them (docs/design/tuning-rounds.md). */
+/** Insights' Tuning tab and its settings' pages, driven through the shell as he would use them (docs/design/tuning-rounds.md). */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
 class TuningScreensTest {
@@ -45,6 +45,7 @@ class TuningScreensTest {
     private fun open(insights: FakeInsights, tuning: FakeTuning = FakeTuning(), start: RoundStart? = null) {
         rule.setContent { HarmonicApp(insights = insights, tuning = tuning, carbRiseTest = start) }
         rule.onNodeWithContentDescription("Insights").performClick()
+        openTuning()
     }
 
     private fun settings(answers: InsightsAnswers?, state: TuningState = Made.rounds()) = tuning(answers?.let(InsightsModel::of), state)
@@ -60,8 +61,12 @@ class TuningScreensTest {
     private fun shows(text: String) = rule.onAllNodesWithText(text, substring = true, useUnmergedTree = true).onFirst().assertExists()
     private fun hides(text: String) = rule.onNodeWithText(text, substring = true, useUnmergedTree = true).assertDoesNotExist()
 
+    private fun onTuning() {
+        rule.onNodeWithText("Tuning").assertIsSelected()
+        rule.onNodeWithText("Correction factor").assertExists()
+    }
     private fun openTuning() = rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
-    private fun openPage(setting: String) { openTuning(); rule.onNodeWithText(setting).performScrollTo().performClick() }
+    private fun openPage(setting: String) { rule.onNodeWithText(setting).performScrollTo().performClick() }
 
     @Test
     fun aRangesMarginIsHalfItsWidth() {
@@ -80,15 +85,19 @@ class TuningScreensTest {
     fun nothingIsSuggestedWhileThePumpsValuesAreNotKnown() {
         assertEquals(listOf(0, 0, 0), settings(Made.bothSettings, Made.correctionSuggested.copy(programmed = emptyList())).map { it.suggestions.size })
         open(FakeInsights(Made.bothSettings), FakeTuning(Made.rounds(emptyList())))
-        openTuning()
-        assertEquals(3, rule.onAllNodesWithText("On pump Unknown", useUnmergedTree = true).fetchSemanticsNodes().size)
+        rule.onNodeWithText("Done").assertDoesNotExist()
+        for (setting in listOf("Overnight basal", "Carb ratio", "Correction factor")) {
+            openPage(setting)
+            shows("On pump Unknown")
+            rule.onNodeWithContentDescription("Back").performClick()
+        }
     }
 
     @Test
     fun aLowerBasalForRecurringLowsHasNoDataAndItsLowsAsReadings() {
         val basal = settings(Made.lowerForLows)[0]
         assertTrue(settings(Made.lowerForLowsAnswered)[0].suggestions.isEmpty())
-        assertEquals("a half hour with no nights has no share in the figure", listOf("1.76", "30 nights"), listOf(basal.printed(), basal.evidence))
+        assertEquals("a half hour with no nights has no share in the figure", "1.76" to 30, basal.printed() to basal.readings)
         assertEquals(listOf(1.62, 1.9), basal.span())
         open(FakeInsights(Made.lowerForLows))
         rule.onNodeWithText("4 to 7:30 AM").performClick()
@@ -127,9 +136,7 @@ class TuningScreensTest {
     fun aPartMeasuredAsZeroAmongOthersShowsTheirWholeSpan() {
         assertEquals(listOf(0.0, 1.9), settings(Made.oneHalfHourAtZero)[0].span())
         open(FakeInsights(Made.oneHalfHourAtZero))
-        openTuning()
         shows("0.00 to 1.90")
-        shows("30 nights")
     }
 
     @Test
@@ -139,7 +146,7 @@ class TuningScreensTest {
         assertEquals(37.7, basal.whole.range!!.margin!!, 0.01) // 0.9635 in 0.7875 to 1.514
         assertEquals(listOf(0.93, 2.06), basal.span()) // 1.4945 less and plus 37.7 %: 0.931 and 2.058
         assertEquals("one part has its own range", listOf(8.6, 10.6), ratio(Made.settingFirst).span())
-        assertEquals("the same nights count once", "30 nights", basal.evidence)
+        assertEquals("the same nights count once", 30, basal.readings)
         // By meals: 30 at 8.3 and 10 at 9.3 are 8.55.
         val one = Made.twoRatios.analyze.icBlocks.let { (a, b) -> listOf(a.copy(currentValues = listOf(8.0), estimate = Estimate(9.3, 9.0, 9.6)), b) }
         assertEquals(8.55, settings(Made.twoRatios.copy(analyze = Analyze(icBlocks = one)))[1].whole.measured.single(), 1e-9)
@@ -161,7 +168,7 @@ class TuningScreensTest {
         assertEquals("8.0 to 10.0", ratio.lowToHigh(ratio.whole.programmed))
         // The least precise is 8.3 in 7.3 to 9.3, 12.05 %: 8.3 less that is 7.30, and 9.8 plus it is 10.98.
         assertEquals(listOf(7.3, 11.0), ratio.span())
-        assertEquals("40 meals", ratio.evidence)
+        assertEquals(40, ratio.readings)
     }
 
     @Test
@@ -192,18 +199,14 @@ class TuningScreensTest {
     }
 
     @Test
-    fun theHoursStandBesideSuggestedForSeveralOrForDaytimeAlone() {
-        assertEquals(null, settings(Made.settingFirst)[0].suggestedHours)
-        assertEquals("Basal 2 to 5 PM", settings(Made.daytimeBasal)[0].suggestedHours)
-        assertEquals("the night's own value is left alone", "1.76", settings(Made.daytimeBasal)[0].printed())
-        open(FakeInsights(Made.severalMoves), FakeTuning(Made.correctionSuggested.copy(programmed = Made.lockProfile)))
-        openTuning()
-        shows("12 to 2 AM +2")
-        shows("37 mg/dL/U")
+    fun aDaytimeBasalSuggestionSaysBasalAndLeavesTheNightsOwnValueAlone() {
+        assertEquals("1.76", settings(Made.daytimeBasal)[0].printed())
+        open(FakeInsights(Made.daytimeBasal))
+        shows("Basal 2 to 5 PM")
     }
 
     @Test
-    fun aLineOnInsightsOpensTheSettingWithItChosenAndBackReturnsToInsights() {
+    fun aLineOpensTheSettingWithItChosenAndBackReturnsToTuning() {
         open(FakeInsights(Made.severalMoves), FakeTuning(Made.everySource))
         rule.onNodeWithText("4 to 6 AM").performScrollTo().performClick()
         shows("Measured 4 to 6 AM")
@@ -219,31 +222,24 @@ class TuningScreensTest {
         rule.onNodeWithContentDescription("Back").performClick()
         shows("Measured 2 to 5 PM")
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Tuning", useUnmergedTree = true).performScrollTo().assertExists()
-        shows("Highs after meals")
+        onTuning()
     }
 
     @Test
-    fun aRowOnInsightsOpensItsSettingAndBackReturnsToInsights() {
+    fun aRowOpensItsSettingAndBackReturnsToTuning() {
         open(FakeInsights(Made.settingFirst))
         rule.onNodeWithText("Carb ratio").performClick()
         shows("On pump 10.0")
         rule.onNodeWithText("Everyday meals").assertExists()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Patterns").assertExists()
+        onTuning()
     }
 
     @Test
-    fun aCardOpensItsSettingAndBackReturnsToTuning() {
+    fun aSettingsPageHasWhatItsRowLeavesOut() {
         open(FakeInsights(Made.settingFirst))
-        openTuning()
-        listOf("On pump 1.80", "0.93 to 2.06", "30 nights", "34 meals", "3 tests", "30 to 46").forEach(::shows)
-        rule.onNodeWithText("Overnight basal").performClick()
-        listOf("Measured 4 to 7:30 AM", "0.79 to 1.51", "0.96", "1.80 → 1.44", "Goal ±10 %").forEach(::shows)
-        rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Correction factor").assertExists()
-        rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Patterns").assertExists()
+        openPage("Overnight basal")
+        listOf("Measured 4 to 7:30 AM", "0.79 to 1.51", "0.96", "1.80 → 1.44", "On pump 1.80", "Goal ±10 %").forEach(::shows)
     }
 
     @Test
@@ -349,7 +345,7 @@ class TuningScreensTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun snoozingASettingIsAnActionForAScreenReaderAndTheListHoldsBothKinds() {
+    fun snoozingASettingIsAnActionForAScreenReaderAndEachTabHasItsOwnSnoozed() {
         val insights = FakeInsights(Made.withLists)
         val tuning = FakeTuning(Made.correctionSuggested)
         open(insights, tuning)
@@ -357,8 +353,18 @@ class TuningScreensTest {
             .performCustomAccessibilityActionWithLabel("Snooze")
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Snoozed"))
         rule.onNodeWithText("Snoozed").performClick()
-        rule.onNodeWithText("Lows after meals").assertExists()
         rule.onNodeWithText("Correction factor").assertExists() // for the whole day: no hours
+        rule.onNodeWithText("Lows after meals").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Back").performClick()
+        onTuning()
+        rule.onNodeWithText("Patterns").performClick()
+        rule.onNodeWithText("Previous").assertDoesNotExist()
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Snoozed"))
+        rule.onNodeWithText("Snoozed").performClick()
+        rule.onNodeWithText("Lows after meals").assertExists()
+        rule.onNodeWithText("Correction factor").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Patterns").assertIsSelected()
     }
 
     @Test
@@ -392,12 +398,10 @@ class TuningScreensTest {
         var opened = 0
         val tuning = FakeTuning()
         open(FakeInsights(Made.patternFirst), tuning, RoundStart(enabled = true) { opened++ })
-        openTuning()
+        hides("Start test") // only on the setting's page
+        openPage("Correction factor")
         rule.onNodeWithText("Start test").performScrollTo().assertIsEnabled().performClick()
         assertEquals(1, opened)
-        rule.onNodeWithText("Correction factor").performScrollTo().performClick()
-        rule.onNodeWithText("Start test").performScrollTo().performClick()
-        assertEquals(2, opened)
         rule.onNodeWithText("15 g").performScrollTo().assertIsSelected()
         rule.onNodeWithText("20 g").performClick().assertIsSelected()
         assertEquals(listOf("fast carbs 20"), tuning.writes)
@@ -411,22 +415,21 @@ class TuningScreensTest {
         rule.setContent { HarmonicApp(insights = FakeInsights(), tuning = tuning, carbRiseTest = RoundStart(true, panels::openStart), rounds = rounds) }
         rule.onNodeWithContentDescription("Insights").performClick()
         openTuning()
+        openPage("Correction factor")
         rule.onNodeWithText("Start test").performScrollTo().performClick()
-        rule.onNodeWithText("20 g").assertIsSelected()
+        rule.onAllNodesWithText("20 g").onLast().assertIsSelected()
     }
 
     @Test
     fun startIsDarkWhileARoundRuns() {
         open(FakeInsights(Made.patternFirst), start = RoundStart(enabled = false) {})
-        openTuning()
+        openPage("Correction factor")
         rule.onNodeWithText("Start test").performScrollTo().assertIsNotEnabled()
     }
 
     @Test
     fun withNoTestToStartAPageHasNoTests() {
         open(FakeInsights(Made.patternFirst))
-        openTuning()
-        hides("Start test")
         for (setting in listOf("Overnight basal", "Carb ratio", "Correction factor")) {
             rule.onNodeWithText(setting).performScrollTo().performClick()
             listOf("Tests", "Start test", "Fast carbs", "Ask to test at bedtime").forEach { rule.onNodeWithText(it).assertDoesNotExist() }
@@ -435,11 +438,13 @@ class TuningScreensTest {
     }
 
     @Test
-    fun tuningStandsBeforeTheEnginesFirstAnswersAndPatternsHasNoTitleWithNone() {
+    fun tuningStandsBeforeTheEnginesFirstAnswersAndPatternsHasTheRingAlone() {
         open(FakeInsights(null).also { it.updating = true }, FakeTuning(Made.correctionSuggested))
         rule.onNodeWithText("Processing data").assertExists()
         rule.onNodeWithText("Done").assertExists()
-        rule.onNodeWithText("Patterns").assertDoesNotExist()
+        rule.onNodeWithText("Patterns").performClick()
+        rule.onNodeWithText("Processing data").assertExists()
+        rule.onNodeWithText("Done").assertDoesNotExist()
     }
 
     @Test

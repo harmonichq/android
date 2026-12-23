@@ -6,6 +6,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -89,8 +90,10 @@ class HarmonicSmokeTest {
             open("Overview", "98.6", "Climb by meal size", "Basal estimate", engine = true)
             // Day opens on the store's latest day, 30 June 2024: its insulin total and its meal.
             open("Day", "Sun 30 Jun", "19.56", "48 g", engine = true)
-            // Insights: the trial in progress, and Tuning with the basal suggestion's Done.
-            open("Insights", "I:C", "Overnight basal", "Done", engine = true)
+            // Insights: Patterns, then the trial in progress and the basal suggestion's Done on Tuning.
+            open("Insights", "Patterns", engine = true)
+            rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+            shows("Insights", "I:C", "Overnight basal", "Done")
             open("Devices", "Not connected")
             // A failed answer is logged on the engine's thread; give a late one time to land.
             Thread.sleep(2_000)
@@ -105,14 +108,17 @@ class HarmonicSmokeTest {
     private fun open(tab: String, vararg shows: String, engine: Boolean = false) {
         // A tab is described by its title, then any badge ("Devices, needs attention").
         rule.onNode(hasContentDescription(tab) or hasContentDescription("$tab,", substring = true)).performClick()
-        shows.forEach { text ->
-            rule.waitUntilAtLeastOneExists(hasText(text, substring = true), timeoutMillis = ANSWER_WAIT_MS)
-            assertTrue("the engine failed on $tab:\n" + engineErrors.joinToString("\n\n"), engineErrors.isEmpty())
-        }
+        shows(tab, *shows)
         if (engine) {
             rule.waitUntilDoesNotExist(hasText("Updating") or hasText("Processing data"), timeoutMillis = ANSWER_WAIT_MS)
             assertTrue("the engine failed on $tab:\n" + engineErrors.joinToString("\n\n"), engineErrors.isEmpty())
         }
+    }
+
+    /** Waits until every one of [texts] is on screen on [tab]. */
+    private fun shows(tab: String, vararg texts: String) = texts.forEach { text ->
+        rule.waitUntilAtLeastOneExists(hasText(text, substring = true), timeoutMillis = ANSWER_WAIT_MS)
+        assertTrue("the engine failed on $tab:\n" + engineErrors.joinToString("\n\n"), engineErrors.isEmpty())
     }
 
     private companion object {

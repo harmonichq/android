@@ -44,7 +44,7 @@ import com.harmonichq.ui.tuning.eat
 import com.harmonichq.ui.tuning.flat
 import com.harmonichq.ui.tuning.level
 import com.harmonichq.ui.tuning.spoiled
-import com.harmonichq.ui.tuning.toTuning
+import com.harmonichq.ui.tuning.toPage
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,7 +126,7 @@ class RoundPictureTests {
 
     private fun start(check: StartCheck) {
         rule.setContent { StartWired(FakeRounds(RoundState(check = check))) }
-        rule.toTuning()
+        rule.toPage()
         rule.onNodeWithText("Start test").performScrollTo().performClick()
         take()
     }

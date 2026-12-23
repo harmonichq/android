@@ -116,7 +116,7 @@ fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, badges: Map<Tab, Badge> = 
                         .weight(1f)
                         .fillMaxHeight()
                         .selectable(selected = on, onClick = { onSelect(tab) }, role = Role.Tab)
-                        .semantics { contentDescription = describe(tab, badge) }
+                        .semantics { contentDescription = describe(tab.title, badge) }
                         .padding(top = 10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -154,7 +154,7 @@ fun NavRail(selected: Tab, onSelect: (Tab) -> Unit, badges: Map<Tab, Badge> = em
                 onClick = { onSelect(tab) },
                 icon = { Box { TabIcon(tab, on, badge, badgeAt = DpOffset(15.dp, (-6).dp)) } },
                 label = { Text(tab.title, style = HarmonicType.Tab.copy(color = Color.Unspecified)) },
-                modifier = Modifier.semantics { contentDescription = describe(tab, badge) },
+                modifier = Modifier.semantics { contentDescription = describe(tab.title, badge) },
                 colors = NavigationRailItemDefaults.colors(
                     selectedIconColor = HarmonicColors.Primary,
                     selectedTextColor = HarmonicColors.Ink,
@@ -179,8 +179,8 @@ private fun BoxScope.TabIcon(tab: Tab, on: Boolean, badge: Badge?, badgeAt: DpOf
 }
 
 /** What TalkBack says for a tab, so a badge is never colour alone. */
-private fun describe(tab: Tab, badge: Badge?) = when (badge) {
-    null -> tab.title
-    Badge.Alert -> "${tab.title}, needs attention"
-    is Badge.Count -> "${tab.title}, ${badge.count} waiting"
+internal fun describe(title: String, badge: Badge?) = when (badge) {
+    null -> title
+    Badge.Alert -> "$title, needs attention"
+    is Badge.Count -> "$title, ${badge.count} waiting"
 }

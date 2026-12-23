@@ -11,8 +11,8 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
 **Who decided:** each rule ends in (Connor), (coordinator) or (design). Connor's words are at the end, under the same names. Neither of the other two has been put to Connor as a question; the pictures show them.
 
 ## Navigation
-- Insights — the tab; its Tuning section's title opens Tuning, a setting's row opens that setting's page, and a suggestion's line opens it with that suggestion chosen (design; the section and its rows: Connor, 2026-12-23, "Amendments")
-- Tuning — a card for each setting; a tap on a card opens the setting's page (Connor: a page for each setting)
+- Insights — the bottom tab; at its top two tabs of its own, Patterns and Tuning, changed by a tap (Connor, 2026-12-23, "Amendments")
+- Tuning — a row for each setting, which opens that setting's page; a suggestion's line opens it with that suggestion chosen (Connor: a page for each setting; the line: design)
 - Overnight basal, Carb ratio, Correction factor — a setting's page; Back returns to where it was opened from (design)
 - A row under Readings — that source's readings, one by one; Back returns to the setting (design)
 
@@ -23,7 +23,7 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
 - No reading: the dotted line, the pump's value and "No data".
 - Where the pump has different values over the band's hours, their middle is the centre, a line stands at the lowest and at the highest, and the label reads "0.80 to 0.90". (design)
 
-**Tuning.** Overnight basal, Carb ratio, Correction factor, in that order. Each card: name and chevron; Start test, on Carb ratio and Correction factor; Measured, the range and the count; the band. Not here: Done, Snooze, switches, sources, which are on the setting's page.
+**Tuning, the page of cards,** is gone: the Tuning tab lists the settings (2026-12-23, "Amendments"). It had Overnight basal, Carb ratio, Correction factor, in that order. Each card: name and chevron; Start test, on Carb ratio and Correction factor; Measured, the range and the count; the band. Not here: Done, Snooze, switches, sources, which are on the setting's page.
 - **Suggested** and the value, only while there is a suggestion. With several, or one for daytime hours, the hours of the first stand there and "+2" for the rest: "12 to 2 AM +2". (design)
 - The count reads nights, meals or tests, and "35 readings" once Carb ratio has both meals and tests. Weak readings are not in it. (design)
 
@@ -40,7 +40,7 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
    - **Start test:** Carb-rise test and Carb ratio, with how long it takes. Overnight basal has none: it can only start at bedtime. (design)
    - **Fast carbs,** 15 g or 20 g: what the start panel opens on. It starts at 15 g for the Carb-rise test and 20 g for Carb ratio, whose bolus holds the rise down. The panel can still change it for one test. (design)
 
-**Insights, Tuning.** A section laid out as Patterns under it: the title "Tuning", then a row for each setting, on the canvas, with no filled card round them. (Connor, 2026-12-23, "Amendments") Each setting: its name, its range, its band, small, with no words under it. Under it a line for each suggestion, with its hours, old → new and a tinted Done. Swiping it left snoozes it, as today. (design, from the band)
+**Insights, Tuning.** A tab of Insights: a row for each setting, on the canvas, with no title and no filled card round them. (Connor, 2026-12-23, "Amendments") Each setting: its name, its range, its band, small, with no words under it. Under it a line for each suggestion, with its hours, old → new and a tinted Done. Swiping it left snoozes it, as today. (design, from the band)
 
 **A round's report** is tuning.md's, with the setting's band for its bar: the old range as a dashed outline, the new one filled, and "±26 % → ±22 %". Spoiled shows the band as it was. (design, from the band)
 
@@ -156,7 +156,8 @@ Not rounds: no Start, step, report or notification, and nothing to tap.
 - Report: waiting for the pump's history — a ring in the Report row, as tuning.md
 
 ## Interaction map
-- Tap a card on Tuning — its page; a screen reader reads the card as one button, and Start test as another
+- Tap a setting on Tuning — its page
+- Tap Patterns or Tuning — that tab; a swipe never changes it
 - Swipe a suggestion left on Insights — Snooze, also a screen reader action, and a button on the setting's page
 - Tap a row under Suggested — chooses it
 - X on an offer — ends it for tonight; the setting's page still has the switch
@@ -164,6 +165,7 @@ Not rounds: no Start, step, report or notification, and nothing to tap.
 
 ## Glossary
 Every word on these surfaces. New ones first.
+- None — Patterns with nothing to list
 - Ask to test at bedtime — the setting's switch for the bedtime offer
 - Start test — opens the start panel
 - Measured — the range the readings support
@@ -302,7 +304,7 @@ Every word on these surfaces. New ones first.
 ## Must survive
 - tuning.md's whole list, but for its line on evidence, Done, Snooze and Undo, whose new homes are above.
 - A suggestion's plot, Estimate, range, count, Done, Snooze and Undo — on the setting's page and Insights
-- Snoozed and Previous — at the end of Insights
+- Snoozed — at the end of each tab of Insights, with that tab's own; Previous — at the end of Tuning
 - Control-IQ is asked for after every round until the pump says it is on — Now, the notification, the report, the Bolus panel
 - Carbs needed comes before any round or offer, and is never quieted by one
 - The carb-rise test's steps, times and own 15-minute repeat are unchanged
@@ -316,7 +318,7 @@ Every word on these surfaces. New ones first.
 | "The Tuning page": Suggested or Looks right at the right; Suggested with no value for several | Suggested under the band; hours for several |
 | Programmed | On pump |
 | Offer rounds, a switch on the card | Ask to test at bedtime, on the setting's page |
-| Start | Start test, on the card and the setting's page |
+| Start | Start test, on the setting's page |
 | The range, then the ± and what it came from | Measured and the count; the ± beside Estimate |
 | "It reads Looks right when…", and "no Looks right beside a suggestion" | gone, with the word |
 | Fast carbs: 15 g each time it opens | what the setting's page says |
@@ -362,6 +364,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
 - **Rescue carbs:** "why do we even need to flag them as rescue? If I'm low and logging carbs, they're rescued. We just use the nadir of the low."; "I don't think we need a checkbox".
 
 ## Amendments
+- **2026-12-23, Connor's change, on seeing Insights in the app again.** Two tabs at its top, Patterns and Tuning, changed by a tap. The Tuning page of cards is gone, and Start test is on the setting's page only. "now there's two different ways to get into listing all of the tunings"; "Tap only tabs". It replaces the entry below on Tuning's title and chevron. [tuning.md](tuning.md), "Two tabs on Insights", has the rules. `rounds-lock-1-tuning-pages.png` still shows the page of cards, and `rounds-lock-2-suggestions-insights-report.png` the older Insights.
 - **2026-12-23, Connor's change, on seeing Insights in the app.** Tuning there is laid out the same way as Patterns: a "Tuning" title, then each setting as its own row under it, and no single filled card holding the title and the rows. "why would tuning not be its own set of cards just like Patterns is?"; "With its own header. Seems silly. Inconsistent". `rounds-lock-2-suggestions-insights-report.png` shows the older container, one filled card; the rest of its Insights holds. The title keeps the chevron that opens Tuning. (design: that it stays)
 - **2026-12-23, rules the coordinator added after Connor's lock,** from independent reviews. The six pictures do not show them. Connor was told of them in the session.
   - The going rule, with its 30 minutes for a pump that says On and then Off.

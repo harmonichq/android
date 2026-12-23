@@ -35,7 +35,7 @@ class OvernightPanelsTest {
     private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
     private fun open(night: FakeOvernight, rounds: FakeRounds = FakeRounds()) = rule.setContent { NightWired(night, rounds) }
     private fun OvernightNow.progress() = notes.joinToString(" · ") { it.words }
-    private fun toPage() { rule.toTuning(); text("Overnight basal").performScrollTo().performClick() }
+    private fun toPage() = rule.toPage("Overnight basal")
 
     @Test
     fun `his switch is on Overnight basal's page, off until he turns it on`() {
@@ -66,7 +66,7 @@ class OvernightPanelsTest {
         assertEquals(listOf("start"), night.asked)
         assertFalse(OvernightPanels.of(night).up)
         rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
-        rule.toTuning()
+        rule.toPage()
         text("Start test").performScrollTo().assertIsNotEnabled()
         night.state = night.state.copy(round = morning())
         rule.waitForIdle()

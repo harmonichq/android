@@ -423,3 +423,6 @@ object Made {
         TuningState(lockProfile, e, 5, lockCorrections, listOf(correction(0, 1440, 36, 39, e, lockCorrections)))
     }
 }
+
+/** How many readings a setting's range is from, each night, meal or test once. */
+val SettingTuning.readings get() = whole.sources.sumOf { it.readings.size }

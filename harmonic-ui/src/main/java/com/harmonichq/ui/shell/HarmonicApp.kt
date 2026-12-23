@@ -25,6 +25,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -61,6 +62,7 @@ import com.harmonichq.ui.glucose.PairSensorPage
 import com.harmonichq.ui.insights.BedtimeSwitch
 import com.harmonichq.ui.insights.InsightsLink
 import com.harmonichq.ui.insights.InsightsPage
+import com.harmonichq.ui.insights.InsightsTab
 import com.harmonichq.ui.insights.PreviousPage
 import com.harmonichq.ui.insights.RoundStart
 import com.harmonichq.ui.insights.Setting
@@ -70,7 +72,6 @@ import com.harmonichq.ui.insights.SnoozedPage
 import com.harmonichq.ui.insights.Source
 import com.harmonichq.ui.insights.SourcePage
 import com.harmonichq.ui.insights.TuningLink
-import com.harmonichq.ui.insights.TuningPage
 import com.harmonichq.ui.insights.WatchedChangePage
 import com.harmonichq.ui.now.KeepNowCurrent
 import com.harmonichq.ui.now.ForecastPage
@@ -115,7 +116,6 @@ private const val DEXCOM = "dexcom"
 private const val PAIR_SENSOR = "pair-sensor"
 private const val DAY_CHART = "day-chart"
 private const val WATCHED = "watched-change"
-private const val TUNING = "tuning"
 private const val SETTING = "tuning-setting/{setting}?chosen={chosen}"
 private const val SOURCE = "tuning-source/{setting}/{source}?chosen={chosen}"
 private const val PREVIOUS = "insights-previous"
@@ -145,8 +145,8 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  *
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
- * [insights] feeds Insights; its watched card, Tuning, Previous and Snoozed each open their page, with
- * Back. Tuning opens a page for each setting, as a suggestion on Insights does, and that a page for each source of its readings.
+ * [insights] feeds Insights; its watched card, Previous and Snoozed each open their page, with Back. So does each
+ * setting on its Tuning tab, and that a page for each source of its readings.
  * [tuning] feeds them with [insights], and [carbRiseTest] is Start test on the correction factor, not there without it.
  *
  * [rounds] feeds the carb-rise test (#221): its place in Now's slot, the 1 on Now's tab while it waits for him, and its
@@ -216,8 +216,8 @@ fun HarmonicApp(
     HarmonicTheme {
         val entry by navController.currentBackStackEntryAsState()
         val route = entry?.destination?.route
-        // The watched change, Tuning and its settings, Previous and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
-        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in listOf(WATCHED, TUNING, SETTING, SOURCE, PREVIOUS, SNOOZED) }
+        // The watched change, a setting, Previous and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
+        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in listOf(WATCHED, SETTING, SOURCE, PREVIOUS, SNOOZED) }
         // The tab on screen, the Day chart counting as Day, for the engine to compute for first.
         val shownTab = tab ?: Tab.Day.takeIf { route == DAY_CHART }
         LaunchedEffect(shownTab) { onTab(shownTab) }
@@ -228,6 +228,8 @@ fun HarmonicApp(
         val dayShown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
         val shown = if (rounds.state.waiting || overnight.state.waiting || carbRatio.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
+        // Kept while the app runs, also once Back has left Insights.
+        var insightsTab by rememberSaveable { mutableStateOf(InsightsTab.Patterns) }
         val panels = remember(now, pump, roundPanels, overnightPanels, carbRatioPanels) { NowPanels.of(now, pump, listOf(roundPanels, overnightPanels, carbRatioPanels)) }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
@@ -262,8 +264,9 @@ fun HarmonicApp(
                                             )
                                         }
                                         Tab.Insights -> InsightsPage(
-                                            insights, tuning, onSettings, onWatched = { navController.navigate(WATCHED) },
-                                            onTuning = { navController.navigate(TUNING) },
+                                            insights, tuning, insightsTab, onTab = { insightsTab = it },
+                                            reports = listOf(rounds.state.report, overnight.state.report, carbRatio.state.report).count { it?.answered == false },
+                                            onSettings, onWatched = { navController.navigate(WATCHED) },
                                             onSetting = { setting, suggestion -> navController.navigate(settingRoute(setting, suggestion)) },
                                             onPrevious = { navController.navigate(PREVIOUS) }, onSnoozed = { navController.navigate(SNOOZED) },
                                         )
@@ -368,9 +371,6 @@ fun HarmonicApp(
                                 if (!startsCarbRatio) null
                                 else Setting.CarbRatio to RoundStart(rounds.state.startable && overnight.state.startable && carbRatio.state.startable) { carbRatioPanels.openStart(tuning.state.ratioCarbs) },
                             ).toMap()
-                            page(TUNING) {
-                                TuningPage(insights, tuning, starts(), onSetting = { navController.navigate(settingRoute(it)) }, onBack = { navController.popBackStack() })
-                            }
                             page(SETTING, chosen) { entry ->
                                 val setting = entry.setting
                                 SettingPage(
@@ -385,7 +385,7 @@ fun HarmonicApp(
                                 SourcePage(entry.setting, name, entry.arguments?.getString("chosen"), insights, tuning, onBack = { navController.popBackStack() })
                             }
                             page(PREVIOUS) { PreviousPage(insights, onBack = { navController.popBackStack() }) }
-                            page(SNOOZED) { SnoozedPage(insights, tuning, onBack = { navController.popBackStack() }) }
+                            page(SNOOZED) { SnoozedPage(insights, tuning, insightsTab, onBack = { navController.popBackStack() }) }
                             page(GLOSSARY) {
                                 GlossaryPage(onBack = { navController.popBackStack() })
                             }
@@ -421,7 +421,7 @@ private fun NavGraphBuilder.page(route: String, arguments: List<NamedNavArgument
 private val chosen = listOf(navArgument("chosen") { nullable = true })
 
 private fun asked(s: SettingSuggestion?) = if (s == null) "" else "?chosen=${Uri.encode(s.subject)}"
-private fun settingRoute(setting: Setting, suggestion: SettingSuggestion? = null) = "tuning-setting/${setting.name}${asked(suggestion)}"
+private fun settingRoute(setting: Setting, suggestion: SettingSuggestion?) = "tuning-setting/${setting.name}${asked(suggestion)}"
 private fun sourceRoute(setting: Setting, source: Source, suggestion: SettingSuggestion?) = "tuning-source/${setting.name}/${Uri.encode(source.name)}${asked(suggestion)}"
 private val NavBackStackEntry.setting get() = Setting.valueOf(arguments?.getString("setting")!!)
 
@@ -429,9 +429,8 @@ private val NavBackStackEntry.setting get() = Setting.valueOf(arguments?.getStri
 private class Place(val tab: Tab?, val depth: Int)
 
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
-    WATCHED, TUNING, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
-    SETTING -> Place(Tab.Insights, 2)
-    SOURCE -> Place(Tab.Insights, 3)
+    WATCHED, SETTING, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
+    SOURCE -> Place(Tab.Insights, 2)
     DAY_CHART -> Place(Tab.Day, 1)
     FORECAST -> Place(Tab.Now, 1)
     BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)

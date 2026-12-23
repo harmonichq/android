@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
@@ -35,10 +33,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.harmonichq.ui.components.HarmonicCard
+import com.harmonichq.ui.components.TabSwitch
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.components.Working
 import com.harmonichq.ui.theme.HarmonicColors
@@ -91,7 +88,7 @@ fun OverviewPage(overview: OverviewLink, onSettings: () -> Unit, scroll: ScrollS
                 .then(if (working) Modifier else Modifier.verticalScroll(scroll))
                 .padding(start = 20.dp, end = 20.dp, bottom = if (working) 0.dp else 20.dp),
         ) {
-            WindowSwitch(window, onSelect = { window = it })
+            TabSwitch(Window.entries.map { "${it.days} days" }, window.ordinal) { window = Window.entries[it] }
             if (answer != null) {
                 val m = OverviewNumbers(answer)
                 Spacer(Modifier.height(8.dp))
@@ -115,47 +112,6 @@ fun OverviewPage(overview: OverviewLink, onSettings: () -> Unit, scroll: ScrollS
                 listOf(233.dp, 87.dp, 230.dp).forEachIndexed { i, h ->
                     Spacer(Modifier.height(if (i == 0) 8.dp else 12.dp))
                     HarmonicCard { Spacer(Modifier.height(h)) }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 14, 30 and 90 days. Drawn 40 dp tall as the pictures draw it; each segment takes touches over
- * 48 dp, the 4 dp above and below it falling in the space the pictures leave there.
- */
-@Composable
-private fun WindowSwitch(selected: Window, onSelect: (Window) -> Unit) {
-    Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(40.dp)
-                .background(HarmonicColors.Surface, RoundedCornerShape(12.dp)),
-        )
-        Row(Modifier.fillMaxSize().padding(horizontal = 3.dp).selectableGroup()) {
-            Window.entries.forEach { w ->
-                val on = w == selected
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .selectable(selected = on, onClick = { onSelect(w) }, role = Role.Tab),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(34.dp)
-                            .background(if (on) HarmonicColors.Rule else Color.Transparent, RoundedCornerShape(9.dp)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            "${w.days} days",
-                            style = HarmonicType.Body.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = if (on) HarmonicColors.Ink else HarmonicColors.Meta),
-                        )
-                    }
                 }
             }
         }
