@@ -64,7 +64,7 @@ class Phone:
             CREATE TABLE profile_settings (captured_at, idp, active_idp);
         """)
         self.glucose = sqlite3.connect(self.path(check_records.GLUCOSE))
-        self.glucose.execute("CREATE TABLE readings (number INTEGER PRIMARY KEY, time_ms)")
+        self.glucose.execute("CREATE TABLE readings (number INTEGER PRIMARY KEY, time_ms, arrived_ms, source)")
         self.seq, self.requests = 1000, []
 
         for i in range(18):
@@ -72,21 +72,21 @@ class Phone:
             self.store.execute("INSERT INTO basal_events VALUES (?,?,?,?)", (self.record(279, at, h14=800, h16=900), wall(at), 0.8, 0.9))
             self.record(399, at, h16=100 + i, i18=at)
             self.store.execute("INSERT INTO cgm_readings VALUES (?,?)", (wall(at), 100 + i))
-            self.glucose.execute("INSERT INTO readings (time_ms) VALUES (?)", ((epoch(at) + 60) * 1000,))
+            self.glucose.execute("INSERT INTO readings (time_ms, arrived_ms, source) VALUES (?,?,'SHARE')", ((epoch(at) + 60) * 1000,) * 2)
         self.bolus(1, START + 400, 30, options=0)
         self.bolus(2, START + 1000, 40, options=1)
         self.store.execute("INSERT INTO pump_events VALUES (?,?)", (self.record(61, START + 1100), wall(START + 1100)))
         self.record(12, START + 1200)
         change = self.record(68, START + 1300)
         self.store.execute("INSERT INTO profile_settings VALUES ('made up', 1, 1)")
-        self.request("sent-1", "BOLUS", START + 390, "DELIVERED", "1")
+        self.request("sent-1", "BOLUS", START + 390, "SENT", "1")
         self.watch_carbs = START + 2000
         self.request("watch-1", "CARBS", self.watch_carbs, "LOGGED")
         self.store.execute("INSERT INTO carb_entries VALUES (?, 12)", (wall(self.watch_carbs),))
         self.lines(check_records.SUGGESTIONS, [json.dumps({"kind": "delivered", "outcome": "sent", "bolusId": "sent-1"}), '{"cut sho'])
         self.lines(check_records.PRE_BOLUSES, [json.dumps({"kind": "start", "id": "sent-1", "t": 1})])
         self.prefs(check_records.PREFS, pumpAddedThroughMs=epoch(START + 6000) * 1000, settingsChangeSeq=change,
-                   pumpClock=f"1;{START - 100}:{BEHIND}||0:9999999999:{OFFSET}|Etc/GMT+1")
+                   pumpClock=f"1;{START - 100}:{BEHIND}||0:{epoch(START + 9000)}:{OFFSET}|Etc/GMT+1")
         self.prefs(check_records.GLUCOSE_MARK, glucoseMark=18)
 
     def path(self, name):
@@ -156,7 +156,7 @@ class CheckRecords(unittest.TestCase):
         for line in self.phone.said.splitlines()[1:-2]:
             there, reached = line[36:].split()[:2]
             self.assertEqual(there, reached, line)
-            if not line.startswith(("extended", "app boluses")):  # the made-up phone has none
+            if not line.startswith(("extended", "app boluses", "app corrections")):  # the made-up phone has none
                 self.assertNotEqual(there, "0", line)
 
     # The three gaps that came to light by accident.
@@ -208,22 +208,50 @@ class CheckRecords(unittest.TestCase):
         self.assertGap("boluses Overview can file", 328)
 
     def test_a_bolus_the_app_sent_that_is_not_in_the_pumps_history(self):
-        self.phone.request("sent-2", "BOLUS", START + 2500, "DELIVERED", "77")
+        self.phone.request("sent-2", "BOLUS", START + 2500, "SENT", "77")
         self.assertGap("boluses the app sent")
 
     def test_a_bolus_just_sent_is_waiting(self):
-        self.phone.request("sent-2", "BOLUS", START + 5400, "DELIVERED", "77")
+        self.phone.request("sent-2", "BOLUS", START + 5400, "SENT", "77")
         self.assertEqual(self.phone.check(), 0, self.phone.said)
         self.assertIn("1 waiting", self.phone.line("boluses the app sent"))
+        # The pump's glucose goes on arriving, and its history does not.
+        self.phone.glucose.execute("INSERT INTO readings (time_ms, arrived_ms, source) VALUES (?,?,'PUMP')", (epoch(START + 5100) * 1000, epoch(START + 7300) * 1000))
+        self.assertEqual(self.phone.check(), 1, self.phone.said)
+        self.assertIn("NEW GAP", self.phone.line("boluses the app sent"))
+        self.assertIn("NEW GAP: the pump is there", self.phone.line("history arriving and handed over"))
+
+    def test_phone_glucose_the_sync_has_not_taken(self):
+        for arrived, status in ((START + 5200, 0), (START + 5200 + 1900, 1)):
+            self.phone.glucose.execute("INSERT INTO readings (time_ms, arrived_ms, source) VALUES (?,?,'SHARE')", (epoch(arrived) * 1000 + 1,) * 2)
+            self.assertEqual(self.phone.check(), status, self.phone.said)
 
     def test_a_suggestion_with_no_request(self):
         self.phone.requests[0] = self.phone.requests[0].replace("sent-1", "sent-9")
         self.assertEqual(self.phone.check(), 1, self.phone.said)
         self.assertIn("NEW GAP in: suggestions delivered, pre-boluses.", self.phone.said)
 
+    def test_a_bolus_the_pump_refused_is_no_gap(self):
+        self.phone.request("sent-2", "BOLUS", START + 1500, "NOT_SENT", "77")
+        self.assertEqual(self.phone.check(known={}), 0, self.phone.said)
+
+    def test_330_an_app_correction_that_is_not_marked_as_one(self):
+        self.phone.bolus(3, START + 3000, 0, options=4)
+        self.phone.check(known={})
+        self.assertIn("NEW GAP", self.phone.line("app corrections marked as one"))
+
     def test_a_hole_in_the_pumps_history(self):
         self.phone.history.execute("DELETE FROM pumpdata_historylog WHERE typeId = 12")
-        self.assertGap("pump records with no hole")
+        self.assertEqual(self.phone.check(known={}), 1, self.phone.said)
+        self.assertIn("NEW GAP", self.phone.line("pump records with no hole"))
+
+    def test_a_hole_that_is_being_filled_is_waiting(self):
+        self.phone.seq += 3
+        self.phone.record(12, START + 5300)
+        self.phone.request("sent-2", "BOLUS", START + 1500, "SENT", "77")
+        self.assertEqual(self.phone.check(), 0, self.phone.said)
+        self.assertIn("3 waiting", self.phone.line("pump records with no hole"))
+        self.assertIn("1 waiting", self.phone.line("boluses the app sent"))
 
     def test_records_read_far_back_are_no_hole(self):
         self.phone.history.execute("INSERT INTO pumpdata_historylog VALUES (5, 7, 12, ?, 1, 1)", (cargo(),))
@@ -233,8 +261,39 @@ class CheckRecords(unittest.TestCase):
         self.phone.record(279, START + 6100, h14=800, h16=900)
         self.assertEqual(self.phone.check(), 0, self.phone.said)
         self.assertIn("1 waiting", self.phone.line("basal"))
-        self.phone.record(279, START + 6000 + 1900, h14=800, h16=900)
-        self.assertGap("history handed over in time")
+        self.phone.record(279, START + 6100 + 1900, h14=800, h16=900)
+        self.assertEqual(self.phone.check(), 1, self.phone.said)
+        self.assertIn("NEW GAP: the sync has stopped", self.phone.line("history arriving and handed over"))
+
+    def test_a_pump_that_was_away_is_no_gap(self):
+        self.phone.record(279, START + 20000, h14=800, h16=900)
+        self.assertEqual(self.phone.check(known={}), 0, self.phone.said)
+
+    def test_a_settings_change_waits_until_the_pump_has_been_there(self):
+        self.phone.record(68, START + 5500)
+        self.assertEqual(self.phone.check(), 0, self.phone.said)
+        self.assertIn("1 waiting", self.phone.line("settings changes"))
+        self.phone.record(12, START + 5500 + 1900)
+        self.assertEqual(self.phone.check(), 1, self.phone.said)
+        self.assertIn("NEW GAP", self.phone.line("settings changes"))
+
+    def test_the_hours_a_clock_change_skips_and_repeats(self):
+        # The phone's offset goes from -1 h to 0 or -2 h between two measurements; the app may store a time either way.
+        moment = epoch(START + 700)
+        for after, stored in ((0, 3600), (-7200, 0)):
+            with self.subTest(after=after), tempfile.TemporaryDirectory() as folder:
+                self.phone = Phone(folder)
+                self.phone.prefs(check_records.PREFS, pumpAddedThroughMs=epoch(START + 6000) * 1000, settingsChangeSeq=10**9,
+                                 pumpClock=f"1;{START - 100}:{BEHIND}||0:{moment}:{OFFSET};{moment + 300}:9999999999:{after}|Etc/GMT+1")
+                lo = str(datetime(1970, 1, 1) + timedelta(seconds=moment + min(OFFSET, after)))
+                hi = str(datetime(1970, 1, 1) + timedelta(seconds=moment + max(OFFSET, after)))
+                for table in ("bolus_events", "basal_events", "pump_events", "cgm_readings"):
+                    self.phone.store.execute(f"UPDATE {table} SET t = datetime(t, '+{stored} seconds') WHERE t BETWEEN ? AND ?", (lo, hi))
+                # What the phone itself measured is told by its own offset.
+                self.phone.requests = [r for r in self.phone.requests if "CARBS" not in r]
+                self.phone.check(known={})
+                for kind in ("boluses", "basal", "glucose from the pump", "glucose kept once"):
+                    self.assertNotIn("NEW GAP", self.phone.line(kind), self.phone.said)
 
     def test_what_is_new_since_the_last_run(self):
         self.phone.check()
@@ -265,10 +324,34 @@ class CheckRecords(unittest.TestCase):
 
     def test_the_last_run_holds_no_dose_carbs_or_time(self):
         self.phone.store.execute("DELETE FROM carb_entries")
+        self.phone.store.execute("UPDATE profile_settings SET active_idp = 2562, captured_at = '2015-05-05 10:00:00'")
         self.phone.check()
         with open(self.phone.path("last.json")) as f:
-            last = json.load(f)
+            text = f.read()
+        last = json.loads(text)
         self.assertEqual(last["kinds"]["carbs from the watch"], {"total": 1, "missing": ["watch-1"]})
+        self.assertEqual(last["kinds"]["settings that name a real profile"], {"total": 1, "missing": ["0"]})
+        self.assertNotIn(":0", text)
+        self.assertNotIn("2015", text)
+
+    def test_a_copy_off_the_phone(self):
+        """The no-folder mode, with an adb that serves the made-up copy and takes only commands that read."""
+        self.phone.check()
+        asked = []
+
+        def adb(*args):
+            asked.append(args[3])
+            path = self.phone.path(args[-1])
+            if args[3] == "ls":
+                return "\n".join(os.listdir(path)).encode()
+            if args[3] == "stat":
+                return b"1 1"
+            with open(path, "rb") as f:
+                return f.read()
+
+        with mock.patch.object(check_records, "adb", adb), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(check_records.main(["--last-run", self.phone.path("last.json")]), 0)
+        self.assertEqual(set(asked), {"ls", "stat", "cat"})
 
 
 if __name__ == "__main__":
