@@ -49,6 +49,8 @@ class HarmonicDataSyncTest {
         changed = 1
         prefs().edit().clear().putBoolean("dexcomApart", true).commit()
         markPrefs().edit().clear().commit()
+        // The process's readings: an earlier test's would drop this test's as repeats of the same reading.
+        Glucose::class.java.getDeclaredField("store").apply { isAccessible = true }.set(null, null)
     }
 
     @After

@@ -89,7 +89,7 @@ class HarmonicSmokeTest {
             // Overview's 14 days: in range, and the meal-size and basal keys that once crashed it.
             open("Overview", "98.6", "Climb by meal size", "Basal estimate", engine = true)
             // Day opens on the store's latest day, 30 June 2024: its insulin total and its meal.
-            open("Day", "Sun 30 Jun", "19.56", "48 g", engine = true)
+            open("Day", "Sun, Jun 30", "19.56", "48 g", engine = true)
             // Insights: Patterns, then the trial in progress and the basal suggestion's Done on Tuning.
             open("Insights", "Patterns", engine = true)
             rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()

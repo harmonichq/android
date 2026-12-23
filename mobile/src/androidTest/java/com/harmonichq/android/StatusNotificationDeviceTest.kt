@@ -27,6 +27,7 @@ import com.jwoglom.controlx2.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -66,9 +67,7 @@ class StatusNotificationDeviceTest {
     fun syntheticStoreOnAPairedPhone() {
         val store = HarmonicData.storeFile(context)
         store.parentFile!!.listFiles()!!.forEach { it.delete() }
-        // The readings are kept apart from the store; a run's readings would otherwise outlive it
-        // and drop the next run's as repeats.
-        context.deleteDatabase("harmonic-glucose.db")
+        forgetReadings()
         InstrumentationRegistry.getInstrumentation().context.assets.open("harmonic.sqlite").use { from ->
             store.outputStream().use { from.copyTo(it) }
         }
@@ -78,6 +77,18 @@ class StatusNotificationDeviceTest {
             setAppSetupComplete(true)
             setServiceEnabled(true) // the service posts the notification
         }
+    }
+
+    /**
+     * The readings are kept apart from the store; a run's readings would otherwise outlive it and drop
+     * the next run's as repeats. The service can have them open already, so they are taken out through
+     * the store it has open: with their file deleted under it, it could keep no more (#150).
+     */
+    private fun forgetReadings() {
+        val open = Glucose.feed(context)
+        val clear = open.javaClass.methods.single { it.name == "clear" }
+        clear.parameterTypes.single().enumConstants!!.forEach { source -> clear.invoke(open, source) }
+        assertNull("a reading left from an earlier run", open.latest())
     }
 
     @Test

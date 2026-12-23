@@ -958,7 +958,7 @@ class OvernightCorrectionRoundTest {
     /** The app open on Now; with [restarted] its process is a new one. Its service does not run here: [look] stands in for it. */
     private fun <T> inApp(restarted: Boolean = false, what: (ActivityScenario<MainActivity>) -> T): T {
         if (restarted) { val alert = connected; newProcess(); if (alert) { answers(); lowAlert() } }
-        return ActivityScenario.launch(MainActivity::class.java).use(what)
+        return openApp(what)
     }
 
     private fun onNow(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().size
@@ -1137,7 +1137,7 @@ class OvernightCorrectionRoundTest {
         for (action in listOf("LOOK", "DISMISS", "SWIPED")) coldStart(action) {
             app.sendBroadcast(Intent(app, OvernightCorrectionRound.Actions::class.java).setAction("com.harmonichq.android.correction.$action")); ShadowLooper.idleMainLooper()
         }
-        coldStart("Start on the offer") { ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra(OvernightCorrectionRound.START, true)).close() }
+        endingTuning { coldStart("Start on the offer") { ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra(OvernightCorrectionRound.START, true)).close() } }
     }
 
     @Test

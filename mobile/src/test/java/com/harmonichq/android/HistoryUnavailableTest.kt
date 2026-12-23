@@ -186,7 +186,7 @@ class HistoryUnavailableTest {
 
     // What the app and the service do
 
-    private fun assertTheAppOpens() {
+    private fun assertTheAppOpens() = endingTuning {
         val activity = Robolectric.buildActivity(MainActivity::class.java).setup()
         settle()
         assertEquals(emptyList<Throwable>(), crashes)

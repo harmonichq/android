@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.data.HarmonicData
@@ -21,7 +20,6 @@ import com.harmonichq.suggestions.ProfileSegment
 import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.SuggestionLimits
-import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -212,7 +210,7 @@ class OneRoundAtATimeTest {
     private fun glucoseFor(kind: Kind) { if (mgdl != kind.glucose) { mgdl = kind.glucose; moment() } }
 
     /** In the app, [other]'s Start test is dark, the night is not offered, and Start starts nothing, until [first] is over. */
-    private fun keepsOut(first: Kind, other: Kind) = ActivityScenario.launch(MainActivity::class.java).use {
+    private fun keepsOut(first: Kind, other: Kind) = openApp {
         other.setting?.let {
             rule.onNodeWithContentDescription("Insights").performClick()
             rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
