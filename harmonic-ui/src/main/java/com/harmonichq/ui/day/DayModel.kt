@@ -86,9 +86,12 @@ internal fun InsulinTotals.parts(): InsulinParts {
 
 private fun hundredths(units: Double): Int = BigDecimal.valueOf(units).movePointRight(2).setScale(0, RoundingMode.HALF_UP).toInt()
 
-/** [units] in hundredths that add up to [whole]: each rounded down, and those with the most cut off rounded up instead. */
+/**
+ * [units] in hundredths that add up to [whole]: each rounded down, and those with the most cut off rounded up instead. A part
+ * a hair under a whole hundredth, as sums of doubles are, is that hundredth.
+ */
 private fun split(whole: Int, vararg units: Double): List<Int> {
-    val down = units.map { floor(it * 100).toInt() }
+    val down = units.map { floor(it * 100 + 1e-6).toInt() }
     val up = units.indices.sortedByDescending { units[it] * 100 - down[it] }.take((whole - down.sum()).coerceAtLeast(0))
     return down.mapIndexed { i, n -> if (i in up) n + 1 else n }
 }
