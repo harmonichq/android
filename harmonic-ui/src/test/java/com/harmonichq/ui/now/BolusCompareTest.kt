@@ -366,6 +366,24 @@ class BolusCompareTest {
         rule.onNodeWithText("on board", substring = true).assertDoesNotExist()
     }
 
+    /** The calculator aims at 110 whatever higher Target he types: 212 to 110, less 0.80, is 2.20. */
+    @Test
+    fun aPreBolusTargetAboveThePumpsSaysThePumps() {
+        val link = open()
+        link.harmonicHold = CompletableDeferred()
+        rule.onNodeWithText("Bolus").performClick()
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
+        settle()
+        field("Target").performTextClearance()
+        field("Target").performTextInput("130")
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        rule.onNodeWithText("+ 2.20 U").assertIsDisplayed()
+        rule.onNodeWithText("target 110").assertIsDisplayed()
+        rule.onNodeWithText("target 130").assertDoesNotExist()
+    }
+
     @Test
     fun aPreBolusWaitsInItsTwoRowsAndKeepsThePumpsTarget() {
         open().harmonicHold = CompletableDeferred()

@@ -262,7 +262,8 @@ private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
     val a = h?.takeIf { it.error == null }
     val off = panels.recapCorrectionOff
     val pre = panels.recapKind == Kind.PreBolus
-    val pumpTarget = if (pre) panels.recapTarget else q.target
+    // What the pump's units aim at: Below target adds nothing for a Target above the pump's own.
+    val pumpTarget = if (pre) minOf(panels.recapTarget, q.target) else q.target
     val pumpTook = if (off) 0 else q.forBloodSugar + q.onBoard + if (pre) panels.recapBelowTarget else 0
     // One target stands under Correction; two that differ, as a pre-bolus's do, stand each in its own column.
     val oneTarget = !pre && (a?.target == null || a.target == q.target)
