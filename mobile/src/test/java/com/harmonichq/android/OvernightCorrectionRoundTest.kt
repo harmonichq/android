@@ -104,6 +104,8 @@ class OvernightCorrectionRoundTest {
     private var otherRound = false
     private var suggestionsEnded = 0
     private var correctionFactor: Double? = 40.0
+    /** The higher of the one measured and the pump's, where they differ. */
+    private var highestFactor: Double? = null
     private var basalFails = false
     private val asked = mutableListOf<String>()
 
@@ -177,7 +179,7 @@ class OvernightCorrectionRoundTest {
                 pumpClock = { HarmonicData.pumpClock(app) }, preBolusPending = { preBolus }, otherRound = { otherRound },
                 basal = { from, until -> if (basalFails) error("made up") else own.round.basal(from, until) }, correctionFactor = { correctionFactor },
             ), onScreen, { delivered },
-                preBolus = { from, until -> if (bolusesFail) error("made up") else preBoluses.any { it in from..until } }, bolusSent = { bolusSent }, basalHolds = { basalHolds }),
+                preBolus = { from, until -> if (bolusesFail) error("made up") else preBoluses.any { it in from..until } }, bolusSent = { bolusSent }, basalHolds = { basalHolds }, knownFactor = { highestFactor ?: correctionFactor }),
         ) { now }
         field(OvernightCorrectionRound::class.java, "instance").set(null, night)
     }
@@ -859,6 +861,17 @@ class OvernightCorrectionRoundTest {
         assertEquals("No reading", spoiled())
         again(); waiting(); until(at(1)); gives(); five(118); five(118); fetch()
         assertEquals("Bolus", report!!.spoiled!!.reason)
+    }
+
+    @Test
+    fun `a night is held against the higher of the factors known, and kept with it`() {
+        highestFactor = 60.0
+        waiting(); morning(); did { night.save(false) }; turns(controlIqOn = true)
+        val kept = rounds.record.value.readings(TuningSetting.CORRECTION_FACTOR).single()
+        assertEquals(listOf(true, 60.0), listOf(kept.counted, kept.correctionFactor))
+        highestFactor = 70.0 // This night too reads 47.
+        again(); waiting(); morning()
+        assertEquals("Small drop", report!!.spoiled!!.reason)
     }
 
     @Test

@@ -73,34 +73,68 @@ class OvernightCorrectionTest {
         fun factor(drop: Double, units: Double, known: Double) = OvernightCorrection.factor(Outcome.Drop(236.0, 236 - drop), units, known)
         assertNull(factor(39.0, 1.0, 45.0))
         assertNotNull(factor(40.0, 1.0, 45.0))
-        assertNull("under two thirds of what is known", factor(74.0, 2.5, 45.0))
-        assertNotNull(factor(75.0, 2.5, 45.0))
+        assertNull("under three quarters of what is known", factor(84.0, 2.5, 45.0))
+        assertNotNull(factor(85.0, 2.5, 45.0))
         assertNotNull("far more is the safe way to err", factor(200.0, 2.5, 45.0))
         assertNull(factor(60.0, 0.0, 45.0))
     }
 
-    /** What the ADR's Limits say, over the worst nights the other rules let by. Too low is the way that asks for more insulin. */
+    private fun reading(factor: Double) = Reading(ReadingSource.OVERNIGHT_CORRECTION_ROUND, TuningSetting.CORRECTION_FACTOR, factor, ReadingUnit.MGDL_PER_UNIT, 1.0, bolusAt)
+
+    /** What makes glucose rise besides, by the hours since the bolus, for sizes in mg/dL. */
+    private val rises = mapOf<String, (Double, Double) -> Double>(
+        "a steady rise, before the bolus too" to { h, size -> size / 5 * h },
+        "a steady rise from the bolus on" to { h, size -> size / 5 * h.coerceAtLeast(0.0) },
+        "a meal still digesting" to { h, size -> size * (1 - exp(-h / 1.5)) },
+        "food at the bolus" to { h, size -> size * (1 - exp(-h.coerceAtLeast(0.0) / 1.5)) },
+        "fast carbs at the bolus" to { h, size -> size * (1 - exp(-h.coerceAtLeast(0.0) / 0.75)) },
+        "food an hour after it" to { h, size -> size * (1 - exp(-(h - 1).coerceAtLeast(0.0))) },
+        "a rise at dawn" to { h, size -> size / 2 * (h - 3).coerceAtLeast(0.0) },
+    )
+
+    /** Every night of the sweep that counts, [each] with its name, the factor it read and the true one, which is the one known. */
+    private fun sweep(each: (String, Double, Double) -> Unit) {
+        for (hours in listOf(5L, 7L)) for (slower in listOf(1.0, 1.4)) for (factor in listOf(30.0, 45.0, 60.0, 80.0)) for (units in listOf(0.8, 1.2, 1.8, 2.5, 4.0)) {
+            if (units * factor !in 45.0..180.0) continue
+            for ((name, rise) in rises) for (size in 0..120 step 2) {
+                val drop = outcome(bolusAt + Duration.ofHours(hours)) { 260 - fallen(it / slower, units, factor) + rise(it, size.toDouble()) } as? Outcome.Drop ?: continue
+                each("$name of $size over $hours h at $factor and $units U, insulin $slower times as slow", OvernightCorrection.factor(drop, units, factor) ?: continue, factor)
+            }
+        }
+    }
+
+    /** The figures in the ADR's Limits. Too low is the way that asks for more insulin. */
     @Test
-    fun `no one thing wrong with a night that the other rules let by takes the factor under three quarters of the true one`() {
-        val rises = mapOf<String, (Double, Double) -> Double>(
-            "basal too low" to { h, size -> size / 10 * h },
-            "a late meal" to { h, size -> size * (1 - exp(-h / 1.5)) },
-            "a rise at dawn" to { h, size -> if (h < 4) 0.0 else size / 2 * (h - 4) },
-            "a sensor reading higher" to { h, size -> size / 7 * h },
-        )
-        for (factor in listOf(30.0, 45.0, 70.0)) for (units in listOf(1.5, 2.5, 4.0)) {
-            val fall = units * factor
-            if (fall !in 60.0..170.0) continue
-            for ((name, rise) in rises) for (size in 0..100 step 5) {
-                val drop = outcome { 250 - fallen(it, units, factor) + rise(it, size.toDouble()) } as? Outcome.Drop ?: continue
-                val read = OvernightCorrection.factor(drop, units, factor) ?: continue
-                assertTrue("$name of $size at $factor and $units U read ${read / factor}", read >= factor * 0.76)
-            }
-            // The other way: what brings glucose down besides reads high.
-            for (size in 0..10) {
-                val drop = outcome { 250 - fallen(it, units, factor) - size * it.coerceAtLeast(0.0) } as? Outcome.Drop ?: continue
-                assertTrue(OvernightCorrection.factor(drop, units, factor)!! >= factor * 0.97)
-            }
+    fun `nothing that raises glucose takes a night that counts under 75 percent of the factor known, or makes one night suggest a stronger one`() {
+        var worst = 1.0
+        var counted = 0
+        sweep { night, read, factor ->
+            counted++
+            worst = minOf(worst, read / factor)
+            assertTrue("$night read $read", read >= factor * 0.75)
+            val alone = CorrectionFactorEstimate.of(listOf(reading(read))) { null }!!.estimate
+            assertTrue("$night: $alone", alone.includes(factor))
+            CorrectionFactorEstimate.step(factor.toInt(), alone)?.let { assertTrue(night, it > factor) }
+        }
+        assertTrue("$counted nights", counted > 4_000)
+        assertEquals("the floor is what holds them", 0.75, worst, 0.005)
+    }
+
+    @Test
+    fun `the review's two nights do not count`() {
+        val fiveHours = bolusAt + Duration.ofHours(5)
+        val drift = outcome(fiveHours) { 236 - fallen(it) + 9.5 * it } as Outcome.Drop
+        assertEquals("the other rules let it by", 0.72, (drift.before - drift.after) / 2.5 / 45, 0.02)
+        assertNull(OvernightCorrection.factor(drift, 2.5, 45.0))
+        val food = outcome { 236 - fallen(it) + 33 * (1 - exp(-it.coerceAtLeast(0.0) / 1.0)) } as Outcome.Drop
+        assertNull(OvernightCorrection.factor(food, 2.5, 45.0))
+    }
+
+    @Test
+    fun `what brings glucose down besides reads high`() {
+        for (size in 0..10) {
+            val drop = outcome { 250 - fallen(it) - size * it.coerceAtLeast(0.0) } as? Outcome.Drop ?: continue
+            assertTrue(OvernightCorrection.factor(drop, 2.5, 45.0)!! >= 45 * 0.97)
         }
     }
 }

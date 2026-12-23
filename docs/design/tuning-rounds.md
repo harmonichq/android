@@ -407,7 +407,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **A temporary basal rate or stopped basal** spoils it as it does a night. (design, from (b))
   - **Not steady** at the bolus, as for the carb ratio's. (design)
   - **Not level:** a half hour over 15 mg/dL above an earlier one, or still falling faster than 10 mg/dL an hour at the end. (design)
-  - **Small drop:** under 40 mg/dL, or under two thirds of what the correction factor known then expects. Spoiled. It never drops a night for reading too high. (design; the word is new)
+  - **Small drop:** under 40 mg/dL, or under three quarters of what the higher of the measured correction factor and the pump's at that hour expects. Spoiled. It never drops a night for reading too high. (coordinator; the word is new)
   - **Its own bolus canceled, given over time or with carbs** ends the round. (design)
   - **No word that the bolus was delivered:** step 2 comes 5 minutes after it began, as in (c). (design)
   - **A bolus begun after step 1's time was up** ends the round, and it sounds. (design)
@@ -470,7 +470,7 @@ Does not exist yet:
 Unsettled: nothing. Amendments has what (c) settled.
 
 ### (d1) The overnight correction round (#225)
-Built, but for its place on Now: the offer's card and the round's with X, the report's row and its slide-up, the grey 1, and Ends round on the buttons, which Bolus does not have at step 1. Until those are, Ask to test at bedtime is left out of Correction factor's page, so nothing is offered.
+Built, but for its place on Now: the offer's card and the round's with X, the report's row and its slide-up, the grey 1, and Ends round on the buttons, which Bolus does not have at step 1. Until those are, Ask to test at bedtime is left out of Correction factor's page, so nothing is offered. Before it is, a carb-rise test must not start while this round runs: the change that gives it its place on Now adds that check.
 
 Depends on: (b), for the offer, the night and its two latest counted Test nights; and now.md.
 

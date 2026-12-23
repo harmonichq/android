@@ -56,7 +56,7 @@ class TuningRoundsLinkTest {
     fun tearDown() {
         TimeZone.setDefault(phoneZone)
         scope.coroutineContext[Job]!!.cancel()
-        for ((of, name) in listOf(HarmonicData::class.java to "pumpClock", ControlIqWatch::class.java to "instance")) of.getDeclaredField(name).apply { isAccessible = true }.set(null, null)
+        for ((of, name) in listOf(HarmonicData::class.java to "pumpClock", ControlIqWatch::class.java to "instance", TuningRounds::class.java to "instance")) of.getDeclaredField(name).apply { isAccessible = true }.set(null, null)
     }
 
     private fun sql(sql: String, vararg values: Any) = SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(app), null).use { it.execSQL(sql, values) }
@@ -103,6 +103,15 @@ class TuningRoundsLinkTest {
         assertEquals(50.0, link.state.correctionFactor!!.value, 0.0)
         assertEquals(12, link.state.tests)
         assertEquals(listOf("0-720 30 33", "720-1440 40 44"), link.state.suggestions.lines())
+    }
+
+    @Test
+    fun `an overnight correction is held against the higher of the factor measured and the pump's at that hour`() {
+        TuningRounds::class.java.getDeclaredField("instance").apply { isAccessible = true }.set(null, rounds)
+        fun highest(hour: Int) = RoundSources.highestFactor(app, LocalDate.of(2026, 1, 15).atTime(hour, 0).atZone(ZoneId.systemDefault()).toInstant())
+        assertEquals("with none measured", listOf(30.0, 40.0), listOf(highest(1), highest(23)))
+        test(3.5, hour = 9) // 35, by the 10.0 of that hour.
+        assertEquals(listOf(35.0, 40.0), listOf(highest(1), highest(23)))
     }
 
     /** A carb ratio round at 2:40 PM: 20 g and 2 units, and [change] mg/dL, worked out by [factor]. */

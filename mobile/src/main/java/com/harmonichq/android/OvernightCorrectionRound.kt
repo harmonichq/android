@@ -85,6 +85,8 @@ class OvernightCorrectionRound internal constructor(
         val bolusSent: () -> Boolean,
         /** Whether the overnight basal is known to hold from now on, in minutes from midnight, before it as less than 0. */
         val basalHolds: suspend (Int) -> Boolean,
+        /** The higher of the correction factor measured and the pump's at a time: held against the measured one alone, low nights would let lower ones by. */
+        val knownFactor: (Instant) -> Double?,
     )
 
     /**
@@ -407,7 +409,7 @@ class OvernightCorrectionRound internal constructor(
             OvernightCorrection.Outcome.NotLevel -> return spoiled(SpoiledBy.NOT_LEVEL)
             OvernightCorrection.Outcome.NoReading -> return spoiled(SpoiledBy.NO_READING)
         }
-        val known = outside.round.correctionFactor(bolus.at) ?: return spoiled(NightSpoiledBy.NO_CORRECTION_FACTOR)
+        val known = outside.knownFactor(bolus.at) ?: return spoiled(NightSpoiledBy.NO_CORRECTION_FACTOR)
         val units = OvernightCorrection.units(bolus.delivered, rounds.automatic(round.since), basal, round.since, bolus.at, until)
         val factor = OvernightCorrection.factor(drop, units, known) ?: return spoiled(NightSpoiledBy.SMALL_DROP)
         return Found(
@@ -617,6 +619,7 @@ class OvernightCorrectionRound internal constructor(
                 night.onScreen, night.delivered, CarbRatioRound.sources(app).preBolus,
                 bolusSent = { HarmonicBolus.requests(app)?.current() != null },
                 basalHolds = { from -> basalHolds(app, from) },
+                knownFactor = { at -> RoundSources.highestFactor(app, at) },
             )
         }
 

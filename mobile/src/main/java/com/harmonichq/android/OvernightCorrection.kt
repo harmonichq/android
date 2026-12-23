@@ -26,9 +26,12 @@ internal object OvernightCorrection {
     /** Falling faster than this at the end, mg/dL per hour, the insulin may not be done. */
     private const val STILL_FALLING = 10.0
     private val AT_THE_END: Duration = Duration.ofHours(1)
-    /** The least drop, mg/dL, that says anything, and the least share of what the correction factor known then expects. */
+    /**
+     * The least drop, mg/dL, that says anything, and the least share of what the correction factor known then expects. One test alone reaches 34 % either way,
+     * so with this a night's own range has that factor in it, and one night by itself never suggests a stronger one.
+     */
     private const val LEAST_DROP = 40.0
-    private const val LEAST_OF_EXPECTED = 2.0 / 3
+    private const val LEAST_OF_EXPECTED = 0.75
 
     sealed interface Outcome {
         /** From the highest glucose at the bolus or after it to the lowest, each of half an hour, mg/dL. */

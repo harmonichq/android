@@ -22,11 +22,19 @@ Status: accepted with the pull request for issue #225, 2026-12-22.
 | Not steady | ADR 221's rule for what may be eaten on, at the bolus | A rise hides some of the drop. |
 | Not level | a half hour's mean over 15 mg/dL above one before it or the bolus; or the last hour falling faster than 10 mg/dL an hour | Something else is at work, or the insulin is not done. |
 | No reading | over 30 minutes without one after the bolus, a LOW or HIGH, or either half hour not whole by ADR 224 | The lowest can be in the hole. |
-| Small drop | under 40 mg/dL, or under two thirds of what the correction factor known then expects | See below. |
+| Small drop | under 40 mg/dL, or under three quarters of what the higher of the measured correction factor and the pump's at that hour expects | See below. |
 
 **The units** are the bolus as the pump delivered it; what Control-IQ gave by itself between Start and going off; and the basal it gave above what is programmed in that time, less what it gave below. Of what came before the bolus, only the part still to act counts. Basal below what is programmed in the 2 hours before Start is taken off as well. Basal above it then is not added, and neither is the insulin on board at Start: both read high.
 
-**Small drop is the rule against what cannot be seen.** Food he does not say, or a basal need that changed that night, looks like insulin that did little. The reading is compared with the measured correction factor or, with none, the pump's. It looks one way only: a night that reads far higher still counts. The cost is that a true factor under two thirds of the known one is never found by these nights. Carb-rise tests, by day, still can.
+**Small drop is the rule against what cannot be seen.** Food he does not say, or a basal need that changed that night, looks like insulin that did little. It looks one way only: a night that reads far higher still counts.
+
+* **Three quarters,** because one test alone is ± 34 %. A night that counts then always has the factor known in its own range, so one night by itself never suggests a stronger one. The other rules let far lower nights by: food at the bolus alone can hide most of the drop and still end level.
+* **The higher of the two factors,** the measured one and the pump's at that hour. Held against the measured one alone, low nights would bring it down, and it would then let lower ones by.
+
+It costs two things:
+
+* A true factor 25 to 33 % under the known one, which two thirds would have found, is found only by carb-rise tests, by day.
+* If the pump's own factor is too high, nights that read under three quarters of it never count.
 
 **The basal has to be known to hold.** The gate is the two latest counted Test nights at the rates there are now, each with a drift of 2.5 mg/dL an hour or less either way, and every overnight rate inside the range. Those nights say nothing of hours they did not measure:
 
@@ -70,15 +78,20 @@ In the morning the pump's own record of what was programmed is held against the 
 
 ## Limits
 
-Each of these can still read too low. The examples are made up: a true factor of 45, so 2.5 U brings glucose down 112 mg/dL.
+Each of these can still read too low. The examples are made up: a true factor of 45, which is also the one known, so 2.5 U brings glucose down 112 mg/dL.
 
 * **A basal that lets glucose rise 2.5 mg/dL an hour,** which the gate lets by: 9 % too low after 2.5 U, 14 % after 1.5 U.
-* **The hours before midnight.** If he needs 0.2 U/h more than is programmed from 10:30 PM to midnight, 12 % after 2.5 U and 20 % after 1.5 U. No round measures those hours.
+* **The hours before midnight.** If he needs 0.2 U/h more than is programmed from 10:30 PM to midnight, 13 % after 2.5 U and 21 % after 1.5 U. No round measures those hours.
 * **A sensor that drifts up 20 mg/dL through the night,** likeliest in its first day: 10 % and 16 %. The app does not know at Start how old the sensor is.
-* **Several at once** add up, to 33 % below the factor known then. Past that the night is dropped.
-* **Any one cause,** at the most the rules let by, read no lower than 76 % of the true factor in the test's sweep of made-up nights. That is inside a test's own ± 34 %.
-* **Carbs he neither logs nor owns to.** 10 g that raise glucose 40 mg/dL read 36 % too low after 2.5 U and are dropped, but 22 % too low after 4 U, and count.
+* **The worst a counted night can read is 25 % below the higher factor known then,** from one cause or several. In the test's sweep of made-up nights, of 5 and 7 hours, with insulin as fast as the curve and 1.4 times slower, and glucose that rises all along, from the bolus, from food or toward dawn, the lowest that counted read 75 % of the true factor. Without the three quarters some would have read 28 % of it. So Small drop alone holds this, not the other rules.
+* **The same cause on several nights.** Two or more that agree have a narrower range. Two that each read 25 % too low, or three that each read 20 % too low, do suggest a stronger factor, by its one step of 10 %. Only a cause that comes back does this: a habit of unlogged food, or the evening hours above.
+* **Glucose drifting up at the bolus,** by less than 5 mg/dL in half an hour, passes as steady. If it goes on, a 5-hour night is dropped once it reads 25 % too low, and counts before that.
+* **Carbs he neither logs nor owns to.** Eaten at the bolus, enough to raise glucose 40 mg/dL read 35 % too low after 2.5 U and are dropped, but 22 % too low after 4 U, and count.
 * **Small drop leans one way.** Nights that read low by chance are dropped and those that read high are kept, so many nights together read a little high. That asks for less insulin.
-* **Small drop is only as good as the factor known then.** One that is already too low lets lower ones by.
+* **Small drop is only as good as the factors known then.** If the measured one and the pump's are both too low, lower nights get by.
 * **A later Test night that finds the basal wrong** does not take back an overnight correction it had let by.
 * **The low alert turned off, or the pump's sensor lost, once he sleeps** is not noticed, by the design.
+
+## Left for its place on Now
+
+**A carb-rise test can start while an overnight correction runs.** The check in `CarbRiseTest` asks only the overnight basal round. This round cannot be reached in the app until its place on Now is built, and that change will add the check. It must be there before this round is offered.

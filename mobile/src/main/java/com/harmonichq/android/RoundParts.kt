@@ -82,13 +82,18 @@ internal class RoundSources(
             return listOfNotNull(all.lastOrNull { it.at <= from }) + all.filter { it.at > from && it.at <= until }
         }
 
-        private fun correctionFactor(app: Context, at: Instant): Double? {
+        private fun correctionFactor(app: Context, at: Instant): Double? = factors(app, at) { measured, pumps -> measured ?: pumps }
+
+        /** The higher of the correction factor measured and the pump's at that time, or the one there is: what a reading that comes out low is held against. */
+        fun highestFactor(app: Context, at: Instant): Double? = factors(app, at) { measured, pumps -> listOfNotNull(measured, pumps).maxOrNull() }
+
+        private fun factors(app: Context, at: Instant, of: (Double?, Double?) -> Double?): Double? {
             val profile = AdvisorHistory.profile(app)?.profile
             val clock = HarmonicData.pumpClock(app)
             val measured = CorrectionFactorEstimate.of(TuningRounds.of(app).record.value.readings(TuningSetting.CORRECTION_FACTOR)) { then ->
                 with(AdvisorHistory) { profile?.carbRatioAt(then, clock, Instant.now()) }
             }
-            return measured.orOn(profile, at, clock, Instant.now())
+            return of(measured?.estimate?.value, null.orOn(profile, at, clock, Instant.now()))
         }
 
         private const val BASAL = 279
