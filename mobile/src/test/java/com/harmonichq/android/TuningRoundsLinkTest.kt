@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.ui.insights.SettingSuggestion
+import com.harmonichq.ui.insights.TuningState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -78,6 +79,9 @@ class TuningRoundsLinkTest {
     private fun test(rise: Double, hour: Int, source: ReadingSource = ReadingSource.CARB_RISE_TEST, minute: Int = 0, carbRatio: Double? = null) = runBlocking {
         rounds.add(Reading(source, TuningSetting.CORRECTION_FACTOR, rise, ReadingUnit.MGDL_PER_GRAM, 1.0, LocalDate.of(2026, 1, 15).atTime(hour, minute).atZone(ZoneId.systemDefault()).toInstant(), carbRatio = carbRatio))
     }
+
+    /** Those that wait for nothing he said. */
+    private val TuningState.shown get() = suggestions.filter { it.subject !in snoozes && it.subject !in done }
 
     private fun List<SettingSuggestion>.lines() = map { "${it.startMin}-${it.endMin} ${it.current.toInt()} ${it.suggested.toInt()}" }
 
@@ -177,6 +181,37 @@ class TuningRoundsLinkTest {
         repeat(20) { test(9.0, hour = 9, source = ReadingSource.RESCUE_CARBS) }
         assertNull(link.state.correctionFactor)
         assertEquals(emptyList<String>(), link.state.suggestions.lines())
+        val source = link.state.sources.single()
+        assertEquals("kept, and not counted", listOf("Rescue carbs", 20, "90", false), listOf(source.name, source.readings.size, source.value, source.counted))
+    }
+
+    @Test
+    fun `each source has its readings with their time and value, and counts once there is a test`() {
+        test(6.0, hour = 9, source = ReadingSource.RESCUE_CARBS)
+        test(4.0, hour = 8)
+        test(5.0, hour = 9, minute = 30)
+        val (tests, rescues) = link().state.sources
+        assertEquals(listOf("Carb-rise tests", "45", true), listOf(tests.name, tests.value, tests.counted)) // halfway between 40 and 50
+        assertEquals(listOf(LocalDateTime.of(2026, 1, 15, 8, 0) to 40.0, LocalDateTime.of(2026, 1, 15, 9, 30) to 50.0), tests.readings.map { it.at to it.value })
+        assertEquals("Rescue carbs" to true, rescues.name to rescues.counted)
+    }
+
+    @Test
+    fun `the fast carbs he chose are kept through a restart`() {
+        assertEquals(15, link().state.fastCarbs)
+        link().fastCarbs(20)
+        assertEquals(20, link().state.fastCarbs)
+    }
+
+    @Test
+    fun `one of several from the engine is snoozed and done here by its subject`() {
+        val link = link()
+        val (night, day) = listOf("setting:basal_rate:0:0.8>0.72", "setting:basal_rate:840:1.0>0.9")
+        link.snooze(night)
+        link.done(day)
+        assertEquals(mapOf(night to LocalDate.of(2026, 2, 3)) to setOf(day), link().state.let { it.snoozes to it.done })
+        captured("2026-01-20 08:05:00", "[[0, 0.8, 30, 10.0, 110], [720, 1.0, 40, 8.0, 110]]")
+        assertEquals(emptySet<String>(), link.state.done)
     }
 
     @Test
@@ -185,26 +220,25 @@ class TuningRoundsLinkTest {
         val link = link()
         val (night, day) = link.state.suggestions.map { it.subject }
         link.snooze(night)
-        assertEquals(listOf(day), link.state.suggestions.map { it.subject })
-        val again = link().state
-        assertEquals(listOf(night to LocalDate.of(2026, 2, 3)), again.snoozed.map { it.suggestion.subject to it.until })
+        assertEquals(listOf(day), link.state.shown.map { it.subject })
+        assertEquals(mapOf(night to LocalDate.of(2026, 2, 3)), link().state.snoozes)
         link.restore(night)
-        assertEquals(listOf(night, day), link.state.suggestions.map { it.subject })
+        assertEquals(listOf(night, day), link.state.shown.map { it.subject })
         link.snooze(night)
         now = Instant.parse("2026-02-03T20:00:00Z")
-        assertEquals(listOf(night, day), link.state.suggestions.map { it.subject })
+        assertEquals(listOf(night, day), link.state.shown.map { it.subject })
     }
 
     @Test
     fun `done waits for the pump's settings, and comes back if they have not moved`() {
         repeat(12) { test(5.0, hour = 9) }
         val link = link()
-        link.done(link.state.suggestions.first().subject)
-        assertEquals(listOf("720-1440 40 44"), link.state.suggestions.lines())
+        link.done(link.state.shown.first().subject)
+        assertEquals(listOf("720-1440 40 44"), link.state.shown.lines())
         captured("2026-01-20 08:05:00", "[[0, 0.8, 30, 10.0, 110], [720, 1.0, 40, 8.0, 110]]")
-        assertEquals(listOf("0-720 30 33", "720-1440 40 44"), link.state.suggestions.lines())
-        link.done(link.state.suggestions.first().subject)
+        assertEquals(listOf("0-720 30 33", "720-1440 40 44"), link.state.shown.lines())
+        link.done(link.state.shown.first().subject)
         captured("2026-01-20 08:10:00", "[[0, 0.8, 33, 10.0, 110], [720, 1.0, 40, 8.0, 110]]")
-        assertEquals("the next step is a new suggestion", listOf("0-720 33 36", "720-1440 40 44"), link.state.suggestions.lines())
+        assertEquals("the next step is a new suggestion", listOf("0-720 33 36", "720-1440 40 44"), link.state.shown.lines())
     }
 }

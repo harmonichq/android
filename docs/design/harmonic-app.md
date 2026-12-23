@@ -7,7 +7,7 @@ Frames: 360 x 780 dp (Samsung S22), dark theme. The pictures are the dark theme;
 ## Navigation
 - Now — live glucose and pump state; the start destination.
 - Day — one day.
-- Insights — tuning, with the setting suggestions; patterns; and changes (the website's Queue and Changes) (amended 2026-12-22, #218: [tuning.md](tuning.md)).
+- Insights — tuning, with the setting suggestions; patterns; and changes (the website's Queue and Changes) (amended 2026-12-22, #218: [tuning.md](tuning.md); 2026-12-23: [tuning-rounds.md](tuning-rounds.md)).
 - Overview — 14, 30 and 90 days.
 - Devices — the sensor and the pump, each with its state and pairing; the pump's details (#139; was Pump, pump status and pairing).
 - Settings — not a tab; an icon in the top app bar.
@@ -15,7 +15,7 @@ Frames: 360 x 780 dp (Samsung S22), dark theme. The pictures are the dark theme;
 ## Screens
 - Now — owns: live glucose (amended 2026-12-20, #124: from the pump, the sensor or Dexcom Share; tapping the reading opens the Devices tab, amended 2026-12-20, #139), insulin on board, the last bolus, the basal rate, starting and canceling a bolus, logging carbs, a running round (amended 2026-12-22, #218: [tuning.md](tuning.md)). Not here: pump details and other pump control, which live on Devices; a badge on the Devices tab says something needs him (#139).
 - Day — owns: one day's glucose, insulin and carbs, and the Lows and Rises prompts. Not here: logging carbs, which lives on Now.
-- Insights — owns: Tuning, with each setting's suggestions under its bar, and ranked patterns (amended 2026-12-22, #218: [tuning.md](tuning.md); was one ranked list of both), snoozed items, the change being watched, previous changes.
+- Insights — owns: Tuning, with each setting's suggestions under its band and a page for each setting, and ranked patterns (amended 2026-12-22, #218: [tuning.md](tuning.md); 2026-12-23: [tuning-rounds.md](tuning-rounds.md); was one ranked list of both), snoozed items, the change being watched, previous changes.
 - Overview — owns: the 14, 30 and 90 day numbers. Nothing to act on.
 - Devices — owns (#139; was Pump): where the reading came from; the sensor's link, session and pairing; the pump's alerts, insulin left, battery, Control-IQ, site and cartridge, active profile, connection and pairing. See Devices below. Read only for the pump: Connor's pump is a t:slim X2, and the app offers it remote bolus and nothing else (`sections/Actions.kt:218`). Not here: bolus, which lives on Now.
 - Settings — owns: app settings, accounts, glossary.

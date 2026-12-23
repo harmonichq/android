@@ -19,6 +19,7 @@ import com.harmonichq.ui.insights.Findings
 import com.harmonichq.ui.insights.Guidance
 import com.harmonichq.ui.insights.IcBlock
 import com.harmonichq.ui.insights.InsightsAnswers
+import com.harmonichq.ui.insights.Low
 import com.harmonichq.ui.insights.Maturing
 import com.harmonichq.ui.insights.MealRun
 import com.harmonichq.ui.insights.Night
@@ -104,12 +105,13 @@ internal object InsightsJson {
     private fun basalSlot(o: JSONObject) = BasalSlot(
         slot = o.getInt("slot"),
         current = o.getDouble("current"),
-        recommended = o.number("recommended"),
+        recommended = o.num("recommended"),
         days = o.getInt("days"),
         assertsMove = assertsMove(o),
         estimate = o.optJSONObject("estimate")?.let(::estimate),
         nightRoster = o.getJSONArray("night_roster").objects()
-            .map { Night(it.getString("date"), it.getDouble("delivered_rate")) },
+            .map { Night(it.getString("date"), it.getDouble("delivered_rate"), it.num("glucose_entry"), it.num("glucose_exit")) },
+        lows = o.optJSONArray("lows")?.objects().orEmpty().map { Low(it.getString("t"), it.getDouble("bg")) },
     )
 
     private fun icBlock(o: JSONObject) = IcBlock(
@@ -117,16 +119,15 @@ internal object InsightsJson {
         startMin = o.getInt("start_min"),
         endMin = o.getInt("end_min"),
         currentValues = o.getJSONArray("current_values").let { a -> (0 until a.length()).map(a::getDouble) },
-        recommended = o.number("recommended"),
+        recommended = o.num("recommended"),
         assertsMove = assertsMove(o),
         estimate = estimate(o.getJSONObject("estimate")),
-        countedRuns = o.getJSONArray("counted_runs").objects().map { MealRun(it.getDouble("true_ic")) },
+        countedRuns = o.getJSONArray("counted_runs").objects()
+            .map { MealRun(it.getDouble("true_ic"), it.str("t"), it.num("carbs"), it.num("start_bg"), it.num("outcome_bg")) },
     )
 
-    // An answer kept before the app served the others says nothing: it holds only those that assert a move.
+    // An answer kept before the app served something says nothing of it. Here: it holds only those that assert a move.
     private fun assertsMove(o: JSONObject) = o.optBoolean("asserts_move", true)
-
-    private fun JSONObject.number(name: String) = if (isNull(name)) null else getDouble(name)
 
     private fun estimate(o: JSONObject) = Estimate(o.getDouble("value"), o.getDouble("lo"), o.getDouble("hi"))
 

@@ -1,5 +1,6 @@
 package com.harmonichq.ui.shell
 
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -30,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.navigation.NamedNavArgument
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavGraphBuilder
@@ -38,6 +40,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.BottomBar
 import com.harmonichq.ui.components.NavRail
@@ -59,7 +62,12 @@ import com.harmonichq.ui.insights.InsightsLink
 import com.harmonichq.ui.insights.InsightsPage
 import com.harmonichq.ui.insights.PreviousPage
 import com.harmonichq.ui.insights.RoundStart
+import com.harmonichq.ui.insights.Setting
+import com.harmonichq.ui.insights.SettingPage
+import com.harmonichq.ui.insights.SettingSuggestion
 import com.harmonichq.ui.insights.SnoozedPage
+import com.harmonichq.ui.insights.Source
+import com.harmonichq.ui.insights.SourcePage
 import com.harmonichq.ui.insights.TuningLink
 import com.harmonichq.ui.insights.TuningPage
 import com.harmonichq.ui.insights.WatchedChangePage
@@ -101,6 +109,8 @@ private const val PAIR_SENSOR = "pair-sensor"
 private const val DAY_CHART = "day-chart"
 private const val WATCHED = "watched-change"
 private const val TUNING = "tuning"
+private const val SETTING = "tuning-setting/{setting}?chosen={chosen}"
+private const val SOURCE = "tuning-source/{setting}/{source}?chosen={chosen}"
 private const val PREVIOUS = "insights-previous"
 private const val SNOOZED = "insights-snoozed"
 private const val TANDEM_SOURCE = "tandem-source"
@@ -129,8 +139,8 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
  * [insights] feeds Insights; its watched card, Tuning, Previous and Snoozed each open their page, with
- * Back. [tuning] feeds Tuning with [insights], and [carbRiseTest] is Start on its correction factor, there once
- * the carb-rise test is.
+ * Back. Tuning opens a page for each setting, as a suggestion on Insights does, and that a page for each source of its readings.
+ * [tuning] feeds them with [insights], and [carbRiseTest] is Start test on the correction factor, there once the carb-rise test is.
  *
  * [rounds] feeds the carb-rise test (#221): its start panel and report, which [roundPanels] opens over everything, and the 1 on
  * Now's tab while the test waits for him. Nothing starts one until [carbRiseTest] is
@@ -187,8 +197,8 @@ fun HarmonicApp(
     HarmonicTheme {
         val entry by navController.currentBackStackEntryAsState()
         val route = entry?.destination?.route
-        // The watched change, Tuning, Previous and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
-        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in listOf(WATCHED, TUNING, PREVIOUS, SNOOZED) }
+        // The watched change, Tuning and its settings, Previous and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
+        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in listOf(WATCHED, TUNING, SETTING, SOURCE, PREVIOUS, SNOOZED) }
         // The tab on screen, the Day chart counting as Day, for the engine to compute for first.
         val shownTab = tab ?: Tab.Day.takeIf { route == DAY_CHART }
         LaunchedEffect(shownTab) { onTab(shownTab) }
@@ -235,6 +245,7 @@ fun HarmonicApp(
                                         Tab.Insights -> InsightsPage(
                                             insights, tuning, onSettings, onWatched = { navController.navigate(WATCHED) },
                                             onTuning = { navController.navigate(TUNING) },
+                                            onSetting = { setting, suggestion -> navController.navigate(settingRoute(setting, suggestion)) },
                                             onPrevious = { navController.navigate(PREVIOUS) }, onSnoozed = { navController.navigate(SNOOZED) },
                                         )
                                         else -> TabPage(t, onSettings)
@@ -330,7 +341,23 @@ fun HarmonicApp(
                             page(WATCHED) {
                                 WatchedChangePage(insights, onBack = { navController.popBackStack() }, onEnd = insights::endTrial)
                             }
-                            page(TUNING) { TuningPage(insights, tuning, carbRiseTest, onBack = { navController.popBackStack() }) }
+                            // The test's start panel opens on the grams he keeps for it.
+                            val startTest = carbRiseTest?.let { RoundStart(it.enabled) { it.open(); roundPanels.grams = tuning.state.fastCarbs } }
+                            page(TUNING) {
+                                TuningPage(insights, tuning, startTest, onSetting = { navController.navigate(settingRoute(it)) }, onBack = { navController.popBackStack() })
+                            }
+                            page(SETTING, chosen) { entry ->
+                                val setting = entry.setting
+                                SettingPage(
+                                    setting, entry.arguments?.getString("chosen"), insights, tuning, startTest,
+                                    onSource = { source, suggestion -> navController.navigate(sourceRoute(setting, source, suggestion)) },
+                                    onBack = { navController.popBackStack() },
+                                )
+                            }
+                            page(SOURCE, chosen) { entry ->
+                                val name = entry.arguments?.getString("source").orEmpty()
+                                SourcePage(entry.setting, name, entry.arguments?.getString("chosen"), insights, tuning, onBack = { navController.popBackStack() })
+                            }
                             page(PREVIOUS) { PreviousPage(insights, onBack = { navController.popBackStack() }) }
                             page(SNOOZED) { SnoozedPage(insights, tuning, onBack = { navController.popBackStack() }) }
                             page(GLOSSARY) {
@@ -358,15 +385,25 @@ private fun NavHostController.selectTab(tab: Tab) = navigate(tab.name) {
 }
 
 /** A destination, drawn on the canvas so a page sliding over another hides it. */
-private fun NavGraphBuilder.page(route: String, content: @Composable () -> Unit) = composable(route) {
-    Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { content() }
+private fun NavGraphBuilder.page(route: String, arguments: List<NamedNavArgument> = emptyList(), content: @Composable (NavBackStackEntry) -> Unit) = composable(route, arguments) {
+    Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { content(it) }
 }
+
+/** The suggestion a setting's page opens on, or a source's readings are for; none is the first there is. */
+private val chosen = listOf(navArgument("chosen") { nullable = true })
+
+private fun asked(s: SettingSuggestion?) = if (s == null) "" else "?chosen=${Uri.encode(s.subject)}"
+private fun settingRoute(setting: Setting, suggestion: SettingSuggestion? = null) = "tuning-setting/${setting.name}${asked(suggestion)}"
+private fun sourceRoute(setting: Setting, source: Source, suggestion: SettingSuggestion?) = "tuning-source/${setting.name}/${Uri.encode(source.name)}${asked(suggestion)}"
+private val NavBackStackEntry.setting get() = Setting.valueOf(arguments?.getString("setting")!!)
 
 /** Where a page sits: the tab it belongs to (null for one of no tab, such as Settings) and how deep it is. */
 private class Place(val tab: Tab?, val depth: Int)
 
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
     WATCHED, TUNING, PREVIOUS, SNOOZED -> Place(Tab.Insights, 1)
+    SETTING -> Place(Tab.Insights, 2)
+    SOURCE -> Place(Tab.Insights, 3)
     DAY_CHART -> Place(Tab.Day, 1)
     FORECAST -> Place(Tab.Now, 1)
     BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)

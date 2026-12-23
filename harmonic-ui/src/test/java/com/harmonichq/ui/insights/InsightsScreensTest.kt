@@ -35,9 +35,12 @@ class InsightsScreensTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private fun open(link: FakeInsights) {
-        rule.setContent { HarmonicApp(insights = link) }
+        rule.setContent { HarmonicApp(insights = link, tuning = FakeTuning()) }
         rule.onNodeWithContentDescription("Insights").performClick()
     }
+
+    /** Down the list to what has [text]. */
+    private fun to(text: String) = rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text, substring = true) or hasAnyDescendant(hasText(text, substring = true)))
 
     @Test
     fun thePatternsFollowTheEnginesOrderAndLeaveOutWhatItDidNotQueue() {
@@ -49,7 +52,9 @@ class InsightsScreensTest {
     @Test
     fun theFirstPatternIsOpenAndARowOpensInItsPlace() {
         open(FakeInsights(Made.patternFirst))
+        to("43 of 137 meals")
         rule.onNodeWithText("43 of 137 meals").assertExists()
+        to("Lows after meals")
         rule.onNodeWithText("Lows after meals").performClick()
         // The open one closes to its row; the tapped one shows its chart.
         rule.onNodeWithContentDescription("Lows after meals, against Typical").assertExists()
@@ -62,6 +67,7 @@ class InsightsScreensTest {
     fun aRowPrintsThePeakLevelWithItsRiseOverTypical() {
         open(FakeInsights(Made.patternFirst))
         // Highs after treating lows peaks at 247, 83 over Typical's 164.
+        to("Lows after meals")
         rule.onNodeWithText("247").assertExists()
         rule.onNodeWithText("▲ 83").assertExists()
         rule.onNodeWithText("▼ 68").assertExists()
@@ -107,8 +113,9 @@ class InsightsScreensTest {
         open(link)
         rule.waitForIdle()
         assertTrue(link.refreshes > 0)
-        rule.onNodeWithText("Highs after meals").assertExists()
+        to("Highs after meals")
         link.answers = Made.settingFirst
+        to("Tuning")
         rule.onNodeWithText("Done").assertExists()
     }
 
@@ -116,6 +123,7 @@ class InsightsScreensTest {
     fun swipingAPatternLeftSnoozesItAndUndoRestoresIt() {
         val link = FakeInsights(Made.patternFirst)
         open(link)
+        to("Lows after meals")
         rule.onNodeWithText("Lows after meals").performTouchInput { swipeLeft() }
         rule.waitForIdle()
         assertEquals(listOf("snooze pattern:lows_after_meals"), link.writes)
@@ -131,6 +139,7 @@ class InsightsScreensTest {
     fun snoozeIsAnActionForAScreenReader() {
         val link = FakeInsights(Made.patternFirst)
         open(link)
+        to("Lows after meals")
         rule.onNode(hasText("Lows after meals").and(hasClickAction())).assertExists()
         rule.onAllNodes(hasAnyDescendant(hasText("Lows after meals")).and(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions)))
             .onFirst().performCustomAccessibilityActionWithLabel("Snooze")

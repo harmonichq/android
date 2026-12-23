@@ -1,13 +1,16 @@
 package com.harmonichq.ui.insights
 
 import com.harmonichq.ui.pump.ProfileSegment
+import com.harmonichq.ui.tuning.FAST_CARBS
+import java.time.LocalDate
 
 /**
- * What Tuning shows that the engine does not know: the pump's programmed settings and the correction
- * factor the tuning rounds measured, with its suggestions (docs/design/tuning.md). [state] is read during
- * composition, so an implementation backs it with Compose state.
+ * What Tuning shows that the engine does not know: the pump's programmed settings, the correction
+ * factor the tuning rounds measured, with its suggestions, and what he chose for the tests
+ * (docs/design/tuning-rounds.md). [state] is read during composition, so an implementation backs it with Compose state.
  *
- * Snooze, restore and done are of one of [TuningState]'s own suggestions, by its subject, and mean what they
+ * Snooze, restore and done are of a suggestion by its subject: one of [TuningState]'s own, or one of several
+ * the engine has for a setting, which it can only take an answer to all at once. They mean what they
  * do for the engine's ([InsightsLink]): each shows in [state] the moment it is made, and changes nothing on the pump.
  */
 interface TuningLink {
@@ -17,27 +20,37 @@ interface TuningLink {
     fun restore(subject: String)
     fun done(subject: String)
 
-    /** No rounds and no pump: three empty bars. */
+    /** Keeps the [grams] a carb-rise test's start panel opens on. */
+    fun fastCarbs(grams: Int)
+
+    /** No rounds and no pump: nothing measured. */
     object None : TuningLink {
         override val state = TuningState()
         override fun snooze(subject: String) {}
         override fun restore(subject: String) {}
         override fun done(subject: String) {}
+        override fun fastCarbs(grams: Int) {}
     }
 }
 
 /**
  * [programmed] is the active profile, empty until it is known. [correctionFactor] is what the rounds
- * measured, from so many [tests]; null until one has counted. [suggestions] are for the profile segments
- * outside its range, in the day's order.
+ * measured, from so many [tests]; null until one has counted. [sources] are the readings kept for it, weak ones too.
+ * [suggestions] are for the profile segments outside its range, in the day's order, whatever he has said of them.
+ *
+ * [snoozes] and [done] are what he has said of any suggestion here, by its subject: until when, and those that
+ * wait for the pump's settings to be read again. [fastCarbs] is the grams a carb-rise test's start panel opens on.
  */
 data class TuningState(
     val programmed: List<ProfileSegment> = emptyList(),
     val correctionFactor: Estimate? = null,
     val tests: Int = 0,
+    val sources: List<Source> = emptyList(),
     val suggestions: List<SettingSuggestion> = emptyList(),
-    val snoozed: List<SnoozedSuggestion> = emptyList(),
+    val snoozes: Map<String, LocalDate> = emptyMap(),
+    val done: Set<String> = emptySet(),
+    val fastCarbs: Int = FAST_CARBS.first(),
 )
 
-/** Start on a setting's card: [open] opens its round's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */
+/** Start test on the correction factor: [open] opens the carb-rise test's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */
 class RoundStart(val enabled: Boolean, val open: () -> Unit)

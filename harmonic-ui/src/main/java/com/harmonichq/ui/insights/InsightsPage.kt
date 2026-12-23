@@ -79,8 +79,8 @@ private val BarColor = Color(0xFF3A342F)
 
 /**
  * Insights: the change being watched as a card at the top (gone when nothing is watched); Tuning,
- * the three settings with their bars and their suggestions ([TuningCard]), which opens its page by
- * [onTuning]; Patterns, in the engine's order, the first open; then Previous and Snoozed, each shown
+ * the three settings with their bands and their suggestions ([TuningCard]), which opens its page by
+ * [onTuning], and a suggestion's setting with it chosen by [onSetting]; Patterns, in the engine's order, the first open; then Previous and Snoozed, each shown
  * when it has something. Tapping a pattern opens it in its place and closes the one open; the open
  * card's chevron closes it. Swiping one, or a setting's suggestion, left snoozes it, and a bar above
  * the tab bar reads "Snoozed until" its date with Undo. Tapping the watched card calls [onWatched];
@@ -97,6 +97,7 @@ fun InsightsPage(
     onSettings: () -> Unit,
     onWatched: () -> Unit,
     onTuning: () -> Unit,
+    onSetting: (Setting, SettingSuggestion) -> Unit = { _, _ -> },
     onPrevious: () -> Unit = {},
     onSnoozed: () -> Unit = {},
 ) {
@@ -106,30 +107,15 @@ fun InsightsPage(
     }
     val model = link.answers?.let(InsightsModel::of)
     val settings = tuning(model, tuning.state)
-    val snoozed = model?.snoozed.orEmpty() + tuning.state.snoozed
-    // The setting suggestion open, if any.
-    var line by rememberSaveable { mutableStateOf<String?>(null) }
     // The pattern open, the first when he has opened nothing, or none once he closed it.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var closed by rememberSaveable { mutableStateOf(false) }
-    // The subject just snoozed, while its bar shows.
-    var justSnoozed by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(justSnoozed) {
-        if (justSnoozed != null) {
-            delay(BAR_MS)
-            justSnoozed = null
-        }
-    }
-    Box(Modifier.fillMaxSize()) {
+    val snoozed = snoozed(model, tuning.state)
+    WithUndo(link, tuning, snoozed) { snooze ->
         Column(Modifier.fillMaxSize()) {
             TopBar("Insights", onSettings, updating = model != null && link.updating)
             val tuningCard = @Composable {
-                TuningCard(
-                    settings, line, onOpen = { line = it }, onPage = onTuning,
-                    onSnooze = { snooze(it, link, tuning); justSnoozed = it },
-                    onDone = { if (tuning.owns(it)) tuning.done(it) else link.done(it) },
-                    Modifier.padding(top = 4.dp),
-                )
+                TuningCard(settings, onTuning, onSetting, snooze, onDone = { done(it, link, tuning) }, Modifier.padding(top = 4.dp))
             }
             if (model == null) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
@@ -153,7 +139,7 @@ fun InsightsPage(
                     Text("Patterns", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
                 }
                 items(model.patterns, key = { it.subject }) { p ->
-                    SnoozeSwipe(onSnooze = { link.snooze(p.subject); justSnoozed = p.subject }) {
+                    SnoozeSwipe(onSnooze = { snooze(p) }) {
                         if (p.subject == open) PatternCard(p) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
                     }
                 }
@@ -165,20 +151,41 @@ fun InsightsPage(
                 }
             }
         }
-        val until = snoozed.firstOrNull { it.suggestion.subject == justSnoozed }?.until
-        if (justSnoozed != null && until != null) {
-            val subject = justSnoozed!!
-            SnoozedBar(until, onUndo = { restore(subject, link, tuning); justSnoozed = null }, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+/**
+ * [content] under the bar that says until when a suggestion was snoozed, with Undo, for a while after [content] snoozes one
+ * by what it is given. [snoozed] is every suggestion set aside.
+ */
+@Composable
+internal fun WithUndo(link: InsightsLink, tuning: TuningLink, snoozed: List<SnoozedSuggestion>, content: @Composable ((Suggestion) -> Unit) -> Unit) {
+    var just by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(just) {
+        if (just != null) {
+            delay(BAR_MS)
+            just = null
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        content { s ->
+            s.engineSubject?.let(link::snooze) ?: tuning.snooze(s.subject)
+            just = s.subject
+        }
+        snoozed.firstOrNull { it.suggestion.subject == just }?.let {
+            SnoozedBar(it.until, onUndo = { restore(it.suggestion, link, tuning); just = null }, Modifier.align(Alignment.BottomCenter))
         }
     }
 }
 
-/** Whose a suggestion is: the rounds', or else the engine's. */
-private fun TuningLink.owns(subject: String) = (state.suggestions + state.snoozed.map { it.suggestion }).any { it.subject == subject }
+/** What the engine knows a suggestion by, when an answer to it is the engine's to keep. */
+private val Suggestion.engineSubject get() = if (this is SettingSuggestion) engine else subject
 
-private fun snooze(subject: String, link: InsightsLink, tuning: TuningLink) = if (tuning.owns(subject)) tuning.snooze(subject) else link.snooze(subject)
+/** Whoever keeps the snooze takes it back: one the phone keeps can since have become the setting's only suggestion. */
+private fun restore(s: Suggestion, link: InsightsLink, tuning: TuningLink) =
+    if (s.subject in tuning.state.snoozes) tuning.restore(s.subject) else link.restore(s.engineSubject ?: s.subject)
 
-private fun restore(subject: String, link: InsightsLink, tuning: TuningLink) = if (tuning.owns(subject)) tuning.restore(subject) else link.restore(subject)
+internal fun done(s: SettingSuggestion, link: InsightsLink, tuning: TuningLink) = s.engine?.let(link::done) ?: tuning.done(s.subject)
 
 /** How long the snooze bar stays. */
 private const val BAR_MS = 6_000L
@@ -232,7 +239,7 @@ private fun named(title: String, hours: String?) = buildAnnotatedString {
 
 /** "1.80 → 1.44 U/h": the old value and the arrow in meta, the new one in ink. */
 @Composable
-internal fun Arrowed(before: Double, after: Double, decimals: Int, units: String, size: TextUnit, unitSize: TextUnit = 17.sp) {
+private fun Arrowed(before: Double, after: Double, decimals: Int, units: String, size: TextUnit, unitSize: TextUnit = 17.sp) {
     Text(
         buildAnnotatedString {
             withStyle(SpanStyle(color = HarmonicColors.Meta, fontWeight = FontWeight.Normal)) { append(format(before, decimals)) }
@@ -246,7 +253,7 @@ internal fun Arrowed(before: Double, after: Double, decimals: Int, units: String
 
 /** The chevron at a card's or row's right: down on a closed row, up on an open card. */
 @Composable
-internal fun Chevron(up: Boolean, onClick: (() -> Unit)? = null) {
+private fun Chevron(up: Boolean, onClick: (() -> Unit)? = null) {
     val icon = @Composable {
         Icon(Down, contentDescription = if (up) "Close" else null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp).rotate(if (up) 180f else 0f))
     }
@@ -384,14 +391,6 @@ private fun PatternCard(p: PatternSuggestion, onClose: () -> Unit) {
     }
 }
 
-@Composable
-internal fun Cell(name: String, value: String) {
-    Column {
-        Text(name, style = HarmonicType.Label)
-        Text(value, style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 2.dp))
-    }
-}
-
 // --- The watched change -------------------------------------------------------
 
 /**
@@ -504,7 +503,7 @@ fun PreviousPage(link: InsightsLink, onBack: () -> Unit) {
 @Composable
 fun SnoozedPage(link: InsightsLink, tuning: TuningLink, onBack: () -> Unit) {
     val model = link.answers?.let(InsightsModel::of)
-    val rows = model?.snoozed.orEmpty() + tuning.state.snoozed
+    val rows = snoozed(model, tuning.state)
     val none = model != null && rows.isEmpty()
     LaunchedEffect(none) { if (none) onBack() }
     Column(Modifier.fillMaxSize()) {
@@ -518,7 +517,7 @@ fun SnoozedPage(link: InsightsLink, tuning: TuningLink, onBack: () -> Unit) {
                             Text(named(t.title, (t as? SettingSuggestion)?.hours), style = HarmonicType.Body.copy(fontWeight = FontWeight.Medium), maxLines = 1)
                             Text("Until ${day(s.until)}", style = HarmonicType.Label.copy(fontSize = 13.sp), modifier = Modifier.padding(top = 2.dp))
                         }
-                        TextButton(onClick = { restore(s.suggestion.subject, link, tuning) }, modifier = Modifier.height(48.dp)) {
+                        TextButton(onClick = { restore(s.suggestion, link, tuning) }, modifier = Modifier.height(48.dp)) {
                             Text("Restore", style = HarmonicType.Secondary.copy(color = HarmonicColors.Primary, fontWeight = FontWeight.SemiBold))
                         }
                     }

@@ -375,6 +375,8 @@ Four work packages, the fourth in two parts that do not depend on each other. Ea
 - (b), (c) and (d1) change Now, so now.md takes up "Needed in now.md" before the first of them.
 
 ### (a) The band, and a page for each setting
+Built, but for the band in the report and the whole range before and after a test that it needs. The bedtime switches and Carb ratio's Start test are left out, as said below.
+
 Replaces shipped screens: the Tuning page, Insights' Tuning card and the report's bar. No new round.
 
 Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime until (b) on Overnight basal and until (d1) on Correction factor, Start test on Carb ratio until (c). Correction factor's Start test is there when #221 gives it one.

@@ -34,11 +34,7 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
         /** Null until a round has given a reading. A rise per gram is taken times the carb ratio kept with it, or else the one [ratioAt] its time, and left out when neither is known. */
         fun of(readings: List<Reading>, ratioAt: (Instant) -> Double?): CorrectionFactorEstimate? {
             val all = readings.filter { it.setting == TuningSetting.CORRECTION_FACTOR && it.counted }.mapNotNull { r ->
-                val value = when (r.unit) {
-                    ReadingUnit.MGDL_PER_UNIT -> r.value
-                    ReadingUnit.MGDL_PER_GRAM -> (r.carbRatio ?: ratioAt(r.at))?.let { it * r.value }
-                    ReadingUnit.GRAMS_PER_UNIT, ReadingUnit.MGDL_PER_HOUR -> null
-                } ?: return@mapNotNull null
+                val value = value(r, ratioAt) ?: return@mapNotNull null
                 val round = r.source in ROUNDS
                 Counted(value, min(r.weight, if (round) 1.0 else WEAK), round)
             }.filter { it.value > 0 && it.weight > 0 }
@@ -57,6 +53,13 @@ internal class CorrectionFactorEstimate private constructor(val estimate: Estima
             val off = max(off(counted, ONE_TEST_OFF_BY * middle), off(rounds, 0.0))
             // The pump holds whole numbers. Rounded outward, the range on screen is the one judged by, and never narrower.
             return CorrectionFactorEstimate(Estimate(middle, max(0.0, floor(middle - off)), ceil(middle + off), margin = off / middle * 100), rounds.map { it.value })
+        }
+
+        /** What [r] alone makes the correction factor, or null when that is not known. */
+        fun value(r: Reading, ratioAt: (Instant) -> Double?): Double? = when (r.unit) {
+            ReadingUnit.MGDL_PER_UNIT -> r.value
+            ReadingUnit.MGDL_PER_GRAM -> (r.carbRatio ?: ratioAt(r.at))?.let { it * r.value }
+            ReadingUnit.GRAMS_PER_UNIT, ReadingUnit.MGDL_PER_HOUR -> null
         }
 
         /** The value with half the weight on each side of it; halfway between two that share the middle. */

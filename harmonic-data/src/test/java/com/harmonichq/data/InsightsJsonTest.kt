@@ -1,6 +1,7 @@
 package com.harmonichq.data
 
 import com.harmonichq.ui.insights.InsightsModel
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -22,14 +23,15 @@ class InsightsJsonTest {
     @Test
     fun theEnginesQueueIsASettingsSuggestionAndAPattern() {
         assertEquals(listOf("pattern:highs_after_treating_lows"), model.patterns.map { it.subject })
-        assertNull(model.carbRatio.suggestion)
-        val basal = model.basal.suggestion!!
+        assertTrue(model.carbRatio.suggestions.isEmpty())
+        val basal = model.basal.suggestions.single()
         assertEquals(180 to 240, basal.startMin to basal.endMin)
         assertEquals(0.6 to 0.48, basal.current to basal.suggested)
-        assertEquals(30, basal.count)
-        val night = model.basal.parts.first()
-        assertEquals(false to 0.6, night.assertsMove to night.estimate!!.value)
-        assertEquals(listOf(16 to false), model.carbRatio.parts.map { it.seen.size to it.assertsMove })
+        assertEquals("setting:basal_rate:180:0.6>0.48" to "setting:basal_rate", basal.subject to basal.engine)
+        assertEquals(30, basal.sources.single().readings.size)
+        assertEquals(0.6, model.basal.parts.first().estimate!!.value, 0.0)
+        val meal = model.carbRatio.parts.single().readings.also { assertEquals(16, it.size) }.first()
+        assertTrue(meal.at != null && meal.grams != null && meal.from != null && meal.to != null)
         val pattern = model.patterns.single()
         assertNotNull(pattern.count)
         assertEquals(1 to 5, pattern.count!!.count to pattern.count!!.denominator)
@@ -41,11 +43,24 @@ class InsightsJsonTest {
         val served = JSONObject(File(dir, "insights.json").readText())
         val slots = served.getJSONObject("analyze").getJSONArray("basal")
         (0 until slots.length()).map(slots::getJSONObject).filter { it.getBoolean("asserts_move") }
-            .forEach { it.put("estimate", JSONObject.NULL).put("days", 0) }
-        val basal = InsightsModel.of(InsightsJson.read(served).answers).basal.suggestion!!
+            .forEach { it.put("estimate", JSONObject.NULL).put("days", 0).put("lows", JSONArray("""[{"t": "2024-06-20T03:10:00", "bg": 58}]""")) }
+        val basal = InsightsModel.of(InsightsJson.read(served).answers).basal.suggestions.single()
         assertEquals(180 to 240, basal.startMin to basal.endMin)
         assertEquals(0.6 to 0.48, basal.current to basal.suggested)
         assertNull(basal.estimate)
+        assertEquals("Lows" to listOf(58.0), basal.sources.single().let { it.name to it.readings.map { r -> r.value } }) // two half hours, one night
+    }
+
+    @Test
+    fun anAnswerKeptBeforeReadingsWereServedIsStillRead() {
+        val kept = JSONObject(File(dir, "insights.json").readText())
+        val analyze = kept.getJSONObject("analyze")
+        fun each(of: JSONArray, change: (JSONObject) -> Unit) = (0 until of.length()).map(of::getJSONObject).forEach(change)
+        each(analyze.getJSONArray("basal")) { s -> s.remove("lows"); each(s.getJSONArray("night_roster")) { it.remove("glucose_entry"); it.remove("glucose_exit") } }
+        each(analyze.getJSONArray("ic_blocks")) { b -> each(b.getJSONArray("counted_runs")) { r -> listOf("t", "carbs", "start_bg", "outcome_bg").forEach(r::remove) } }
+        val old = InsightsModel.of(InsightsJson.read(kept).answers)
+        assertEquals(model.carbRatio.parts.single().readings.map { it.value }, old.carbRatio.parts.single().readings.map { it.value })
+        assertNull(old.carbRatio.parts.single().readings.first().made)
     }
 
     @Test

@@ -698,6 +698,15 @@ class Server(Folder):
         self.assertEqual((False, [10.0], 16), (block["asserts_move"], block["current_values"], len(block["counted_runs"])))
         self.assertLess(block["estimate"]["hi"], 10.0)
 
+    def test_insights_serves_what_each_night_and_meal_was_made_of(self):
+        analyze = json.loads(server.read(self.store()))["analyze"]
+        night = analyze["basal"][0]["night_roster"][0]
+        self.assertEqual({"date", "delivered_rate", "glucose_entry", "glucose_exit"}, set(night))
+        meal = analyze["ic_blocks"][0]["counted_runs"][0]
+        self.assertEqual({"t", "true_ic", "carbs", "start_bg", "outcome_bg"}, set(meal))
+        self.assertGreater(meal["carbs"], 0)
+        self.assertEqual([], [low for s in analyze["basal"] for low in s["lows"]])  # every move has an estimate to rest on
+
     def analyzed(self, change):
         """What Insights is served of the engine's analysis once ``change`` has edited it."""
         call = server._call
@@ -719,11 +728,13 @@ class Server(Folder):
             for slot, nights in ((8, 0), (9, 1)):
                 b = analysis["basal"][slot]
                 value = 0.4 if nights else None
+                b["evidence"]["harm"] = {"lows": [{"t": "2024-06-20T04:10:00", "bg": 58, "iob_u": 0.1}]}
                 b.update(recommended=0.48, asserts_move=True, direction="lower", days=nights,
                          estimate={**b["estimate"], "value": value, "lo": value, "hi": value, "n": nights, "wide": True})
         slots = {s["slot"]: s for s in self.analyzed(lows)["basal"]}
         self.assertEqual([(True, 0.48, 0, None), (True, 0.48, 1, None)],
                          [(s["asserts_move"], s["recommended"], s["days"], s["estimate"]) for s in (slots[8], slots[9])])
+        self.assertEqual([{"t": "2024-06-20T04:10:00", "bg": 58}], slots[8]["lows"])
         self.assertNotIn(10, slots)  # no nights, and no move
 
     def test_a_part_with_fewer_than_three_nights_or_meal_runs_has_no_estimate(self):
