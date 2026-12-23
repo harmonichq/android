@@ -39,7 +39,7 @@ interface TuningLink {
 
 /**
  * [programmed] is the active profile, empty until it is known. [correctionFactor] is what the rounds
- * measured, from so many [tests]; null until one has counted. [sources] are the readings kept for it, weak ones too.
+ * measured; null until one has counted. [sources] are the readings kept for it, weak ones too.
  * [factorWithoutNights] is the same with the overnight corrections left out, which the other settings go by. [strongerWaits] is when, from one minute of the day to another, [correctionFactor] steps to a stronger factor than [suggestions] has.
  * [suggestions] are for the profile segments outside its range, in the day's order, whatever he has said of them.
  *
@@ -54,7 +54,6 @@ interface TuningLink {
 data class TuningState(
     val programmed: List<ProfileSegment> = emptyList(),
     val correctionFactor: Estimate? = null,
-    val tests: Int = 0,
     val sources: List<Source> = emptyList(),
     val suggestions: List<SettingSuggestion> = emptyList(),
     val snoozes: Map<String, LocalDate> = emptyMap(),

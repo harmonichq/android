@@ -1,6 +1,7 @@
 package com.harmonichq.ui.insights
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -238,6 +239,17 @@ class InsightsScreensTest {
         rule.onNodeWithContentDescription("Now").assertIsSelected()
         rule.onNodeWithContentDescription("Insights").performClick()
         rule.onNodeWithText("Tuning").assertIsSelected()
+    }
+
+    @Test
+    fun theTabIsKeptWhenThePhoneIsTurnedAndWhenAndroidRestoresTheApp() {
+        val saved = StateRestorationTester(rule)
+        saved.setContent { HarmonicApp(insights = FakeInsights(Made.settingFirst), tuning = FakeTuning()) }
+        rule.onNodeWithContentDescription("Insights").performClick()
+        toTuning()
+        saved.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText("Tuning").assertIsSelected()
+        rule.onNodeWithText("Overnight basal").assertExists()
     }
 
     @Test

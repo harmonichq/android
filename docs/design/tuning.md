@@ -41,7 +41,7 @@ Connor's change, 2026-12-23: "Amendments" has his words. It replaces the two sec
 - **Each tab ends with its own Snoozed:** patterns under Patterns, settings' suggestions under Tuning.
 - **The Tuning page is gone,** with the title and chevron that opened it. Start test is on each setting's page only.
 - **It opens on Patterns.** Suggestions can stand for days, so opening on Tuning for them would keep Patterns out of sight. While Patterns is shown the Tuning tab has a grey count instead, of the suggestions there and a round's report he has not answered. A screen reader reads "Tuning, 4 waiting".
-- **The tab is kept** while the app runs, and Back from a setting, the watched change, Previous or Snoozed returns to the tab he left. A fresh start opens on Patterns.
+- **The tab is kept** while the app runs, when the phone is turned, and when Android closes the app in the background and restores it. Back from a setting, the watched change, Previous or Snoozed returns to the tab he left. A fresh start opens on Patterns.
 - **The bottom bar still says Insights,** with its light bulb. The five tabs do not change.
 - **A running round and its report stay on Now,** and so do the rounds' notifications: they ask something of him there, and none of them opens Tuning. (design)
 - **Before the first answers:** Tuning has its three settings over the ring; Patterns has the ring alone, or "No data" when nothing is being worked out. With answers and no patterns, Patterns reads "None". (design)
