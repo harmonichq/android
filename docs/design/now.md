@@ -58,8 +58,8 @@ Rules carried over, because they are about safety and not layout:
    - Nothing asked or under way: the quiet card, only when an answer says so and he is not low or heading there. The answer must come from a reading that could be used, with carbs worked out: not one the pump rejected, a sensor error, an old one, or one of a stretch that has not changed at all. Otherwise the slot is empty.
    - The quiet card is filled like the others, with no button and no tap: a small green tick and "Nothing needed" at its top left, and under it three columns with thin dividers, each a label, a figure with its unit, and a detail. They are of one width until one's words need more.
      - "Forecast low": the chart's Lowest in mg/dL; "in 45 min" from now, or "now".
-     - "Needed": 0 U; the header's insulin On board, "2.45 U on board".
-     - "Last bolus": the delivery track's latest bolus alone, not its mark's total; "25 min ago".
+     - "Needed": 0 U; the header's insulin On board, "2.45 U on board", or no detail while that is not known.
+     - "Last bolus": the latest bolus, also when it is before the chart's hours, alone and not its mark's total; "25 min ago".
      - A figure that is not known reads "–", with no detail.
      - With large text the labels and details are cut short, never a figure or its unit.
      - While "Pre-bolus ended" stands, only the top line does.
@@ -123,4 +123,4 @@ Behavior, not layout.
 - 2026-12-22 Connor, shown `quiet4.png`: "I like the placement of the word nothing needed on ... C2, but I like the three column aspect of C1. Sentences are definitely out of the question."
 - 2026-12-22 Connor, shown `quiet5.png`: "Yeah, okay, but we can't use a new word for insulin on board." It reads "on board", not "acting".
 - 2026-12-22 The coordinator's calls, not Connor's: "–" for a figure that is not known; no quiet card when the app cannot know that nothing is needed.
-- 2026-12-22 The builder's calls, not Connor's: "in 45 min" counts from now, not from the reading; an insulin on board that is not known makes "Needed" read "–"; the ages past an hour in the Devices tab's words, "4 hours ago"; only the top line over "Pre-bolus ended".
+- 2026-12-22 The builder's calls, not Connor's: "in 45 min" counts from now, not from the reading; "Needed" stays 0 U while insulin on board is not known, and only its detail goes; the ages past an hour in the Devices tab's words, "4 hours ago"; only the top line over "Pre-bolus ended".

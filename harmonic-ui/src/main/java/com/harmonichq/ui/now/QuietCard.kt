@@ -33,7 +33,7 @@ private class Why(val label: String, val figure: String?, val unit: String, val 
 
 /**
  * The slot while nothing is needed (docs/design/now.md): that, and why, in three columns. Each figure is one the
- * rest of Now shows: the chart's Lowest, the header's On board and the track's latest bolus. Without [why], while
+ * rest of Now shows: the chart's Lowest, the header's On board and the latest bolus. Without [why], while
  * "Pre-bolus ended" takes the room, only the line that says so stands.
  */
 @Composable
@@ -41,7 +41,7 @@ internal fun QuietCard(model: NowModel, why: Boolean) {
     val last = model.boluses.lastOrNull()
     val reasons = listOf(
         Why("Forecast low", (model.ahead as? Ahead.Lowest)?.let { mgdlText(it.mgdl) }, "mg/dL", model.lowestIn),
-        Why("Needed", model.onBoard?.let { "0" }, "U", "${model.onBoard} U on board"),
+        Why("Needed", "0", "U", model.onBoard?.let { "$it U on board" }),
         Why("Last bolus", last?.let { NowModel.thousandths(it.milliunits) }, "U", model.lastBolusAgo),
     )
     val says = (listOf("Nothing needed") + reasons.map { it.said }).joinToString(". ")

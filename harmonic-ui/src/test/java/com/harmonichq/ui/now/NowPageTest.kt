@@ -1092,9 +1092,18 @@ class NowPageTest {
         rule.onNode(hasText("Nothing needed") and hasText("ago", substring = true)).assertDoesNotExist()
         pump.status = connected(onBoard = null)
         rule.waitForIdle()
-        quietCard("Nothing needed. Forecast low 104 mg/dL, in 117 min. Needed not known. Last bolus 3.15 U, 40 min ago")
-        rule.onNode(hasText("Nothing needed") and hasText("–")).assertIsDisplayed()
-        rule.onNode(hasText("Nothing needed") and (hasText("0 U") or hasText("on board", substring = true))).assertDoesNotExist()
+        quietCard("Nothing needed. Forecast low 104 mg/dL, in 117 min. Needed 0 U. Last bolus 3.15 U, 40 min ago")
+        rule.onNode(hasText("Nothing needed") and hasText("0 U")).assertIsDisplayed()
+        rule.onNode(hasText("Nothing needed") and (hasText("–") or hasText("on board", substring = true))).assertDoesNotExist()
+    }
+
+    /** The last bolus stands on the card also when it is before the chart's hours, with no mark on the track. */
+    @Test
+    fun theQuietCardGivesALastBolusFromBeforeTheChart() {
+        val old = delivered(4 * 60 + 48, 3_200)
+        open(inRange().copy(boluses = listOf(old)), connected().copy(lastBolus = old))
+        rule.onNodeWithContentDescription("Basal 0.85 U/h").assertIsDisplayed()
+        rule.onNode(hasText("Nothing needed") and hasText("3.20 U") and hasText("4 hours ago")).assertIsDisplayed()
     }
 
     @Test
