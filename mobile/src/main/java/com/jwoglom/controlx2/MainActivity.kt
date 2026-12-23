@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         Timber.d("mobile UIActivity onCreate $savedInstanceState")
         super.onCreate(savedInstanceState)
+        com.harmonichq.android.StaysUpright.apply(this) // Harmonic (#293)
         setupTimber(
             "MUA",
             context = this,

@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -63,7 +65,16 @@ import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
 import com.harmonichq.ui.components.HarmonicSwitch
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
@@ -203,7 +214,8 @@ private fun SwitchRow(name: String, on: Boolean, onSwitch: (Boolean) -> Unit, mo
             .alpha(if (enabled) 1f else 0.45f),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f))
+        // With large text the name gets smaller rather than lose its end (#292).
+        Text(name, style = HarmonicType.Body, modifier = Modifier.weight(1f), maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = HarmonicType.Body.fontSize))
         if (amount != null) {
             Text(units(amount, "U", 23.5.sp), style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(end = 14.dp))
         }
@@ -235,18 +247,18 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     val h = panels.harmonic
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    AddsUp(panels, q, h)
-    h?.error?.let { e ->
-        Text(
-            e,
-            style = HarmonicType.Secondary.copy(fontSize = 14.sp, color = HarmonicColors.Amber),
-            textAlign = TextAlign.End,
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        )
+    val table = addsUp(panels, q, h)
+    val dose = @Composable {
+        Row(Modifier.padding(top = 12.dp, bottom = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            NumberBox(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f).focusRequester(focus), insulin = true)
+            HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f).fillMaxHeight())
+        }
     }
-    Row(Modifier.padding(top = 12.dp, bottom = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        NumberBox(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f).focusRequester(focus), insulin = true)
-        HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f).fillMaxHeight())
+    if (LocalDensity.current.fontScale > 1f) {
+        FittedAddsUp(table, dose)
+    } else {
+        AddsUp(table, null)
+        dose()
     }
 }
 
@@ -256,8 +268,7 @@ private fun ColumnScope.Compare(panels: NowPanels) {
  * pump's reads "off", in red below 70. A pre-bolus is all correction, the pump's down to its own Target.
  * A Finish takes off its pre-bolus's Below target; Harmonic's correction takes off what is acting of it.
  */
-@Composable
-private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
+private fun addsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?): AddsUp {
     val waiting = h == null
     val a = h?.takeIf { it.error == null }
     val off = panels.recapCorrectionOff
@@ -267,18 +278,13 @@ private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
     val pumpTook = if (off) 0 else q.forBloodSugar + q.onBoard + if (pre) panels.recapBelowTarget else 0
     // One target stands under Correction; two that differ, as a pre-bolus's do, stand each in its own column.
     val oneTarget = !pre && (a?.target == null || a.target == q.target)
-    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Spacer(Modifier.weight(1f))
-        Text("Pump", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(PumpPart))
-        Text("Harmonic", style = HarmonicType.Label, textAlign = TextAlign.End, modifier = Modifier.width(HarmonicPart))
-    }
-    if (!pre) PartRow("Carbs", "${q.carbs} g", DosePart(signed(q.forCarbs, plus = false)), waiting, a?.forCarbs?.let { DosePart(signed(it, plus = false)) })
-    PartRow(
+    val carbs = if (pre) null else AddsUpRow("Carbs", "${q.carbs} g", DosePart(signed(q.forCarbs, plus = false)), waiting, a?.forCarbs?.let { DosePart(signed(it, plus = false)) })
+    val correction = AddsUpRow(
         "Correction", "target ${q.target}".takeIf { oneTarget },
         DosePart(
             signed(pumpTook),
             when {
-                off -> listOf("off")
+                off -> listOf(OFF)
                 q.bloodSugar == null -> listOf("no blood sugar")
                 else -> listOfNotNull(
                     if (panels.recapBloodSugarNow) "${panels.recapBloodSugar} now" else "blood sugar ${panels.recapBloodSugar}",
@@ -291,12 +297,11 @@ private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
         waiting,
         a?.correction?.let { DosePart(signed(it), harmonicsReasons(a, "target ${a.target}".takeIf { !oneTarget })) },
     )
-    if (panels.recapKind == Kind.Finish) {
-        // What came off: less than its line where the dose stops at zero.
-        PartRow("Pre-bolus", "below target", DosePart(signed(panels.calculated - q.forCarbs - pumpTook)), waiting = false, harmonic = null)
-    }
-    HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Meta)
-    PartRow("Insulin", null, DosePart(NowModel.hundredths(panels.calculated)), waiting, a?.required?.let { DosePart(NowModel.hundredths(it)) })
+    // What came off: less than its line where the dose stops at zero.
+    val preBolus = if (panels.recapKind != Kind.Finish) null else
+        AddsUpRow("Pre-bolus", "below target", DosePart(signed(panels.calculated - q.forCarbs - pumpTook)), waiting = false, harmonic = null)
+    val insulin = AddsUpRow("Insulin", null, DosePart(NowModel.hundredths(panels.calculated)), waiting, a?.required?.let { DosePart(NowModel.hundredths(it)) })
+    return AddsUp(listOfNotNull(carbs, correction, preBolus), insulin, h?.error)
 }
 
 /** What Harmonic's correction comes from: the forecast's lowest point, its own [target] if it needs saying, and the bolus insulin acting that earlier carbs do not need, with all of a Finish's pre-bolus. */
@@ -313,35 +318,152 @@ private val HarmonicPart = 104.dp
 /** One part of a dose: its signed units, and [under] them what it comes from, red when it is a [warning]. */
 private class DosePart(val units: String, val under: List<String> = emptyList(), val warning: Boolean = false)
 
-/** One row of [AddsUp]: the part over its [input], the pump's, and Harmonic's, or a turning ring while it works. */
+/** One row of [AddsUp]: the part over its [input], the pump's, and Harmonic's, none while it is [waiting]. */
+private class AddsUpRow(val name: String, val input: String?, val pump: DosePart, val waiting: Boolean, val harmonic: DosePart?) {
+    /** Grams stand beside the name where the small lines are left out: they are an amount, not a reason. */
+    val beside get() = input?.takeIf { it.endsWith(" g") }
+}
+
+/** How a dose adds up: its [parts], the [insulin] they come to, and why Harmonic has none. */
+private class AddsUp(val parts: List<AddsUpRow>, val insulin: AddsUpRow, val error: String?) {
+    val rows get() = parts + insulin
+}
+
+/**
+ * How [AddsUp] is drawn when it does not fit as it is (#292): its text [size] of what it would be, the names'
+ * column [names] wide with the two value columns sharing the rest, and the small lines only if [lines].
+ */
+private data class Fit(val lines: Boolean, val size: Float, val names: Dp)
+
+private fun TextStyle.at(size: Float) = copy(fontSize = fontSize * size)
+
+/** The table, as designed or by [fit], and Harmonic's error under it. */
 @Composable
-private fun PartRow(name: String, input: String?, pump: DosePart, waiting: Boolean, harmonic: DosePart?) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(vertical = 8.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(name, style = HarmonicType.Body, maxLines = 1)
-            if (input != null) Text(input, style = HarmonicType.Label)
-        }
-        PartCell(pump, Modifier.width(PumpPart))
-        if (waiting) {
-            Box(Modifier.width(HarmonicPart).height(24.dp), contentAlignment = Alignment.CenterEnd) {
-                CircularProgressIndicator(Modifier.size(16.dp), color = HarmonicColors.Meta, trackColor = HarmonicColors.Rule, strokeWidth = 2.dp)
-            }
-        } else if (harmonic != null) {
-            PartCell(harmonic, Modifier.width(HarmonicPart))
-        } else {
-            Spacer(Modifier.width(HarmonicPart))
+private fun AddsUp(table: AddsUp, fit: Fit?, modifier: Modifier = Modifier) {
+    val size = fit?.size ?: 1f
+    val head = @Composable { word: String -> Text(word, style = HarmonicType.Label.at(size), textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth()) }
+    Column(modifier) {
+        Columns(fit, Modifier.padding(top = 4.dp), {}, { head("Pump") }, { head("Harmonic") })
+        table.parts.forEach { PartRow(it, fit) }
+        HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Meta)
+        PartRow(table.insulin, fit)
+        table.error?.let { e ->
+            Text(
+                e,
+                style = HarmonicType.Secondary.copy(fontSize = 14.sp * size, color = HarmonicColors.Amber),
+                textAlign = TextAlign.End,
+                modifier = Modifier.fillMaxWidth().padding(top = if (fit?.lines == false) 2.dp else 6.dp),
+            )
         }
     }
 }
 
+/**
+ * [table] over [dose] at large text (#292), so that the dose and Next always stand above the keyboard and every name,
+ * head, amount and unit is whole. The table stays as designed while it fits. Else its text takes the largest size that
+ * fits across, and the small lines are left out while there is no room for them, which is until the keyboard closes.
+ * Only then does the text get smaller to fit the height. Nothing scrolls (Connor, 2026-12-23).
+ */
 @Composable
-private fun PartCell(p: DosePart, modifier: Modifier) {
-    Column(modifier.padding(start = 2.dp), horizontalAlignment = Alignment.End) {
-        Text(units(p.units, "U", 18.sp), style = HarmonicType.Body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold), maxLines = 1)
-        val style = if (p.warning) HarmonicType.Label.copy(fontWeight = FontWeight.SemiBold, color = HarmonicColors.GlucoseLow) else HarmonicType.Label
-        p.under.forEach { Text(it, style = style, textAlign = TextAlign.End) }
+private fun FittedAddsUp(table: AddsUp, dose: @Composable () -> Unit) {
+    val text = rememberTextMeasurer()
+    val statusBar = WindowInsets.statusBars
+    SubcomposeLayout(Modifier.fillMaxWidth()) { constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val doseRow = subcompose("dose", dose).map { it.measure(loose) }
+        val doseHeight = doseRow.maxOf { it.height }
+        val room = (constraints.maxHeight - statusBar.getTop(this) - doseHeight).coerceAtLeast(0)
+
+        fun wide(words: AnnotatedString, style: TextStyle) = text.measure(words, style, maxLines = 1, softWrap = false).size.width
+        fun names(size: Float, lines: Boolean) = table.rows.maxOf { row ->
+            wide(AnnotatedString(row.name), HarmonicType.Body.at(size)) +
+                (row.beside?.takeIf { !lines }?.let { wide(AnnotatedString(it), HarmonicType.Label.at(size)) + BESIDE.roundToPx() } ?: 0)
+        }
+        fun values(size: Float) = maxOf(
+            wide(AnnotatedString("Harmonic"), HarmonicType.Label.at(size)),
+            table.rows.flatMap { listOfNotNull(it.pump, it.harmonic) }.maxOf { wide(units(it.units, "U", Amount.fontSize * size), Amount.at(size)) },
+        )
+        val wholeAsDesigned = names(1f, true) <= constraints.maxWidth - (PumpPart + HarmonicPart).roundToPx() && values(1f) <= (HarmonicPart - 2.dp).roundToPx()
+
+        // Tried where nothing sees or reads it; what is chosen is then drawn once.
+        fun fits(fit: Fit?) = subcompose(fit ?: "designed") { AddsUp(table, fit, Modifier.clearAndSetSemantics {}) }.maxOf { it.measure(loose.copy(maxHeight = Constraints.Infinity)).height } <= room
+        fun fit(lines: Boolean, step: Int) = Fit(lines, step * STEP, (names(step * STEP, lines) + 1).toDp())
+        fun widest(lines: Boolean) = (LARGEST downTo SMALLEST).firstOrNull { step ->
+            names(step * STEP, lines) + 1 + 2 * (values(step * STEP) + GAP.roundToPx()) <= constraints.maxWidth
+        } ?: SMALLEST
+        val fit = if (wholeAsDesigned && fits(null)) null else {
+            fit(lines = true, widest(lines = true)).takeIf(::fits)
+                ?: (widest(lines = false) downTo SMALLEST).firstNotNullOfOrNull { step -> fit(lines = false, step).takeIf(::fits) }
+                ?: fit(lines = false, SMALLEST)
+        }
+        val shown = subcompose("table") { AddsUp(table, fit) }.map { it.measure(loose.copy(maxHeight = room)) }
+        val height = shown.maxOf { it.height }
+        layout(constraints.maxWidth, height + doseHeight) {
+            shown.forEach { it.place(0, 0) }
+            doseRow.forEach { it.place(0, height) }
+        }
     }
 }
+
+/** The steps [FittedAddsUp] sizes its text by, as a share of what it would be, and the most and fewest of them. */
+private const val STEP = 0.02f
+private const val LARGEST = 50
+private const val SMALLEST = 20
+/** Between a name and its grams, and before each value column, in a [Fit]. */
+private val BESIDE = 6.dp
+private val GAP = 8.dp
+
+/** A name and its two values, in the design's columns or by [fit]. */
+@Composable
+private fun Columns(fit: Fit?, modifier: Modifier, name: @Composable () -> Unit, pump: @Composable () -> Unit, harmonic: @Composable () -> Unit) {
+    Row(modifier.fillMaxWidth()) {
+        Box(if (fit == null) Modifier.weight(1f) else Modifier.width(fit.names)) { name() }
+        Box(if (fit == null) Modifier.width(PumpPart) else Modifier.weight(1f).padding(start = GAP), Alignment.TopEnd) { pump() }
+        Box(if (fit == null) Modifier.width(HarmonicPart) else Modifier.weight(1f).padding(start = GAP), Alignment.TopEnd) { harmonic() }
+    }
+}
+
+/** One row of [AddsUp], with a turning ring for Harmonic's while it works. */
+@Composable
+private fun PartRow(row: AddsUpRow, fit: Fit?) {
+    val lines = fit?.lines != false
+    val size = fit?.size ?: 1f
+    Columns(
+        fit, Modifier.heightIn(min = if (lines) 44.dp else 36.dp).padding(vertical = if (lines) 8.dp else 4.dp),
+        name = {
+            if (lines) Column {
+                Text(row.name, style = HarmonicType.Body.at(size), maxLines = 1)
+                if (row.input != null) Text(row.input, style = HarmonicType.Label.at(size))
+            } else Row {
+                Text(row.name, style = HarmonicType.Body.at(size), maxLines = 1, modifier = Modifier.alignByBaseline())
+                row.beside?.let { Text(it, style = HarmonicType.Label.at(size), maxLines = 1, modifier = Modifier.padding(start = BESIDE).alignByBaseline()) }
+            }
+        },
+        pump = { PartCell(row.pump, lines, size, Modifier.padding(start = if (fit == null) 2.dp else 0.dp)) },
+        harmonic = {
+            if (row.waiting) {
+                Box(Modifier.height(24.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(16.dp), color = HarmonicColors.Meta, trackColor = HarmonicColors.Rule, strokeWidth = 2.dp)
+                }
+            } else if (row.harmonic != null) {
+                PartCell(row.harmonic, lines, size, Modifier.padding(start = if (fit == null) 2.dp else 0.dp))
+            }
+        },
+    )
+}
+
+/** Without its small [lines] a part still says that Correction is off. */
+@Composable
+private fun PartCell(p: DosePart, lines: Boolean, size: Float, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.End) {
+        Text(units(p.units, "U", Amount.fontSize * size), style = Amount.at(size), maxLines = 1)
+        val style = if (p.warning) HarmonicType.Label.copy(fontWeight = FontWeight.SemiBold, color = HarmonicColors.GlucoseLow) else HarmonicType.Label
+        p.under.filter { lines || it == OFF }.forEach { Text(it, style = style.at(size), textAlign = TextAlign.End) }
+    }
+}
+
+private val Amount = HarmonicType.Body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+private const val OFF = "off"
 
 /**
  * Bolus, second step: carbs plus correction minus on board, the dose, Deliver. A pre-bolus has no
