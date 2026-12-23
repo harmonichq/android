@@ -60,6 +60,16 @@ class InsightsScreensTest {
     }
 
     @Test
+    fun theKeyNamesPatternOnlyWhenItsLineIsDrawn() {
+        val link = FakeInsights(Made.tooFewForALine)
+        open(link)
+        rule.onNodeWithText("Typical").assertExists()
+        rule.onNodeWithText("Pattern").assertDoesNotExist()
+        link.answers = Made.patternFirst
+        rule.onNodeWithText("Pattern").assertExists()
+    }
+
+    @Test
     fun theFirstPatternIsOpenAndARowOpensInItsPlace() {
         open(FakeInsights(Made.patternFirst))
         to("43 of 137 meals")

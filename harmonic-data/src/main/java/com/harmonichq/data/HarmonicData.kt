@@ -205,6 +205,14 @@ object HarmonicData {
                 .toLong().also { wroteCarbs() }
         }
 
+    /** Corrects [entry] of the carb log to [grams]. Throws when it is not there. */
+    suspend fun changeCarbs(context: Context, entry: Long, grams: Double) {
+        withContext(writer) {
+            check(feed(context).callAttr("change_carbs", storeFile(context).path, entry, grams).toInt() == 1) { "no carb entry $entry" }
+            wroteCarbs()
+        }
+    }
+
     /** Takes [entry] out of the carb log again. */
     suspend fun takeOutCarbs(context: Context, entry: Long) {
         withContext(writer) {

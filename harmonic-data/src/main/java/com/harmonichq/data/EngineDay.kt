@@ -7,15 +7,18 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.harmonichq.ui.components.Tab
+import com.harmonichq.ui.day.CarbEntry
 import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.day.DayLink
 import com.harmonichq.ui.day.DayNavigator
 import com.harmonichq.ui.day.DayState
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.Instant
@@ -35,6 +38,8 @@ internal interface DayEngine {
     /** Works out ahead every finished day and past month that is not kept ([Engine.fill]). */
     suspend fun fill()
     suspend fun answer(prompt: Prompt, answer: PromptAnswer)
+    suspend fun changeCarbs(entry: CarbEntry, grams: Int)
+    suspend fun removeCarbs(entry: CarbEntry)
 }
 
 /** The phone's [DayEngine]: [Engine] over the store, and the phone's own records. */
@@ -55,6 +60,9 @@ internal class PhoneDayEngine(private val context: Context) : DayEngine {
     override suspend fun answer(prompt: Prompt, answer: PromptAnswer) {
         HarmonicData.answerPrompt(context, prompt.detector, EngineJson.time(prompt.anchorT), answer.wire, (answer as? PromptAnswer.Carbs)?.grams)
     }
+
+    override suspend fun changeCarbs(entry: CarbEntry, grams: Int) = HarmonicData.changeCarbs(context, entry.id, grams.toDouble())
+    override suspend fun removeCarbs(entry: CarbEntry) = HarmonicData.takeOutCarbs(context, entry.id)
 }
 
 /**
@@ -90,6 +98,9 @@ class EngineDay internal constructor(
     /** Months the picker reached that are not answered for the latest write. */
     private val months = linkedSetOf<YearMonth>()
 
+    /** The writes to the carb log that Day has made: an answer asked for before the last may hold the old entry. */
+    private var carbWrites = 0
+
     /** Whether each held answer is for the store as it is now. */
     private var frameCurrent by mutableStateOf(false)
     private val dayCurrent = mutableStateMapOf<LocalDate, Boolean>()
@@ -109,11 +120,11 @@ class EngineDay internal constructor(
         val wanted = (months + listOfNotNull(month ?: state.latest?.let(YearMonth::from))).filter { monthAt[it] != at }
         months.clear()
         // What is kept first, at once; what is kept for the store as it is now is not computed again.
-        if (day != null && dayCurrent[day] != true) showDay(day, engine.day(day, saved = true))
+        if (day != null && dayCurrent[day] != true) readDay(day, saved = true)
         wanted.filter { monthCurrent[it] != true }.forEach { showMonth(it, engine.navigator(it, saved = true)) }
         // What reads today is older after every reading, so it is computed only for Day to show.
         if (day != null && (dayCurrent[day] == true || Turns.open == Tab.Day || day !in state.days)) {
-            if (dayCurrent[day] != true) showDay(day, engine.day(day, saved = false))
+            if (dayCurrent[day] != true) readDay(day, saved = false)
             dayAt[day] = at
         }
         if (!frameCurrent) showFrame(engine.status(saved = false))
@@ -137,7 +148,7 @@ class EngineDay internal constructor(
         missing.forEach { kept(it) }
         for (day in missing) {
             if (opened != date) return // Day has moved on, and asks for the day it shows
-            if (day !in state.days) showDay(day, engine.day(day, saved = false))
+            if (day !in state.days) readDay(day, saved = false)
         }
     }
 
@@ -158,8 +169,9 @@ class EngineDay internal constructor(
     /** Shows what is kept for [date] at once, unless an answer lands first. */
     private suspend fun kept(date: LocalDate) {
         val at = writes
+        val before = carbWrites
         val answer = runCatching { engine.day(date, saved = true) }.getOrNull() ?: return
-        if (date in state.days) return
+        if (date in state.days || before != carbWrites) return
         showDay(date, answer)
         if (at != writes) dayCurrent -= date // read before a write that has been noticed since
     }
@@ -190,6 +202,30 @@ class EngineDay internal constructor(
         }
     }
 
+    override suspend fun changeCarbs(entry: CarbEntry, grams: Int) =
+        logged({ engine.changeCarbs(entry, grams) }) { if (it.id == entry.id) it.copy(grams = grams.toDouble()) else it }
+
+    override suspend fun removeCarbs(entry: CarbEntry) = logged({ engine.removeCarbs(entry) }) { it.takeIf { it.id != entry.id } }
+
+    /**
+     * [write] to the carb log, then every held day with the entries as [now] has them, at once: the engine's own answer
+     * follows. It is finished even if the panel that asked for it has closed.
+     */
+    private suspend fun logged(write: suspend () -> Unit, now: (CarbEntry) -> CarbEntry?): Boolean = scope.async {
+        try {
+            write()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Harmonic engine: the carb log was not changed")
+            return@async false
+        }
+        carbWrites++
+        state = state.copy(days = state.days.mapValues { (_, day) -> day.copy(carbEntries = day.carbEntries.mapNotNull(now)) })
+        asks.ask()
+        true
+    }.await()
+
     private fun showFrame(answer: Engine.Answer<EngineJson.Frame>) {
         val frame = answer.value ?: return
         state = state.copy(
@@ -199,7 +235,19 @@ class EngineDay internal constructor(
         if (frame.prompts != null) frameCurrent = answer.current
     }
 
+    /** Reads [date] and shows it, unless the carb log was written meanwhile: the ask that follows a write reads it again. */
+    private suspend fun readDay(date: LocalDate, saved: Boolean) {
+        val before = carbWrites
+        val answer = engine.day(date, saved)
+        if (before == carbWrites) showDay(date, answer)
+    }
+
+    /** An older answer lands only where nothing is held yet: it would undo a change to the carbs. */
     private fun showDay(date: LocalDate, answer: Engine.Answer<DayAnswer>) {
+        if (!answer.current && date in state.days) {
+            dayCurrent[date] = false
+            return
+        }
         answer.value?.let {
             state = state.copy(days = state.days + (date to it))
             dayCurrent[date] = answer.current

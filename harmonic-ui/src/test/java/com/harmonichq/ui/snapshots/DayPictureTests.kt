@@ -1,6 +1,7 @@
 package com.harmonichq.ui.snapshots
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -20,6 +22,7 @@ import com.harmonichq.ui.day.LOW_SAT
 import com.harmonichq.ui.day.LOW_WED
 import com.harmonichq.ui.day.RISE_THU
 import com.harmonichq.ui.day.SUNDAY
+import com.harmonichq.ui.day.bunched
 import com.harmonichq.ui.day.dayState
 import com.harmonichq.ui.day.sunday
 import com.harmonichq.ui.day.travelled
@@ -80,6 +83,32 @@ class DayPictureTests {
         rule.onNodeWithText("Carbs").performScrollTo()
     }
 
+    /** Five boluses from 3:22 to 3:34 PM stand at 3:30, and Control-IQ's own are grey (#310). */
+    @Test fun day_bunched() = day(dayState(prompts = emptyList(), day = bunched()))
+    /** Its list: Control-IQ's by name, and logged carbs that open. */
+    @Test fun day_bunchedList() = day(dayState(prompts = emptyList(), day = bunched())) { rule.onNodeWithText("Site change").performScrollTo(); rule.onNodeWithText("50 g").performScrollTo() }
+    @Test fun chart_bunched() = day(dayState(prompts = emptyList(), day = bunched())) { rule.onNodeWithContentDescription("Open the chart").performClick() }
+    /** The panel a logged entry opens (#310). */
+    @Test fun carbs_open() = carbs {}
+    @Test fun carbs_changed() = carbs {
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNode(hasSetTextAction()).performTextInput("5")
+    }
+    @Test fun carbs_notChanged() = carbs {
+        it.writes = false
+        rule.onNode(hasSetTextAction()).performTextClearance()
+        rule.onNode(hasSetTextAction()).performTextInput("5")
+        rule.onNodeWithText("Change").performClick()
+    }
+
+    @Test fun carbs_remove() = carbs(screen = true) { rule.onNodeWithText("Remove").performClick() }
+
+    private fun carbs(screen: Boolean = false, act: (FakeDay) -> Unit) = day(dayState(prompts = emptyList(), day = bunched()), screen) {
+        rule.onNodeWithText("50 g").performScrollTo().performClick()
+        rule.waitForIdle()
+        act(it)
+    }
+
     /** `d2-full.png`, right. */
     @Test fun chart_open() = day(dayState()) { rule.onNodeWithContentDescription("Open the chart").performClick() }
     /** The opened chart's key with logged carbs, a site change and suspends. */
@@ -120,7 +149,7 @@ class DayPictureTests {
     /** `d7-views.png`, A. */
     @Test fun picker_weeks() = day(dayState()) { rule.onNodeWithText("Sun, May 25").performClick() }
 
-    private fun day(state: DayState, act: (FakeDay) -> Unit = {}) {
+    private fun day(state: DayState, screen: Boolean = false, act: (FakeDay) -> Unit = {}) {
         val link = FakeDay(state)
         rule.setContent { HarmonicApp(pump = FakePump(Made.connected), day = link) }
         rule.onNodeWithText(Tab.Day.title).performClick()
@@ -131,6 +160,6 @@ class DayPictureTests {
         val name = Throwable().stackTrace.first { it.className == javaClass.name && it.methodName.contains('_') }.methodName
         val path = "src/test/snapshots/roborazzi/DayPictureTests/$name.png"
         File(path).parentFile?.mkdirs()
-        rule.picture(path)
+        rule.picture(path, screen = screen)
     }
 }

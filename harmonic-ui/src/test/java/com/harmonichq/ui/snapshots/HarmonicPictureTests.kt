@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,7 +57,6 @@ import com.harmonichq.ui.settings.SuggestionSettings
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.harmonichq.ui.settings.FakePreBolusTarget
 import com.harmonichq.ui.settings.FakeSuggestions
-import com.harmonichq.ui.settings.PreBolusTargetPage
 import com.harmonichq.ui.shell.HarmonicApp
 import com.harmonichq.ui.tandemsource.FakeTandemSource
 import com.harmonichq.ui.tandemsource.TandemSourceAccount
@@ -299,11 +299,15 @@ class HarmonicPictureTests {
 
     /** Settings with its Suggestions row. */
     @Test fun settings_suggestions() = settings(SettingsStatus(ServiceState.Working("Connected")), FakeDexcom.signedIn(minutesAgo = 8), FakeTandemSource.synced(), FakeSuggestions(SuggestionSettings(boluses = true, carbs = true)))
-    /** Settings → Pre-bolus target: its one row, 80 mg/dL as it starts. */
-    @Test fun settings_preBolusTarget() = page { PreBolusTargetPage(FakePreBolusTarget(), onBack = {}) }
+    /** Settings with 20 typed in Pre-bolus target, which is not kept: the range in amber (#310). */
+    @Test fun settings_preBolusTargetOutside() = settings(SettingsStatus(), DexcomAccount.SignedOut()) {
+        rule.onNodeWithContentDescription("Pre-bolus target").performClick()
+        rule.onNodeWithContentDescription("Pre-bolus target").performTextClearance()
+        rule.onNodeWithContentDescription("Pre-bolus target").performTextInput("20")
+    }
 
     /** Settings, with Dexcom Share's account [dexcom] at Now's clock. */
-    private fun settings(status: SettingsStatus, dexcom: DexcomAccount, tandemSource: TandemSourceAccount? = null, suggestions: SuggestionsLink? = null) {
+    private fun settings(status: SettingsStatus, dexcom: DexcomAccount, tandemSource: TandemSourceAccount? = null, suggestions: SuggestionsLink? = null, act: () -> Unit = {}) {
         val nowMs = Instant.now().toEpochMilli()
         rule.setContent {
             HarmonicApp(
@@ -317,6 +321,7 @@ class HarmonicPictureTests {
             )
         }
         rule.onNodeWithContentDescription("Settings").performClick()
+        act()
         save()
     }
 

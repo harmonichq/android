@@ -2,8 +2,11 @@ package com.harmonichq.ui.now
 
 import com.harmonichq.ui.assertNoAutofillFields
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -13,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.FakePump
@@ -250,21 +254,51 @@ class PreBolusTest {
     }
 
     @Test
-    fun settingsTargetRowOpensItsPageWhichKeepsOnly70To180() {
+    fun settingsTargetIsTypedOnItsRowWhichKeepsOnly70To180() {
         val target = FakePreBolusTarget()
         rule.setContent { HarmonicApp(pump = FakePump(connected()), now = FakeNow(inRange()), preBolusTarget = target) }
         rule.onNodeWithContentDescription("Settings").performClick()
-        rule.onNodeWithText("80 mg/dL").assertIsDisplayed()
         rule.onNodeWithText("Pre-bolus target").performClick()
         val box = rule.onNodeWithContentDescription("Pre-bolus target")
+        box.assertIsFocused().assert(hasText("80"))
         box.performTextClearance()
+        rule.onNodeWithText("70 to 180").assertIsDisplayed()
         box.performTextInput("200")
+        rule.onNodeWithText("70 to 180").assertIsDisplayed()
         assertEquals(80, target.target)
+        // Done brings back the target that is kept.
+        box.performImeAction()
+        box.assert(hasText("80"))
+        rule.onNodeWithText("70 to 180").assertDoesNotExist()
         box.performTextClearance()
         box.performTextInput("90")
         assertEquals(90, target.target)
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("90 mg/dL").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.onNodeWithContentDescription("Pre-bolus target").assert(hasText("90"))
+    }
+
+    /** A tap on the row picks the number out, also when the field still has the focus; leaving the field brings the kept target back. */
+    @Test
+    fun aTapOnTheSettingsTargetRowPicksItsNumberOutAndLeavingItRestoresIt() {
+        val target = FakePreBolusTarget()
+        lateinit var focus: FocusManager
+        rule.setContent {
+            focus = LocalFocusManager.current
+            HarmonicApp(pump = FakePump(connected()), now = FakeNow(inRange()), preBolusTarget = target)
+        }
+        rule.onNodeWithContentDescription("Settings").performClick()
+        val box = rule.onNodeWithContentDescription("Pre-bolus target")
+        for (typed in listOf("90", "100")) {
+            rule.onNodeWithText("Pre-bolus target").performClick()
+            box.performTextInput(typed)
+            assertEquals(typed.toInt(), target.target)
+        }
+        rule.onNodeWithText("Pre-bolus target").performClick()
+        box.performTextInput("20")
+        rule.runOnIdle { focus.clearFocus() }
+        box.assert(hasText("100"))
+        assertEquals(100, target.target)
     }
 
     @Test
@@ -294,10 +328,9 @@ class PreBolusTest {
     }
 
     @Test
-    fun theTargetPageIsNotAutofilled() {
+    fun theTargetRowIsNotAutofilled() {
         rule.setContent { HarmonicApp(pump = FakePump(connected()), now = FakeNow(inRange()), preBolusTarget = FakePreBolusTarget()) }
         rule.onNodeWithContentDescription("Settings").performClick()
-        rule.onNodeWithText("Pre-bolus target").performClick()
         rule.assertNoAutofillFields()
     }
 }

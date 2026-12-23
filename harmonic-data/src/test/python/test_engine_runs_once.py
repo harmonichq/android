@@ -139,6 +139,17 @@ class SameAnswers(MadeUp):
         self.assertTrue(changed & {f"day {day(n)}" for n in range(1, 15)}, "no answer changed a finished day")
         self.assertLessEqual({"basal 30", "insights"}, changed)
 
+    def test_carbs_logged_today_count_once_a_reading_passes_them(self):
+        self.fill()
+        with Store.open(self.path) as store:
+            store.upsert_carb_entry(CarbEntry(t=END + timedelta(minutes=2), grams=40.0, certainty="exact", source="manual",
+                                              created_at=END + timedelta(minutes=2)))
+        fill(self.path)
+        every_answer(self.path)
+        self.assertEqual(["basal", "insights"], self.is_current("basal", "insights"))
+        self.reading("2025-03-20 14:05:00")
+        self.assertEqual([], self.is_current("basal", "insights"))
+
     def test_a_day_kept_as_the_history_grew_is_what_the_engine_says_at_the_end(self):
         # The store as it was three days ago is filled, then the rest arrives half a day at a time.
         with Store.open(self.whole) as store:

@@ -172,7 +172,7 @@ internal object EngineJson {
             timeline = Timeline(
                 cgm = t.getJSONArray("cgm").objects().mapNotNull(::cgm),
                 boluses = t.getJSONArray("boluses").objects().map {
-                    Bolus(time(it.getString("t")), it.getDouble("insulin"), it.num("carbs"), it.num("bg"), it.getBoolean("extended"), stretch = it.optInt("stretch"))
+                    Bolus(time(it.getString("t")), it.getDouble("insulin"), it.num("carbs"), it.num("bg"), it.getBoolean("extended"), stretch = it.optInt("stretch"), controlIq = it.optBoolean("control_iq"))
                 },
                 basal = t.getJSONArray("basal").objects().map {
                     Basal(time(it.getString("t")), it.str("delivery_type"), it.num("duration_mins"), it.num("basal_rate"), it.num("profile_basal_rate"), it.optInt("stretch"))

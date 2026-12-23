@@ -195,8 +195,8 @@ class Finished:
             SELECT captured_at, settings FROM compared WHERE before IS NOT settings ORDER BY captured_at""")
 
     def all(self) -> str:
-        """Every finished day, the settings' changes and the prompts' answers: what an answer
-        over many days is kept by, so it is worked out once a day. Several answers ask it of the
+        """Every finished day, the settings' changes, the prompts' answers and today's logged carbs:
+        what an answer over many days is kept by, so it is worked out once a day. Several answers ask it of the
         same store, so the last one is remembered."""
         global _last_all
         asked, (last, digest) = (self._store_path, self.revision), _last_all
@@ -211,8 +211,10 @@ class Finished:
         ends = (_text(self.newest), max(_text(self.newest), bolus or ""), _text(self.store.latest_data_instant())) if self.newest else ()
         return _hash("all", sorted(self._dates.items()), self._settings,
                      _rows(self.conn, "SELECT * FROM prompt_responses ORDER BY id"),
-                     [(self._answers_after(end), _rows(self.conn, "SELECT id FROM carb_entries WHERE created_at > ? AND t < ? ORDER BY id",
-                                                       (end, f"{self.today} 00:00:00"))) for end in ends])
+                     # A wrong entry made today must not stay in an answer until tomorrow.
+                     _rows(self.conn, "SELECT id, t, grams FROM carb_entries WHERE t >= ? ORDER BY id", (f"{self.today} 00:00:00",)),
+                     [(self._answers_after(end), _rows(self.conn, "SELECT id FROM carb_entries WHERE created_at > ? ORDER BY id", (end,)))
+                      for end in ends])
 
     def _answers_after(self, end: str) -> list:
         """The answers given after ``end``. The engine leaves out an answer, or a carb entry, given

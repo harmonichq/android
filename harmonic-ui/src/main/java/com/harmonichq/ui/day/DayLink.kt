@@ -35,12 +35,20 @@ interface DayLink {
      */
     fun answer(prompt: Prompt, answer: PromptAnswer)
 
+    /** [entry] of the carb log was [grams]. False, with the log as it was, when that could not be written. */
+    suspend fun changeCarbs(entry: CarbEntry, grams: Int): Boolean
+
+    /** Takes [entry] out of the carb log. False, with the log as it was, when that could not be written. */
+    suspend fun removeCarbs(entry: CarbEntry): Boolean
+
     /** Nothing answered yet. */
     object None : DayLink {
         override val state = DayState(today = LocalDate.of(2026, 1, 1))
         override fun open(date: LocalDate) {}
         override fun month(month: YearMonth) {}
         override fun answer(prompt: Prompt, answer: PromptAnswer) {}
+        override suspend fun changeCarbs(entry: CarbEntry, grams: Int) = false
+        override suspend fun removeCarbs(entry: CarbEntry) = false
     }
 }
 
@@ -106,6 +114,7 @@ data class Cgm(val t: LocalDateTime, val bg: Double, val stretch: Int = 0)
 /**
  * A delivered bolus; [carbs] is null or 0 for a correction. [suggested]: he delivered it from a
  * suggestion. [preBolus]: it was a pre-bolus, [minutes] before its Finish, or null when no meal followed.
+ * [controlIq]: Control-IQ gave it by itself.
  */
 data class Bolus(
     val t: LocalDateTime,
@@ -117,6 +126,7 @@ data class Bolus(
     val preBolus: Boolean = false,
     val minutes: Int? = null,
     val stretch: Int = 0,
+    val controlIq: Boolean = false,
 )
 
 /** One basal row: what Control-IQ delivered ([basalRate], U/h) against the pump profile's rate. */

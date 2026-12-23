@@ -35,6 +35,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.sqrt
 
 /** Readings further apart than this, in minutes, break the line: a sensor gap. */
 private const val GAP_MIN = 10
@@ -48,7 +49,7 @@ private const val BASAL_HEADROOM = 1.15
  * One day, midnight to midnight, as `mockups/now/d1-day.png` draws it: sleep washed faintly
  * behind with its moon, the dotted 70 and 180 lines, the glucose line broken at sensor gaps over
  * its fill, a Pattern glyph over each moment the engine counted, the day's boluses and logged
- * carbs beneath the line, and basal as its difference from the pump profile's dashed line, a
+ * carbs beneath the line, food over insulin and each at its own time, insulin alone as bars, and basal as its difference from the pump profile's dashed line, a
  * suspend hatched down by the whole programmed rate. No scale numbers on basal. Today's line
  * stops at its last reading and the rest stays empty.
  *
@@ -62,7 +63,6 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
     val moon = rememberVectorPainter(DayIcons.Moon)
     val icons = mapOf(
         Mark.Meal to rememberVectorPainter(HarmonicIcons.Drop),
-        Mark.Correction to rememberVectorPainter(DayIcons.Correction),
         Mark.Carbs to rememberVectorPainter(HarmonicIcons.Carbs),
         Mark.Pattern to rememberVectorPainter(DayIcons.Pattern),
     )
@@ -73,8 +73,8 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
         val dp = density
         val x1 = size.width - 34 * dp
         val y0 = 8 * dp
-        val y1 = size.height - 102 * dp
-        val base = y1 + 54 * dp
+        val y1 = size.height - 118 * dp
+        val base = y1 + 70 * dp
         fun x(at: Long) = x1 * at.coerceIn(0, axis.length) / axis.length.toFloat()
         fun x(e: DayEvent) = x(axis.at(e.t, e.stretch))
 
@@ -89,7 +89,7 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             val a = x(w.first)
             val b = x(w.last)
             if (b <= a) continue
-            drawRoundRect(Color.White.copy(alpha = 0.035f), Offset(a, 0f), Size(b - a, y1 + 76 * dp), CornerRadius(8 * dp))
+            drawRoundRect(Color.White.copy(alpha = 0.035f), Offset(a, 0f), Size(b - a, y1 + 92 * dp), CornerRadius(8 * dp))
             if (b - a >= 27 * dp) {
                 icon(moon, HarmonicColors.Meta, Offset(a + 6 * dp, 6 * dp), 15 * dp)
                 moons += Rect(Offset(a + 6 * dp, 6 * dp), Size(15 * dp, 15 * dp))
@@ -129,25 +129,35 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             if (run.size == 1) drawCircle(HarmonicColors.InRangeLine, 1.5f * dp, run[0]) else banded(path, y(range.high), y(range.low), 3 * dp)
         }
 
-        // A Pattern glyph over each moment the engine counted, then boluses and carbs in one row.
+        // A Pattern glyph over each moment the engine counted, then the day's boluses and carbs, each at its own time.
         val glyph = 16 * dp
         for (e in events) {
             val counted = e is DayEvent.Pattern || (e is DayEvent.Meal && e.habits.isNotEmpty()) || (e is DayEvent.Correction && e.habits.isNotEmpty())
             if (counted) icon(icons.getValue(Mark.Pattern), HarmonicColors.Ink, Offset(clampX(x(e), glyph, x1) - glyph / 2, y1 - 10 * dp), glyph)
         }
-        var end = Float.NEGATIVE_INFINITY
+        // Food: a glyph each. One that falls on another stands in front with an edge around it, logged
+        // carbs before meals: a drop is still told by its half, and the carbs' glyph is not.
+        val food = food(events, ::x, glyph, TOGETHER * dp, x1)
+        val row = y1 + 16 * dp
+        val drawn = mutableListOf<FoodMark>()
+        for (m in food.sortedBy { it.carbs }) {
+            if (drawn.any { abs(m.x - it.x) < glyph }) drawCircle(HarmonicColors.Canvas, glyph / 2 + 1 * dp, Offset(m.x, row))
+            icon(icons.getValue(if (m.carbs) Mark.Carbs else Mark.Meal), HarmonicColors.Meal, Offset(m.x - glyph / 2, row - glyph / 2), glyph)
+            drawn += m
+        }
+        // How many a glyph stands for, on whichever side is free, the left first, else on the glyph itself.
+        val sides = countSides(food, glyph, x1) { text.measure("$it", label).size.width.toFloat() }
+        for ((m, side) in food.zip(sides)) if (m.count > 1) {
+            val n = text.measure("${m.count}", if (side == 0) label.copy(color = if (m.carbs) HarmonicColors.Ink else HarmonicColors.Canvas) else label)
+            if (side == 0 && m.carbs) drawCircle(HarmonicColors.Canvas, 5 * dp, Offset(m.x, row))
+            drawText(n, topLeft = Offset(m.x + side * (glyph + n.size.width) / 2 - n.size.width / 2f, row + 4 * dp - n.firstBaseline))
+        }
+        // Insulin without food: a bar each, taller for more, in the Insulin card's colors.
         for (e in events) {
-            val (mark, tint) = when (e) {
-                is DayEvent.Meal -> Mark.Meal to HarmonicColors.Meal
-                is DayEvent.Correction -> Mark.Correction to HarmonicColors.Ink
-                is DayEvent.PreBolus -> Mark.Correction to HarmonicColors.Ink
-                is DayEvent.Carbs -> Mark.Carbs to HarmonicColors.Meal
-                else -> continue
-            }
-            // Marks close in time are nudged just clear of the one before.
-            val at = clampX(max(x(e), end + glyph + 2 * dp), glyph, x1)
-            end = at
-            icon(icons.getValue(mark), tint, Offset(at - glyph / 2, y1 + 8 * dp), glyph)
+            val units = e.alone ?: continue
+            val h = (3 + 13 * sqrt((units / TALLEST).coerceAtMost(1.0)).toFloat()) * dp
+            val at = clampX(x(e), BAR * dp, x1)
+            drawRoundRect(barTint(e), Offset(at - BAR * dp / 2, y1 + 44 * dp - h), Size(BAR * dp, h), CornerRadius(0.5f * dp))
         }
 
         basal(day.timeline.basal, day.profileRateBefore, axis, ::x, base)
@@ -207,7 +217,68 @@ internal fun clearSpot(x: Float, size: Size, chart: Rect, runs: List<List<Offset
     return tops.flatMap { top -> lefts.map { Offset(it, top) } }.minBy(::covered)
 }
 
-private enum class Mark { Meal, Correction, Carbs, Pattern }
+/** [count] meals, or logged carbs with [carbs], centred on [x]. */
+internal class FoodMark(val carbs: Boolean, val x: Float, val count: Int)
+
+/** How near, in dp, ones of a kind stand to be drawn as one with their number: about half an hour. */
+private const val TOGETHER = 6
+
+/**
+ * The food of [events] at its own times, however close the next is: only the chart's edges, 0 and
+ * [right], move one. Ones of a kind within [together] of the first, one after the other, are one mark, midway.
+ */
+internal fun food(events: List<DayEvent>, x: (DayEvent) -> Float, glyph: Float, together: Float, right: Float): List<FoodMark> {
+    val groups = mutableListOf<Pair<Boolean, MutableList<Float>>>()
+    for (e in events) {
+        if (e !is DayEvent.Meal && e !is DayEvent.Carbs) continue
+        val carbs = e is DayEvent.Carbs
+        val at = x(e)
+        val last = groups.lastOrNull()?.takeIf { it.first == carbs && at - it.second.first() < together }
+        if (last != null) last.second += at else groups += carbs to mutableListOf(at)
+    }
+    return groups.map { (carbs, xs) -> FoodMark(carbs, clampX((xs.first() + xs.last()) / 2, glyph, right), xs.size) }
+}
+
+/**
+ * Where the count of each of [food] goes: -1 left of its glyph, 1 right of it, or 0 on it when a
+ * neighbour's glyph or count is in the way on both sides. [width] is a count's.
+ */
+internal fun countSides(food: List<FoodMark>, glyph: Float, right: Float, width: (Int) -> Float): List<Int> {
+    var taken = 0f // up to where the row is filled
+    return food.mapIndexed { i, m ->
+        val start = m.x - glyph / 2
+        val end = m.x + glyph / 2
+        val w = width(m.count)
+        val side = when {
+            m.count == 1 -> 0
+            start - w >= taken -> -1
+            end + w <= (food.getOrNull(i + 1)?.let { it.x - glyph / 2 } ?: right) -> 1
+            else -> 0
+        }
+        taken = maxOf(taken, if (side == 1) end + w else end)
+        side
+    }
+}
+
+/** A bar's width in dp, and the units that make the tallest. Heights follow the square root, so that a small dose still shows. */
+private const val BAR = 2f
+private const val TALLEST = 4.0
+
+/** The units of a bolus without food, which has a bar on the chart; null for all else. */
+internal val DayEvent.alone: Double? get() = when (this) {
+    is DayEvent.Correction -> insulin
+    is DayEvent.PreBolus -> insulin
+    else -> null
+}
+
+/** Its bar's color: the Insulin card's for Correction, where a pre-bolus counts too, and for Suggested; Control-IQ's own are grey. */
+internal fun barTint(e: DayEvent) = when {
+    e is DayEvent.Correction && e.suggested -> HarmonicColors.Primary
+    e is DayEvent.Correction && e.controlIq -> HarmonicColors.Meta
+    else -> HarmonicColors.Ink
+}
+
+private enum class Mark { Meal, Carbs, Pattern }
 
 private fun clampX(x: Float, glyph: Float, right: Float) = x.coerceIn(glyph / 2, right - glyph / 2)
 

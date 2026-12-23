@@ -36,7 +36,7 @@ data class SettingsStatus(
  * is not null, opens [onWatch];
  * Tandem Source's, shown when [tandemSource] is not null, opens the Tandem Source page; Suggestions',
  * shown when [suggestions] is not null, reads which are on and opens its page; under it,
- * Pre-bolus target, shown when [preBolusTarget] is not null, reads it in mg/dL and opens its page.
+ * Pre-bolus target, shown when [preBolusTarget] is not null, is typed on its row ([PreBolusTargetRow]).
  */
 @Composable
 fun SettingsPage(
@@ -49,8 +49,7 @@ fun SettingsPage(
     onTandemSource: () -> Unit = {},
     suggestions: SuggestionSettings? = null,
     onSuggestions: () -> Unit = {},
-    preBolusTarget: Int? = null,
-    onPreBolusTarget: () -> Unit = {},
+    preBolusTarget: PreBolusTargetLink? = null,
     onGlossary: () -> Unit,
     onProblemReport: () -> Unit,
 ) {
@@ -62,11 +61,11 @@ fun SettingsPage(
                 status.watch?.let { Triple("Watch", it, onWatch) },
                 tandemSource?.let { Triple("Tandem Source", it, onTandemSource) },
                 suggestions?.let { Triple("Suggestions", ServiceState.Working(it.words), onSuggestions) },
-                preBolusTarget?.let { Triple("Pre-bolus target", ServiceState.Working("$it mg/dL"), onPreBolusTarget) },
             )
-            if (services.isNotEmpty()) {
+            if (services.isNotEmpty() || preBolusTarget != null) {
                 HarmonicCard {
                     services.forEachIndexed { i, (name, state, open) -> Service(name, state, open, divider = i > 0) }
+                    if (preBolusTarget != null) PreBolusTargetRow(preBolusTarget, divider = services.isNotEmpty())
                 }
             }
             HarmonicCard {

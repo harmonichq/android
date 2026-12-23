@@ -94,7 +94,6 @@ import com.harmonichq.ui.pump.PumpLink
 import com.harmonichq.ui.settings.GlossaryPage
 import com.harmonichq.ui.settings.SettingsPage
 import com.harmonichq.ui.settings.PreBolusTargetLink
-import com.harmonichq.ui.settings.PreBolusTargetPage
 import com.harmonichq.ui.settings.SuggestionsPage
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.harmonichq.ui.settings.SettingsStatus
@@ -136,7 +135,6 @@ private const val SNOOZED = "insights-snoozed"
 private const val TANDEM_SOURCE = "tandem-source"
 private const val SUGGESTIONS = "suggestions"
 private const val FORECAST = "forecast"
-private const val PRE_BOLUS_TARGET = "pre-bolus-target"
 
 /**
  * Harmonic's phone app: five tabs with Now first, and Settings behind the gear.
@@ -331,8 +329,7 @@ fun HarmonicApp(
                                     onTandemSource = { navController.navigate(TANDEM_SOURCE) },
                                     suggestions = suggestions?.settings,
                                     onSuggestions = { navController.navigate(SUGGESTIONS) },
-                                    preBolusTarget = preBolusTarget?.target,
-                                    onPreBolusTarget = { navController.navigate(PRE_BOLUS_TARGET) },
+                                    preBolusTarget = preBolusTarget,
                                     onGlossary = { navController.navigate(GLOSSARY) },
                                     onProblemReport = onProblemReport,
                                 )
@@ -366,11 +363,6 @@ fun HarmonicApp(
                             if (suggestions != null) {
                                 page(SUGGESTIONS) {
                                     SuggestionsPage(suggestions, onBack = { navController.popBackStack() })
-                                }
-                            }
-                            if (preBolusTarget != null) {
-                                page(PRE_BOLUS_TARGET) {
-                                    PreBolusTargetPage(preBolusTarget, onBack = { navController.popBackStack() })
                                 }
                             }
                             page(DAY_CHART) {

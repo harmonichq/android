@@ -359,7 +359,8 @@ private fun PatternCard(p: PatternSuggestion, onClose: () -> Unit) {
             p.traces?.let {
                 PatternChart(it, p.tone, Modifier.padding(top = 10.dp, end = 12.dp).fillMaxWidth().height(150.dp).semantics { contentDescription = "${p.title}, against Typical" })
                 Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Key(lineOf(p.tone), "Pattern")
+                    // From too few examples the engine gives no line.
+                    if (it.pattern.isNotEmpty()) Key(lineOf(p.tone), "Pattern")
                     Key(TypicalLine, "Typical")
                 }
             }

@@ -60,7 +60,7 @@ An answer is good for ten minutes after its reading. After that the card goes an
 
 Day, [Insights]({{ site.baseurl }}{% link insights.md %}), [Tuning]({{ site.baseurl }}{% link tuning.md %}) and Overview come from the app's history engine. It is written in Python and runs inside the app through Chaquopy, over a SQLite store on the phone, with no server.
 
-It works only while Harmonic is on screen. A finished day is worked out once and kept, and Insights and Tuning are worked out once a day. Your logged carbs, your answers on Day, and what the pump's settings were over time sit in the same store.
+It works only while Harmonic is on screen. A finished day is worked out once and kept, and Insights and Tuning are worked out once a day, and again when your logged carbs change. Your logged carbs, your answers on Day, and what the pump's settings were over time sit in the same store.
 
 Test results are kept beside it. [Tuning]({{ site.baseurl }}{% link tuning.md %}#the-tests) puts the two together.
 
