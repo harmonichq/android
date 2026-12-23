@@ -1,4 +1,6 @@
 # The other rounds and the weak readings (#222 to #225): structure draft
+
+**Superseded by [tuning-rounds.md](tuning-rounds.md).** Kept as the record of the choices that led there; where the two differ, that page holds. The Rescue switch and "Don't count" were both dropped.
 Status: draft, 2026-12-22. Not locked, and nothing here is approved. Structure questions and wireframes only.
 Extends [tuning.md](tuning.md) and #238's new Now (`now.md`, not on main yet). Where this page says nothing, the carb-rise test's rule holds: End round, Control-IQ Off or Unknown, restart, badge, "Ends round", the second part under Carbs needed or a pre-bolus, bolus suggestions paused, the report's question and Done.
 Pictures: drawn by `mockups/rounds.py`, kept outside the repo in `notes/tuning-design/rounds-*.png`. Every value is made up.
