@@ -25,6 +25,7 @@ import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.now.BasalStep
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.basalSteps
+import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.LockedNow
 import com.harmonichq.ui.now.NOW_MS
 import com.harmonichq.ui.now.NowState
@@ -69,7 +70,6 @@ class NowPictureTests {
 
     // The phones docs/design/now.md locks, without the 32 dp status bar its pictures draw.
     @Test @Config(qualifiers = LOCKED) fun lock_quiet() = now(LockedNow.quiet, LockedNow.pump)
-    @Test @Config(qualifiers = LOCKED) fun lock_quietNoBolus() = now(LockedNow.quiet.copy(boluses = emptyList()), LockedNow.pump.copy(lastBolus = null))
     @Test @Config(qualifiers = LOCKED) fun lock_quietForecastOff() = now(LockedNow.quietForecastOff, LockedNow.pump)
     @Test @Config(qualifiers = LOCKED) fun lock_carbsNeeded() = now(LockedNow.carbsNeeded, LockedNow.carbsNeededPump)
     @Test @Config(qualifiers = LOCKED) fun lock_suggested() = now(LockedNow.suggested, LockedNow.suggestedPump)
@@ -77,6 +77,7 @@ class NowPictureTests {
     @Test @Config(qualifiers = LOCKED) fun lock_bolusGoingOut() = now(LockedNow.bolusGoingOut, LockedNow.pump, delivering = true)
     @Test @Config(qualifiers = LOCKED) fun lock_noReading() = now(LockedNow.noReading, LockedNow.pump)
     @Test @Config(qualifiers = LOCKED) fun lock_notConnected() = now(LockedNow.quiet, LockedNow.notConnectedPump)
+    @Test @Config(qualifiers = LOCKED) fun lock_noAnswer() = now(LockedNow.quiet.copy(forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")), LockedNow.pump)
     @Test @Config(qualifiers = LOCKED) fun lock_forecastPaused() = now(LockedNow.forecastPaused, LockedNow.pump)
     // The quiet screen with two hours missing from the pump's records, and with none for the last hour.
     @Test @Config(qualifiers = LOCKED) fun lock_quietBasalHole() = now(

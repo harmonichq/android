@@ -111,7 +111,7 @@ A round runs from Start until it has ended and the pump says Control-IQ is on. I
 **The Now tab's badge** is the grey 1, spoken "Now, 1 waiting", at steps 1, 3 and 5, at "Not today", and while the report is not answered. It is never the red "!", which means the pump.
 
 ## In Now's slot (2026-12-22)
-Now is one fixed slot, locked in [`now.md`](now.md), which wins about Now. The round is one of the things it holds, after Carbs needed, a pre-bolus and a bolus going out. Where this section and "The round on Now" above disagree, this section wins. The steps, what moves each on, and the test's carbs stay as they are above. What is not marked here is the design's own or the coordinator's, not Connor's.
+Now has one slot, there while something is asked or under way, locked in [`now.md`](now.md), which wins about Now. The round is one of the things it holds, after Carbs needed, a pre-bolus and a bolus going out. Where this section and "The round on Now" above disagree, this section wins. The steps, what moves each on, and the test's carbs stay as they are above. What is not marked here is the design's own or the coordinator's, not Connor's.
 - **In full:** the label "Carb-rise test · Step 2 of 5 · 12 of 30 min", with X at the top right on steps 1 to 4, through the End round dialog. Under it the step's words, and a thin bar at a step that waits. Step 2 reads "Waiting for steady glucose", and so does the notification's title.
 - **A step done on the pump** (1 and 5) has the tag "On pump" and no button. **A step he answers** has Done, whenever the round is in full, in the slot or in the list. (Coordinator's call)
 - **No five segments and no row of figures:** Flat for, Control-IQ, Next and Since carbs are gone.

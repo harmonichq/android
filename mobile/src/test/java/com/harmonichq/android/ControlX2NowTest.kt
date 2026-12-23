@@ -487,7 +487,7 @@ class ControlX2NowTest {
         assertEquals(listOf(null, null, null), listOf(a.lowest, a.stillNeeded, a.line))
     }
 
-    /** No bolus and no carbs say nothing when the reading could not be used, or carbs were not worked out: Now then never says none are needed. */
+    /** No bolus and no carbs say nothing when the reading could not be used, or carbs were not worked out: the Forecast page then says No answer. */
     @Test
     fun anAnswerFromAReadingThatCouldNotBeUsedIsNotChecked() {
         fun checked(f: ForecastAnswer, carbs: CarbsAnswer = CarbsAnswer.None(12.4)) = (standsAs(answered(f, carbs)) as ForecastNow.Answer).checked

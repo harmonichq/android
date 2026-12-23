@@ -8,14 +8,12 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.PumpStatus
-import com.harmonichq.ui.pump.ago
 import com.harmonichq.ui.theme.CardPalette
 import com.harmonichq.ui.tuning.RoundOnNow
 import com.harmonichq.ui.tuning.SlotReport
 import com.harmonichq.ui.tuning.SlotRound
 import java.math.BigDecimal
 import java.math.RoundingMode
-import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
@@ -142,14 +140,6 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
     val reportDue: RoundOnNow? = (card.lastOrNull() as? Part.Report)
         ?.takeIf { (r) -> r.ready && !r.shown && !r.answered && offer == Offer.Bolus && card.none { it is Part.Carbs } }?.of
 
-    /**
-     * Whether Harmonic knows that nothing is needed: an answer stands, from a reading that could be used
-     * ([ForecastNow.Answer.checked]), with no bolus, no carbs and no insulin still needed. Not for one dismissed,
-     * switched off or held back, which the Forecast page still gives, nor while he is low or heading there.
-     */
-    val nothingNeeded: Boolean = card.isEmpty() && level != Level.Low &&
-        forecast.let { it is ForecastNow.Answer && it.checked && it.suggested == 0 && it.carbsNeeded == 0 && it.stillNeeded == 0 && it.lowest != null && it.lowest >= LOW_UNDER }
-
     /** What stands where Lowest does on the chart: with no forecast to give one, a word for why, or a turning ring. */
     val ahead: Ahead? = when (forecast) {
         is ForecastNow.Answer -> forecast.lowest?.let(Ahead::Lowest)
@@ -164,10 +154,6 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         ForecastNow.Working -> if (state.preBolus != null) Ahead.None("Paused") else Ahead.Working
     }
 
-    /** How far off the chart's Lowest is, "in 45 min", or "now" once it is reached. It counts down as its reading's age goes up. */
-    val lowestIn: String? = (forecast as? ForecastNow.Answer)?.let { f -> f.lowestInMinutes?.let { it - (state.nowMs - f.readingMs) / 60_000 } }
-        ?.let { if (it <= 0) "now" else "in $it min" }
-
     /** Insulin on board, units, as Now writes it: the pump's figure. */
     val onBoard: String? = pump.onBoard?.let { decimal(it, 2) }
 
@@ -175,9 +161,6 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
     val boluses: List<DeliveredBolus> =
         (state.boluses + listOfNotNull(pump.lastBolus?.takeIf { it.milliunits > 0 && state.boluses.none { b -> b.id == it.id } }))
             .filter { it.timeMs <= state.nowMs }.sortedBy { it.timeMs }
-
-    /** How long ago the latest of them was, in the Devices tab's words. */
-    val lastBolusAgo: String? = boluses.lastOrNull()?.let { ago(Duration.ofMillis(state.nowMs - it.timeMs)) }
 
     /** Carbs on board, grams. Nothing that pauses the forecast hides them; they go once their reading has turned old. */
     val carbsOnBoard: Int? = state.carbsOnBoard?.takeIf { state.nowMs - it.readingMs <= OLD_AFTER_MS }?.grams
@@ -195,7 +178,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
     private val drawn: List<Any?>
         get() = listOf(
             state.copy(nowMs = 0), pump, card, logged, state.nowMs / 60_000,
-            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard, lowestIn, lastBolusAgo,
+            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard,
             state.readings.count { it.timeMs <= state.nowMs }, state.boluses.count { it.timeMs <= state.nowMs },
         )
 

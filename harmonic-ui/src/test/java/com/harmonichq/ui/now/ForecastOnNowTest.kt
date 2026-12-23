@@ -212,6 +212,17 @@ class ForecastOnNowTest {
         none("Used")
     }
 
+    /** Nothing needed from a reading it could not use, or with carbs not worked out, is No answer (#251), and no figure says otherwise. */
+    @Test
+    fun nothingNeededIsNeverAGuess() {
+        open(inRange().copy(forecast = noBolus().copy(checked = false)))
+        openPage()
+        shown("No answer"); shown("2:27 PM, 3 min ago")
+        none("Nothing needed"); none("No bolus"); none("Still needed"); none("Used")
+        show(inRange())
+        shown("No bolus"); shown("Nothing needed"); none("No answer")
+    }
+
     /** The lock's short reasons, the first that fits: each case also fits those after it. */
     @Test
     fun theShortReasonIsTheFirstThatFits() {

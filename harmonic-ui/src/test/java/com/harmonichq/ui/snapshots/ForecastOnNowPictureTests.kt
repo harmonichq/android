@@ -109,6 +109,8 @@ class ForecastOnNowPictureTests {
     }
     @Test fun page_working() = page(inRange().copy(forecast = ForecastNow.Working))
     @Test fun page_noAnswer() = page(inRange().copy(forecast = failed))
+    /** Nothing needed, from a reading it could not use (#251). */
+    @Test fun page_notChecked() = page(inRange().copy(forecast = noBolus().copy(checked = false)))
     /** No short reason fits. */
     @Test fun page_noShortReason() = page(dose.copy(forecast = suggesting().copy(suggested = 0)))
 
