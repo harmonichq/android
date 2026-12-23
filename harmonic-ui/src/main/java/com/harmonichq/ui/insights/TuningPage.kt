@@ -190,6 +190,13 @@ fun SettingPage(
                             Answers({ snooze(chosen) }, { onDone(chosen) })
                         }
                     }
+                    if (setting == Setting.CorrectionFactor) tuning.state.strongerWaits.forEach { (from, to) ->
+                        Column(Modifier.padding(top = 10.dp)) { Rule() }
+                        Column(Modifier.padding(top = 10.dp)) {
+                            Text(listOfNotNull("Stronger factor", hours(from, to)).joinToString(" "), style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))
+                            Text("Only with overnight corrections", style = Small)
+                        }
+                    }
                 }
             }
             if (s.suggestions.size > 1) SuggestedCard(s, chosen, { subject = it.subject }, snooze, onDone)

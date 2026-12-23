@@ -50,7 +50,7 @@ internal class RoundSources(
     val otherRound: () -> Boolean,
     /** What the pump's history says it gave as basal, from just before one time to another. Throws when it cannot be read. */
     val basal: (Instant, Instant) -> List<OvernightBasal.Basal>,
-    /** The correction factor to turn a change of glucose into units, mg/dL per unit: the measured one or, with none, the pump's at that time. */
+    /** The correction factor to turn a change of glucose into units, mg/dL per unit: the measured one, with the overnight corrections left out, or, with none, the pump's at that time. */
     val correctionFactor: (Instant) -> Double?,
 ) {
     companion object {
@@ -82,18 +82,18 @@ internal class RoundSources(
             return listOfNotNull(all.lastOrNull { it.at <= from }) + all.filter { it.at > from && it.at <= until }
         }
 
-        private fun correctionFactor(app: Context, at: Instant): Double? = factors(app, at) { measured, pumps -> measured ?: pumps }
+        private fun correctionFactor(app: Context, at: Instant): Double? = factors(app, at) { measured, pumps -> measured?.withoutNights?.value ?: pumps }
 
-        /** The higher of the correction factor measured and the pump's at that time, or the one there is: what a reading that comes out low is held against. */
-        fun highestFactor(app: Context, at: Instant): Double? = factors(app, at) { measured, pumps -> listOfNotNull(measured, pumps).maxOrNull() }
+        /** The highest of the correction factor measured, with the overnight corrections and without, and the pump's at that time: what a reading that comes out low is held against. */
+        fun highestFactor(app: Context, at: Instant): Double? = factors(app, at) { measured, pumps -> listOfNotNull(measured?.estimate?.value, measured?.withoutNights?.value, pumps).maxOrNull() }
 
-        private fun factors(app: Context, at: Instant, of: (Double?, Double?) -> Double?): Double? {
+        private fun factors(app: Context, at: Instant, of: (CorrectionFactorEstimate?, Double?) -> Double?): Double? {
             val profile = AdvisorHistory.profile(app)?.profile
             val clock = HarmonicData.pumpClock(app)
             val measured = CorrectionFactorEstimate.of(TuningRounds.of(app).record.value.readings(TuningSetting.CORRECTION_FACTOR)) { then ->
                 with(AdvisorHistory) { profile?.carbRatioAt(then, clock, Instant.now()) }
             }
-            return of(measured?.estimate?.value, null.orOn(profile, at, clock, Instant.now()))
+            return of(measured, null.orOn(profile, at, clock, Instant.now()))
         }
 
         private const val BASAL = 279
@@ -104,9 +104,9 @@ internal class RoundSources(
     }
 }
 
-/** The correction factor to go by, mg/dL per unit: the measured one or, with none, that of the pump's [profile] at the time of day it had [at] then. Null when neither is known. */
+/** The correction factor to go by, mg/dL per unit: the measured one, with the overnight corrections left out, or, with none, that of the pump's [profile] at the time of day it had [at] then. Null when neither is known. */
 internal fun CorrectionFactorEstimate?.orOn(profile: PumpProfile?, at: Instant, clock: PumpClock, now: Instant): Double? =
-    (this?.estimate?.value ?: profile?.let { p ->
+    (this?.withoutNights?.value ?: profile?.let { p ->
         clock.aheadOfPhone(now)?.let { ahead -> at.atZone(clock.zone).let { p.onPhoneClock(ahead).segmentAt(it.hour * 60 + it.minute)?.isf } }
     })?.takeIf { it.isFinite() && it > 0 }
 

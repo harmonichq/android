@@ -1,6 +1,9 @@
 package com.harmonichq.ui.tuning
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -18,6 +21,7 @@ import com.harmonichq.ui.insights.Made
 import com.harmonichq.ui.insights.RoundStart
 import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.SettingPage
+import com.harmonichq.ui.insights.TuningState
 import com.harmonichq.ui.insights.basalHeld
 import com.harmonichq.ui.theme.HarmonicTheme
 import org.junit.Assert.assertEquals
@@ -111,6 +115,19 @@ class CorrectionPanelsTest {
     }
 
     @Test
+    fun `a stronger factor the nights alone ask for says so, and for which hours`() {
+        var state by mutableStateOf(Made.everySource)
+        rule.setContent { CorrectionPage(null, state) }
+        assertFalse(shows("Only with overnight corrections"))
+        state = state.copy(strongerWaits = listOf(0 to 1440))
+        rule.waitForIdle()
+        listOf("Stronger factor", "Only with overnight corrections").forEach { text(it).assertExists() }
+        state = state.copy(strongerWaits = listOf(720 to 1440))
+        rule.waitForIdle()
+        text("Stronger factor 12 PM to 12 AM").assertExists()
+    }
+
+    @Test
     fun `the overnight basal is held by two nights, and every rate inside the range`() {
         val model = InsightsModel.of(Made.severalMoves)
         val held = Made.everySource.copy(testNights = Made.testNights(0.85, 0.85), nightsHold = true)
@@ -140,9 +157,9 @@ class CorrectionPanelsTest {
 
 /** Correction factor's page with its test by day, and [switch]. */
 @androidx.compose.runtime.Composable
-fun CorrectionPage(switch: BedtimeSwitch?) = HarmonicTheme {
+fun CorrectionPage(switch: BedtimeSwitch?, state: TuningState = Made.everySource) = HarmonicTheme {
     SettingPage(
-        Setting.CorrectionFactor, null, FakeInsights(Made.severalMoves), FakeTuning(Made.everySource), mapOf(Setting.CorrectionFactor to RoundStart(true) {}),
+        Setting.CorrectionFactor, null, FakeInsights(Made.severalMoves), FakeTuning(state), mapOf(Setting.CorrectionFactor to RoundStart(true) {}),
         bedtime = null, onSource = { _, _ -> }, onBack = {}, correction = switch,
     )
 }

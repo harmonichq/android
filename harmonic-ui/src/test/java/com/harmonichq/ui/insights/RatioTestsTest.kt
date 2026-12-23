@@ -16,7 +16,7 @@ class RatioTestsTest {
     private val known = Estimate(45.0, 45.0, 45.0, margin = 0.0)
 
     private fun ratio(insights: InsightsModel?, tests: List<TuningReading>, factor: Estimate? = known, programmed: List<ProfileSegment> = Made.oneSegment) =
-        tuning(insights, TuningState(programmed, correctionFactor = factor, ratioTests = tests, factorByDay = factor)).first { it.setting == Setting.CarbRatio }
+        tuning(insights, TuningState(programmed, correctionFactor = factor, ratioTests = tests, factorWithoutNights = factor)).first { it.setting == Setting.CarbRatio }
 
     @Test
     fun `one test alone is 34 percent either way, and four half that`() {
@@ -78,23 +78,35 @@ class RatioTestsTest {
     }
 
     @Test
-    fun `one that asks for more insulin waits for the carb-rise tests too, and one that asks for less does not`() {
+    fun `the overnight corrections never bring one nearer, whichever way it goes`() {
         val moves = InsightsModel.of(Made.bothSettings)
         val stronger = moves.carbRatio.suggestions.single()
         val weaker = stronger.copy(suggested = 11.0, estimate = Estimate(12.0, 11.5, 12.5))
-        fun suggested(s: SettingSuggestion, byDay: Double?): List<Double> {
+        fun suggested(s: SettingSuggestion, without: Double?): List<Double> {
             fun factor(margin: Double) = Estimate(45.0, 40.0, 50.0, margin = margin)
-            val state = TuningState(Made.oneSegment, correctionFactor = factor(1.0), factorByDay = byDay?.let(::factor), snoozes = mapOf("setting:carb_ratio:snoozed" to LocalDate.of(2026, 12, 31)))
+            val state = TuningState(Made.oneSegment, correctionFactor = factor(1.0), factorWithoutNights = without?.let(::factor), snoozes = mapOf("setting:carb_ratio:snoozed" to LocalDate.of(2026, 12, 31)))
             val insights = moves.copy(carbRatio = moves.carbRatio.copy(suggestions = listOf(s, s.copy(subject = "setting:carb_ratio:snoozed"))))
             val shown = tuning(insights, state).first { it.setting == Setting.CarbRatio }.suggestions.map { it.suggested }
             assertEquals("the same in Snoozed", shown, snoozed(insights, state).map { (it.suggestion as SettingSuggestion).suggested })
             return shown
         }
         assertEquals(listOf(stronger.suggested), suggested(stronger, 1.0))
-        for (byDay in listOf(null, 10.1)) {
-            assertEquals(emptyList<Double>(), suggested(stronger, byDay))
-            assertEquals(listOf(11.0), suggested(weaker, byDay))
+        assertEquals(listOf(11.0), suggested(weaker, 1.0))
+        for (without in listOf(null, 10.1)) {
+            assertEquals(emptyList<Double>(), suggested(stronger, without))
+            assertEquals(emptyList<Double>(), suggested(weaker, without))
         }
+    }
+
+    @Test
+    fun `its range is as wide as the correction factor's without the overnight corrections, or wider where they lie apart`() {
+        fun margin(all: Double, without: Double?) = tuning(
+            everyday, TuningState(Made.oneSegment, correctionFactor = known.copy(margin = all), factorWithoutNights = without?.let { known.copy(margin = it) }),
+        ).first { it.setting == Setting.CarbRatio }.whole.range!!.margin!!
+        val own = margin(0.0, 0.0)
+        assertEquals(hypot(own, 14.0), margin(9.0, 14.0), 1e-9)
+        assertEquals(hypot(own, 16.0), margin(16.0, 14.0), 1e-9)
+        assertEquals("nights alone are no test of it", hypot(own, 34.0), margin(9.0, null), 1e-9)
     }
 
     @Test
@@ -104,7 +116,7 @@ class RatioTestsTest {
         val until = LocalDate.of(2026, 12, 31)
         fun listed(insights: InsightsModel, margin: Double?, vararg subjects: String) = snoozed(
             insights,
-            margin?.let { Estimate(45.0, 40.0, 50.0, margin = it) }.let { TuningState(Made.oneSegment, correctionFactor = it, snoozes = subjects.associateWith { until }, factorByDay = it) },
+            margin?.let { Estimate(45.0, 40.0, 50.0, margin = it) }.let { TuningState(Made.oneSegment, correctionFactor = it, snoozes = subjects.associateWith { until }, factorWithoutNights = it) },
         ).map { it.suggestion.title }
         assertEquals(listOf(s.title), listed(moves, 1.0, s.subject))
         assertEquals(emptyList<String>(), listed(moves, 10.1, s.subject))
@@ -117,7 +129,7 @@ class RatioTestsTest {
     @Test
     fun `its report shows before and after, the same once it is kept`() {
         val test = Made.ratioTests(8.8).single()
-        val state = TuningState(Made.oneSegment, correctionFactor = known)
+        val state = TuningState(Made.oneSegment, correctionFactor = known, factorWithoutNights = known)
         val shown = withRatioTest(everyday, state, test)
         assertEquals(ratio(everyday, emptyList()) to ratio(everyday, listOf(test)), shown)
         assertEquals(shown, withRatioTest(everyday, state.copy(ratioTests = listOf(test)), test))

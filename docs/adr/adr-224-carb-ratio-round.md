@@ -21,7 +21,7 @@ A ratio that reads too strong means too much insulin at every meal. So each choi
 | Still to act | 3 % of the bolus, by the curve the suggestions use, is taken off the units | It has done nothing yet. |
 | This test | grams ÷ (units that have acted + change ÷ correction factor) | The design's: the units that would have ended level. |
 
-The correction factor is the measured one or, with none, the pump's at that hour. The units are what the pump says it delivered, never what was asked for.
+The correction factor is the measured one, with the overnight corrections left out, or, with none, the pump's at that hour. That goes for the value, for whether a test counts, and for the ± that holds the band back, below. Its cost: overnight corrections never improve a carb ratio's readings ([ADR 225](adr-225-overnight-correction.md)). The units are what the pump says it delivered, never what was asked for.
 
 **A rise worth more than half of the bolus, or a fall worth more than a quarter,** does not count. The correction factor turns the change into units, so its error comes in with the change. The same error does more harm after a fall, because the units that are left are fewer: the two limits keep both to 13 % with a factor that is 34 % off, as under Limits.
 
@@ -43,7 +43,7 @@ The correction factor is the measured one or, with none, the pump's at that hour
 
 **No carb ratio is suggested** while the correction factor's ± is over the Goal's 10 %, or has never been measured, or while the widened range still has the pump's value in it. One he snoozed is not in Snoozed meanwhile. So a ratio everyday history would have suggested is not shown until the correction factor is known.
 
-One that asks for more insulin has to pass all of that by the carb-rise tests' own ± as well, with the overnight corrections left out ([ADR 225](adr-225-overnight-correction.md)).
+The ± is the one with the overnight corrections left out, for a stronger ratio and a weaker one alike. Only where they lie so far apart that the ± with them is wider is that one used.
 
 ## Which way a wrong reading errs
 

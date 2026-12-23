@@ -17,7 +17,7 @@ A wrong number costs a wrong overnight basal or a night for nothing. The first i
 | The drift | the straight line through every reading of those hours | One reading at either end decides nothing. |
 | Not steady | the mean of any half hour more than 15 mg/dL off that line | A sensor's own wander averages out in half an hour. A hump or a dip does not. |
 | No reading | more than 30 minutes without one, at either end too, or a LOW or HIGH | A hole can hide a hump, and those two have no number. |
-| Would have held | the programmed rate, averaged over the hours, plus the drift per hour ÷ the correction factor; never under 0 | The design's. The correction factor is the measured one or, with none, the pump's at that hour. |
+| Would have held | the programmed rate, averaged over the hours, plus the drift per hour ÷ the correction factor; never under 0 | The design's. The correction factor is the measured one, with the overnight corrections left out, or, with none, the pump's at that hour. ([ADR 225](adr-225-overnight-correction.md)) Its cost: those nights never improve this. |
 | A small drift | up to 2.5 mg/dL an hour, either way | 15 mg/dL over the night, which is the steadiness it was read with. |
 
 **What spoils a night besides:** a temporary basal rate at any time from Start on, since what the pump gave is then not what is programmed; stopped basal, as below; no correction factor; and, as for any round, a time in which nobody knows whether Control-IQ was off, or history the pump no longer has. The rounds' file has each by name under `spoiledBy`; the first rounds had these under `nightSpoiledBy`, which is still read.

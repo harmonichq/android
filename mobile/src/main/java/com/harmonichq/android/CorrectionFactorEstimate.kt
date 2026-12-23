@@ -11,21 +11,24 @@ import kotlin.math.sqrt
 
 /**
  * The correction factor the tuning rounds have measured, in mg/dL per unit: its [estimate], and the value
- * each round gave ([tests]). [byDay] is the estimate with the overnight corrections left out, null without a carb-rise test: something unseen can make every night
- * read low, so what asks for more insulin has to hold by that too. The method and its reasons are docs/adr/adr-229-correction-factor-estimate.md.
+ * each round gave ([tests]). [withoutNights] is the estimate with the overnight corrections left out, null without a carb-rise test: something unseen can make every night
+ * read wrong the same way, so a stronger factor has to hold by that too, and all but the correction factor itself goes by it alone. The method and its reasons are docs/adr/adr-229-correction-factor-estimate.md.
  */
-internal class CorrectionFactorEstimate private constructor(val estimate: Estimate, val tests: List<Double>, val byDay: Estimate?) {
+internal class CorrectionFactorEstimate private constructor(val estimate: Estimate, val tests: List<Double>, val withoutNights: Estimate?) {
     private class Counted(val value: Double, val weight: Double, val round: Boolean)
 
     /**
      * What the pump's [programmed] value should become: one step of 10 % toward the measured one, which it
      * never passes. Null when the range includes [programmed].
-     * A lower one, which asks for more insulin, is no lower than [byDay] alone makes it, and none when that makes none.
+     * A lower one, which asks for more insulin, is no lower than [withoutNights] alone makes it, and none when that makes none.
      */
     fun step(programmed: Int): Int? {
         val to = step(programmed, estimate) ?: return null
-        return if (to > programmed) to else byDay?.let { step(programmed, it) }?.takeIf { it < programmed }?.let { max(it, to) }
+        return if (to > programmed) to else withoutNights?.let { step(programmed, it) }?.takeIf { it < programmed }?.let { max(it, to) }
     }
+
+    /** Whether the overnight corrections ask for a lower value than [step] gives, or give one where it gives none. */
+    fun strongerWaits(programmed: Int) = step(programmed, estimate).let { it != null && it < programmed && it != step(programmed) }
 
     private fun step(programmed: Int, measured: Estimate): Int? {
         if (measured.includes(programmed.toDouble())) return null

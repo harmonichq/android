@@ -85,7 +85,7 @@ class OvernightCorrectionRound internal constructor(
         val bolusSent: () -> Boolean,
         /** Whether the overnight basal is known to hold from now on, in minutes from midnight, before it as less than 0. */
         val basalHolds: suspend (Int) -> Boolean,
-        /** The higher of the correction factor measured and the pump's at a time: held against the measured one alone, low nights would let lower ones by. */
+        /** The highest of the correction factor measured, with these nights and without, and the pump's at a time: held against the measured one alone, low nights would let lower ones by. */
         val knownFactor: (Instant) -> Double?,
     )
 
