@@ -32,6 +32,24 @@ Words that go: Looks right, Offer rounds, Programmed.
 
 **Stands:** what a suggestion is and its 10 % steps, one card for a whole setting from everyday history, the carb-rise test from start to report, the card on the new Now, notifications but for the overnight rule, and Patterns.
 
+## Draft, not locked: two tabs on Insights
+Connor, on the built app, relayed by the coordinator: "now there's two different ways to get into listing all of the tunings"; "Can you do swipable tabs or something"; "I just don't feel like tuning is a part of Insights, it's a part of driving the settings that Insights can tell us, but it feels messy right now". Once approved, this replaces the two sections below, "The Tuning page", and the same parts of [tuning-rounds.md](tuning-rounds.md). Everything not named here stands. (all design, but where marked)
+
+- **Two tabs at the top of Insights, Patterns and Tuning.** (coordinator) They are Overview's switch for 14, 30 and 90 days, in its size and place. It stays put while the tab under it scrolls. A tap or a swipe across the page changes tab.
+- **Patterns** has the patterns as today, ranked, the first open. Its title goes: the tab says it.
+- **Tuning** has, in this order: the change being watched; Overnight basal, Carb ratio and Correction factor, each with its range, its band and its suggestions as today; then Previous and Snoozed. A setting's row opens its page. The watched change and Previous are changes to settings, so they are here.
+- **The Tuning page goes,** with the title and chevron that opened it. Its Start test, count, Measured and On pump are on each setting's page already.
+- **It opens on Patterns.** Suggestions can stand for days, so opening on Tuning for them would keep Patterns out of sight. The Tuning tab has their number instead, in the grey badge Day's tab has, while Patterns is shown. A screen reader reads "Tuning, 4 suggested".
+- **The tab is kept** while the app runs, as each tab keeps its place, and when Back returns from a page. A fresh start opens on Patterns.
+- **The bottom bar still says Insights,** with its light bulb, Connor's name for it. The five tabs do not change.
+- **A running round and a report to answer** stay on Now. They have no row here and are not in the number.
+- **Before the first answers:** Tuning has its three settings as today, over the ring; Patterns has the ring alone. With no patterns, Patterns reads "No data".
+- **Large text:** each tab's word stays on one line and the switch grows in height.
+
+**Open:**
+- **Swiping left already snoozes** a pattern or a suggestion. As drafted, a swipe that starts on one still snoozes it, and one that starts anywhere else changes tab. Patterns is nearly all patterns, so there a swipe toward Tuning would mostly snooze. Proposed: Snooze on a pattern becomes a button in its open card, as it is on a setting's page, and a swipe on Patterns only changes tab. On Tuning a swipe right is free, so its suggestions keep theirs.
+- **Snoozed holds patterns too,** and it is now under Tuning. Proposed: each tab ends with a Snoozed of its own.
+
 ## Insights: Tuning and Patterns
 Under the watched change, when there is one, Insights has two sections. This changes the single ranked list [harmonic-app.md](harmonic-app.md) locked: setting suggestions leave it for the setting they change.
 
