@@ -289,14 +289,17 @@ def forget_glucose(store_path: str, times_json: str) -> int:
 
 
 def log_carbs(store_path: str, tz: str, wall_time: str, grams: float, note: str | None = None,
-              moment: int | None = None, zones_json: str = "[]") -> int:
+              moment: int | None = None, zones_json: str = "[]", once: bool = False) -> int:
     """Log carbs eaten without a bolus at ``wall_time`` on the pump's clock, which was ``moment``;
-    returns the entry's id."""
+    returns the entry's id. With ``once``, for a caller that tries again without knowing whether the
+    last try was kept, an entry already there with the same second, grams and note is that one."""
     use_zone(tz)
     entry = CarbEntry(t=datetime.fromisoformat(wall_time), grams=grams,
                       certainty="exact", source="manual", note=note)
     with Store.open(store_path) as store:
-        logged = store.upsert_carb_entry(entry)
+        kept = [e["id"] for e in store.list_carb_entries(entry.t, entry.t + timedelta(seconds=1))
+                if (e["grams"], e["source"], e["note"]) == (grams, "manual", note)] if once else []
+        logged = kept[0] if kept else store.upsert_carb_entry(entry)
         lived.write(store, json.loads(zones_json), lambda moments: moments.record(lived.CARB, logged, moment))
         return logged
 

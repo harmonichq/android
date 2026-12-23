@@ -33,7 +33,7 @@ Day, Overview and Insights show the answers of Harmonic's engine, computed on th
 - **`shared_reads` replaces two Store methods while a call runs.** It changes no answer (tested against the engine's own functions), but an engine change to those methods' signatures would need it changed too. The engine fix that makes it unneeded is a faster `parse_t`, proposed in `docs/phone-engine.md`.
 - **The order is fixed, not by the tab on screen.** Insights waits behind the Overview and Day even while it is the tab open.
 - **Focus is not drawn.** The screens have no Focus yet, so the read skips the active Focus's tracking.
-- **The watch's Log carbs** still goes through the bolus layer, so its carbs are not in Harmonic's carb log yet.
+- **The watch's Log carbs** go through the bolus layer, which answers the watch, and then into Harmonic's carb log (`WatchCarbLog`, #316). Those logged on the watch before that are only in the bolus layer's log.
 
 ## Amendment, 2026-12-17 (#51): Insights' read gives way
 

@@ -700,6 +700,15 @@ class PumpHistory(Folder):
                          [(datetime(2026, 12, 1, 12, 30), 30.0, "manual", None),
                           (datetime(2026, 12, 1, 12, 31), 12.5, "manual", "apple")])
 
+    def test_carbs_tried_again_are_logged_once(self):
+        store = self.path("phone.sqlite")
+        phone = feed.log_carbs(store, TZ, "2026-12-01 12:30:00", 15.0)
+        first = feed.log_carbs(store, TZ, "2026-12-01 12:31:00", 20.0, once=True)
+        self.assertEqual(first, feed.log_carbs(store, TZ, "2026-12-01 12:31:00", 20.0, once=True))
+        other = feed.log_carbs(store, TZ, "2026-12-01 12:31:01", 20.0, once=True)
+        self.assertEqual([(phone, 15.0), (first, 20.0), (other, 20.0)],
+                         rows(store, "SELECT id, grams FROM carb_entries ORDER BY id"))
+
     def test_an_entry_is_taken_out_of_the_carb_log_again(self):
         store = self.path("phone.sqlite")
         kept = feed.log_carbs(store, TZ, "2026-12-01 12:30:00", 30.0)

@@ -11,6 +11,8 @@ import com.jwoglom.pumpx2.pump.messages.request.control.CancelBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.RemoteCarbEntryRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.BolusCalcDataSnapshotRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQInfoV2Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBGRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBolusStatusV2Request
@@ -20,6 +22,8 @@ import com.jwoglom.pumpx2.pump.messages.response.control.CancelBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.RemoteCarbEntryResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnapshotResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
@@ -93,7 +97,7 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
         settle()
         return when (message) {
             is BolusPermissionRequest -> BolusPermissionResponse(0, nextBolusId++, 0)
-            is TimeSinceResetRequest -> TimeSinceResetResponse(500_000_000L, 1_000_000L)
+            is TimeSinceResetRequest -> TimeSinceResetResponse(PUMP_TIME, 1_000_000L)
             is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0).also { note("carbs ${message.carbs} g for #${message.bolusId}") }
             is InitiateBolusRequest -> if (running != null) {
                 InitiateBolusResponse(1, message.bolusID, 1)
@@ -123,6 +127,9 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
             is BolusCalcDataSnapshotRequest ->
                 BolusCalcDataSnapshotResponse(false, 0, onBoardMilliunits, 120, 110, 40, true, 10_000, 25_000, 0, false, false, false)
             is LastBGRequest -> LastBGResponse(0, 0, 0)
+            // Control-IQ on, its Sleep off.
+            is ControlIQInfoV2Request -> ControlIQInfoV2Response(true, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0)
+            is ControlIQIOBRequest -> ControlIQIOBResponse(0, 0, 0, onBoardMilliunits, 1)
             else -> null
         }
     }
@@ -151,6 +158,7 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
 
     companion object {
         const val TAG = "WatchSimulator"
+        const val PUMP_TIME = 500_000_000L
         private const val ANSWER_MS = 300L
         /** 0.05 units a second: a 1.50-unit bolus takes 30 seconds. */
         private const val UNITS_PER_SECOND_THOUSANDTHS = 50L

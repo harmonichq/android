@@ -222,6 +222,9 @@ class Suggestions(
     private var reading: Instant? = null
     private var lookedAt: Instant? = null
 
+    /** When the reading behind [live] and [carbs] was taken; null with neither good. */
+    val readAt: Instant? get() = synchronized(this) { reading }
+
     /** A new reading: the suggestion's change and Carbs needed's. */
     fun read(moment: Moment): Reading {
         val started = bolusStarts.get()
@@ -414,10 +417,10 @@ class Suggestions(
 
     /**
      * Dismiss on Carbs needed: hides it until a reading asks for none, or for
-     * [DISMISSED_RISE_GRAMS] more than the grams dismissed. False when [id] is not the live one.
+     * [DISMISSED_RISE_GRAMS] more than the grams dismissed. False when neither [id] nor [run] is the live one's.
      */
-    fun dismissCarbs(id: String): Boolean = synchronized(this) {
-        val c = carbs?.takeIf { it.id == id } ?: return false
+    fun dismissCarbs(id: String, run: String? = null): Boolean = synchronized(this) {
+        val c = carbs?.takeIf { it.id == id || it.runId == run } ?: return false
         dismissedGrams = c.grams
         carbs = c.copy(dismissed = true)
         true
@@ -461,9 +464,12 @@ class Suggestions(
         return if (run == null) Change.Started(next) else Change.Updated(next)
     }
 
-    /** Dismiss: hides it until a reading has nothing to suggest. False when [id] is not the live amount. */
-    fun dismiss(id: String): Boolean = synchronized(this) {
-        val l = live?.takeIf { it.id == id } ?: return false
+    /**
+     * Dismiss: hides it until a reading has nothing to suggest. False when [id] is not the live amount, nor
+     * [run] its run, which the watch gives: a reading that arrives as he taps there does not undo it.
+     */
+    fun dismiss(id: String, run: String? = null): Boolean = synchronized(this) {
+        val l = live?.takeIf { it.id == id || it.runId == run } ?: return false
         dismissed = true
         live = l.copy(dismissed = true)
         true

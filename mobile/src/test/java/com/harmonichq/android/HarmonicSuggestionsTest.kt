@@ -11,6 +11,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusRequests
+import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.PreBolusRecord
@@ -564,6 +565,133 @@ class HarmonicSuggestionsTest {
         press(left, "Deliver")
         repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
         assertTrue(toPump.none { it is BolusPermissionRequest || it is InitiateBolusRequest })
+    }
+
+    // On the watch (#316). Garmin Connect leaves out a notification that is local only and ongoing.
+
+    private fun offWatch(n: Notification?) = n!!.flags.let { it and Notification.FLAG_LOCAL_ONLY != 0 && it and Notification.FLAG_ONGOING_EVENT != 0 }
+    private val onWatch = SuggestionsOnWatch(app) {}
+    private fun said(what: SuggestionsOnWatch.() -> Unit) { onWatch.what(); ShadowLooper.idleMainLooper() }
+
+    @Test fun `while no watch app says it posts its own, both notifications go to the watch`() {
+        reading()
+        assertFalse(offWatch(dose)); assertFalse(offWatch(carbs))
+        look()
+        assertFalse(offWatch(dose)); assertFalse(offWatch(carbs))
+    }
+
+    @Test fun `once the watch app has posted its own, the phone's stay off the watch, buttons and all`() {
+        said { posts(true) }
+        reading()
+        assertTrue(offWatch(dose)); assertTrue(offWatch(carbs))
+        assertTrue("the phone still alerts", alerts(dose!!) && alerts(carbs!!))
+        assertEquals(listOf("Deliver", "Dismiss"), dose!!.actions.map { it.title.toString() })
+        said { posted(suggestion!!.run); posted(carbsNeeded!!.run) }
+        look()
+        assertTrue(offWatch(dose)); assertTrue(offWatch(carbs))
+        later(5); reading()
+        assertTrue("as it goes on", offWatch(dose) && offWatch(carbs))
+        assertFalse(alerts(dose!!) || alerts(carbs!!))
+    }
+
+    @Test fun `a watch app that does not post its own in time leaves the alert to the phone's`() {
+        said { posts(true) }
+        reading()
+        said { posted(carbsNeeded!!.run) }
+        look()
+        assertFalse(offWatch(dose))
+        assertTrue("it alerts, as it is new to the watch", alerts(dose!!))
+        assertTrue("the one that came is not repeated", offWatch(carbs))
+
+        grams = 0; units = 0.0; later(5); reading()
+        grams = 15; units = 0.3; later(5); reading()
+        assertTrue("the next waits for the watch app again", offWatch(dose) && offWatch(carbs))
+        look()
+        assertFalse(offWatch(dose) || offWatch(carbs))
+        said { posted(suggestion!!.run) }
+        assertTrue("its word came late", offWatch(dose))
+        assertFalse(alerts(dose!!))
+    }
+
+    @Test fun `a watch app that may no longer post leaves the alert to the phone's at once`() {
+        said { posts(true) }
+        reading()
+        said { posts(false) }
+        assertFalse(offWatch(dose) || offWatch(carbs))
+        assertTrue(alerts(dose!!) && alerts(carbs!!))
+    }
+
+    @Test fun `a suggestion taken back within the wait is not posted again`() {
+        said { posts(true) }
+        reading()
+        asked { dismissSuggestion(suggestion!!.id, null) }
+        look()
+        assertNull(dose)
+    }
+
+    @Test fun `the watch is shown the live suggestion, Carbs needed, the forecast and carbs on board`() {
+        reading()
+        val at = now.toEpochMilli()
+        assertEquals(listOf(30, 62, 152, 110), onWatch.suggestion!!.run { listOf(hundredths, needed, lowest, target) })
+        assertEquals(at, onWatch.suggestion!!.readingMs)
+        assertEquals(listOf(15, 25, 61), onWatch.carbsNeeded!!.run { listOf(grams, lowInMinutes, lowest) })
+        assertEquals(listOf(170, 152), onWatch.forecast!!.line)
+        assertEquals(152 to at + 10 * 60_000, onWatch.forecast!!.run { lowest to lowestMs })
+        later(10, 1)
+        assertNull(onWatch.suggestion); assertNull(onWatch.carbsNeeded); assertNull(onWatch.forecast)
+    }
+
+    private fun <T> asked(what: suspend SuggestionsOnWatch.() -> T): T {
+        val answer = CoroutineScope(Dispatchers.Main).async { onWatch.what() }
+        until("answered") { answer.isCompleted }
+        return runBlocking { answer.await() }
+    }
+    private fun fromWatch(id: String, hundredths: Int = 30) = asked { deliver("w1", Instant.now().epochSecond, id, hundredths) }
+
+    @Test fun `Deliver from the watch sends the dose he set, under the watch's own id`() {
+        reading()
+        assertEquals("w1" to Outcome.SENT, fromWatch(onWatch.suggestion!!.id, 40)!!.run { id to outcome })
+        assertEquals(400L, bolusesSent.single().totalVolume)
+        until("withdrawn") { dose == null }
+        assertEquals("Day calls the bolus Suggested by the dose he set", listOf(40), SuggestionRecord.delivered(app).map { it.second })
+        assertNull(onWatch.suggestion); assertNull("paused while it runs", onWatch.forecast)
+    }
+
+    @Test fun `Deliver from the watch on an old, replaced or dismissed suggestion, or while a bolus runs, sends nothing`() {
+        reading()
+        val first = onWatch.suggestion!!.id
+        later(5); reading()
+        assertNull("replaced", fromWatch(first))
+        val second = onWatch.suggestion!!.id
+        later(10, 1)
+        assertNull("old", fromWatch(second))
+        reading()
+        val third = onWatch.suggestion!!.id
+        asked { dismissSuggestion(third, null) }
+        assertNull("dismissed", fromWatch(third))
+        units = 0.0; later(5); reading()
+        units = 0.3; later(5); reading()
+        val fourth = onWatch.suggestion!!.id
+        HarmonicSuggestions.onPumpMessage(CurrentBolusStatusResponse(1, 201, 0, 1_000, 0, 0))
+        assertNull("a bolus runs", fromWatch(fourth))
+        assertTrue(bolusesSent.isEmpty())
+    }
+
+    @Test fun `Dismiss from the watch holds when a reading arrives as he taps`() {
+        reading()
+        val bolus = onWatch.suggestion!!
+        val needed = onWatch.carbsNeeded!!
+        later(5); reading()
+        asked { dismissSuggestion(bolus.id, bolus.run); dismissCarbs(needed.id, needed.run) }
+        assertBothGone()
+    }
+
+    @Test fun `carbs logged on the watch go in the carb log and answer Carbs needed`() {
+        val logged = mutableListOf<LoggedCarbs>()
+        reading()
+        asked { SuggestionsOnWatch(app) { logged += it }.logged(LoggedCarbs("k1", now.epochSecond, 15)) }
+        assertEquals(listOf(15), logged.map { it.grams })
+        assertNull(carbs); assertNull(onWatch.carbsNeeded)
     }
 
     private val notSent get() = posted("Not sent")

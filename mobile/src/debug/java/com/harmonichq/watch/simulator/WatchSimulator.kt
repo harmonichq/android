@@ -1,8 +1,13 @@
 package com.harmonichq.watch.simulator
 
 import android.content.Context
+import com.harmonichq.android.HarmonicPreBolus
+import com.harmonichq.android.HarmonicSuggestions
+import com.harmonichq.android.InsulinActionsOn
+import com.harmonichq.android.SuggestionsOnWatch
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.ControlX2Quotes
+import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.watch.ConnectIqWatch
 import com.harmonichq.watch.HarmonicWatch
 import com.harmonichq.watch.SdkGarminConnect
@@ -20,7 +25,7 @@ import java.io.File
 /**
  * Debug builds only. Harmonic's watch link, as the app runs it, joined to the
  * Connect IQ simulator on this computer instead of a watch, with a
- * [SimulatedPump] and [MadeUpGlucose] in place of the pump and Dexcom. The
+ * [SimulatedPump], [MadeUpGlucose] and [MadeUpAdvice] in place of the pump, Dexcom and the forecast. The
  * watch's messages go through the same [ConnectIqWatch], bolus layer and
  * calculator as in the app. Garmin's SDK runs in its tethered mode: the app
  * listens on port 7381, and `adb forward tcp:7381 tcp:7381` joins it to the
@@ -32,6 +37,7 @@ object WatchSimulator {
     class Running(
         val pump: SimulatedPump,
         val glucose: MadeUpGlucose,
+        val advice: MadeUpAdvice,
         val watch: ConnectIqWatch,
         val scope: CoroutineScope,
     )
@@ -52,18 +58,32 @@ object WatchSimulator {
         requests = BolusRequests.open(File(app.filesDir, "watch-simulator/bolus"), pump)
         val quotes = ControlX2Quotes(ds, { _, messages -> messages.forEach(pump::send) })
         val glucose = MadeUpGlucose(scope)
+        val advice = MadeUpAdvice(pump, glucose) { requests }
+        InsulinActionsOn.apply(app)
+        HarmonicSuggestions.useForTesting(advice.sources())
+        HarmonicSuggestions.settings(app).run { turnBoluses(true); turnCarbs(true) }
+        HarmonicSuggestions.start(app)
+        val carbs = { it: LoggedCarbs -> Timber.tag(SimulatedPump.TAG).i("carb log: ${it.grams} g"); Unit }
         val watch = ConnectIqWatch(
-            SdkGarminConnect(app, toSimulator = true), { requests }, quotes, glucose, pump,
+            SdkGarminConnect(app, toSimulator = true), { requests }, quotes, glucose, pump, HarmonicPreBolus.of(app),
+            advice = SuggestionsOnWatch(app, carbs),
         )
         watch.start()
-        running = Running(pump, glucose, watch, scope)
+        running = Running(pump, glucose, advice, watch, scope)
         Timber.tag(SimulatedPump.TAG).i("started: tethered Connect IQ on port 7381, simulated pump, made-up readings")
+    }
+
+    /** Asks him for [what] from a reading taken now. */
+    fun ask(what: MadeUpAdvice.Asks) = running?.run {
+        advice.asks = what
+        glucose.now()
     }
 
     fun stop() {
         val r = running ?: return
         running = null
         r.watch.stop()
+        HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
         r.pump.stop()
         r.scope.cancel()
         Timber.tag(SimulatedPump.TAG).i("stopped")
@@ -75,6 +95,8 @@ object WatchSimulator {
             is BolusCalcDataSnapshotResponse -> ds.bolusCalcDataSnapshot.postValue(answer)
             is LastBGResponse -> ds.bolusCalcLastBG.postValue(answer)
         }
+        // As CommService hands every pump message to both.
+        HarmonicSuggestions.onPumpMessage(answer)
         requests.onPumpMessage(answer)
     }
 }

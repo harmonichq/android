@@ -198,10 +198,13 @@ object HarmonicData {
         syncing = null
     }
 
-    /** Log carbs eaten without a bolus at [timeMs]; returns the entry's id in the carb log. */
-    suspend fun logCarbs(context: Context, timeMs: Long, grams: Double, note: String? = null): Long =
+    /**
+     * Log carbs eaten without a bolus at [timeMs]; returns the entry's id in the carb log. [once], for an
+     * entry tried again when the last try may have been kept: the same second and grams are logged once.
+     */
+    suspend fun logCarbs(context: Context, timeMs: Long, grams: Double, note: String? = null, once: Boolean = false): Long =
         withContext(writer) {
-            feed(context).callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note, timeMs / 1000, zones(context))
+            feed(context).callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note, timeMs / 1000, zones(context), once)
                 .toLong().also { wroteCarbs() }
         }
 

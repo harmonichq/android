@@ -10,9 +10,17 @@ Harmonic's debug build can talk to the Garmin watch app running in Connect IQ's 
   adb -s emulator-5620 shell am start -n com.harmonichq.android/com.harmonichq.watch.simulator.WatchSimulatorActivity
   ```
 
-- The screen runs Harmonic's own watch link, bolus layer and ControlX2's calculator, with two stand-ins:
+- The screen runs Harmonic's own watch link, bolus layer and ControlX2's calculator, with three stand-ins:
   - **Simulated pump** (`SimulatedPump`). It answers the PumpX2 messages those ask for, 300 ms later, and delivers a bolus at 0.05 U a second, so there is time to cancel one. Its bolus settings are made up: 1 U per 10 g, target 110 mg/dL, 1 U per 40 mg/dL.
   - **Made-up readings** (`MadeUpGlucose`). One reading every 5 minutes, on a slow wave between about 80 and 200 mg/dL.
+
+  - **Made-up forecast** (`MadeUpAdvice`). A forecast and 12 g of carbs on board at every reading. The rest is the app's own `HarmonicSuggestions`, notifications included. To have a suggested bolus of 0.30 U, 5 g of Carbs needed, or neither, from a reading taken at once:
+
+    ```bash
+    adb -s emulator-5620 shell am start -n com.harmonichq.android/com.harmonichq.watch.simulator.WatchSimulatorActivity --es asks bolus
+    ```
+
+    `--es asks carbs` and `--es asks nothing` do the others. Pre-boluses are the app's own too.
 
   Nothing on the screen reaches Bluetooth, a pump, Dexcom or Tandem.
 - Garmin's SDK runs in its tethered mode (`SdkGarminConnect(context, toSimulator = true)`). Harmonic listens on port 7381; `adb -s <emulator> forward tcp:7381 tcp:7381` joins it to the simulator.
