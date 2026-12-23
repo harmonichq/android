@@ -196,12 +196,16 @@ def _today(finished) -> tuple:
     return (f"revision {finished.revision}",)
 
 
+#: The form of a day's record. A new one makes every record from an earlier app version out of date.
+_DAY_FORM = "phone-day-v3 "
+
+
 def _day_digests(iso: str):
     def digests_of(finished) -> tuple:
         d = date.fromisoformat(iso)
         if finished.today is None or d >= finished.today:
-            return _today(finished)
-        digest = "phone-day-v3 " + finished.day(d)
+            return tuple(_DAY_FORM + digest for digest in _today(finished))
+        digest = _DAY_FORM + finished.day(d)
         # Worked out while the engine's window starts inside the day, a record holds only
         # until the window has moved on. One from before that holds for good.
         return (digest, digest + " cut short") if finished.cut_short(d) else (digest,)

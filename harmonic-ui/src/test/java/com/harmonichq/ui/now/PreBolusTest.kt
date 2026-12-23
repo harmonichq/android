@@ -4,6 +4,7 @@ import com.harmonichq.ui.assertNoAutofillFields
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -251,13 +252,13 @@ class PreBolusTest {
     }
 
     @Test
-    fun settingsTargetRowOpensItsPageWhichKeepsOnly70To180() {
+    fun settingsTargetIsTypedOnItsRowWhichKeepsOnly70To180() {
         val target = FakePreBolusTarget()
         rule.setContent { HarmonicApp(pump = FakePump(connected()), now = FakeNow(inRange()), preBolusTarget = target) }
         rule.onNodeWithContentDescription("Settings").performClick()
-        rule.onNodeWithText("80 mg/dL").assertIsDisplayed()
         rule.onNodeWithText("Pre-bolus target").performClick()
         val box = rule.onNodeWithContentDescription("Pre-bolus target")
+        box.assertIsFocused().assert(hasText("80"))
         box.performTextClearance()
         rule.onNodeWithText("70 to 180").assertIsDisplayed()
         box.performTextInput("200")
@@ -271,7 +272,8 @@ class PreBolusTest {
         box.performTextInput("90")
         assertEquals(90, target.target)
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("90 mg/dL").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.onNodeWithContentDescription("Pre-bolus target").assert(hasText("90"))
     }
 
     @Test
@@ -301,10 +303,9 @@ class PreBolusTest {
     }
 
     @Test
-    fun theTargetPageIsNotAutofilled() {
+    fun theTargetRowIsNotAutofilled() {
         rule.setContent { HarmonicApp(pump = FakePump(connected()), now = FakeNow(inRange()), preBolusTarget = FakePreBolusTarget()) }
         rule.onNodeWithContentDescription("Settings").performClick()
-        rule.onNodeWithText("Pre-bolus target").performClick()
         rule.assertNoAutofillFields()
     }
 }

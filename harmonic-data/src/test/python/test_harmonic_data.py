@@ -990,9 +990,9 @@ class Answers(Folder):
                          [("2024-06-30 15:00:00", 30.0)])
         self.assertEqual(after, json.loads(answers.day(path, "2024-06-30", saved=True)))
 
-    def everything(self, path):
+    def everything(self, path, on):
         """All that is worked out from the carb log here, but for its entries' ids: Day, Overview, the date picker and Insights with Tuning."""
-        day = json.loads(answers.day(path, "2024-06-20"))["answer"]
+        day = json.loads(answers.day(path, on))["answer"]
         for entry in day["carb_entries"]:
             del entry["id"], entry["created_at"]
         insights = json.loads(server.read(path))
@@ -1001,27 +1001,31 @@ class Answers(Folder):
                 "basal": answers.basal(path, 90), "insights": insights}
 
     def test_an_entry_changed_or_taken_out_leaves_every_answer_as_if_it_never_was(self):
-        path, right = self.store(), self.path("right.sqlite")
-        shutil.copyfile(path, right)
-        at = "2024-06-20 02:00:00"  # overnight, where it takes the night out of the basal's
+        source = self.store()
+        for day in ("2024-06-20", "2024-06-30"):  # a finished day, and the latest, still being written
+            with self.subTest(day):
+                path, right = self.path(f"{day}.sqlite"), self.path(f"{day}-right.sqlite")
+                shutil.copyfile(source, path)
+                shutil.copyfile(source, right)
+                at = f"{day} 02:00:00"  # overnight, where it takes the night out of the basal's
 
-        def logged(store, grams):
-            entry = feed.log_carbs(store, TZ, at, grams)
-            with sqlite3.connect(store) as raw:  # logged at the time: the engine skips entries made after the last reading
-                raw.execute("UPDATE carb_entries SET created_at = t WHERE id = ?", (entry,))
-            raw.close()
-            return entry
+                def logged(store, grams):
+                    entry = feed.log_carbs(store, TZ, at, grams)
+                    with sqlite3.connect(store) as raw:  # logged at the time: the engine skips entries made after the last reading
+                        raw.execute("UPDATE carb_entries SET created_at = t WHERE id = ?", (entry,))
+                    raw.close()
+                    return entry
 
-        without = self.everything(path)
-        entry = logged(path, 90.0)
-        wrong = self.everything(path)
-        self.assertNotEqual(without["day"], wrong["day"])
-        self.assertNotEqual(without["basal"], wrong["basal"])
-        feed.change_carbs(path, entry, 9.0)
-        logged(right, 9.0)
-        self.assertEqual(self.everything(right), self.everything(path))
-        feed.take_out_carbs(path, entry)
-        self.assertEqual(without, self.everything(path))
+                without = self.everything(path, day)
+                entry = logged(path, 90.0)
+                wrong = self.everything(path, day)
+                self.assertNotEqual(without["day"], wrong["day"])
+                self.assertNotEqual(without["basal"], wrong["basal"])
+                feed.change_carbs(path, entry, 9.0)
+                logged(right, 9.0)
+                self.assertEqual(self.everything(right, day), self.everything(path, day))
+                feed.take_out_carbs(path, entry)
+                self.assertEqual(without, self.everything(path, day))
 
     def test_day_says_which_boluses_control_iq_gave(self):
         path = self.store()

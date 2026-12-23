@@ -31,6 +31,7 @@ import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.Made
 import com.harmonichq.ui.shell.HarmonicApp
+import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.tuning.CARB_RISE_TEST
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -406,20 +407,21 @@ class DayPageTest {
     }
 
     /** 12 dp an hour, as the chart has it on a phone. */
-    private fun marked(events: List<DayEvent>) = marks(events, { (it.t.hour * 60 + it.t.minute) / 5f }, glyph = 16f, together = 6f, right = 288f)
+    private fun food(events: List<DayEvent>) = food(events, { (it.t.hour * 60 + it.t.minute) / 5f }, glyph = 16f, together = 6f, right = 288f).map { Triple(it.carbs, it.x, it.count) }
 
-    @Test fun marksStandAtTheirOwnTimesHoweverCloseTheNextIs() {
-        val events = bunched().events()
-        val marks = marked(events)
-        // The five from 3:22 to 3:34 PM are one mark at 3:28, and Control-IQ's at 4:20 PM stands where it was given.
-        assertEquals(listOf(5 to 928 / 5f), marks.filter { it.count > 1 }.map { it.count to it.x })
-        assertTrue(marks.any { it.kind == MarkKind.ControlIq && it.x == 980 / 5f })
-        assertEquals(events.count { MarkKind.of(it) != null }, marks.sumOf { it.count })
+    @Test fun foodStandsAtItsOwnTimeHoweverCloseTheNextIs() {
+        fun meal(hour: Int, minute: Int) = DayEvent.Meal(SUNDAY.atTime(hour, minute), 1.0, 10.0, emptyList())
+        fun carbs(hour: Int, minute: Int) = DayEvent.Carbs(CarbEntry(1, SUNDAY.atTime(hour, minute), 10.0, "exact", "manual"))
+        assertEquals(listOf(Triple(false, 144f, 1), Triple(true, 150f, 1), Triple(false, 156f, 1)), food(listOf(meal(12, 0), carbs(12, 30), meal(13, 0))))
+        // Two of a kind within half an hour are one, midway; the next is not drawn in with them.
+        assertEquals(listOf(Triple(false, 146f, 2), Triple(false, 151f, 1)), food(listOf(meal(12, 0), meal(12, 20), meal(12, 35))))
     }
 
-    @Test fun onlyOnesOfAKindWithinHalfAnHourAreOneMark() {
-        fun given(minute: Int, controlIq: Boolean = false) = DayEvent.Correction(SUNDAY.atTime(12, 0).plusMinutes(minute.toLong()), 1.0, emptyList(), controlIq = controlIq)
-        assertEquals(listOf(2, 1), marked(listOf(given(0), given(25), given(35))).map { it.count })
-        assertEquals(listOf(1, 1, 1), marked(listOf(given(0), given(5, controlIq = true), given(10))).map { it.count })
+    @Test fun insulinAloneHasABarOfItsOwnColorAndFoodHasNone() {
+        val bars = bunched().events().filter { it.alone != null }
+        assertEquals(bunched().timeline.boluses.count { (it.carbs ?: 0.0) == 0.0 }, bars.size)
+        assertEquals(HarmonicColors.Meta, barTint(bars.first { it.t == SUNDAY.atTime(4, 10) }))
+        assertEquals(HarmonicColors.Ink, barTint(bars.first { it.t == SUNDAY.atTime(15, 22) }))
+        assertEquals(HarmonicColors.Primary, barTint(DayEvent.Correction(SUNDAY.atTime(9, 0), 0.3, emptyList(), suggested = true)))
     }
 }

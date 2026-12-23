@@ -26,12 +26,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,8 +88,10 @@ private fun Key(day: DayAnswer, events: List<DayEvent>) {
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (events.any { it is DayEvent.Meal }) Entry("Meal") { Glyph(HarmonicIcons.Drop, true) }
-        if (events.any { (it is DayEvent.Correction && !it.controlIq) || it is DayEvent.PreBolus }) Entry("Correction") { Glyph(DayIcons.Correction, false) }
-        if (events.any { it is DayEvent.Correction && it.controlIq }) Entry("Control-IQ") { Glyph(DayIcons.Correction, HarmonicColors.Meta) }
+        val bars = events.filter { it.alone != null }.map(::barTint).toSet()
+        for ((name, tint) in listOf("Correction" to HarmonicColors.Ink, "Suggested" to HarmonicColors.Primary, "Control-IQ" to HarmonicColors.Meta)) if (tint in bars) Entry(name) {
+            Canvas(Modifier.size(16.dp)) { drawRoundRect(tint, Offset(size.width / 2 - 1 * density, 1 * density), Size(2 * density, 14 * density), CornerRadius(0.5f * density)) }
+        }
         if (events.any { it is DayEvent.Carbs }) Entry("Carbs") { Glyph(HarmonicIcons.Carbs, true) }
         if (counted) Entry("Pattern") { Glyph(DayIcons.Pattern, false) }
         Entry("Basal") {
@@ -134,7 +136,4 @@ private fun Entry(name: String, glyph: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Glyph(icon: ImageVector, food: Boolean) = Glyph(icon, if (food) HarmonicColors.Meal else HarmonicColors.Ink)
-
-@Composable
-private fun Glyph(icon: ImageVector, tint: Color) = Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
+private fun Glyph(icon: ImageVector, food: Boolean) = Icon(icon, contentDescription = null, tint = if (food) HarmonicColors.Meal else HarmonicColors.Ink, modifier = Modifier.size(16.dp))

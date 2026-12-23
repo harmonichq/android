@@ -148,6 +148,22 @@ class EngineDayTest {
         assertEquals(listOf(other), day.state.days.getValue(latest).carbEntries)
         assertEquals(listOf("change ${entry.id} 5", "remove ${entry.id}"), engine.wrote)
         assertTrue(day.updating)
+        // The ask after it reads what was kept before the change, which does not bring the entry back.
+        engine.computing.complete(Unit)
+        assertEquals(listOf(other), day.state.days.getValue(latest).carbEntries)
+        assertTrue(day.updating)
+    }
+
+    @Test fun aDayBeingWorkedOutWhenItsCarbsChangeDoesNotBringTheOldOnesBack() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Fake(keptCurrent = false).apply { writing.complete(Unit) }
+        HarmonicData.onScreen(true)
+        HarmonicData.open(Tab.Day)
+        val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)
+        day.open(latest)
+        assertTrue(day.changeCarbs(engine.logged.first(), 5))
+        engine.computing.complete(Unit)
+        assertTrue("day $latest" in engine.computed)
+        assertEquals(5.0, day.state.days.getValue(latest).carbEntries.first().grams!!, 0.0)
     }
 
     @Test fun carbsThatCouldNotBeWrittenStayAsTheyWere() = runTest(UnconfinedTestDispatcher()) {
@@ -161,7 +177,7 @@ class EngineDayTest {
         assertEquals(before, day.state)
     }
 
-    /** He taps Change and closes the panel before the store is free. */
+    /** They tap Change and close the panel before the store is free. */
     @Test fun aChangeIsFinishedAfterItsPanelCloses() = runTest(UnconfinedTestDispatcher()) {
         val engine = Fake(keptCurrent = true)
         val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)

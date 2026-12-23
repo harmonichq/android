@@ -223,8 +223,9 @@ object Made {
     /** u1-queue: the watched change, then Highs after meals open first. */
     val patternFirst = answers(basalFirst = false, highsAfterMealsCount = 43 to 137, watched = true)
 
-    /** [patternFirst] on too few examples for the engine to give a Pattern line. */
-    val tooFewForALine = patternFirst.copy(cases = patternFirst.cases.mapValues { (_, c) -> c.copy(traces = c.traces.copy(pattern = emptyList())) })
+    /** Highs after meals on two meals: the engine gives a Pattern line only from three. */
+    val tooFewForALine = answers(basalFirst = false, highsAfterMealsCount = 2 to 9, watched = true)
+        .let { a -> a.copy(cases = a.cases.mapValues { (_, c) -> c.copy(traces = c.traces.copy(pattern = emptyList())) }) }
 
     /** u2-open, left: the basal suggestion open first, nothing watched. */
     val settingFirst = answers(basalFirst = true, highsAfterMealsCount = 41 to 136, watched = false)
