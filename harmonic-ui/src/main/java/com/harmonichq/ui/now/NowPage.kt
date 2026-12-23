@@ -150,10 +150,10 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
 
 /**
  * The slot between the chart's hours and the buttons (docs/design/now.md): there only while something is asked,
- * under way or can be undone, and one height whatever is in it. Without it the chart has its room; the chart's height
- * moves to the new one, and the buttons never move. One thing stands in full in its middle. With more, the most
- * urgent does at the top, or the one he swapped to, over a line for the next; an Undo bar takes the line's row
- * while it stands, and alone is all there is of the slot.
+ * under way or can be undone, and as tall as what is in it. The chart has the rest; its height moves to the new one,
+ * and the buttons never move. One thing stands in full, and is all there is of the slot. With more, the most urgent
+ * does, or the one he swapped to, over a line for the next; an Undo bar takes the line's row while it stands, and
+ * alone is all there is of the slot.
  */
 @Composable
 private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) {
@@ -164,12 +164,12 @@ private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: 
         if (card.isNotEmpty() || undoes) Column(
             Modifier
                 .padding(top = CARD_GAP).fillMaxWidth()
-                .then(if (card.isNotEmpty()) Modifier.height(FULL + LINE).background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
+                .then(if (card.isNotEmpty()) Modifier.background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
         ) {
             if (card.isNotEmpty()) {
-                // Alone it stands lower than over a line or a bar.
+                // Alone it stands a row lower than over a line or a bar.
                 val settled = settled(card.first().read to (undoes || card.size > 1))
-                Box(Modifier.weight(1f).then(settled.watches).fillMaxWidth(), contentAlignment = Alignment.Center) { FullPart(card.first(), model, link, panels, onForecast, settled) }
+                Box(settled.watches.fillMaxWidth()) { FullPart(card.first(), model, link, panels, onForecast, settled) }
             }
             // A report's full form is its panel, which its line opens.
             val report = (card.lastOrNull() as? Part.Report)?.takeIf { card.size == 2 }
