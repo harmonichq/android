@@ -140,11 +140,13 @@ def pump_rows(records: list, tz: str) -> dict:
 
 def _asked(records: list) -> dict:
     """What these records say of each bolus's request (``filled.Asked``), by the sequence number it is stored under."""
-    # Its end has what is on board with this bolus in it.
-    started = {r["bolusId"]: r["iob"] for r in records if r["name"] == "LidBolusActivated"}
+    # Its end has what is on board with this bolus in it, so a zero there after a delivery was not written.
+    on_board = {r["bolusId"]: max(0.0, r["iob"] - r["insulinDelivered"]) for r in records
+                if r["name"] == "LidBolusCompleted" and (r["iob"] or not r["insulinDelivered"])}
+    on_board.update({r["bolusId"]: r["iob"] for r in records if r["name"] == "LidBolusActivated"})
     requests = {r["bolusId"]: r["ownTimeSec"] for r in records if r["name"] == "LidBolusRequestedMsg1"}
     return {r["seqNum"]: filled.Asked(_PumpTime(requests[r["bolusId"]], 0).format(), r["ownTimeSec"] - requests[r["bolusId"]],
-                                      started.get(r["bolusId"], max(0.0, r["iob"] - r["insulinDelivered"])))
+                                      on_board.get(r["bolusId"]))
             for r in records if r["name"] == "LidBolusCompleted" and r["bolusId"] in requests}
 
 

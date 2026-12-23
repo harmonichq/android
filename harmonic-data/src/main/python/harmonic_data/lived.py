@@ -6,7 +6,8 @@ goes back the same times come round again, and the later readings write over the
 tables, in the store beside the engine's, keep each reading by its moment instead, the moment of
 each pump record and logged carb, and when the phone's offset from UTC changed.
 
-They are for drawing only. The engine reads none of them, no dose is worked out from them, and a
+They are for drawing only, but that ``filled.py`` leaves a setting empty near a time that came round
+twice. The engine reads none of them, no dose is worked out from them, and a
 day with no clock change is served exactly as the engine gives it. What was stored before these
 tables has no moment here, and keeps the time it was stored under.
 

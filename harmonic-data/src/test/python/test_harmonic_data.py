@@ -846,8 +846,9 @@ class FilledSettings(Folder):
                    self.with_iob(self.bolus(631, "2026-12-01 09:30:00", "2026-12-01 09:33:00"), end=3.97),
                    # The pump's own keeps what its request says.
                    self.with_iob(self.bolus(641, "2026-12-01 09:40:00", "2026-12-01 09:43:00", ratio=6000, isf=45, target=110, options=0), end=9.0, start=5.0)]
+        boluses.append(self.with_iob(self.bolus(651, "2026-12-01 09:50:00", "2026-12-01 09:53:00"), end=0.0))  # not written
         self.sync(store, *boluses)
-        settled = [(604, 3.6), (614, 2.5), (624, 0.0), (634, 0.0), (644, 0.0)]
+        settled = [(604, 3.6), (614, 2.5), (624, 0.0), (634, 0.0), (644, 0.0), (654, None)]
         self.assertEqual(rows(store, self.IOB), settled)
         self.capture(store, "2026-12-01 08:00:00")
         self.capture(store, "2026-12-01 10:00:00")
@@ -870,6 +871,17 @@ class FilledSettings(Folder):
         self.assertEqual(rows(store, self.IOB), settled)
         self.assertEqual(feed.fill_boluses(store, json.dumps(known)) + feed.fill_boluses(store, "[]", True), 0)
         self.assertEqual(rows(store, self.IOB), settled)
+
+    def test_records_that_come_after_a_bolus_was_taken_for_the_websites_settle_it(self):
+        store = self.path("phone.sqlite")
+        late = self.with_iob(self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"), end=4.0, start=0.0)
+        with mock.patch.object(feed.filled, "fill", return_value=0):
+            self.sync(store, late)
+        feed.fill_boluses(store, "[]", True)
+        self.assertEqual(rows(store, self.IOB), [(604, None)])
+        self.sync(store, late)
+        feed.fill_boluses(store, "[]", True)
+        self.assertEqual(rows(store, self.IOB), [(604, 0.0)])
 
     def test_what_the_pump_recorded_stays_and_is_not_marked(self):
         store = self.path("phone.sqlite")

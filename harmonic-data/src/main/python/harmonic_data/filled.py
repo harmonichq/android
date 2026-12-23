@@ -79,6 +79,9 @@ def fill(store, asked: dict, others: bool = False) -> int:
         store.conn.executemany(
             f"INSERT OR IGNORE INTO filled_settings (seq_num, asked_t, seconds) SELECT seq_num, ?, ? FROM bolus_events WHERE seq_num = ? AND {_NONE_RECORDED}",
             [(a.t, a.seconds, seq) for seq, a in asked.items()])
+        # One taken for the website's until its records came.
+        store.conn.executemany("UPDATE filled_settings SET asked_t = ?, seconds = ? WHERE seq_num = ? AND asked_t IS NULL",
+                               [(a.t, a.seconds, seq) for seq, a in asked.items()])
         if others:
             store.conn.execute(f"INSERT OR IGNORE INTO filled_settings (seq_num) SELECT seq_num FROM bolus_events WHERE {_NONE_RECORDED}")
         for seq, asked_t, t, options, iob in store.conn.execute(
