@@ -29,22 +29,21 @@ class FakeCarbRatio(state: CarbRatioState = CarbRatioState(check = StartCheck(0.
     }
     override fun end() { asked += "end" }
     override fun done() { asked += "done" }
-    override fun reportShown() { asked += "shown" }
+    override fun reportShown() { asked += "shown"; state = state.copy(report = state.report?.copy(shown = true)) }
     override fun save(otherCarbs: Boolean?) { asked += "save $otherCarbs"; state = state.copy(report = state.report?.copy(answered = true)) }
 }
 
-/** The app with Carb ratio's Start test, which the real one does not have before Now has the round's card. */
+/** The app with the carb ratio round, and its Start test, wired as the real one has it. */
 @Composable
 fun RatioWired(
-    ratio: FakeCarbRatio, panels: CarbRatioPanels = remember { CarbRatioPanels() }, rounds: FakeRounds = FakeRounds(), overnight: FakeOvernight = FakeOvernight(),
-    tuning: FakeTuning = FakeTuning(Made.everySource),
+    ratio: FakeCarbRatio, rounds: FakeRounds = FakeRounds(), overnight: FakeOvernight = FakeOvernight(),
+    tuning: FakeTuning = FakeTuning(Made.everySource), now: FakeNow = remember { FakeNow(inRange()) },
 ) {
     val pump = remember { FakePump(connected(onBoard = 0.0)) }
-    val now = remember { FakeNow(inRange()) }
     val insights = remember { FakeInsights(Made.severalMoves) }
     HarmonicApp(
         pump = pump, now = now, insights = insights, tuning = tuning, rounds = rounds, carbRiseTest = RoundStart(rounds.state.startable) {},
-        overnight = overnight, carbRatio = ratio, carbRatioPanels = panels, startsCarbRatio = true,
+        overnight = overnight, carbRatio = ratio, startsCarbRatio = true,
     )
 }
 

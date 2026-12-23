@@ -123,12 +123,12 @@ internal object OvernightBasal {
      * What of the [basal] spoils a round he started [since], with Control-IQ off from [off] on: a temporary rate, or one stopped. Until he has turned Control-IQ off,
      * it may cut the basal to none for a little while. Null for nothing.
      */
-    fun spoiledBy(basal: List<Basal>, since: Instant, off: Instant): Verdict? {
+    fun spoiledBy(basal: List<Basal>, since: Instant, off: Instant): Verdict.Spoiled? {
         val missed = missedBefore(basal, off) ?: return Verdict.Spoiled(SpoiledBy.HISTORY_MISSING)
         val sinceStart = since(basal, since)
         return when {
-            sinceStart.any { it.temporary } -> Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL)
-            missed || sinceStart.any { it.suspended || it.stopped && it.at > off } -> Verdict.NightSpoiled(NightSpoiledBy.BASAL_STOPPED)
+            sinceStart.any { it.temporary } -> Verdict.Spoiled(SpoiledBy.TEMPORARY_BASAL)
+            missed || sinceStart.any { it.suspended || it.stopped && it.at > off } -> Verdict.Spoiled(SpoiledBy.BASAL_STOPPED)
             else -> null
         }
     }

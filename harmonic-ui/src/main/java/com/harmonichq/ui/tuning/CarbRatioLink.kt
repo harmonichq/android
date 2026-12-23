@@ -44,11 +44,14 @@ interface CarbRatioLink {
 
 /**
  * [round] is what Now shows, from Start until the round has ended and the pump says Control-IQ is on. [report] is there
- * once it has ended, unless that was at step 1, until it is answered and the round has left Now.
+ * once it has ended, unless that was at step 1, until it is answered and the round has left Now. [otherRuns] with [check], when a round of another kind does.
  */
-data class CarbRatioState(val check: StartCheck? = null, val round: CarbRatioNow? = null, val report: CarbRatioReport? = null) {
-    /** Whether a Start can be tapped. Every Start of every round is dark otherwise. */
+data class CarbRatioState(val check: StartCheck? = null, val round: CarbRatioNow? = null, val report: CarbRatioReport? = null, val otherRuns: Boolean = false) {
+    /** Nothing is left of this round. Every Start of every round is dark otherwise. */
     val startable: Boolean get() = round == null && report == null
+
+    /** Whether this round's Start can be tapped. */
+    val canStart: Boolean get() = startable && !otherRuns
 
     /** The Now tab's grey 1: something waits for him. */
     val waiting: Boolean get() = round?.asks == true || report?.answered == false
@@ -64,7 +67,7 @@ data class CarbRatioState(val check: StartCheck? = null, val round: CarbRatioNow
 data class CarbRatioNow(
     val step: RoundStep,
     val grams: Int,
-    val controlIq: ControlIq,
+    override val controlIq: ControlIq,
     val flatMinutes: Int = 0,
     val notToday: Boolean = false,
     val bolused: Boolean = false,
@@ -72,12 +75,14 @@ data class CarbRatioNow(
     val change: Int? = null,
     val canSayAte: Boolean = false,
     val notificationsOff: Boolean = false,
-) {
+) : SlotRound {
     /** "Carb ratio · Step 3 of 5". */
     val title: String get() = "$CARB_RATIO · Step ${step.count}"
 
-    /** The card's one short line. */
-    val says: String get() = when (step) {
+    override val number: Int get() = step.ordinal + 1
+    override val count: String get() = step.count
+
+    override val says: String get() = when (step) {
         RoundStep.ControlIqOff -> "Turn Control-IQ off"
         RoundStep.Flat -> "Waiting for steady glucose"
         RoundStep.Eat -> if (bolused) "Eat $grams g now" else "Bolus and eat $grams g"
@@ -85,22 +90,28 @@ data class CarbRatioNow(
         RoundStep.ControlIqOn -> RoundNow.TURN_ON
     }
 
-    /** How far along a step that takes time is, and its full length, minutes; null for the others. */
-    val minutes: Pair<Int, Int>? get() = when (step) {
+    /** In minutes. */
+    override val along: Pair<Int, Int>? get() = when (step) {
         RoundStep.Flat -> flatMinutes to RoundNow.FLAT_FOR
         RoundStep.Level -> sinceBolus to HOURS * 60
         else -> null
     }
 
-    /** "12 of 30 min", or "1 of 3 h · Change +22 mg/dL", under the bar. */
-    val progress: String? get() = when (step) {
-        RoundStep.Flat -> "${minOf(flatMinutes, RoundNow.FLAT_FOR)} of ${RoundNow.FLAT_FOR} min"
-        RoundStep.Level -> listOfNotNull("${minOf(sinceBolus / 60, HOURS)} of $HOURS h", change?.let { "Change ${signed(it)} mg/dL" }).joinToString(" · ")
+    /** "12 of 30 min", or "1 of 3 h", under the bar and on the line; or "Not today". */
+    override val brief: RoundNote? get() = when (step) {
+        RoundStep.Flat -> if (notToday) RoundNote(RoundNow.NOT_TODAY, RoundNote.Tone.Amber) else RoundNote("${minOf(flatMinutes, RoundNow.FLAT_FOR)} of ${RoundNow.FLAT_FOR} min", RoundNote.Tone.Strong)
+        RoundStep.Level -> RoundNote("${minOf(sinceBolus / 60, HOURS)} of $HOURS h", RoundNote.Tone.Strong)
         else -> null
     }
 
-    /** "Control-IQ Off" or "Control-IQ Unknown" while it is either. */
-    val warning: String? get() = "Control-IQ $controlIq".takeIf { controlIq != ControlIq.On }
+    override val notes: List<RoundNote> get() = listOfNotNull(RoundNow.NOTIFICATIONS_OFF.takeIf { notificationsOff }, brief, change?.let { RoundNote("Change ${signed(it)} mg/dL") })
+
+    override val onPump: Boolean get() = step == RoundStep.ControlIqOff || step == RoundStep.ControlIqOn
+    override val hasDone: Boolean get() = canSayAte
+    override val running: Boolean get() = step != RoundStep.ControlIqOn
+
+    /** Not while it asks for its own. */
+    override val bolusEnds: Boolean get() = running && (step != RoundStep.Eat || bolused)
 
     /** It asks something of him. */
     val asks: Boolean get() = notToday || step == RoundStep.ControlIqOff || step == RoundStep.Eat || step == RoundStep.ControlIqOn
@@ -116,5 +127,5 @@ data class CarbRatioNow(
  * would have it, and asks about other carbs, or [spoiled]. [shown] once it has slid up by itself; [answered] once saved.
  */
 data class CarbRatioReport(
-    val ready: Boolean, val measured: TuningReading? = null, val spoiled: Spoiled? = null, val shown: Boolean = false, val answered: Boolean = false,
-)
+    override val ready: Boolean, val measured: TuningReading? = null, override val spoiled: Spoiled? = null, override val shown: Boolean = false, override val answered: Boolean = false,
+) : SlotReport

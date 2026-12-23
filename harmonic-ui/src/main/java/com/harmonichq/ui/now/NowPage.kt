@@ -680,11 +680,11 @@ private fun Actions(model: NowModel, panels: NowPanels) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val wide = Modifier.weight(1f)
-        val note = ENDS_ROUND.takeIf { model.round?.round?.running == true }
+        val round = model.round?.round
         when (model.offer) {
             Offer.Bolus, Offer.Sending -> HarmonicButton(
                 if (s.preBolus != null) "Finish" else "Bolus", onClick = panels::openBolus, icon = HarmonicIcons.Drop,
-                enabled = model.offer == Offer.Bolus && model.pump.connected && s.bolusAllowed, modifier = wide, note = note,
+                enabled = model.offer == Offer.Bolus && model.pump.connected && s.bolusAllowed, modifier = wide, note = ENDS_ROUND.takeIf { round?.bolusEnds == true },
             )
             Offer.CancelBolus, Offer.Canceling -> CancelBolus(model, panels, wide)
             Offer.CheckAgain ->
@@ -692,7 +692,7 @@ private fun Actions(model: NowModel, panels: NowPanels) {
         }
         HarmonicButton(
             "Log carbs", onClick = panels::openLog, kind = ButtonKind.Secondary,
-            icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, modifier = wide, note = note,
+            icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, modifier = wide, note = ENDS_ROUND.takeIf { round?.running == true },
         )
     }
 }

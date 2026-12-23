@@ -67,7 +67,7 @@ import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 import kotlinx.coroutines.delay
 
-/** What a bolus and other carbs also do while a tuning round runs, on their buttons and beside their panels' titles. */
+/** What other carbs do too while a tuning round runs, and a bolus but for one it asks for, on their buttons and beside their panels' titles. */
 internal const val ENDS_ROUND = "Ends round"
 
 /** The dark ink on a coloured result circle. */
@@ -77,10 +77,10 @@ private val OnMeal = Color(0xFF071C1C)
 
 /**
  * Bolus, Log carbs and the list of what is asked and under way, sliding up over everything. What Control-IQ is stands beside Bolus while a round waits for it to be turned on. Put it last in the [Box] that holds the
- * tabs, so the panel covers them too. [notOnNow] is what Control-IQ is while a round Now has no place for waits for the same.
+ * tabs, so the panel covers them too.
  */
 @Composable
-internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, notOnNow: String? = null, onForecast: () -> Unit) {
+internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
     // The step leaving keeps drawing while the panel slides away.
     var shown by remember { mutableStateOf<Step?>(null) }
     val step = panels.step
@@ -95,11 +95,11 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, notOnNow: S
     val kinds by remember(panels) { derivedStateOf { panels.model.card.map { it::class } } }
     LaunchedEffect(kinds) { panels.settle(kinds) }
     val round = panels.model.round?.round
+    val kind = if (shown == Step.Recap) panels.recapKind else panels.kind
     HarmonicPanel(
         visible = step != null,
         title = when (shown) {
-            Step.Enter, Step.Compare -> panels.kind.word
-            Step.Recap -> panels.recapKind.word
+            Step.Enter, Step.Compare, Step.Recap -> kind.word
             Step.Log -> "Log carbs"
             else -> null
         },
@@ -107,8 +107,8 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, notOnNow: S
         onBack = if (shown == Step.Recap || shown == Step.Compare) panels::back else null,
         onScrim = { if (panels.step === Step.Queue) panels.close() },
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
-        warning = (round?.takeIf { !it.running }?.warning ?: notOnNow)?.takeIf { shown == Step.Enter || shown == Step.Compare },
-        note = ENDS_ROUND.takeIf { round?.running == true },
+        warning = round?.warning?.takeIf { !round.running && (shown == Step.Enter || shown == Step.Compare) },
+        note = ENDS_ROUND.takeIf { round != null && if (shown == Step.Log || kind == Kind.PreBolus) round.running else round.bolusEnds },
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)

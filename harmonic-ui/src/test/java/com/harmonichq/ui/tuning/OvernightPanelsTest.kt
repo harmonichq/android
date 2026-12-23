@@ -83,7 +83,8 @@ class OvernightPanelsTest {
         text("Start").assertIsNotEnabled()
         night.state = OvernightState(check = StartCheck(null, null)); text("Start").assertIsNotEnabled()
         night.state = OvernightState(check = StartCheck(0.0, null)); text("Start").assertIsEnabled()
-        night.state = night.state.copy(round = nightOn()); text("Start").assertIsNotEnabled()
+        night.state = night.state.copy(otherRuns = true); text("Start").assertIsNotEnabled()
+        night.state = night.state.copy(otherRuns = false, round = nightOn()); text("Start").assertIsNotEnabled()
     }
 
     @Test

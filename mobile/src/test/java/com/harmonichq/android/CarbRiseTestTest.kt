@@ -6,6 +6,9 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.database.sqlite.SQLiteDatabase
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.data.HarmonicData
@@ -23,6 +26,7 @@ import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.InTheWay
 import com.harmonichq.ui.tuning.RoundReport
 import com.harmonichq.ui.tuning.RoundStep
+import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -32,6 +36,14 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatu
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog.BolusSource
 import io.mockk.mockk
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
+import kotlin.random.Random
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,19 +56,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
-import java.time.Duration
-import java.time.Instant
-import java.time.LocalDateTime
-import java.time.ZoneId
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import kotlin.math.roundToInt
-import kotlin.random.Random
 
 /**
  * The carb-rise test as the app runs it, over the app's own rounds and stores: a made-up pump and sensor in,
@@ -70,14 +75,20 @@ class CarbRiseTestTest {
     private val present = Instant.ofEpochSecond(Instant.now().epochSecond)
     private var now = present - Duration.ofHours(12)
     private var seq = 100L
+    private val pumpX2Log = PumpX2Log()
+    @get:Rule
+    val rule = createEmptyComposeRule()
     private var lastBasal: Instant? = null
 
     private val readings = mutableListOf<GlucoseReading>()
     private val feed = object : GlucoseFeed {
         override val changes = MutableStateFlow<GlucoseReading?>(null)
         override fun latest() = readings.lastOrNull()
-        override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
+        override fun since(sinceMs: Long) = if (feedFails) error("made up") else readings.filter { it.timeMs >= sinceMs }
     }
+    private var feedFails = false
+    /** The pump's history cannot be read. */
+    private var historyFails = false
     private var connected = true
     private var bolusUnderWay: Boolean? = false
     private var carbsAsked: Int? = 0
@@ -120,6 +131,7 @@ class CarbRiseTestTest {
     fun tearDown() {
         ShadowLooper.idleMainLooper()
         BadHistory.newProcess()
+        pumpX2Log.restore()
         endRounds()
         field(TuningRounds::class.java, "instance").set(null, null)
     }
@@ -204,7 +216,8 @@ class CarbRiseTestTest {
     private fun start(grams: Int = 15) = runBlocking { test.start(grams) }
     private fun inTheWay() = runBlocking { test.check(); test.state.check!!.inTheWay }
     /** [what] he did, and all it sets off: a look on the main thread takes the test's lock after it. */
-    private fun did(what: () -> Unit) { what(); ShadowLooper.idleMainLooper(); look() }
+    private fun did(what: () -> Unit) { orWithout { what(); ShadowLooper.idleMainLooper() }; look() }
+    private fun orWithout(then: () -> Unit) = if (historyFails) withoutHistory(app, then) else then()
 
     /** One reading missed, and the next [mgdl] 40 seconds late. */
     private fun late(mgdl: Int) { five(null); now += Duration.ofSeconds(40); five(mgdl) }
@@ -225,7 +238,7 @@ class CarbRiseTestTest {
 
     private fun woken() = shadowOf(app.getSystemService(AlarmManager::class.java)).peekNextScheduledAlarm()?.triggerAtMs?.let(Instant::ofEpochMilli)
 
-    private fun look() {
+    private fun look() = orWithout {
         val after = CoroutineScope(Dispatchers.Main).launch { test.look() }
         val end = System.nanoTime() + 10_000_000_000
         while (!after.isCompleted) {
@@ -402,6 +415,64 @@ class CarbRiseTestTest {
         val again = CarbRiseTest.of(app)
         val end = System.nanoTime() + 10_000_000_000
         while (again.state.round == null) { check(System.nanoTime() < end) { "never looked" }; ShadowLooper.idleMainLooper(); Thread.sleep(1) }
+    }
+
+    @Test
+    fun `with the readings not readable, it is on Now after a restart, does not ask him to eat, and still ends`() = endsWhile { feedFails = it }
+
+    @Test
+    fun `with the history not readable, it is on Now after a restart, does not ask him to eat, and still ends`() = endsWhile { historyFails = it }
+
+    /** Control-IQ may be off: what [fails] neither takes the test off Now nor keeps it from its last step. In the running app, whose service does not run here: [look] stands in for it. */
+    private fun endsWhile(fails: (Boolean) -> Unit) {
+        val asks = listOf("Turn Control-IQ off", "Waiting for steady glucose", "Eat 15 g now", "Wait to level off", "Turn Control-IQ on")
+        fun asksFor(name: String, says: String?) {
+            rule.waitForIdle()
+            for (s in asks) assertEquals("$name: $s on Now", if (s == says) 1 else 0, rule.onAllNodesWithText(s, useUnmergedTree = true).fetchSemanticsNodes().size)
+            assertEquals("$name: the notification", says, title)
+        }
+        val steps = listOf<Triple<String, String, () -> Unit>>(
+            Triple("step 1", "Turn Control-IQ off") { assertTrue(start()) },
+            Triple("step 2", "Waiting for steady glucose") { assertTrue(start()); turns(controlIqOn = false); five(120) },
+            Triple("step 3", "Waiting for steady glucose") { toldToEat() },
+            Triple("step 4", "Wait to level off") { toldToEat(); did(test::done); five(120) },
+        )
+        val x = { did(test::end) }
+        val ways = listOf<Triple<String, Boolean?, () -> Unit>>(
+            Triple("X, On", true, x), Triple("X, Off", false, x), Triple("X, no answer", null, x), Triple("carbs", false) { log(now, 20.0, null); orWithout { runBlocking { TuningRounds.historyStored() } }; look() },
+        )
+        for ((step, shown, to) in steps) for ((way, says, end) in if (step == "step 4") ways + Triple("2 hours", false) { now += Duration.ofHours(2); look() } else ways) {
+            val name = "$way at $step"
+            to()
+            fails(true)
+            newProcess(); answers(on); look()
+            ActivityScenario.launch(MainActivity::class.java).use {
+                asksFor(name, shown)
+                pumpSays = says
+                says?.let { on = it; if (step != "step 1") answers(it) }
+                end()
+                now += Duration.ofSeconds(10); says?.let(::answers); look()
+                // An old answer is good for 11 minutes.
+                if (says == null) { now += Duration.ofMinutes(12); look() }
+                asksFor("$name, ended", if (says == true) null else "Turn Control-IQ on")
+            }
+            fails(false); pumpSays = null
+            setUpAgain()
+        }
+    }
+
+    @Test
+    fun `it has no report, and nothing is kept, until its readings can be read`() {
+        toldToEat(); did(test::done)
+        feedFails = true
+        repeat(24) { five(177) }
+        assertEquals("Turn Control-IQ on", card!!.says)
+        five(177); fetch()
+        assertFalse(report!!.ready)
+        did { test.save(otherCarbs = null) }
+        assertNull(rounds.record.value.rounds.single().verdict)
+        feedFails = false; look()
+        assertTrue(report!!.ready)
     }
 
     @Test
