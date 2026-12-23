@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -62,7 +61,7 @@ import kotlin.math.roundToInt
  * Put it last in a [Box] that fills the screen. [title] names the job, and [note] beside it what the job also does; a result has neither. [spokenTitle] is one a
  * screen reader says and the panel does not show.
  * With [onBack], a Back arrow before the title returns to the step before. The panel rises
- * above the keyboard, and with [scrolls], where its content gives way, stops under the status bar.
+ * above the keyboard.
  */
 @Composable
 fun BoxScope.HarmonicPanel(
@@ -74,7 +73,6 @@ fun BoxScope.HarmonicPanel(
     spokenTitle: String? = null,
     warning: String? = null,
     note: String? = null,
-    scrolls: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onClose)
@@ -99,7 +97,6 @@ fun BoxScope.HarmonicPanel(
         Column(
             Modifier
                 .fillMaxWidth()
-                .then(if (scrolls) Modifier.statusBarsPadding() else Modifier)
                 .offset { IntOffset(0, drag.value.roundToInt()) }
                 .shadow(30.dp, shape)
                 .background(HarmonicColors.Surface, shape)

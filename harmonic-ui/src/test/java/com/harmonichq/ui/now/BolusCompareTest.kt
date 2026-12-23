@@ -1,38 +1,23 @@
 package com.harmonichq.ui.now
 
-import android.view.ViewGroup
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.getBoundsInRoot
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.test.swipeUp
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
@@ -57,11 +42,9 @@ class BolusCompareTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun open(state: NowState = inRange().copy(readings = day(212)), pumpStatus: PumpStatus = connected(onBoard = 0.80), fontScale: Float = 1f): FakeNow {
+    private fun open(state: NowState = inRange().copy(readings = day(212)), pumpStatus: PumpStatus = connected(onBoard = 0.80)): FakeNow {
         val link = FakeNow(state)
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = FakePump(pumpStatus), now = link) }
-        }
+        rule.setContent { HarmonicApp(pump = FakePump(pumpStatus), now = link) }
         return link
     }
 
@@ -337,11 +320,10 @@ class BolusCompareTest {
     }
 
     /** Finish with [carbs] g, 3.40 U on board, and Next to the compare step. */
-    private fun openFinish(carbs: String, fontScale: Float = 1f, act: (FakeNow) -> Unit = {}): FakeNow {
+    private fun openFinish(carbs: String, act: (FakeNow) -> Unit = {}): FakeNow {
         val link = open(
             inRange().copy(preBolus = pending()),
             connected(onBoard = 3.40).copy(lastBolus = delivered(15, 3_080)),
-            fontScale,
         )
         link.onBoard = 3.40
         act(link)
@@ -436,72 +418,6 @@ class BolusCompareTest {
         rule.onNodeWithText("− 0.50 U").assertIsDisplayed()
         rule.onNodeWithText("− 0.88 U").assertDoesNotExist()
         field("Finish").assert(hasText("0.00"))
-    }
-
-    /** Too little height at large text, as above a keyboard: the dose stays readable, with Harmonic's error too, and the rest is a scroll away. */
-    @Test
-    @Config(qualifiers = "w360dp-h400dp-night-xhdpi")
-    fun aTableThatDoesNotFitScrollsBetweenTheTitleAndTheDose() {
-        openFinish("45", fontScale = 1.3f) { it.harmonic = { HarmonicAnswer("o1", error = "Could not read the pump's clock") } }
-        val dose = field("Finish").assert(hasText("3.62")).assertIsDisplayed()
-        assertTrue("the dose has its whole box", dose.getBoundsInRoot().height >= 80.dp)
-        for (shown in listOf("Next", "Could not read the pump's clock", "Carbs")) rule.onNodeWithText(shown).assertIsDisplayed()
-        rule.onNodeWithContentDescription("Back").assertIsDisplayed()
-        rule.onNodeWithContentDescription("More below").assertIsDisplayed()
-        fun bottom(text: String) = rule.onNodeWithText(text).getUnclippedBoundsInRoot().bottom
-        val under = rule.onNodeWithText("Could not read the pump's clock").getUnclippedBoundsInRoot().top
-        assertTrue("the total starts out of sight, ${bottom("Insulin")} under $under", bottom("Insulin") > under)
-        rule.onNodeWithText("Correction").performTouchInput { swipeUp(startY = 0f, endY = -400f) }
-        settle()
-        assertTrue("and scrolls into it", bottom("Insulin") <= under)
-        rule.onNodeWithText("Next").assertIsDisplayed()
-        rule.onNodeWithContentDescription("More below").assertDoesNotExist()
-    }
-
-    @Test
-    @Config(qualifiers = "w360dp-h400dp-night-xhdpi")
-    fun aTableThatDoesNotFitLeavesThePanelUnderTheStatusBar() {
-        openFinish("45", fontScale = 1.3f)
-        rule.runOnUiThread {
-            val compose = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-            val bar = Insets.of(0, (40 * rule.density.density).toInt(), 0, 0)
-            ViewCompat.dispatchApplyWindowInsets(compose, WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.statusBars(), bar).build())
-        }
-        settle()
-        val back = rule.onNodeWithContentDescription("Back").getBoundsInRoot().top
-        assertTrue("$back is not under a status bar of 40 dp", back >= 40.dp)
-        field("Finish").assertIsDisplayed()
-        rule.onNodeWithText("Next").assertIsDisplayed()
-    }
-
-    @Test
-    fun aTableStopsScrollingAsSoonAsItFitsAgain() {
-        openFinish("45", fontScale = 1.3f)
-        fun scrollsAbove(keyboard: Int): Boolean {
-            rule.runOnUiThread {
-                val compose = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-                val height = Insets.of(0, 0, 0, (keyboard * rule.density.density).toInt())
-                ViewCompat.dispatchApplyWindowInsets(compose, WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), height).build())
-            }
-            settle()
-            return rule.onAllNodesWithContentDescription("More below").fetchSemanticsNodes().isNotEmpty()
-        }
-        val keyboards = (0..480 step 8).toList()
-        val rising = keyboards.map(::scrollsAbove)
-        val falling = keyboards.reversed().map(::scrollsAbove).reversed()
-        assertTrue("$rising", true in rising && false in rising)
-        assertEquals(rising, falling)
-    }
-
-    @Test
-    fun aTableThatFitsDoesNotScroll() {
-        openFinish("45")
-        rule.onNodeWithText("Insulin").assertIsDisplayed()
-        rule.onNodeWithContentDescription("More below").assertDoesNotExist()
-        // A swipe down on it is the panel's, which closes.
-        rule.onNodeWithText("Insulin").performTouchInput { swipeDown(startY = 0f, endY = 600f) }
-        settle()
-        field("Finish").assertDoesNotExist()
     }
 
     @Test

@@ -18,12 +18,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,12 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -115,7 +111,6 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
         warning = round?.warning?.takeIf { !round.running && (shown == Step.Enter || shown == Step.Compare) },
         note = ENDS_ROUND.takeIf { round != null && if (shown == Step.Log || kind == Kind.PreBolus) round.running else round.bolusEnds },
-        scrolls = shown == Step.Compare,
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)
@@ -232,8 +227,7 @@ private fun NotTakenOff(hundredths: Int, modifier: Modifier) {
 /**
  * Bolus, second step (#123): the pump beside Harmonic, as the first step's Next left them;
  * Harmonic's cells turn while it works, and its error goes under the table. Then the dose, which he
- * can type over, and Next. Nothing of Harmonic's is ever the dose. Where they do not all fit above the
- * keyboard, as with large text, the table alone scrolls.
+ * can type over, and Next. Nothing of Harmonic's is ever the dose.
  */
 @Composable
 private fun ColumnScope.Compare(panels: NowPanels) {
@@ -241,7 +235,7 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     val h = panels.harmonic
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Table { AddsUp(panels, q, h) }
+    AddsUp(panels, q, h)
     h?.error?.let { e ->
         Text(
             e,
@@ -253,30 +247,6 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     Row(Modifier.padding(top = 12.dp, bottom = 16.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         NumberBox(panels.recapKind.word, panels.doseText, panels::typeDose, "U", HarmonicColors.Primary, Modifier.weight(1.2f).focusRequester(focus), insulin = true)
         HarmonicButton("Next", onClick = panels::next, enabled = panels.comparesNext, modifier = Modifier.weight(1f).fillMaxHeight())
-    }
-}
-
-/** [rows] in the height that is left: whole where they fit. Otherwise they scroll, and while there is more below, a strip with a chevron covers the bottom of them. */
-@Composable
-private fun ColumnScope.Table(rows: @Composable ColumnScope.() -> Unit) {
-    val scroll = rememberScrollState()
-    // Not known until the rows are first measured.
-    val scrolls = scroll.maxValue in 1 until Int.MAX_VALUE
-    Box(Modifier.weight(1f, fill = false)) {
-        // Rows that fit leave a swipe down to the panel, which it closes.
-        Column(Modifier.verticalScroll(scroll, enabled = scrolls), content = rows)
-        // Over the rows, not under them: a strip that took height would itself keep rows scrolling that fit.
-        if (scrolls && scroll.canScrollForward) {
-            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                Spacer(
-                    Modifier.fillMaxWidth().height(12.dp)
-                        .background(Brush.verticalGradient(listOf(HarmonicColors.Surface.copy(alpha = 0f), HarmonicColors.Surface))),
-                )
-                Box(Modifier.fillMaxWidth().background(HarmonicColors.Surface), contentAlignment = Alignment.Center) {
-                    Icon(HarmonicIcons.Next, contentDescription = "More below", tint = HarmonicColors.Ink, modifier = Modifier.size(20.dp).rotate(90f))
-                }
-            }
-        }
     }
 }
 

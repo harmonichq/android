@@ -244,12 +244,9 @@ class NowPictureTests {
     }
     @Test fun compare_finish() = compareFinish(1f)
     @Test fun compare_finishLarge130() = compareFinish(1.3f)
-    /** The height a keyboard leaves at large text: the table scrolls, and the dose keeps its box. */
-    @Test @Config(qualifiers = "w360dp-h445dp-night-xhdpi") fun compare_finishScrolls() = compareFinish(1.3f)
-    @Test @Config(qualifiers = "w360dp-h445dp-night-xhdpi") fun compare_finishScrollsNoAnswer() = compareFinish(1.3f, HarmonicAnswer("o1", error = "Could not read the pump's basal"))
-    private fun compareFinish(fontScale: Float, answer: HarmonicAnswer = adding(142, lowest = 128, acting = 290)) = now(pendingNow(), pumpPending, fontScale = fontScale) { link ->
+    private fun compareFinish(fontScale: Float) = now(pendingNow(), pumpPending, fontScale = fontScale) { link ->
         link.onBoard = 3.40
-        link.harmonic = { answer }
+        link.harmonic = { adding(142, lowest = 128, acting = 290) }
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         rule.mainClock.advanceTimeBy(300)
