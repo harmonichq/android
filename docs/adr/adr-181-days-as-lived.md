@@ -24,6 +24,7 @@ The engine's store keys a glucose reading by the phone's wall clock. After a mov
 
 * Readings overwritten before this update cannot come back. On the day of the update itself, readings the phone stored before it can still be overwritten by a move later that day, except those the pump hands over again.
 * A move counts from when the phone was next seen in the new zone, normally within five minutes. Daylight saving counts from its own moment. If the phone was off for over an hour across that moment and he later travels, the change then counts from when the phone was next seen.
+* A move made before the phone has once measured the pump's clock, with its own clock right, is not kept: that day is drawn as before this change.
 * A zone the phone was in only while the app was not running is never seen.
 * A finding in a repeated hour goes with the bolus of its minute, or with the later pass when it has none.
 * When the pump has no sensor signal while its clock is set back, readings it fills in afterwards can have two possible moments. The later is taken, so some of that gap can stay empty.
