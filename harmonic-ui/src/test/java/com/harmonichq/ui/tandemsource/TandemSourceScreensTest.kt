@@ -1,5 +1,6 @@
 package com.harmonichq.ui.tandemsource
 
+import com.harmonichq.ui.assertStaysAboveTheKeyboard
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -57,6 +58,14 @@ class TandemSourceScreensTest {
     }
 
     private fun typed(field: String) = rule.onNodeWithContentDescription(field).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    @Test
+    fun thePasswordStaysAboveTheKeyboard() {
+        openPage(FakeTandemSource())
+        val password = rule.onNodeWithContentDescription("Password")
+        password.performClick()
+        rule.assertStaysAboveTheKeyboard(password)
+    }
 
     @Test
     fun settingsShowsNotSignedIn() {

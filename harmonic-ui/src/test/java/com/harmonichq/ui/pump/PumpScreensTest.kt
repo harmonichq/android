@@ -1,6 +1,7 @@
 package com.harmonichq.ui.pump
 
 import com.harmonichq.ui.assertNoAutofillFields
+import com.harmonichq.ui.assertStaysAboveTheKeyboard
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertHasClickAction
@@ -107,6 +108,12 @@ class PumpScreensTest {
         assertEquals(listOf("417256" to false), pump.codes)
         rule.onNodeWithText("Connecting").assertExists()
         rule.onNodeWithText("16-character code").assertDoesNotExist()
+    }
+
+    @Test
+    fun theCodeStaysAboveTheKeyboard() {
+        openPairPump(FakePump(Made.notConnected))
+        rule.assertStaysAboveTheKeyboard(rule.onNodeWithContentDescription("Code"))
     }
 
     @Test

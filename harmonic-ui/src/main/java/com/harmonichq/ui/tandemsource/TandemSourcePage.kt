@@ -3,6 +3,7 @@ package com.harmonichq.ui.tandemsource
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -34,7 +35,7 @@ import java.util.Locale
 fun TandemSourcePage(tandemSource: TandemSourceLink, now: Instant, onBack: () -> Unit, zone: ZoneId = ZoneId.systemDefault()) {
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Tandem Source", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             when (val account = tandemSource.account) {
                 is TandemSourceAccount.SignedIn -> {
                     account.failure?.let { AmberWords(it.words) }
