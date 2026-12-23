@@ -75,9 +75,6 @@ Is this setting right at each time of day, how sure is that, and what is there t
 - Everything in [tuning.md](tuning.md)'s "Must survive", above all that Control-IQ is never left off by accident
 - Nothing changes on the pump
 
-## Not settled
-- Whether readings far outside the rest leave the calculation, or only the drawing.
-
 ## Amendments
 - 2026-12-23 Connor, shown a card with a dotted band for each time of day: "it's a good concept, but the dots for every meal and the way that they end up stacking up, it just looks like a brick wall"; "mixing in ... setting cards such as the tests carbs versus a readings card that says everyday meals. Like you there's no design happening here"; "showing the The time blocks as words, like six eleven AM is not not great".
 - 2026-12-23 Connor, on the page as one chart of the day, left to right: a dot for each meal, the measured range, and the pump's value: "I think all of that is extremely valuable. I think representing it in a left-to-right time span, as we've done, is really good."
@@ -109,6 +106,7 @@ Is this setting right at each time of day, how sure is that, and what is there t
   - Snoozed, at the end of Insights' list, is there for patterns only. A setting's is on its page, with Show.
   - The grams for a test are chosen in its start panel, which keeps them.
   - A carb ratio no longer waits until every one on the pump has an estimate.
+- 2026-12-23 Connor, on readings far outside the rest: "Keep counting them but drop them from the graph", so that they do not stretch its scale. Settled, and as built.
 
 ## Reviews
 - As built, against the approved pictures: 7.5 of 10 for keeping to them and 7.5 for polish, before the fixes. Fixed: the count while Tuning is open, basal's dots at the chosen hours only, tests dimmed with their hours, the setting's name in the overnight report, right edges and bright hours. Left as shipped: the round's names in its panels, Start's colour, the height of the arrow between two values.

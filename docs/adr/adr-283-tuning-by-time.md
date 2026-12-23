@@ -28,7 +28,7 @@ the engine serves `by_factor`, the second term's part for each block's meals. Wi
 
 **Each time of day stands alone.** A stretch is where the pump has one value, joined across midnight, and cut where a suggestion begins or ends. A ratio with no estimate no longer holds back another's suggestion. A meal eaten with a later one counts in each stretch by its share of the carbs, and is one dot, at its own time.
 
-**A reading far from the rest is not drawn, and counts.** Beyond 1.5 times the middle half's spread, by logs. Whether it should count is still Connor's to decide.
+**A reading far from the rest is not drawn, and counts.** Beyond 1.5 times the middle half's spread, by logs. Connor: "Keep counting them but drop them from the graph", so that they do not stretch its scale.
 
 ## Consequences
 
