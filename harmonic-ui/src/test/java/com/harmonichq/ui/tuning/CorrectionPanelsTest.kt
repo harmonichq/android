@@ -6,8 +6,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -39,7 +41,6 @@ import org.robolectric.annotation.Config
 class CorrectionPanelsTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
-    private val panels = CorrectionPanels()
 
     private fun text(s: String) = rule.onNodeWithText(s, substring = false)
     private fun shows(s: String) = rule.onAllNodesWithText(s).fetchSemanticsNodes().isNotEmpty()
@@ -47,9 +48,8 @@ class CorrectionPanelsTest {
     @Test
     fun `Start is dark until nothing stands in the way and the pump's low alert is on`() {
         val correction = FakeCorrection()
-        var started = 0
-        rule.setContent { CorrectionWired(correction, panels) { started++ } }
-        rule.runOnIdle { panels.openStart() }
+        rule.setContent { CorrectionWired(correction) }
+        rule.runOnIdle { CorrectionPanels.of(correction).openStart() }
         text("Pump, under 70").assertExists(); text("Start").assertIsEnabled()
         for (alert in listOf(LowAlert.Off, LowAlert.Unknown)) {
             correction.state = correction.state.copy(lowAlert = alert)
@@ -58,23 +58,26 @@ class CorrectionPanelsTest {
         correction.state = CorrectionState(lowAlert = LowAlert.On(75), check = StartCheck(0.1, InTheWay("Overnight basal", "Outside range")))
         text("Outside range").assertExists(); text("Pump, under 75").assertExists(); text("Start").assertIsNotEnabled()
         correction.state = CorrectionState(lowAlert = LowAlert.On(70), check = StartCheck(0.1, null))
+        correction.state = correction.state.copy(otherRuns = true)
+        text("Start").assertIsNotEnabled()
+        correction.state = correction.state.copy(otherRuns = false)
         text("Start").performClick(); rule.waitForIdle()
         assertEquals(listOf("start"), correction.asked)
-        assertEquals(1, started)
+        rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
         assertFalse(correction.state.startable)
     }
 
     @Test
     fun `the report counts on his No, and Yes spoils it`() {
         val correction = FakeCorrection(CorrectionState(round = correctionOn(), report = countedCorrection()))
-        rule.setContent { CorrectionWired(correction, panels) }
-        rule.runOnIdle { panels.openReport(correction.state) }
+        rule.setContent { CorrectionWired(correction) }
+        rule.runOnIdle { CorrectionPanels.of(correction).openReport() }
         text("Done").assertIsNotEnabled()
         assertFalse(shows("Counted"))
         text("Yes").performClick()
         text("Spoiled").assertExists(); assertTrue(rule.onAllNodesWithText("Carbs eaten").fetchSemanticsNodes().size == 2)
         text("No").performClick()
-        text("Counted").assertExists(); text("Turn Control-IQ on").assertExists()
+        text("Counted").assertExists(); assertEquals("on Now and in the report", 2, rule.onAllNodesWithText("Turn Control-IQ on").fetchSemanticsNodes().size)
         text("Done").performScrollTo().performClick()
         assertEquals(listOf("save false"), correction.asked)
     }
@@ -82,8 +85,8 @@ class CorrectionPanelsTest {
     @Test
     fun `a spoiled one asks nothing`() {
         val correction = FakeCorrection(CorrectionState(report = spoiledCorrection()))
-        rule.setContent { CorrectionWired(correction, panels) }
-        rule.runOnIdle { panels.openReport(correction.state) }
+        rule.setContent { CorrectionWired(correction) }
+        rule.runOnIdle { CorrectionPanels.of(correction).openReport() }
         text("Spoiled").assertExists(); text("3 of 4").assertExists()
         assertFalse(shows("Carbs eaten")); assertFalse(shows("Turn Control-IQ on"))
         text("Done").performClick()
@@ -142,13 +145,14 @@ class CorrectionPanelsTest {
 
     @Test
     fun `the words of each step`() {
-        fun CorrectionNow.words() = listOf(title, says, progress)
+        fun CorrectionNow.progress() = notes.joinToString(" · ") { it.words }.ifEmpty { null }
+        fun CorrectionNow.words() = listOf(title, says, progress())
         assertEquals(listOf("Overnight correction · Step 1 of 4", "Bolus the correction", null), correctionBolus().words())
         assertEquals(listOf("Overnight correction · Step 2 of 4", "Turn Control-IQ off", null), correctionOff().words())
         assertEquals(listOf("Overnight correction · Step 3 of 4", "Waiting for morning", "3 of 7 h · Drop 74 mg/dL"), correctionMorning().words())
         assertEquals(listOf("Overnight correction · Step 4 of 4", "Turn Control-IQ on", null), correctionOn().words())
-        assertEquals("0 of 7 h", correctionMorning().copy(hours = 0 to 7, drop = null).progress)
-        assertEquals("0 of 7 h · Drop −4 mg/dL", correctionMorning().copy(hours = 0 to 7, drop = -4).progress)
+        assertEquals("0 of 7 h", correctionMorning().copy(hours = 0 to 7, drop = null).progress())
+        assertEquals("0 of 7 h · Drop −4 mg/dL", correctionMorning().copy(hours = 0 to 7, drop = -4).progress())
         assertEquals(listOf(true, true, false, true), listOf(correctionBolus(), correctionOff(), correctionMorning(), correctionOn()).map { it.asks })
         assertNull(correctionBolus().warning)
         assertFalse("the offer waits for nothing", CorrectionState(offered = true).waiting)

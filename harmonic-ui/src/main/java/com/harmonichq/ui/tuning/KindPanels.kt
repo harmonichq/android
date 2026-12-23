@@ -142,9 +142,9 @@ internal fun <R : SlotReport> BoxScope.KindPanelHost(
     }
 }
 
-/** The start panel: the kind's own [rows], then On board or what stands in the way, and Start. */
+/** The start panel: the kind's own [rows], then On board or what stands in the way, a [last] row of the kind's own, and Start. */
 @Composable
-internal fun ColumnScope.StartContent(panels: KindPanels<*>, pump: PumpLink, rows: @Composable ColumnScope.() -> Unit) {
+internal fun ColumnScope.StartContent(panels: KindPanels<*>, pump: PumpLink, last: @Composable () -> Unit = {}, rows: @Composable ColumnScope.() -> Unit) {
     val open = panels.panel == KindPanels.Panel.Start
     LaunchedEffect(open, panels) {
         if (!open) return@LaunchedEffect
@@ -159,6 +159,7 @@ internal fun ColumnScope.StartContent(panels: KindPanels<*>, pump: PumpLink, row
     val inTheWay = check?.inTheWay
     if (inTheWay != null) Fact(inTheWay.label, inTheWay.value, HarmonicColors.Amber)
     else Fact("On board", check?.onBoard?.let(::onBoardText).orEmpty())
+    last()
     HarmonicButton(
         "Start",
         onClick = panels::start,

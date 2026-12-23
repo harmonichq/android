@@ -63,8 +63,8 @@ Rules carried over, because they are about safety and not layout:
    - Suggested bolus: the units, "of 0.90 U needed" beside them, Deliver. The tag and "needed" open the Forecast page.
    - Pre-bolus: the units and "Sent 18 min ago". No bar and no count of 30 minutes.
    - Bolus going out: the dose leads, "Delivering" on the same line, and an 8 dp bar, one segment gliding without a break, closes it. No X. `lock-b.png` draws "1.25 U delivered" and a filled bar; the pump does not report that while a bolus runs, so the words here win.
-   - A test offered at bedtime (#223), after a suggested bolus and before a round: "Test tonight", Start, which opens its start panel, and X. It waits for Carbs needed, a pre-bolus and a bolus going out.
-   - A round, after a bolus going out: "Carb-rise test · Step 2 of 5 · 12 of 30 min", then the step. A step that waits has a 4 dp bar. A step for the pump is tagged "On pump". A step he answers has Done. X ends the round, through tuning.md's End round dialog.
+   - A test offered at bedtime (#223, #225), after a suggested bolus and before a round: "Test tonight", Start, which opens its start panel, and X; under the Overnight correction's, the pump's low alert. It waits for Carbs needed, a pre-bolus and a bolus going out.
+   - A round, after a bolus going out: "Carb-rise test · Step 2 of 5 · 12 of 30 min", then the step. A step that waits has a 4 dp bar. A step for the pump is tagged "On pump", and one done with a bolus "Bolus". A step he answers has Done. X ends the round, through tuning.md's End round dialog.
    - Sending, Canceling and No answer (amber) stand on the bolus card in the delivered figure's place, with no bar.
 7. **Bolus and Log carbs,** then the tabs.
 

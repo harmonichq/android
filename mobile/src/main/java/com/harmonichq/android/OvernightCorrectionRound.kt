@@ -79,6 +79,8 @@ class OvernightCorrectionRound internal constructor(
         val onScreen: StateFlow<Boolean>,
         /** When each suggested bolus the pump took was sent. */
         val delivered: () -> List<Instant>,
+        /** The overnight basal's "Test tonight" stands. Of the two it is the one: this round needs what that one measures. */
+        val basalOffered: () -> Boolean,
         /** Whether he sent a pre-bolus from one time to another. Throws when that cannot be read. */
         val preBolus: (Instant, Instant) -> Boolean,
         /** A bolus sent from here is under way, or has no answer. */
@@ -139,6 +141,8 @@ class OvernightCorrectionRound internal constructor(
 
     /** When this process first looked at a step that asks: what it does not know yet it waits for, [KNOWN_WITHIN]. */
     private var lookedFrom: Instant? = null
+    /** Since when nobody can tell whether he has bolused or eaten, at a step that asks for a bolus. */
+    private var untoldFrom: Instant? = null
 
     override var state by mutableStateOf(CorrectionState(asksAtBedtime = offer.asks))
         private set
@@ -151,6 +155,9 @@ class OvernightCorrectionRound internal constructor(
         val ticks = flow { while (true) { emit(Unit); delay(LOOK_EVERY_MS) } }
         merge(ticks, outside.round.app.feed.changes.map { }, rounds.record.map { }, HarmonicData.writes.map { }, atApp.changes.map { }, said.receiveAsFlow()).conflate().collect { attempt { look() } }
     }
+
+    /** What [follow] does, with no service: [lookOnScreen]. */
+    internal suspend fun followOnScreen() = lookOnScreen(outside.onScreen, held = { night != null }) { attempt { look() } && read }
 
     private val said = Channel<Unit>(Channel.CONFLATED)
 
@@ -170,14 +177,14 @@ class OvernightCorrectionRound internal constructor(
 
     override suspend fun check() = lock.withLock {
         pump.askLowAlert()
-        state = state.copy(check = startCheck(), lowAlert = pump.lowAlert(GOOD_FOR))
+        state = state.copy(check = startCheck(), lowAlert = pump.lowAlert(GOOD_FOR), otherRuns = anotherRound())
     }
 
     override suspend fun start(): Boolean = lock.withLock {
         step()
         val check = startCheck()
         val lowAlert = pump.lowAlert(GOOD_FOR)
-        state = state.copy(check = check, lowAlert = lowAlert)
+        state = state.copy(check = check, lowAlert = lowAlert, otherRuns = anotherRound())
         val tonight = offer.tonight(clock())
         if (night?.onlyWatched == false || anotherRound() || check.inTheWay != null || check.onBoard == null || lowAlert !is LowAlert.On || tonight == null) return@withLock false
         keep(null)
@@ -217,11 +224,14 @@ class OvernightCorrectionRound internal constructor(
         scope.launch { attempt { lock.withLock { what(); step(); show() } } }
     }
 
-    private suspend fun attempt(what: suspend () -> Unit) = try {
+    /** Whether it could. */
+    private suspend fun attempt(what: suspend () -> Unit): Boolean = try {
         what()
+        true
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         Timber.e(e, "OvernightCorrectionRound: not looked at")
+        false
     }
 
     // Starting
@@ -240,7 +250,7 @@ class OvernightCorrectionRound internal constructor(
     }
 
     /** Whether "Test tonight" stands. The pump's low alert is no part of that: the offer says what it is. */
-    private suspend fun offered(now: Instant) = night?.onlyWatched != false && !anotherRound() &&
+    private suspend fun offered(now: Instant) = night?.onlyWatched != false && !anotherRound() && !outside.basalOffered() &&
         offer.stands(now, outside.round.app.connected()) { outside.round.app.onBoard() != null && inTheWay() == null }
 
     private fun minutesOfNight(at: Instant, midnight: Instant) = Math.floorDiv(Duration.between(midnight, at).toMillis(), 60_000L).toInt()
@@ -251,11 +261,14 @@ class OvernightCorrectionRound internal constructor(
 
     /** What the last look saw, for [show]. */
     private var points = emptyList<CarbRise.Point>()
+    /** Whether it could read all it goes by. */
+    private var read = true
     /** Whether he is asked aloud to turn Control-IQ on. */
     private var aloud = false
 
-    /** Moves the night on as far as it goes now. */
+    /** Moves the night on as far as it goes now. What it could not read is read at a later look: it is shown and ends all the same, for Control-IQ may be off. */
     private suspend fun step() {
+        read = true
         val now = clock()
         atApp.look()
         night?.let { if (it.roundId == null && it.going == null) asks(it, now) }
@@ -281,34 +294,39 @@ class OvernightCorrectionRound internal constructor(
         // Without them it moves on to nothing, but its time still runs.
         val boluses = readable { rounds.boluses(started.startedAt) }
         val others = readable { rounds.carbs(started.startedAt).isNotEmpty() || outside.preBolus(started.startedAt, now) }
-        val own = boluses?.firstOrNull()
+        // The pump was seen giving it: he must not read that he is to give one.
+        val seen = if (boluses == null) rounds.seenBolus(started.startedAt) else null
+        val own = boluses?.firstOrNull() ?: seen?.takeIf { started.bolus == null || it.id == started.bolus }
+        val second = boluses.orEmpty().size > 1 || seen != null && started.bolus != null && seen.id != started.bolus
         val n = when {
             own != null -> started.copy(bolus = own.id, bolusAt = own.at, given = started.given || own.over || now >= own.at + GIVEN_WITHIN, bolused = true)
-            else -> started.copy(bolused = started.bolused || outside.bolusSent())
+            else -> started.copy(given = started.given || started.bolusAt?.let { now >= it + GIVEN_WITHIN } == true, bolused = started.bolused || outside.bolusSent())
         }
         keep(n)
+        readable { points = lately(now) }
         val safe = isSafe(n, now)
+        untoldFrom = if (n.bolusAt == null && (boluses == null || others == null)) untoldFrom ?: now else null
         when {
-            others == true || boluses.orEmpty().size > 1 || own != null && (own.canceled || own.extended || (own.grams ?: 0) > 0) -> goes(n, now, byHim = true)
+            others == true || second || own != null && (own.canceled || own.extended || (own.grams ?: 0) > 0) -> goes(n, now, byHim = true)
             n.bolusAt != null && n.bolusAt > n.bolusUntil -> goes(n, n.bolusUntil, byHim = false)
             now >= n.askedUntil -> goes(n, n.askedUntil, byHim = false)
-            safe == false || safe == null && now >= from + KNOWN_WITHIN -> goes(n, now, byHim = false)
-            safe == true && n.given && boluses != null && others != null && controlIq.status().state == ControlIqWatch.State.OFF -> {
+            safe == false || safe == null && now >= from + KNOWN_WITHIN || untoldFrom?.let { now >= it + KNOWN_WITHIN } == true -> goes(n, now, byHim = false)
+            safe == true && n.given && read && controlIq.status().state == ControlIqWatch.State.OFF -> {
                 val started = rounds.start(RoundKind.OVERNIGHT_CORRECTION, since = n.startedAt, bolus = n.bolus) as? TuningRounds.Start.Started ?: return
                 keep(n.copy(roundId = started.round.id))
             }
         }
     }
 
-    /** Whether he can be asked to go to bed on a correction with Control-IQ off; null while that is not known. */
+    /** Whether he can be asked to go to bed on a correction with Control-IQ off; null while that is not known. With the readings not readable it goes by the last it saw, until that is old. */
     private suspend fun isSafe(n: Night, now: Instant): Boolean? {
-        val lately = lately(now)
-        val newest = lately.lastOrNull()
+        val newest = points.lastOrNull()
         val lowAlert = pump.lowAlert(GOOD_FOR)
         val asked = outside.round.app.carbsAsked()
         val stillHigh = n.bolused || outside.round.app.bolusUnderWay() == true || newest?.mgdl?.let { it >= OvernightCorrection.GLUCOSE.first } == true
         return when {
-            newest?.mgdl == null || newest.at + CarbRise.GAP < now || newest.mgdl < LOW_UNDER || CarbRise.isFalling(lately) || !stillHigh || lowAlert == LowAlert.Off || asked != null && asked > 0 -> false
+            newest == null && !read -> null
+            newest?.mgdl == null || newest.at + CarbRise.GAP < now || newest.mgdl < LOW_UNDER || CarbRise.isFalling(points) || !stillHigh || lowAlert == LowAlert.Off || asked != null && asked > 0 -> false
             lowAlert == LowAlert.Unknown || asked == null -> null
             else -> true
         }
@@ -324,6 +342,7 @@ class OvernightCorrectionRound internal constructor(
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         Timber.e(e, "OvernightCorrectionRound: the records since Start could not be read")
+        read = false
         null
     }
 
@@ -331,21 +350,19 @@ class OvernightCorrectionRound internal constructor(
     private suspend fun running(n: Night, now: Instant): Round? {
         val at = round() ?: return null
         // What cannot be read now is read at a later look: the round still ends in time, and Control-IQ is asked for.
+        readable { points = seen(at.since - Duration.ofHours(1)) }
+        val bolus = readable { own(at) }
+        val preBolus = readable { outside.preBolus(at.since, minOf(now, n.morning)) }
         attempt {
-            points = seen(at.since - Duration.ofHours(1))
-            val bolus = own(at)
             if (bolus != null) keep(night!!.copy(bolusAt = bolus.at))
             if (at.ending == null) {
-                if (outside.preBolus(at.since, minOf(now, n.morning)) || bolus?.canceled == true || bolus?.extended == true) rounds.end(EndedBy.BOLUS)
+                if (preBolus == true || bolus?.canceled == true || bolus?.extended == true) rounds.end(EndedBy.BOLUS)
                 else if ((bolus?.grams ?: 0) > 0) rounds.end(EndedBy.CARBS)
             }
         }
         if (now >= n.morning && !at.settled && round()!!.ending.let { it == null || it.at > n.morning }) rounds.finish(at.id, n.morning)
         val round = round()!!
-        if (round.settled && n.found == null) attempt {
-            points = seen(at.since - Duration.ofHours(1))
-            keep(night!!.copy(found = withContext(Dispatchers.IO) { found(n, round) }))
-        }
+        if (round.settled && n.found == null && read) attempt { keep(night!!.copy(found = withContext(Dispatchers.IO) { found(n, round) })) }
         return round
     }
 
@@ -379,13 +396,12 @@ class OvernightCorrectionRound internal constructor(
 
     private suspend fun found(n: Night, round: Round): Found {
         fun spoiled(by: SpoiledBy) = Found(spoiled = Verdict.Spoiled(by))
-        fun spoiled(by: NightSpoiledBy) = Found(spoiled = Verdict.NightSpoiled(by))
         val bolus = own(round)
         val until = minOf(round.ending!!.at, n.morning)
         when {
-            outside.preBolus(round.since, until) -> return spoiled(NightSpoiledBy.PRE_BOLUS)
-            bolus?.canceled == true -> return spoiled(NightSpoiledBy.BOLUS_CANCELED)
-            bolus?.extended == true -> return spoiled(NightSpoiledBy.BOLUS_EXTENDED)
+            outside.preBolus(round.since, until) -> return spoiled(SpoiledBy.PRE_BOLUS)
+            bolus?.canceled == true -> return spoiled(SpoiledBy.BOLUS_CANCELED)
+            bolus?.extended == true -> return spoiled(SpoiledBy.BOLUS_EXTENDED)
             (bolus?.grams ?: 0) > 0 -> return spoiled(SpoiledBy.OTHER_CARBS)
             bolus != null && until < bolus.at + OvernightCorrection.COUNTS_WITH -> return spoiled(SpoiledBy.ENDED_TOO_SOON)
             !round.unconfirmed.isNullOrEmpty() -> return spoiled(SpoiledBy.CONTROL_IQ_UNCONFIRMED)
@@ -397,21 +413,21 @@ class OvernightCorrectionRound internal constructor(
         if (eaten.any { it > eatenFrom && it < until }) return spoiled(SpoiledBy.OTHER_CARBS)
         val basal = outside.round.basal(round.since - OvernightBasal.BEFORE, until)
         val missed = OvernightBasal.missedBefore(basal, round.since) ?: return spoiled(SpoiledBy.HISTORY_MISSING)
-        if (missed) return spoiled(NightSpoiledBy.BASAL_STOPPED)
+        if (missed) return spoiled(SpoiledBy.BASAL_STOPPED)
         OvernightBasal.spoiledBy(basal, round.since, round.startedAt)?.let { return Found(spoiled = it) }
         // By the pump's own record of the night: he can have programmed another basal since Start, or before it and not yet read.
         val (rates, mean) = OvernightBasal.programmed(basal, n.midnight, bolus.at, until) ?: return spoiled(SpoiledBy.HISTORY_MISSING)
         fun programmed(minute: Int) = (if (minute > MORNING_FROM) minute - DAY else minute).let { m -> rates.lastOrNull { it.minute <= m } ?: rates.first() }.rate
-        if (!OvernightBasal.holds(rounds.record.value.readings, ::programmed, minOf(0, minutesOfNight(bolus.at, n.midnight)), minutesOfNight(until, n.midnight))) return spoiled(NightSpoiledBy.BASAL_CHANGED)
+        if (!OvernightBasal.holds(rounds.record.value.readings, ::programmed, minOf(0, minutesOfNight(bolus.at, n.midnight)), minutesOfNight(until, n.midnight))) return spoiled(SpoiledBy.BASAL_CHANGED)
         val drop = when (val o = OvernightCorrection.outcome(points, bolus.at, until)) {
             is OvernightCorrection.Outcome.Drop -> o
-            OvernightCorrection.Outcome.NotSteady -> return spoiled(NightSpoiledBy.NOT_STEADY)
+            OvernightCorrection.Outcome.NotSteady -> return spoiled(SpoiledBy.NOT_STEADY)
             OvernightCorrection.Outcome.NotLevel -> return spoiled(SpoiledBy.NOT_LEVEL)
             OvernightCorrection.Outcome.NoReading -> return spoiled(SpoiledBy.NO_READING)
         }
-        val known = outside.knownFactor(bolus.at) ?: return spoiled(NightSpoiledBy.NO_CORRECTION_FACTOR)
+        val known = outside.knownFactor(bolus.at) ?: return spoiled(SpoiledBy.NO_CORRECTION_FACTOR)
         val units = OvernightCorrection.units(bolus.delivered, rounds.automatic(round.since), basal, round.since, bolus.at, until)
-        val factor = OvernightCorrection.factor(drop, units, known) ?: return spoiled(NightSpoiledBy.SMALL_DROP)
+        val factor = OvernightCorrection.factor(drop, units, known) ?: return spoiled(SpoiledBy.SMALL_DROP)
         return Found(
             Reading(
                 ReadingSource.OVERNIGHT_CORRECTION_ROUND, TuningSetting.CORRECTION_FACTOR, factor, ReadingUnit.MGDL_PER_UNIT, 1.0, bolus.at,
@@ -425,7 +441,7 @@ class OvernightCorrectionRound internal constructor(
         if (round.ending == null || n.going != null) return null
         // The pump's history is still to be read.
         val found = n.found ?: return CorrectionReport(ready = false)
-        val spoiled = found.spoiled ?: round.verdict?.takeIf { it != Verdict.Counted }
+        val spoiled = found.spoiled ?: round.verdict as? Verdict.Spoiled
         val others = rounds.record.value.readings(TuningSetting.CORRECTION_FACTOR).filter { it.counted && it.roundId != round.id }
         return CorrectionReport(
             ready = true,
@@ -433,7 +449,7 @@ class OvernightCorrectionRound internal constructor(
                 val then = r.at.atZone(outside.round.pumpClock().zone).toLocalDateTime()
                 MeasuredCorrection(TuningReading(then, r.value, from = r.from, to = r.to), r.change!!, outside.round.app.estimate(others), outside.round.app.estimate(others + r))
             },
-            spoiled = spoiled?.let { v -> reason(round, v, carbs = "Carbs", eaten = "Carbs eaten").let { (why, at) -> SpoiledCorrection(why, at?.toEpochMilli()) } },
+            spoiled = spoiled?.let { v -> reason(round, v.by, carbs = "Carbs", eaten = "Carbs eaten").let { (why, at) -> SpoiledCorrection(why, at?.toEpochMilli()) } },
             shown = n.reportShown,
             answered = round.verdict != null,
         )
@@ -464,7 +480,7 @@ class OvernightCorrectionRound internal constructor(
         }
         val from = (n.bolusAt ?: round?.startedAt)?.takeIf { step == CorrectionStep.Morning }
         return CorrectionNow(
-            step, controlIq.shown,
+            step, controlIq.shown, bolused = n.bolusAt != null,
             hours = from?.let { Duration.between(it, now).toHours().toInt().coerceAtLeast(0) to OvernightBasal.hours(Duration.between(it, n.morning)).roundToInt() },
             drop = from?.let { OvernightCorrection.dropSoFar(points, it) }?.roundToInt(),
             notificationsOff = !notices.on(),
@@ -604,19 +620,18 @@ class OvernightCorrectionRound internal constructor(
 
         private var instance: OvernightCorrectionRound? = null
 
-        /** The process's one. */
+        /** The process's one. It looks by itself too, so that Now has the round whatever keeps CommService from running. */
         @Synchronized
         fun of(context: Context): OvernightCorrectionRound = instance ?: context.applicationContext.let { app ->
             OvernightCorrectionRound(app, TuningRounds.of(app), ControlIqWatch.of(app), OvernightBasalRound.of(app).pump, sources(app), Instant::now)
-        }.also { instance = it }
+        }.also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
 
         /** The app's own. */
         internal fun sources(app: Context): Sources {
             val night = OvernightBasalRound.sources(app)
             return Sources(
-                RoundSources.of(app) { CarbRiseTest.of(app).let { !it.state.startable || it.pausesBoluses } || OvernightBasalRound.of(app).let { !it.state.startable || it.pausesBoluses } ||
-                    CarbRatioRound.of(app).let { !it.state.startable || it.pausesBoluses } },
-                night.onScreen, night.delivered, CarbRatioRound.sources(app).preBolus,
+                RoundSources.of(app) { anotherRound(app, RoundKind.OVERNIGHT_CORRECTION) },
+                night.onScreen, night.delivered, { OvernightBasalRound.of(app).state.offered }, CarbRatioRound.sources(app).preBolus,
                 bolusSent = { HarmonicBolus.requests(app)?.current() != null },
                 basalHolds = { from -> basalHolds(app, from) },
                 knownFactor = { at -> RoundSources.highestFactor(app, at) },

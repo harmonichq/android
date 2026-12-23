@@ -6,8 +6,21 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.database.sqlite.SQLiteDatabase
+import android.os.Looper
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseFeed
@@ -18,13 +31,14 @@ import com.harmonichq.suggestions.ProfileSegment
 import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.SuggestionLimits
+import com.harmonichq.ui.tuning.CorrectionNow
 import com.harmonichq.ui.tuning.CorrectionStep
 import com.harmonichq.ui.tuning.InTheWay
 import com.harmonichq.ui.tuning.LowAlert
+import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
-import com.jwoglom.controlx2.db.historylog.HistoryLogTable
 import com.jwoglom.controlx2.db.historylog.itemLruCache
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMGlucoseAlertSettingsResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
@@ -59,6 +73,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -84,7 +99,7 @@ class OvernightCorrectionRoundTest {
     private val feed = object : GlucoseFeed {
         override val changes = MutableStateFlow<GlucoseReading?>(null)
         override fun latest() = readings.lastOrNull()
-        override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
+        override fun since(sinceMs: Long) = if (feedFails) error("made up") else readings.filter { it.timeMs >= sinceMs }
     }
     private val onScreen = MutableStateFlow(false)
     private var connected = true
@@ -100,7 +115,10 @@ class OvernightCorrectionRoundTest {
     private var basalHolds = true
     /** The pump's history, and the pre-boluses, cannot be read. */
     private var bolusesFail = false
+    private var feedFails = false
     private var bolusId = 40
+    /** The overnight basal's "Test tonight" stands. */
+    private var basalOffered = false
     private var otherRound = false
     private var suggestionsEnded = 0
     private var correctionFactor: Double? = 40.0
@@ -116,6 +134,10 @@ class OvernightCorrectionRoundTest {
     private var source = 1
     /** What it gives, when that is not the rate programmed. */
     private var given: Int? = null
+
+    private val pumpX2Log = PumpX2Log()
+    @get:Rule
+    val rule = createEmptyComposeRule()
 
     private lateinit var controlIq: ControlIqWatch
     private lateinit var rounds: TuningRounds
@@ -150,6 +172,7 @@ class OvernightCorrectionRoundTest {
     fun tearDown() {
         ShadowLooper.idleMainLooper()
         BadHistory.newProcess()
+        pumpX2Log.restore()
         endRounds()
         field(TuningRounds::class.java, "instance").set(null, null)
         TimeZone.setDefault(zone)
@@ -178,7 +201,7 @@ class OvernightCorrectionRoundTest {
                 ),
                 pumpClock = { HarmonicData.pumpClock(app) }, preBolusPending = { preBolus }, otherRound = { otherRound },
                 basal = { from, until -> if (basalFails) error("made up") else own.round.basal(from, until) }, correctionFactor = { correctionFactor },
-            ), onScreen, { delivered },
+            ), onScreen, { delivered }, { basalOffered },
                 preBolus = { from, until -> if (bolusesFail) error("made up") else preBoluses.any { it in from..until } }, bolusSent = { bolusSent }, basalHolds = { basalHolds }, knownFactor = { highestFactor ?: correctionFactor }),
         ) { now }
         field(OvernightCorrectionRound::class.java, "instance").set(null, night)
@@ -295,19 +318,14 @@ class OvernightCorrectionRoundTest {
     private fun fetch() { runBlocking { TuningRounds.historyStored() }; look() }
     private val card get() = night.state.round
     private val report get() = night.state.report
+    private val CorrectionNow.progress get() = notes.joinToString(" · ") { it.words }
     private fun start() = runBlocking { night.start() }
     private fun inTheWay() = runBlocking { night.check(); night.state.check!!.inTheWay }
     private fun did(what: () -> Unit) { what(); ShadowLooper.idleMainLooper(); look() }
     private fun asks() = did { night.askAtBedtime(true) }
 
     /** The round's own look, as [TuningRounds.follow] has it, then this one's. */
-    private fun look() = if (bolusesFail) without { looks() } else looks()
-
-    private fun without(then: () -> Unit) {
-        val db = HistoryLogDatabase.getDatabase(app).openHelper.writableDatabase
-        db.execSQL("alter table $HistoryLogTable rename to away")
-        try { then() } finally { db.execSQL("alter table away rename to $HistoryLogTable") }
-    }
+    private fun look() = if (bolusesFail) withoutHistory(app) { looks() } else looks()
 
     private fun looks() {
         runBlocking { rounds.takeOutCarbs() }
@@ -813,6 +831,263 @@ class OvernightCorrectionRoundTest {
         pumpSays = false; later(5)
         assertEquals("Turn Control-IQ on", card!!.says)
         assertTrue(rang())
+    }
+
+    // With something not readable
+
+    @Test
+    fun `a bolus the pump was seen giving is the round's own with no history, and step 1 asks for no other`() {
+        assertTrue(start()); rang(); bolusesFail = true
+        begins(); delivering(); look()
+        assertTrue("Bolus ends it now", card!!.bolusEnds)
+        now += Duration.ofMinutes(5); reads(236); answers(); lowAlert(); look()
+        assertEquals("Turn Control-IQ off", card!!.says)
+        turns(controlIqOn = false)
+        assertNull("not measured on what cannot be read", rounds.record.value.running)
+        over(); bolusesFail = false; look()
+        assertEquals("Waiting for morning", card!!.says)
+    }
+
+    @Test
+    fun `step 1 does not go on asking for a bolus while nobody can tell whether he has given it, and goes with a sound`() {
+        assertTrue(start()); rang(); pumpSays = false; bolusesFail = true
+        look()
+        assertEquals("Bolus the correction", card!!.says)
+        now += Duration.ofMinutes(5); reads(236); answers(); lowAlert(); look()
+        assertEquals("Bolus the correction", card!!.says)
+        now += Duration.ofMinutes(1); answers(); lowAlert(); look()
+        now += Duration.ofSeconds(10); answers(); look()
+        assertEquals("Turn Control-IQ on", card!!.says)
+        assertTrue(rang())
+        bolusesFail = false
+    }
+
+    @Test
+    fun `without the readings nothing begins to measure, and steps 1 and 2 go once the last is old`() {
+        for (bolus in listOf(false, true)) {
+            if (bolus) bolused() else assertTrue(start())
+            rang(); feedFails = true
+            pumpSays = false; answers(); look()
+            assertEquals(if (bolus) "Turn Control-IQ off" else "Bolus the correction", card!!.says)
+            assertNull(rounds.record.value.running)
+            now += Duration.ofMinutes(16); answers(); lowAlert(); look(); now += Duration.ofSeconds(10); answers(); look()
+            assertEquals("Turn Control-IQ on", card!!.says)
+            assertEquals("bolus $bolus", bolus, rang())
+            feedFails = false
+            again()
+        }
+    }
+
+    @Test
+    fun `a night whose readings cannot be read at 6 AM still ends, and is worked out once they can be`() {
+        waiting(); until(at(5, 55)); feedFails = true
+        until(at(6, 5)); fetch()
+        assertEquals("Turn Control-IQ on", card!!.says)
+        assertFalse(report!!.ready)
+        feedFails = false; look()
+        assertEquals(47.0, report!!.measured!!.night.value, 1.0)
+    }
+
+    @Test
+    fun `with no service it looks again when a look fails, and each minute while the app is open`() {
+        waiting(); until(at(1, 20)); newProcess(); answers(); lowAlert(); feedFails = true
+        fun minute() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(1)); repeat(100) { ShadowLooper.idleMainLooper(); Thread.sleep(2) } }
+        val following = CoroutineScope(Dispatchers.Main).launch { night.followOnScreen() }
+        try {
+            minute(); assertEquals("2 of 7 h", card!!.progress)
+            feedFails = false; minute()
+            assertTrue(card!!.progress, card!!.progress.startsWith("2 of 7 h · Drop"))
+            now = at(1, 40); minute(); assertTrue("not on screen", card!!.progress.startsWith("2 of 7 h"))
+            onScreen.value = true; minute(); assertTrue(card!!.progress, card!!.progress.startsWith("3 of 7 h"))
+        } finally {
+            following.cancel()
+        }
+    }
+
+    @Test
+    fun `of the two offers the overnight basal's stands, on Now and as a notification`() {
+        basalOffered = true; look()
+        assertFalse(night.state.offered); assertNull(offer)
+        basalOffered = false; look()
+        assertTrue(night.state.offered); assertEquals("Test tonight", offer!!.title)
+    }
+
+    // In the running app, with this night in it
+
+    /** The app open on Now; with [restarted] its process is a new one. Its service does not run here: [look] stands in for it. */
+    private fun <T> inApp(restarted: Boolean = false, what: (ActivityScenario<MainActivity>) -> T): T {
+        if (restarted) { val alert = connected; newProcess(); if (alert) { answers(); lowAlert() } }
+        return ActivityScenario.launch(MainActivity::class.java).use(what)
+    }
+
+    private fun onNow(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().size
+
+    /** What Now and the notification ask of him is the same, or there is neither. */
+    private fun asksFor(name: String, step: CorrectionStep?) {
+        rule.waitForIdle()
+        listOf("Bolus the correction", "Turn Control-IQ off", "Waiting for morning", "Turn Control-IQ on").forEachIndexed { i, s -> assertEquals("$name: $s on Now", if (step?.ordinal == i) 1 else 0, onNow(s)) }
+        assertEquals("$name: the notification", card?.says, round?.title)
+        val running = step != null && step != CorrectionStep.ControlIqOn
+        rule.onNodeWithContentDescription("End round").run { if (running) assertExists() else assertDoesNotExist() }
+        assertEquals("$name: Ends round", if (!running) 0 else if (step == CorrectionStep.Bolus) 1 else 2, rule.onAllNodesWithText("Ends round", useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    private fun to(step: CorrectionStep) { when (step) { CorrectionStep.Bolus -> assertTrue(start()); CorrectionStep.ControlIqOff -> bolused(); else -> { waiting(); until(at(1)) } } }
+
+    private val says = mapOf(
+        "On" to { pumpSays = true }, "Off" to { pumpSays = false }, "no answer" to { pumpSays = null }, "not connected" to { pumpSays = null; connected = false },
+    )
+
+    /** Each ending of [step] against all the pump can say, with the app open and once more after a restart. */
+    private fun walk(step: CorrectionStep, vararg more: Pair<String, () -> Unit>) {
+        val ends = mapOf<String, () -> Unit>(
+            "X" to { rule.onNodeWithContentDescription("End round").performClick(); rule.onNodeWithText("End").performClick(); ShadowLooper.idleMainLooper() },
+            "carbs" to { logs() }, *more,
+        )
+        for ((pump, set) in says) for ((way, end) in ends) {
+            val name = "$way at $step, $pump"
+            val asked = if (pump == "On") null else CorrectionStep.ControlIqOn
+            to(step)
+            inApp { asksFor(name, step) }
+            inApp(restarted = true) {
+                look(); asksFor("$name, restarted", step)
+                set(); end(); look()
+                now += Duration.ofSeconds(10); answers(); look()
+                // An old answer is good for 11 minutes.
+                if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
+                asksFor("$name, ended", asked)
+                if (asked != null) rule.onNodeWithContentDescription("Now, 1 waiting").assertExists()
+            }
+            inApp(restarted = true) {
+                look(); asksFor("$name, ended and restarted", asked)
+                connected = true; pumpSays = true; answers(); look()
+                asksFor("$name, then on", null)
+            }
+            preBoluses = emptyList()
+            again()
+        }
+    }
+
+    private fun falls() { readings.clear(); (0..12).forEach { readings += GlucoseReading((now - Duration.ofMinutes(60L - 5 * it)).toEpochMilli(), 290 - 4 * it, null, Bound.NONE) } }
+    private val unsafe = arrayOf<Pair<String, () -> Unit>>(
+        "falling" to { falls() }, "low" to { reads(69) }, "Carbs needed" to { carbsAsked = 15 }, "the low alert off" to { lowAlert(on = false) }, "30 minutes" to { now += Duration.ofMinutes(30); reads(236) },
+    )
+
+    @Test
+    fun `however step 1 ends, Now and the notification ask for Control-IQ unless the pump says on, after a restart too`() = walk(
+        CorrectionStep.Bolus, "a bolus with carbs" to { gives(grams = 20) }, "a pre-bolus" to { preBoluses = listOf(now) }, "a canceled bolus" to { gives(delivered = 1.0) },
+        "an extended bolus" to { gives(later = 1_000) }, *unsafe,
+    )
+
+    @Test
+    fun `however step 2 ends, Now and the notification ask for Control-IQ unless the pump says on, after a restart too`() = walk(CorrectionStep.ControlIqOff, "a second bolus" to { gives() }, *unsafe)
+
+    @Test
+    fun `however step 3 ends, Now and the notification ask for Control-IQ unless the pump says on, after a restart too`() = walk(CorrectionStep.Morning, "a second bolus" to { gives() }, "6 AM" to { now = at(6); reads(118) })
+
+    @Test
+    fun `the 1 AM limit takes step 1 to its last step on Now too, unless the pump says on, after a restart too`() {
+        for ((pump, set) in says) {
+            val asked = if (pump == "On") null else CorrectionStep.ControlIqOn
+            sleeps(0 to 127); again(at(0, 50)) // Bedtime is midnight, and 10 minutes are left.
+            assertTrue(pump, start())
+            inApp {
+                asksFor("before, $pump", CorrectionStep.Bolus)
+                set(); now = at(1); reads(236); answers(); look()
+                now += Duration.ofSeconds(10); answers(); look()
+                if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
+                asksFor("1 AM, $pump", asked)
+            }
+            inApp(restarted = true) { look(); asksFor("1 AM, $pump, restarted", asked) }
+        }
+    }
+
+    @Test
+    fun `with notifications off Now says so at each step and still asks for Control-IQ, and the notification comes once they are on`() {
+        for ((pump, set) in says) for (step in CorrectionStep.entries - CorrectionStep.ControlIqOn) {
+            val name = "$step, $pump"
+            fun off(asked: String) { rule.waitForIdle(); assertEquals(name, 1, onNow(asked)); rule.onNodeWithText("Notifications off", substring = true).assertExists(name); assertNull(name, round) }
+            to(step)
+            shadowOf(manager).setNotificationsEnabled(false); manager.cancelAll(); look()
+            inApp(restarted = true) {
+                look(); off(card!!.says)
+                set(); did(night::end)
+                now += Duration.ofSeconds(10); answers(); look()
+                if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
+                if (pump == "On") { rule.waitForIdle(); assertNull(name, card) } else off("Turn Control-IQ on")
+                shadowOf(manager).setNotificationsEnabled(true); look()
+                asksFor("$name, on again", if (pump == "On") null else CorrectionStep.ControlIqOn)
+                if (pump != "On") assertTrue("$name, heard", rang())
+            }
+            connected = true
+            again()
+        }
+    }
+
+    /** Control-IQ may be off: nothing that cannot be read takes the round off Now, or keeps it from its last step. */
+    @Test
+    fun `with the readings or the history not readable, it is on Now after a restart and still ends`() {
+        val fails = mapOf("readings" to { on: Boolean -> feedFails = on }, "history" to { on: Boolean -> bolusesFail = on })
+        val ends = mapOf<String, (CorrectionStep) -> Unit>("X" to { did(night::end) }, "carbs" to { logs(); look() }, "its time" to { now = if (it == CorrectionStep.Morning) at(6) else now + Duration.ofMinutes(30); look() })
+        for ((what, fail) in fails) for ((pump, set) in says) for (step in CorrectionStep.entries - CorrectionStep.ControlIqOn) for ((way, end) in ends) {
+            val name = "$way at $step, $pump, no $what"
+            to(step); fail(true)
+            inApp(restarted = true) {
+                look(); asksFor(name, step)
+                set(); end(step)
+                now += Duration.ofSeconds(10); answers(); look()
+                if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
+                asksFor("$name, ended", if (pump == "On") null else CorrectionStep.ControlIqOn)
+            }
+            fail(false); connected = true
+            again()
+        }
+    }
+
+    /** With the service not running, as without the phone's Bluetooth permission, nothing else would look. */
+    @Test
+    fun `the app opened again shows the round at once, with no service`() {
+        waiting(); until(at(1))
+        endRounds(); field(TuningRounds::class.java, "instance").set(null, null)
+        inApp {
+            rule.waitUntil("asked", 10_000) { ShadowLooper.idleMainLooper(); OvernightCorrectionRound.of(app).state.round != null }
+            assertEquals(1, onNow("Turn Control-IQ on"))
+        }
+    }
+
+    @Test
+    fun `the switch is on Correction factor's page, off and dark, and nothing is offered`() {
+        app.getSharedPreferences("harmonic-tuning", 0).edit().clear().commit()
+        newProcess(); sleeps(); answers(); lowAlert(); look()
+        inApp {
+            assertFalse(night.state.offered); assertNull(offer); assertEquals(0, onNow("Test tonight"))
+            rule.onNodeWithContentDescription("Insights").performClick()
+            rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+            rule.onNodeWithText("Correction factor").performScrollTo().performClick()
+            rule.onNodeWithText("Ask to test at bedtime").performScrollTo().assertIsOff().assertIsNotEnabled()
+            five(236)
+            assertFalse(night.state.offered); assertNull(offer)
+        }
+    }
+
+    @Test
+    fun `Start on the offer's notification opens the start panel, dark without the low alert, and its Start puts step 1 on Now`() {
+        look()
+        inApp {
+            val start = shadowOf(offer!!.actions.first().actionIntent).savedIntent
+            assertEquals(MainActivity::class.java.name, start.component!!.className)
+            it.onActivity { a -> InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(a, start) }
+            rule.waitUntil("nothing in the way: ${night.state}", 10_000) { ShadowLooper.idleMainLooper(); night.state.check?.let { c -> c.onBoard != null && c.inTheWay == null } == true }
+            rule.onNodeWithText("Second bolus, carbs, Control-IQ on").assertExists()
+            assertNull("the panel starts nothing", card)
+            lowAlert(on = false); runBlocking { night.check() }
+            rule.onNodeWithText("Off on pump").assertExists(); rule.onNodeWithText("Start").assertIsNotEnabled()
+            lowAlert(); runBlocking { night.check() }
+            rule.onNodeWithText("Start").assertIsEnabled().performClick()
+            rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); card != null }
+            rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+            asksFor("started", CorrectionStep.Bolus)
+        }
     }
 
     // What it came to
