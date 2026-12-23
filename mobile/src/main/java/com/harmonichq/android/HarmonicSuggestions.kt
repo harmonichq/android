@@ -73,6 +73,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -136,6 +139,8 @@ object HarmonicSuggestions {
         val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
         /** A tuning round runs, and no bolus is suggested (#221). Carbs needed goes on. */
         val roundRuns: (Context) -> Boolean = ::roundPausesBoluses,
+        /** Counts what is written to the carb log. */
+        val carbWrites: StateFlow<Long> = HarmonicData.carbWrites,
     )
 
     private var outside = Sources()
@@ -196,6 +201,14 @@ object HarmonicSuggestions {
                 if (reading == null || reading.timeMs <= lastMs) return@collect
                 lastMs = reading.timeMs
                 runCatching { asking.withLock { onReading(app) } }.onFailure { Timber.e(it, "HarmonicSuggestions: a reading was not worked out") }
+            }
+        }
+        s.launch {
+            outside.carbWrites.drop(1).collectLatest {
+                // A reading being worked out may have read the store before this write, and would put its own figure back.
+                val besideReading = asking.isLocked
+                carbsLogged(app)
+                if (besideReading) asking.withLock { carbsLogged(app) }
             }
         }
     } catch (e: Exception) {
@@ -323,6 +336,24 @@ object HarmonicSuggestions {
             withContext(Dispatchers.Default) { suggestions.read(moment.copy(boluses = s.boluses && !outside.roundRuns(app), carbs = s.carbs)) }
         }
         settled(app, reading)
+    }
+
+    /**
+     * Carbs on board worked out again, the carb log having changed: at once, so from what the pump said
+     * lately and not asked for again, connected or not. Without that the next reading brings it. The forecast
+     * and what stands from it are left as they were.
+     */
+    private suspend fun carbsLogged(app: Context) {
+        lock.withLock {
+            val now = outside.now()
+            val lately = now.toEpochMilli() - ForecastNow.GOOD_FOR_MS
+            val clock = clock(app, lately) ?: return
+            val last = lastBolusSince(app, lately, clock, now)
+            if (last == LastBolus.Unknown) return
+            val settings = Settings.of(app).settings
+            val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrNull() ?: return
+            withContext(Dispatchers.Default) { suggestions.carbsLogged(inputs, last) }
+        }
     }
 
     /** What became of the two runs, recorded and shown. */

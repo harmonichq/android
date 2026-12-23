@@ -99,7 +99,7 @@ interface NowLink : BolusQuotes {
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
  * in progress. [boluses] are the pump's, from its history, for the chart's marks, and [basal] the rates it
  * ran over the last 24 hours, oldest first, empty when they are not known. [carbsOnBoard] is worked out at
- * each reading, whatever pauses the forecast, null until it has been. [suggestion] is
+ * each reading and when carbs are logged, whatever pauses the forecast, null until it has been. [suggestion] is
  * the suggested bolus while one is live and not dismissed, [carbsNeeded] Carbs needed
  * likewise. [forecast] is the last answer worked out, whatever their switches say, and [forecastOnChart]
  * Settings' switch for its line (#166). [preBolus] is the pre-bolus

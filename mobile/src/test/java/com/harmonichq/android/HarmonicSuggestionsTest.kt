@@ -75,6 +75,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -130,6 +131,7 @@ class HarmonicSuggestionsTest {
     @Volatile private var history: ((Instant) -> List<Glucose>)? = null
     @Volatile private var handed: Double? = null
     @Volatile private var eaten = emptyList<Carbs>()
+    private val carbWrites = MutableStateFlow(0L)
     /** What the pump says of a bolus when asked at a reading. */
     @Volatile private var bolusStatus = noBolus()
     private val figures = ForecastAnswer.Figures(151.6, 0.617, 0.4, listOf(170.0, 151.6), 200.0, 110.0, 40.0, atMaxOnBoard = false, bolusWait = false)
@@ -214,6 +216,7 @@ class HarmonicSuggestionsTest {
                 if (inputs.glucose.last().accepted) forecast() else ForecastAnswer.None(ForecastAnswer.Stop.READING_REJECTED, figures)
             },
             roundRuns = { roundRuns },
+            carbWrites = carbWrites,
         )
         HarmonicSuggestions.useForTesting(sources)
         switches(true)
@@ -826,6 +829,47 @@ class HarmonicSuggestionsTest {
         } finally {
             PreBolusRecord.file(app).delete()
         }
+    }
+
+    private fun log(grams: Double) {
+        eaten = eaten + Carbs(now, grams)
+        carbWrites.value++
+    }
+
+    @Test fun `logged carbs are on board at once, without a reading, and leave the forecast as it was`() {
+        history = straight(150.0, 150.0)
+        reading()
+        val reading = now
+        assertEquals(0.0, HarmonicSuggestions.carbsLeft!!.grams, 0.0)
+        val stood = HarmonicSuggestions.standing(app)
+        val asked = pumpAsked.get()
+        val answers = workedOut.get()
+        now = now.plusSeconds(60)
+        pump.connected = false // Carbs can be logged then too.
+        log(12.0)
+        until("the logged carbs on board") { HarmonicSuggestions.carbsLeft == CarbsLeft(12.0, Instant.ofEpochMilli(reading.toEpochMilli())) }
+        log(5.0)
+        until("both on board") { HarmonicSuggestions.carbsLeft?.grams == 17.0 }
+        assertSame(stood, HarmonicSuggestions.standing(app))
+        assertEquals("the pump is not asked", asked, pumpAsked.get())
+        assertEquals("nothing else is worked out", answers, workedOut.get())
+    }
+
+    @Test fun `carbs logged while a reading is worked out are on board after it`() {
+        history = straight(150.0, 150.0)
+        reading()
+        later(5)
+        val held = CompletableDeferred<Unit>().also { hold = it }
+        val before = workedOut.get()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 150, Trend.FLAT)
+        until("the reading being worked out, from the store as it was") { workedOut.get() > before }
+        log(12.0)
+        ShadowLooper.idleMainLooper()
+        hold = null
+        held.complete(Unit)
+        until("the logged carbs on board") { HarmonicSuggestions.carbsLeft == CarbsLeft(12.0, Instant.ofEpochMilli(now.toEpochMilli())) }
+        drawn()
+        assertEquals(12.0, HarmonicSuggestions.carbsLeft!!.grams, 0.0)
     }
 
     @Test fun `a forecast that is not warmed up asks for no carbs`() {

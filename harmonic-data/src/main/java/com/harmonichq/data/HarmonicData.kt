@@ -91,6 +91,11 @@ object HarmonicData {
     /** Writes that changed the store since the app started: each one can change the engine's answers. */
     val writes: StateFlow<Long> = written.asStateFlow()
 
+    private val carbsWritten = MutableStateFlow(0L)
+
+    /** Those of [writes] that can have changed the carb log: carbs logged or taken out, and prompts answered. */
+    val carbWrites: StateFlow<Long> = carbsWritten.asStateFlow()
+
     /** Whether Harmonic is on screen. The engine computes again after a write only while it is. */
     val onScreen: StateFlow<Boolean> = shown.asStateFlow()
 
@@ -196,14 +201,14 @@ object HarmonicData {
     suspend fun logCarbs(context: Context, timeMs: Long, grams: Double, note: String? = null): Long =
         withContext(writer) {
             feed(context).callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note)
-                .toLong().also { wrote() }
+                .toLong().also { wroteCarbs() }
         }
 
     /** Takes [entry] out of the carb log again. */
     suspend fun takeOutCarbs(context: Context, entry: Long) {
         withContext(writer) {
             feed(context).callAttr("take_out_carbs", storeFile(context).path, entry)
-            wrote()
+            wroteCarbs()
         }
     }
 
@@ -215,7 +220,7 @@ object HarmonicData {
     suspend fun answerPrompt(context: Context, detector: String, anchorT: String, answer: String, grams: Int?) {
         withContext(writer) {
             server(context).callAttr("answer_prompt", storeFile(context).path, detector, anchorT, answer, grams)
-            wrote()
+            wroteCarbs()
         }
     }
 
@@ -372,6 +377,11 @@ object HarmonicData {
         JSONArray(items.mapNotNull { item -> PumpEvents.record(item.parse(), clock)?.let { JSONObject(it) } }).toString()
 
     private fun wrote() = written.update { it + 1 }
+
+    private fun wroteCarbs() {
+        wrote()
+        carbsWritten.update { it + 1 }
+    }
 
     /**
      * A phone time as the store keeps times: the wall clock in [pumpZone]. Python on Android has
