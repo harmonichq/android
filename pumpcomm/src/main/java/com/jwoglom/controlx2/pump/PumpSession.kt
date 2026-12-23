@@ -2,6 +2,7 @@ package com.jwoglom.controlx2.pump
 
 import com.jwoglom.controlx2.shared.PumpSessionToken
 import com.jwoglom.pumpx2.pump.bluetooth.TandemPump
+import com.jwoglom.pumpx2.pump.messages.request.control.HistoryLogEraseRequest
 import com.welie.blessed.BluetoothPeripheral
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicLong
@@ -34,6 +35,12 @@ class PumpSession private constructor(
     val isActive: Boolean get() = !closed
 
     suspend fun sendCommand(message: com.jwoglom.pumpx2.pump.messages.Message): Boolean {
+        // Harmonic (#240): it erases the pump's history log. Every message asked for in the app comes through
+        // here, the debug HTTP API's included, so none can send it.
+        if (message is HistoryLogEraseRequest) {
+            Timber.e("PumpSession($token): blocked $message")
+            return false
+        }
         if (closed) {
             Timber.w("PumpSession($token): closed, dropping $message")
             return false

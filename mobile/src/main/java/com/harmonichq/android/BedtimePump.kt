@@ -78,7 +78,7 @@ internal class BedtimePump(
         }
     }
 
-    /** The schedule's days as bits, Monday the lowest. pumpX2's own `activeDays()` misreads them: PumpSettingsDetails in the db module says how. */
+    /** The schedule's days as bits, Monday the lowest. PumpX2's own `activeDays()` misread them before 1.9.5: PumpSettingsDetails in the db module says how. */
     private fun days(s: ControlIQSleepScheduleResponse.SleepSchedule): Int {
         val mask = s.build()[1].toInt() and 0xFF
         return MultiDay.entries.filter { mask and it.id() != 0 }.sumOf { 1 shl it.ordinal }

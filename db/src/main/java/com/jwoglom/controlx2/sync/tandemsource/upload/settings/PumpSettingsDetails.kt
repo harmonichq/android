@@ -77,7 +77,7 @@ object PumpSettingsDetails {
 
     /**
      * The schedule's days, Monday first. Byte 1 of the schedule is a bitmask, Monday 1 to Sunday 64;
-     * pumpX2's own `activeDays()` tests `mask % day == 0`, so it reads every day as Monday alone.
+     * PumpX2's own `activeDays()` before 1.9.5 tested `mask % day == 0`, so it read every day as Monday alone.
      */
     private fun days(s: ControlIQSleepScheduleResponse.SleepSchedule): List<String> {
         val mask = s.build()[1].toInt() and 0xFF

@@ -1,6 +1,6 @@
 # Which PumpX2 control requests work on the t:slim X2
 
-Researched and tested 2026-12-18 against PumpX2 v1.9.0 (the version Harmonic ships) and the operator's own pump.
+Researched and tested 2026-12-18 against PumpX2 v1.9.0 (the version Harmonic shipped then) and the operator's own pump.
 
 ## Answer
 

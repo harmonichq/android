@@ -1,7 +1,6 @@
 package com.harmonichq.data
 
 import com.harmonichq.clock.PumpClock
-import com.jwoglom.pumpx2.pump.messages.helpers.Bytes
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BGHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
@@ -71,7 +70,6 @@ object PumpEvents {
                 "egvTimeStamp" to clock.reading(log.egvTimestamp),
                 "interval" to log.interval,
             )
-            // pumpX2 reads status and data type as one short; tconnectsync's status is its low byte.
             is CgmDataFsl2HistoryLog -> "LidCgmDataFsl2" to mapOf(
                 "glucoseValueStatusRaw" to (log.status and 0xFF),
                 "currentGlucoseDisplayValue" to log.value,
@@ -118,12 +116,10 @@ object PumpEvents {
             is CannulaFilledHistoryLog -> "LidCannulaFilled" to emptyMap()
             is TubingFilledHistoryLog -> "LidTubingFilled" to emptyMap()
             is PumpingSuspendedHistoryLog -> "LidPumpingSuspended" to emptyMap()
-            // pumpX2 does not read Exercise's planned minutes: tconnectsync's
-            // big-endian short at 18, which is the little-endian short at 20 here.
             is ControlIQUserModeChangeHistoryLog -> "LidAaUserModeChange" to mapOf(
                 "currentUserModeRaw" to log.currentUserMode,
                 "previousUserModeRaw" to log.previousUserMode,
-                "exerciseTime" to Bytes.readShort(log.cargo, 20),
+                "exerciseTime" to log.exerciseTime,
             )
             else -> return null
         }

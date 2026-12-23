@@ -148,7 +148,7 @@ class TuningRoundsTest {
     private fun pumpBeganBolus(at: Instant, id: Int = 7) = bolusRecord(at, id, 1, 0, BolusSource.GUI)
 
     private fun bolusRecord(at: Instant, id: Int, status: Int, milliunits: Int, source: BolusSource) = ranTo(at).also { keep(
-        item(280, at, BolusDeliveryHistoryLog(pumpTime(at), seq, id, status, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2), source, 0, 1_000, 0, 0, 0, milliunits).cargo),
+        item(280, at, BolusDeliveryHistoryLog(pumpTime(at), seq, id, status, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), source, 0, 1_000, 0, 0, 0, milliunits).cargo),
     ) }
 
     /** What the pump recorded as number [number], which the phone gets only now. */
@@ -178,7 +178,7 @@ class TuningRoundsTest {
     }
 
     /** The pump's record of a new control mode: from the open loop (1) to the closed one (3). */
-    private fun pumpClosedTheLoop(at: Instant) = ranTo(at).also { keep(item(230, at, ControlIQPcmChangeHistoryLog(pumpTime(at), seq, 3, 1).cargo)) }
+    private fun pumpClosedTheLoop(at: Instant) = ranTo(at).also { keep(item(230, at, ControlIQPcmChangeHistoryLog(pumpTime(at), seq, 3, 1, 0, 0, 0, 0, 0).cargo)) }
 
     /** The app's fetcher asks the pump for what the phone lacks, and gets nothing more than is stored. */
     private fun fetch() = runBlocking(Dispatchers.IO) {

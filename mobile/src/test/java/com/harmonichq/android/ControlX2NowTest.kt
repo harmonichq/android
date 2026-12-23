@@ -400,7 +400,7 @@ class ControlX2NowTest {
 
     private fun bolusLog(pumpTimeSec: Long, delivered: Int, id: Int = 7) = HistoryLogItem(
         BolusDeliveryHistoryLog(
-            pumpTimeSec, pumpTimeSec, id, 0, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2),
+            pumpTimeSec, pumpTimeSec, id, 0, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION),
             BolusDeliveryHistoryLog.BolusSource.GUI, 0, delivered, 0, 0, 0, delivered,
         ),
     )

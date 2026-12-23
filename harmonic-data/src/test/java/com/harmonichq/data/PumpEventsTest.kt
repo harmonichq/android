@@ -79,8 +79,7 @@ class PumpEventsTest {
 
     @Test
     fun exerciseCarriesItsPlannedMinutes() {
-        val cargo = ControlIQUserModeChangeHistoryLog.buildCargo(1_000L, 44L, 2, 0)
-        cargo[20] = 60
+        val cargo = ControlIQUserModeChangeHistoryLog.buildCargo(1_000L, 44L, 2, 0, 0, 0, 0, 0, 0, 60, 0)
         val record = fromBytes(229, cargo)!!
         assertEquals("LidAaUserModeChange", record["name"])
         assertEquals(2, record["currentUserModeRaw"])

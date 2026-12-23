@@ -35,6 +35,7 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
+import com.jwoglom.pumpx2.pump.PumpState
 import com.jwoglom.pumpx2.pump.TandemError
 import com.jwoglom.pumpx2.pump.bluetooth.TandemBluetoothHandler
 import com.jwoglom.pumpx2.pump.bluetooth.TandemPump
@@ -42,6 +43,8 @@ import com.jwoglom.pumpx2.pump.bluetooth.TandemPumpFinder
 import com.jwoglom.pumpx2.pump.messages.Packetize
 import com.jwoglom.pumpx2.pump.messages.bluetooth.Characteristic
 import com.jwoglom.pumpx2.pump.messages.helpers.Bytes
+import com.jwoglom.pumpx2.pump.messages.request.control.HistoryLogEraseRequest
+import com.jwoglom.pumpx2.pump.messages.request.control.RemoteBgEntryRequest
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ApiVersionResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBatteryV2Response
@@ -734,9 +737,9 @@ class CommServiceIntegrationTest {
         )
     }
 
-    // PumpX2 reconnects by itself after most disconnects, but after a failed connection, or a third
-    // drop before the pump answers its sign-on, it only reports an error (#127), so the service has
-    // to start the next attempt.
+    // PumpX2 reconnects by itself after a disconnect or a failed connection, but after a third drop
+    // before the pump answers its sign-on it only reports an error (#127), so the service has to start
+    // the next attempt.
 
     private fun startServiceAndLosePump() {
         prefs.edit().putBoolean("check-for-updates", false).commit() // its network call at 30 s holds the service's thread
@@ -745,16 +748,12 @@ class CommServiceIntegrationTest {
         clearAttempts()
     }
 
-    private fun failConnection(status: HciStatus = HciStatus.UNKNOWN_STATUS_CODE) {
-        capturedPump!!.onPumpCriticalError(mockPeripheral, TandemError.BT_CONNECTION_FAILED.withExtra("status: $status"))
-        Thread.sleep(50)
-    }
-
     /**
      * The pump links again but drops before it signs on, and PumpX2 pauses without reporting the
      * disconnect, so the service still holds the old link.
      */
-    private fun pauseBeforeSignOn(bondState: String) {
+    private fun pauseBeforeSignOn(bondState: String = "BONDED") {
+        every { mockPeripheral.state } returns ConnectionState.CONNECTED
         Packetize.txId.increment() // so the service leaves signing on to another app, and sends the mock nothing
         try {
             capturedPump!!.onInitialPumpConnection(mockPeripheral)
@@ -777,10 +776,10 @@ class CommServiceIntegrationTest {
     }
 
     @Test
-    fun reconnect_afterEachFailedConnection_triesAgain_waitingLongerUpToAMinute() {
+    fun reconnect_eachTimeAPairedPumpDropsBeforeSignOn_triesAgain_waitingLongerUpToAMinute() {
         startServiceAndLosePump()
         for (wait in listOf(2, 4, 8, 16, 32, 60, 60)) {
-            failConnection()
+            pauseBeforeSignOn()
             pass(wait - 1)
             assertAttempts(0)
             pass(2)
@@ -792,33 +791,36 @@ class CommServiceIntegrationTest {
     @Test
     fun reconnect_onceConnected_dropsThePendingAttempt_andStartsOverFromAShortWait() {
         startServiceAndLosePump()
-        repeat(3) { failConnection(); pass(10) }
-        failConnection()
+        repeat(3) { pauseBeforeSignOn(); pass(10) }
+        pauseBeforeSignOn()
         service.simulateConnectedPump(mockPeripheral)
         clearAttempts()
         pass(70)
         assertAttempts(0)
 
         capturedPump!!.onPumpDisconnected(mockPeripheral, HciStatus.CONNECTION_TIMEOUT)
-        failConnection()
+        pauseBeforeSignOn()
         pass(3)
         assertAttempts(1)
     }
 
     @Test
-    fun reconnect_afterAPairingFailure_waitsForTheUser() {
+    fun reconnect_afterAFailedConnection_leavesTheRetryToPumpX2() {
         startServiceAndLosePump()
-        failConnection(HciStatus.AUTHENTICATION_FAILURE)
+        for (status in listOf(HciStatus.UNKNOWN_STATUS_CODE, HciStatus.AUTHENTICATION_FAILURE)) {
+            capturedPump!!.onPumpCriticalError(mockPeripheral, TandemError.BT_CONNECTION_FAILED.withExtra("status: $status"))
+            pass(70)
+            assertAttempts(0)
+        }
+    }
+
+    @Test
+    fun reconnect_ifTheLinkIsUpAgainWhenTheWaitEnds_leavesItAlone() {
+        startServiceAndLosePump()
+        pauseBeforeSignOn()
+        every { mockPeripheral.state } returns ConnectionState.CONNECTED
         pass(70)
         assertAttempts(0)
-    }
-
-    @Test
-    fun reconnect_whenAPairedPumpStopsAnsweringSignOn_triesAgain() {
-        startServiceAndLosePump()
-        pauseBeforeSignOn("BONDED")
-        pass(3)
-        assertAttempts(1)
     }
 
     @Test
@@ -835,7 +837,7 @@ class CommServiceIntegrationTest {
     @Test
     fun reconnect_openingTheApp_triesAtOnce() {
         startServiceAndLosePump()
-        failConnection(HciStatus.AUTHENTICATION_FAILURE)
+        every { mockPeripheral.state } returns ConnectionState.DISCONNECTED
         sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume")
         Thread.sleep(100)
         assertAttempts(1)
@@ -853,11 +855,11 @@ class CommServiceIntegrationTest {
     @Test
     fun reconnect_afterTheConnectionIsStopped_neverTries() {
         startServiceAndLosePump()
-        failConnection()
+        pauseBeforeSignOn()
         sendMessage(MessagePaths.TO_SERVER_STOP_COMM, "invalid_pairing_code")
         Thread.sleep(100)
         sendMessage(MessagePaths.TO_SERVER_IS_PUMP_CONNECTED, "onResume")
-        failConnection()
+        pauseBeforeSignOn()
         pass(70)
         assertAttempts(0)
     }
@@ -865,11 +867,62 @@ class CommServiceIntegrationTest {
     @Test
     fun reconnect_afterTheServiceEnds_neverTries() {
         startServiceAndLosePump()
-        failConnection()
+        pauseBeforeSignOn()
         serviceController.destroy()
         Thread.sleep(100)
         pass(70)
         assertAttempts(0)
+    }
+
+    // Harmonic (#240): PumpX2 1.9.5 has a request that erases the pump's history log, and nothing may send it
+
+    /** Every write to the pump whose first packet is a message with this opcode. */
+    private fun assertWritten(opCode: Byte, atLeast: Int) = verify(atLeast = atLeast, atMost = if (atLeast == 0) 0 else Int.MAX_VALUE) {
+        mockPeripheral.writeCharacteristic(any(), any(), match { it.size > 2 && it[2] == opCode }, any())
+    }
+
+    @Test
+    fun thePumpsHistoryIsNeverErased_howeverItIsAskedFor() {
+        prefs.edit().putBoolean("insulin-delivery-actions", true).putBoolean("check-for-updates", false).commit()
+        // A made-up pairing, so that a signed message let through really is written.
+        PumpState.setJpakeDerivedSecret(context, "01".repeat(32))
+        PumpState.setJpakeServerNonce(context, "02".repeat(8))
+        PumpState.setPumpTimeSinceReset(1_000)
+        try {
+            startServiceAndConnectPump()
+            val erase = HistoryLogEraseRequest()
+            // Another signed message to the same characteristic does go out.
+            val allowed = RemoteBgEntryRequest(120, false, false, 1_000, 1)
+            val asks = { message: com.jwoglom.pumpx2.pump.messages.Message ->
+                val one = PumpMessageSerializer.toBytes(message)
+                // POST /api/comm/messages puts any of these on the bus.
+                listOf(MessagePaths.TO_PUMP_COMMAND, MessagePaths.TO_PUMP_COMMANDS, MessagePaths.TO_PUMP_DEBUG_COMMANDS,
+                    MessagePaths.TO_PUMP_COMMANDS_BUST_CACHE, MessagePaths.TO_PUMP_CACHED_COMMANDS).forEach { path ->
+                    sendMessage(path, one)
+                }
+                service.httpDebugApiService!!.sendPumpMessagesCallback!!(one) // POST /api/pump/messages
+                kotlinx.coroutines.runBlocking { service.getPumpSession()!!.sendCommand(message) }
+                pass(5)
+            }
+            asks(erase)
+            assertWritten(erase.opCode(), 0)
+            asks(allowed)
+            assertWritten(allowed.opCode(), 7)
+            assertWritten(erase.opCode(), 0)
+        } finally {
+            PumpState.resetState(context)
+        }
+    }
+
+    /** Raw writes would go round that block, and round the bolus confirmation. As ControlX2 has it, none is ever made. */
+    @Test
+    fun aRawWriteNeverReachesThePump() {
+        prefs.edit().putBoolean("insulin-delivery-actions", true).commit()
+        startServiceAndConnectPump()
+        val control = com.jwoglom.pumpx2.pump.messages.bluetooth.CharacteristicUUID.CONTROL_CHARACTERISTICS
+        sendMessage(MessagePaths.TO_PUMP_DEBUG_WRITE_BT_CHARACTERISTIC, """{"characteristicUuid":"$control","valuesHex":["0001ea0100"]}""")
+        pass(5)
+        verify(exactly = 0) { mockPeripheral.writeCharacteristic(any(), control, any(), any()) }
     }
 
     // Harmonic (#219): Control-IQ's state with no activity alive

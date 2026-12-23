@@ -25,7 +25,6 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatu
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse.CurrentBolusStatus
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
-import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog.BolusType
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -356,7 +355,8 @@ class BolusRequests internal constructor(
         val request = InitiateBolusRequest(
             record.hundredths * 10L,
             x,
-            if (record.grams > 0) BolusType.toBitmask(BolusType.FOOD2, BolusType.FOOD1) else BolusType.toBitmask(BolusType.FOOD2),
+            // The bolus type, 8, plus 1 with carbs. In numbers: PumpX2 1.9.3 gave its labels for these other values.
+            if (record.grams > 0) 9 else 8,
             if (record.grams > 0) record.hundredths * 10L else 0L,
             0L,
             record.grams,

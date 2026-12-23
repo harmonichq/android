@@ -51,7 +51,7 @@
 7. **A check or cancel naming a bolus the phone never got** records that bolus as `notSent`. If the bolus arrives later, it is not sent.
 8. **The message the pump gets.**
    - Total = hundredths × 10 milliunits.
-   - Type is standard (FOOD2), plus FOOD1 with the whole amount as food when there are carbs.
+   - Type is standard (8), plus 1 with the whole amount as food when there are carbs. In numbers, because PumpX2 1.9.3 gave its labels for them other values.
    - Correction, blood sugar and insulin on board are all 0, because this layer has no calculator.
    - The Bolus panel's calculator (A4) may add the correction split and blood sugar later.
 9. **The path to the pump is ControlX2's.**

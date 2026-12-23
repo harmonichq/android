@@ -17,8 +17,8 @@ val itemLruCache = LruCache<Pair<Long, Int>, HistoryLog>(500)
 const val HistoryLogTable = "pumpdata_historylog"
 
 /**
- * The type in the header of a raw record. Use this instead of [HistoryLog.typeId], which is another
- * type with the same low byte when PumpX2 has no class for the record's own, and for some from 128 to 255.
+ * The type in the header of a raw record. Use this instead of [HistoryLog.typeId], which before PumpX2 1.9.5 was
+ * another type with the same low byte when PumpX2 had no class for the record's own, and for some from 128 to 255.
  */
 fun headerTypeId(cargo: ByteArray): Int = Bytes.readShort(cargo, 0) and 0xFFF
 
@@ -65,7 +65,7 @@ class HistoryLogItem(
             return it
         }
         val cachedObj = try {
-            // HistoryLogParser.parse would read a type it has no class for as the one with its low byte.
+            // By the stored type: before PumpX2 1.9.5, HistoryLogParser.parse read a type it had no class for as the one with its low byte.
             val historyLogClass = HistoryLogParser.LOG_MESSAGE_IDS[typeId] ?: UnknownHistoryLog::class.java
             val historyLog = historyLogClass.getDeclaredConstructor().newInstance()
             historyLog.parse(cargo)

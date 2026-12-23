@@ -207,7 +207,7 @@ class CarbRatioRoundTest {
     private fun morning() { now = at(8); HarmonicData.pumpClockRead(app, pumpTime(now), now); basal(); now = at(12); basal() }
 
     private fun bolusRecord(id: Int, status: Int, delivered: Int, by: BolusSource, later: Int) = keep(
-        280, BolusDeliveryHistoryLog(pumpTime(now), seq, id, status, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2), by, 0, 2_000, later, 0, 0, delivered).cargo,
+        280, BolusDeliveryHistoryLog(pumpTime(now), seq, id, status, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), by, 0, 2_000, later, 0, 0, delivered).cargo,
     )
 
     /** The pump begins a bolus he gave with [grams], and says so in its history. */
