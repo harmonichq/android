@@ -914,7 +914,7 @@ class CarbRatioRoundTest {
     /** The app open on Now; with [restarted] its process is a new one. Its service does not run here: [look] stands in for it. */
     private fun inApp(restarted: Boolean = false, what: (ActivityScenario<MainActivity>) -> Unit) {
         if (restarted) { newProcess(); if (connected) answers(); look() }
-        ActivityScenario.launch(MainActivity::class.java).use(what)
+        openApp(what)
     }
 
     private fun shown(words: String) = rule.onAllNodesWithText(words, useUnmergedTree = true).fetchSemanticsNodes().size

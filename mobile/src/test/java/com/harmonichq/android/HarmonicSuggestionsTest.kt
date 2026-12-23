@@ -321,17 +321,34 @@ class HarmonicSuggestionsTest {
     @Test fun `a bolus the pump dates seconds ahead is counted`() {
         last = LastBolusStatusV2Response(1, 77, pumpTime() + 5, 4_000, 3, 0, 0, 0, 4_000)
         reading()
-        assertEquals(listOf(Bolus(now, 4.0)), counted)
+        assertEquals(listOf(Bolus(now, 4.0, pumpId = 77)), counted)
     }
 
     /** The compare step's answer, once the pump has been asked. */
-    private fun compared(grams: Int): Comparison {
-        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, grams) }
+    private fun compared(grams: Int, preBolus: String? = null): Comparison {
+        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, grams, preBolus) }
         until("compared") {
             ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS) // the wait for the pump's answers
             result.isCompleted
         }
         return runBlocking { result.await() }
+    }
+
+    /** From the id the pre-bolus was sent under to the pump's own number for it (#295): 12 g on board at 10 g to the unit would use up 1.20 U of any other bolus. */
+    @Test fun `a Finish takes off its own pre-bolus in full`() {
+        grams = 0; reading()
+        runBlocking { requests.bolus("p1", now.epochSecond, 200, 0) }
+        last = LastBolusStatusV2Response(1, 200, pumpTime(), 2_000, 3, 0, 0, 0, 2_000)
+        requests.onPumpMessage(noBolus())
+        requests.onPumpMessage(last)
+        later(15); reading()
+        rule = { inputs, _ -> ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures.copy(bolusInsulinActing = inputs.boluses.sumOf { it.units })) }
+        val finish = (compared(45, "p1") as Comparison.Answer).uncovered
+        val bolus = (compared(45) as Comparison.Answer).uncovered
+        assertEquals("another bolus", 0.80, bolus, 1e-9)
+        // About 1.84 U of the 2.00 U is acting 15 minutes on; the made-up figure's other 0.16 U is met by the carbs.
+        assertEquals(1.84, finish, 0.02)
+        assertEquals("an id that was never sent", bolus, (compared(45, "p2") as Comparison.Answer).uncovered, 1e-9)
     }
 
     @Test fun `history that cannot be dated suggests nothing, and compare says why`() {

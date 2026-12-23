@@ -70,9 +70,12 @@ class FakeNow(state: NowState) : NowLink {
     var harmonicHold: CompletableDeferred<Unit>? = null
     /** The carbs Harmonic was asked with, once per ask. */
     val asked = mutableListOf<Int>()
+    /** The pre-bolus each ask was finishing, null for none. */
+    val askedFinishing = mutableListOf<PreBolus?>()
 
-    override suspend fun askHarmonic(carbs: Int): HarmonicAnswer {
+    override suspend fun askHarmonic(carbs: Int, finishing: PreBolus?): HarmonicAnswer {
         asked += carbs
+        askedFinishing += finishing
         harmonicHold?.await()
         return harmonic()
     }
@@ -183,14 +186,15 @@ fun asSent(state: NowState): NowState {
     )
 }
 
-/** Harmonic's answer for 45 g, made up: 212 heading to 168, 1.12 U and 12 g on board, 5.09 U required. */
+/** Harmonic's answer for 45 g, made up: 212 heading to 168, 1.12 U acting and no carbs on board, 5.09 U required. */
 fun answered(id: String = "o1") = adding(212, lowest = 168, acting = 112).copy(id = id)
 
 /** Harmonic's answer for [grams] by its own rule, at the fake pump's settings: target 110, 1 U per 34, 1 U per 10 g. */
-fun adding(bloodSugar: Int, lowest: Int, acting: Int, grams: Int = 45): HarmonicAnswer {
-    val correction = max((lowest - 110) / 34.0 - acting / 100.0, -grams / 10.0)
+fun adding(bloodSugar: Int, lowest: Int, acting: Int, grams: Int = 45, carbsOnBoard: Int = 0): HarmonicAnswer {
+    val uncovered = max(0, acting - carbsOnBoard * 10)
+    val correction = max((lowest - 110) / 34.0 - uncovered / 100.0, -grams / 10.0)
     return HarmonicAnswer(
-        "o1", bloodSugar, lowest, acting, carbsOnBoard = 12, required = ((grams / 10.0 + correction) * 100).roundToInt(),
+        "o1", bloodSugar, lowest, acting, uncovered, carbsOnBoard, required = ((grams / 10.0 + correction) * 100).roundToInt(),
         correction = (correction * 100).roundToInt(), target = 110,
     )
 }

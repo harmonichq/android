@@ -127,6 +127,24 @@ class BolusCompareTest {
         assertEquals(45 to 212, kept.quote.carbs to kept.quote.bloodSugar)
     }
 
+    /** 4.50 U acting (#295): 30 g still absorbing need 3.00 of it, so 1.50 comes off; 45 g need it all, and no insulin is said to. */
+    @Test
+    fun onlyInsulinThatEarlierCarbsDoNotNeedIsSaidToComeOff() {
+        val link = open()
+        link.harmonic = { adding(212, lowest = 144, acting = 450, carbsOnBoard = 30) }
+        compare()
+        rule.onNodeWithText("less 1.50 acting").assertIsDisplayed()
+        rule.onNodeWithText("− 0.50 U").assertIsDisplayed()
+        rule.onNodeWithText("4.00 U").assertIsDisplayed()
+        back()
+        link.harmonic = { adding(212, lowest = 144, acting = 450, carbsOnBoard = 45) }
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        rule.onNodeWithText("+ 1.00 U").assertIsDisplayed()
+        rule.onNodeWithText("144 at lowest").assertIsDisplayed()
+        rule.onNodeWithText("acting", substring = true).assertDoesNotExist()
+    }
+
     /** 118 calls for 0.24 and 0.55 is acting: 0.31 comes off the 4.50 for the carbs. The dose box is the pump's as ever. */
     @Test
     fun moreInsulinActingThanTheLowestPointCallsForComesOffHarmonicsCarbs() {
@@ -397,6 +415,7 @@ class BolusCompareTest {
     fun aFinishIsAskedWhileThePreBolusIsPendingAndOffersTheDoseLessItsLine() {
         val link = openFinish("45") { it.harmonic = { adding(142, lowest = 128, acting = 290) } }
         assertEquals(listOf(45), link.asked)
+        assertEquals(listOf("p1"), link.askedFinishing.map { it?.id })
         field("Finish").assert(hasText("3.62"))
         // 4.50, 0.00 and − 0.88 are the pump's 3.62; 4.50 and − 2.37 are Harmonic's 2.13, with nothing for the pre-bolus.
         rule.onAllNodesWithText("4.50 U").assertCountEquals(2)

@@ -179,6 +179,9 @@ def _day(iso: str):
             "timeline": timeline(store, start, end),
             "carb_entries": store.list_carb_entries(format_t(start), format_t(end)),
             "findings": build_model_view(store, d)["findings"],
+            # The profile's rate as the day began, for a suspend with no rate of its own that runs over
+            # midnight: the engine's totals start from it. A day kept from before this has none.
+            "profile_rate_before": store.latest_profile_basal_rate_before(format_t(start)),
         })
     return compute
 

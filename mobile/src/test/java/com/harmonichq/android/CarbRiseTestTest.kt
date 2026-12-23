@@ -8,7 +8,6 @@ import android.app.NotificationManager
 import android.database.sqlite.SQLiteDatabase
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.data.HarmonicData
@@ -26,7 +25,6 @@ import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.InTheWay
 import com.harmonichq.ui.tuning.RoundReport
 import com.harmonichq.ui.tuning.RoundStep
-import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -446,7 +444,7 @@ class CarbRiseTestTest {
             to()
             fails(true)
             newProcess(); answers(on); look()
-            ActivityScenario.launch(MainActivity::class.java).use {
+            openApp {
                 asksFor(name, shown)
                 pumpSays = says
                 says?.let { on = it; if (step != "step 1") answers(it) }

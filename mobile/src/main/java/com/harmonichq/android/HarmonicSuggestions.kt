@@ -222,7 +222,7 @@ object HarmonicSuggestions {
             is ControlIQInfoAbstractResponse ->
                 sleep = (message.currentUserModeType == ControlIQInfoAbstractResponse.UserModeType.SLEEP) to outside.now().toEpochMilli()
             is LastBolusStatusAbstractResponse -> lastBolus = message.takeIf { it.timestamp > 0 && it.deliveredVolume > 0 }
-                ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0) } to outside.now().toEpochMilli()
+                ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0, it.bolusId) } to outside.now().toEpochMilli()
             is ControlIQIOBResponse -> onBoard = InsulinUnit.from1000To1(message.pumpDisplayedIOB) to outside.now().toEpochMilli()
             is CurrentBolusStatusResponse -> {
                 val running = message.status == CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING ||
@@ -273,7 +273,7 @@ object HarmonicSuggestions {
     }
 
     /** A bolus as the pump dates it: seconds since 2008 on its own wall clock. */
-    private data class PumpBolus(val pumpTimeSec: Long, val units: Double)
+    private data class PumpBolus(val pumpTimeSec: Long, val units: Double, val id: Int)
 
     /** Stops it, ending any live suggestion without a record of it lapsing. Call it on the main thread. */
     fun stop() {
@@ -439,10 +439,10 @@ object HarmonicSuggestions {
     /**
      * Harmonic's own figure now, for the Bolus panel's compare step (#123): the pump asked first, as at a
      * reading, whatever the Suggestions switches say and also while a pre-bolus is pending, with the
-     * pump's last bolus counted and the panel's [grams] priced at the carb ratio. It shows nothing and records
+     * pump's last bolus counted and the panel's [grams] priced at the carb ratio. For a Finish, [preBolus] is the id its pre-bolus was sent under. It shows nothing and records
      * nothing. With nothing to work from, it says what could not be read.
      */
-    suspend fun compare(context: Context, grams: Int): Comparison {
+    suspend fun compare(context: Context, grams: Int, preBolus: String? = null): Comparison {
         val app = context.applicationContext
         val settings = Settings.of(app).settings
         val asked = outside.now().toEpochMilli()
@@ -456,7 +456,8 @@ object HarmonicSuggestions {
             now, settings.boluses, settings.carbs, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false,
             lastBolus = last, inputs = inputs, onBoard = onBoardSince(asked),
         )
-        return lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams) } }
+        val pumpId = preBolus?.let { outside.requests(app)?.pumpBolusId(it) }
+        return lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams, pumpId) } }
     }
 
     /** The pump's own On board, as it answered since [asked]; null without an answer. */
@@ -471,7 +472,7 @@ object HarmonicSuggestions {
         val last = lastBolus?.takeIf { it.second >= asked }
         if (last == null || clock == null) return LastBolus.Unknown
         val bolus = last.first ?: return LastBolus.None
-        return withContext(Dispatchers.IO) { runCatching { SuggestionHistory.lastBolus(bolus.pumpTimeSec, bolus.units, outside.log(app), clock, now) } }
+        return withContext(Dispatchers.IO) { runCatching { SuggestionHistory.lastBolus(bolus.pumpTimeSec, bolus.units, outside.log(app), clock, now, bolus.id) } }
             .onFailure { Timber.e(it, "HarmonicSuggestions: the pump's history could not be read") }.getOrDefault(LastBolus.Unknown)
     }
 

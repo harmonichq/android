@@ -86,7 +86,11 @@ The rise is averaged over the last 15 minutes. Absorbed grams come off the oldes
 
 ## On the Bolus panel
 
-The compare step shows Harmonic's figure beside the pump's calculator: the carbs you entered over the carb ratio, plus a correction from the rule above. Here the correction can go below zero, when more insulin is still acting than the forecast calls for. Both columns show how the dose adds up: carbs plus correction. A Finish also takes its pre-bolus off the pump's side; Harmonic's correction already counts it. It is there to compare. The dose is the one you type.
+The compare step shows Harmonic's figure beside the pump's calculator: the carbs you entered over the carb ratio, plus a correction. The correction is step 1 of the rule above, with one change: only the insulin that earlier carbs do not need comes off.
+
+$$ \text{correction} = \frac{L - \text{target}}{\text{CF}} - \max\left(0,\ \text{acting} - \frac{\text{carbs on board}}{\text{carb ratio}}\right) $$
+
+So a snack soon after a meal is not covered by the meal's own insulin. The correction can go below zero, when more comes off than the forecast calls for. Both columns show how the dose adds up: carbs plus correction. A Finish also takes its pre-bolus off the pump's side; Harmonic's correction always takes off all of the pre-bolus that is still acting, whatever other carbs are on board. It is there to compare. The dose is the one you type.
 
 ## How the rule did on real history
 

@@ -150,7 +150,7 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             icon(icons.getValue(mark), tint, Offset(at - glyph / 2, y1 + 8 * dp), glyph)
         }
 
-        basal(day.timeline.basal, axis, ::x, base)
+        basal(day.timeline.basal, day.profileRateBefore, axis, ::x, base)
         drawLine(HarmonicColors.Meta, Offset(0f, base), Offset(x1, base), strokeWidth = 1 * dp, pathEffect = PathEffect.dashPathEffect(floatArrayOf(3 * dp, 3 * dp)))
         val b = text.measure("Basal", label)
         drawText(b, topLeft = Offset(size.width - b.size.width, base + 4 * dp - b.firstBaseline))
@@ -218,12 +218,12 @@ private fun DrawScope.icon(painter: VectorPainter, tint: Color, at: Offset, size
  * Basal as the website draws it: each held command's difference from the pump profile, a bar
  * above the dashed line where Control-IQ gave more and a lighter one below where it gave less.
  * A suspend reaches down by the whole programmed rate, hatched. A row with no programmed rate
- * (the pump's suspension sentinel) carries the last one served.
+ * (the pump's suspension sentinel) carries the last one served, [before] at the day's start.
  */
-private fun DrawScope.basal(rows: List<Basal>, axis: DayAxis, x: (Long) -> Float, base: Float) {
+private fun DrawScope.basal(rows: List<Basal>, before: Double?, axis: DayAxis, x: (Long) -> Float, base: Float) {
     val dp = density
     val reach = 22 * dp
-    var carried: Double? = null
+    var carried = before
     class Bar(val from: Float, val to: Float, val diff: Double, val suspended: Boolean)
     val bars = rows.mapNotNull { r ->
         r.profileBasalRate?.let { carried = it }

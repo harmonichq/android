@@ -988,7 +988,7 @@ class OvernightBasalRoundTest {
     /** The app open on Now; with [restarted] its process is a new one. Its service does not run here: [look] stands in for it. */
     private fun <T> inApp(restarted: Boolean = false, what: (ActivityScenario<MainActivity>) -> T): T {
         if (restarted) newProcess()
-        return ActivityScenario.launch(MainActivity::class.java).use(what)
+        return openApp(what)
     }
 
     private fun onNow(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().size

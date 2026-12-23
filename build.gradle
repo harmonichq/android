@@ -65,9 +65,6 @@ if (System.getenv("CI") == "true") {
 // local run still runs every one (AGENTS.md, "Before a push").
 def skippedOnGitHub = [
     '*InsightsPictureTests.insights_tuningLargeText',
-    "*TuningRoundsLinkTest.without a profile, or the pump's clock, a test with no carb ratio kept*", // #265
-    '*HistoryUnavailableTest.aBolusStillWaitsForItsConfirmation', // #195
-    '*HistoryUnavailableTest.aBadlySignedBolusIsStillBlocked', // #195
 ]
 if (System.getenv("GITHUB_ACTIONS") == "true") {
     subprojects { subproject ->

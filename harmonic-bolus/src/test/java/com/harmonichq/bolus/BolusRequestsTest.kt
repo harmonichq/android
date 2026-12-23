@@ -133,6 +133,15 @@ class BolusRequestsTest {
     }
 
     @Test
+    fun thePumpsNumberForABolusIsKnownByItsId() = rig { r ->
+        r.phone.bolus("b1", r.sentAt(), 450, 0)
+        assertEquals(r.pump.boluses.single().bolusID, r.phone.pumpBolusId("b1"))
+        r.phone.bolus("none", r.sentAt(), 0, 0)
+        assertEquals(null, r.phone.pumpBolusId("none"))
+        assertEquals(null, r.phone.pumpBolusId("never"))
+    }
+
+    @Test
     fun aBolusOfNothingIsNotSent() = rig { r ->
         assertEquals(NOT_SENT, r.phone.bolus("b1", r.sentAt(), hundredths = 0, carbs = 0).outcome)
         assertEquals(NOT_SENT, r.phone.bolus("b2", r.sentAt(), hundredths = 100, carbs = -1).outcome)
