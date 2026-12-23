@@ -4,6 +4,7 @@ import android.os.Looper
 import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.clock.PumpClock
 import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.Pairing
 import com.harmonichq.ui.pump.ProfileSegment
@@ -25,6 +26,7 @@ import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.models.NotificationBundle
 import com.jwoglom.pumpx2.pump.messages.models.PairingCodeType
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.AlertStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.IDPSegmentResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.IDPSettingsResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
@@ -39,6 +41,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Harmonic's pump link over ControlX2's state, with a fake message bus: nothing here reaches a
@@ -56,6 +59,7 @@ class ControlX2PumpLinkTest {
     private val sent = mutableListOf<Pair<String, String>>()
     private val asked = mutableListOf<Pair<SendType, List<Message>>>()
     private var clock = Instant.parse("2026-01-05T21:10:00Z")
+    private var pumpClock: PumpClock? = null
 
     private fun link(store: DataStore = ds) = ControlX2PumpLink(
         context, store,
@@ -63,6 +67,7 @@ class ControlX2PumpLinkTest {
         sendPumpCommands = { type, msgs -> asked += type to msgs },
         cartridgeFills = MutableLiveData(emptyList<HistoryLogItem>()),
         now = { clock },
+        pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) },
     )
 
     /** Mid-pairing in ControlX2: the pump finder running, the pump not yet set up. */
@@ -513,5 +518,23 @@ class ControlX2PumpLinkTest {
         assertEquals("Low insulin", ControlX2PumpLink.alertName("LOW_INSULIN_ALERT2"))
         assertEquals("Low power", ControlX2PumpLink.alertName("LOW_POWER_ALERT"))
         assertEquals("CGM error", ControlX2PumpLink.alertName("CGM_ERROR3"))
+    }
+
+    /** F23: the phone has just moved from Phoenix, and the pump's clock was last asked four minutes ago. */
+    @Test
+    fun theLastBolusAndTheSensorsEndKeepTheirMomentsAfterAMove() {
+        val pump = { at: Instant -> at.epochSecond - 7 * 3600 - 1199145600L }
+        val home = (-600L..-4 step 5).fold(PumpClock.unmeasured(ZoneId.of("America/Phoenix"))) { c, m -> clock.plusSeconds(60 * m).let { c.measured(pump(it), it) } }
+        val bolus = clock.minusSeconds(1800)
+        val sensor = clock.minus(Duration.ofHours(5))
+        for (to in listOf("America/New_York", "Pacific/Honolulu")) {
+            pumpClock = PumpClock.decode(ZoneId.of(to), home.encode())
+            val store = DataStore()
+            val link = link(store)
+            store.lastBolusStatusResponse.value = LastBolusStatusV2Response(0, 7, pump(bolus), 3_200, 0, 0, 0, 0, 3_200)
+            store.cgmStatusResponse.value = CGMStatusResponse(CGMStatusResponse.SessionState.SESSION_ACTIVE.ordinal, 0, pump(sensor), 0)
+            assertEquals(to, DeliveredBolus(7, 3_200, bolus.toEpochMilli()), link.status.lastBolus)
+            assertEquals(to, sensor.plus(Duration.ofDays(10)), link.status.sensorEnds)
+        }
     }
 }

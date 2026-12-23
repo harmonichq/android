@@ -24,6 +24,7 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistory
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser.LOG_MESSAGE_CLASS_TO_ID
 import kotlinx.coroutines.flow.first
 import timber.log.Timber
+import java.time.Instant
 
 /**
  * The watch link for as long as CommService runs: CommService starts it, hands
@@ -67,7 +68,7 @@ object HarmonicWatch {
     }
 
     /** ControlX2's pump connection and bolus history, as the watch's state shows them. */
-    private class Pump : WatchPump {
+    internal class Pump : WatchPump {
         val ds = DataStore()
         @Volatile var history: HistoryLogRepo? = null
         /** The pump's clock (#86): the watch gets every bolus time on the phone's clock. */
@@ -86,7 +87,7 @@ object HarmonicWatch {
                 is LastBGResponse -> ds.bolusCalcLastBG.postValue(message)
                 is ControlIQIOBResponse -> onBoardMilliunits = message.pumpDisplayedIOB
                 is LastBolusStatusAbstractResponse -> if (message.timestamp > 0) {
-                    pumpLastBolus = message.bolusId to PastBolus(clock().instant(message.timestamp).epochSecond, message.deliveredVolume)
+                    pumpLastBolus = message.bolusId to PastBolus(clock().moments(listOf(message.timestamp), Instant.now()).single().epochSecond, message.deliveredVolume)
                 }
             }
         }
@@ -98,8 +99,10 @@ object HarmonicWatch {
             val history = history
             val logged = if (sid == null || typeId == null || history == null) emptyList() else history.getLatestItemsForTypes(sid, listOf(typeId), BOLUSES).first()
                 .mapNotNull { runCatching { it.parse() }.getOrNull() as? BolusDeliveryHistoryLog }
-                .filter { it.deliveredTotal > 0 }
-                .map { it.bolusID to PastBolus(clock().instant(it.pumpTimeSec).epochSecond, it.deliveredTotal.toLong()) }
+                .sortedBy { it.sequenceNum }
+                .let { logs -> logs.zip(clock().moments(logs.map { it.pumpTimeSec }, Instant.now())) }
+                .filter { (log, _) -> log.deliveredTotal > 0 }
+                .map { (log, at) -> log.bolusID to PastBolus(at.epochSecond, log.deliveredTotal.toLong()) }
             val last = pumpLastBolus?.takeIf { (id, _) -> logged.none { it.first == id } }
             return (logged + listOfNotNull(last)).map { it.second }.filter { it.time >= sinceSec }.sortedBy { it.time }
         }

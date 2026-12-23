@@ -253,4 +253,82 @@ class PumpClockTest {
         assertTrue(asked.clock.encode().length < 10_000)
         assertTrue(asked.clock.keptSince(now.min(-60L * 24 * 7)))
     }
+
+    private fun PumpClock.shown(pumpTimeSec: Long, now: Instant) = moments(listOf(pumpTimeSec), now).single()
+
+    /** F23, and a reading that arrives before the pump is asked again: what is shown stays where it was. */
+    @Test
+    fun aShownTimeKeepsItsMomentWhenThePhoneChangesZone() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        for (to in listOf("America/New_York", "Pacific/Honolulu", "Asia/Kolkata", "Asia/Tokyo")) {
+            val moved = Asked(ZoneOffset.ofHours(-8), pacific).ask(now.min(-3000), now.min(-5)).move(ZoneId.of(to))
+            val events = listOf(-1500L, -240, -30, -4, -1).map { now.min(it) }
+            assertEquals("$to, before the pump is asked again", events, events.map { moved.clock.shown(moved.pump(it), now) })
+            assertEquals("$to, after", events, moved.ask(now).let { a -> a.clock.moments(events.map(a::pump), now) })
+            assertEquals("$to, after a while", now.min(60), moved.ask(now, now.min(120)).clock.shown(moved.pump(now.min(60)), now.min(120)))
+        }
+    }
+
+    @Test
+    fun aShownTimeKeepsItsMomentAcrossBothDaylightSavingChanges() {
+        for ((change, offset) in listOf("2026-11-01T09:00:00Z" to -7, "2026-03-08T10:00:00Z" to -8)) {
+            val at = Instant.parse(change)
+            val asked = Asked(ZoneOffset.ofHours(offset), pacific).ask(at.min(-600), at.min(-2))
+            val events = listOf(-90L, -30, -1, 2).map { at.min(it) }
+            assertEquals("$change, before the pump is asked again", events, asked.clock.moments(events.map(asked::pump), at.min(3)))
+            val later = events + listOf(30L, 62, 90).map { at.min(it) }
+            assertEquals("$change, after", later, asked.ask(at.min(3), at.min(120)).clock.moments(later.map(asked::pump), at.min(120)))
+        }
+    }
+
+    /** A sensor started before the offsets that are kept. */
+    @Test
+    fun aShownTimeOlderThanTheOffsetsKeepsItsMomentToo() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        val start = now.min(-60L * 24 * 9)
+        val asked = Asked(ZoneOffset.ofHours(-8), pacific)
+        for (h in -24L * 12..-1) asked.ask(now.min(60 * h))
+        for (to in listOf("America/New_York", "Pacific/Honolulu"))
+            assertEquals(to, start, PumpClock.decode(ZoneId.of(to), asked.clock.encode()).measured(asked.pump(now), now).shown(asked.pump(start), now))
+    }
+
+    /** A trip that ended before the offsets that are kept, and a sensor started half an hour before it. */
+    @Test
+    fun aShownTimeFromBeforeATripAndBackIsNotReadInTheTripsZone() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        val left = now.min(-60L * 24 * 9)
+        val asked = Asked(ZoneOffset.ofHours(-8), pacific)
+        fun hourly(zone: ZoneId, hours: LongRange) = hours.fold(asked.move(zone)) { a, h -> a.ask(now.min(60 * h)) }
+        hourly(pacific, -24L * 12..-24L * 9)
+        hourly(ZoneId.of("Pacific/Honolulu"), -24L * 9 + 1..-24L * 9 + 12)
+        hourly(pacific, -24L * 9 + 13..0L)
+        assertEquals(left.min(-30), asked.clock.shown(asked.pump(left.min(-30)), now))
+    }
+
+    /** With no change of zone every time is the one [PumpClock.instant] gives, to the second: a reading is kept by its time. */
+    @Test
+    fun aShownTimeIsAsBeforeWhenTheZoneNeverChanged() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        for (set in listOf(0L, -7200, -240, 240, 7200)) {
+            val asked = Asked(ZoneOffset.ofHours(-8), pacific)
+            // The pump drifts, the phone is away for an hour, and the pump's clock is set.
+            for (m in -900L..0 step 5) if (m !in -500L..-440) now.min(m).let {
+                asked.clock = asked.clock.measured(asked.pump(it) - m / 60 + (if (m > -200) set else 0), it)
+            }
+            val times = (-1000L..0 step 5).map { asked.pump(now.min(it)) - it / 60 + if (it > -200) set else 0 }
+            assertEquals("$set", times.map(asked.clock::instant), times.map { asked.clock.shown(it, now) })
+        }
+    }
+
+    /** He moves, and an hour later sets the pump's clock to the new zone. */
+    @Test
+    fun aShownTimeKeepsItsMomentWhenThePumpIsSetToTheNewZone() {
+        val now = Instant.parse("2026-12-21T23:00:00Z")
+        for ((to, hours) in listOf("America/New_York" to 3, "Pacific/Honolulu" to -2)) {
+            val home = Asked(ZoneOffset.ofHours(-8), pacific).ask(now.min(-900), now.min(-182)).move(ZoneId.of(to)).ask(now.min(-180), now.min(-120))
+            val there = Asked(ZoneOffset.ofHours(-8 + hours), ZoneId.of(to)).apply { clock = home.clock }.ask(now.min(-117), now)
+            val events = (-600L..0 step 5).map { now.min(it) }
+            assertEquals(to, events, there.clock.moments(events.map { if (it < now.min(-118)) home.pump(it) else there.pump(it) }, now))
+        }
+    }
 }

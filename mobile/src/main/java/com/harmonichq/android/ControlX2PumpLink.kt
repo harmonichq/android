@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.LiveData
+import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.Pairing
@@ -81,6 +82,7 @@ class ControlX2PumpLink(
     private val sendPumpCommands: (SendType, List<Message>) -> Unit,
     cartridgeFills: LiveData<List<HistoryLogItem>>,
     private val now: () -> Instant = Instant::now,
+    private val pumpClock: () -> PumpClock = { HarmonicData.pumpClock(context) },
 ) : PumpLink {
     override var status by mutableStateOf(PumpStatus())
         private set
@@ -292,15 +294,17 @@ class ControlX2PumpLink(
             cartridgeFilled = cartridgeFilled,
             // ControlX2's sensor end: ten days from the session's start (MainActivity, CGMStatusResponse).
             sensorEnds = cgm?.takeIf { it.sessionState == CGMStatusResponse.SessionState.SESSION_ACTIVE }
-                ?.let { HarmonicData.pumpClock(context).instant(it.sensorStartedTimestamp).plus(10, ChronoUnit.DAYS) },
+                ?.let { moment(it.sensorStartedTimestamp).plus(10, ChronoUnit.DAYS) },
             profile = profile,
             onBoard = ds.iobUnits.value,
             // ControlX2 keeps the basal rate only as it shows it, "0.85u".
             basal = ds.basalRate.value?.removeSuffix("u")?.replace(',', '.')?.toDoubleOrNull(),
             lastBolus = ds.lastBolusStatusResponse.value?.takeIf { it.timestamp > 0 }
-                ?.let { DeliveredBolus(it.bolusId, it.deliveredVolume, HarmonicData.pumpClock(context).instant(it.timestamp).toEpochMilli()) },
+                ?.let { DeliveredBolus(it.bolusId, it.deliveredVolume, moment(it.timestamp).toEpochMilli()) },
         )
     }
+
+    private fun moment(pumpTimeSec: Long): Instant = pumpClock().moments(listOf(pumpTimeSec), now()).single()
 
     companion object {
         private var instance: ControlX2PumpLink? = null

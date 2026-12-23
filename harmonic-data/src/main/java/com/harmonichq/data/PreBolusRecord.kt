@@ -1,11 +1,12 @@
 package com.harmonichq.data
 
 import android.content.Context
+import com.harmonichq.clock.PumpClock
 import com.harmonichq.ui.day.DayAnswer
 import com.harmonichq.ui.now.PreBolus
 import org.json.JSONObject
 import java.io.File
-import java.time.ZoneId
+import java.time.Instant
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -100,15 +101,15 @@ object PreBolusRecord {
 
     /**
      * [day] with each bolus that was a pre-bolus marked, with the minutes to its Finish when it had
-     * one: the same amount, given within [MATCH_MS] after it was sent. [zone] is the pump's, whose
-     * wall clock the day's times are on.
+     * one: the same amount, given within [MATCH_MS] after it was sent. The day's times
+     * are the phone's wall clock's, which [clock] places in time.
      */
-    fun mark(day: DayAnswer, lines: List<Line>, zone: ZoneId): DayAnswer {
+    fun mark(day: DayAnswer, lines: List<Line>, clock: PumpClock, now: Instant): DayAnswer {
         val starts = lines.filter { it.kind == START }
         if (starts.isEmpty()) return day
         val boluses = day.timeline.boluses.map { b ->
-            val at = b.t.atZone(zone).toInstant().toEpochMilli()
-            val start = starts.firstOrNull { at - it.t in -MATCH_MS..MATCH_MS && abs((b.insulin * 100).roundToInt() - it.hundredths) <= 1 }
+            val at = clock.given(b.t, now)
+            val start = starts.firstOrNull { at.any { ms -> ms - it.t in -MATCH_MS..MATCH_MS } && abs((b.insulin * 100).roundToInt() - it.hundredths) <= 1 }
             if (start == null || (b.carbs ?: 0.0) > 0.0) b
             else b.copy(preBolus = true, minutes = lines.firstOrNull { it.id == start.id && it.kind == FINISH }?.minutes)
         }
