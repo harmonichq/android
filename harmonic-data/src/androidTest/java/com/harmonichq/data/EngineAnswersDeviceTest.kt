@@ -81,11 +81,11 @@ class EngineAnswersDeviceTest {
         // The disputed reading has no value, so it is not counted.
         assertEquals(4032, answers.getValue(Window.Days14).outcomes.metrics.nReadings)
         assertEquals(99.4, answers.getValue(Window.Days30).outcomes.metrics.tir!!, 0.0)
-        assertEquals(48, answers.getValue(Window.Days90).basal.size)
+        assertEquals(48, answers.getValue(Window.Days90).basal!!.size)
 
         // The app starts again: the saved answers are the same answers, and current.
         val again = onMain { EngineOverview(Engine(context)) }
-        Window.entries.forEach { w -> assertEquals(answers[w], waitFor("$w saved answer") { again.answer(w)?.takeIf { it.basal.isNotEmpty() } }) }
+        Window.entries.forEach { w -> assertEquals(answers[w], waitFor("$w saved answer") { again.answer(w)?.takeIf { it.basal != null } }) }
         assertEquals(false, onMain { again.updating })
     }
 
