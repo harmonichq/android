@@ -18,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -471,6 +472,25 @@ class BolusCompareTest {
         assertTrue("$back is not under a status bar of 40 dp", back >= 40.dp)
         field("Finish").assertIsDisplayed()
         rule.onNodeWithText("Next").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTableStopsScrollingAsSoonAsItFitsAgain() {
+        openFinish("45", fontScale = 1.3f)
+        fun scrollsAbove(keyboard: Int): Boolean {
+            rule.runOnUiThread {
+                val compose = rule.activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+                val height = Insets.of(0, 0, 0, (keyboard * rule.density.density).toInt())
+                ViewCompat.dispatchApplyWindowInsets(compose, WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), height).build())
+            }
+            settle()
+            return rule.onAllNodesWithContentDescription("More below").fetchSemanticsNodes().isNotEmpty()
+        }
+        val keyboards = (0..480 step 8).toList()
+        val rising = keyboards.map(::scrollsAbove)
+        val falling = keyboards.reversed().map(::scrollsAbove).reversed()
+        assertTrue("$rising", true in rising && false in rising)
+        assertEquals(rising, falling)
     }
 
     @Test

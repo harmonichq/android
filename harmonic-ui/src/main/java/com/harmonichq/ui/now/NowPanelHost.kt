@@ -256,7 +256,7 @@ private fun ColumnScope.Compare(panels: NowPanels) {
     }
 }
 
-/** [rows] in the height that is left: whole where they fit. Otherwise they scroll, over a strip of their own that has a chevron while there is more below. */
+/** [rows] in the height that is left: whole where they fit. Otherwise they scroll, and while there is more below, a strip with a chevron covers the bottom of them. */
 @Composable
 private fun ColumnScope.Table(rows: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
@@ -265,16 +265,17 @@ private fun ColumnScope.Table(rows: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.weight(1f, fill = false)) {
         // Rows that fit leave a swipe down to the panel, which it closes.
         Column(Modifier.verticalScroll(scroll, enabled = scrolls), content = rows)
+        // Over the rows, not under them: a strip that took height would itself keep rows scrolling that fit.
         if (scrolls && scroll.canScrollForward) {
-            Spacer(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(12.dp)
-                    .background(Brush.verticalGradient(listOf(HarmonicColors.Surface.copy(alpha = 0f), HarmonicColors.Surface))),
-            )
-        }
-    }
-    if (scrolls) {
-        Box(Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
-            if (scroll.canScrollForward) Icon(HarmonicIcons.Next, contentDescription = "More below", tint = HarmonicColors.Ink, modifier = Modifier.size(20.dp).rotate(90f))
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                Spacer(
+                    Modifier.fillMaxWidth().height(12.dp)
+                        .background(Brush.verticalGradient(listOf(HarmonicColors.Surface.copy(alpha = 0f), HarmonicColors.Surface))),
+                )
+                Box(Modifier.fillMaxWidth().background(HarmonicColors.Surface), contentAlignment = Alignment.Center) {
+                    Icon(HarmonicIcons.Next, contentDescription = "More below", tint = HarmonicColors.Ink, modifier = Modifier.size(20.dp).rotate(90f))
+                }
+            }
         }
     }
 }
