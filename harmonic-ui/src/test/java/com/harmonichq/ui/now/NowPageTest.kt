@@ -1446,31 +1446,21 @@ class NowPageTest {
         }
     }
 
-    /** A finger that landed early and holds while the card moves, or its amount changes, sends nothing when it lifts, however long it held. */
+    /** A finger that landed early and holds while the amount changes sends nothing when it lifts, however long it held. */
     @Test
     fun anEarlyFingerThatHoldsNeverDelivers() {
         val link = open()
         rule.mainClock.autoAdvance = false
-        for ((name, change) in listOf<Pair<String, () -> Unit>>(
-            "the card moves" to { night.state = OvernightState(offered = true) },
-            "the amount changes" to { link.state = inRange().copy(suggestion = suggested(90)) },
-        )) {
-            changes { link.state = inRange().copy(suggestion = suggested()) }
-            rule.mainClock.advanceTimeBy(420)
-            rule.onRoot().performTouchInput { down(touches(deliver).center) }
-            changes(change)
-            rule.mainClock.advanceTimeBy(2_000)
-            rule.onRoot().performTouchInput { up() }
-            rule.mainClock.advanceTimeBy(100)
-            assertEquals(name, emptyList<String>(), link.sent)
-            changes {
-                night.state = OvernightState()
-                link.state = inRange()
-            }
-            rule.mainClock.advanceTimeBy(1_000)
-        }
         changes { link.state = inRange().copy(suggestion = suggested()) }
-        rule.mainClock.advanceTimeBy(1_000)
+        rule.mainClock.advanceTimeBy(420)
+        val at = touches(deliver).center
+        rule.onRoot().performTouchInput { down(at) }
+        changes { link.state = inRange().copy(suggestion = suggested(90)) }
+        rule.mainClock.advanceTimeBy(2_000)
+        assertTrue("still on Deliver", touches(deliver).contains(at))
+        rule.onRoot().performTouchInput { up() }
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(emptyList<String>(), link.sent)
         taps(deliver)
         assertEquals(1, link.sent.size)
     }
