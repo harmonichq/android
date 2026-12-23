@@ -2,12 +2,14 @@
 Status: locked 2026-12-22. Connor, shown `lock-a.png`, `lock-b.png` and `lock-c.png`: "Locked".
 Embodiment: shipped (revise). Where this page and [harmonic-app.md](harmonic-app.md), [oref0-on-now.md](oref0-on-now.md) or [tuning.md](tuning.md) disagree about Now, this page wins; the rest of those pages stand.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in a round, Suggested bolus), `lock-b.png` (pre-bolus, bolus going out, a round's steps 1 and 3), `lock-c.png` (no reading, pump not connected, forecast paused). Drawn by `mockups/redesign.py`; `rd*.png` are the record of the rounds. Every value is made up.
+Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in a round, Suggested bolus), `lock-b.png` (pre-bolus, bolus going out, a round's steps 1 and 3), `lock-c.png` (no reading, pump not connected, forecast paused), `lock-d.png` (nothing asked, merged bolus marks; its slot's height is superseded), `slot3.png` (its A phones: the fixed slot and its line), `slot4.png` (the line's tap: two swap, three or more open a list). Drawn by `mockups/redesign.py`; `rd*.png` are the record of the rounds. Every value is made up.
 
 ## Approved screens
 - Now, quiet, Forecast on chart on and off · `lock-a.png` · locked 2026-12-22
 - Now, the card: Carbs needed, Suggested bolus, Pre-bolus, Bolus going out · `lock-a.png`, `lock-b.png` · locked 2026-12-22
 - Now, a round on the card, alone and under Carbs needed · `lock-a.png`, `lock-b.png` · locked 2026-12-22
+- Now, the slot with nothing asked, and boluses close together as one mark · `lock-d.png` · locked 2026-12-22
+- Now, the fixed slot: one thing, two and their swap, three and their list · `slot4.png`, and `slot3.png`'s A · locked 2026-12-22
 - Now, trouble: No reading, Pump not connected, Forecast paused · `lock-c.png` · locked 2026-12-22
 
 ## Why
@@ -47,14 +49,21 @@ Rules carried over, because they are about safety and not layout:
 3. **The chart,** straight under the reading. At 12h and 24h the forecast line is not drawn, as today, and Lowest takes its right-edge form. With Forecast on chart on, now sits at 60 % of the width: the pump's forecast in blue to 30 minutes, Harmonic's line dashed after it, and a ring at its lowest point labelled "Lowest 104". With it off, the ring and "Lowest" stand at the right edge on the chart's own scale. A chevron beside Lowest opens the Forecast page. Where there is no Lowest, "Forecast" and one word in amber stand there, as `lock-c.png` draws: "No answer" (the pump not connected included), "No reading", or "Paused" for any other cause and while a pre-bolus is pending. A turning ring stands there only while a first answer is worked out and no pre-bolus is pending.
 4. **The delivery track,** under the plot and over the times: boluses as dots on its top row, those close together at these hours as one pill, the latest mark with its amount, or its boluses' total, to its left; basal's rate as a stepped line on its bottom row; "Basal" and the rate now at the track's end.
 5. **The window switch,** 3h 6h 12h 24h, a slim boxed strip tight under the chart's times.
-6. **One card,** there only when something is asked or under way. A label, an X in its top right corner where it can be dismissed or ended, one leading figure or one imperative, and a button shaped like the screen's others, tinted so Bolus stays the one filled button.
+6. **One slot,** always there, 140 dp high whatever it holds, so nothing on Now moves when things come and go. It supersedes the card that came and went, grew for two parts and scrolled for three.
+   - One thing stands in full in its middle: a label, an X in its top right corner where it can be dismissed or ended, one leading figure or one imperative, and a button shaped like the screen's others, tinted so Bolus stays the one filled button.
+   - Two: the more urgent in full at the top, 92 dp, and the other as one 48 dp line under a divider, ending in an up-chevron. A tap on the line swaps them.
+   - Three or more: the line names the next most urgent and counts the rest, "2 more", with a right-chevron. A tap opens a sheet, "Asked and under way", with each in full, the most urgent first.
+   - A line's words are its kind's own: "Carbs needed · 15 g" and "Low in 25 min", red with the warning mark; "Pre-bolus · 4.50 U" and "Sent 18 min ago"; "Bolus · 6.70 U" and its state.
+   - Nothing asked or under way: "Nothing needed", quietly, only when an answer says so and he is not low or heading there. Otherwise the slot is empty.
+   - "Pre-bolus ended" and Undo take the line's row for their 10 seconds.
+
+   What each thing shows in full:
    - Carbs needed: the grams, "Low in 25 min" as a red tag with a warning mark, Log.
    - Suggested bolus: the units, "of 0.90 U needed" beside them, Deliver. The tag and "needed" open the Forecast page.
    - Pre-bolus: the units and "Sent 18 min ago". No bar and no count of 30 minutes.
-   - Bolus going out: the dose leads, "Delivering" on the same line, and an 8 dp moving bar (Material's indeterminate one) closes the card. No X. `lock-b.png` draws "1.25 U delivered" and a filled bar; the pump does not report that while a bolus runs, so the words here win.
+   - Bolus going out: the dose leads, "Delivering" on the same line, and an 8 dp bar, one segment gliding without a break, closes it. No X. `lock-b.png` draws "1.25 U delivered" and a filled bar; the pump does not report that while a bolus runs, so the words here win.
    - A round: "Carb-rise test · Step 2 of 5", then the step. A step that waits has a 4 dp bar and its minutes. A step for the pump is tagged "On pump". A step he answers has Done. X ends the round, through tuning.md's End round dialog.
    - Sending, Canceling and No answer (amber) stand on the bolus card in the delivered figure's place, with no bar.
-   - Two at once: Carbs needed, or a pre-bolus, on top, and the round or a bolus going out as a second part of the same card.
 7. **Bolus and Log carbs,** then the tabs.
 
 ## Settled by default, not put to Connor
@@ -93,3 +102,8 @@ Behavior, not layout.
 - 2026-12-22 The coordinator's call, not Connor's: carbs on board reads "–" when there is no reading under 10 minutes old to work it out from, where `lock-c.png` draws 12 g on No reading.
 - 2026-12-22 Connor, on the moving bar: "I fucking hate that type of loading screen where it go go goes and then stops. I do not want a clear break in the animation." The bar is one segment, a third of the track, gliding at one speed and wrapping at the edge, in place of Material's (#244).
 - 2026-12-22 Connor, shown `dots1.png` (dots as they were; A, neighbours merged with their total; B, thin bars): "oh my bad, yeah neighbors merge with the total and stuff makes more senes", then "sure build it". Dots whose middles are under 12 dp apart, as drawn there, are one pill (#245).
+- 2026-12-22 Connor, on a slot that is always there: "A, fixed slot"; on what it holds with nothing asked: "Show something quiet". Of one that still grew for two things: "which solves nothing???"
+- 2026-12-22 Connor, shown `slot3.png`: "is it tall enough to tap per android recs" (the line is 48 dp), then "A, slim line".
+- 2026-12-22 Connor, on more than two: "the ability to drill into a queue might be nice down the line ?maybe we build for it now?", then of swapping and a list, "why not both? depending on how many items are queued right?". Shown `slot4.png`: "Locked".
+- 2026-12-22 The coordinator's calls, not Connor's: the order of urgency, Carbs needed, a pre-bolus, a bolus going out, a suggestion; a swap lasts until what he swapped to goes or something new comes; "Pre-bolus ended" in the line's row; the slot empty when it is not known that nothing is needed.
+- 2026-12-22 The builder's calls, not Connor's: "Nothing needed" is not said while insulin is still needed but held back, nor on a low reading or a low forecast; a newer Carbs needed in place of the last does not end a swap; "Pre-bolus ended" shows in the sheet too while the sheet is open.

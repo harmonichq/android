@@ -53,7 +53,7 @@ import kotlin.math.roundToInt
 /**
  * The panel that slides up over a screen, as Bolus and Log carbs use it.
  *
- * A tap on the dimmed screen behind it does nothing. Swiping it down or Back closes it,
+ * A tap on the dimmed screen behind it is [onScrim], nothing unless given. Swiping it down or Back closes it,
  * and so does the "Close" accessibility action, so closing never needs a gesture alone.
  * Put it last in a [Box] that fills the screen. [title] names the job; a result has none.
  * With [onBack], a Back arrow before the title returns to the step before. The panel rises
@@ -65,6 +65,7 @@ fun BoxScope.HarmonicPanel(
     title: String?,
     onClose: () -> Unit,
     onBack: (() -> Unit)? = null,
+    onScrim: () -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onClose)
@@ -73,8 +74,8 @@ fun BoxScope.HarmonicPanel(
             Modifier
                 .fillMaxSize()
                 .background(HarmonicColors.Scrim)
-                // Swallows taps, so the screen behind cannot be used and the panel stays open.
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+                // Swallows taps, so the screen behind cannot be used.
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onScrim),
         )
     }
     AnimatedVisibility(

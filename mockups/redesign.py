@@ -181,7 +181,7 @@ def chart8(s, h, fc, w=320):
     by, base = y1+19, y1+54; R = lambda r: base - 1 - r/1.6*21
     step = f"M0 {R(RATE8[0])}" + "".join(f"L{X(i)} {R(RATE8[i])}L{min(X(i+1), xn)} {R(RATE8[i])}" for i in range(bto))
     o += (f'<path d="{step}L{X(bto)} {base}L0 {base}Z" fill="{BLUE}" fill-opacity=".3"/><path d="{step}" fill="none" stroke="{BLUE}" stroke-width="1.5" stroke-linejoin="round"/>'
-        + f'<circle cx="{X(9)}" cy="{by}" r="4.5" fill="{BLUE}"/><circle cx="{X(28)}" cy="{by}" r="4.5" fill="{BLUE}"/><text x="{X(28)-10}" y="{by+4.5}" text-anchor="end" font-size="12" fill="{INK}">{s["bolus"]}<tspan fill="{META}"> U</tspan></text>')
+        + (s["dots"](X, by) if s.get("dots") else f'<circle cx="{X(9)}" cy="{by}" r="4.5" fill="{BLUE}"/><circle cx="{X(28)}" cy="{by}" r="4.5" fill="{BLUE}"/><text x="{X(28)-10}" y="{by+4.5}" text-anchor="end" font-size="12" fill="{INK}">{s["bolus"]}<tspan fill="{META}"> U</tspan></text>'))
     tx, ta = (xn+12, "start") if fc else (w, "end")
     if bto == 36: o += f'<text x="{tx}" y="{by+4.5}" text-anchor="{ta}" font-size="12" fill="{META}">Basal</text><text x="{tx}" y="{base-1}" text-anchor="{ta}" font-size="12" fill="{INK}">0.85<tspan fill="{META}"> U/h</tspan></text>'
     T = ((0, "11:30", "start", META), (xn/2, "1:00", "middle", META), (xn, "2:30", "middle", INK), (x1, "4:30", "end", META)) if fc else ((0, "11:30", "start", META), (xn/3, "12:30", "middle", META), (xn*2/3, "1:30", "middle", META), (xn, "2:30", "end", INK))
@@ -276,3 +276,56 @@ N.shoot("lock-b", [("Pre-bolus pending", g10(Q2, pre13("4.50", "18 min"), 12+92)
                    ("Round, step 1", g10(Q2, rnd16(1, "Turn Control-IQ off", '<span class="tag" style="margin-left:auto;margin-right:4px">On pump</span>'), 12+92)),
                    ("Round, step 3", g10(Q2, rnd16(3, "Eat 15 g now", '<div class="go">Done</div>'), 12+92))])
 N.shoot("lock-c", [("No reading", g15(dict(Q2, upto=30, noans="No reading"), "noread")), ("Pump not connected", g15(dict(Q2, bto=31, noans="No answer"), "nopump")), ("Forecast paused", g15(dict(Q2, noans="Paused"), ""))])
+
+# Gutter round (2026-12-22): keep the buttons from jumping when a card appears. A: a fixed slot for the card, quiet when empty. B: switch and buttons pinned, the card between the chart and the switch.
+N.CSS += f""".rq .a.q0{{background:none;border:1px solid {RULE};height:92px;box-sizing:border-box;display:flex;align-items:center;justify-content:center}}.rq .a.q0 i{{position:static;color:{META};font-size:14px}}.rq.up{{margin-top:6px;margin-bottom:0}}"""
+QUIET0 = '<div class="a q0"><i>Nothing needed</i></div>'
+SUG = ask10("Suggested bolus", "0.30", "U", '<span class="m">of <em>0.90 U</em><br>needed</span>', "Deliver", "d")
+S17 = dict(S2, chev=1)
+def gB(s, rows, qh): return phone(head3(s) + chart8(s, MAIN - 99 - 6 - 36 - qh, True) + f'<div class="rq up">{rows}</div>' + SW4)
+N.shoot("gut1", [("A. Fixed slot, quiet", g10(C17, QUIET0, 12+92)), ("A. Fixed slot, suggestion", g10(S17, SUG, 12+92)),
+                 ("B. Pinned controls, quiet", g8(C17)), ("B. Pinned controls, suggestion", gB(S17, SUG, 12+92))])
+
+# Dots round (2026-12-22): boluses close together pile into a smear on real data. Today, A: neighbours merge into one pill with their total, B: thin bars sized by amount.
+BOLS = [(7, 2.1), (8.5, 0.6), (11, 0.4), (31.5, 0.3), (32.7, 0.3), (33.9, 0.3), (35.2, 0.3)]
+LBL = lambda x, y, t, a="end": f'<text x="{x}" y="{y}" text-anchor="{a}" font-size="12" fill="{INK}">{t}<tspan fill="{META}"> U</tspan></text>'
+def dots0(X, by): return "".join(f'<circle cx="{X(i)}" cy="{by}" r="4.5" fill="{BLUE}"/>' for i, _ in BOLS) + LBL(X(35.2)+4, by-9, "0.30")
+def dotsA(X, by):
+    groups = []
+    for i, u in BOLS:
+        if groups and X(i) - X(groups[-1][-1][0]) < 12: groups[-1].append((i, u))
+        else: groups.append([(i, u)])
+    o = "".join(f'<rect x="{X(g[0][0])-4.5}" y="{by-4.5}" width="{X(g[-1][0])-X(g[0][0])+9}" height="9" rx="4.5" fill="{BLUE}"/>' for g in groups)
+    return o + LBL(X(groups[-1][0][0])-10, by+4.5, f"{sum(u for _, u in groups[-1]):.2f}")
+def dotsB(X, by): return "".join(f'<rect x="{X(i)-1.5}" y="{by+5-(4+u/2.1*10)}" width="3" height="{4+u/2.1*10}" rx="1.5" fill="{BLUE}"/>' for i, u in BOLS) + LBL(X(31.5)-7, by+4.5, "0.30")
+D17 = dict(C17, bolus="0.30")
+N.shoot("dots1", [("Today", g8(dict(D17, dots=dots0))), ("A. Neighbours merge, total shown", g8(dict(D17, dots=dotsA))), ("B. Thin bars sized by amount", g8(dict(D17, dots=dotsB)))])
+
+# Lock sheet d (2026-12-22): the fixed slot, and bolus dots that merge with their neighbours and show the total.
+N.shoot("lock-d", [("Quiet", g10(dict(C17, dots=dotsA), QUIET0, 12+92)), ("Suggested bolus", g10(dict(S17, dots=dotsA), SUG, 12+92))])
+
+# Slot round 2 (2026-12-22): two things at once must not move the screen either. A: the slot holds one thing in full and the next as one slim line. B: the slot is always tall enough for two.
+N.CSS += f""".rq .f{{border-top:1px solid {RULE};height:31px;display:flex;justify-content:space-between;align-items:center;padding:0 16px;font-size:13px;color:{META}}}.rq .f em{{font-style:normal;color:{INK}}}.rq.fx{{display:flex;flex-direction:column;justify-content:center}}"""
+CARB = ask10("Carbs needed", "15", "g", f'<span class="w">{WARN}Low in 25 min</span>', "Log")
+RND = rnd16(2, "Waiting for steady glucose", "", 40).replace("Step 2 of 5</i>", "Step 2 of 5 · 12 of 30 min</i>")
+LINE = '<div class="f"><span>Carb-rise test · <em>Step 2 of 5</em></span><span><em>12</em> of 30 min</span></div>'
+def gH(s, rows, H): return phone(head3(s) + chart8(s, MAIN - 99 - 6 - 36 - 12 - H, True) + SW4 + f'<div class="rq fx" style="height:{H}px">{rows}</div>')
+B17 = dict(B2, chev=1, rows="", qh=0)
+N.shoot("slot2", [("A. One thing + a slim line: round alone", gH(C17, RND, 124)), ("A. Carbs needed arrives", gH(B17, CARB + LINE, 124)),
+                  ("B. Room for two: round alone", gH(C17, RND, 168)), ("B. Carbs needed arrives", gH(B17, CARB + STEP10, 168))])
+
+# Slot round 3 (2026-12-22): the slim line at a full 48 dp touch target, with tap-to-swap, beside room for two.
+N.CSS += f""".rq .f.t{{height:47px;font-size:14px}}.rq .f.t.lo{{color:{N.LOW}}}.rq .f.t.lo em{{color:{N.LOW};font-weight:600}}.rq .f.t svg{{margin-left:8px;vertical-align:-3px}}"""
+UP = f'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{META}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 15 6-6 6 6"/></svg>'
+LINE48 = f'<div class="f t"><span>Carb-rise test · <em>Step 2</em></span><span><em>12</em> of 30 min{UP}</span></div>'
+CARB48 = f'<div class="f t lo"><span>{WARN} Carbs needed · <em>15 g</em></span><span>Low in 25 min{UP}</span></div>'
+N.shoot("slot3", [("A. Round alone", gH(C17, RND, 140)), ("A. Carbs needed arrives", gH(B17, CARB + LINE48, 140)), ("A. After tapping the line", gH(B17, RND + CARB48, 140)),
+                  ("B. Round alone", gH(C17, RND, 168)), ("B. Carbs needed arrives", gH(B17, CARB + STEP10, 168))])
+
+# Slot round 4 (2026-12-22): what a tap on the line does. A: swaps the two. B: opens a list of everything queued, each in full.
+MORE = f'<div class="f t"><span>Pre-bolus · <em>4.50 U</em></span><span><em>2</em> more{UP.replace("m6 15 6-6 6 6", "m9 6 6 6-6 6")}</span></div>'
+N.CSS += f""".sheet2 .ql{{padding:6px 16px 20px}}.sheet2 .ql h4{{font-size:17px;font-weight:600;margin:4px 4px 2px}}.sheet2 .ql .rq{{background:{N.RAIL if hasattr(N, "RAIL") else "#2a2622"};margin-top:10px}}"""
+def lst(back, parts): return back[:-6] + f'<div class="over"></div><div class="sheet2"><div class="hd"></div><div class="ql"><h4>Asked and under way</h4>' + "".join(f'<div class="rq">{p}</div>' for p in parts) + '</div></div></div>'
+BACK3 = gH(B17, CARB + MORE, 140)
+N.shoot("slot4", [("A. Swap: two things", gH(B17, CARB + LINE48, 140)), ("A. Swap: after tapping the line", gH(B17, RND + CARB48, 140)),
+                  ("B. List: three things", BACK3), ("B. List: after tapping the line", lst(BACK3, [CARB, pre13("4.50", "18 min"), RND]))])

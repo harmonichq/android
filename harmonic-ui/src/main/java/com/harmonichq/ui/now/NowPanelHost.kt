@@ -27,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,11 +73,11 @@ private val OnMark = Color(0xFF1A120C)
 private val OnMeal = Color(0xFF071C1C)
 
 /**
- * Bolus and Log carbs, sliding up over everything. Put it last in the [Box] that holds the
+ * Bolus, Log carbs and the list of what is asked and under way, sliding up over everything. Put it last in the [Box] that holds the
  * tabs, so the panel covers them too.
  */
 @Composable
-internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink) {
+internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
     // The step leaving keeps drawing while the panel slides away.
     var shown by remember { mutableStateOf<Step?>(null) }
     val step = panels.step
@@ -88,26 +89,45 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink) {
             panels.closeAnswered(step)
         }
     }
+    val kinds by remember(panels) { derivedStateOf { panels.model.card.map { it::class } } }
+    LaunchedEffect(kinds) { panels.settle(kinds) }
     HarmonicPanel(
         visible = step != null,
         title = when (shown) {
             Step.Enter, Step.Compare -> panels.kind.word
             Step.Recap -> panels.recapKind.word
             Step.Log -> "Log carbs"
+            Step.Queue -> "Asked and under way"
             else -> null
         },
         onClose = panels::close,
         onBack = if (shown == Step.Recap || shown == Step.Compare) panels::back else null,
+        onScrim = { if (panels.step === Step.Queue) panels.close() },
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)
             Step.Compare -> Compare(panels)
             Step.Recap -> Recap(panels)
             Step.Log -> LogCarbs(panels)
+            Step.Queue -> Queue(panels, link, onForecast)
             is Step.Working -> Working(s)
             is Step.Answered -> Answered(s, panels)
             null -> {}
         }
+    }
+}
+
+/** Everything asked of him and under way, the most urgent first, each in full as in Now's slot, and "Pre-bolus ended" while it stands. */
+@Composable
+private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
+    val model = panels.model
+    Column(Modifier.padding(top = CARD_GAP), verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
+        for (part in model.card) {
+            Box(Modifier.fillMaxWidth().background(HarmonicColors.Rail, RoundedCornerShape(16.dp))) {
+                FullPart(part, model, link, panels, onForecast = { panels.close(); onForecast() })
+            }
+        }
+        panels.ended?.let { Ended(it, panels) }
     }
 }
 

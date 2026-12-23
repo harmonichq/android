@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlin.reflect.KClass
 
 /** What a waiting panel says while the pump is asked. */
 internal enum class Wait(val word: String) {
@@ -38,6 +39,8 @@ internal sealed interface Step {
     /** Bolus, third step: the recap, the dose, and Deliver. */
     data object Recap : Step
     data object Log : Step
+    /** Everything asked of him and under way, in full (#245). */
+    data object Queue : Step
     /** A request is with the pump. [amount] is "6.70 U" or "20 g". */
     data class Working(val wait: Wait, val amount: String) : Step
     /** What came of it. [hundredths] and [carbs] are the bolus asked for, [amount] as in [Working]. */
@@ -126,10 +129,13 @@ internal class NowPanels(
     /** What the recap works out, as it stood at Next. */
     var recapKind by mutableStateOf(Kind.Bolus)
         private set
-    /** X on the pre-bolus card left this bar: "Pre-bolus ended", with Undo. */
+    /** X on the pre-bolus left this bar: "Pre-bolus ended", with Undo. */
     var ended by mutableStateOf<PreBolus?>(null)
         private set
     var grams by mutableStateOf("")
+
+    /** What he tapped into the slot's full place on Now, and all there was then; null while it goes by urgency. */
+    private var swap by mutableStateOf<Pair<KClass<out Part>, List<KClass<out Part>>>?>(null)
 
     /** Next was tapped before the quote for what is typed came: it goes on when that quote does. */
     private var nextWaits = false
@@ -240,6 +246,21 @@ internal class NowPanels(
 
     /** The dose the compare step's Next takes, hundredths: what he typed (none while the box is empty), or the one offered. */
     private val amount get() = typedDose.let { if (it == null) calculated else it.toBigDecimalOrNull()?.movePointRight(2)?.toInt() }
+
+    /** [NowModel.card] as the slot holds it: what he swapped to first, until that goes or another thing comes. */
+    fun inPlace(card: List<Part>): List<Part> = swap?.takeIf { (_, all) -> all == card.map { it::class } }
+        ?.let { (first, _) -> card.sortedBy { it::class != first } } ?: card
+
+    /** A tap on the slot's line, for what [inPlace] gave as [shown]: the other of two takes the full place; more open the list. It sends nothing. */
+    fun tapLine(shown: List<Part>) {
+        if (shown.size > 2) show(Step.Queue) else swap = shown.last()::class to model.card.map { it::class }
+    }
+
+    /** What is asked and under way is now of these [kinds]: a swap for any others is over, and the list closes with fewer than two. */
+    fun settle(kinds: List<KClass<out Part>>) {
+        if (swap?.second != kinds) swap = null
+        if (step === Step.Queue && kinds.size < 2) close()
+    }
 
     fun openLog() = openLog("")
 

@@ -110,17 +110,25 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     }
 
     /**
-     * The card's parts, top to bottom (docs/design/now.md): what is asked of him, then what is under way. With
-     * none, there is no card. Carbs needed is always first, whatever else is there; a
-     * suggestion stands alone. Neither stands without the pump or on an old reading.
+     * What is asked of him and what is under way, the most urgent first (docs/design/now.md): Carbs needed, a
+     * pre-bolus, a bolus going out, a suggestion, which stands alone. Neither Carbs needed nor a suggestion
+     * stands without the pump or on an old reading.
      */
     val card: List<Part> = run {
         val current = pump.connected && level != Level.Old && level != Level.None
         val carbs = state.carbsNeeded?.takeIf { current }?.let(Part::Carbs)
         val preBolus = state.preBolus?.let(Part::Pending)
         val suggested = state.suggestion?.takeIf { current && offer == Offer.Bolus && carbs == null && preBolus == null }?.let(Part::Suggested)
-        listOfNotNull(carbs, preBolus, suggested, goingOut)
+        listOfNotNull(carbs, preBolus, goingOut, suggested)
     }
+
+    /**
+     * Whether Harmonic knows that nothing is needed: an answer stands with no bolus, no carbs and no insulin still
+     * needed. Not for one dismissed, switched off or held back, which the Forecast page still gives, nor while he
+     * is low or heading there.
+     */
+    val nothingNeeded: Boolean = card.isEmpty() && level != Level.Low &&
+        forecast.let { it is ForecastNow.Answer && it.suggested == 0 && it.carbsNeeded == 0 && it.stillNeeded == 0 && it.lowest != null && it.lowest >= LOW_UNDER }
 
     /** What stands where Lowest does on the chart: with no forecast to give one, a word for why, or a turning ring. */
     val ahead: Ahead? = when (forecast) {

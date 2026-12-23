@@ -7,7 +7,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -83,6 +82,16 @@ class NowPictureTests {
     // lock-d.png's boluses, minutes apart: one mark each time, and at 24 hours.
     @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump)
     @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether24h() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump) { rule.onNodeWithText("24h").performClick() }
+    @Test @Config(qualifiers = LOCKED) fun lock_suggestedBolusesTogether() = now(LockedNow.suggestedBolusesTogether, LockedNow.suggestedPump.copy(lastBolus = LockedNow.bolusesTogetherPump.lastBolus))
+    // slot4.png: two, swapped, three, and the list; and a line for a bolus with no answer.
+    @Test @Config(qualifiers = LOCKED) fun lock_two() = now(LockedNow.two, LockedNow.carbsNeededPump)
+    @Test @Config(qualifiers = LOCKED) fun lock_twoSwapped() = now(LockedNow.two, LockedNow.carbsNeededPump) { rule.onNodeWithText("Pre-bolus · 4.50 U").performClick() }
+    @Test @Config(qualifiers = LOCKED) fun lock_three() = now(LockedNow.three, LockedNow.carbsNeededPump, delivering = true)
+    @Test @Config(qualifiers = LOCKED) fun lock_threeList() = now(LockedNow.three, LockedNow.carbsNeededPump, delivering = true) {
+        rule.onNodeWithText("2 more").performClick()
+        rule.mainClock.advanceTimeBy(600)
+    }
+    @Test @Config(qualifiers = LOCKED) fun lock_twoNoAnswer() = now(LockedNow.carbsNeeded.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.NO_ANSWER, running = false)), LockedNow.carbsNeededPump)
     // The quiet screen at 24 hours, and Lowest at the right edge where it is low and the card is up.
     @Test @Config(qualifiers = LOCKED) fun lock_quiet24h() = now(LockedNow.quiet, LockedNow.pump) { rule.onNodeWithText("24h").performClick() }
     @Test @Config(qualifiers = LOCKED) fun lock_carbsNeededForecastOff() = now(LockedNow.carbsNeeded.copy(forecastOnChart = false), LockedNow.carbsNeededPump)
@@ -144,13 +153,6 @@ class NowPictureTests {
     @Test fun now_carbsNeeded() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded()))
     /** Two at once: Carbs needed over a bolus going out. */
     @Test fun now_carbsNeededBolusRunning() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded(), bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true)), delivering = true)
-    /** Three at once: Carbs needed, a pre-bolus and its own bolus going out. The chart keeps enough to read, and the card scrolls. */
-    @Test fun now_threeParts() = now(threeParts(), delivering = true)
-    @Test fun now_threePartsScrolled() = now(threeParts(), delivering = true) {
-        rule.onNodeWithText("Pre-bolus").performTouchInput { swipeUp(startY = centerY, endY = centerY - 400) }
-        rule.mainClock.advanceTimeBy(500)
-    }
-    private fun threeParts() = LockedNow.carbsNeeded.copy(preBolus = pending(sentMinAgo = 0), bolus = CurrentBolus("p1", 308, 0, Outcome.SENT, running = true))
     @Test fun carbsNeeded_log() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded())) { rule.onNodeWithText("Log").performClick() }
 
     // Bolus.
@@ -247,7 +249,10 @@ class NowPictureTests {
     @Test fun prebolus_bolusRunning() = now(inRange().copy(preBolus = pending(sentMinAgo = 0), bolus = CurrentBolus("p1", 308, 0, Outcome.SENT, running = true)), pumpHigh, delivering = true)
     @Test fun prebolus_ended() = now(pendingNow(), pumpPending) { rule.onNodeWithContentDescription("End pre-bolus").performClick() }
     /** The bar stands clear of Carbs needed. */
-    @Test fun prebolus_endedCarbsNeeded() = now(pendingNow().copy(carbsNeeded = carbsNeeded()), pumpPending) { rule.onNodeWithContentDescription("End pre-bolus").performClick() }
+    @Test fun prebolus_endedCarbsNeeded() = now(pendingNow().copy(carbsNeeded = carbsNeeded()), pumpPending) {
+        rule.onNodeWithText("Pre-bolus · 3.08 U").performClick()
+        rule.onNodeWithContentDescription("End pre-bolus").performClick()
+    }
     @Test fun prebolus_finishRecap() = now(pendingNow(), pumpPending) { link ->
         link.onBoard = 3.40
         rule.onNodeWithText("Finish").performClick()

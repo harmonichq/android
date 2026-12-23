@@ -55,10 +55,15 @@ object LockedNow {
     // lock-d.png's boluses.
     val bolusesTogether = quiet.copy(boluses = listOf(145 to 2_100L, 137 to 600L, 125 to 400L, 23 to 300L, 17 to 300L, 11 to 300L, 4 to 300L).map { (ago, amount) -> delivered(ago, amount) })
     val bolusesTogetherPump = pump.copy(lastBolus = delivered(4, 300))
+    val suggestedBolusesTogether = suggested.copy(boluses = bolusesTogether.boluses)
 
     // lock-b.png's two phones without a round.
     val preBolus = quiet.copy(preBolus = PreBolus("p1", NOW_MS - 18 * MINUTE, 450, 80, 88), forecast = ForecastNow.Working)
     val bolusGoingOut = quiet.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true), forecast = ForecastNow.Paused(ForecastNow.Cause.BolusRunning))
+
+    // slot4.png, with a pre-bolus and a bolus where it draws a round.
+    val two = carbsNeeded.copy(preBolus = preBolus.preBolus)
+    val three = two.copy(bolus = bolusGoingOut.bolus)
 
     // lock-c.png
     val noReading = quiet.copy(

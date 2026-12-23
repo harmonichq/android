@@ -6,8 +6,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +29,6 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.progressSemantics
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -67,9 +66,9 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -96,7 +95,7 @@ private val HOURS = listOf(3, 6, 12, 24)
 
 /**
  * Now (docs/design/now.md): the reading with its arrow and age, and beside it what is on board; the chart,
- * with Lowest, the boluses and basal on it, and its hours; the card, while there is one; then Bolus and Log
+ * with Lowest, the boluses and basal on it, and its hours; the slot, always there; then Bolus and Log
  * carbs side by side. Insulin on board, the last bolus, the basal rate and the connection are [pump]'s, as
  * the Devices tab reads them. [panels] opens Bolus and Log carbs over it, and over the tabs. The reading and
  * "Pump not connected" each open the Devices tab, [onDevices]. Lowest, and the card's "Low in" and "needed",
@@ -128,83 +127,141 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
             }
             GlucoseChart(model, hours, onForecast, Modifier.padding(top = 6.dp).fillMaxWidth().weight(1f))
             HoursPicker(hours) { hours = it }
-            if (model.card.isNotEmpty()) NowCard(model, link, panels, onForecast)
+            Slot(model, link, panels, onForecast)
         }
-        // In the page's own column: it never lies over the card, whose Deliver could be tapped through it.
-        panels.ended?.let { Ended(it, panels) }
         Actions(model, panels)
     }
 }
 
 /**
- * The one card on Now, there only while something is asked of him or under way (docs/design/now.md):
- * [NowModel.card]'s parts, a divider between them. Deliver goes dark where Bolus would. Three parts leave
- * the chart too little room: past [CHART_MIN] the card scrolls, back at its top whenever a part comes or goes.
+ * The slot between the chart's hours and the buttons (docs/design/now.md): one height whatever it holds, so
+ * nothing on Now moves. One thing stands in full in its middle. With more, the most urgent does at the top, or
+ * the one he swapped to, over a line for the next; "Pre-bolus ended" takes the line's row while it stands. With
+ * none it reads "Nothing needed" when that is known ([NowModel.nothingNeeded]), and is empty when it is not.
  */
 @Composable
-private fun NowCard(model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) {
-    val scroll = remember(model.card.map { it::class }) { ScrollState(0) }
+private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) {
+    val card = panels.inPlace(model.card)
+    val ended = panels.ended
+    val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier
-            .layout { card, room ->
-                val placed = card.measure(room.copy(maxHeight = (room.maxHeight - CHART_MIN.roundToPx()).coerceAtLeast(0)))
-                layout(placed.width, placed.height) { placed.place(0, 0) }
+            .padding(top = CARD_GAP).fillMaxWidth().height(FULL + LINE)
+            .then(if (card.isNotEmpty() || model.nothingNeeded) Modifier.background(HarmonicColors.Surface, shape) else Modifier)
+            .then(if (model.nothingNeeded) Modifier.border(1.dp, HarmonicColors.Rule, shape) else Modifier),
+    ) {
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+            if (card.isNotEmpty()) FullPart(card.first(), model, link, panels, onForecast)
+            else if (model.nothingNeeded) Text("Nothing needed", style = HarmonicType.Secondary.copy(fontSize = 14.sp))
+        }
+        if (ended != null) Ended(ended, panels) else if (card.size > 1) NextLine(card, model) { panels.tapLine(card) }
+    }
+}
+
+/** The slot holds one thing in full over one line. */
+private val FULL = 92.dp
+private val LINE = 48.dp
+
+/** One thing in full, with its own button and X, in the slot or the list. Deliver goes dark where Bolus would. */
+@Composable
+internal fun FullPart(part: Part, model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) = Box(Modifier.fillMaxWidth().height(FULL)) {
+    when (part) {
+        is Part.Carbs -> {
+            val c = part.carbs
+            CardPart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { link.dismiss(c) }) {
+                Box(Modifier.weight(1f)) { if (c.lowInMinutes != null) LowTag(c.lowInMinutes, onForecast) }
+                CardButton("Log", ButtonKind.Log, enabled = true) { panels.openLog(c) }
             }
-            .verticalScroll(scroll)
-            .padding(top = CARD_GAP).fillMaxWidth().background(HarmonicColors.Surface, RoundedCornerShape(16.dp))) {
-        model.card.forEachIndexed { i, part ->
-            if (i > 0) HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
-            when (part) {
-                is Part.Carbs -> {
-                    val c = part.carbs
-                    CardPart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { link.dismiss(c) }) {
-                        Box(Modifier.weight(1f)) { if (c.lowInMinutes != null) LowTag(c.lowInMinutes, onForecast) }
-                        CardButton("Log", ButtonKind.Log, enabled = true) { panels.openLog(c) }
-                    }
-                }
-                is Part.Suggested -> {
-                    val s = part.suggestion
-                    CardPart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { link.dismiss(s) }) {
-                        Box(Modifier.weight(1f)) { if (s.stillNeeded != null) Needed(s.stillNeeded, onForecast) }
-                        CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { panels.deliver(s) }
-                    }
-                }
-                is Part.Pending -> {
-                    val p = part.preBolus
-                    CardPart("Pre-bolus", NowModel.hundredths(p.hundredths), "U", close = "End pre-bolus", onClose = { panels.endPreBolus(p) }) {
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            buildAnnotatedString {
-                                append("Sent ")
-                                withStyle(Strong.copy(fontSize = 15.sp)) { append("${model.preBolusMinutes} min") }
-                                append(" ago")
-                            },
-                            style = HarmonicType.Secondary.copy(fontSize = 13.sp),
-                        )
-                    }
-                }
-                is Part.GoingOut -> GoingOut(part)
+        }
+        is Part.Suggested -> {
+            val s = part.suggestion
+            CardPart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { link.dismiss(s) }) {
+                Box(Modifier.weight(1f)) { if (s.stillNeeded != null) Needed(s.stillNeeded, onForecast) }
+                CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { panels.deliver(s) }
             }
+        }
+        is Part.Pending -> {
+            val p = part.preBolus
+            CardPart("Pre-bolus", NowModel.hundredths(p.hundredths), "U", close = "End pre-bolus", onClose = { panels.endPreBolus(p) }) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    sentAgo(model.preBolusMinutes, Strong.copy(fontSize = 15.sp)),
+                    style = HarmonicType.Secondary.copy(fontSize = 13.sp),
+                )
+            }
+        }
+        is Part.GoingOut -> GoingOut(part)
+    }
+}
+
+/** A line's words: what it is, its figure, and how it stands; red with the warning mark when [low]. */
+private class Line(val name: String, val figure: String, val stands: AnnotatedString, val low: Boolean = false)
+
+/** Each kind has its own. */
+private fun Part.line(model: NowModel): Line = when (this) {
+    is Part.Carbs -> Line("Carbs needed", "${carbs.grams} g", AnnotatedString(carbs.lowInMinutes?.let(::lowIn).orEmpty()), low = true)
+    is Part.Pending -> Line("Pre-bolus", "${NowModel.hundredths(preBolus.hundredths)} U", sentAgo(model.preBolusMinutes))
+    is Part.GoingOut -> Line("Bolus", "${NowModel.hundredths(hundredths)} U", AnnotatedString(going.word, SpanStyle(color = going.color)))
+    is Part.Suggested -> Line("Suggested bolus", "${NowModel.hundredths(suggestion.hundredths)} U", AnnotatedString(""))
+}
+
+/**
+ * The next most urgent of [card], in one line under a divider. Of two it says how the other stands, and a tap
+ * swaps them; of more it counts those not in full, and a tap opens the list.
+ */
+@Composable
+private fun NextLine(card: List<Part>, model: NowModel, onTap: () -> Unit) {
+    val line = card[1].line(model)
+    val more = card.size > 2
+    val words = HarmonicType.Secondary.copy(fontSize = 14.sp, color = if (line.low) HarmonicColors.GlucoseLow else HarmonicColors.Meta)
+    val figure = SpanStyle(color = if (line.low) HarmonicColors.GlucoseLow else HarmonicColors.Ink, fontWeight = if (line.low) FontWeight.SemiBold else FontWeight.Medium)
+    Box(Modifier.fillMaxWidth().height(LINE).clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)).clickable(role = Role.Button, onClick = onTap)) {
+        HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+        Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (line.low) Icon(HarmonicIcons.Warn, contentDescription = null, tint = HarmonicColors.GlucoseLow, modifier = Modifier.padding(end = 5.dp).size(14.dp))
+            Text(
+                buildAnnotatedString {
+                    append("${line.name} · ")
+                    withStyle(figure) { append(line.figure) }
+                },
+                style = words, maxLines = 1, modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (more) buildAnnotatedString {
+                    withStyle(figure) { append("${card.size - 1}") }
+                    append(" more")
+                } else line.stands,
+                style = words, maxLines = 1, modifier = Modifier.padding(end = 8.dp),
+            )
+            Box(if (more) Modifier else Modifier.rotate(-90f)) { Chevron(16.dp) }
         }
     }
 }
 
-/** The least the chart keeps while the card is up, where its line can still be read. */
-private val CHART_MIN = 166.dp
+/** "Sent 18 min ago", its minutes the brighter. */
+private fun sentAgo(minutes: Long, strong: SpanStyle = Strong) = buildAnnotatedString {
+    append("Sent ")
+    withStyle(strong) { append("$minutes min") }
+    append(" ago")
+}
 
-/** The room above the card. An X's target reaches up into it, clear of the button below the X. */
-private val CARD_GAP = 12.dp
+private fun lowIn(minutes: Int) = "Low in $minutes min"
+
+private val Going.color get() = if (this == Going.NoAnswer) HarmonicColors.Amber else HarmonicColors.Ink
+
+/** The room above the slot, and between the list's cards. An X's target reaches up into it, clear of the button below the X. */
+internal val CARD_GAP = 12.dp
 
 /** The figure inside a card's small words. */
 private val Strong = SpanStyle(color = HarmonicColors.Ink, fontWeight = FontWeight.SemiBold)
 
 /**
- * One part of the card: its label over its leading figure and what stands beside that, [beside]; an X in the corner, read out as [close].
+ * One thing in full: its label over its leading figure and what stands beside that, [beside]; an X in the corner, read out as [close].
  */
 @Composable
 private fun CardPart(label: String, amount: String, unit: String, close: String, onClose: () -> Unit, beside: @Composable RowScope.() -> Unit) {
     Box {
-        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
             CardLabel(label)
             Row(Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Amount(amount, unit, 28, 15, Modifier.padding(end = 10.dp), gap = 28)
@@ -256,7 +313,7 @@ private fun LowTag(minutes: Int, onForecast: () -> Unit) {
         ) {
             Icon(HarmonicIcons.Warn, contentDescription = null, tint = HarmonicColors.GlucoseLow, modifier = Modifier.size(13.dp))
             Text(
-                "Low in $minutes min",
+                lowIn(minutes),
                 style = HarmonicType.Secondary.copy(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, color = HarmonicColors.GlucoseLow),
                 modifier = Modifier.padding(start = 5.dp).weight(1f, fill = false),
             )
@@ -290,14 +347,14 @@ private fun Needed(hundredths: Int, onForecast: () -> Unit) {
  */
 @Composable
 private fun GoingOut(part: Part.GoingOut) {
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp)) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
         CardLabel("Bolus")
-        Row(Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(top = 2.dp).fillMaxWidth().heightIn(min = 38.dp), verticalAlignment = Alignment.CenterVertically) {
             Amount(NowModel.hundredths(part.hundredths), "U", 28, 15, gap = 28)
             Spacer(Modifier.weight(1f))
             Text(
                 part.going.word,
-                style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = if (part.going == Going.NoAnswer) HarmonicColors.Amber else HarmonicColors.Ink),
+                style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = part.going.color),
             )
         }
         if (part.going == Going.Delivering) {
@@ -327,19 +384,18 @@ private fun Gliding(modifier: Modifier) {
     )
 }
 
-/** X left this bar above the buttons: "Pre-bolus ended" and Undo, for [NowPanels.UNDO_FOR_MS]. */
+/** X left this bar in the line's row: "Pre-bolus ended" and Undo, for [NowPanels.UNDO_FOR_MS]. */
 @Composable
-private fun Ended(p: PreBolus, panels: NowPanels) {
+internal fun Ended(p: PreBolus, panels: NowPanels) {
     LaunchedEffect(p) {
         delay(NowPanels.UNDO_FOR_MS)
         panels.closeEnded(p)
     }
     Row(
         Modifier
-            .padding(start = 12.dp, end = 12.dp, top = 12.dp)
             .fillMaxWidth()
-            .height(52.dp)
-            .background(EndedBar, RoundedCornerShape(12.dp))
+            .height(LINE)
+            .background(EndedBar, RoundedCornerShape(16.dp))
             .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
