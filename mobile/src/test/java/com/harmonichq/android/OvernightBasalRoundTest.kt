@@ -113,6 +113,7 @@ class OvernightBasalRoundTest {
     private var correctionFactor: Double? = 40.0
     private var basalFails = false
     private var feedFails = false
+    private val pumpX2Log = PumpX2Log()
     private val asked = mutableListOf<String>()
 
     /** What the pump answers when it is asked for Control-IQ, and at each reading: null for nothing. */
@@ -155,6 +156,7 @@ class OvernightBasalRoundTest {
     fun tearDown() {
         ShadowLooper.idleMainLooper()
         BadHistory.newProcess()
+        pumpX2Log.restore()
         endRounds()
         field(TuningRounds::class.java, "instance").set(null, null)
         TimeZone.setDefault(zone)
