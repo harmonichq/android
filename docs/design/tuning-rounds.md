@@ -19,7 +19,7 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
 ## Screens
 **The band** is one drawing on every surface. (Connor: the band)
 - Blue is the measured range. The pump's value is a white line, always in the middle, with 60 % either way; a band that goes further is cut at the edge. (design)
-- The tighter the ±, the more solid the blue. Clear of the line is a disagreement. No word says that a setting is right. (Connor: the band; Connor: the old card)
+- The tighter the ±, the more solid the blue. (design) Clear of the line is a disagreement. No word says that a setting is right. (Connor: the band; Connor: the old card)
 - No reading: the dotted line, the pump's value and "No data".
 - Where the pump has different values over the band's hours, their middle is the centre, a line stands at the lowest and at the highest, and the label reads "0.80 to 0.90". (design)
 
@@ -36,7 +36,7 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
    - Overnight basal: Test nights, Everyday nights. Carb ratio: Tests, Everyday meals. Correction factor: Carb-rise tests, Overnight corrections, After-test corrections, Rescue carbs.
    - A source's page lists its readings, newest first: date and time, what it was made of, its value. Nothing on it can be changed. (coordinator: no control for a single reading)
 3. **Tests:** the setting's test and its controls. (Connor: a page for each setting)
-   - **Ask to test at bedtime,** off until he turns it on: Overnight basal, and Correction factor for the Overnight correction. Correction factor's names its round, Overnight correction. It is dark until two Test nights count, with "After 2 test nights" in grey under it. (coordinator) From then he can turn it on; while the pump's rate is outside Overnight basal's whole-night range it says "Overnight basal outside range", and nothing is offered. (design) Carb ratio has none.
+   - **Ask to test at bedtime,** off until he turns it on: Overnight basal, and Correction factor for the Overnight correction. Correction factor's names its round, Overnight correction. It is dark until two Test nights with a small drift count, with "After 2 test nights" in grey under it. (coordinator) From then he can turn it on; while any overnight rate on the pump is outside Overnight basal's whole-night range it says "Overnight basal outside range", and nothing is offered. (design) Carb ratio has none.
    - **Start test:** Carb-rise test and Carb ratio, with how long it takes. Overnight basal has none: it can only start at bedtime. (design)
    - **Fast carbs,** 15 g or 20 g: what the start panel opens on. It starts at 15 g for the Carb-rise test and 20 g for Carb ratio, whose bolus holds the rise down. The panel can still change it for one test. (design)
 
@@ -47,27 +47,34 @@ Extends [tuning.md](tuning.md), which holds for everything not named here; "Repl
 ## Shared by the three rounds
 Everything about the carb-rise test's card, X and its dialog, badge, restart, Control-IQ Unknown, Carbs needed, "Ends round", paused suggestions, question and report holds, except as said here.
 - **On board** over 0.30 U, carbs in the last 4 hours, and the rest of tuning.md's list, darken Start. The reason stands in the On board row; Low alert keeps its own row. (design)
-- **The last step** is always Turn Control-IQ on, "On pump", with the row Report. Its number is the round's own. (coordinator)
-- **A glucose level never ends a round.** Carbs needed comes first as today; carbs logged for a low end the round, and are Rescue carbs.
+- **Start on an overnight round's panel** is dark whenever any condition of its offer no longer holds, checked again at the tap. (coordinator) The On board row then reads, in amber: Blood sugar, with the reading, for glucose outside the window; Blood sugar, Falling; Overnight basal, Outside range, when it is not known to hold; Bedtime, Over; Pre-bolus, Pending; and for the rest tuning.md's words. (design)
+- **The last step** is always Turn Control-IQ on, "On pump", with the row Report, but for a round that went before its waiting step. Its number is the round's own. (coordinator)
+- **A glucose level never ends a round once it waits.** Before that, an Overnight correction goes when glucose no longer fits its steps. Carbs needed comes first as today; carbs logged for a low end the round. They are Rescue carbs, but where the round's own bolus is still working they end it as other carbs and are left out as a reading.
 - The app names no dose. A step that needs a bolus uses Now's Bolus and the pump's own calculator. (coordinator) On that step Bolus does not say "Ends round"; Log carbs does. On every other step but the last both do. (design)
 - **The grey 1** on the Now tab is there on every step that asks something of him, which is all but the waiting ones, and until the report is answered. The offer has none. (design)
-- **The bolus is the round's own.** Carb ratio's round is recorded from its bolus. The Overnight correction's is recorded from when the pump says Control-IQ is off, and measures from its bolus, up to 30 minutes before. What Control-IQ gave in between counts as insulin and is not a second bolus. Steps before the record are kept by the round's kind, as ADR 221 keeps step 1. (design)
-- **Ended at step 1** there is no report, as today. "Spoiled" below is from step 2 on.
+- **The bolus is the round's own.** Carb ratio's round is recorded from its bolus. The Overnight correction's is recorded from when the pump says Control-IQ is off, and measures from its bolus, up to 30 minutes before. What Control-IQ gave in between counts as insulin and is not a second bolus. Steps before the record are kept by the round's kind, as ADR 221 keeps step 1. (design) With Control-IQ already off at step 1, the record starts once the bolus is in. (coordinator)
+- **The going rule.** A round that goes before its waiting step, for any reason, asks the pump. If it says On, the card goes; if Off, no answer or not connected, the last step stands and alerts every 15 minutes, until the pump says On, or Dismiss. (coordinator) That is step 1 of Overnight basal and Carb ratio, and steps 1 and 2 of the Overnight correction. There is no report, so that last step has no Report row. "Spoiled" below is for a round that got further. (design)
+- **A round lapses only before its waiting step has begun.** Once it waits, only what he does ends it. (coordinator) This departs from tuning.md, where only what he does cuts any round short.
+- **A pre-bolus is never the round's own bolus;** sending one ends the round. (coordinator)
+- **The Bolus panel's compare step is unchanged** during a round's own bolus step. The round asks for the dose of the pump's calculator and names none itself. (coordinator)
+- **Midnight, 6 AM and bedtime are the pump's clock,** turned into real moments as the app already does for the pump's records. (coordinator)
 
 ### Asked at bedtime: Overnight basal and Overnight correction
 - **Where:** a notification, and a card on Now, "Test tonight", with Start and X. (Connor: bedtime offer) Start on either opens the start panel; nothing starts from the notification. (design)
-- **When, all of these:** the setting's switch is on; it is bedtime; nothing darkens Start, a low alert that is off or Unknown apart; no round, unanswered report, pre-bolus or running bolus. Overnight basal: glucose 70 to 180. Overnight correction: over 180, and Overnight basal is known to hold: two counted Test nights and the pump's rate inside the whole-night range. (design)
+- **When, all of these:** the setting's switch is on; it is bedtime; nothing darkens Start, a low alert that is off or Unknown apart; no round, unanswered report, pre-bolus or running bolus. Overnight basal: glucose 70 to 180. Overnight correction: over 180, not falling, and Overnight basal is known to hold. (design) It is known to hold with two counted Test nights whose drift was small (the amount is #225's to set before it is built), and every overnight rate on the pump inside the whole-night range. (coordinator)
 - **Bedtime** is an hour either side of the start of the pump's Sleep schedule tonight, and 10 PM to midnight with none. An offer, and Start on its panel, stop when too little of the night is left: 1 AM for the Overnight correction, which needs 5 hours, 3 AM for Overnight basal, which needs 3. (design)
 - The notification: "Test tonight"; the round's name, glucose and On board; "Control-IQ off overnight"; the low alert, for the Overnight correction; Start and Dismiss. (design)
-- It alerts once a night, goes when a condition stops holding, and comes back silently. Dismiss, or X, ends it for that night only. (design)
-- Carbs needed: the offer waits. (design) A Suggested bolus: the offer is the top part of the card and the Suggested bolus the second, so Start is not under Deliver. (coordinator) Delivering that bolus puts insulin on board, and the offer goes. (design)
+- It alerts once a night, goes when a condition stops holding, and comes back silently. Dismiss, X, or a delivered suggestion ends it for that night only. (design)
+- Carbs needed: the offer waits. (design) A Suggested bolus: the offer is the top part of the card and the Suggested bolus the second, so Start is not under Deliver. (coordinator) Any delivered suggestion ends the offer for that night. (coordinator)
 
 ### The end of an overnight round
 - **Measuring stops at 6 AM by itself.** No time is picked. He turns Control-IQ on when he chooses. (Connor: the end of the night)
 - **A round that reaches 6 AM, silently:** Turn Control-IQ on, on Now and as a notification with no sound or vibration. The badge and the report wait on Now as after any round. (Connor: the end of the night)
 - **His first bolus or logged carbs after 6 AM,** from the phone, the watch or the pump: the notification sounds then and every 15 minutes, until the pump says Control-IQ is on, or Dismiss. (coordinator)
+- **Dismiss on the silent notification** stops the alerts, including the ones that would begin at his first bolus. The notification, the card and the Bolus panel's mark remain. (coordinator)
 - **Ended before 6 AM** by anything he does, X, a bolus or carbs: he is awake, so the notification sounds then and every 15 minutes, until the pump says Control-IQ is on, or Dismiss, exactly as after a carb-rise test. The silent rule is only for a round that reaches 6 AM by itself. (coordinator)
-- **Bolus panel:** from any round's last step until the pump says Control-IQ is on, "Control-IQ Off" in amber beside its title, or "Control-IQ Unknown". It blocks nothing and changes no amount. (Connor: the end of the night; that it stands beside the title is the design's)
+- **Gone before its waiting step,** with the pump saying Off, not answering or not connected: the same 15-minute repeat, by the going rule. (coordinator)
+- **Bolus panel:** from any round's last step until the pump says Control-IQ is on, "Control-IQ Off" in amber beside its title, or "Control-IQ Unknown". It blocks nothing and changes no amount. (Connor: a reminder at his next bolus after a night; design: that it stands beside the title, after any round and not only a night's, Control-IQ Unknown, and that it blocks nothing)
 
 ## Overnight basal (#223)
 Start panel: Measures, Overnight basal · Control-IQ, Off overnight · Ends on, Bolus, carbs, Control-IQ on · On board.
@@ -79,6 +86,7 @@ Start panel: Measures, Overnight basal · Control-IQ, Off overnight · Ends on, 
 | 3 | Turn Control-IQ on | On pump, Report | the pump says it is on |
 
 - **It measures midnight to 6 AM,** the hours of the setting. Before midnight the bar reads "0 of 6 h". With Control-IQ off later than midnight, the hours run from then, and the bar's total is the hours left: "1 of 5 h". Hours done round down, the total to the nearest. (design; the same for the Overnight correction, from its bolus)
+- **Step 1 not done by 3 AM:** the round goes, by the going rule. With Control-IQ off late, the night is measured from then to 6 AM and counts only with 3 hours or more, so one begun after 3 AM cannot count. (coordinator)
 - **Ends early:** a bolus, carbs, Control-IQ on, X. What it had is kept: with 3 hours or more it is Counted, over those hours; with less it is Spoiled, with what ended it. (keeping it: #223; 3 hours: design)
 - **Spoiled besides:** Not steady, glucose went up and down with no one direction; No reading, too many gaps. How much is either is #223's to set. A steady drift is Counted: it says the basal is off.
 - **Report:** the question is "Carbs eaten", as there are no test carbs, for both overnight rounds. (design) Drift · Over, the hours · This night, the rate that would have held: the pump's rate plus the drift per hour ÷ the correction factor, measured or, with none, the pump's. (design)
@@ -95,15 +103,17 @@ Start panel: Measures, Carb ratio · Checks, Fast carbs only · Takes, About 3 h
 | 4 | Wait to level off | bar, "1 of 3 h · Change +22 mg/dL", X | 3 hours after the bolus |
 | 5 | Turn Control-IQ on | On pump, Report | the pump says it is on |
 
-- Step 3 goes back to step 2 as the carb-rise test's does. The bolus logs the grams, so Done logs nothing: it only takes the reminder to eat away. The 3 hours run from the bolus either way. A bolus with other grams is Spoiled, Other carbs. (design)
-- **Ends early, Spoiled:** any bolus before step 3, a second bolus, other carbs, Control-IQ on, X. At 3 hours: Not level, No reading.
+- **Step 3 goes back to step 2 only before its bolus.** Once the bolus is in, it never goes back and never asks for a bolus again; "Eat 20 g now" stays until Done or a rise. (coordinator)
+- **Carbs needed while it reads "Eat 20 g now":** Carbs needed stands on top, and the round's part shows the step with no Done. The app never asks for the test's carbs beside carbs for a low. What he eats for the low ends the round, as other carbs. (coordinator)
+- The bolus logs the grams, so Done logs nothing: it only takes the reminder to eat away. The 3 hours run from the bolus either way. A bolus with other grams is Spoiled, Other carbs. (design)
+- **Ends early, Spoiled:** any bolus before step 3, a pre-bolus, a second bolus, other carbs, Control-IQ on, X. At 3 hours: Not level, No reading.
 - **Report:** Before · After · This test · Checks, Fast carbs only. This test is the grams over the units that would have ended level.
 - **The band** is there from everyday meals with no round run. It is never tighter than the correction factor allows: a loosely known one widens it. (coordinator) No suggestion until every programmed ratio has an estimate. (design)
 
 ## Overnight correction (#225)
 Start panel: Measures, Correction factor · Correction, Pump's calculator · Control-IQ, Off overnight · Ends on, Second bolus, carbs, Control-IQ on · On board · **Low alert**, Pump, under 70.
-- **Low alert is the pump's own setting.** Off, or not known, it is amber with a warning mark, "Off on pump" or "Unknown", and Start is dark. (Connor: low alert) It is Unknown too while the pump itself has no current reading, since its alert is then silent. It is read at the offer and at Start. (design)
-- **Known limit:** the pump's low alert turned off during the night does not end the round, and nothing is shown. (coordinator)
+- **Low alert is the pump's own setting.** Off, or not known, it is amber with a warning mark, "Off on pump" or "Unknown", and Start is dark. (Connor: low alert) It is Unknown too while the pump itself has no current reading, since its alert is then silent. It is read at the offer, at Start, and through steps 1 and 2. (design)
+- **Known limit:** the pump's low alert turned off during the night, or the pump losing its sensor reading, does not end the round, and nothing is shown. (coordinator)
 - It is on the offer every time, on Now, in the notification and in the panel, always naming the pump. (#225) An offer with it off still shows, reads "Low alert: Off on pump", and opens the dark panel. (design)
 
 | Step | It reads | With it | Moves on when |
@@ -114,8 +124,10 @@ Start panel: Measures, Correction factor · Correction, Pump's calculator · Con
 | 4 | Turn Control-IQ on | On pump, Report | the pump says it is on |
 
 - Step 1's tag is the drop and "Bolus", where On pump stands on a pump step: the bolus is given from Now's Bolus button. One given on the pump counts too. (coordinator; the tag's word: design)
-- The bolus comes first, so a round dropped at step 1 leaves Control-IQ on. Step 1 not done in 30 minutes, or by 1 AM: the round goes. Step 2 not done in 30 minutes: it goes too if the pump says Control-IQ is on; if it says off, or cannot be asked, the round goes to its last step, Spoiled, Reason "Control-IQ". (design)
-- **Ends early:** a second bolus, carbs, Control-IQ on, X. Spoiled unless it had 5 hours after the bolus. (design) Also Not level, No reading.
+- **Steps 1 and 2 are asked for only while** the pump's low alert is on and known, glucose is current, not low and not falling, and no carbs are needed; step 1 also needs glucose over 180. If one stops holding, the round goes, by the going rule. (coordinator)
+- **Step 1 not done in 30 minutes, or by 1 AM, or step 2 not done in 30 minutes:** the round goes, by the going rule. (design)
+- With Control-IQ already off at step 1, the bolus leads straight to step 3. (design)
+- **Ends early:** a second bolus, a pre-bolus, carbs, Control-IQ on, X. Spoiled unless it had 5 hours after the bolus. (design) Also Not level, No reading.
 - **Report:** Drop · This night · Carb-rise tests, their value, or No data. The two stand side by side so a disagreement shows. (#225)
 
 ## Weak readings (#222)
@@ -132,9 +144,10 @@ Not rounds: no Start, step, report or notification, and nothing to tap.
 ## States
 - Tuning, a setting's page: empty — No data, the pump's value alone; pump's value not known — "On pump" reads Unknown and there is no Suggested; loading — as Insights today
 - A source's page: empty — cannot be opened, its row is not there
+- Last step: a round that went before its waiting step — no Report row
 - Start panel: blocked — Start dark, the reason in amber in its row
 - Start test: dark — while a round runs, until Control-IQ is on, and while a report is not answered
-- Now's card: Carbs needed or a pre-bolus on top — the round is the second part
+- Now's card: Carbs needed on top — the round is the second part
 - Report: opens — the question with neither chosen, no verdict, the band as it was, Done dark
 - Report: waiting for the pump's history — a ring in the Report row, as tuning.md
 
@@ -214,6 +227,11 @@ Every word on these surfaces. New ones first.
 - Carbs eaten — the same, after a night
 - Ends round — on Bolus and Log carbs while a round runs
 - Eat 20 g now — a step
+- Outside range — the same, on the start panel
+- Falling — glucose, on the start panel
+- Bedtime — on the start panel, with Over
+- Pre-bolus — on the start panel, with Pending
+- Pending — a pre-bolus not finished
 - Overnight basal outside range — why Correction factor's switch offers nothing
 - No, Yes — its answers
 - No — an answer
@@ -270,6 +288,7 @@ Every word on these surfaces. New ones first.
 - No insulin amount on a round's card, offer or panel, and nothing sent for one.
 - No low alert of Harmonic's own, shown or implied.
 - A round that reaches 6 AM by itself makes no sound from Waiting for morning until his first bolus or carbs after 6 AM.
+- No request for a correction, or to turn Control-IQ off after one, while the pump's low alert is off or not known.
 - One filled button on a screen. Color is never the only signal.
 
 ## Must survive
@@ -296,7 +315,8 @@ Every word on these surfaces. New ones first.
 | Turn Control-IQ on alerts every 15 minutes | the same, but silent after a round that reached 6 AM by itself, until his first bolus or carbs |
 | Must survive: the Bolus panel is unchanged | "Control-IQ Off" beside its title |
 | A round he ends is Spoiled; any bolus ends one | Overnight basal keeps 3 hours or more; two rounds have a bolus of their own |
-| Only what he does cuts a round short | also 30 minutes with step 1 or 2 of an Overnight correction not done |
+| Only what he does cuts a round short | a round whose waiting step has not begun lapses; once waiting, only what he does ends it |
+| "Ends round" on Bolus and Log carbs through steps 1 to 4 | not on Bolus at the round's own bolus step |
 | Not here: offers, Carb ratio's panel, readings by source | here |
 
 **Stands:** what a suggestion is and its 10 % steps, one card for a whole setting from everyday history, the carb-rise test from start to report, the card on the new Now, notifications but for the overnight rule, and Patterns.
@@ -306,6 +326,9 @@ Every word on these surfaces. New ones first.
 - "Two at once" gains the offer on top and a Suggested bolus as the second part, each with its own X and button.
 - An offer waits while Carbs needed stands; it does not stack.
 - A round's last step has the row Report, and other rounds have 3 or 4 steps.
+- A bolus going out together with a round: at a round's own bolus step both are there, and now.md has to say which shows in full.
+- At step 1 of the Overnight correction, the tag "Bolus" where a pump step has "On pump".
+- **Now's card is becoming a fixed slot** (#245): one thing in full and one 48 dp line, which swap on a tap. The offer with a suggested bolus, and a round under Carbs needed, will be redrawn to that slot once it is on main. Until then the six sheets show the card with several parts. Which of the two shows in full stays as decided here: the offer over a suggested bolus, Carbs needed over a round.
 - Bolus panel: "Control-IQ Off", if now.md comes to own that panel. Today neither page does.
 
 ## Approved screens
@@ -317,7 +340,7 @@ All locked 2026-12-23, in `mockups/now/`.
 - Overnight correction: offer, start panel, low alert off, step 1, every step, report · `rounds-lock-5-overnight-correction.png`
 - Weak readings, a source's list, before any test, the Bolus panel's Control-IQ Off · `rounds-lock-6-weak-readings-bolus.png`
 
-By words alone, not drawn: a suggestion made on lows alone, Control-IQ Unknown, "Overnight basal outside range", Low alert Unknown.
+By words alone, not drawn: a suggestion made on lows alone, Control-IQ Unknown, "Overnight basal outside range", Low alert Unknown, the start panel's other reasons, a last step with no Report row, and "Eat 20 g now" with no Done under Carbs needed.
 
 ## Connor's words
 All 2026-12-22 or 23, relayed by the coordinator.
@@ -344,7 +367,7 @@ Four work packages, the fourth in two parts that do not depend on each other. Ea
 ### (a) The band, and a page for each setting
 Replaces shipped screens: the Tuning page, Insights' Tuning card and the report's bar. No new round.
 
-Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime until (b), Start test on Carb ratio until (c). Correction factor's Start test is there when #221 gives it one.
+Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime until (b) on Overnight basal and until (d1) on Correction factor, Start test on Carb ratio until (c). Correction factor's Start test is there when #221 gives it one.
 
 Does not exist yet:
 - **The value of each night and meal,** for the dots and for a source's page. Tuning gets each part's estimate and which nights or meals it had, not what each one gave.
@@ -366,7 +389,7 @@ Does not exist yet:
 - **An estimate from test nights and everyday nights together,** with how much each counts. Today's comes from everyday history alone.
 - **How unsteady is Not steady,** and that reason for a spoiled round.
 
-Not settled on this page: what a temporary basal rate does to the night. Ask before building it.
+Unsettled: a temporary basal rate, and the terms marked (b) below.
 
 ### (c) The carb-ratio round, and the held-back band (#224)
 Depends on: (a), (b) for the shared round, and now.md.
@@ -377,12 +400,16 @@ Does not exist yet:
 - **An estimate from tests and everyday meals together.**
 - **How much a loosely known correction factor widens the band,** and what holds while none has been measured. The band still has to show with no round run.
 
+Unsettled: a temporary basal rate, and the terms marked (c) below.
+
 ### (d1) The overnight correction round (#225)
 Depends on: (b), for the offer, the night and two counted Test nights; and now.md.
 
 Does not exist yet:
-- **The pump's low-alert setting,** on or off and its level. The app asks for it only while it uploads to Tandem Source. It has to be read fresh at the offer and at Start.
+- **The pump's low-alert setting,** on or off and its level. The app asks for it only while it uploads to Tandem Source. It has to be read fresh at the offer, at Start, and through steps 1 and 2.
 - **A round recorded from Control-IQ off but measured from its bolus,** with all insulin since, Control-IQ's included.
+
+Unsettled: a temporary basal rate, and the terms marked (d1) below.
 
 There already: the pump's own latest reading, for Low alert Unknown, and an estimate that counts this round's readings as a test's.
 
@@ -397,3 +424,16 @@ Does not exist yet:
 - **Leaving out a source that disagrees with the tests,** and taking it back. Today only a single reading can be marked as not counted.
 
 The estimate already holds weak readings to a quarter of a test and to no more than the tests together.
+
+### Unsettled, to set before building
+Each is for the package in brackets. None is to be guessed while building.
+- What a temporary basal rate does to a round (b, c, d1).
+- Not steady, and too many gaps, for a night (b, #223).
+- What counts as a small drift in a Test night (d1, #225), and whether a Test night from before a change of the overnight rate still counts toward the two (d1).
+- Not level, for an Overnight correction (d1) and at 3 hours for Carb ratio (c).
+- Bedtime with several Sleep schedules (b).
+- The weight of a Test night against Everyday nights (b).
+- How much the correction factor widens Carb ratio's band (c).
+- A round's own bolus canceled part way (c, d1).
+- How much a source has to disagree (d2, #222).
+- When glucose has settled, for After-test corrections (d2).
