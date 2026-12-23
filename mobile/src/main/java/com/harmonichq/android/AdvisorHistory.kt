@@ -28,6 +28,7 @@ import timber.log.Timber
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlin.math.roundToInt
 
 /**
  * The suggestions' inputs on the phone: the engine's store, each row dated by the connected pump's own record
@@ -47,7 +48,7 @@ object AdvisorHistory {
             SuggestionHistory.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, SuggestionLimits(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
         }.map { inputs ->
             val rejected = rejected(app, now, clock, now)
-            inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
+            inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.isOf(g.time, g.mgdl.roundToInt()) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
         }.onFailure { Timber.w("AdvisorHistory: %s", it.message) }
     } catch (e: Exception) {
         Timber.e(e, "AdvisorHistory: the history could not be read")
@@ -70,13 +71,23 @@ object AdvisorHistory {
         }
 
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */
-    fun wasRejected(app: Context, reading: Instant, clock: PumpClock, now: Instant): Boolean = rejected(app, reading, clock, now).any { it.near(reading) }
+    fun wasRejected(app: Context, reading: Instant, clock: PumpClock, now: Instant): Boolean =
+        rejected(app, reading, clock, now).any { it.isOf(reading, Feed.feed(app).since(reading.toEpochMilli()).firstOrNull()?.takeIf { r -> r.timeMs == reading.toEpochMilli() }?.mgdl) }
 
-    /** When each reading the pump rejected in the [SuggestionHistory.LOOKBACK] before [until], or since, can have been taken, whatever the phone's zone did since (#181): one that can be from two moments marks both. */
-    private fun rejected(app: Context, until: Instant, clock: PumpClock, now: Instant): List<Instant> {
+    /**
+     * A reading the pump rejected (#181). It marks every moment it can be from, whatever the phone's zone did
+     * since. The feed may also have kept it where [instant][PumpClock.instant] puts it: from before the phone's own
+     * clock was put right, or from an app that dated it so. Another reading can be there, so that one must have its value.
+     */
+    private class Rejected(val canBe: Set<Instant>, val kept: Instant, val mgdl: Int) {
+        fun isOf(time: Instant, value: Int?) = canBe.any { it.near(time) } || (value == mgdl && kept.near(time))
+    }
+
+    /** The readings the pump rejected in the [SuggestionHistory.LOOKBACK] before [until], or since. */
+    private fun rejected(app: Context, until: Instant, clock: PumpClock, now: Instant): List<Rejected> {
         val from = (until - SuggestionHistory.LOOKBACK - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
         val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(PumpForecastRecord.REJECTED), from)
-        return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::sensorTime).flatMap { clock.canBe(it, now) }
+        return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::rejection).map { (t, mgdl) -> Rejected(clock.canBe(t, now), clock.instant(t), mgdl) }
     }
 
     private fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= SAME_READING

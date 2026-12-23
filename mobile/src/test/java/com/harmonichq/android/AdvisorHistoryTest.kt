@@ -108,8 +108,9 @@ class AdvisorHistoryTest {
         item(sid, seq, 279, at, b)
     }
 
-    /** A reading the pump rejected: the sensor's time at 18. */
-    private fun rejected(sid: Int, seq: Long, sensor: Long) = ByteArray(26).let { b ->
+    /** A reading the pump rejected: its mg/dL at 16 and the sensor's time at 18. */
+    private fun rejected(sid: Int, seq: Long, sensor: Long, mgdl: Int = 0) = ByteArray(26).let { b ->
+        repeat(2) { b[16 + it] = (mgdl shr (8 * it)).toByte() }
         repeat(4) { b[18 + it] = (sensor shr (8 * it)).toByte() }
         item(sid, seq, 428, min(0), b)
     }
@@ -306,7 +307,33 @@ class AdvisorHistoryTest {
             assertEquals("$zone, asked again $askedAgain", 145, suggested(zone, askedAgain, copy = false).hundredths())
     }
 
-    /** The pump's clock was set an hour back or forward since: the record can be from either side, and the reading counts as rejected on both. */
+    /** The phone's own clock ran an hour ahead, and the feed kept the reading there: it is still the rejected one once the clock is right. */
+    @Test
+    fun aRejectedReadingKeptWhileThePhonesClockWasAheadIsStillRejected() {
+        val right = home(-70).measured(wall(min(-65)), min(-5)).let { (-45L..0 step 5).fold(it) { c, m -> c.measured(wall(min(m)), min(m)) } }
+        assertKeptIsRejected(sensor = -60, kept = 0, right)
+    }
+
+    /** The app before #181 kept a reading that arrived just after a move three hours early. */
+    @Test
+    fun aRejectedReadingKeptInTheWrongPlaceBeforeTheUpdateIsStillRejected() {
+        val moved = PumpClock.decode(ZoneId.of("Etc/GMT+5"), home(-185).encode()).let { (-175L..0 step 5).fold(it) { c, m -> c.measured(wall(min(m)), min(m)) } }
+        assertKeptIsRejected(sensor = -180, kept = -360, moved)
+    }
+
+    /** Only a reading of the rejected one's value counts as it there: another can have that place by right. */
+    private fun assertKeptIsRejected(sensor: Long, kept: Long, clock: PumpClock) {
+        nothingDelivered()
+        Glucose.fromPump(app, listOf(GlucoseReading(min(kept).toEpochMilli(), 200, null)))
+        keep(rejected(7, 503, wall(min(sensor)), mgdl = 150))
+        assertEquals(false, AdvisorHistory.wasRejected(app, min(kept), clock, now))
+        keep(rejected(7, 504, wall(min(sensor)), mgdl = 200))
+        assertEquals(true, AdvisorHistory.wasRejected(app, min(kept), clock, now))
+        val inputs = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true), clock)
+        assertEquals(listOf(false), inputs.getOrThrow().glucose.map { it.accepted })
+    }
+
+    /** The pump's clock was set an hour back since: the record can be from either side, and the reading counts as rejected on both. */
     @Test
     fun aRejectionThatCanBeOfTwoReadingsMarksBoth() {
         keep(rejected(7, 503, wall(min(-90))))

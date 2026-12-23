@@ -14,7 +14,7 @@ The store keeps the phone's wall clock with no offset, and the app reads it in t
 4. **What cannot be dated gives no suggestion**, with a reason. `docs/suggestions.md` lists each case.
 5. **What the pump recorded before the update is dated as it was before it**, and suggestions go on. It is read through the old drifts, in the zone the phone was in when the offset was first measured. A change of zone or daylight saving after that does not move it.
 6. **The store is written as before**, byte for byte. `StoredTimesTest` pins it.
-7. **A pump glucose reading and the pump's rejection of one are dated the same way** (added 2026-12-23), so a rejected reading does not count as good after a change. The reading takes one moment (`PumpClock.moments`). The rejection marks every moment it can be from (`PumpClock.canBe`): when the pump's clock was set near then, that can also mark a reading the pump accepted. Marking the newest one stops the suggestion. Marking an older one feeds the forecast the accepted value before it.
+7. **A pump glucose reading and the pump's rejection of one are dated the same way** (added 2026-12-23), so a rejected reading does not count as good after a change. The reading takes one moment (`PumpClock.moments`). The rejection marks every moment it can be from (`PumpClock.canBe`): when the pump's clock was set back near then, that is two, and one can be a reading the pump accepted. Marking the newest one stops the suggestion. Marking an older one feeds the forecast the accepted value before it, which can make a dose a little larger or smaller; missing the rejected one was judged worse. A reading the feed kept in the wrong place, before the phone's own clock was put right or by the app before this change, is marked there when it has the rejected one's value.
 
 ## Not chosen
 
@@ -48,4 +48,5 @@ These can still be misdated:
 * A pump clock set twice while the phone was away can leave a record up to 15 minutes too old, when no gap or step back in the pump's records shows it.
 * A record can be further off in two rarer cases. Both need the pump's records to be missing for as long as the clock was set back. In one, the clock is set back while the phone is away and then forward in several steps of 10 minutes or less. In the other, the phone is there, and the clock is set back and put right between two measurements: a bolus in those minutes is too old by the full amount.
 * A zone the phone was in only while the pump was out of reach is never seen, so carbs logged there can be misdated.
-* A glucose reading, or the pump's rejection of one, whose record was made after the pump's clock was set and arrives before the phone has measured it again. It is off by the amount the clock was set.
+* A glucose reading the pump recorded after its clock was set and before the phone measured it again. It is off by the amount the clock was set. Its rejection, once the clock is measured, marks both places.
+* A glucose reading from while the phone's own clock ran behind for longer than its error. The pump's copy is marked when rejected, and Dexcom Share's may not be.
