@@ -16,7 +16,7 @@ class TestNightsTest {
     @Test
     fun `one Test night alone is 34 percent either way, and four half that`() {
         val one = overnight(null, 1.0)
-        assertEquals("1 night", one.evidence)
+        assertEquals(1, one.readings)
         assertEquals(34.0, one.whole.range!!.margin!!, 1e-6)
         assertEquals(0.66 to 1.34, one.whole.range!!.let { it.lo to it.hi })
         assertEquals(17.0, overnight(null, 1.0, 1.0, 1.0, 1.0).whole.range!!.margin!!, 1e-6)
@@ -30,7 +30,7 @@ class TestNightsTest {
         assertEquals("history counts for (34 / 26)² nights", (0.75 + 0.93 * 1.74) / 2.74, after.whole.measured.single(), 0.01)
         assertTrue(overnight(everyday, 0.89).whole.range!!.margin!! < before.margin!!)
         assertTrue("a fifth off, they do not agree", after.whole.range!!.margin!! > before.margin!!)
-        assertEquals("4 nights", after.evidence)
+        assertEquals(4, after.readings)
         assertEquals(listOf("Test nights" to "0.75", "Everyday nights" to "0.93"), after.whole.sources.map { it.name to it.value })
         assertEquals(listOf(0.75, .80, .92, 1.07), after.whole.dots.sorted().map { Math.round(it * 100) / 100.0 })
     }
@@ -45,7 +45,7 @@ class TestNightsTest {
     fun `a Test night that history has as well counts once`() {
         val same = everyday.basal.parts.first().readings.first().at!!.toLocalDate()
         val s = overnight(everyday, nights = listOf(TuningReading(same.atTime(0, 0), 0.9)))
-        assertEquals("3 nights", s.evidence)
+        assertEquals(3, s.readings)
         assertEquals(2, s.whole.sources.last().readings.size)
     }
 

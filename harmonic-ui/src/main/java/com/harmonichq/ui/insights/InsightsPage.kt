@@ -17,9 +17,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +37,7 @@ import kotlinx.coroutines.delay
 import java.time.LocalDate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -59,8 +59,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.HarmonicButton
+import com.harmonichq.ui.components.TabSwitch
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.components.Working
 import com.harmonichq.ui.theme.HarmonicColors
@@ -78,15 +80,20 @@ private val OnAmber = Color(0xFF1F1608)
 /** The snooze bar, a step above the surface. */
 private val BarColor = Color(0xFF3A342F)
 
+/** Insights' own tabs. */
+enum class InsightsTab(val title: String) { Patterns("Patterns"), Tuning("Tuning") }
+
 /**
- * Insights: the change being watched as a card at the top (gone when nothing is watched); Tuning,
- * the three settings with their bands and their suggestions ([TuningSection]), whose title opens its page by
- * [onTuning] and whose rows open a setting's, with a suggestion chosen, by [onSetting]; Patterns, in the engine's order, the first open; then Previous and Snoozed, each shown
- * when it has something. Tapping a pattern opens it in its place and closes the one open; the open
- * card's chevron closes it. Swiping one, or a setting's suggestion, left snoozes it, and a bar above
- * the tab bar reads "Snoozed until" its date with Undo. Tapping the watched card calls [onWatched];
- * Previous and Snoozed call [onPrevious] and [onSnoozed]. Done on a setting's suggestion says that it
- * was programmed into the pump. What is done to a suggestion goes to whose it is, [tuning] or [link].
+ * Insights, in two tabs under its title, [tab] on screen and [onTab] called by a tap on the other. Tuning carries how many
+ * suggestions wait there and [reports], the rounds' reports he has not answered, while Patterns is on screen.
+ *
+ * Patterns has them in the engine's order, the first open. Tapping one opens it in its place and closes the one open; the
+ * open card's chevron closes it. Tuning has the change being watched, which calls [onWatched]; the three settings with their
+ * bands and suggestions ([TuningSection]), whose rows open a setting's page, with a suggestion chosen, by [onSetting]; then
+ * Previous, which calls [onPrevious]. Done on a setting's suggestion says that it was programmed into the pump.
+ *
+ * Swiping a pattern or a suggestion left snoozes it, and a bar above the tab bar reads "Snoozed until" its date with Undo.
+ * Each tab ends with its own Snoozed, which calls [onSnoozed]. What is done to a suggestion goes to whose it is, [tuning] or [link].
  *
  * It reads [link]'s last answers and asks for new ones each time it comes to the front; the last
  * answers stay on screen until new ones land. Tuning stands before there are any.
@@ -95,12 +102,14 @@ private val BarColor = Color(0xFF3A342F)
 fun InsightsPage(
     link: InsightsLink,
     tuning: TuningLink,
+    tab: InsightsTab,
+    onTab: (InsightsTab) -> Unit,
+    reports: Int,
     onSettings: () -> Unit,
     onWatched: () -> Unit,
-    onTuning: () -> Unit,
-    onSetting: (Setting, SettingSuggestion?) -> Unit = { _, _ -> },
-    onPrevious: () -> Unit = {},
-    onSnoozed: () -> Unit = {},
+    onSetting: (Setting, SettingSuggestion?) -> Unit,
+    onPrevious: () -> Unit,
+    onSnoozed: () -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(link, lifecycle) {
@@ -111,47 +120,66 @@ fun InsightsPage(
     // The pattern open, the first when he has opened nothing, or none once he closed it.
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var closed by rememberSaveable { mutableStateOf(false) }
+    // Each tab keeps its place.
+    val places = InsightsTab.entries.associateWith { key(it) { rememberLazyListState() } }
     val snoozed = snoozed(model, tuning.state)
+    val snoozedHere = snoozed.on(tab)
+    val working = model == null && link.updating
     WithUndo(link, tuning, snoozed) { snooze ->
         Column(Modifier.fillMaxSize()) {
             TopBar("Insights", onSettings, updating = model != null && link.updating)
-            val tuningSection = @Composable { TuningSection(settings, onTuning, onSetting, snooze, onDone = { done(it, link, tuning) }) }
-            if (model == null) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                    tuningSection()
-                    if (link.updating) Working(Modifier.padding(top = 68.dp))
-                }
+            Box(Modifier.padding(horizontal = 20.dp)) {
+                val waiting = settings.sumOf { it.suggestions.size } + reports
+                TabSwitch(
+                    InsightsTab.entries.map { it.title }, tab.ordinal,
+                    if (waiting > 0) mapOf(InsightsTab.Tuning.ordinal to Badge.Count(waiting)) else emptyMap(),
+                ) { onTab(InsightsTab.entries[it]) }
+            }
+            if (tab == InsightsTab.Patterns && working) {
+                Working(above = 48.dp)
                 return@Column
             }
-            val shown = model.patterns.map { it.subject }
-            val open = when {
-                closed -> null
-                opened in shown -> opened
-                else -> shown.firstOrNull()
-            }
-            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
-                model.watched?.let { w ->
-                    item(key = "watched") { WatchedCard(w, onWatched, Modifier.padding(top = 4.dp, bottom = 8.dp)) }
-                }
-                item(key = "tuning") { tuningSection() }
-                if (model.patterns.isNotEmpty()) item(key = "patterns") {
-                    SectionHeader("Patterns")
-                }
-                items(model.patterns, key = { it.subject }) { p ->
-                    SnoozeSwipe(onSnooze = { snooze(p) }) {
-                        if (p.subject == open) PatternCard(p) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
+            LazyColumn(Modifier.fillMaxSize().padding(horizontal = 20.dp), places.getValue(tab)) {
+                when (tab) {
+                    InsightsTab.Patterns -> {
+                        val patterns = model?.patterns.orEmpty()
+                        val shown = patterns.map { it.subject }
+                        val open = when {
+                            closed -> null
+                            opened in shown -> opened
+                            else -> shown.firstOrNull()
+                        }
+                        if (patterns.isEmpty()) item(key = "none") {
+                            Text(if (model == null) "No data" else "None", style = HarmonicType.Secondary, modifier = Modifier.padding(top = 16.dp))
+                        }
+                        items(patterns, key = { it.subject }) { p ->
+                            SnoozeSwipe(onSnooze = { snooze(p) }) {
+                                if (p.subject == open) PatternCard(p) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
+                            }
+                        }
+                    }
+                    InsightsTab.Tuning -> {
+                        model?.watched?.let { w ->
+                            item(key = "watched") { WatchedCard(w, onWatched, Modifier.padding(top = 8.dp, bottom = 4.dp)) }
+                        }
+                        item(key = "tuning") { TuningSection(settings, onSetting, snooze, onDone = { done(it, link, tuning) }) }
+                        if (working) item(key = "working") { Working(Modifier.padding(top = 68.dp)) }
                     }
                 }
-                if (model.previous.isNotEmpty() || snoozed.isNotEmpty()) item(key = "lists") {
+                val previous = model?.previous.orEmpty().takeIf { tab == InsightsTab.Tuning }.orEmpty()
+                if (previous.isNotEmpty() || snoozedHere.isNotEmpty()) item(key = "lists") {
                     HarmonicCard(Modifier.padding(top = 20.dp, bottom = 20.dp)) {
-                        if (model.previous.isNotEmpty()) CardRow("Previous", onPrevious, value = "${model.previous.size}")
-                        if (snoozed.isNotEmpty()) CardRow("Snoozed", onSnoozed, value = "${snoozed.size}", divider = model.previous.isNotEmpty())
+                        if (previous.isNotEmpty()) CardRow("Previous", onPrevious, value = "${previous.size}")
+                        if (snoozedHere.isNotEmpty()) CardRow("Snoozed", onSnoozed, value = "${snoozedHere.size}", divider = previous.isNotEmpty())
                     }
                 }
             }
         }
     }
 }
+
+/** Those set aside from [tab]: the settings' suggestions from Tuning, the rest from Patterns. */
+private fun List<SnoozedSuggestion>.on(tab: InsightsTab) = filter { (it.suggestion is SettingSuggestion) == (tab == InsightsTab.Tuning) }
 
 /**
  * [content] under the bar that says until when a suggestion was snoozed, with Undo, for a while after [content] snoozes one
@@ -308,18 +336,6 @@ private fun WatchedCard(w: WatchedChange, onClick: () -> Unit, modifier: Modifie
             Arrowed(w.before, w.after, w.decimals, w.units, 22.sp, 15.sp)
             Progress(w, Modifier.padding(top = 10.dp))
         }
-    }
-}
-
-/** A section's title over its rows, on the canvas; with [onClick] it opens the section's page, and says so with a chevron. */
-@Composable
-internal fun SectionHeader(title: String, onClick: (() -> Unit)? = null) {
-    Row(
-        (if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).fillMaxWidth().padding(top = 20.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(title, style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-        if (onClick != null) Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -516,11 +532,11 @@ fun PreviousPage(link: InsightsLink, onBack: () -> Unit) {
     }
 }
 
-/** Each snoozed suggestion with its Until date and Restore. Back once nothing is left. */
+/** Each suggestion snoozed from [tab], with its Until date and Restore. Back once nothing is left. */
 @Composable
-fun SnoozedPage(link: InsightsLink, tuning: TuningLink, onBack: () -> Unit) {
+fun SnoozedPage(link: InsightsLink, tuning: TuningLink, tab: InsightsTab, onBack: () -> Unit) {
     val model = link.answers?.let(InsightsModel::of)
-    val rows = snoozed(model, tuning.state)
+    val rows = snoozed(model, tuning.state).on(tab)
     val none = model != null && rows.isEmpty()
     LaunchedEffect(none) { if (none) onBack() }
     Column(Modifier.fillMaxSize()) {

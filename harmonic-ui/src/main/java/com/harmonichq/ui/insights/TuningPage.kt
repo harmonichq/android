@@ -118,18 +118,16 @@ private fun CardsPage(title: String, insights: InsightsLink, onBack: () -> Unit,
 // --- Insights -----------------------------------------------------------------
 
 /**
- * Tuning on Insights, laid out as Patterns under it: its title, which opens the Tuning page, then a row for each setting
- * with its range and band, which opens the setting's page. Under them a line for each suggestion, which opens that page with it chosen.
+ * The settings on Insights' Tuning tab: a row for each with its range and band, which opens the setting's page. Under them a
+ * line for each suggestion, which opens that page with it chosen.
  */
 @Composable
 internal fun TuningSection(
     settings: List<SettingTuning>,
-    onPage: () -> Unit,
     onSetting: (Setting, SettingSuggestion?) -> Unit,
     onSnooze: (SettingSuggestion) -> Unit,
     onDone: (SettingSuggestion) -> Unit,
 ) = Column {
-    SectionHeader("Tuning", onPage)
     settings.forEach { s ->
         SectionRow({ onSetting(s.setting, null) }) {
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -148,61 +146,6 @@ internal fun TuningSection(
                             PillButton("Done", { onDone(line) })
                         }
                     }
-                }
-            }
-        }
-    }
-}
-
-// --- Tuning -------------------------------------------------------------------
-
-/**
- * The Tuning page: a card for each setting, with its range against the pump's value and the first of what is
- * suggested. [starts] has Start test for each setting that has one.
- */
-@Composable
-fun TuningPage(insights: InsightsLink, tuning: TuningLink, starts: Map<Setting, RoundStart>, onSetting: (Setting) -> Unit, onBack: () -> Unit) {
-    val settings = tuning(insights.answers?.let(InsightsModel::of), tuning.state)
-    CardsPage("Tuning", insights, onBack) {
-        settings.forEach { SettingCard(it, starts[it.setting]) { onSetting(it.setting) } }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingCard(s: SettingTuning, start: RoundStart?, onClick: () -> Unit) {
-    HarmonicCard {
-        Column(Modifier.clickable(onClick = onClick).padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 14.dp)) {
-            Row(Modifier.heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Ends(Modifier.weight(1f), middle = true) {
-                    Text(s.setting.title, style = CardTitle)
-                    if (start != null) PillButton(START_TEST, start.open, enabled = start.enabled)
-                }
-                Next()
-            }
-            Ends {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Measured", style = Small, modifier = Modifier.alignByBaseline())
-                    val range = s.whole.range
-                    if (range == null) NoData(20.sp, Modifier.alignByBaseline()) else Figure(s.printed(range), s.units, 20.sp, Modifier.alignByBaseline())
-                }
-                s.evidence?.let { Text(it, style = Small, modifier = Modifier.align(Alignment.Bottom).padding(bottom = 3.dp)) }
-            }
-            Band(s.whole, 34.dp, Modifier.padding(top = 8.dp))
-            OnPump(s, s.whole, Modifier.align(Alignment.CenterHorizontally).padding(top = 4.dp))
-            s.suggestions.firstOrNull()?.let { first ->
-                Column(Modifier.padding(top = 8.dp)) { Rule() }
-                Ends(Modifier.padding(top = 8.dp), middle = true) {
-                    Text("Suggested", style = HarmonicType.Secondary.copy(color = HarmonicColors.Primary))
-                    val hours = s.suggestedHours
-                    val (value, after) = if (hours == null) format(first.suggested, s.decimals) to s.units else hours to (s.suggestions.size - 1).takeIf { it > 0 }?.let { "+$it" }
-                    Text(
-                        buildAnnotatedString {
-                            append(value)
-                            if (after != null) withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.Normal, color = HarmonicColors.Meta)) { append(" $after") }
-                        },
-                        style = HarmonicType.Body.copy(fontSize = if (hours == null) 20.sp else 17.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Primary),
-                    )
                 }
             }
         }

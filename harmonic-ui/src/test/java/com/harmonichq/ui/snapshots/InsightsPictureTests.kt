@@ -17,6 +17,7 @@ import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.insights.FakeInsights
 import com.harmonichq.ui.insights.FakeTuning
+import com.harmonichq.ui.insights.Guidance
 import com.harmonichq.ui.insights.InsightsAnswers
 import com.harmonichq.ui.insights.Made
 import com.harmonichq.ui.insights.RoundStart
@@ -29,6 +30,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalDate
 
 /**
  * Insights in every state the design lists, at the design's 360 x 780 dp, dark, each the size of
@@ -41,29 +43,34 @@ class InsightsPictureTests {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    /** The watched change, Tuning, then Patterns with the first open. */
+    /** Patterns, the first open, with nothing waiting on Tuning. */
     @Test fun insights_patternOpen() = insights(Made.patternFirst)
-    /** The lock's Insights: a line for each suggestion under its setting's band. */
-    @Test fun insights_severalSuggested() = insights(Made.severalMoves, tuning = Made.everySource)
+    /** The same with text at twice its size: both tabs' words and the count are whole. */
+    @Test fun insights_patternsLargeText() { RuntimeEnvironment.setFontScale(2f); insights(Made.severalMoves, tuning = Made.everySource) }
+    /** The Tuning tab's count while Patterns is on screen. */
+    @Test fun insights_patternsTuningWaits() = insights(Made.severalMoves, tuning = Made.everySource)
+    /** Patterns ends with its own Snoozed. */
+    @Test fun insights_patternsEnd() = insights(Made.withLists) { end() }
+    /** No patterns: None. */
+    @Test fun insights_noPatterns() = insights(Made.settingFirst.copy(guidance = Guidance(Made.settingFirst.guidance.candidates.filter { it.kind != "pattern" })))
+
+    /** Tuning: a line for each suggestion under its setting's band. */
+    @Test fun insights_severalSuggested() = tuning(Made.severalMoves, Made.everySource)
     /** A daytime basal suggestion is under Overnight basal by name, whose own band is the night's. */
-    @Test fun insights_daytimeBasal() = insights(Made.daytimeBasal)
+    @Test fun insights_daytimeBasal() = tuning(Made.daytimeBasal, Made.rounds())
     /** A setting's suggestion held part way over the Snooze reveal. */
-    @Test fun insights_settingSwiping() = insights(Made.settingFirst) {
+    @Test fun insights_settingSwiping() = tuning(Made.settingFirst, Made.rounds()) {
         rule.onNodeWithText("4 to 7:30 AM").performTouchInput { down(centerRight - Offset(20f, 0f)); moveBy(Offset(-300f, 0f)) }
     }
 
-    /** The Tuning page: several suggestions, one, and Start test. */
-    @Test fun insights_tuning() = tuning(Made.severalMoves, Made.everySource)
+    /** Tuning whole: the watched change over the settings. */
+    @Test fun insights_tuning() = tuning(Made.patternFirst, Made.rounds())
     /** Each part of the day has its own carb ratio: a line at the lowest and at the highest. */
     @Test fun insights_tuningTwoRatios() = tuning(Made.twoRatios, Made.rounds(Made.threeSegments))
-    /** No readings: the dotted line, the pump's value and No data. */
+    /** No readings: the dotted line and No data. */
     @Test fun insights_tuningNoReadings() = tuning(null, Made.noRounds)
     /** The pump's settings are not known: no line, and nothing suggested. */
     @Test fun insights_tuningPumpUnknown() = tuning(Made.bothSettings, Made.rounds(emptyList()))
-    /** A round runs, or its report is not answered: Start test is dark. */
-    @Test fun insights_tuningStartDark() = tuning(Made.patternFirst, Made.rounds(), RoundStart(enabled = false) {})
-    /** Before the carb-rise test is in the app there is no Start test. */
-    @Test fun insights_tuningNoStart() = tuning(Made.patternFirst, Made.rounds(), start = null)
     /** Text at twice its size: no value is split or cut. */
     @Test fun insights_tuningLargeText() { RuntimeEnvironment.setFontScale(2f); tuning(Made.settingFirst, Made.rounds()) }
 
@@ -101,16 +108,18 @@ class InsightsPictureTests {
     @Test fun insights_watchedChange() = insights(Made.patternFirst, watched = true)
     /** The watched change once the engine accepts End: End Trial at its foot. */
     @Test fun insights_watchedChangeCanEnd() = insights(Made.matured, watched = true)
-    /** Before the engine's first answers, while it works: Tuning over the ring and its words. */
+    /** Before the engine's first answers, while it works: the ring and its words. */
     @Test fun insights_noAnswersYet() = insights(null, updating = true)
-    /** No answers and nothing being worked out: Tuning alone. */
+    /** The same on Tuning: the settings over the ring. */
+    @Test fun insights_tuningNoAnswersYet() = insights(null, updating = true) { toTuning() }
+    /** No answers and nothing being worked out: No data. */
     @Test fun insights_empty() = insights(null)
     /** Older answers while newer ones are worked out: "Updating" beside the gear. */
     @Test fun insights_updating() = insights(Made.patternFirst, updating = true)
-    /** u3-more, first: the list ends with Previous and Snoozed. */
-    @Test fun insights_listEnd() = insights(Made.withLists) { end() }
+    /** Tuning ends with Previous and its own Snoozed. */
+    @Test fun insights_listEnd() = insights(Made.withLists, tuning = Made.correctionSuggested.run { copy(snoozes = mapOf(suggestions[0].subject to LocalDate.of(2026, 12, 31))) }) { toTuning(); end() }
     /** u3-more, second: every earlier Trial and its result. */
-    @Test fun insights_previous() = insights(Made.withLists) { end(); rule.onNodeWithText("Previous").performClick() }
+    @Test fun insights_previous() = insights(Made.withLists) { toTuning(); end("Previous"); rule.onNodeWithText("Previous").performClick() }
     /** u3-more, third: a snoozed suggestion with Until and Restore. */
     @Test fun insights_snoozed() = insights(Made.withLists) { end(); rule.onNodeWithText("Snoozed").performClick() }
     /** u3-more, fourth: a row held part way over the Snooze reveal. */
@@ -127,14 +136,15 @@ class InsightsPictureTests {
     }
 
     /** To the list's end. */
-    private fun end() = rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Snoozed"))
+    private fun end(last: String = "Snoozed") = rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(last))
 
-    private fun tuning(answers: InsightsAnswers?, state: TuningState, start: RoundStart? = RoundStart(enabled = true) {}) =
-        insights(answers, tuning = state, start = start) { rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick() }
+    private fun toTuning() = rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+
+    private fun tuning(answers: InsightsAnswers?, state: TuningState, then: () -> Unit = {}) = insights(answers, tuning = state) { toTuning(); then() }
 
     private fun setting(name: String, answers: InsightsAnswers?, state: TuningState, then: () -> Unit = {}) =
         insights(answers, tuning = state, start = RoundStart(enabled = true) {}) {
-            rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+            toTuning()
             rule.onNodeWithText(name).performScrollTo().performClick()
             then()
         }
@@ -149,6 +159,7 @@ class InsightsPictureTests {
             HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), insights = FakeInsights(answers).also { it.updating = updating }, tuning = FakeTuning(tuning), carbRiseTest = start)
         }
         rule.onNodeWithContentDescription("Insights").performClick()
+        if (watched) toTuning()
         if (watched) rule.onNodeWithContentDescription("Watched change").performClick()
         then()
         if (rule.mainClock.autoAdvance) rule.waitForIdle()

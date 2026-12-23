@@ -32,7 +32,7 @@ class CarbRatioPanelsTest {
 
     private fun text(words: String) = rule.onNodeWithText(words)
     private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
-    private fun toPage() { rule.toTuning(); text("Carb ratio").performScrollTo().performClick() }
+    private fun toPage() = rule.toPage("Carb ratio")
 
     @Test
     fun `Start test on its page opens the panel on the grams he keeps, and Start goes to Now`() {
@@ -60,9 +60,10 @@ class CarbRatioPanelsTest {
         val ratio = FakeCarbRatio(); val rounds = FakeRounds(); val night = FakeOvernight()
         rule.setContent { RatioWired(ratio, rounds, night) }
         rule.toTuning()
-        fun starts(lit: Boolean) = rule.onAllNodesWithText("Start test").apply {
-            assertCountEquals(2)
-            (0..1).forEach { i -> get(i).run { if (lit) assertIsEnabled() else assertIsNotEnabled() } }
+        fun starts(lit: Boolean) = listOf("Carb ratio", "Correction factor").forEach { setting ->
+            text(setting).performScrollTo().performClick()
+            text("Start test").performScrollTo().run { if (lit) assertIsEnabled() else assertIsNotEnabled() }
+            rule.onNodeWithContentDescription("Back").performClick()
         }
         starts(lit = true)
         ratio.state = ratio.state.copy(round = ratioLevel()); starts(lit = false)

@@ -41,21 +41,21 @@ class StartPanelTest {
     @Test
     fun `Start test opens the panel, and its Start goes to Now`() {
         val rounds = open(FakeRounds())
-        rule.toTuning()
+        rule.toPage()
         text("Start test").performScrollTo().performClick()
-        text("20 g").performClick()
+        rule.inPanel("20 g").performClick()
         text("Start").performClick()
         rule.waitForIdle()
         assertEquals(listOf("start 20"), rounds.asked)
         rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
-        rule.toTuning()
+        rule.onNodeWithContentDescription("Insights").performClick() // still on the page he left
         text("Start test").performScrollTo().assertIsNotEnabled()
     }
 
     @Test
     fun `Start is dark while something is in the way, or the pump has not said what is on board`() {
         val rounds = open(FakeRounds(RoundState(check = StartCheck(0.0, InTheWay.bloodSugar(64)))))
-        rule.toTuning()
+        rule.toPage()
         text("Start test").performScrollTo().performClick()
         text("Blood sugar").assertExists(); text("64").assertExists(); gone("On board")
         text("Start").assertIsNotEnabled()
