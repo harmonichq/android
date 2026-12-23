@@ -20,6 +20,7 @@ import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
 import com.harmonichq.ui.now.dip
 import com.harmonichq.ui.now.inRange
+import com.harmonichq.ui.now.lastRead
 import com.harmonichq.ui.now.needingCarbs
 import com.harmonichq.ui.now.noBolus
 import com.harmonichq.ui.now.pending
@@ -27,6 +28,8 @@ import com.harmonichq.ui.now.quiet
 import com.harmonichq.ui.now.rise
 import com.harmonichq.ui.now.suggested
 import com.harmonichq.ui.now.suggesting
+import com.harmonichq.ui.now.LockedNow
+import com.harmonichq.ui.now.opensForecast
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.settings.FakeSuggestions
 import com.harmonichq.ui.settings.SuggestionSettings
@@ -40,7 +43,7 @@ import java.io.File
 
 /**
  * The Forecast on Now (#166, #177) in every state docs/design/oref0-on-now.md locks, drawn by the app
- * itself: its row, its page, its line and Settings → Suggestions. Every value is made up but the three real cycles'.
+ * itself: Lowest, its page, its line and Settings → Suggestions. Every value is made up but the three real cycles'.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -54,18 +57,18 @@ class ForecastOnNowPictureTests {
     private val failed = ForecastNow.NoAnswer(NOW_MS - 3 * 60_000L, NOW_MS - 3 * 60_000L, "Could not read the pump's history")
     /** The basal of the lock's pictures: 0.30 U is half an hour of it. */
     private val on = connected().copy(basal = 0.60)
-    private val off = connected().copy(connected = false, onBoard = null, lastBolus = null, basal = null)
+    private val off = LockedNow.notConnectedPump
 
-    // The row on Now.
+    // Lowest on Now, or the word in its place, with the forecast off the chart.
     @Test fun now_noBolus() = picture(inRange())
     @Test fun now_working() = picture(inRange().copy(forecast = ForecastNow.Working))
     @Test fun now_paused_pumpNotConnected() = picture(inRange(), connected = false)
-    @Test fun now_paused_oldReading() = picture(inRange().copy(readings = day(142, lastAgoMin = 14)))
-    @Test fun now_paused_noReading() = picture(inRange().copy(readings = day(142, lastAgoMin = 52)))
-    @Test fun now_paused_bolusRunning() = picture(running)
+    @Test fun now_paused_oldReading() = picture(lastRead(14))
+    @Test fun now_paused_noReading() = picture(lastRead(52))
+    @Test fun now_bolusRunning() = picture(running)
     @Test fun now_noAnswer() = picture(inRange().copy(forecast = failed))
     @Test fun now_suggested() = picture(dose.copy(suggestion = suggested()))
-    /** Dismissed, or Boluses off in Settings: the amount, with no button. */
+    /** Dismissed, or Boluses off in Settings: no card. */
     @Test fun now_suggestedDismissed() = picture(dose)
     @Test fun now_bolusesOff() = picture(dose)
     @Test fun now_carbsNeeded() = picture(low.copy(carbsNeeded = carbsNeeded()))
@@ -89,17 +92,21 @@ class ForecastOnNowPictureTests {
     @Test fun forecast_3h_lowestByPumpsDot() = picture(inRange().copy(readings = day(128, Trend.FLAT), forecast = noBolus().copy(bloodSugar = 128, lowest = 124, lowestInMinutes = 35, line = bend(128, 124, at = 7, 129)), forecastOnChart = true))
     /** Low and rising: the label keeps clear of the times too. */
     @Test fun forecast_3h_lowestFirst_low() = picture(inRange().copy(readings = day(58), forecast = noBolus().copy(bloodSugar = 58, lowest = 60, lowestInMinutes = 5, line = rise(58, 84)), forecastOnChart = true))
-    /** On, with no answer: today's chart. */
+    /** On, with no answer. */
     @Test fun forecast_noAnswer() = picture(inRange().copy(forecast = failed, forecastOnChart = true))
     @Test fun forecast_suggested() = picture(dose.copy(suggestion = suggested(), forecastOnChart = true))
 
-    // The page behind the row and the cards.
+    // The page behind Lowest and the cards.
     @Test fun page_noBolus() = page(inRange())
     @Test fun page_suggested() = page(dose)
     @Test fun page_carbsNeeded() = page(low)
     @Test fun page_sleep() = page(inRange().copy(forecast = noBolus().copy(quiet = true)))
     @Test fun page_paused() = page(inRange(), connected = false)
-    @Test fun page_paused_bolusNotAnswered() = page(running.copy(bolus = running.bolus!!.copy(outcome = Outcome.NO_ANSWER, running = false)))
+    /** The page is open when the bolus turns out to have no answer. */
+    @Test fun page_paused_bolusNotAnswered() = picture(inRange()) { link ->
+        openPage()
+        link.state = running.copy(bolus = running.bolus!!.copy(outcome = Outcome.NO_ANSWER, running = false))
+    }
     @Test fun page_working() = page(inRange().copy(forecast = ForecastNow.Working))
     @Test fun page_noAnswer() = page(inRange().copy(forecast = failed))
     /** No short reason fits. */
@@ -113,8 +120,10 @@ class ForecastOnNowPictureTests {
 
     private val running get() = inRange().copy(bolus = CurrentBolus("b1", 450, 45, Outcome.SENT, running = true))
 
-    private fun page(state: NowState, connected: Boolean = true) = picture(state, connected) {
-        rule.onNodeWithText("Forecast").performClick()
+    private fun page(state: NowState, connected: Boolean = true) = picture(state, connected) { openPage() }
+
+    private fun openPage() {
+        rule.onNode(opensForecast).performClick()
         rule.mainClock.advanceTimeBy(1_000)
     }
 
@@ -130,12 +139,13 @@ class ForecastOnNowPictureTests {
         state: NowState,
         connected: Boolean = true,
         suggestions: FakeSuggestions? = null,
-        then: () -> Unit = {},
+        then: (FakeNow) -> Unit = {},
     ) {
         rule.mainClock.autoAdvance = false
-        rule.setContent { HarmonicApp(pump = FakePump(if (connected) on else off), now = FakeNow(state), suggestions = suggestions) }
+        val link = FakeNow(state)
+        rule.setContent { HarmonicApp(pump = FakePump(if (connected) on else off), now = link, suggestions = suggestions) }
         rule.mainClock.advanceTimeBy(500)
-        then()
+        then(link)
         rule.mainClock.advanceTimeBy(500)
         val name = Throwable().stackTrace.first { it.className == javaClass.name && it.methodName.contains('_') }.methodName
         val path = "src/test/snapshots/roborazzi/ForecastOnNowPictureTests/$name.png"

@@ -26,8 +26,8 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
 /**
- * Now's chart alone at a fixed size, drawing no forecast. Its picture was recorded from the chart as it
- * was before #177, so it must never be recorded again for a change to the forecast. Every value is made up.
+ * Now's chart alone at a fixed size, drawing no forecast: with Forecast on chart off, and on with no
+ * answer, where now stays at 60 % of the width (docs/design/now.md). Every value is made up.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -36,16 +36,16 @@ class ChartPictureTests {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    @Test fun switchOff() = chart(inRange())
-    @Test fun switchOnWithNoAnswer() = chart(inRange().copy(forecastOnChart = true, forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")))
+    @Test fun switchOff() = chart("chart_noForecast", inRange())
+    @Test fun switchOnWithNoAnswer() = chart("chart_noAnswer", inRange().copy(forecastOnChart = true, forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")))
 
-    private fun chart(state: NowState) {
+    private fun chart(name: String, state: NowState) {
         rule.setContent {
             HarmonicTheme {
-                Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { GlucoseChart(NowModel(state, connected()), 3, Modifier.size(320.dp, 280.dp)) }
+                Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { GlucoseChart(NowModel(state, connected()), 3, {}, Modifier.size(320.dp, 280.dp)) }
             }
         }
-        val path = "src/test/snapshots/roborazzi/ChartPictureTests/chart_noForecast.png"
+        val path = "src/test/snapshots/roborazzi/ChartPictureTests/$name.png"
         File(path).parentFile?.mkdirs()
         rule.picture(path)
     }

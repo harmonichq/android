@@ -9,9 +9,12 @@ import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
 import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.Standing
+import com.harmonichq.ui.now.BasalStep
+import com.harmonichq.ui.now.CarbsOnBoard
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.HarmonicAnswer
@@ -27,6 +30,7 @@ import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.models.ApiVersion
 import com.jwoglom.pumpx2.pump.messages.models.KnownApiVersion
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -54,13 +58,14 @@ class ControlX2NowTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     private var clockMs = 1_700_000_000_000L
     private val feed = FakeFeed()
-    private val boluses = MutableLiveData<List<HistoryLogItem>>()
+    private val history = MutableLiveData<List<HistoryLogItem>>()
     private var requests: BolusRequests? = null
     private val carbLog = mutableListOf<Pair<Long, Int>>()
     private var carbLogFails = false
 
     private var harmonic: suspend () -> Comparison = { answer }
     private var standing: Standing = Standing.None
+    private var carbsLeft: CarbsLeft? = null
     private var standingAsked = 0
     private val askedGrams = mutableListOf<Int>()
     private val kept = mutableListOf<JSONObject>()
@@ -69,10 +74,10 @@ class ControlX2NowTest {
     private var roundRuns = false
 
     private val now by lazy {
-        ControlX2Now(context, boluses, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
+        ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
             harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
-            roundRuns = { roundRuns })
+            roundRuns = { roundRuns }, carbsLeft = { carbsLeft })
     }
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and 0.60 U still needed, from 212 going down to 168, with 1.12 U acting and 12 g on board. */
@@ -98,10 +103,63 @@ class ControlX2NowTest {
     @Test
     fun theChartsDotsAreThePumpsBoluses() {
         now
-        boluses.value = listOf(bolusLog(500_000_000L, delivered = 3_200), bolusLog(500_003_600L, delivered = 0))
+        history.value = listOf(bolusLog(500_000_000L, delivered = 3_200), bolusLog(500_003_600L, delivered = 0))
+        await { now.state.bolusTimesMs.isNotEmpty() }
 
-        val at = pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(500_000_000L)).toEpochMilli()
-        assertEquals(listOf(at), now.state.bolusTimesMs)
+        assertEquals(listOf(at(500_000_000L)), now.state.bolusTimesMs)
+        assertEquals(emptyList<BasalStep>(), now.state.basal)
+    }
+
+    /** The pump writes its rate every five minutes, newest first here as ControlX2 hands them: Now gets a step where it changed, from the one running a day ago. */
+    @Test
+    fun theTracksBasalIsThePumpsRecordsAsSteps() {
+        val t = 500_100_000L
+        clockMs = at(t) + ControlX2Now.DAY_MS
+        now
+        history.value = listOf(t + 1_200 to 0, t + 900 to 0, t + 600 to 850, t + 300 to 850, t to 850, t - 300 to 1_400).map { (time, rate) -> basalLog(time, rate) } + bolusLog(t + 700, delivered = 3_200)
+        await { now.state.basal.isNotEmpty() }
+
+        assertEquals("a step at each change, and the latest record", listOf(BasalStep(at(t), 0.85), BasalStep(at(t + 900), 0.0), BasalStep(at(t + 1_200), 0.0)), now.state.basal)
+        assertEquals(listOf(at(t + 700)), now.state.bolusTimesMs)
+    }
+
+    /** The phone was away from the pump for three hours: the rate is not known from the last record before to the first after, though it is the same. */
+    @Test
+    fun aHoleInThePumpsRecordsIsNotFilledWithTheRateBefore() {
+        val t = 500_200_000L
+        clockMs = at(t) + 4 * 3_600_000L
+        now
+        val back = t + 600 + 3 * 3_600
+        history.value = listOf(t, t + 300, t + 600, back, back + 300, back + 1_200, back + 2_101).map { basalLog(it, 850) }
+        await { now.state.basal.isNotEmpty() }
+
+        assertEquals(
+            listOf(BasalStep(at(t), 0.85), BasalStep(at(t + 600), null), BasalStep(at(back), 0.85), BasalStep(at(back + 1_200), null), BasalStep(at(back + 2_101), 0.85)),
+            now.state.basal,
+        )
+    }
+
+    /** As the app sends them while he boluses for a meal with 12 g on board: the forecast waits, and the carbs do not. */
+    @Test
+    fun carbsOnBoardReachNowWhileABolusRunsAndWhileAPreBolusIsPending() {
+        val left = CarbsOnBoard(12, clockMs - 60_000)
+        carbsLeft = CarbsLeft(12.4, Instant.ofEpochMilli(clockMs - 60_000))
+        assertEquals(ForecastNow.Paused(ForecastNow.Cause.BolusRunning), standsAs(Standing.BolusRunning))
+        assertEquals(left, now.state.carbsOnBoard)
+
+        PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)
+        now.refresh()
+        assertEquals(ForecastNow.Working, now.state.forecast)
+        assertEquals("p1", now.state.preBolus?.id)
+        assertEquals(left, now.state.carbsOnBoard)
+    }
+
+    private fun at(pumpTimeSec: Long) = pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(pumpTimeSec)).toEpochMilli()
+
+    /** What is read off the main thread, then shown on it. */
+    private fun await(shown: () -> Boolean) {
+        val until = System.currentTimeMillis() + 5_000
+        while (!shown() && System.currentTimeMillis() < until) ShadowLooper.idleMainLooper()
     }
 
     @Test
@@ -109,9 +167,7 @@ class ControlX2NowTest {
         now
         feed.readings = listOf(GlucoseReading(clockMs - 3 * 60_000L, 142, Trend.FLAT))
         feed.changes.value = feed.readings.last()
-        // The day is read off the main thread, then shown on it.
-        val until = System.currentTimeMillis() + 5_000
-        while (now.state.readings.isEmpty() && System.currentTimeMillis() < until) ShadowLooper.idleMainLooper()
+        await { now.state.readings.isNotEmpty() }
 
         assertEquals(feed.readings, now.state.readings)
         assertEquals(clockMs - ControlX2Now.DAY_MS, feed.askedSince)
@@ -299,6 +355,14 @@ class ControlX2NowTest {
             BolusDeliveryHistoryLog.BolusSource.GUI, 0, delivered, 0, 0, 0, delivered,
         ),
     )
+
+    /** The pump's bytes: little-endian type, time and sequence number, then the rate it ran at 14. pumpX2 does not write this record as it reads it. */
+    private fun basalLog(pumpTimeSec: Long, milliunitsPerHour: Int) = HistoryLogItem(BasalDeliveryHistoryLog().apply {
+        val bytes = ByteArray(26)
+        fun put(i: Int, v: Long, n: Int) = repeat(n) { bytes[i + it] = (v shr (8 * it)).toByte() }
+        put(0, 279, 2); put(2, pumpTimeSec, 4); put(6, pumpTimeSec, 4); put(14, milliunitsPerHour.toLong(), 2); put(16, 850, 2)
+        parse(bytes)
+    })
 
     /** A pump that is not connected. */
     private object Pump : PumpLink {

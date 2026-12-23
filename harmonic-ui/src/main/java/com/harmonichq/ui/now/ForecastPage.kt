@@ -28,7 +28,7 @@ import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 
 /**
- * The Forecast page (#166, #177, docs/design/oref0-on-now.md), opened from its row on Now or a card's
+ * The Forecast page (#166, #177, docs/design/oref0-on-now.md), opened from Lowest on Now's chart or a card's
  * figures. Read only: the answer and a short reason, and what it used. Paused and
  * No answer give their cause, and nothing follows. It sends nothing, and has no button but Back.
  */

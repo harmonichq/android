@@ -10,5 +10,4 @@ internal object NowIcons {
     val Cross = HarmonicIcons.line("M6 6l12 12M18 6L6 18", width = 2.8f)
     val Ask = HarmonicIcons.line("M8.5 8.5a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3M12 18v.1", width = 2.8f)
     val Bang = HarmonicIcons.line("M12 5v9M12 18.5v.1", width = 2.8f)
-    val Unlink = HarmonicIcons.line("M9 7H7a5 5 0 0 0 0 10h2M15 7h2a5 5 0 0 1 4 8M8 12h3M4 3l16 18", width = 2f)
 }

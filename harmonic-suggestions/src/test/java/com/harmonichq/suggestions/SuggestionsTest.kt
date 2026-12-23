@@ -193,9 +193,11 @@ class SuggestionsTest {
         assertEquals(before, readings)
     }
 
-    /** The phone reads the inputs only when [Moment.clear]: whatever else stops a suggestion leaves them unread. */
+    /** The phone reads the inputs only when [Moment.heard]: a bolus and a pre-bolus stop a suggestion, and not carbs on board. */
     @Test fun aMomentIsClearWhenOnlyItsInputsAreLeft() {
         assertTrue(moment(inputs = null).clear)
+        assertTrue(moment(busy = true, preBolus = true, inputs = null).heard)
+        for (m in listOf(moment(connected = false), moment(lastBolus = LastBolus.Unknown), moment(unread = "x"))) assertFalse(m.heard)
         val stopped = listOf(
             moment(connected = false), moment(busy = true), moment(preBolus = true), moment(lastBolus = LastBolus.Unknown), moment(unread = "x"),
         )
@@ -595,6 +597,25 @@ class SuggestionsTest {
         }
         carbs = carbsFailed
         assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.FAILED, (carbsFailed as CarbsAnswer.NoAnswer).error), s.compare(moment(inputs = priced), 45))
+    }
+
+    /** With no forecast worked out, and never from a reading over ten minutes old, or in place of a figure that is newer. */
+    @Test fun carbsOnBoardWaitForNoBolus() {
+        val eaten = priced.copy(
+            glucose = (99 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) },
+            carbs = listOf(Carbs(now.minusSeconds(30), 20.0)),
+        )
+        val left = CarbsLeft(20.0, now.minusSeconds(60))
+        for (m in listOf(moment(busy = true, inputs = eaten), moment(preBolus = true, inputs = eaten))) {
+            val s = Suggestions(carbsNeeded = { error("no forecast is asked for") }, workOut = { _, _, _ -> error("no forecast is asked for") })
+            s.read(m)
+            assertEquals(left, s.carbsLeft)
+            s.read(moment(unread = "x", inputs = null))
+            assertEquals("the last one, with its reading's time", left, s.carbsLeft)
+        }
+        val old = Suggestions()
+        old.read(moment(inputs = eaten.copy(glucose = eaten.glucose.filter { it.time < now.minusSeconds(600) })))
+        assertNull(old.carbsLeft)
     }
 
     /** With the rules themselves: the figures are the bolus rule's own, and 20 g eaten before the last level hour are still on board. */

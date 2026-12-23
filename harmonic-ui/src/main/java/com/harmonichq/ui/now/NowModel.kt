@@ -2,14 +2,12 @@ package com.harmonichq.ui.now
 
 import androidx.compose.runtime.SnapshotMutationPolicy
 import androidx.compose.ui.graphics.Color
-import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.theme.CardPalette
-import com.harmonichq.ui.theme.HarmonicColors
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
@@ -98,35 +96,54 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     }
 
     /**
-     * The one thing under the insulin row: the pending pre-bolus's card, else Carbs needed's or the
-     * suggestion's, else the Forecast row. Neither card stands without the pump or on an old reading;
-     * a bolus in progress takes the suggestion's away, and leaves Carbs needed.
+     * The bolus going out, or not answered, on the card. Only with the pump connected: without it, what the
+     * bolus is doing is not known. A cancel with no answer leaves that unknown too.
      */
-    val under: Under = run {
-        val current = pump.connected && level != Level.Old && level != Level.None
-        when {
-            state.preBolus != null -> Under.Pending(state.preBolus)
-            current && state.carbsNeeded != null -> Under.Carbs(state.carbsNeeded)
-            current && offer == Offer.Bolus && state.suggestion != null -> Under.Suggested(state.suggestion)
-            else -> Under.Row(forecast)
+    private val goingOut: Part.GoingOut? = state.bolus?.takeIf { pump.connected }?.let {
+        when (offer) {
+            Offer.Bolus -> null
+            Offer.Sending -> Part.GoingOut(it.hundredths, Going.Sending)
+            Offer.Canceling -> Part.GoingOut(it.hundredths, Going.Canceling)
+            Offer.CheckAgain -> Part.GoingOut(it.hundredths, Going.NoAnswer)
+            Offer.CancelBolus -> Part.GoingOut(it.hundredths, if (it.outcome == Outcome.CANCEL_NO_ANSWER) Going.NoAnswer else Going.Delivering)
         }
     }
+
+    /**
+     * The card's parts, top to bottom (docs/design/now.md): what is asked of him, then what is under way. With
+     * none, there is no card. Carbs needed is always first, whatever else is there; a
+     * suggestion stands alone. Neither stands without the pump or on an old reading.
+     */
+    val card: List<Part> = run {
+        val current = pump.connected && level != Level.Old && level != Level.None
+        val carbs = state.carbsNeeded?.takeIf { current }?.let(Part::Carbs)
+        val preBolus = state.preBolus?.let(Part::Pending)
+        val suggested = state.suggestion?.takeIf { current && offer == Offer.Bolus && carbs == null && preBolus == null }?.let(Part::Suggested)
+        listOfNotNull(carbs, preBolus, suggested, goingOut)
+    }
+
+    /** What stands where Lowest does on the chart: with no forecast to give one, a word for why, or a turning ring. */
+    val ahead: Ahead? = when (forecast) {
+        is ForecastNow.Answer -> forecast.lowest?.let(Ahead::Lowest)
+        is ForecastNow.NoAnswer -> Ahead.None("No answer")
+        is ForecastNow.Paused -> Ahead.None(
+            when (forecast.cause) {
+                ForecastNow.Cause.PumpNotConnected -> "No answer"
+                ForecastNow.Cause.NoReading -> "No reading"
+                else -> "Paused"
+            },
+        )
+        ForecastNow.Working -> if (state.preBolus != null) Ahead.None("Paused") else Ahead.Working
+    }
+
+    /** Carbs on board, grams. Nothing that pauses the forecast hides them; they go once their reading has turned old. */
+    val carbsOnBoard: Int? = state.carbsOnBoard?.takeIf { state.nowMs - it.readingMs <= OLD_AFTER_MS }?.grams
 
     /** The answer whose line the chart draws: while Forecast on chart is on and one stands. */
     val onChart: ForecastNow.Answer? = (forecast as? ForecastNow.Answer)?.takeIf { state.forecastOnChart && !it.line.isNullOrEmpty() }
 
     /** Whole minutes since the pending pre-bolus was sent. */
     val preBolusMinutes: Long = state.preBolus?.let { maxOf(0L, (state.nowMs - it.sentMs) / 60_000) } ?: 0
-
-    /** The middle cell: the bolus in progress, or the last bolus while it still counts. */
-    val bolusCell: Cell? = when (offer) {
-        Offer.CancelBolus -> Cell("Bolus sent", hundredths(state.bolus!!.hundredths), "U")
-        Offer.CheckAgain -> Cell("No answer", hundredths(state.bolus!!.hundredths), "U", HarmonicColors.Amber)
-        Offer.Sending -> Cell(Wait.Sending.word, hundredths(state.bolus!!.hundredths), "U")
-        Offer.Canceling -> Cell(Wait.Canceling.word, hundredths(state.bolus!!.hundredths), "U")
-        Offer.Bolus -> pump.lastBolus?.takeIf { (pump.onBoard ?: 0.0) >= 0.05 && state.nowMs - it.timeMs <= BOLUS_FOR_MS }
-            ?.let { Cell("Bolus ${ago(state.nowMs - it.timeMs)} ago", thousandths(it.milliunits), "U") }
-    }
 
     /**
      * What Now draws by: everything but the clock, and what the clock changes. The chart moves
@@ -135,7 +152,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     private val drawn: List<Any?>
         get() = listOf(
             state.copy(nowMs = 0), pump, state.nowMs / 60_000,
-            latest, level, ageMinutes, preBolusMinutes, bolusCell, forecast,
+            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard,
             state.readings.count { it.timeMs <= state.nowMs }, state.bolusTimesMs.count { it <= state.nowMs },
         )
 
@@ -150,8 +167,6 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
         const val NONE_AFTER_MS = 30 * 60_000L
         /** A reading under this, mg/dL, is low. */
         const val LOW_UNDER = 70
-        /** The last bolus shows for five hours, as on the watch. */
-        const val BOLUS_FOR_MS = 5 * 60 * 60_000L
         /** A reading stamped a little ahead of the phone's clock still counts. */
         private const val FUTURE_SLACK_MS = 60_000L
 
@@ -193,20 +208,35 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
 
         fun at(ms: Long, state: NowState): String = clock.format(Instant.ofEpochMilli(ms).atZone(state.zone))
 
-        /** "2:15 PM", as the pre-bolus card and the Finish recap give its time. */
+        /** "2:15 PM", as the Finish recap gives the pre-bolus's time and the Forecast page its own. */
         private val clock12: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US)
 
         fun at12(ms: Long, state: NowState): String = clock12.format(Instant.ofEpochMilli(ms).atZone(state.zone))
     }
 }
 
-/** What stands under the insulin row on Now. */
-internal sealed interface Under {
-    data class Pending(val preBolus: PreBolus) : Under
-    data class Carbs(val carbs: CarbsNeeded) : Under
-    data class Suggested(val suggestion: Suggestion) : Under
-    data class Row(val forecast: ForecastNow) : Under
+/** One part of the card on Now. */
+internal sealed interface Part {
+    data class Carbs(val carbs: CarbsNeeded) : Part
+    data class Pending(val preBolus: PreBolus) : Part
+    data class Suggested(val suggestion: Suggestion) : Part
+    data class GoingOut(val hundredths: Int, val going: Going) : Part
 }
 
-/** One cell of the insulin row. */
-internal data class Cell(val label: String, val value: String, val unit: String, val labelColor: Color = HarmonicColors.Meta)
+/** What a bolus going out is doing, in the card's words. "Delivering" is the pump's own for it. */
+internal enum class Going(val word: String) {
+    Sending(Wait.Sending.word),
+    Delivering("Delivering"),
+    Canceling(Wait.Canceling.word),
+    NoAnswer("No answer"),
+}
+
+/** What stands where Lowest does on the chart. Each opens the Forecast page. */
+internal sealed interface Ahead {
+    /** The lowest point of the forecast, mg/dL. */
+    data class Lowest(val mgdl: Int) : Ahead
+    /** No forecast stands, for [word]. */
+    data class None(val word: String) : Ahead
+    /** A first answer is being worked out. */
+    data object Working : Ahead
+}

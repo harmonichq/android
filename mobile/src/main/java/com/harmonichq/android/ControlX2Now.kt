@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.LiveData
+import androidx.lifecycle.asFlow
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.BolusRequests
@@ -15,12 +16,16 @@ import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
+import com.harmonichq.ui.now.BasalStep
+import com.harmonichq.ui.now.CarbsOnBoard
 import com.harmonichq.ui.now.ForecastNow
+import com.harmonichq.ui.now.GAP_MS
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.PreBolus
@@ -31,10 +36,13 @@ import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.DataStore
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -47,21 +55,22 @@ import kotlin.math.roundToInt
  * recreated activity keep the readings and the requests under way.
  *
  * What the pump reports, and its connection, are the Devices tab's link's
- * ([ControlX2PumpLink]); Now reads them there. The chart's bolus dots are the pump's bolus
- * history ([boluses]), automatic ones included. Glucose is Dexcom Share's ([feed]); every
+ * ([ControlX2PumpLink]); Now reads them there. The chart's bolus dots, automatic ones included, and its
+ * basal are the pump's history ([history]). Glucose is Dexcom Share's ([feed]); every
  * bolus, check and cancel goes through [BolusRequests]; carbs logged without a bolus go in
  * Harmonic's carb log ([carbLog], the engine's store on the phone); and quotes are
  * ControlX2's calculator's ([ControlX2Quotes]). A pre-bolus and its Finish are kept by
  * [preBoluses], the one the watch shares ([HarmonicPreBolus]), once the pump takes them. The
  * Bolus panel's compare step asks for Harmonic's own figure through [harmonic] ([HarmonicSuggestions.compare]), and
  * each bolus the panel sends keeps that whole answer, the pump's quote and the typed dose in the
- * suggestions' record ([keep], #123). What was last worked out, for the Forecast row and page, is [standing] (#166).
+ * suggestions' record ([keep], #123). What was last worked out, for Lowest and the Forecast page, is [standing] (#166),
+ * and carbs on board, which no bolus pauses, are [carbsLeft].
  *
  * Build it on the main thread.
  */
 class ControlX2Now(
     private val context: Context,
-    boluses: LiveData<List<HistoryLogItem>>,
+    history: LiveData<List<HistoryLogItem>>,
     quotes: BolusQuotes,
     private val feed: GlucoseFeed = Glucose.feed(context),
     private val requests: () -> BolusRequests? = { HarmonicBolus.requests(context) },
@@ -73,12 +82,21 @@ class ControlX2Now(
     private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
     private val roundRuns: () -> Boolean = { CarbRiseTest.of(context).pausesBoluses },
+    private val carbsLeft: () -> CarbsLeft? = { HarmonicSuggestions.carbsLeft },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
         private set
 
     init {
-        boluses.observeForever { items -> state = state.copy(bolusTimesMs = items.orEmpty().mapNotNull(::bolusTimeMs)) }
+        scope.launch {
+            history.asFlow().collectLatest { items ->
+                val (boluses, basal) = withContext(Dispatchers.IO) {
+                    val logs = items.mapNotNull { runCatching { it.parse() }.getOrNull() }
+                    logs.mapNotNull(::bolusTimeMs) to basal(logs)
+                }
+                state = state.copy(bolusTimesMs = boluses, basal = basal)
+            }
+        }
         scope.launch {
             feed.changes.collect {
                 val readings = withContext(Dispatchers.IO) { feed.since(clockMs() - DAY_MS) }
@@ -102,6 +120,7 @@ class ControlX2Now(
                 // No amount of a bolus shows while a tuning round runs.
                 if (it is ForecastNow.Answer && it.suggested > 0 && roundRuns()) it.copy(suggested = 0) else it
             },
+            carbsOnBoard = carbsLeft()?.let { CarbsOnBoard(it.grams.roundToInt(), it.reading.toEpochMilli()) },
             forecastOnChart = settings.forecast,
             preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
             preBolusTarget = PreBolusTarget.of(context).target,
@@ -309,11 +328,23 @@ class ControlX2Now(
         refresh()
     }
 
-    private fun bolusTimeMs(item: HistoryLogItem): Long? {
-        val log = runCatching { item.parse() }.getOrNull() as? BolusDeliveryHistoryLog ?: return null
-        if (log.deliveredTotal <= 0) return null
-        return HarmonicData.pumpClock(context).instant(log.pumpTimeSec).toEpochMilli()
+    private fun bolusTimeMs(log: HistoryLog): Long? = log.takeIf { it is BolusDeliveryHistoryLog && it.deliveredTotal > 0 }?.let(::timeMs)
+
+    /**
+     * The rates the pump ran, from the one running a day ago. It records one every five minutes: this keeps a step
+     * where the rate changed, an unknown one from the last record before a hole, and the latest record.
+     */
+    private fun basal(logs: List<HistoryLog>): List<BasalStep> {
+        val steps = logs.filterIsInstance<BasalDeliveryHistoryLog>().map { BasalStep(timeMs(it), it.commandedRate / 1000.0) }.sortedBy { it.timeMs }
+        val dayAgo = clockMs() - DAY_MS
+        val day = steps.drop(maxOf(0, steps.indexOfLast { it.timeMs <= dayAgo }))
+        val holes = day.zipWithNext { a, b -> if (b.timeMs - a.timeMs > GAP_MS) listOf(BasalStep(a.timeMs, null), b) else listOf(b) }
+        val known = (day.take(1) + holes.flatten())
+            .fold(mutableListOf<BasalStep>()) { kept, step -> kept.apply { if (isEmpty() || last().unitsPerHour != step.unitsPerHour) add(step) } }
+        return if (known.lastOrNull() == day.lastOrNull()) known else known + day.last()
     }
+
+    private fun timeMs(log: HistoryLog) = HarmonicData.pumpClock(context).instant(log.pumpTimeSec).toEpochMilli()
 
     companion object {
         private var instance: ControlX2Now? = null
@@ -322,15 +353,16 @@ class ControlX2Now(
         fun of(make: () -> ControlX2Now): ControlX2Now = instance ?: make().also { instance = it }
 
         /** The process's one Now, with quotes from ControlX2's calculator over [ds] and ControlX2's message bus. */
-        fun of(context: Context, ds: DataStore, boluses: LiveData<List<HistoryLogItem>>) = of {
+        fun of(context: Context, ds: DataStore, history: LiveData<List<HistoryLogItem>>) = of {
             val app = context.applicationContext
-            ControlX2Now(app, boluses, ControlX2Quotes(ds, pumpCommands(app)), preBoluses = HarmonicPreBolus.of(app))
+            ControlX2Now(app, history, ControlX2Quotes(ds, pumpCommands(app)), preBoluses = HarmonicPreBolus.of(app))
         }
 
         const val DAY_MS = 24 * 60 * 60_000L
         /** Harmonic's answers kept for the compare step: enough for the openings of one bolus. */
         private const val KEEP_ANSWERS = 8
-        /** Enough of the pump's bolus history for a day's chart, automatic boluses included. */
-        const val BOLUSES = 80
+        /** What Now reads of the pump's history, and enough of it for a day's chart: basal every five minutes, and the boluses, automatic ones included. */
+        val HISTORY = listOf(BolusDeliveryHistoryLog::class.java, BasalDeliveryHistoryLog::class.java)
+        const val HISTORY_ITEMS = 400
     }
 }

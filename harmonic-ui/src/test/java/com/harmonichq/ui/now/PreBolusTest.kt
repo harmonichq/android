@@ -120,8 +120,9 @@ class PreBolusTest {
     @Test
     fun aPendingPreBolusShowsItsCardAndBolusReadsFinish() {
         open(inRange().copy(preBolus = pending()))
-        rule.onNodeWithText("Pre-bolus · 3.08 U · 2:15 PM").assertIsDisplayed()
-        rule.onNodeWithText("15 min").assertIsDisplayed()
+        rule.onNodeWithText("Pre-bolus").assertIsDisplayed()
+        rule.onNodeWithText("3.08 U").assertIsDisplayed()
+        rule.onNodeWithText("Sent 15 min ago").assertIsDisplayed()
         rule.onNodeWithText("Bolus").assertDoesNotExist()
         rule.onNodeWithText("Finish").performClick()
         // The switch is not offered while one is pending.

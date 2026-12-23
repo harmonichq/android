@@ -29,6 +29,7 @@ import com.harmonichq.glucose.Glucose as Feed
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.suggestions.CarbsAnswer
 import com.harmonichq.suggestions.CarbsChange
+import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.CarbsLive
 import com.harmonichq.suggestions.CarbsRequired
 import com.harmonichq.suggestions.Change
@@ -114,6 +115,9 @@ object HarmonicSuggestions {
     /** Carbs needed as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
     val shownCarbs: CarbsNeeded? get() = drawnCarbs?.takeIf { suggestions.good(outside.now()) }
     private var drawnCarbs by mutableStateOf<CarbsNeeded?>(null)
+
+    /** Carbs on board as last worked out, whatever has paused the forecast, with the time of its reading. */
+    val carbsLeft: CarbsLeft? get() = suggestions.carbsLeft
 
     private val lock = Mutex()
     private var scope: CoroutineScope? = null
@@ -389,8 +393,8 @@ object HarmonicSuggestions {
             bolusesStarted = startsBefore,
             onBoard = onBoardSince(asked),
         ).let { m ->
-            // The store is read only when its inputs would be used.
-            if (!m.clear || clock == null) return@let m
+            // The store is read only when its inputs would be used: a bolus or a pre-bolus stops the forecast, and not carbs on board.
+            if (!m.heard || clock == null) return@let m
             withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }
                 .fold({ m.copy(inputs = it) }, { m.copy(unread = it.message ?: NO_HISTORY) })
         }

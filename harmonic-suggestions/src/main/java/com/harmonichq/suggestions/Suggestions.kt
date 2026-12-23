@@ -32,8 +32,11 @@ data class Moment(
     /** The pump's own On board figure, in units, asked at this reading; null when it did not answer. */
     val onBoard: Double? = null,
 ) {
-    /** Nothing but [inputs] stops an answer, so they are read only then. */
-    val clear: Boolean get() = pumpConnected && !bolusBusy && !preBolus && lastBolus != LastBolus.Unknown && unread == null
+    /** The pump has said all that [inputs] are read with: they are read only then. */
+    val heard: Boolean get() = pumpConnected && lastBolus != LastBolus.Unknown && unread == null
+
+    /** Nothing but [inputs] stops an answer. */
+    val clear: Boolean get() = heard && !bolusBusy && !preBolus
 }
 
 /** The pump's answer, at this reading, about its last bolus. */
@@ -109,6 +112,9 @@ sealed interface Standing {
  */
 data class Reading(val bolus: Change, val carbs: CarbsChange, val forecast: ForecastAnswer? = null)
 
+/** The [grams] of carbs still to absorb, worked out from the readings to [reading]. */
+data class CarbsLeft(val grams: Double, val reading: Instant)
+
 /** What the Bolus panel's compare step gets from [Suggestions.compare]. */
 sealed interface Comparison {
     /**
@@ -157,6 +163,9 @@ sealed interface Change {
  * comes back dismissed, and a run goes on at a reading with one missed before it. Between readings [look] asks for
  * [standing], once [wanted], and brings a Carbs needed still up into line with it.
  *
+ * Carbs on board ([carbsLeft]) are worked out at each reading and look too, and wait for no bolus or
+ * pre-bolus: they need no forecast. A bolus still being delivered is not in them until the pump reports it.
+ *
  * The caller asks one thing at a time, except [bolusStarted], which may come from another thread
  * while [read] works a reading out.
  */
@@ -176,6 +185,10 @@ class Suggestions(
 
     /** Carbs needed while readings ask for carbs, dismissed or not. */
     @Volatile var carbs: CarbsLive? = null
+        private set
+
+    /** Carbs on board as last worked out. It is no better than its reading: how old that may be is the caller's to say. */
+    @Volatile var carbsLeft: CarbsLeft? = null
         private set
 
     /** Counts boluses started, so an answer worked out while one started is thrown away. */
@@ -208,7 +221,9 @@ class Suggestions(
     fun read(moment: Moment): Reading {
         val started = bolusStarts.get()
         val said = say(moment)
+        val left = carbsLeft(moment)
         return synchronized(this) {
+            carbsLeft = left ?: carbsLeft
             taken = null
             val answered = said as? Standing.Answered
             val before = lapsed ?: reading?.let { Lapsed(live?.runId, carbs?.runId, it) }
@@ -246,7 +261,9 @@ class Suggestions(
         fun gaveWay() = bolusStarts.get() != started || standing is Standing.Answered || standing is Standing.Failed
         if (gaveWay()) return CarbsChange.Nothing
         val said = say(moment)
+        val left = carbsLeft(moment)
         return synchronized(this) {
+            carbsLeft = left ?: carbsLeft
             if (gaveWay()) return CarbsChange.Nothing
             standing = said
             val up = carbs
@@ -262,6 +279,13 @@ class Suggestions(
         val inputs = m.inputs
         if (!m.clear || inputs == null) return Standing.Failed(m.now, m.unread ?: NO_HISTORY)
         return workedOut(m, inputs) ?: Standing.Failed(m.now, NO_READING)
+    }
+
+    /** Carbs on board at [m]; null when they cannot be worked out, or the newest reading they count is over [goodFor] old. */
+    private fun carbsLeft(m: Moment): CarbsLeft? {
+        val inputs = m.inputs?.takeIf { m.heard }?.counting(m.lastBolus) ?: return null
+        val newest = inputs.glucose.filter { it.accepted }.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor } ?: return null
+        return runCatching { CarbsOnBoard.of(inputs) }.getOrNull()?.let { CarbsLeft(it, newest) }
     }
 
     /** Carbs needed and the bolus from [inputs], with the pump's last bolus counted; null with no reading in the last [goodFor]. */
