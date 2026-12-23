@@ -131,8 +131,8 @@ private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
     val model = panels.model
     val undoes = model.undoes(panels)
     val cancels = model.offer == Offer.CancelBolus || model.offer == Offer.Canceling
-    // Any that comes or goes, Cancel bolus and the bar can move the others.
-    val settled = settled(Triple(model.card.map { it::class }, cancels, undoes))
+    // Any that comes or goes, Cancel bolus and the bar can move the others, and all slide away as the list closes.
+    val settled = settled(listOf(model.card.map { it.read }, cancels, undoes, panels.step === Step.Queue))
     Column(settled.watches, verticalArrangement = Arrangement.spacedBy(CARD_GAP)) {
         for (part in model.card) {
             Column(Modifier.fillMaxWidth().background(HarmonicColors.Rail, RoundedCornerShape(16.dp))) {

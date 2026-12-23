@@ -23,6 +23,7 @@ This document summarizes the structure, design, and common workflows inside the 
 - Command-line builds:
   - `./gradlew :mobile:assembleDebug` produces an installable debug APK.
   - `./gradlew :mobile:installDebug` deploys directly to a connected device over ADB.
+  - After each install or update of a release build over ADB, run `adb shell cmd package compile -m speed -f com.harmonichq.android`. ADB leaves the app uncompiled, and until Android compiles it its screens draw less smoothly (#157).
   - `./gradlew :shared:lintDebug` runs lint on the shared code; `:mobile:lintDebug` catches Compose/manifest issues in the app.
   - `./gradlew :<module>:testDebugUnitTest --tests '*SomeTest'` runs the tests a change touches, while you work on it.
   - `./gradlew :mobile:connectedDebugAndroidTest` runs instrumentation tests; requires an attached device/emulator with the service enabled.

@@ -49,6 +49,12 @@ class OverviewPictureTests {
     /** Scrolled to Basal estimate and Climb by meal size, as o5-lower.png draws it on the left. */
     @Test fun overview_basalAndMeals() = overview(scrollTo = "Basal estimate")
 
+    /** The same, before the window's first basal estimate: the ring and its words in the chart's place (#158). */
+    @Test fun overview_basalWaiting() = overview(
+        scrollTo = "Basal estimate",
+        overview = FakeOverview(mapOf(Window.Days14 to MadeOverview.answer(Window.Days14).copy(basal = null))).apply { updating = true },
+    )
+
     /** Scrolled on to Insulin summary and Bolus review, as o5-lower.png draws it on the right. */
     @Test fun overview_insulin() = overview(scrollTo = "Insulin summary")
 
@@ -84,7 +90,7 @@ class OverviewPictureTests {
             rule.setContent {
                 HarmonicTheme {
                     Column(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
-                        Box(Modifier.weight(1f)) { OverviewPage(FakeOverview(), onSettings = {}, scroll = scroll) }
+                        Box(Modifier.weight(1f)) { OverviewPage(overview, onSettings = {}, scroll = scroll) }
                         BottomBar(selected = Tab.Overview, onSelect = {})
                     }
                 }

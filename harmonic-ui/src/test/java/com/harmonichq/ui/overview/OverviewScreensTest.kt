@@ -77,6 +77,22 @@ class OverviewScreensTest {
     }
 
     @Test
+    fun aBasalEstimateStillBeingWorkedOutIsNotNoData() {
+        val fourteen = MadeOverview.answer(Window.Days14)
+        val overview = FakeOverview(mapOf(Window.Days14 to fourteen.copy(basal = null))).apply { updating = true }
+        open(overview)
+        shows("Processing data")
+        hides("No data")
+        val below = rule.onNodeWithText("Climb by meal size").fetchSemanticsNode().positionInRoot
+        overview.answers[Window.Days14] = fourteen
+        hides("Processing data")
+        // The chart takes the mark's place: the card under it has not moved.
+        assertEquals(below, rule.onNodeWithText("Climb by meal size").fetchSemanticsNode().positionInRoot)
+        overview.answers[Window.Days14] = fourteen.copy(basal = emptyList())
+        shows("No data")
+    }
+
+    @Test
     fun switchingWindowsShowsThatWindowAtOnceWithoutAskingAgain() {
         val overview = FakeOverview()
         open(overview)

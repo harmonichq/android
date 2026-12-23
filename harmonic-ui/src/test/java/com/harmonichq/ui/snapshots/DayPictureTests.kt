@@ -4,12 +4,16 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.components.Tab
+import com.harmonichq.ui.day.DAY_BODY
 import com.harmonichq.ui.day.DayState
 import com.harmonichq.ui.day.FakeDay
 import com.harmonichq.ui.day.LOW_SAT
@@ -55,6 +59,11 @@ class DayPictureTests {
     @Test fun day_updating() = day(dayState(day = sunday(until = LocalTime.of(14, 27)))) { it.updating = true }
     /** Before the engine's first answers, while it works: the ring and its words under the title. */
     @Test fun day_waiting() = day(DayState(today = SUNDAY)) { it.updating = true }
+    /** Swiped to a day that is not worked out yet: its name at once, the ring and its words for its body (#153). */
+    @Test fun day_swipedWaiting() = day(dayState()) {
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipeRight(startX = width * 0.2f, endX = width * 0.9f) }
+        it.updating = true
+    }
     /** Every question answered: no Lows row and no count on the tab. */
     @Test fun day_answered() = day(dayState(prompts = listOf(LOW_SAT.copy(answer = "no"))))
     /** A low and a rise to answer: both rows, and the tab counts both. */
