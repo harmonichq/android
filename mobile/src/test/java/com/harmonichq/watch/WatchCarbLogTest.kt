@@ -1,36 +1,29 @@
 package com.harmonichq.watch
 
-import android.app.Application
-import androidx.test.core.app.ApplicationProvider
-import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.LoggedCarbs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.annotation.Config
 
-/** Carbs logged on the watch reach the carb log once each. Every value is made up. */
-@RunWith(AndroidJUnit4::class)
-@Config(sdk = [35])
+/** Carbs logged on the watch reach the carb log, which takes each once. Every value is made up. */
 class WatchCarbLogTest {
-    private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val taken = mutableListOf<LoggedCarbs>()
+    private var kept = emptyList<LoggedCarbs>()
+    private val handed = mutableListOf<List<LoggedCarbs>>()
     private var fails = false
-    private fun log() = WatchCarbLog(app, CoroutineScope(Dispatchers.Unconfined)) { if (fails) error("made up") else taken += it }
+    private val log = WatchCarbLog(CoroutineScope(Dispatchers.Unconfined), { kept }) { if (fails) error("made up") else handed += it }
 
-    @Test fun `an entry the carb log does not take is kept, across a restart, until it does`() {
-        val first = LoggedCarbs("k1", 1_800_000_000, 20)
-        val second = LoggedCarbs("k2", 1_800_000_060, 5)
+    @Test fun `every entry the bolus layer has kept is handed over, also after a failure`() {
+        log.copy()
+        assertEquals("nothing to log", emptyList<Any>(), handed)
+        val old = LoggedCarbs("k1", 1_800_000_000, 20)
+        val new = LoggedCarbs("k2", 1_800_600_000, 5)
+        kept = listOf(old)
         fails = true
-        log().add(first)
-        assertEquals(emptyList<LoggedCarbs>(), taken)
+        log.copy()
         fails = false
-        val restarted = log()
-        restarted.copy()
-        restarted.add(second)
-        restarted.copy()
-        assertEquals(listOf(first, second), taken)
+        kept = listOf(old, new)
+        log.copy()
+        assertEquals(listOf(listOf(old, new)), handed)
     }
 }

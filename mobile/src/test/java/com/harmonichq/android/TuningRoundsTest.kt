@@ -358,6 +358,34 @@ class TuningRoundsTest {
     }
 
     @Test
+    fun `carbs from the watch, put in the carb log later, change no round`() {
+        start()
+        now = present
+        val requests = HarmonicBolus.requests(app)!!
+        val eaten = Instant.ofEpochSecond(Instant.now().epochSecond)
+        runBlocking { requests.logCarbs("watch-1", eaten.epochSecond, 15) }
+        now = Instant.now() + Duration.ofSeconds(1)
+        answers(on = false)
+        follow()
+        val ended = rounds.record.value
+        assertEquals(CARBS, round.ending?.by)
+        val before = runBlocking { rounds.carbs(eaten - Duration.ofHours(1)) }
+        assertEquals(listOf(eaten), before)
+        log(eaten, 15.0, null)
+        log(eaten - Duration.ofDays(4), 20.0, null)
+        store("create table watch_carbs (request text primary key)")
+        store("insert into watch_carbs (request) values ('watch-1')")
+        follow()
+        assertEquals(ended, rounds.record.value)
+        assertEquals(before, runBlocking { rounds.carbs(eaten - Duration.ofHours(1)) })
+        store("delete from carb_entries")
+        assertEquals("taken out on Day", emptyList<Instant>(), runBlocking { rounds.carbs(eaten - Duration.ofHours(1)) })
+        later(5); start()
+        follow()
+        assertNotNull("one begun since goes on", rounds.record.value.running)
+    }
+
+    @Test
     fun `carbs eaten before it, or not eaten yet, do not end it`() {
         later(10); start()
         log(now - Duration.ofMinutes(5), 20.0, null)

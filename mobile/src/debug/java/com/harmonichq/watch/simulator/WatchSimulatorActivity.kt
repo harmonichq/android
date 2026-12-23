@@ -19,7 +19,8 @@ import java.util.Locale
  *   adb shell am start -n com.harmonichq.android/com.harmonichq.watch.simulator.WatchSimulatorActivity
  *
  * Add `--es asks bolus` or `--es asks carbs` to have a suggested bolus or Carbs needed, `--es asks nothing`
- * for neither, and `--ez stop true` to stop the link. The garmin repo's
+ * for neither, `--ei units 45` or `--ei grams 8` for another amount (units in hundredths), `--ez quiet true`
+ * for the pump's Sleep, and `--ez stop true` to stop the link. The garmin repo's
  * `tools/simulator-link.sh` does all of this.
  */
 class WatchSimulatorActivity : Activity() {
@@ -43,7 +44,11 @@ class WatchSimulatorActivity : Activity() {
         }
         setContentView(text)
         if (intent.getBooleanExtra("stop", false)) WatchSimulator.stop() else WatchSimulator.start(this)
-        intent.getStringExtra("asks")?.let { WatchSimulator.ask(MadeUpAdvice.Asks.valueOf(it.uppercase())) }
+        if (listOf("asks", "units", "grams", "quiet").any(intent::hasExtra)) WatchSimulator.ask(
+            intent.getStringExtra("asks")?.let { MadeUpAdvice.Asks.valueOf(it.uppercase()) },
+            intent.getIntExtra("units", 0).takeIf { it > 0 }, intent.getIntExtra("grams", 0).takeIf { it > 0 },
+            if (intent.hasExtra("quiet")) intent.getBooleanExtra("quiet", false) else null,
+        )
     }
 
     override fun onResume() {

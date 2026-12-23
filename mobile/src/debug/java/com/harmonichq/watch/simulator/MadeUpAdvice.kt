@@ -25,6 +25,10 @@ class MadeUpAdvice(private val pump: SimulatedPump, private val glucose: MadeUpG
 
     /** What is asked for from the next reading on. */
     @Volatile var asks = Asks.NOTHING
+    /** The suggested bolus, in hundredths of a unit. */
+    @Volatile var hundredths = 30
+    /** The grams of Carbs needed. */
+    @Volatile var grams = 5
 
     internal fun sources() = HarmonicSuggestions.Sources(
         feed = { glucose },
@@ -46,12 +50,12 @@ class MadeUpAdvice(private val pump: SimulatedPump, private val glucose: MadeUpG
         },
         carbsNeeded = { inputs ->
             if (asks != Asks.CARBS) CarbsAnswer.None(CARBS_ON_BOARD)
-            else line(inputs, 58.0).let { CarbsAnswer.Needed(5, 25, inputs.glucose.last().mgdl, CARBS_ON_BOARD, it, 70.0, 40.0, 10.0) }
+            else line(inputs, 58.0).let { CarbsAnswer.Needed(grams, 25, inputs.glucose.last().mgdl, CARBS_ON_BOARD, it, 70.0, 40.0, 10.0) }
         },
         workOut = { inputs, _, _ ->
             val lowest = when (asks) { Asks.NOTHING -> 112.0; Asks.BOLUS -> 142.0; Asks.CARBS -> 58.0 }
             val figures = Figures(lowest, 0.64, 0.3, line(inputs, lowest), inputs.glucose.last().mgdl, 110.0, 40.0, atMaxOnBoard = false, bolusWait = false)
-            if (asks == Asks.BOLUS) ForecastAnswer.Amount(30, figures) else ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures)
+            if (asks == Asks.BOLUS) ForecastAnswer.Amount(hundredths, figures) else ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures)
         },
         roundRuns = { false },
         carbWrites = MutableStateFlow(0L),

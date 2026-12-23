@@ -694,6 +694,20 @@ class HarmonicSuggestionsTest {
         assertNull(carbs); assertNull(onWatch.carbsNeeded)
     }
 
+    /** As the watch's carbs from before #316 are, all at once. */
+    @Test fun `carbs eaten days ago leave Carbs needed and carbs on board as they are`() {
+        reading()
+        history = straight(150.0, 150.0) // for carbs on board; Carbs needed stands on the reading before
+        log(6.0)
+        until("carbs logged now on board") { HarmonicSuggestions.carbsLeft?.grams == 6.0 }
+        val asked = onWatch.carbsNeeded!!.id
+        eaten = listOf(Carbs(now - Duration.ofDays(5), 40.0), Carbs(now - Duration.ofDays(1), 30.0)) + eaten + Carbs(now, 1.0)
+        carbWrites.value++
+        until("worked out again") { HarmonicSuggestions.carbsLeft?.grams == 7.0 }
+        assertNotNull(carbs)
+        assertEquals(asked, onWatch.carbsNeeded!!.id)
+    }
+
     private val notSent get() = posted("Not sent")
 
     @Test fun `the pump history notice and Not sent stand side by side, and each goes alone`() {

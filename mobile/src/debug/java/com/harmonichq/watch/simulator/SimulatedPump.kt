@@ -51,6 +51,9 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
 
     private val events = mutableListOf<String>()
 
+    /** The pump's Sleep. */
+    @Volatile var sleep = false
+
     override val connected = true
     override val bolusAllowed = true
     override val controlX2Pending = false
@@ -127,8 +130,8 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
             is BolusCalcDataSnapshotRequest ->
                 BolusCalcDataSnapshotResponse(false, 0, onBoardMilliunits, 120, 110, 40, true, 10_000, 25_000, 0, false, false, false)
             is LastBGRequest -> LastBGResponse(0, 0, 0)
-            // Control-IQ on, its Sleep off.
-            is ControlIQInfoV2Request -> ControlIQInfoV2Response(true, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0)
+            // Control-IQ on.
+            is ControlIQInfoV2Request -> ControlIQInfoV2Response(true, 150, 1, 40, if (sleep) 1 else 0, 0, 0, 0, 0, 0, 0, 0)
             is ControlIQIOBRequest -> ControlIQIOBResponse(0, 0, 0, onBoardMilliunits, 1)
             else -> null
         }

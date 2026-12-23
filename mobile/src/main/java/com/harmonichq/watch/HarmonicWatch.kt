@@ -54,18 +54,18 @@ object HarmonicWatch {
         pump.clock = { HarmonicData.pumpClock(app) }
         pump.sendPumpCommands = pumpCommands(app)
         val quotes = quotes ?: ControlX2Quotes(pump.ds, pump.sendPumpCommands).also { quotes = it }
-        watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app, carbLog(app)::add))
+        watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app) { carbLog(app).copy() })
             .also { it.start() }
+        carbLog(app).copy()
     } catch (e: Exception) {
         Timber.e(e, "HarmonicWatch: not started")
     }
 
     private var carbLog: WatchCarbLog? = null
 
-    /** The process's one, with what an earlier one left tried again. */
-    private fun carbLog(app: Context) = carbLog ?: WatchCarbLog(app, CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
-        HarmonicData.logCarbs(app, it.time * 1000, it.grams.toDouble(), once = true)
-    }.also { carbLog = it; it.copy() }
+    private fun carbLog(app: Context) = carbLog ?: WatchCarbLog(CoroutineScope(SupervisorJob() + Dispatchers.IO), { HarmonicBolus.requests(app)?.loggedCarbs().orEmpty() }) { all ->
+        HarmonicData.logWatchCarbs(app, all.map { HarmonicData.WatchCarbs(it.id, it.time * 1000, it.grams) })
+    }.also { carbLog = it }
 
     /** Every pump message, on the pump thread. */
     fun onPumpMessage(message: Message) {
