@@ -3,6 +3,7 @@ package com.harmonichq.data
 import com.harmonichq.ui.day.Bolus
 import com.harmonichq.ui.day.Cgm
 import com.harmonichq.ui.day.CurvePoint
+import com.harmonichq.ui.day.Stretch
 import com.harmonichq.ui.day.TargetRange
 import com.harmonichq.ui.overview.BasalEstimate
 import com.harmonichq.ui.overview.BasalSlot
@@ -116,5 +117,24 @@ class EngineJsonTest {
     fun anAnswerNotYetSavedIsNothing() {
         assertTrue(EngineJson.overview(JSONObject("""{"14": null, "30": null, "90": null}""")).isEmpty())
         assertNull(EngineJson.frame(JSONObject("""{"earliest_data_day": null, "latest_data_day": null, "target_range": {"low": 70, "high": 180}, "prompts": null}""")).prompts)
+    }
+
+    /** A day the phone's clock changed has its stretches, and each item the one it was in (#181); any other has none. */
+    @Test
+    fun aDayTheClockChangedOnHasItsStretches() {
+        val json = read("day.json")
+        val date = LocalDate.parse(json.getJSONObject("timeline").getString("start").take(10))
+        assertTrue(EngineJson.day(date, json).timeline.stretches.isEmpty())
+        val t = json.getJSONObject("timeline")
+        t.put("stretches", JSONArray("""[{"start": "$date 00:00:00", "end": "$date 14:00:00", "before": null, "after": -180}, {"start": "$date 11:00:00", "end": "${date.plusDays(1)} 00:00:00", "before": -180, "after": null}]"""))
+        for (key in listOf("cgm", "boluses", "basal")) t.getJSONArray(key).getJSONObject(1).put("stretch", 1)
+        val day = EngineJson.day(date, json).timeline
+        assertEquals(
+            listOf(Stretch(date.atStartOfDay(), date.atTime(14, 0), null, -180), Stretch(date.atTime(11, 0), date.plusDays(1).atStartOfDay(), -180, null)),
+            day.stretches,
+        )
+        assertEquals(listOf(0, 1), day.cgm.take(2).map { it.stretch })
+        assertEquals(listOf(0, 1), day.boluses.take(2).map { it.stretch })
+        assertEquals(listOf(0, 1), day.basal.take(2).map { it.stretch })
     }
 }

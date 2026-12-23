@@ -343,4 +343,20 @@ class PumpClockTest {
             assertEquals(to, events, there.clock.moments(events.map { if (it < now.min(-118)) home.pump(it) else there.pump(it) }, now))
         }
     }
+
+    /** A change of daylight saving counts from its own moment, a move from when the phone was first seen there. */
+    @Test
+    fun thePhonesZonesAreFromWhenEachBegan() {
+        val asked = Asked(ZoneOffset.ofHours(-7), pacific)
+        for (at in listOf("2026-10-31T20:00:00Z", "2026-11-01T08:50:00Z", "2026-11-01T09:20:00Z")) asked.ask(Instant.parse(at))
+        val now = Instant.parse("2026-11-01T18:00:00Z")
+        val saving = listOf(Instant.parse("2026-10-31T20:00:00Z") to ZoneOffset.ofHours(-7), Instant.parse("2026-11-01T09:00:00Z") to ZoneOffset.ofHours(-8))
+        assertEquals(saving + (now to ZoneOffset.ofHours(-8)), asked.clock.phoneZones(now))
+        // Once elsewhere, the old zone's rules are gone: its change counts from when the phone saw it.
+        val moved = asked.move(ZoneId.of("America/New_York"))
+        val seen = Instant.parse("2026-11-01T09:20:00Z") to ZoneOffset.ofHours(-8)
+        assertEquals(listOf(saving[0], seen, now to ZoneOffset.ofHours(-5)), moved.clock.phoneZones(now))
+        // Never measured: only what is known now.
+        assertEquals(listOf(now to ZoneOffset.ofHours(-8)), PumpClock.unmeasured(pacific).phoneZones(now))
+    }
 }

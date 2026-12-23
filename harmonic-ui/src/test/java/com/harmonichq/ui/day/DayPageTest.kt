@@ -15,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -110,6 +112,29 @@ class DayPageTest {
         rule.onNodeWithText("Pump profile").assertExists()
         rule.onNodeWithContentDescription("Close").performClick()
         rule.onNodeWithText("Insulin").assertExists()
+    }
+
+    @Test fun aDayTheClockMovedOnListsItsDosesInTheOrderLived() {
+        // The 1:12 PM meal came before the move at 2 PM, and the one at 2:50 PM is at 11:50 AM by the new clock.
+        val events = travelled(14.0, -3.0).events()
+        assertEquals(listOf("6:55 AM", "8:20 AM", "10:20 AM", "1:10 PM", "1:12 PM", "11:50 AM", "1:20 PM", "3:35 PM", "6:20 PM"), events.map { DayText.time(it.t) })
+        open(dayState(day = travelled(14.0, -3.0)))
+        rule.onNodeWithContentDescription("Glucose, insulin and carbs, Sun, May 25, Clock back 3 h").assertExists()
+    }
+
+    @Test fun aMovesWordsStayInsideTheChartAndClearOfTheLine() {
+        val chart = Rect(0f, 8f, 280f, 250f)
+        // A line that fills the middle of the chart, with room above it.
+        val line = listOf((0..288).map { Offset(chart.width * it / 288, 130f + 60 * kotlin.math.sin(it / 20f)) })
+        for (width in listOf(80f, 125f, 170f)) for (x in 0..280 step 5) {
+            val words = Rect(clearSpot(x.toFloat(), Size(width, 16f), chart, line, emptyList(), 4f), Size(width, 16f))
+            assertTrue("$words", words.left >= chart.left && words.right <= chart.right && words.top >= chart.top && words.bottom <= chart.bottom)
+            assertTrue("$words covers the line", line[0].none { words.contains(it) })
+        }
+        // Two moves close together: neither one's words cover the other's.
+        val first = Rect(clearSpot(250f, Size(125f, 16f), chart, line, emptyList(), 4f), Size(125f, 16f))
+        val second = Rect(clearSpot(262f, Size(125f, 16f), chart, line, listOf(first), 4f), Size(125f, 16f))
+        assertTrue("$first $second", !first.overlaps(second))
     }
 
     @Test fun aRoundsCarbsAreItsOwn() {

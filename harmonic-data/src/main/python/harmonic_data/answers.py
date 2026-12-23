@@ -48,7 +48,7 @@ from ciq_autotune.pending_prompts import build_pending_prompts
 from ciq_autotune.store import Store
 from ciq_autotune.timeline import timeline
 
-from harmonic_data import kept
+from harmonic_data import kept, lived
 from harmonic_data.shared_reads import one_read
 from harmonic_data.stopping import stoppable
 
@@ -175,11 +175,11 @@ def _day(iso: str):
         d = date.fromisoformat(iso)
         start = datetime(d.year, d.month, d.day)
         end = start + timedelta(days=1)
-        return {
+        return lived.as_lived(store.conn, d, {
             "timeline": timeline(store, start, end),
             "carb_entries": store.list_carb_entries(format_t(start), format_t(end)),
             "findings": build_model_view(store, d)["findings"],
-        }
+        })
     return compute
 
 
@@ -216,7 +216,8 @@ def _month(month: str):
 @_answering
 def day(p: _Pass, iso: str):
     """One day (``YYYY-MM-DD``) from midnight to midnight: its timeline, carb log
-    entries and findings."""
+    entries and findings. When the phone's clock changed that day, in the order it was lived
+    (``lived.py``)."""
     return p.kept(f"day {iso}", _day_digests(iso), _day(iso))
 
 

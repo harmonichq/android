@@ -197,6 +197,20 @@ class PumpClock private constructor(
         }).filter { it <= now }.toSet()
     }
 
+    /**
+     * The phone's offset from UTC from each moment it changed, as far back as it was kept, and last the
+     * one at [now]. A change of daylight saving counts from its own moment; any other from when the
+     * phone was first seen with the new offset.
+     */
+    fun phoneZones(now: Instant): List<Pair<Instant, ZoneOffset>> {
+        val seen = phoneOffsets.filter { it.from < now }.map { it.from to it.offset } + (now to zone.rules.getOffset(now))
+        return seen.mapIndexed { i, (from, offset) ->
+            val before = seen.getOrNull(i - 1)
+            val saving = zone.rules.previousTransition(from)?.takeIf { it.instant > (before?.first ?: from) && it.offsetBefore == before?.second && it.offsetAfter == offset }
+            (saving?.instant ?: from) to offset
+        }
+    }
+
     /** How far the pump's wall clock is ahead of the phone's at [now], or null when it was never measured. */
     fun aheadOfPhone(now: Instant): Duration? =
         stretches.lastOrNull()?.let { it.behind.negated() - Duration.ofSeconds(zone.rules.getOffset(now).totalSeconds.toLong()) }

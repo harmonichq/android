@@ -24,6 +24,8 @@ from functools import cached_property
 
 from ciq_autotune.store import Store
 
+from harmonic_data import lived
+
 SUFFIX = ".kept.sqlite"
 # Every table whose rows belong to a date, and the engine's answers read.
 DATED = ("cgm_readings", "bolus_events", "basal_events", "pump_events", "carb_entries")
@@ -267,7 +269,9 @@ class Finished:
             morning = [_rows(self.conn, f"SELECT * FROM {table} WHERE t >= ? AND t < ? ORDER BY t, rowid",
                              (f"{self.today} 00:00:00", f"{self.today} {hour:02d}:00:00")) for table in DATED]
         sleep = _rows(self.conn, "SELECT control_iq_json FROM profile_settings ORDER BY captured_at DESC, idp LIMIT 1")
-        return _hash("day", self._span(d - 3 * _DAY, d + 3 * _DAY), morning, sleep)
+        # Only a day the phone's clock changed on has any of these, so every other keeps its digest.
+        moments = lived.digest(self.conn, d)
+        return _hash("day", self._span(d - 3 * _DAY, d + 3 * _DAY), morning, sleep, *([moments] if moments else []))
 
     def month(self, first: date, last: date) -> str | None:
         """What a month of the date picker reads: its days and nine either side. None while

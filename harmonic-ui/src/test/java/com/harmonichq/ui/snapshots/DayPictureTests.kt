@@ -22,6 +22,7 @@ import com.harmonichq.ui.day.RISE_THU
 import com.harmonichq.ui.day.SUNDAY
 import com.harmonichq.ui.day.dayState
 import com.harmonichq.ui.day.sunday
+import com.harmonichq.ui.day.travelled
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.Made
 import com.harmonichq.ui.shell.HarmonicApp
@@ -77,6 +78,22 @@ class DayPictureTests {
     @Test fun chart_open() = day(dayState()) { rule.onNodeWithContentDescription("Open the chart").performClick() }
     /** The opened chart's key with logged carbs, a site change and suspends. */
     @Test fun chart_logged() = day(dayState(day = sunday(logged = true))) { rule.onNodeWithContentDescription("Open the chart").performClick() }
+
+    /** d9-moved.png: a day the clock moved on, in the order it was lived (#181). */
+    @Test fun chart_movedWest() = moved(14.0, -3.0)
+    @Test fun chart_movedEast() = moved(14.0, 3.0)
+    /** Late in the evening: the words go left of the line, inside the chart. */
+    @Test fun chart_movedLate() = moved(22.5, -9.0)
+    /** One hour, twice: the hours' words nearest. */
+    @Test fun chart_savingEnds() = moved(2.0, -1.0)
+    /** The longest words. */
+    @Test fun chart_movedByHalfAnHourToo() = moved(12.5, -5.5)
+    /** The same day on its page. */
+    @Test fun day_movedWest() = day(dayState(day = travelled(14.0, -3.0)))
+
+    private fun moved(at: Double, hours: Double) = day(dayState(day = travelled(at, hours))) {
+        rule.onNodeWithContentDescription("Open the chart").performClick()
+    }
 
     /** `d3-lows.png`, left. */
     @Test fun lows_question() = day(dayState(prompts = listOf(LOW_SAT, LOW_WED))) { rule.onNodeWithText("Lows").performClick() }

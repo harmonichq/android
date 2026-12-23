@@ -12,6 +12,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import com.harmonichq.clock.PumpClock
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.DexcomG7CGMHistoryLog
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -109,5 +110,24 @@ class PumpEventsTest {
         val g7 = DexcomG7CGMHistoryLog(pump("2026-12-17T17:16:00"), 44L, 0, 1, 1, 1, 1, 120, pump("2026-12-17T17:15:00").toInt(), 1, 1)
         val reading = fromBytes(399, g7.cargo, slow)!!
         assertEquals(pump("2026-12-17T17:17:30"), reading["egvTimeStamp"])
+    }
+
+    /**
+     * Issue #181: he flies east and the pump keeps its clock. Each record's moment is when it was, beside
+     * the record, which stays as it was; a reading the pump filled in later has its own.
+     */
+    @Test
+    fun momentsAreWhenEachRecordWasWhateverThePhonesZoneDidSince() {
+        fun at(utc: String) = Instant.parse("2026-12-17T$utc:00Z")
+        fun stamp(at: Instant) = at.epochSecond - 7 * 3600 - 1199145600L // the pump stays on Phoenix's time
+        val home = listOf("17:00", "17:10", "17:20").fold(PumpClock.unmeasured(phoenix)) { c, t -> c.measured(stamp(at(t)), at(t)) }
+        val away = listOf("17:30", "17:40").fold(PumpClock.decode(ZoneId.of("America/New_York"), home.encode())) { c, t -> c.measured(stamp(at(t)), at(t)) }
+        val before = BolusCompletedHistoryLog(stamp(at("17:15")), 50L, 3, 77, 0.5f, 1f, 1f)
+        val late = DexcomG7CGMHistoryLog(stamp(at("17:36")), 52L, 0, 1, 1, 1, 1, 120, stamp(at("17:05")).toInt(), 1, 1)
+        val unstamped = DexcomG7CGMHistoryLog(stamp(at("17:38")), 53L, 0, 1, 1, 1, 1, 121, 0, 1, 1)
+        val moments = PumpEvents.moments(listOf(late, unstamped, before), away, at("17:41"))
+        assertEquals(mapOf("moment" to at("17:15").epochSecond), moments[before])
+        assertEquals(mapOf("moment" to at("17:36").epochSecond, "readingMoment" to at("17:05").epochSecond, "readingPumpTime" to stamp(at("17:05"))), moments[late])
+        assertEquals(mapOf("moment" to at("17:38").epochSecond, "readingMoment" to at("17:38").epochSecond, "readingPumpTime" to stamp(at("17:38"))), moments[unstamped])
     }
 }

@@ -28,7 +28,7 @@ from ciq_autotune.settings import parse_pump_settings
 from ciq_autotune.store import Store, format_t, parse_t, wall_clock_now
 from ciq_autotune.tandemsource_map import events_to_rows
 
-from harmonic_data import kept
+from harmonic_data import kept, lived
 
 # Seconds from 1970 to the pump's 2008-01-01 epoch.
 _TANDEM_EPOCH = 1199145600
@@ -110,6 +110,10 @@ def _event_class(name: str) -> type:
     return type(name, (), {})
 
 
+# What a record says of when it was, which is not a field of the event.
+_TIMES = ("name", "pumpTimeSec", "epochSec", "moment", "readingMoment", "readingPumpTime")
+
+
 def pump_events(records: list) -> list:
     """Records from the app as objects ``events_to_rows`` reads.
 
@@ -120,7 +124,7 @@ def pump_events(records: list) -> list:
     for record in records:
         event = _event_class(record["name"])()
         for key, value in record.items():
-            if key not in ("name", "pumpTimeSec", "epochSec"):
+            if key not in _TIMES:
                 setattr(event, key, value)
         event.eventTimestamp = _PumpTime(record["pumpTimeSec"], record["epochSec"])
         events.append(event)
@@ -141,6 +145,12 @@ DEXCOM = "Dexcom"
 # rule is 150 s (ReadingStore.SAME_READING_MS), in milliseconds. The store's times are whole
 # seconds, so two copies can be 150 of them apart.
 _SAME_READING = timedelta(seconds=151)
+
+
+def _lived_readings(records: list, tz: str) -> list:
+    """The readings of these pump records with their moments, each row as the engine makes it."""
+    return [lived.Reading(r["readingMoment"], row["EventDateTime"], row["Readings (CGM / BGM)"], r["readingPumpTime"])
+            for r in records if r.get("readingMoment") is not None for row in pump_rows([r], tz)["cgm"]]
 
 
 def _pumps_own(t: str) -> str:
@@ -171,18 +181,34 @@ def _delete_dexcom_at(store: Store, times) -> int:
     return _delete_dexcom(store, f"t IN ({', '.join('?' * len(times))})", tuple(times))
 
 
-def record_pump_history(store_path: str, tz: str, records_json: str) -> str:
+def record_pump_history(store_path: str, tz: str, records_json: str, zones_json: str = "[]") -> str:
     """Write pump history records into the store. Returns how many rows per table were new
     or different, as JSON, the phone readings removed counted under "cgm": none when nothing changed.
 
     The pump's readings replace the phone's copies of them, and no other: the store keeps one
     line per sensor, the pump's where it has one, as Tandem Source and the website have it (#57).
     Every phone reading is compared, whichever rows changed: the move from the website stores
-    pump readings too, and a sync can stop before this delete (#194)."""
-    rows = pump_rows(json.loads(records_json), tz)
+    pump readings too, and a sync can stop before this delete (#194).
+
+    A record's ``moment`` and its reading's are kept beside them (``lived.py``, #181), with the
+    phone's offsets from UTC, ``[[since, seconds], ...]`` up to now. Rows changed there count as "lived"."""
+    records = json.loads(records_json)
+    rows = pump_rows(records, tz)
+    stored = {row["seq_num"] for table in ("basal", "bolus", "pump") for row in rows[table]}
+
+    def keep(moments):
+        for reading in _lived_readings(records, tz):
+            moments.reading(reading, _SAME_READING.seconds)
+        for r in records:
+            if r["seqNum"] in stored:
+                moments.record(lived.PUMP, r["seqNum"], r.get("moment"))
+
     with _feeding(store_path) as store:
         written = {table: getattr(store, upsert)(rows[table]) for table, upsert in _UPSERTS}
         written["cgm"] += _delete_dexcom(store, _pumps_own("cgm_readings.t"))
+        changed = lived.write(store, json.loads(zones_json), keep)
+        if changed:
+            written["lived"] = changed
     return json.dumps(written)
 
 
@@ -202,7 +228,7 @@ def repair_boluses(store_path: str, tz: str, records_json: str) -> int:
         return store.upsert_bolus(r for r in boluses if r["seq_num"] in whole & lost)
 
 
-def record_glucose(store_path: str, tz: str, readings_json: str) -> int:
+def record_glucose(store_path: str, tz: str, readings_json: str, zones_json: str = "[]") -> int:
     """Write the phone's readings ``[{"t": wall clock, "mgdl": ...}]``, in the order the phone
     numbered them, wherever the pump has none; returns how many rows were new, different or removed.
 
@@ -211,6 +237,8 @@ def record_glucose(store_path: str, tz: str, readings_json: str) -> int:
     reading, stored or not, removes the store's other phone readings that are copies of it (#194).
     LOW and HIGH have no number (``mgdl`` null), which the engine reads as no usable value, as it
     does for the pump's own.
+
+    A reading's ``moment`` is kept beside it, as in ``record_pump_history``.
     """
     use_zone(tz)
     readings = json.loads(readings_json)
@@ -230,7 +258,12 @@ def record_glucose(store_path: str, tz: str, readings_json: str) -> int:
         copies = {found for t, _ in in_time for (found,) in store.conn.execute(
             f"SELECT t FROM cgm_readings WHERE type = '{DEXCOM}' AND t > ? AND t < ?",
             (format_t(t - _SAME_READING), format_t(t + _SAME_READING)))}
-        return written + _delete_dexcom_at(store, copies - staying.keys())
+        written += _delete_dexcom_at(store, copies - staying.keys())
+
+        def keep(moments):
+            for r in readings:
+                moments.reading(lived.Reading(r.get("moment"), r["t"], r["mgdl"], None), _SAME_READING.seconds)
+        return written + lived.write(store, json.loads(zones_json), keep)
 
 
 def record_settings(store_path: str, tz: str, settings_json: str) -> int:
@@ -255,16 +288,21 @@ def forget_glucose(store_path: str, times_json: str) -> int:
         return _delete_dexcom_at(store, json.loads(times_json))
 
 
-def log_carbs(store_path: str, tz: str, wall_time: str, grams: float, note: str | None = None) -> int:
-    """Log carbs eaten without a bolus at ``wall_time`` on the pump's clock; returns the entry's id."""
+def log_carbs(store_path: str, tz: str, wall_time: str, grams: float, note: str | None = None,
+              moment: int | None = None, zones_json: str = "[]") -> int:
+    """Log carbs eaten without a bolus at ``wall_time`` on the pump's clock, which was ``moment``;
+    returns the entry's id."""
     use_zone(tz)
     entry = CarbEntry(t=datetime.fromisoformat(wall_time), grams=grams,
                       certainty="exact", source="manual", note=note)
     with Store.open(store_path) as store:
-        return store.upsert_carb_entry(entry)
+        logged = store.upsert_carb_entry(entry)
+        lived.write(store, json.loads(zones_json), lambda moments: moments.record(lived.CARB, logged, moment))
+        return logged
 
 
 def take_out_carbs(store_path: str, entry: int) -> int:
     """Take one entry out of the carb log again; returns how many were there (0 or 1)."""
     with Store.open(store_path) as store:
+        lived.write(store, [], lambda moments: moments.record(lived.CARB, entry, None))
         return store.delete_carb_entry(entry)
