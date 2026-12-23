@@ -146,11 +146,10 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * counts the questions still to answer.
  * [insights] feeds Insights; its watched card, Tuning, Previous and Snoozed each open their page, with
  * Back. Tuning opens a page for each setting, as a suggestion on Insights does, and that a page for each source of its readings.
- * [tuning] feeds them with [insights], and [carbRiseTest] is Start test on the correction factor, there once the carb-rise test is.
+ * [tuning] feeds them with [insights], and [carbRiseTest] is Start test on the correction factor, not there without it.
  *
- * [rounds] feeds the carb-rise test (#221): its start panel and report, which [roundPanels] opens over everything, and the 1 on
- * Now's tab while the test waits for him. Nothing starts one until [carbRiseTest] is
- * `RoundStart(rounds.state.startable, roundPanels::openStart)`.
+ * [rounds] feeds the carb-rise test (#221): its place in Now's slot, the 1 on Now's tab while it waits for him, and its
+ * start panel and report, which [roundPanels] opens over everything.
  *
  * [overnight] feeds the overnight basal round (#223) the same way, with its panels in [overnightPanels]; one round runs at a time, so each darkens
  * the other's Start. Its switch, Ask to test at bedtime, is on Overnight basal's page once [askAtBedtime]: without it no round is ever offered.
@@ -185,7 +184,7 @@ fun HarmonicApp(
     suggestions: SuggestionsLink? = null,
     preBolusTarget: PreBolusTargetLink? = null,
     rounds: RoundLink = RoundLink.None,
-    roundPanels: RoundPanels = remember { RoundPanels() },
+    roundPanels: RoundPanels = remember(rounds) { RoundPanels.of(rounds) },
     overnight: OvernightLink = OvernightLink.None,
     overnightPanels: OvernightPanels = remember { OvernightPanels() },
     askAtBedtime: Boolean = false,
@@ -222,7 +221,7 @@ fun HarmonicApp(
         val dayShown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
         val shown = if (rounds.state.waiting || overnight.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
-        val panels = remember(now, pump) { NowPanels.of(now, pump) }
+        val panels = remember(now, pump, rounds) { NowPanels.of(now, pump, rounds) }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
                 if (tab != null && wide) NavRail(selected = tab, badges = shown, onSelect = onSelect)
@@ -242,7 +241,7 @@ fun HarmonicApp(
                                 page(t.name) {
                                     when (t) {
                                         Tab.Now -> NowPage(
-                                            now, pump, panels, onSettings, onDevices = { navController.selectTab(Tab.Devices) },
+                                            now, pump, panels, roundPanels, onSettings, onDevices = { navController.selectTab(Tab.Devices) },
                                             onForecast = { navController.navigate(FORECAST) },
                                         )
                                         Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
@@ -383,8 +382,8 @@ fun HarmonicApp(
                 }
             }
             val turnOn = rounds.state.round?.takeIf { it.step == RoundStep.ControlIqOn }?.warning ?: overnight.state.round?.takeIf { it.step == OvernightStep.ControlIqOn }?.warning
-            NowPanelHost(panels, now, turnOn, onForecast = { navController.navigate(FORECAST) })
-            RoundPanelHost(roundPanels, rounds, now, pump, onStarted = { navController.selectTab(Tab.Now) })
+            NowPanelHost(panels, now, roundPanels, turnOn, onForecast = { navController.navigate(FORECAST) })
+            RoundPanelHost(roundPanels, rounds, now, pump, tuning.state.programmed.map(Setting.CorrectionFactor.programmed), onStarted = { navController.selectTab(Tab.Now) })
             OvernightPanelHost(overnightPanels, overnight, insights, tuning, now, pump, onStarted = { navController.selectTab(Tab.Now) })
             DayHost(dayScreen, day)
         }

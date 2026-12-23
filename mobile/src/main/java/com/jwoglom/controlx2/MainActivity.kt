@@ -163,8 +163,10 @@ class MainActivity : ComponentActivity() {
         val resumePairing = savedInstanceState == null && pump.pairing == Pairing.Connecting
         if (savedInstanceState == null) openStartPanel(intent)
         val now = ControlX2Now.of(this, dataStore, historyLogViewModel.latestItemsForTypes(ControlX2Now.HISTORY, ControlX2Now.HISTORY_ITEMS))
+        val rounds = com.harmonichq.android.CarbRiseTest.of(this)
+        val roundPanels = com.harmonichq.ui.tuning.RoundPanels.of(rounds)
         setContent { HarmonicApp(openPairing = resumePairing,
-            pump = pump, now = now, day = com.harmonichq.data.EngineDay.of(this), overview = com.harmonichq.data.EngineOverview.of(this), insights = com.harmonichq.data.EngineInsights.of(this), tuning = com.harmonichq.android.TuningRoundsLink.of(this), dexcom = GlucoseDexcomLink.of(this), glucose = com.harmonichq.android.GlucoseSourcesLink.of(this), tandemSource = TandemSourceAccountLink.of(this), suggestions = com.harmonichq.android.HarmonicSuggestions.settings(this), preBolusTarget = com.harmonichq.android.PreBolusTarget.of(this), rounds = com.harmonichq.android.CarbRiseTest.of(this), overnight = com.harmonichq.android.OvernightBasalRound.of(this), overnightPanels = overnightPanels, onProblemReport = { shareProblemReport(this) }, onTab = { com.harmonichq.data.HarmonicData.open(it) }) }
+            pump = pump, now = now, day = com.harmonichq.data.EngineDay.of(this), overview = com.harmonichq.data.EngineOverview.of(this), insights = com.harmonichq.data.EngineInsights.of(this), tuning = com.harmonichq.android.TuningRoundsLink.of(this), dexcom = GlucoseDexcomLink.of(this), glucose = com.harmonichq.android.GlucoseSourcesLink.of(this), tandemSource = TandemSourceAccountLink.of(this), suggestions = com.harmonichq.android.HarmonicSuggestions.settings(this), preBolusTarget = com.harmonichq.android.PreBolusTarget.of(this), rounds = rounds, roundPanels = roundPanels, carbRiseTest = com.harmonichq.ui.insights.RoundStart(rounds.state.canStart, roundPanels::openStart), overnight = com.harmonichq.android.OvernightBasalRound.of(this), overnightPanels = overnightPanels, onProblemReport = { shareProblemReport(this) }, onTab = { com.harmonichq.data.HarmonicData.open(it) }) }
 
         // Load glucose unit preference into DataStore
         val savedGlucoseUnit = Prefs(applicationContext).glucoseUnit()

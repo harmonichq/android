@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.shell.HarmonicApp
+import com.harmonichq.ui.tuning.FakeRounds
 import com.harmonichq.ui.tuning.RoundPanels
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,8 +60,7 @@ class TuningScreensTest {
     private fun openPage(setting: String) { openTuning(); rule.onNodeWithText(setting).performScrollTo().performClick() }
 
     @Test
-    fun theReportsBarIsFullAtTenPercentAndAQuarterAtTwenty() {
-        assertEquals(listOf(0f, 0.25f, 1f, 1f), listOf(null, 20.0, 10.0, 4.0).map(::barFill))
+    fun aRangesMarginIsHalfItsWidth() {
         assertEquals("a range half as wide as its value either way", 50.0, Estimate(2.0, 1.0, 3.0).margin!!, 0.0)
     }
 
@@ -401,9 +401,10 @@ class TuningScreensTest {
 
     @Test
     fun theStartPanelOpensOnTheFastCarbsHeKeeps() {
-        val panels = RoundPanels()
+        val rounds = FakeRounds()
+        val panels = RoundPanels.of(rounds)
         val tuning = FakeTuning(Made.rounds().copy(fastCarbs = 20))
-        rule.setContent { HarmonicApp(insights = FakeInsights(), tuning = tuning, carbRiseTest = RoundStart(true, panels::openStart), roundPanels = panels) }
+        rule.setContent { HarmonicApp(insights = FakeInsights(), tuning = tuning, carbRiseTest = RoundStart(true, panels::openStart), rounds = rounds) }
         rule.onNodeWithContentDescription("Insights").performClick()
         openTuning()
         rule.onNodeWithText("Start test").performScrollTo().performClick()

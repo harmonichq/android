@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -88,7 +89,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.harmonichq.ui.pump.PumpLink
+import com.harmonichq.ui.tuning.CARB_RISE_TEST
+import com.harmonichq.ui.tuning.InTheWay
+import com.harmonichq.ui.tuning.ReportPart
+import com.harmonichq.ui.tuning.RoundNow
+import com.harmonichq.ui.tuning.RoundPanels
+import com.harmonichq.ui.tuning.RoundPart
 import kotlinx.coroutines.delay
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** The chart's hours. */
 private val HOURS = listOf(3, 6, 12, 24)
@@ -99,10 +107,10 @@ private val HOURS = listOf(3, 6, 12, 24)
  * carbs side by side. Insulin on board, the last bolus, the basal rate and the connection are [pump]'s, as
  * the Devices tab reads them. [panels] opens Bolus and Log carbs over it, and over the tabs. The reading and
  * "Pump not connected" each open the Devices tab, [onDevices]. Lowest, and the card's "Low in" and "needed",
- * open the Forecast page, [onForecast] (#166).
+ * open the Forecast page, [onForecast] (#166). A tuning round's report slides up from [roundPanels].
  */
 @Composable
-internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onDevices: () -> Unit, onForecast: () -> Unit) {
+internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, roundPanels: RoundPanels, onSettings: () -> Unit, onDevices: () -> Unit, onForecast: () -> Unit) {
     // While the app is in front, as the Devices tab reads; not in the background. The clock and the
     // bolus in progress each second, the pump's values each minute.
     KeepNowCurrent(link)
@@ -116,7 +124,10 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
         }
     }
     // The clock moves each second; the page is built again only when something it draws changes.
-    val model by remember(link, pump) { derivedStateOf(NowModel.Drawn) { NowModel(link.state, pump.status) } }
+    val model by remember(panels) { derivedStateOf(NowModel.Drawn) { panels.model } }
+    val onReport = { roundPanels.openReport(panels.rounds.state) }
+    val reportDue = model.reportDue && panels.step == null && roundPanels.up == null
+    LaunchedEffect(reportDue) { if (reportDue) { onReport(); panels.rounds.reportShown() } }
     var hours by rememberSaveable { mutableIntStateOf(3) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Now", onSettings)
@@ -127,7 +138,7 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
             }
             GlucoseChart(model, hours, onForecast, Modifier.padding(top = 6.dp).fillMaxWidth().weight(1f))
             HoursPicker(hours) { hours = it }
-            Slot(model, link, panels, onForecast)
+            Slot(model, link, panels, roundPanels, onReport, onForecast)
         }
         Actions(model, panels)
     }
@@ -136,51 +147,66 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
 /**
  * The slot between the chart's hours and the buttons (docs/design/now.md): one height whatever it holds, so
  * nothing on Now moves. One thing stands in full in its middle. With more, the most urgent does at the top, or
- * the one he swapped to, over a line for the next; "Pre-bolus ended" takes the line's row while it stands. With
+ * the one he swapped to, over a line for the next; an Undo bar takes the line's row while it stands. With
  * none it says that nothing is needed, and why, when that is known ([NowModel.nothingNeeded]), and is empty when it is not.
  */
 @Composable
-private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) {
+private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, roundPanels: RoundPanels, onReport: () -> Unit, onForecast: () -> Unit) {
     val card = panels.inPlace(model.card)
-    val ended = panels.ended
+    val undoes = model.undoes(panels)
     Column(
         Modifier
             .padding(top = CARD_GAP).fillMaxWidth().height(FULL + LINE)
             .then(if (card.isNotEmpty() || model.nothingNeeded) Modifier.background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (card.isNotEmpty()) FullPart(card.first(), model, link, panels, onForecast)
-            else if (model.nothingNeeded) QuietCard(model, why = ended == null)
+            if (card.isNotEmpty()) FullPart(card.first(), model, link, panels, roundPanels, onReport, onForecast, settled = settled(card.first()))
+            else if (model.nothingNeeded) QuietCard(model, why = !undoes)
         }
-        if (ended != null) Ended(ended, panels) else if (card.size > 1) NextLine(card, model) { panels.tapLine(card) }
+        // A report's full form is its panel, which its line opens.
+        val report = (card.lastOrNull() as? Part.Report)?.takeIf { card.size == 2 }?.report
+        if (undoes) UndoBar(model, panels)
+        else if (card.size > 1) NextLine(card, model, turns = report?.ready == false, up = report == null) { if (report != null) onReport() else panels.tapLine(card) }
     }
 }
+
+/** Whether [part] has been in the slot's full place for [SETTLES_MS]: a finger on its way to another thing's button does not tap its own. Asked at a tap, so nothing is drawn again for it. */
+@Composable
+private fun settled(part: Part): () -> Boolean {
+    val settled = remember(part::class) { AtomicBoolean() }
+    LaunchedEffect(settled) { delay(SETTLES_MS); settled.set(true) }
+    return settled::get
+}
+
+private const val SETTLES_MS = 500L
 
 /** The slot holds one thing in full over one line. */
 private val FULL = 92.dp
 private val LINE = 48.dp
 
-/** One thing in full, with its own button and X, in the slot or the list. Deliver goes dark where Bolus would. */
+/** One thing in full, with its own button and X, in the slot or the list. A round's X asks by [roundPanels], and its report opens by [onReport]. Deliver goes dark where Bolus would. A round's Done takes no tap until it has [settled]. */
 @Composable
-internal fun FullPart(part: Part, model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) = Box(Modifier.fillMaxWidth().height(FULL)) {
+internal fun FullPart(
+    part: Part, model: NowModel, link: NowLink, panels: NowPanels, roundPanels: RoundPanels, onReport: () -> Unit, onForecast: () -> Unit, settled: () -> Boolean = { true },
+) = Box(Modifier.fillMaxWidth().height(FULL)) {
     when (part) {
         is Part.Carbs -> {
             val c = part.carbs
-            CardPart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { link.dismiss(c) }) {
+            FigurePart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { link.dismiss(c) }) {
                 Box(Modifier.weight(1f).padding(end = 8.dp)) { if (c.lowInMinutes != null) LowTag(c.lowInMinutes, onForecast) }
                 CardButton("Log", ButtonKind.Log, enabled = true) { panels.openLog(c) }
             }
         }
         is Part.Suggested -> {
             val s = part.suggestion
-            CardPart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { link.dismiss(s) }) {
+            FigurePart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { link.dismiss(s) }) {
                 Box(Modifier.weight(1f)) { if (s.stillNeeded != null) Needed(s.stillNeeded, onForecast) }
                 CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { panels.deliver(s) }
             }
         }
         is Part.Pending -> {
             val p = part.preBolus
-            CardPart("Pre-bolus", NowModel.hundredths(p.hundredths), "U", close = "End pre-bolus", onClose = { panels.endPreBolus(p) }) {
+            FigurePart("Pre-bolus", NowModel.hundredths(p.hundredths), "U", close = "End pre-bolus", onClose = { panels.endPreBolus(p) }) {
                 Spacer(Modifier.weight(1f))
                 Text(
                     sentAgo(model.preBolusMinutes, Strong.copy(fontSize = 15.sp)),
@@ -189,11 +215,13 @@ internal fun FullPart(part: Part, model: NowModel, link: NowLink, panels: NowPan
             }
         }
         is Part.GoingOut -> GoingOut(part)
+        is Part.Round -> RoundPart(part.round, part.carbsAsked, onDone = { if (settled()) panels.roundDone() }, onEnd = { roundPanels.ending = true })
+        is Part.Report -> ReportPart(part.report, onReport)
     }
 }
 
-/** A line's words: what it is, its figure, and how it stands; red with the warning mark when [low]. */
-private class Line(val name: String, val figure: String, val stands: AnnotatedString, val low: Boolean = false)
+/** A line's words: what it is, its figure, unless it has none, and how it stands; red with the warning mark when [low]. */
+private class Line(val name: String, val figure: String?, val stands: AnnotatedString, val low: Boolean = false)
 
 /** Each kind has its own. */
 private fun Part.line(model: NowModel): Line = when (this) {
@@ -201,26 +229,39 @@ private fun Part.line(model: NowModel): Line = when (this) {
     is Part.Pending -> Line("Pre-bolus", "${NowModel.hundredths(preBolus.hundredths)} U", sentAgo(model.preBolusMinutes))
     is Part.GoingOut -> Line("Bolus", "${NowModel.hundredths(hundredths)} U", AnnotatedString(going.word, SpanStyle(color = going.color)))
     is Part.Suggested -> Line("Suggested bolus", "${NowModel.hundredths(suggestion.hundredths)} U", AnnotatedString(""))
+    is Part.Round -> Line(
+        if (round.minutes == null) round.says else CARB_RISE_TEST, if (round.minutes == null) null else "Step ${round.step.ordinal + 1}",
+        when {
+            round.notLogged -> AnnotatedString("Not logged", SpanStyle(color = HarmonicColors.GlucoseLow))
+            round.notificationsOff -> AnnotatedString(InTheWay.NotificationsOff.label, SpanStyle(color = HarmonicColors.Amber))
+            round.notToday -> AnnotatedString(RoundNow.NOT_TODAY, SpanStyle(color = HarmonicColors.Amber))
+            else -> AnnotatedString(round.minutesText.orEmpty())
+        },
+    )
+    is Part.Report -> Line(CARB_RISE_TEST, if (report.answered || !report.ready) "Report" else "Check report", AnnotatedString(if (report.ready) report.word else ""))
 }
 
 /**
  * The next most urgent of [card], in one line under a divider. Of two it says how the other stands, and a tap
- * swaps them; of more it counts those not in full, and a tap opens the list.
+ * swaps them, its chevron [up]; of more it counts those not in full, and a tap opens the list. While it [turns], a ring, it takes no tap.
  */
 @Composable
-private fun NextLine(card: List<Part>, model: NowModel, onTap: () -> Unit) {
+private fun NextLine(card: List<Part>, model: NowModel, turns: Boolean, up: Boolean, onTap: () -> Unit) {
     val line = card[1].line(model)
     val more = card.size > 2
     val words = HarmonicType.Secondary.copy(fontSize = 14.sp, color = if (line.low) HarmonicColors.GlucoseLow else HarmonicColors.Meta)
     val figure = SpanStyle(color = if (line.low) HarmonicColors.GlucoseLow else HarmonicColors.Ink, fontWeight = if (line.low) FontWeight.SemiBold else FontWeight.Medium)
-    Box(Modifier.fillMaxWidth().height(LINE).clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)).clickable(role = Role.Button, onClick = onTap)) {
+    Box(Modifier.fillMaxWidth().height(LINE).clip(RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp)).clickable(enabled = !turns, role = Role.Button, onClick = onTap)) {
         HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
         Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             if (line.low) Icon(HarmonicIcons.Warn, contentDescription = null, tint = HarmonicColors.GlucoseLow, modifier = Modifier.padding(end = 5.dp).size(14.dp))
             // With large text the name is cut short, never the figure or how it stands.
             Row(Modifier.weight(1f)) {
-                Text("${line.name} ·", style = words, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text(line.figure, style = words.merge(figure), maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 8.dp))
+                Text(
+                    if (line.figure == null) line.name else "${line.name} ·", style = if (line.figure == null) words.merge(figure) else words,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                )
+                if (line.figure != null) Text(line.figure, style = words.merge(figure), maxLines = 1, modifier = Modifier.padding(start = 4.dp, end = 8.dp))
             }
             Text(
                 if (more) buildAnnotatedString {
@@ -229,7 +270,7 @@ private fun NextLine(card: List<Part>, model: NowModel, onTap: () -> Unit) {
                 } else line.stands,
                 style = words, maxLines = 1, modifier = Modifier.padding(end = 8.dp),
             )
-            Box(if (more) Modifier else Modifier.rotate(-90f)) { Chevron(16.dp) }
+            if (turns) Ring(16.dp) else Box(if (more || !up) Modifier else Modifier.rotate(-90f)) { Chevron(16.dp) }
         }
     }
 }
@@ -251,21 +292,26 @@ internal val CARD_GAP = 12.dp
 /** The figure inside a card's small words. */
 private val Strong = SpanStyle(color = HarmonicColors.Ink, fontWeight = FontWeight.SemiBold)
 
-/**
- * One thing in full: its label over its leading figure and what stands beside that, [beside]; an X in the corner, read out as [close].
- */
+/** One thing in full that a figure leads, and what stands beside that, [beside]. */
 @Composable
-private fun CardPart(label: String, amount: String, unit: String, close: String, onClose: () -> Unit, beside: @Composable RowScope.() -> Unit) {
+private fun FigurePart(label: String, amount: String, unit: String, close: String, onClose: () -> Unit, beside: @Composable RowScope.() -> Unit) =
+    CardPart({ CardLabel(label) }, close, onClose) {
+        Row(Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+            Amount(amount, unit, 28, 15, Modifier.padding(end = 10.dp), gap = 28)
+            beside()
+        }
+    }
+
+/** One thing in full: its [label] over its [content]; an X in the corner, read out as [close], unless that is null. */
+@Composable
+internal fun CardPart(label: @Composable () -> Unit, close: String?, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     Box {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-            CardLabel(label)
-            Row(Modifier.padding(top = 8.dp).fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Amount(amount, unit, 28, 15, Modifier.padding(end = 10.dp), gap = 28)
-                beside()
-            }
+            label()
+            content()
         }
         // 48 dp that ends where the button begins, so neither can be tapped for the other.
-        Box(
+        if (close != null) Box(
             Modifier
                 .align(Alignment.TopEnd)
                 .offset(y = -CARD_GAP)
@@ -285,7 +331,7 @@ internal fun CardLabel(text: String) = Text(text, style = HarmonicType.Secondary
 
 /** A card's button: shaped like the screen's others, and tinted, so Bolus stays the one filled button. */
 @Composable
-private fun CardButton(text: String, kind: ButtonKind, enabled: Boolean, onClick: () -> Unit) = Button(
+internal fun CardButton(text: String, kind: ButtonKind, enabled: Boolean, onClick: () -> Unit) = Button(
     onClick = onClick,
     enabled = enabled,
     modifier = Modifier.height(48.dp),
@@ -380,12 +426,27 @@ private fun Gliding(modifier: Modifier) {
     )
 }
 
-/** X left this bar in the line's row: "Pre-bolus ended" and Undo, for [NowPanels.UNDO_FOR_MS]. */
+/** Whether an Undo bar takes the line's row. */
+internal fun NowModel.undoes(panels: NowPanels) = panels.ended != null || rounds.round?.undo == true
+
+/** What he did last that Undo takes back: X on a pre-bolus, "Pre-bolus ended", or Done on a round, "15 g logged". */
 @Composable
-internal fun Ended(p: PreBolus, panels: NowPanels) {
-    LaunchedEffect(p) {
+internal fun UndoBar(model: NowModel, panels: NowPanels) {
+    val p = panels.ended
+    if (p != null) UndoBar(
+        "Pre-bolus ended", p,
+        // Undo brings back the same pre-bolus, its 30 minutes still counted from when it was sent: none once they are up.
+        onUndo = if (panels.model.state.nowMs - p.sentMs < PreBolus.LAPSES_AFTER_MS) panels::undoEnd else null,
+        onOver = { panels.closeEnded(p) },
+    ) else UndoBar("${model.rounds.round?.grams} g logged", Unit, panels.rounds::undo, panels.rounds::undoOver)
+}
+
+/** [words] and Undo, for [NowPanels.UNDO_FOR_MS] from when the bar for [what] is first drawn. */
+@Composable
+private fun UndoBar(words: String, what: Any, onUndo: (() -> Unit)?, onOver: () -> Unit) {
+    LaunchedEffect(what) {
         delay(NowPanels.UNDO_FOR_MS)
-        panels.closeEnded(p)
+        onOver()
     }
     Row(
         Modifier
@@ -395,17 +456,16 @@ internal fun Ended(p: PreBolus, panels: NowPanels) {
             .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Pre-bolus ended", style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
-        // Undo brings back the same pre-bolus, its 30 minutes still counted from when it was sent: none once they are up.
-        if (panels.model.state.nowMs - p.sentMs < PreBolus.LAPSES_AFTER_MS) {
-            TextButton(onClick = panels::undoEnd, modifier = Modifier.height(48.dp)) {
+        Text(words, style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+        if (onUndo != null) {
+            TextButton(onClick = onUndo, modifier = Modifier.height(48.dp)) {
                 Text("Undo", style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Primary))
             }
         }
     }
 }
 
-/** The "Pre-bolus ended" bar, as `mockups/prebolus.py` draws it. */
+/** That bar, as `mockups/prebolus.py` draws it. */
 private val EndedBar = Color(0xFF3A3430)
 
 /**
@@ -612,10 +672,11 @@ private fun Actions(model: NowModel, panels: NowPanels) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val wide = Modifier.weight(1f)
+        val note = ENDS_ROUND.takeIf { model.rounds.round?.running == true }
         when (model.offer) {
             Offer.Bolus, Offer.Sending -> HarmonicButton(
                 if (s.preBolus != null) "Finish" else "Bolus", onClick = panels::openBolus, icon = HarmonicIcons.Drop,
-                enabled = model.offer == Offer.Bolus && model.pump.connected && s.bolusAllowed, modifier = wide,
+                enabled = model.offer == Offer.Bolus && model.pump.connected && s.bolusAllowed, modifier = wide, note = note,
             )
             Offer.CancelBolus, Offer.Canceling -> CancelBolus(model, panels, wide)
             Offer.CheckAgain ->
@@ -623,7 +684,7 @@ private fun Actions(model: NowModel, panels: NowPanels) {
         }
         HarmonicButton(
             "Log carbs", onClick = panels::openLog, kind = ButtonKind.Secondary,
-            icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, modifier = wide,
+            icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, modifier = wide, note = note,
         )
     }
 }

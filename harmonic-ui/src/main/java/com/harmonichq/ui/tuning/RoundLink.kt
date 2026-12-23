@@ -1,5 +1,6 @@
 package com.harmonichq.ui.tuning
 
+import com.harmonichq.ui.insights.Estimate
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -25,7 +26,7 @@ interface RoundLink {
     /** End, in the End round dialog. */
     fun end()
 
-    /** Done on the card: logs the test's carbs. */
+    /** Done on the round's part of Now: logs the test's carbs. */
     fun done()
 
     /** Undo on the bar Done leaves: takes them out of the log. */
@@ -56,11 +57,15 @@ interface RoundLink {
 
 /**
  * [round] is what Now shows, from Start until the round has ended and the pump says Control-IQ is on.
- * [report] is there once it has ended, unless that was at step 1, until it is answered and the round has left Now.
+ * [report] is there once it has ended, unless that was at step 1, until it is answered and the round has left Now. [held]
+ * while the test is kept, also with neither to show: ended at step 1, until the pump has said what Control-IQ is. [otherRuns] while a round of another kind does.
  */
-data class RoundState(val check: StartCheck? = null, val round: RoundNow? = null, val report: RoundReport? = null) {
-    /** Whether a Start can be tapped. Every Start of every setting is dark otherwise. */
-    val startable: Boolean get() = round == null && report == null
+data class RoundState(val check: StartCheck? = null, val round: RoundNow? = null, val report: RoundReport? = null, val held: Boolean = false, val otherRuns: Boolean = false) {
+    /** Nothing is left of this test. Every Start of every round is dark otherwise. */
+    val startable: Boolean get() = round == null && report == null && !held
+
+    /** Whether this test's Start can be tapped. */
+    val canStart: Boolean get() = startable && !otherRuns
 
     /** The Now tab's grey 1: something waits for him. */
     val waiting: Boolean get() = round?.asks == true || report?.answered == false
@@ -109,7 +114,7 @@ enum class ControlIq { On, Off, Unknown }
  *
  * [flatMinutes] is how long glucose has been flat, [notToday] that step 2 has gone on for two hours, [risen]
  * that it has risen since the round said eat. [sinceCarbs] and [rise], mg/dL, are step 4's. [canLog] is
- * whether the card has Done, dark while [logging]; [notLogged] is a Done that failed. [undo] offers to take the carbs out again. [notificationsOff] once the app's
+ * whether it has Done in full, dark while [logging]; [notLogged] is a Done that failed. [undo] offers to take the carbs out again. [notificationsOff] once the app's
  * notifications or the Rounds channel are off, so that nothing would ask him to turn Control-IQ on.
  */
 data class RoundNow(
@@ -146,6 +151,12 @@ data class RoundNow(
         else -> null
     }
 
+    /** "12 of 30 min", or past the full length only how long it has been. */
+    val minutesText: String? get() = minutes?.let { (at, of) -> if (at < of) "$at of $of min" else "$at min" }
+
+    /** Until its last step: X ends it, and so do a bolus and other carbs. */
+    val running: Boolean get() = step != RoundStep.ControlIqOn
+
     /** "Control-IQ Off" or "Control-IQ Unknown" while it is either. */
     val warning: String? get() = "Control-IQ $controlIq".takeIf { controlIq != ControlIq.On }
 
@@ -154,6 +165,7 @@ data class RoundNow(
 
     companion object {
         const val TURN_ON = "Turn Control-IQ on"
+        const val NOT_TODAY = "Not today"
 
         /** Minutes: how long glucose is flat before he eats, and how long after the carbs step 4 ends at the soonest and the latest. */
         const val FLAT_FOR = 30
@@ -165,15 +177,15 @@ data class RoundNow(
 /**
  * How a round went. [ready] once the pump's history up to its end has been read, minutes later; until
  * then nothing else here is known. It has either [measured], and asks about other carbs, or [spoiled].
- * [before] and [after] are the correction factor's ±, %, without and with this test; null for no data. [shown]
+ * [before] and [after] are the correction factor without and with this test; null for no data. [shown]
  * once it has slid up by itself; [answered] once saved.
  */
 data class RoundReport(
     val ready: Boolean,
     val measured: Measured? = null,
     val spoiled: Spoiled? = null,
-    val before: Int? = null,
-    val after: Int? = null,
+    val before: Estimate? = null,
+    val after: Estimate? = null,
     val shown: Boolean = false,
     val answered: Boolean = false,
 ) {

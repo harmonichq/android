@@ -7,7 +7,7 @@ Pictures: six, drawn by the app's own components and shown to Connor beside this
 Covers the carb-rise test from start to report. The other rounds (#223, #224, #225) take this card and this report, and each adds its own steps, start panel and offer here before it is built.
 
 ## Replaced on 2026-12-23
-Connor locked [tuning-rounds.md](tuning-rounds.md): Tuning with a band and a page for each setting, and the other three rounds. Where the two pages disagree, that one holds. Its first package is built: Tuning, on Insights and on its own page, looks as that page says. The report still has this page's bar.
+Connor locked [tuning-rounds.md](tuning-rounds.md): Tuning with a band and a page for each setting, and the other three rounds. Where the two pages disagree, that one holds. Its first package is built: Tuning, on Insights and on its own page, looks as that page says. So is the report's band (#221).
 
 | On this page | Now |
 | --- | --- |
@@ -79,7 +79,7 @@ It slides up over the Tuning page, titled with the round's name. Labels and valu
 **Start** is the one filled button. It is dark while something stands in the way, and the last row says what, in amber: Carbs needed 15 g · Blood sugar 64 (any low) · On board 1.20 U · Last carbs 40 min ago · Pump not connected · Old reading · No reading · Notifications off (the app's, or the Rounds channel). #221 sets how much insulin and how recent carbs are too much. Start closes the panel and opens Now at step 1.
 
 ## The round on Now
-A round runs from Start until it has ended and the pump says Control-IQ is on. It is a card in the Suggested card's place and shape: "Carb-rise test · 3 of 5", one short imperative, five segments (finished green, this one white, the rest dark), then figures. Steps 1 and 5 add "On pump" after the count. X, spoken "End round", asks in a dialog titled "End round" with Cancel and End. Control-IQ's figure is amber whenever it is Off or Unknown.
+A round runs from Start until it has ended and the pump says Control-IQ is on. It is a card in the Suggested card's place and shape: "Carb-rise test · 3 of 5", one short imperative, five segments (finished green, this one white, the rest dark), then figures. (Its look and place are now "In Now's slot" below.) Steps 1 and 5 add "On pump" after the count. X, spoken "End round", asks in a dialog titled "End round" with Cancel and End. Control-IQ's figure is amber whenever it is Off or Unknown.
 
 | Step | It reads | Figures | Button | Moves on when |
 | --- | --- | --- | --- | --- |
@@ -104,30 +104,32 @@ A round runs from Start until it has ended and the pump says Control-IQ is on. I
 - **Large text:** the imperative takes a second line and the figures wrap to a second row. Nothing is cut.
 
 **The test's carbs and other carbs.**
-- **Done** logs the test's grams as the round's own, and the round goes on. A bar above the buttons reads "15 g logged" with Undo, as Pre-bolus ended's does; Undo takes the carbs out of the log and returns to step 3 as it would read now: "Ate the 15 g" if glucose has risen; if it has not, "Eat 15 g now", or step 2 while step 3 lacks what it needs. The bar's 10 seconds start when Now is next on screen, so a Done from the notification or the watch can be undone too, but only during step 4. Done is dark while logging. If that fails the card says "Not logged" in red and Done can be tapped again. Day lists them as "Carb-rise test", not Carbs.
+- **Done** logs the test's grams as the round's own, and the round goes on. A bar in the slot's line reads "15 g logged" with Undo, as Pre-bolus ended's does; Undo takes the carbs out of the log and returns to step 3 as it would read now: "Ate the 15 g" if glucose has risen; if it has not, "Eat 15 g now", or step 2 while step 3 lacks what it needs. The bar's 10 seconds start when Now is next on screen, so a Done from the notification or the watch can be undone too, but only during step 4. Done is dark while logging. If that fails the card says "Not logged" in red and Done can be tapped again. Day lists them as "Carb-rise test", not Carbs.
 - **Log carbs and Bolus** carry a second line, "Ends round", through steps 1 to 4. Their panels show the same words beside the title, so it is there when Carbs needed's Log opens one. Opening them ends nothing: the round ends when the carbs are logged or the pump has the bolus, from here, the watch or the pump. Not logged and Not sent end nothing. A bolus with No answer does not end the round until the pump is known to have it; before a rise, step 3 goes back to step 2 meanwhile. A bolus canceled part way ends it.
 - At step 5 the reading is already taken, and the words are gone.
 
 **The Now tab's badge** is the grey 1, spoken "Now, 1 waiting", at steps 1, 3 and 5, at "Not today", and while the report is not answered. It is never the red "!", which means the pump.
 
-## Card on the new Now (2026-12-22)
-Connor locked a new Now under issue #238. Its page, `docs/design/now.md`, is not on main yet; once it is, it wins about Now. Where this section and "The round on Now" above disagree, this section wins. The steps, what moves each on, and the test's carbs stay as they are above. Only that Connor locked the new Now is his; the rest of this section is the coordinator's reading of that lock, not Connor's words, except what is marked the design's own.
-- **Label:** "Carb-rise test · Step N of 5", with X at the top right on steps 1 to 4, through the End round dialog.
-- **Step 2** reads "Waiting for steady glucose", with a thin bar and its minutes, "12 of 30 min". The notification's title says the same (the design's own).
-- **A step done on the pump** (1 and 5) has the tag "On pump" and no button. **A step he answers** has Done.
+## In Now's slot (2026-12-22)
+Now is one fixed slot, locked in [`now.md`](now.md), which wins about Now. The round is one of the things it holds, after Carbs needed, a pre-bolus and a bolus going out. Where this section and "The round on Now" above disagree, this section wins. The steps, what moves each on, and the test's carbs stay as they are above. What is not marked here is the design's own or the coordinator's, not Connor's.
+- **In full:** the label "Carb-rise test · Step 2 of 5 · 12 of 30 min", with X at the top right on steps 1 to 4, through the End round dialog. Under it the step's words, and a thin bar at a step that waits. Step 2 reads "Waiting for steady glucose", and so does the notification's title.
+- **A step done on the pump** (1 and 5) has the tag "On pump" and no button. **A step he answers** has Done, whenever the round is in full, in the slot or in the list. (Coordinator's call)
 - **No five segments and no row of figures:** Flat for, Control-IQ, Next and Since carbs are gone.
-- **Step 4** has the same bar, with its minutes and the rise as one line under it: "40 of 90 min · Rise 31 mg/dL".
-- **"Not today"** and **"Notifications off"** are short amber states where the minutes go.
-- **Under Carbs needed or a pre-bolus** the round is a second part of the same card. The one-line form is dropped. The notification keeps the step's instruction as its title, with no Done (the coordinator's call).
-- **The report** still opens as a panel. Step 5's card has it as one row, Report, with a ring while the pump's history is awaited, then New, Counted or Spoiled and a chevron (the design's own).
-- **Carbs asked for with no card** are one line on the round's card, "Carbs needed 15 g" (the design's own).
-- **What is not known stands in the way of Start** as Bolus No data, Carbs needed No data and Last carbs No data; a running bolus as Bolus running. A test with no carb ratio to be had is Spoiled, No carb ratio. (The design's own, after an independent review.)
+- **"Not today"** is amber, in the minutes' place. One short line under the step's words has the rest: "Rise 31 mg/dL" at step 4, "Carbs needed 15 g" when carbs are asked for with no card, "Not logged" in red, "Notifications off" in amber.
+- **As the 48 dp line** it reads the step's words alone when the step asks something, "Turn Control-IQ off", "Eat 15 g now". Otherwise "Carb-rise test · Step 2" and "12 of 30 min". It has no Done and no X: he taps it into the full place, or opens the list when there are three or more. (Coordinator's call)
+- **After Done** what he had swapped the round for has the full place again, so Carbs needed is never hidden by the Undo bar. Done takes no tap in the round's first half second in the full place, so a tap meant for Log does not log the test's carbs. (Coordinator's calls)
+- **The report** is a thing of its own, after the round: the line "Carb-rise test · Report" under step 5, with a ring while the pump's history is awaited, then "Check report" and New, and Counted or Spoiled once answered. With two things in the slot a tap on it opens the report and does not swap. Left alone, it stands in full.
+- **"15 g logged" and Undo** take the line's row, as "Pre-bolus ended" does.
+- **No suggested bolus** stands beside a round.
+- **Large text:** the step's words stay on one line and grow only as far as they fit. The name is cut short first, never the step or its minutes.
+- **What is not known stands in the way of Start** as Bolus No data, Carbs needed No data and Last carbs No data; a running bolus as Bolus running. A test with no carb ratio to be had is Spoiled, No carb ratio. (After an independent review.)
+- **While another round runs or its report is not answered,** Start is dark.
 
 ## The report
 A panel over Now, titled with the round's name. It slides up by itself once, when the round ends or the next time Now is opened. It waits while a bolus is running or has no answer, another panel is open, or Carbs needed is live. Swiping it down closes it, as every panel, and saves nothing.
-- **It opens with the question:** Rise (a fall before the carbs taken off), Per gram, This test; the setting's bar as it was; **Other carbs eaten**, No or Yes, with neither chosen; and Done dark.
-- **No** turns it to **Counted**, green, and the bar grows from its old ± to its new one, what was added brighter; with reduced motion it is drawn grown. **Yes** turns it to Spoiled. He can change it until **Done**, which saves it. Only then does the reading join the bar.
-- **Spoiled**, amber: Reason, with its time (Bolus · Carbs · Control-IQ on · Other carbs · Ended · Not level · No reading), then Step, and the bar as it was. There is no question. Not level and No reading are a step 4 that reached its 2 hours without glucose levelling, or with too few readings.
+- **It opens with the question:** Rise (a fall before the carbs taken off), Per gram, This test; the setting's band as it was; **Other carbs eaten**, No or Yes, with neither chosen; and Done dark.
+- **No** turns it to **Counted**, green: the band is filled with the new range, the old one is a dashed outline on it, and the ± reads "±15 % → ±14 %". **Yes** turns it to Spoiled. He can change it until **Done**, which saves it. Only then does the reading join the setting's own band.
+- **Spoiled**, amber: Reason, with its time (Bolus · Carbs · Control-IQ on · Other carbs · Ended · Not level · No reading), then Step, and the band as it was. There is no question. Not level and No reading are a step 4 that reached its 2 hours without glucose levelling, or with too few readings.
 - **Turn Control-IQ on**, "On pump" under it, with amber Off or Unknown, turning to grey On. The row is left out if it is already on when the report opens.
 - The round leaves Now when Control-IQ is on. A report still not answered then is one line under whatever stands there, "Carb-rise test · Check report", which opens it.
 
@@ -172,6 +174,7 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - 2026-12-22 Connor, relayed by the coordinator, on the button after the test's carbs: "I don't know if I love the word eaten, maybe just done".
 - 2026-12-22 Connor, relayed by the coordinator, on bolus suggestions during a round: "Pause suggestions".
 - 2026-12-22 Connor, relayed by the coordinator, shown Insights with setting suggestions in the ranked list (A) and inside Tuning over a "Patterns" list (B): "B: inside Tuning".
+- 2026-12-22 The coordinator, on the round in Now's slot (#221): how it is ended as the line, and where Done is. The report's bar became the band of [`tuning-rounds.md`](tuning-rounds.md).
 - 2026-12-22 The coordinator: Turn Control-IQ on alerts every 15 minutes until it is on or dismissed; the 10 % steps for each segment; the card asking about carbs already eaten.
 - 2026-12-22 The coordinator reports these as decided, without his words: the card and panel for a running round; Carbs needed keeping its place, the round on one line; no Offer rounds on Carb ratio; Done logging the test's carbs while Log carbs ends the round; the approved words above.
 - 2026-12-22 The design's own, not put to Connor: the grey badge, "Ends round" on Bolus and Log carbs, the End round dialog, "Not today" after 2 hours, step 4 finishing at 2 hours, Undo on the test's carbs, and a report left unanswered not counting.

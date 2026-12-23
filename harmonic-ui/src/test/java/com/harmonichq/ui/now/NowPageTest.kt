@@ -60,6 +60,15 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextLayoutResult
+import com.harmonichq.ui.tuning.FakeRounds
+import com.harmonichq.ui.tuning.RoundState
+import com.harmonichq.ui.tuning.RoundStep
+import com.harmonichq.ui.tuning.controlIqOff
+import com.harmonichq.ui.tuning.controlIqOn
+import com.harmonichq.ui.tuning.counted
+import com.harmonichq.ui.tuning.eat
+import com.harmonichq.ui.tuning.flat
+import com.harmonichq.ui.tuning.level
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -76,12 +85,13 @@ class NowPageTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private lateinit var pump: FakePump
+    private val rounds = FakeRounds(RoundState())
 
     private fun open(state: NowState = inRange(), pumpStatus: PumpStatus = connected(), fontScale: Float = 1f): FakeNow {
         val link = FakeNow(state)
         pump = FakePump(pumpStatus)
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = pump, now = link) }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = pump, now = link, rounds = rounds) }
         }
         return link
     }
@@ -1001,6 +1011,27 @@ class NowPageTest {
             rule.waitForIdle()
             assertEquals(name, quiet, places())
         }
+        val back = eat().copy(risen = true, notLogged = true, notificationsOff = true)
+        for ((name, round) in listOf(
+            "step 1" to controlIqOff(), "step 2" to flat(), "back at step 2" to flat().copy(canLog = true), "not today" to flat().copy(notToday = true),
+            "step 3" to eat(), "step 3 with all it can say" to back, "step 4" to level(), "Undo" to level().copy(undo = true), "step 5" to controlIqOn(),
+        )) for ((under, state) in listOf(
+            "alone" to inRange(), "beside a suggestion" to inRange().copy(suggestion = suggested()), "with carbs asked" to inRange().copy(forecast = needingCarbs()),
+            "under Carbs needed" to inRange().copy(carbsNeeded = carbsNeeded()), "under a pre-bolus" to inRange().copy(preBolus = pending()), "with three" to three(),
+        )) {
+            rounds.state = RoundState(round = round, report = counted().takeIf { round.step == RoundStep.ControlIqOn })
+            link.state = state
+            rule.waitForIdle()
+            assertEquals("a round's $name, $under", quiet, places())
+        }
+        rounds.state = RoundState(report = counted())
+        link.state = inRange()
+        rule.waitForIdle()
+        rule.onNodeWithText("Check report").assertIsDisplayed()
+        assertEquals("a report left", quiet, places())
+        rounds.state = RoundState()
+        rule.waitForIdle()
+        assertEquals("the round gone", quiet, places())
         pump.status = connected(onBoard = null).copy(lastBolus = null)
         link.state = inRange().copy(boluses = emptyList())
         rule.waitForIdle()

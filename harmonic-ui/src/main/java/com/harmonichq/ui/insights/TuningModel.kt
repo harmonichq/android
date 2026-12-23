@@ -77,9 +77,6 @@ data class SettingTuning(
         values.takeIf { it.isNotEmpty() }?.let { listOf(it.min(), it.max()).map { v -> format(v, decimals) }.distinct().joinToString(" to ") }
 }
 
-/** How much of the report's bar is filled: full at ±10 %, a quarter at ±20 % (docs/design/tuning.md). */
-fun barFill(margin: Double?): Float = if (margin == null) 0f else (10 / margin).let { it * it }.coerceAtMost(1.0).toFloat()
-
 /**
  * The three settings, in Tuning's order. Carb ratio is what the engine reads from
  * everyday history, until it has a round of its own (#224), and overnight basal that and the Test nights. [insights] is null before the engine's

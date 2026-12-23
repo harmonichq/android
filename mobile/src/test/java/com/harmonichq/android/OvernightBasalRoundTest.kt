@@ -137,7 +137,7 @@ class OvernightBasalRoundTest {
     fun tearDown() {
         ShadowLooper.idleMainLooper()
         BadHistory.newProcess()
-        listOf(TuningRounds::class.java, OvernightBasalRound::class.java).forEach { field(it, "instance").set(null, null) }
+        listOf(TuningRounds::class.java, OvernightBasalRound::class.java, CarbRiseTest::class.java).forEach { field(it, "instance").set(null, null) }
         TimeZone.setDefault(zone)
     }
 
@@ -158,7 +158,7 @@ class OvernightBasalRoundTest {
                 CarbRiseTest.Sources(
                     feed, { connected }, { bolusUnderWay }, { carbsAsked }, { false }, { onBoard },
                     history = { SuggestionInputs(it, emptyList(), emptyList(), emptyList(), eaten, PumpProfile(listOf(ProfileSegment(0, 0.85, 40.0, 10.0, 110.0))), SuggestionLimits(10.0)) },
-                    carbRatio = { null }, endSuggestion = { suggestionsEnded++ }, plusMinus = { null },
+                    carbRatio = { null }, endSuggestion = { suggestionsEnded++ }, estimate = { null },
                 ),
                 pumpClock = { HarmonicData.pumpClock(app) }, onScreen = onScreen, preBolusPending = { preBolus }, delivered = { delivered }, otherRound = { otherRound },
                 basal = { from, until -> if (basalFails) error("made up") else own.basal(from, until) }, correctionFactor = { correctionFactor },
@@ -641,6 +641,20 @@ class OvernightBasalRoundTest {
         assertEquals("Control-IQ Unknown", card!!.warning)
         now += Duration.ofMinutes(15); look()
         assertTrue(rang())
+    }
+
+    @Test
+    fun `the carb-rise test cannot start from a night's Start until it is over, step 1 included`() {
+        val test = CarbRiseTest.of(app)
+        fun canStart(): Boolean { runBlocking { test.check() }; return test.state.canStart }
+        assertTrue(canStart())
+        assertTrue(start())
+        assertNull("no round is kept yet", rounds.record.value.running)
+        assertFalse(canStart())
+        assertTrue("the night is not kept from going on by itself", test.state.startable)
+        did(night::end)
+        gone()
+        assertTrue(canStart())
     }
 
     @Test
