@@ -16,13 +16,13 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 | Carbs at Start | eaten less than 4 hours ago | A mixed meal can still raise glucose after 3. |
 | A current reading | no more than 10 minutes old | The design's gap: one missed reading passes, two do not. |
 | Low | under 70 mg/dL, or the sensor's own LOW | Now's own low. |
-| Flat | no more than 10 mg/dL between the highest and lowest of any 30 minutes | A sensor wanders several mg/dL by itself. This still allows a drift of 20 an hour, which is taken off. |
+| Flat | no more than 10 mg/dL between the highest and lowest of any 30 minutes | A sensor wanders several mg/dL by itself. This still allows a fall of 20 an hour, which is taken off. |
 | Falling | 8 mg/dL or more lower than 15 minutes ago | Beyond a sensor's wander, and it comes before flat is lost. |
 | A rise | two readings in a row 15 mg/dL above the lowest | Beyond flat, so noise is not one, and one odd reading is not one. |
 | When a rise began | the last reading within 3 mg/dL of the lowest | |
-| The most drift | 10 mg/dL in 30 minutes, as flat allows; steeper is Not level | A steeper line is an end of the stretch moving, not a drift that goes on. |
+| The most drift | down 10 mg/dL in 30 minutes, as flat allows, and up 5; steeper is Not level | A steeper line is an end of the stretch moving, not a drift that goes on. Up is half of down, because a rise is left on the reading. |
 | The drift | a straight line through the flat stretch before the carbs: its last 30 to 60 minutes, at least 4 readings | Less than 30 minutes gives a slope that is mostly noise. |
-| Level | the last 30 minutes flat with the drift taken off, and at least 15 mg/dL up both with it taken off and as the sensor had it; no gap | The rise is the average of those 30 minutes, so that no single reading decides it. With the drift alone taken off, glucose that fell before the carbs and then stayed would count as a rise. |
+| Level | the last 30 minutes flat, with a fall before the carbs taken off, and at least 15 mg/dL up both with the drift taken off, falling or rising, and as the sensor had it; no gap | The rise is the average of those 30 minutes, so that no single reading decides it. Asking for both keeps a drift from counting as a rise by itself: a fall that stopped, or a rise that went on. |
 | A gap | more than 11 minutes between readings | 10 is one missed reading. Readings come seconds early or late. |
 | Step 4's length | 90 minutes at the soonest, 2 hours at the latest | The design's. |
 
@@ -38,7 +38,7 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 
 **A round whose start was lost** with the phone's power has only this test's own file. It goes to step 5, with no report, so that Control-IQ is asked for. Each line of the rounds' file is now on the disk before it counts.
 
-**The card shows the rise as the sensor has it**, and the report the one with the drift taken off, which is the one kept.
+**The card shows the rise as the sensor has it**, and the report the one with a fall before the carbs taken off, which is the one kept.
 
 **Step 1 is this test's own.** It is kept in `files/harmonic-tuning/test.json`, with what else the round does not know, and written whole or not at all. The round starts when the pump says Control-IQ is off, and takes with it when he tapped Start: a bolus or carbs after that end it, also when they come to light later. An ending at step 1 leaves no round and no report. The pump is asked afresh and has 10 seconds to answer before step 5 stands.
 
@@ -52,7 +52,16 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 
 **Nobody is told to eat for a test already lost.** Flat allows 10 mg/dL between the highest and lowest, and a single step of 9 is flat by that and still too steep a drift by the fitted line. So before step 2 moves to step 3 the drift, fitted up to the current reading, must also be within the most drift above. It is the same line and the same limit that judge the test later.
 
-**All of the drift is taken off, a fall as well as a rise.** This is the coordinator's call, 2026-12-23, not Connor's. Taking off only half of a fall was tried and rejected. A fall that goes on would then make the rise read low, which gives a low correction factor and so more insulin for the same correction. The known cost of taking all of it off is a rise that reads high when a fall stops by itself, as the last insulin wears off. That errs toward less insulin. The most drift above bounds it: 10 mg/dL in 30 minutes, from the carbs to the middle of the last half hour, is 25 mg/dL when the test ends at 90 minutes and 35 at 2 hours, with no reading missed.
+**A fall before the carbs is taken off in full, and a rise is not taken off at all.** This is the coordinator's ruling, 2026-12-23, not Connor's. Nobody can tell whether a drift went on after the carbs or stopped. A rise that reads low gives a low correction factor, and so more insulin for the same correction. So of the two readings the test always takes the higher one:
+
+| Before the carbs | It goes on | It stops | Reads high by at most, ending at 90 minutes | At 2 hours |
+| --- | --- | --- | --- | --- |
+| Falling, taken off | reads true | reads high | 25 mg/dL | 35 mg/dL |
+| Rising, left on | reads high | reads true | 12.5 mg/dL | 17.5 mg/dL |
+
+The bounds are the most drift above, from the carbs to the middle of the last half hour: 75 minutes when the test ends at 90, and 105 at 2 hours, with no reading missed. The limit for a rise is half the one for a fall, to keep what is left on small. Two costs are accepted. He waits longer at step 2 while glucose creeps up. And every error from a drift that goes on or stops leans toward a higher correction factor, which is a weaker correction, by at most these bounds.
+
+Two other rules were tried and rejected, because each could make a rise read low: taking off only half of a fall, when the fall goes on, and taking off a rise, when the rise stops.
 
 **Nothing starts a test yet.** It lands without its Start, because Now is being redesigned (#238) and has no place for a round. A test with no card would leave only the notification to say that Control-IQ is off. With no round there is no notification and no pause.
 
@@ -63,8 +72,8 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 
 ## Limits
 
-* The drift is taken as going on as it was for two hours. A basal rate that changes meanwhile is not seen.
-* A rising drift that stops by itself makes the rise read low, by no more than the same 25 to 35 mg/dL. That errs toward more insulin.
+* A drift is taken to go on as it was or to stop. A fall that gets steeper after the carbs, or a rise that turns into a fall, still makes the rise read low. A basal rate that changes meanwhile is not seen.
+* The sensor gives whole numbers. Carried on along a fall, that rounding can make the rise read low, by up to 4.2 mg/dL in the tests' sweep of drifts.
 * A test's weight does not say how level it was.
 * Done tapped by mistake at step 2 has no Undo: the test is over, and its carbs stay in the log.
 * Nothing here was tried on a real pump or with a real sensor.

@@ -3,7 +3,6 @@ package com.harmonichq.android
 import com.harmonichq.ui.tuning.RoundNow
 import java.time.Duration
 import java.time.Instant
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -21,6 +20,8 @@ internal object CarbRise {
     val FLAT_FOR: Duration = Duration.ofMinutes(RoundNow.FLAT_FOR.toLong())
     /** Flat is no more than this, mg/dL, between the highest and lowest of any [FLAT_FOR]. */
     private const val FLAT_WITHIN = 10.0
+    /** The most glucose may drift before the carbs, mg/dL in [FLAT_FOR]: down as flat allows, and up half of it, for a rise is left on. */
+    private val STEADY = -FLAT_WITHIN..FLAT_WITHIN / 2
     /** This much, mg/dL, above the lowest is a rise, when two readings in a row are. */
     private const val RISEN = 15.0
     /** The rise began at the last reading this near the lowest, mg/dL. */
@@ -80,8 +81,7 @@ internal object CarbRise {
 
     /** What glucose did by itself before the carbs: its value [atCarbs] and its slope, mg/dL a second. */
     private class Drift(val carbsAt: Instant, val atCarbs: Double, val slope: Double) {
-        /** No steeper than flat glucose may drift. */
-        val steady get() = abs(slope) * FLAT_FOR.seconds <= FLAT_WITHIN
+        val steady get() = slope * FLAT_FOR.seconds in STEADY
         fun off(p: Point) = p.mgdl?.let { it - slope * Duration.between(carbsAt, p.at).seconds }
     }
 
@@ -101,7 +101,7 @@ internal object CarbRise {
 
     /** What step 4 came to by [until]. */
     sealed interface Outcome {
-        /** Glucose levelled off [mgdl] higher, its drift taken off, and higher by a rise with it left on. */
+        /** Glucose levelled off [mgdl] higher, with a fall before the carbs taken off and a rise left on. */
         data class Rise(val mgdl: Double) : Outcome
         data object NotLevel : Outcome
         data object NoReading : Outcome
@@ -110,15 +110,16 @@ internal object CarbRise {
     fun outcome(points: List<Point>, carbsAt: Instant, until: Instant): Outcome {
         val drift = drift(points, carbsAt) ?: return Outcome.NoReading
         val seen = points.filter { it.at <= until && it.at >= until - FLAT_FOR - WOBBLE }
-        val end = seen.map { Point(it.at, drift.off(it)) }
-        val whole = end.size >= ENOUGH && end.none { it.mgdl == null } &&
-            (listOf(until - FLAT_FOR) + end.map { it.at } + until).zipWithNext().none { (a, b) -> isGap(a, b) }
+        val whole = seen.size >= ENOUGH && seen.none { it.mgdl == null } &&
+            (listOf(until - FLAT_FOR) + seen.map { it.at } + until).zipWithNext().none { (a, b) -> isGap(a, b) }
         if (!whole) return Outcome.NoReading
-        val levels = end.map { it.mgdl!! }
-        val rise = levels.average() - drift.atCarbs
-        // As the sensor had it: a drift that stopped by itself would else be taken off as a rise.
-        val risen = seen.map { it.mgdl!! }.average() - drift.atCarbs
-        return if (drift.steady && levels.max() - levels.min() <= FLAT_WITHIN && rise >= RISEN && risen >= RISEN) Outcome.Rise(rise) else Outcome.NotLevel
+        val asSeen = seen.map { it.mgdl!! }
+        val driftOff = seen.map { drift.off(it)!! }
+        // Whether the drift went on or stopped is not known. The higher of the two never reads low, which would ask for more insulin.
+        val levels = if (drift.slope < 0) driftOff else asSeen
+        // The drift alone, gone on or stopped, is no rise.
+        val risen = minOf(asSeen.average(), driftOff.average()) - drift.atCarbs >= RISEN
+        return if (drift.steady && risen && levels.max() - levels.min() <= FLAT_WITHIN) Outcome.Rise(levels.average() - drift.atCarbs) else Outcome.NotLevel
     }
 
     /** When step 4 ended, by the readings up to [now]: at the first that is level, or after [LATEST]. Null while it goes on. */

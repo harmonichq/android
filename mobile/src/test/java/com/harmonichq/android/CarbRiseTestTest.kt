@@ -377,18 +377,6 @@ class CarbRiseTestTest {
     }
 
     @Test
-    fun `the drift glucose had before the carbs is taken off`() {
-        assertTrue(start()); turns(controlIqOn = false)
-        // 1 mg/dL each five minutes by itself, all through.
-        readings(120, 121, 122, 123, 124, 125, 126)
-        did(test::done)
-        val byCarbs = listOf(2, 10, 20, 30, 38, 44, 48, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50)
-        byCarbs.forEachIndexed { i, up -> five(127 + i + up) }
-        five(195); fetch()
-        assertEquals(50.0, report!!.measured!!.rise.toDouble(), 1.0)
-    }
-
-    @Test
     fun `it goes on where it was after a restart`() {
         assertTrue(start())
         newProcess(); look()
@@ -723,11 +711,11 @@ class CarbRiseTestTest {
     }
 
     @Test
-    fun `all of a drift is taken off, and a fall that stops by itself adds no more than the steepest one could`() {
-        // Both close to the steepest that is steady, 10 in 30 minutes. The carbs' own rise is 60.
+    fun `a fall before the carbs is taken off and a rise left on, so that the reading is never low, nor high by more than the bound`() {
+        // Both close to the steepest that is steady: 10 down, or 5 up, in 30 minutes. The carbs' own rise is 60.
         val falling = listOf(130, 128, 127, 125, 124, 122, 120)
-        val rising = listOf(110, 112, 113, 115, 116, 118, 120)
-        fun measured(before: List<Int>, byItself: Double, levelAfter: Int): Double {
+        val rising = listOf(115, 116, 117, 118, 118, 119, 120)
+        fun tooHigh(before: List<Int>, byItself: Double, levelAfter: Int): Double {
             setUpAgain()
             assertTrue(start()); turns(controlIqOn = false)
             readings(*before.toIntArray())
@@ -735,15 +723,65 @@ class CarbRiseTestTest {
             did(test::done)
             for (i in 1..24) five((120 + minOf(60.0, 60.0 * i / levelAfter) + byItself * i).roundToInt())
             five(null); fetch()
-            return report!!.measured!!.rise.toDouble()
+            return report!!.measured!!.rise.toDouble() - 60
         }
-        assertEquals("falls on", 60.0, measured(falling, -1.6, levelAfter = 10), 1.5)
-        assertEquals("rises on", 60.0, measured(rising, 1.6, levelAfter = 10), 1.5)
+        fun within(what: String, range: ClosedRange<Double>, got: Double) = assertTrue("$what: $got", got in range)
+        within("falls on", -1.0..1.0, tooHigh(falling, -1.6, levelAfter = 10))
+        within("stops rising", -1.0..1.0, tooHigh(rising, 0.0, levelAfter = 10))
         // From the carbs to the middle of the last half hour is 75 minutes when it ends at 90, and 105 at two hours.
-        val at90 = measured(falling, 0.0, levelAfter = 10) - 60
-        assertTrue("stops, level at 90 minutes: $at90", at90 in 20.0..25.0)
-        val at120 = measured(falling, 0.0, levelAfter = 18) - 60
-        assertTrue("stops, level at two hours: $at120", at120 in 30.0..35.0)
+        within("stops falling, 90 minutes", 20.0..25.0, tooHigh(falling, 0.0, levelAfter = 10))
+        within("stops falling, two hours", 30.0..35.0, tooHigh(falling, 0.0, levelAfter = 18))
+        within("rises on, 90 minutes", 10.0..12.5, tooHigh(rising, 0.8, levelAfter = 10))
+        within("rises on, two hours", 15.0..17.5, tooHigh(rising, 0.8, levelAfter = 19))
+    }
+
+    @Test
+    fun `over every steady drift, going on or stopping, the reading is never low but for the sensor's rounding`() {
+        val ate = now
+        var low = 0.0
+        val ends = mutableMapOf<Int, Int>()
+        for (per30 in -100..50) for (goesOn in listOf(true, false)) for (levelAfter in listOf(10, 19)) for (part in 0..9) for (rounded in listOf(false, true)) {
+            fun carbs(i: Int) = 60.0 * i.coerceIn(0, levelAfter) / levelAfter
+            fun at(i: Int): Double = 120 + part / 10.0 + carbs(i) + (if (i <= 0 || goesOn) per30 / 60.0 * i else 0.0)
+            val points = (-6..24).map { CarbRise.Point(ate + Duration.ofMinutes(5L * it), if (rounded) at(it).roundToInt().toDouble() else at(it)) }
+            if (!CarbRise.isSteady(points.filter { it.at <= ate })) continue
+            val until = CarbRise.finished(points, ate, points.last().at)!!
+            val rise = (CarbRise.outcome(points, ate, until) as? CarbRise.Outcome.Rise ?: continue).mgdl
+            val end = CarbRise.minutes(ate, until)
+            val tooHigh = rise - (end / 5 - 6..end / 5).map(::carbs).average()
+            if (rounded) low = minOf(low, tooHigh)
+            else assertTrue("$per30 tenths in 30 minutes, going on $goesOn, ending at $end: $tooHigh", tooHigh > -1e-6)
+            ends.merge(end, 1, Int::plus)
+        }
+        // Half a mg/dL off each reading before the carbs, carried on for up to 105 minutes.
+        assertTrue("rounded: $low", low > -4.5)
+        assertTrue("$ends", ends.keys.containsAll(listOf(90, 120)))
+    }
+
+    @Test
+    fun `carbs that raised nothing do not count for a rise that was there before them`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(115, 116, 117, 118, 118, 119, 120)
+        did(test::done)
+        for (i in 1..24) five((120 + 0.8 * i).roundToInt())
+        five(null); fetch()
+        assertEquals("Not level", report!!.spoiled?.reason)
+    }
+
+    @Test
+    fun `glucose that creeps up more than half of what it may fall is not steady`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(114, 115, 116, 117, 118, 119, 120)
+        assertEquals("Waiting for steady glucose", card!!.says)
+        assertEquals(30, card!!.flatMinutes)
+        readings(120, 120, 120, 120)
+        assertEquals("Eat 15 g now", card!!.says)
+        readings(120, 122, 123, 125, 126, 128, 129, 130)
+        assertEquals("Eat 15 g now", card!!.says)
+        did(test::done)
+        repeat(24) { five(130 + minOf(60, 6 * (it + 1))) }
+        five(null); fetch()
+        assertEquals("he ate on a steeper one", "Not level", report!!.spoiled?.reason)
     }
 
     @Test

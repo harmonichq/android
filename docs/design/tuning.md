@@ -125,7 +125,7 @@ Connor locked a new Now under issue #238. Its page, `docs/design/now.md`, is not
 
 ## The report
 A panel over Now, titled with the round's name. It slides up by itself once, when the round ends or the next time Now is opened. It waits while a bolus is running or has no answer, another panel is open, or Carbs needed is live. Swiping it down closes it, as every panel, and saves nothing.
-- **It opens with the question:** Rise (its drift taken off), Per gram, This test; the setting's bar as it was; **Other carbs eaten**, No or Yes, with neither chosen; and Done dark.
+- **It opens with the question:** Rise (a fall before the carbs taken off), Per gram, This test; the setting's bar as it was; **Other carbs eaten**, No or Yes, with neither chosen; and Done dark.
 - **No** turns it to **Counted**, green, and the bar grows from its old ± to its new one, what was added brighter; with reduced motion it is drawn grown. **Yes** turns it to Spoiled. He can change it until **Done**, which saves it. Only then does the reading join the bar.
 - **Spoiled**, amber: Reason, with its time (Bolus · Carbs · Control-IQ on · Other carbs · Ended · Not level · No reading), then Step, and the bar as it was. There is no question. Not level and No reading are a step 4 that reached its 2 hours without glucose levelling, or with too few readings.
 - **Turn Control-IQ on**, "On pump" under it, with amber Off or Unknown, turning to grey On. The row is left out if it is already on when the report opens.
@@ -180,5 +180,6 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - 2026-12-22 Connor, relayed by the coordinator, on the six pictures: "locked". They do not show the card reading "Ate the 15 g", or the rules in the next entry.
 - 2026-12-22 The coordinator (#221): the round's card follows the new Now Connor locked under #238; "Card on the new Now" above has it. Now no longer says Control-IQ is off in a round; the notification does.
 - 2026-12-22 The coordinator (#221): before "Eat 15 g now" glucose must also drift no more than a test that counts may ([ADR 221](../adr/adr-221-carb-rise-test.md)), and the notification under Carbs needed or a pre-bolus is as "Notification" now says.
+- 2026-12-23 The coordinator (#221): that drift is at most 10 mg/dL down or 5 up in 30 minutes. A fall is taken off the rise in full and a rise is left on, so that a drift that goes on or stops never makes the rise read low.
 - 2026-12-22 The coordinator, after an independent review: a daytime basal suggestion stays under Overnight basal, labelled with its hours; fourteen gaps in the rules are closed above, chiefly never asking twice for the test's carbs or while low, step 5 whenever Control-IQ is not known to be on, one line under a pending pre-bolus, no Looks right beside a suggestion, and no Start with notifications off.
 - 2026-12-23 Connor, relayed by the coordinator, on the six pictures of tuning-rounds.md: "honestly, yeah, sure. ... If there's any issues, I'll ask for them to be changed later". "Replaced on 2026-12-23" above lists what changed here.
