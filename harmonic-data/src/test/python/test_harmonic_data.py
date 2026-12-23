@@ -19,7 +19,7 @@ import unittest
 from datetime import datetime, timezone
 from unittest import mock
 
-from ciq_autotune import watched_change
+from ciq_autotune import settings, watched_change
 from ciq_autotune.events import CarbEntry
 from ciq_autotune.store import Store
 from ciq_autotune.uncertainty import Estimate
@@ -1045,7 +1045,8 @@ class Server(Folder):
     """Insights and the writes that move follow-up state, through the server's own routes."""
 
     def store(self):
-        path = self.path("harmonic.sqlite")
+        # Each in a folder of its own: the engine's saved answers stand beside a store.
+        path = os.path.join(tempfile.mkdtemp(dir=self.dir), "harmonic.sqlite")
         shutil.copyfile(os.environ["HARMONIC_SYNTHETIC_DB"], path)
         return path
 
@@ -1088,9 +1089,34 @@ class Server(Folder):
         night = analyze["basal"][0]["night_roster"][0]
         self.assertEqual({"date", "delivered_rate", "glucose_entry", "glucose_exit"}, set(night))
         meal = analyze["ic_blocks"][0]["counted_runs"][0]
-        self.assertEqual({"t", "true_ic", "carbs", "start_bg", "outcome_bg"}, set(meal))
+        self.assertEqual({"t", "true_ic", "share", "carbs", "start_bg", "outcome_bg"}, set(meal))
         self.assertGreater(meal["carbs"], 0)
-        self.assertEqual([], [low for s in analyze["basal"] for low in s["lows"]])  # every move has an estimate to rest on
+
+    def test_a_low_holds_no_suggestion_back(self):
+        # At 3 AM every night needed more basal, and lows came then on ``nights`` of them; and 2 days had lows after meals.
+        def analyzed(nights):
+            path = self.store()
+            with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+                conn.execute("UPDATE basal_events SET basal_rate = 0.72 WHERE basal_rate = 0.48 AND time(t) BETWEEN '03:00' AND '03:59'")
+                for night in ("2024-06-20", "2024-06-22")[:nights]:
+                    conn.execute("UPDATE cgm_readings SET bg = 58 WHERE t BETWEEN ? AND ?", (night + " 03:00:00", night + " 03:25:00"))
+            analyze = json.loads(server.read(path))["analyze"]
+            slot = next(s for s in analyze["basal"] if s["slot"] == 6)
+            block = analyze["ic_blocks"][0]
+            return slot["asserts_move"], slot["recommended"], len(slot["lows"]), block["recommended"], block["low_days"]
+        self.assertEqual((True, 0.72, 0, 9.6, 2), analyzed(0))
+        self.assertEqual((True, 0.72, 1, 9.6, 2), analyzed(1))
+        self.assertEqual((True, 0.72, 2, 9.6, 2), analyzed(2))
+
+    def test_insights_serves_how_far_the_correction_factor_moves_a_carb_ratio(self):
+        def block():
+            return json.loads(server.read(self.store()))["analyze"]["ic_blocks"][0]
+        served, factor = block(), settings.IsfSource.at
+        for times in (0.66, 1.34):
+            with mock.patch.object(settings.IsfSource, "at", lambda source, *t, **k: factor(source, *t, **k) * times):
+                fitted = block()["estimate"]["value"]
+            self.assertNotAlmostEqual(served["estimate"]["value"], fitted, 2)
+            self.assertAlmostEqual(1 / (1 / served["estimate"]["value"] + served["by_factor"] * (1 / times - 1)), fitted, 2)
 
     def analyzed(self, change):
         """What Insights is served of the engine's analysis once ``change`` has edited it."""

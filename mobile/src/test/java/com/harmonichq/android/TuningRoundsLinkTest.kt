@@ -104,7 +104,7 @@ class TuningRoundsLinkTest {
     }
 
     @Test
-    fun `each test counts at the carb ratio of its hour, and each segment outside the range is suggested a step`() {
+    fun `each test counts at the carb ratio of its hour, and each factor outside the range is suggested a step, neighbors with the same one as one`() {
         val link = link()
         repeat(6) { test(5.0, hour = 9); test(6.25, hour = 15) } // 5 x 10.0 and 6.25 x 8.0 are 50, 45 to 55
         assertEquals(50.0, link.state.correctionFactor!!.value, 0.0)
@@ -178,7 +178,7 @@ class TuningRoundsLinkTest {
         rounds.record.value.readings.forEach { runBlocking { rounds.doNotCount(it.id) } }
         repeat(4) { test(3.6, hour = 9) }
         nights(34.0)
-        assertEquals(listOf("0-720 45 41", "720-1440 45 41"), link.state.suggestions.lines())
+        assertEquals(listOf("0-1440 45 41"), link.state.suggestions.lines())
         assertEquals(emptyList<Pair<Int, Int>>(), link.state.strongerWaits)
     }
 
@@ -248,17 +248,17 @@ class TuningRoundsLinkTest {
     }
 
     @Test
-    fun `the band holds each carb ratio test as the correction factor known now makes it`() {
+    fun `Tuning holds each carb ratio test as the correction factor known now makes it`() {
         val link = link()
         (12..14).forEach { ratioTest(it, 20.0) }
         val asKept = 20 / CarbRatio.units(2.0, 20.0, 40.0)!!
-        fun band() = tuning(null, link.state).first { it.setting == Setting.CarbRatio }.whole
-        assertEquals(asKept, band().measured.single(), 1e-9)
-        val loose = band().range!!.margin!!
+        fun ratio() = tuning(null, link.state).first { it.setting == Setting.CarbRatio }.stretches.single { 880 in it }
+        assertEquals(asKept, ratio().measured!!.value, 1e-9)
+        val loose = ratio().run { possible!!.hi / measured!!.hi }
         repeat(12) { test(6.25, hour = 15) } // 6.25 x 8.0 is 50, and twelve are ±10 %
         val now = 20 / CarbRatio.units(2.0, 20.0, 50.0)!!
-        assertEquals(now, band().measured.single(), 1e-9)
-        assertTrue(band().range!!.margin!! < loose && band().range!!.includes(now))
+        assertEquals(now, ratio().measured!!.value, 1e-9)
+        assertTrue("a better known factor moves it less", ratio().run { possible!!.hi / measured!!.hi } < loose)
         // One that is more of its bolus than counts by today's is left out.
         ratioTest(15, -19.0)
         assertEquals("a fall of 0.38 U", 4, link.state.ratioTests.size)
@@ -390,9 +390,9 @@ class TuningRoundsLinkTest {
         val file = TuningFile(TuningRounds.file(app))
         val morning = LastTest(LocalDate.of(2026, 1, 14), null, spoiled = true)
         judged(file, "a", RoundKind.OVERNIGHT_BASAL, 13, null, hour = 23)
-        assertEquals(morning, link().state.lastTests[Setting.OvernightBasal])
+        assertEquals(morning, link().state.lastTests[Setting.Basal])
         judged(file, "b", RoundKind.OVERNIGHT_BASAL, 14, null, hour = 1)
-        assertEquals(morning, TuningRoundsLink(app, TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, {}, Instant::now), scope, Dispatchers.Unconfined) { now }.state.lastTests[Setting.OvernightBasal])
+        assertEquals(morning, TuningRoundsLink(app, TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, {}, Instant::now), scope, Dispatchers.Unconfined) { now }.state.lastTests[Setting.Basal])
     }
 
     @Test

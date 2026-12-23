@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
@@ -84,23 +85,23 @@ class HarmonicShellInAppTest {
         }
     }
 
-    /** Start test is on the correction factor, and opens the panel on the grams he chose. The panel says what stands in the way: here no reading. */
+    /** Start is on the correction factor's page and opens the panel, which keeps the grams he chose. The panel says what stands in the way: here no reading. */
     @Test
     fun startTestOpensTheCarbRiseTestsPanel() {
         setUpAsPaired()
         ActivityScenario.launch(MainActivity::class.java).use {
             toTuning()
             rule.onNodeWithText("Correction factor").performClick()
-            rule.onNodeWithText("20 g").performScrollTo().performClick()
-            rule.onNodeWithText("Start test").performScrollTo().performClick()
+            rule.onNodeWithContentDescription("Start carb-rise test").performScrollTo().performClick()
             rule.onNodeWithText("Measures").assertExists()
-            rule.onAllNodes(hasText("20 g") and isSelected()).assertCountEquals(2) // on the page and in the panel
+            rule.onNodeWithText("20 g").performScrollTo().performClick()
+            rule.onNode(hasText("20 g") and isSelected()).assertExists()
             rule.onNodeWithText("No reading").assertExists()
-            rule.onNodeWithText("Start").assertIsNotEnabled()
+            rule.onAllNodesWithText("Start").onLast().assertIsNotEnabled()
             assertNull(CarbRiseTest.of(context).state.round)
             it.recreate() // as turning the phone does
             rule.onNodeWithText("Measures").assertExists()
-            rule.onAllNodes(hasText("20 g") and isSelected()).assertCountEquals(2)
+            rule.onNode(hasText("20 g") and isSelected()).assertExists()
         }
     }
 
@@ -133,9 +134,9 @@ class HarmonicShellInAppTest {
             ActivityScenario.launch(MainActivity::class.java).use {
                 toTuning()
                 rule.onNodeWithText("Correction factor").performClick()
-                rule.onNodeWithText("Start test").performScrollTo().performClick()
+                rule.onNodeWithContentDescription("Start carb-rise test").performScrollTo().performClick()
                 rule.waitUntil("nothing in the way: ${test.state}", 10_000) { ShadowLooper.idleMainLooper(); test.state.check == StartCheck(0.0, null) }
-                rule.onNodeWithText("Start").performClick()
+                rule.onAllNodesWithText("Start").onLast().performClick()
                 rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); test.state.round != null }
                 rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
                 rule.onNodeWithText("Step 1 of 5", substring = true).assertExists()

@@ -49,10 +49,10 @@ class CorrectionPanels private constructor(private val link: CorrectionLink) : K
     }
 }
 
-/** The round's panels, over everything. [onStarted] opens Now. */
+/** The round's panels, over everything. [onStarted] opens Now, and [onOver] is called once its report is answered. */
 @Composable
-internal fun BoxScope.CorrectionPanelHost(panels: CorrectionPanels, tuning: TuningLink, now: NowLink, pump: PumpLink, onStarted: () -> Unit) = KindPanelHost(
-    panels, onStarted,
+internal fun BoxScope.CorrectionPanelHost(panels: CorrectionPanels, tuning: TuningLink, now: NowLink, pump: PumpLink, onStarted: () -> Unit, onOver: () -> Unit) = KindPanelHost(
+    panels, onStarted, onOver,
     start = {
         StartContent(panels, pump, last = { LowAlertRow(panels.lowAlert) }) {
             Fact("Measures", CORRECTION_FACTOR, divider = false)
@@ -85,7 +85,6 @@ private fun ColumnScope.NightReport(r: CorrectionReport, panels: CorrectionPanel
             Figure(CARB_RISE_TESTS, tests ?: "No data", if (tests == null) "" else "mg/dL/U", Modifier)
         }
     }
-    val before = withFactor(tuning.state, if (r.measured != null) r.measured.before else tuning.state.correctionFactor)
-    Known(CORRECTION_FACTOR, before.whole, r.measured?.takeIf { counted }?.let { withFactor(tuning.state, it.after).whole })
+    Known(CORRECTION_FACTOR, withFactor(tuning.state, if (r.measured != null) r.measured.before else tuning.state.correctionFactor, r.measured?.after, r.measured?.night), counted)
     ReportEnd(r, panels, "Carbs eaten")
 }

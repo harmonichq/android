@@ -62,6 +62,7 @@ import timber.log.Timber
 import java.io.File
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 /**
@@ -466,7 +467,7 @@ class CarbRiseTest internal constructor(
         val others = rounds.record.value.readings(TuningSetting.CORRECTION_FACTOR).filter { it.counted && it.roundId != round.id }
         return RoundReport(
             ready = true,
-            measured = mine?.let { Measured((it.value * round.ownCarbs.first().grams).roundToInt(), it.value, (it.value * it.carbRatio!!).roundToInt()) },
+            measured = mine?.let { Measured(it.at.atZone(ZoneId.systemDefault()).toLocalDateTime(), (it.value * round.ownCarbs.first().grams).roundToInt(), it.value, (it.value * it.carbRatio!!).roundToInt()) },
             spoiled = by?.let { b -> reason(round, b).let { (why, at) -> Spoiled(why, at?.toEpochMilli(), if (b == SpoiledBy.NOT_LEVEL && t.notFlat) RoundStep.Flat else t.step) } },
             before = outside.estimate(others),
             after = mine?.let { outside.estimate(others + it) },

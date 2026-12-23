@@ -1,5 +1,6 @@
 package com.harmonichq.ui.tuning
 
+import com.harmonichq.ui.insights.AT_BEDTIME
 import com.harmonichq.ui.insights.BasalHeld
 import com.harmonichq.ui.insights.BedtimeSwitch
 import com.harmonichq.ui.insights.Estimate
@@ -15,7 +16,7 @@ const val OVERNIGHT_CORRECTION = "Overnight correction"
 interface CorrectionLink {
     val state: CorrectionState
 
-    /** Ask to test at bedtime, on or off. */
+    /** Whether he has it asked for at bedtime. */
     fun askAtBedtime(on: Boolean)
 
     /** Not tonight: X on the offer. */
@@ -52,11 +53,11 @@ interface CorrectionLink {
 /** The switch on Correction factor's page, dark until the overnight basal has been tested. One that is on can always be turned off. */
 fun CorrectionLink.bedtimeSwitch(basal: BasalHeld) = BedtimeSwitch(
     state.asksAtBedtime, ::askAtBedtime,
-    under = listOfNotNull(OVERNIGHT_CORRECTION, when (basal) {
-        BasalHeld.Known -> null
-        BasalHeld.NotTested -> "After 2 test nights"
+    under = when (basal) {
+        BasalHeld.Known -> AT_BEDTIME
+        BasalHeld.NotTested -> "After 2 overnight tests"
         BasalHeld.OutsideRange -> "Overnight basal outside range"
-    }),
+    },
     enabled = basal != BasalHeld.NotTested || state.asksAtBedtime,
 )
 

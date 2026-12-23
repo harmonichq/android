@@ -7,7 +7,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.insights.FakeTuning
+import com.harmonichq.ui.insights.LastTest
 import com.harmonichq.ui.insights.Made
+import com.harmonichq.ui.insights.Setting
+import com.harmonichq.ui.now.FakeNow
+import com.harmonichq.ui.now.NowState
+import com.harmonichq.ui.now.carbsNeeded
+import com.harmonichq.ui.now.inRange
+import com.harmonichq.ui.now.suggested
 import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.FakeOvernight
 import com.harmonichq.ui.tuning.InTheWay
@@ -17,27 +24,23 @@ import com.harmonichq.ui.tuning.OvernightReport
 import com.harmonichq.ui.tuning.OvernightState
 import com.harmonichq.ui.tuning.StartCheck
 import com.harmonichq.ui.tuning.countedNight
+import com.harmonichq.ui.tuning.morning
+import com.harmonichq.ui.tuning.nightOff
 import com.harmonichq.ui.tuning.nightOn
 import com.harmonichq.ui.tuning.spoiledNight
 import com.harmonichq.ui.tuning.toTuning
-import com.harmonichq.ui.now.FakeNow
-import com.harmonichq.ui.now.NowState
-import com.harmonichq.ui.now.carbsNeeded
-import com.harmonichq.ui.now.inRange
-import com.harmonichq.ui.now.suggested
-import com.harmonichq.ui.tuning.nightOff
-import com.harmonichq.ui.tuning.morning
+import java.io.File
+import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /**
- * The overnight basal round (#223) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its switch and Test nights on
- * Overnight basal's page, its start panel, its report, its place on Now, and Bolus until Control-IQ is on. Every value is made up.
+ * The overnight basal round (#223) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its page of
+ * tests, its start panel, its report, its place on Now, and Bolus until Control-IQ is on. Every value is made up.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -47,8 +50,6 @@ class OvernightPictureTests {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun night_page() = page(asks = true)
-    @Test fun night_pageOff() = page(asks = false)
-    @Test fun night_source() = page(asks = true) { rule.onNodeWithText("Test nights").performScrollTo().performClick() }
 
     @Test fun night_start() = start(StartCheck(0.0, null))
     @Test fun night_startLowAlertOff() = start(StartCheck(0.0, InTheWay("Low alert", "Off on pump")))
@@ -87,12 +88,12 @@ class OvernightPictureTests {
         take()
     }
 
-    private fun page(asks: Boolean, then: () -> Unit = {}) {
-        val nights = FakeTuning(Made.noRounds.copy(programmed = Made.lockProfile, testNights = Made.testNights(0.88, 0.92)))
+    private fun page(asks: Boolean) {
+        val nights = FakeTuning(Made.noRounds.copy(programmed = Made.lockProfile, testNights = Made.testNights(0.88, 0.92), lastTests = mapOf(Setting.Basal to LastTest(LocalDate.of(2026, 11, 12), 0.92))))
         rule.setContent { NightWired(FakeOvernight(OvernightState(asksAtBedtime = asks)), tuning = nights) }
         rule.toTuning()
-        rule.onNodeWithText("Overnight basal").performScrollTo().performClick()
-        then()
+        rule.onNodeWithText("Basal").performScrollTo().performClick()
+        rule.onNodeWithText("Overnight test").performScrollTo().performClick()
         take()
     }
 

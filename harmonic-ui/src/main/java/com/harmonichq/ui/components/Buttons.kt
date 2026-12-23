@@ -41,7 +41,7 @@ enum class ButtonKind(internal val container: Color, internal val content: Color
     Secondary(HarmonicColors.Rail, HarmonicColors.Ink),
     /** Food: the Log button in Log carbs. Teal. */
     Meal(HarmonicColors.Meal, Color(0xFF071C1C)),
-    /** An action that must not outshine the screen's primary one: Start test on a setting's page. Blue on dark blue. */
+    /** An action that must not outshine the screen's primary one: Start on a setting's page. Blue on dark blue. */
     Tinted(HarmonicColors.NavIndicator, HarmonicColors.Primary),
     /** On Now's card, a suggestion's Deliver. Blue on a deeper blue. */
     Deliver(HarmonicColors.DeliverTint, HarmonicColors.Primary),

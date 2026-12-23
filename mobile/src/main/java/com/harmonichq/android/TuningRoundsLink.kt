@@ -9,9 +9,12 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.android.AdvisorHistory.carbRatioAt
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.suggestions.CapturedProfile
+import com.harmonichq.ui.insights.AFTER_TEST_CORRECTIONS
 import com.harmonichq.ui.insights.CARB_RISE_TESTS
-import com.harmonichq.ui.insights.CORRECTION_FACTOR
+import com.harmonichq.ui.insights.Hours
 import com.harmonichq.ui.insights.LastTest
+import com.harmonichq.ui.insights.OVERNIGHT_CORRECTIONS
+import com.harmonichq.ui.insights.RESCUE_CARBS
 import com.harmonichq.ui.insights.SNOOZE_DAYS
 import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.SettingSuggestion
@@ -20,6 +23,8 @@ import com.harmonichq.ui.insights.TuningLink
 import com.harmonichq.ui.insights.TuningReading
 import com.harmonichq.ui.insights.TuningState
 import com.harmonichq.ui.insights.end
+import com.harmonichq.ui.insights.joined
+import com.harmonichq.ui.insights.start
 import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.tuning.FAST_CARBS
 import kotlinx.coroutines.CoroutineDispatcher
@@ -38,7 +43,7 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 /**
- * Tuning's Test nights and carb ratio tests, and its correction factor: [CorrectionFactorEstimate] of the readings the rounds stored, against the profile
+ * Tuning's overnight tests and carb ratio tests, and its correction factor: [CorrectionFactorEstimate] of the readings the rounds stored, against the profile
  * the pump last gave, worked out again when either changes, and those readings by source. A suggestion only shows a value; the wearer programs it.
  *
  * What he said of a suggestion, one of these or one of several the engine has for a setting, is in the app's preferences, by its subject, which holds what it changes and which way:
@@ -80,7 +85,7 @@ class TuningRoundsLink internal constructor(
             record.readings(TuningSetting.CARB_RATIO).filter { it.counted }.mapNotNull { CarbRatio.reading(it, ZoneId.systemDefault(), measured.orOn(captured?.profile, it.at, clock, now())) },
             nightsHold = captured != null && OvernightBasal.holds(record.readings, captured.profile::basalRateAt),
             lastTests = listOfNotNull(
-                record.lastTest(RoundKind.OVERNIGHT_BASAL, ReadingSource.OVERNIGHT_BASAL_ROUND) { OvernightBasal.reading(it, ZoneId.systemDefault())?.value }?.let { Setting.OvernightBasal to it },
+                record.lastTest(RoundKind.OVERNIGHT_BASAL, ReadingSource.OVERNIGHT_BASAL_ROUND) { OvernightBasal.reading(it, ZoneId.systemDefault())?.value }?.let { Setting.Basal to it },
                 record.lastTest(RoundKind.CARB_RATIO, ReadingSource.CARB_RATIO_ROUND) {
                     CarbRatio.reading(it, ZoneId.systemDefault(), measured.orOn(captured?.profile, it.at, clock, now()))?.value
                 }?.let { Setting.CarbRatio to it },
@@ -119,7 +124,7 @@ class TuningRoundsLink internal constructor(
         }
         fun said(what: String) = prefs.all.filterKeys { it.startsWith(what) }.map { (key, value) -> key.removePrefix(what) to value as String }.toMap()
         return TuningState(
-            programmed, measured?.estimate, sources, measured?.let { suggestions(programmed, it, sources) }.orEmpty(),
+            programmed, measured?.estimate, sources, measured?.let { suggestions(programmed, it) }.orEmpty(),
             snoozes = said(SNOOZE).mapValues { (_, day) -> LocalDate.parse(day).plusDays(SNOOZE_DAYS) }.filterValues { today() < it },
             done = said(DONE).filterValues { it == captured?.capturedAt }.keys,
             fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()), testNights = testNights,
@@ -135,14 +140,13 @@ class TuningRoundsLink internal constructor(
             if (hours.lastOrNull()?.second == start) hours.dropLast(1) + (hours.last().first to end) else hours + (start to end)
         }
 
-    private fun suggestions(programmed: List<ProfileSegment>, measured: CorrectionFactorEstimate, sources: List<Source>) = programmed.mapIndexedNotNull { i, s ->
-        measured.step(s.correction)?.let { to ->
-            SettingSuggestion(
-                "setting:correction_factor:${s.startMinutes}:${s.correction}>$to", CORRECTION_FACTOR, s.startMinutes, programmed.end(i),
-                s.correction.toDouble(), to.toDouble(), measured.estimate, "mg/dL/U", 0, sources,
-            )
+    /** One for each time of day with one factor on the pump, neighboring segments as one. */
+    private fun suggestions(programmed: List<ProfileSegment>, measured: CorrectionFactorEstimate) =
+        joined(programmed.mapIndexed { i, s -> Hours(s.startMinutes, programmed.end(i)) to s.correction }).mapNotNull { (hours, from) ->
+            measured.step(from)?.let { to ->
+                SettingSuggestion("setting:correction_factor:${hours.start}:$from>$to", Setting.CorrectionFactor, hours.start, hours.end, from.toDouble(), to.toDouble())
+            }
         }
-    }
 
     private fun today() = now().atZone(ZoneId.systemDefault()).toLocalDate()
 
@@ -172,8 +176,8 @@ class TuningRoundsLink internal constructor(
 
         /** Where a correction factor's readings come from, in the order Tuning lists them. */
         private val SOURCES = listOf(
-            ReadingSource.CARB_RISE_TEST to CARB_RISE_TESTS, ReadingSource.OVERNIGHT_CORRECTION_ROUND to "Overnight corrections",
-            ReadingSource.FOLLOW_UP_CORRECTION to "After-test corrections", ReadingSource.RESCUE_CARBS to "Rescue carbs",
+            ReadingSource.CARB_RISE_TEST to CARB_RISE_TESTS, ReadingSource.OVERNIGHT_CORRECTION_ROUND to OVERNIGHT_CORRECTIONS,
+            ReadingSource.FOLLOW_UP_CORRECTION to AFTER_TEST_CORRECTIONS, ReadingSource.RESCUE_CARBS to RESCUE_CARBS,
         )
 
         private var instance: TuningRoundsLink? = null

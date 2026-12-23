@@ -1,15 +1,17 @@
 package com.harmonichq.ui.snapshots
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,21 +21,28 @@ import com.harmonichq.ui.insights.FakeInsights
 import com.harmonichq.ui.insights.FakeTuning
 import com.harmonichq.ui.insights.Guidance
 import com.harmonichq.ui.insights.InsightsAnswers
+import com.harmonichq.ui.insights.LastTest
 import com.harmonichq.ui.insights.Made
 import com.harmonichq.ui.insights.RoundStart
+import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.TuningState
+import com.harmonichq.ui.pump.ProfileSegment
 import com.harmonichq.ui.shell.HarmonicApp
-import com.harmonichq.ui.tuning.FakeOvernight
+import com.harmonichq.ui.tuning.CarbRatioState
 import com.harmonichq.ui.tuning.FakeCarbRatio
+import com.harmonichq.ui.tuning.FakeCorrection
+import com.harmonichq.ui.tuning.FakeOvernight
+import com.harmonichq.ui.tuning.StartCheck
+import com.harmonichq.ui.tuning.ratioOn
 import com.harmonichq.ui.tuning.toPage
+import java.io.File
+import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.time.LocalDate
 
 /**
  * Insights in every state the design lists, at the design's 360 x 780 dp, dark, each the size of
@@ -57,76 +66,46 @@ class InsightsPictureTests {
     /** No patterns: None. */
     @Test fun insights_noPatterns() = insights(Made.settingFirst.copy(guidance = Guidance(Made.settingFirst.guidance.candidates.filter { it.kind != "pattern" })))
 
-    /** Tuning: a line for each suggestion under its setting's band. */
-    @Test fun insights_severalSuggested() = tuning(Made.severalMoves, Made.everySource)
-    /** A daytime basal suggestion is under Overnight basal by name, whose own band is the night's. */
-    @Test fun insights_daytimeBasal() = tuning(Made.daytimeBasal, Made.rounds())
-    /** A setting's suggestion held part way over the Snooze reveal. */
-    @Test fun insights_settingSwiping() = tuning(Made.settingFirst, Made.rounds()) {
-        rule.onNodeWithText("4 to 7:30 AM").performTouchInput { down(centerRight - Offset(20f, 0f)); moveBy(Offset(-300f, 0f)) }
-    }
+    /** Tuning: each setting's day in short, with what waits on it. */
+    @Test fun insights_tuning() = tuning(Made.day, Made.dayTested)
+    /** A change being watched, one set aside, and nothing measured. */
+    @Test fun insights_tuningWatched() = tuning(Made.patternFirst, Made.noRounds)
+    @Test fun insights_tuningSnoozed() = tuning(Made.daySnoozed, Made.dayRounds)
+    /** The pump's values are not known: nothing is suggested. */
+    @Test fun insights_tuningPumpUnknown() = tuning(Made.day, Made.dayTested.copy(programmed = emptyList()))
 
-    /** Tuning whole: the watched change over the settings. */
-    @Test fun insights_tuning() = tuning(Made.patternFirst, Made.rounds())
-    /** Each part of the day has its own carb ratio: a line at the lowest and at the highest. */
-    @Test fun insights_tuningTwoRatios() = tuning(Made.twoRatios, Made.rounds(Made.threeSegments))
-    /** No readings: the dotted line and No data. */
-    @Test fun insights_tuningNoReadings() = tuning(null, Made.noRounds)
-    /** The pump's settings are not known: no line, and nothing suggested. */
-    @Test fun insights_tuningPumpUnknown() = tuning(Made.bothSettings, Made.rounds(emptyList()))
-    /** Text at twice its size: no value is split or cut. */
-    @Test fun insights_tuningLargeText() { RuntimeEnvironment.setFontScale(2f); tuning(Made.settingFirst, Made.rounds()) }
-
-    /** A setting's page: one suggestion in its first card, a row for each source, and the test. */
-    @Test fun insights_correctionFactor() = setting("Correction factor", Made.patternFirst, Made.everySource)
-    /** The same page down to its end. */
-    @Test fun insights_correctionFactorEnd() = setting("Correction factor", Made.patternFirst, Made.everySource) { rule.onNodeWithText("Fast carbs").performScrollTo() }
-    /** Before any test: No data, and what was kept is not counted. */
-    @Test fun insights_correctionFactorNoTests() = setting("Correction factor", Made.patternFirst, Made.onlyRescues)
-    /** A range wholly past the edge: a sliver of the band, the estimate and the goal at the edge, and the readings past it faint there. */
-    @Test fun insights_correctionFactorPastEdge() = setting("Correction factor", Made.patternFirst, Made.pastTheEdge)
-    /** Above 15 readings the dots are small. */
-    @Test fun insights_carbRatio() = setting("Carb ratio", Made.severalMoves, Made.everySource)
-    /** Several suggestions: the first is chosen, and what is measured is its hours. */
-    @Test fun insights_overnightBasalSeveral() = setting("Overnight basal", Made.severalMoves, Made.everySource)
-    /** Another chosen. */
-    @Test fun insights_overnightBasalChosen() = setting("Overnight basal", Made.severalMoves, Made.everySource) { rule.onNodeWithText("4 to 6 AM").performClick() }
-    /** A lower basal on lows alone: No data over its suggestion, and Lows under Readings. */
-    @Test fun insights_overnightBasalLows() = setting("Overnight basal", Made.lowerForLows, Made.rounds())
-    /** A snooze on a setting's page has its Undo there. */
-    @Test fun insights_overnightBasalSnoozed() = setting("Overnight basal", Made.settingFirst, Made.rounds()) {
-        rule.onNodeWithText("Snooze").performClick()
+    /** Three values, on the one with a suggestion; then the one past midnight, in two pieces. */
+    @Test fun insights_carbRatio() = setting("Carb ratio", Made.day, Made.dayRounds)
+    @Test fun insights_carbRatioPastMidnight() = setting("Carb ratio", Made.day, Made.dayRounds) { choose(0) }
+    /** One value all day. */
+    @Test fun insights_carbRatioOneValue() = setting("Carb ratio", Made.bothSettings, Made.rounds())
+    /** Set aside, with Show. */
+    @Test fun insights_carbRatioSnoozed() = setting("Carb ratio", Made.daySnoozed, Made.dayRounds)
+    /** Many times of day: the chosen one's value alone, between arrows. */
+    @Test fun insights_basal() = setting("Basal", Made.day, Made.dayRounds)
+    @Test fun insights_basalByDay() = setting("Basal", Made.day, Made.dayRounds) { choose(3) }
+    /** A lower basal on lows alone: nothing measured, and its lows. */
+    @Test fun insights_basalLows() = setting("Basal", Made.lowerForLows, Made.rounds())
+    /** Just snoozed: Undo, and the hours still chosen. */
+    @Test fun insights_basalSnoozedBar() = setting("Basal", Made.settingFirst, Made.rounds()) {
+        rule.onNodeWithText("Snooze").performScrollTo().performClick()
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(1_000)
     }
-    /** Several values on the pump: the range and the estimate both run from one figure to another, and stand side by side. */
-    @Test fun insights_overnightBasalTwoRates() = setting("Overnight basal", Made.twoRatesAgree, twoRates)
-    @Test fun insights_carbRatioTwoRatios() = setting("Carb ratio", Made.twoRatesAgree, twoRates)
-    @Test fun insights_correctionFactorTwoFactors() = setting("Correction factor", Made.twoRatesAgree, twoRates.copy(programmed = Made.twoRates.mapIndexed { i, s -> s.copy(correction = 44 + i * 2) }, suggestions = emptyList()))
-    @Test fun insights_tuningTwoRates() = tuning(Made.twoRatesAgree, twoRates)
-    @Test fun insights_overnightBasalTwoRatesLarge() { RuntimeEnvironment.setFontScale(1.6f); setting("Overnight basal", Made.twoRatesAgree, twoRates) }
-    @Test fun insights_carbRatioTwoRatiosLarge() { RuntimeEnvironment.setFontScale(1.6f); setting("Carb ratio", Made.twoRatesAgree, twoRates) }
-    @Test fun insights_correctionFactorLarge() { RuntimeEnvironment.setFontScale(1.6f); setting("Correction factor", Made.twoRatesAgree, twoRates) }
-    @Test fun insights_tuningTwoRatesLarge() { RuntimeEnvironment.setFontScale(1.6f); tuning(Made.twoRatesAgree, twoRates) }
-    private val twoRates = Made.everySource.copy(programmed = Made.twoRates)
-
-    /** Six readings and one rate on the pump; thirty, some far outside, and two rates. */
-    @Test fun insights_bandSix() = setting("Overnight basal", Made.sixNights.first, Made.sixNights.second)
-    @Test fun insights_bandThirty() = setting("Overnight basal", Made.thirtyNights.first, Made.thirtyNights.second)
-    @Test fun insights_bandThirtyLargeText() { RuntimeEnvironment.setFontScale(2f); setting("Overnight basal", Made.thirtyNights.first, Made.thirtyNights.second) }
-    /** What each test is, whole at both sizes of text. */
-    @Test @Config(qualifiers = "w360dp-h1100dp-night-xhdpi") fun insights_testsNight() = tests("Overnight basal")
-    @Test @Config(qualifiers = "w360dp-h1100dp-night-xhdpi") fun insights_testsRatio() = tests("Carb ratio")
-    @Test @Config(qualifiers = "w360dp-h1100dp-night-xhdpi") fun insights_testsFactor() = tests("Correction factor")
-    @Test @Config(qualifiers = "w360dp-h2000dp-night-xhdpi") fun insights_testsNightLargeText() { RuntimeEnvironment.setFontScale(2f); tests("Overnight basal") }
-    @Test @Config(qualifiers = "w360dp-h2000dp-night-xhdpi") fun insights_testsRatioLargeText() { RuntimeEnvironment.setFontScale(2f); tests("Carb ratio") }
-    /** A setting's page with text at twice its size. */
-    @Test fun insights_settingLargeText() { RuntimeEnvironment.setFontScale(2f); setting("Correction factor", Made.patternFirst, Made.everySource) }
-    /** A source's readings, not counted. */
-    @Test fun insights_sourceNotCounted() = source("Rescue carbs", "Correction factor", Made.patternFirst)
-    /** A counted source's. */
-    @Test fun insights_sourceNights() = source("Everyday nights", "Overnight basal", Made.severalMoves)
+    /** One value all day, with a change being watched in part of it, and earlier ones. */
+    @Test fun insights_basalChanges() = setting("Basal", Made.withLists, Made.rounds()) { rule.onNodeWithText("Changes").performScrollTo() }
+    /** Its ratio test is running, on Now: there is no Start. */
+    @Test fun insights_carbRatioTestOnNow() = setting("Carb ratio", Made.day, Made.dayRounds, onNow = true) { choose(2) }
+    /** The change being watched at its hours. */
+    @Test fun insights_basalWatched() = setting("Basal", Made.withLists, Made.rounds(listOf(0 to 1_800, 120 to 1_000, 300 to 1_800).map { (start, rate) -> ProfileSegment(start, rate, 10_000, 34) }))
+    @Test fun insights_correctionFactor() = setting("Correction factor", Made.day, Made.dayTested)
+    @Test fun insights_correctionFactorNoTests() = setting("Correction factor", Made.day, Made.onlyRescues)
+    @Test fun insights_factorReadings() = setting("Correction factor", Made.day, Made.dayTested) { rule.onNodeWithText("Readings").performScrollTo().performClick() }
+    @Test fun insights_carbRiseTest() = setting("Correction factor", Made.day, Made.dayTested) { rule.onNodeWithText("Carb-rise test").performScrollTo().performClick() }
+    @Test fun insights_meals() = setting("Carb ratio", Made.day, Made.dayRounds) { rule.onNodeWithText("Meals").performScrollTo().performClick() }
+    /** Before the engine's first answers, what the pump has is there. */
+    @Test fun insights_carbRatioNoAnswersYet() = setting("Carb ratio", null, Made.dayRounds, updating = true)
 
     /** u2-open, right: the change being watched, while the engine does not yet accept End. */
     @Test fun insights_watchedChange() = insights(Made.patternFirst, watched = true)
@@ -140,10 +119,6 @@ class InsightsPictureTests {
     @Test fun insights_empty() = insights(null)
     /** Older answers while newer ones are worked out: "Updating" beside the gear. */
     @Test fun insights_updating() = insights(Made.patternFirst, updating = true)
-    /** Tuning ends with Previous and its own Snoozed. */
-    @Test fun insights_listEnd() = insights(Made.withLists, tuning = Made.correctionSuggested.run { copy(snoozes = mapOf(suggestions[0].subject to LocalDate.of(2026, 12, 31))) }) { toTuning(); end() }
-    /** u3-more, second: every earlier Trial and its result. */
-    @Test fun insights_previous() = insights(Made.withLists) { toTuning(); end("Previous"); rule.onNodeWithText("Previous").performClick() }
     /** u3-more, third: a snoozed suggestion with Until and Restore. */
     @Test fun insights_snoozed() = insights(Made.withLists) { end(); rule.onNodeWithText("Snoozed").performClick() }
     /** u3-more, fourth: a row held part way over the Snooze reveal. */
@@ -166,36 +141,31 @@ class InsightsPictureTests {
 
     private fun tuning(answers: InsightsAnswers?, state: TuningState, then: () -> Unit = {}) = insights(answers, tuning = state) { toTuning(); then() }
 
-    private fun setting(name: String, answers: InsightsAnswers?, state: TuningState, then: () -> Unit = {}) =
-        insights(answers, tuning = state, start = RoundStart(enabled = true) {}) {
-            toTuning()
-            rule.onNodeWithText(name).performScrollTo().performClick()
-            then()
-        }
-
-    private fun tests(name: String) {
+    /** The app as it is wired, on [name]'s page. */
+    private fun setting(name: String, answers: InsightsAnswers?, state: TuningState, updating: Boolean = false, onNow: Boolean = false, then: () -> Unit = {}) {
         rule.setContent {
             HarmonicApp(
-                insights = FakeInsights(Made.settingFirst), tuning = FakeTuning(Made.rounds().copy(lastTests = Made.lastTests)), overnight = FakeOvernight(), askAtBedtime = true,
-                carbRatio = FakeCarbRatio(), carbRiseTest = RoundStart(true) {}, startsCarbRatio = true,
+                insights = FakeInsights(answers).also { it.updating = updating }, tuning = FakeTuning(state.copy(lastTests = Made.lastTests + listOfNotNull(state.sources.firstOrNull { it.name == "Carb-rise tests" }?.readings?.last()?.let { Setting.CorrectionFactor to LastTest(it.at!!.toLocalDate(), it.value) }))), overnight = FakeOvernight(), askAtBedtime = true,
+                carbRatio = FakeCarbRatio(if (onNow) CarbRatioState(round = ratioOn()) else CarbRatioState(check = StartCheck(0.0, null))), carbRiseTest = RoundStart(true) {}, startsCarbRatio = true, correction = FakeCorrection(),
             )
         }
         rule.toPage(name)
+        then()
         take()
     }
 
-    private fun source(name: String, setting: String, answers: InsightsAnswers?) =
-        setting(setting, answers, Made.everySource) { rule.onNodeWithText(name).performScrollTo().performClick() }
+    private fun choose(stretch: Int) = rule.onNodeWithContentDescription("Time of day").performSemanticsAction(SemanticsActions.SetProgress) { it(stretch.toFloat()) }
 
     private fun insights(
-        answers: InsightsAnswers?, watched: Boolean = false, updating: Boolean = false, tuning: TuningState = Made.rounds(), start: RoundStart? = null, then: () -> Unit = {},
+        answers: InsightsAnswers?, watched: Boolean = false, updating: Boolean = false, tuning: TuningState = Made.rounds(), then: () -> Unit = {},
     ) {
         rule.setContent {
-            HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), insights = FakeInsights(answers).also { it.updating = updating }, tuning = FakeTuning(tuning), carbRiseTest = start)
+            HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), insights = FakeInsights(answers).also { it.updating = updating }, tuning = FakeTuning(tuning))
         }
         rule.onNodeWithContentDescription("Insights").performClick()
         if (watched) toTuning()
-        if (watched) rule.onNodeWithContentDescription("Watched change").performClick()
+        if (watched) rule.onNodeWithText("Basal").performClick()
+        if (watched) rule.onNodeWithContentDescription("Watched change").performScrollTo().performClick()
         then()
         take()
     }

@@ -1,5 +1,6 @@
 """Every answer the app reads for a store, worked out by the engine on its own: without the
-phone's shared reads and faster scans, and with nothing kept.
+phone's shared reads and faster scans, and with nothing kept. That a low holds nothing back
+(``lows``) is no shortcut but the app's rule, so it stays.
 
     python3 -m engine_alone <store> <out.json>
 
@@ -37,6 +38,7 @@ if __name__ == "__main__":
     plain = types.ModuleType("harmonic_data.shared_reads")
     plain.one_read, plain.let_go = contextlib.nullcontext, lambda: None
     sys.modules["harmonic_data.shared_reads"] = plain
+    from harmonic_data import lows  # noqa: F401  (it changes the engine as it loads)
     result = every_answer(sys.argv[1])
     assert "harmonic_data.fast_scans" not in sys.modules
     with open(sys.argv[2], "w") as f:

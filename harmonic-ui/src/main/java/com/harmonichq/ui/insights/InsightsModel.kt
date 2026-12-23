@@ -33,8 +33,11 @@ data class InsightsModel(
 
 /** What the engine reads from everyday history for a setting: every part of the day it measured or asks to move, and its suggestions, in the day's order. */
 data class Everyday(val parts: List<Part> = emptyList(), val suggestions: List<SettingSuggestion> = emptyList()) {
-    /** One part of the day, [programmed] to one value: its [estimate], if it has one, from [readings], one for each night or meal. */
-    data class Part(val startMin: Int, val endMin: Int, val programmed: Double, val estimate: Estimate?, val readings: List<TuningReading>)
+    /**
+     * One part of the day, [programmed] to one value: its [estimate], if it has one, from [readings], one for each night or meal. [byFactor] is a carb
+     * ratio's: how much of 1 / estimate is the change of glucose divided by the correction factor. Null in answers kept before it was served.
+     */
+    data class Part(val startMin: Int, val endMin: Int, val programmed: Double, val estimate: Estimate?, val readings: List<TuningReading>, val byFactor: Double? = null)
 }
 
 /** How long a snooze lasts: the website's Snoozed list dates each one fourteen days after it was made. */
@@ -46,16 +49,14 @@ enum class Result(val word: String) { Better("Better"), Worse("Worse"), Unclear(
 /** The engine's assessment states, in the glossary's result words. */
 private val Results = mapOf("favorable" to Result.Better, "concerning" to Result.Worse, "unclear" to Result.Unclear)
 
-/** An earlier Trial: its setting and block, old → new, the day it changed, and its saved result if any. */
+/** An earlier Trial: its setting and hours, old → new, the day it changed, and its saved result if any. */
 data class PreviousChange(
     val id: String,
-    val title: String,
+    val setting: Setting,
     val startMin: Int?,
     val endMin: Int?,
     val before: Double,
     val after: Double,
-    val units: String,
-    val decimals: Int,
     val date: LocalDate,
     val result: Result?,
 )
@@ -95,26 +96,27 @@ data class Impact(val peak: Boolean, val own: Double, val typical: Double) {
 }
 
 /**
- * A setting suggestion on its block: the programmed value → the suggestion, the estimate in its
- * range (the engine's, or what tuning rounds measured; none when it rests on lows alone), and the readings
- * behind it, by source. [subject] holds the hours it starts at, the programmed value and which way, so another change is another suggestion.
+ * A setting suggestion for the hours from [startMin] to [endMin], which can be past midnight: the programmed value → the suggestion, and the [lows] in them, as a fact.
+ * [subject] holds the hours it starts at, the programmed value and which way, so another change is another suggestion.
  *
  * [engine] is the engine's own subject, for the one suggestion of a setting: a Snooze or a Done there is of all that the
  * setting's card asks for. It is null for one of several, and for the rounds': what he says of those the phone keeps.
  */
 data class SettingSuggestion(
     override val subject: String,
-    override val title: String,
+    val setting: Setting,
     val startMin: Int,
     val endMin: Int,
     val current: Double,
     val suggested: Double,
-    val estimate: Estimate?,
-    val units: String,
-    val decimals: Int,
-    val sources: List<Source>,
+    val lows: Lows? = null,
     val engine: String? = null,
-) : Suggestion
+) : Suggestion {
+    override val title get() = setting.title
+}
+
+/** On how many nights, or how many [of] the days, there were lows, and those [readings] of them that are known, mg/dL. */
+data class Lows(val count: Int, val of: Int? = null, val readings: List<TuningReading> = emptyList())
 
 /**
  * The Trial being watched: its setting and block, [before] → [after], its days so far of those
@@ -122,13 +124,11 @@ data class SettingSuggestion(
  */
 data class WatchedChange(
     val trialId: String,
-    val title: String,
+    val setting: Setting,
     val startMin: Int?,
     val endMin: Int?,
     val before: Double,
     val after: Double,
-    val units: String,
-    val decimals: Int,
     val daysElapsed: Int,
     val daysRequired: Int,
     val canEnd: Boolean,
@@ -159,11 +159,8 @@ data class Change(val up: Boolean?, val favorable: Boolean?, val amount: Double,
 
 // --- Reading the answers ------------------------------------------------------
 
-/** The units and decimals each profile setting prints in, as the pump profile prints it. */
-private val SettingFormats = mapOf("basal_rate" to ("U/h" to 2), "carb_ratio" to ("g/U" to 1))
-
-/** Each setting's glossary name, as Changes names a Trial. */
-private val SettingNames = mapOf("basal_rate" to "Basal", "carb_ratio" to "I:C")
+/** The settings the engine names a Trial's by. */
+private val Settings = mapOf("basal_rate" to Setting.Basal, "carb_ratio" to Setting.CarbRatio)
 
 /**
  * The patterns and habits in the engine's order: the candidates it queued, by priority, highest
@@ -182,7 +179,7 @@ private fun basal(a: InsightsAnswers) = Everyday(
 )
 
 private fun carbRatio(a: InsightsAnswers) = Everyday(
-    a.analyze.icBlocks.map { b -> Everyday.Part(b.startMin, b.endMin, b.currentValues.first(), b.estimate, meals(b)) },
+    a.analyze.icBlocks.map { b -> Everyday.Part(b.startMin, b.endMin, b.currentValues.first(), b.estimate, meals(b), b.byFactor) },
     suggested(a, "setting:carb_ratio"),
 )
 
@@ -191,7 +188,7 @@ private fun nights(s: BasalSlot) = s.nightRoster.map {
     TuningReading(LocalDate.parse(it.date).atStartOfDay().plusMinutes(s.slot * 30L), it.deliveredRate, from = it.entry, to = it.exit)
 }
 
-private fun meals(b: IcBlock) = b.countedRuns.map { TuningReading(it.t?.let(LocalDateTime::parse), it.trueIc, it.carbs, it.startBg, it.outcomeBg) }
+private fun meals(b: IcBlock) = b.countedRuns.map { TuningReading(it.t?.let(LocalDateTime::parse), it.trueIc, it.carbs, it.startBg, it.outcomeBg, share = it.share) }
 
 /** The suggestions the engine queued for a setting: a range excludes the programmed value, or it is a lower basal for recurring lows where nothing was measured. */
 private fun suggested(a: InsightsAnswers, subject: String): List<SettingSuggestion> =
@@ -242,44 +239,35 @@ private fun impact(t: Traces, tone: Tone): Impact? {
 
 /**
  * One for each run of an admitted block of basal that has one programmed rate and one suggested, as printed: a block can cover
- * several of either. Its evidence is that of its first slot that was measured, or its lows where none was.
+ * several of either. Its lows are the nights that had one in it, each at its lowest.
  */
 private fun basal(a: InsightsAnswers, c: Candidate): List<SettingSuggestion> {
     val rows = a.findings.rows.filter { it.kind == "setting" && it.parameter == "basal_rate" && !it.members.isNullOrEmpty() }
-    val (units, decimals) = SettingFormats.getValue("basal_rate")
+    fun printed(s: BasalSlot) = Setting.Basal.print(s.recommended!!)
     val runs = rows.mapNotNull { it.span }.sortedBy { it.startMin }.flatMap { span ->
         val slots = a.analyze.basal.filter { it.assertsMove && it.recommended != null && it.slot * 30 in span.startMin until span.endMin }.sortedBy { it.slot }
         slots.fold(emptyList<List<BasalSlot>>()) { runs, s ->
             val last = runs.lastOrNull()?.last()
-            val same = last != null && last.slot + 1 == s.slot && last.current == s.current && format(last.recommended!!, decimals) == format(s.recommended!!, decimals)
+            val same = last != null && last.slot + 1 == s.slot && last.current == s.current && printed(last) == printed(s)
             if (same) runs.dropLast(1) + listOf(runs.last() + s) else runs + listOf(listOf(s))
         }
     }
     return runs.map { run ->
-        val slot = run.firstOrNull { it.estimate != null } ?: run.first()
         val (start, end) = run.first().slot * 30 to run.last().slot * 30 + 30
-        val to = slot.recommended!!
-        // Only lows to go by: the nights that had one, each at its lowest.
-        val lows = run.flatMap { it.lows }.map { TuningReading(LocalDateTime.parse(it.t), it.bg) }.groupBy { it.at!!.toLocalDate() }.values.map { night -> night.minBy { it.value } }
-        SettingSuggestion(
-            change(c, start, slot.current, to), c.title, start, end, slot.current, to, slot.estimate, c.units ?: units, decimals,
-            listOf(if (slot.estimate != null) Source(EVERYDAY_NIGHTS, nights(slot), format(slot.estimate.value, decimals)) else Source("Lows", lows, null, "mg/dL", 0)),
-        )
+        val (from, to) = run.first().current to run.first().recommended!!
+        val nights = run.flatMap { it.lows }.map { TuningReading(LocalDateTime.parse(it.t), it.bg) }.groupBy { it.at!!.toLocalDate() }.values.map { night -> night.minBy { it.value } }
+        SettingSuggestion(change(c, start, from, to), Setting.Basal, start, end, from, to, Lows(nights.size, readings = nights).takeIf { nights.isNotEmpty() })
     }
 }
 
 /** One for each carb-ratio block the engine stages a move for. */
-private fun carbRatio(a: InsightsAnswers, c: Candidate): List<SettingSuggestion> {
-    val units = c.units ?: return emptyList()
-    val (_, decimals) = SettingFormats.getValue("carb_ratio")
-    return a.analyze.icBlocks.filter { it.assertsMove }.sortedBy { it.startMin }.mapNotNull { block ->
-        val from = block.currentValues.first()
-        val to = block.recommended ?: return@mapNotNull null
-        SettingSuggestion(
-            change(c, block.startMin, from, to), SettingNames.getValue("carb_ratio"), block.startMin, block.endMin, from, to, block.estimate, units, decimals,
-            listOf(Source(EVERYDAY_MEALS, meals(block), format(block.estimate.value, decimals))),
-        )
-    }
+private fun carbRatio(a: InsightsAnswers, c: Candidate): List<SettingSuggestion> = a.analyze.icBlocks.filter { it.assertsMove }.sortedBy { it.startMin }.mapNotNull { block ->
+    val from = block.currentValues.first()
+    val to = block.recommended ?: return@mapNotNull null
+    SettingSuggestion(
+        change(c, block.startMin, from, to), Setting.CarbRatio, block.startMin, block.endMin, from, to,
+        block.lowDays?.takeIf { it > 0 }?.let { Lows(it, block.windowDays) },
+    )
 }
 
 /** What the phone keeps his answer by. The value suggested moves a little from day to day, so it is only which way. */
@@ -290,18 +278,16 @@ private fun watched(a: InsightsAnswers): WatchedChange? {
     val ch = a.changes
     if (ch.activeKind != "trial") return null
     val t = ch.trials.firstOrNull { it.id == ch.activeId } ?: return null
-    val (units, decimals) = SettingFormats[t.parameter] ?: return null
+    val setting = Settings[t.parameter] ?: return null
     val before = t.before ?: return null
     val after = t.after ?: return null
     return WatchedChange(
         trialId = t.id,
-        title = SettingNames.getValue(t.parameter),
+        setting = setting,
         startMin = t.block?.first,
         endMin = t.block?.second,
         before = before,
         after = after,
-        units = units,
-        decimals = decimals,
         // A matured Trial has every day it needs, however long it has run since.
         daysElapsed = if (t.state == "maturing") t.maturing.daysElapsed else t.maturing.daysRequired,
         daysRequired = t.maturing.daysRequired,
@@ -314,11 +300,11 @@ private fun watched(a: InsightsAnswers): WatchedChange? {
 /** Every Trial but the active one, newest first; one the app cannot name or print is left out. */
 private fun previous(a: InsightsAnswers): List<PreviousChange> =
     a.changes.trials.filter { it.id != a.changes.activeId }.mapNotNull { t ->
-        val (units, decimals) = SettingFormats[t.parameter] ?: return@mapNotNull null
+        val setting = Settings[t.parameter] ?: return@mapNotNull null
         val saved = t.ending?.outcomes?.firstOrNull { it.key in t.targetMetrics }
         PreviousChange(
-            t.id, SettingNames.getValue(t.parameter), t.block?.first, t.block?.second,
-            t.before ?: return@mapNotNull null, t.after ?: return@mapNotNull null, units, decimals,
+            t.id, setting, t.block?.first, t.block?.second,
+            t.before ?: return@mapNotNull null, t.after ?: return@mapNotNull null,
             served(t.changedAt).toLocalDate(), saved?.let { Results[it.state] },
         )
     }.sortedByDescending { it.date }
@@ -355,11 +341,11 @@ private fun metricRows(c: Comparison): List<MetricRow> = Metrics.mapNotNull { (k
 fun format(value: Double, decimals: Int): String =
     if (decimals == 0) value.roundToInt().toString() else java.math.BigDecimal(value).setScale(decimals, java.math.RoundingMode.HALF_UP).toPlainString()
 
-/** A time block on the clock: "2 to 5 AM", "4 to 7:30 AM", "10 AM to 2 PM". */
+/** A time block on the clock: "2 to 5 AM", "4 to 7:30 AM", "10 AM to 2 PM", and "7:30 AM to 12 AM", which is past noon. */
 fun block(startMin: Int, endMin: Int): String {
     val (s, sHalf) = clock(startMin)
     val (e, eHalf) = clock(endMin)
-    return if (sHalf == eHalf) "$s to $e $eHalf" else "$s $sHalf to $e $eHalf"
+    return if (sHalf == eHalf && (endMin - startMin).mod(1440) < 720) "$s to $e $eHalf" else "$s $sHalf to $e $eHalf"
 }
 
 /** A minute of the day as "7:30" with its "AM" or "PM", the hour alone on the hour. */

@@ -3,6 +3,7 @@ package com.harmonichq.ui.tuning
 import com.harmonichq.ui.insights.Estimate
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.LocalDateTime
 
 /** The round's name, on its card, its panels, its notification and Day (docs/design/tuning.md). */
 const val CARB_RISE_TEST = "Carb-rise test"
@@ -196,8 +197,8 @@ data class RoundReport(
     override val answered: Boolean = false,
 ) : SlotReport
 
-/** What a test measured: how far glucose rose, mg/dL, for one gram, and the correction factor that makes. */
-data class Measured(val rise: Int, val perGram: Double, val correctionFactor: Int)
+/** What a test measured, [at] when it began: how far glucose rose, mg/dL, for one gram, and the correction factor that makes. */
+data class Measured(val at: LocalDateTime, val rise: Int, val perGram: Double, val correctionFactor: Int)
 
 /** Why it does not count, [at] when (epoch ms), and the step it was at. */
 data class Spoiled(val reason: String, val at: Long?, val step: RoundStep)

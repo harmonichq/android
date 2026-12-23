@@ -10,7 +10,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.ui.insights.FakeTuning
+import com.harmonichq.ui.insights.LastTest
 import com.harmonichq.ui.insights.Made
+import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.carbsNeeded
@@ -31,16 +33,17 @@ import com.harmonichq.ui.tuning.ratioOff
 import com.harmonichq.ui.tuning.ratioOn
 import com.harmonichq.ui.tuning.spoiledRatio
 import com.harmonichq.ui.tuning.toTuning
+import java.io.File
+import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
 
 /**
- * The carb ratio round (#224) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its tests on Carb ratio's page, its
+ * The carb ratio round (#224) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its page, its
  * start panel, its report and its place on Now. Every value is made up.
  */
 @RunWith(AndroidJUnit4::class)
@@ -51,7 +54,6 @@ class CarbRatioPictureTests {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     @Test fun ratio_page() = page()
-    @Test fun ratio_source() = page { rule.onNodeWithText("Everyday meals").performScrollTo(); rule.onAllNodesWithText("Tests")[0].performClick() }
 
     @Test fun ratio_start() = start(StartCheck(0.0, null))
     @Test fun ratio_startBlocked() = start(StartCheck(0.0, InTheWay("Last carbs", "50 min ago")))
@@ -91,15 +93,15 @@ class CarbRatioPictureTests {
 
     private fun wired(state: CarbRatioState = CarbRatioState(check = StartCheck(0.0, null)), tests: Boolean = true): CarbRatioPanels {
         val ratio = FakeCarbRatio(state)
-        rule.setContent { RatioWired(ratio, tuning = FakeTuning(Made.everySource.copy(ratioTests = if (tests) Made.ratioTests(9.1, 8.8) else emptyList()))) }
+        rule.setContent { RatioWired(ratio, tuning = FakeTuning(Made.everySource.copy(ratioTests = if (tests) Made.ratioTests(9.1, 8.8) else emptyList(), lastTests = if (tests) mapOf(Setting.CarbRatio to LastTest(LocalDate.of(2026, 12, 4), 8.8)) else emptyMap()))) }
         return CarbRatioPanels.of(ratio)
     }
 
-    private fun page(then: () -> Unit = {}) {
+    private fun page() {
         wired()
         rule.toTuning()
         rule.onNodeWithText("Carb ratio").performScrollTo().performClick()
-        then()
+        rule.onNodeWithText("Ratio test").performScrollTo().performClick()
         take()
     }
 

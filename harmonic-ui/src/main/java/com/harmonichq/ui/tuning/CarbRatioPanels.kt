@@ -49,17 +49,17 @@ class CarbRatioPanels private constructor(private val link: CarbRatioLink) : Kin
     }
 }
 
-/** The round's panels, over everything. [onStarted] opens Now. */
+/** The round's panels, over everything. [onStarted] opens Now, and [onOver] is called once its report is answered. */
 @Composable
-internal fun BoxScope.CarbRatioPanelHost(panels: CarbRatioPanels, insights: InsightsLink, tuning: TuningLink, now: NowLink, pump: PumpLink, onStarted: () -> Unit) = KindPanelHost(
-    panels, onStarted,
+internal fun BoxScope.CarbRatioPanelHost(panels: CarbRatioPanels, insights: InsightsLink, tuning: TuningLink, now: NowLink, pump: PumpLink, onStarted: () -> Unit, onOver: () -> Unit) = KindPanelHost(
+    panels, onStarted, onOver,
     start = {
         StartContent(panels, pump) {
             Fact("Measures", CARB_RATIO, divider = false)
             Fact("Checks", FAST_CARBS_ONLY)
             Fact("Takes", "About 3 h 30 min")
             Labeled("Fast carbs") {
-                Segments(FAST_CARBS.map { "$it g" }, FAST_CARBS.indexOf(panels.grams)) { panels.grams = FAST_CARBS[it] }
+                Segments(FAST_CARBS.map { "$it g" }, FAST_CARBS.indexOf(panels.grams)) { panels.grams = FAST_CARBS[it]; tuning.ratioCarbs(FAST_CARBS[it]) }
             }
             Fact("Control-IQ", "Off until the end")
             Fact("Ends on", "Second bolus, other carbs, Control-IQ on")
@@ -82,7 +82,6 @@ private fun ColumnScope.RatioReport(r: CarbRatioReport, panels: CarbRatioPanels,
         }
     }
     if (spoiled == null) Fact("Checks", FAST_CARBS_ONLY, divider = false)
-    val (before, after) = withRatioTest(insights.answers?.let(InsightsModel::of), tuning.state, r.measured)
-    Known(CARB_RATIO, before.whole, after.whole.takeIf { counted })
+    Known(CARB_RATIO, withRatioTest(insights.answers?.let(InsightsModel::of), tuning.state, r.measured), counted)
     ReportEnd(r, panels, "Other carbs eaten")
 }

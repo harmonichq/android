@@ -35,24 +35,24 @@ class OvernightPanelsTest {
     private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
     private fun open(night: FakeOvernight, rounds: FakeRounds = FakeRounds()) = rule.setContent { NightWired(night, rounds) }
     private fun OvernightNow.progress() = notes.joinToString(" · ") { it.words }
-    private fun toPage() = rule.toPage("Overnight basal")
+    private fun toPage() = rule.toPage("Basal")
 
     @Test
-    fun `his switch is on Overnight basal's page, off until he turns it on`() {
+    fun `his switch is on Basal's page, off until he turns it on`() {
         val night = FakeOvernight()
         open(night); toPage()
-        val row = text("Ask to test at bedtime").performScrollTo()
+        val row = rule.atBedtime()
         row.assertIsOff().performClick()
         assertEquals(listOf("ask true"), night.asked)
         row.assertIsOn()
-        assertFalse("a night starts at bedtime alone", shows("Start test"))
+        assertFalse("a night starts at bedtime alone", shows("Start"))
     }
 
     @Test
     fun `the switch is there only where the app asks for it`() {
         rule.setContent { HarmonicApp(tuning = FakeTuning(Made.noRounds), overnight = FakeOvernight()) }
         toPage()
-        assertFalse(shows("Ask to test at bedtime")); assertFalse(shows("Tests"))
+        assertFalse(shows("Overnight test"))
     }
 
     @Test
@@ -67,7 +67,7 @@ class OvernightPanelsTest {
         assertFalse(OvernightPanels.of(night).up)
         rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
         rule.toPage()
-        text("Start test").performScrollTo().assertIsNotEnabled()
+        rule.start().assertIsNotEnabled()
         night.state = night.state.copy(round = morning())
         rule.waitForIdle()
         rule.onNodeWithContentDescription("Now").assertExists()

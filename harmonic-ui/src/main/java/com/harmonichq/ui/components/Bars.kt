@@ -75,7 +75,7 @@ fun TopBar(title: String, onSettings: () -> Unit, updating: Boolean = false) {
 
 /** The top bar of a page opened from a tab, such as Settings: Back, then its title, with [UpdatingMark] at its end while [updating]. */
 @Composable
-fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false) {
+fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false, detail: String? = null) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -88,7 +88,10 @@ fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false) {
         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
             Icon(HarmonicIcons.Back, contentDescription = "Back", tint = HarmonicColors.Ink)
         }
-        Text(title, style = HarmonicType.Title, modifier = Modifier.weight(1f))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = HarmonicType.Title, modifier = Modifier.alignByBaseline())
+            if (detail != null) Text(detail, style = HarmonicType.Body.copy(color = HarmonicColors.Meta), modifier = Modifier.alignByBaseline(), maxLines = 1)
+        }
         if (updating) UpdatingMark(Modifier.padding(end = 12.dp))
     }
 }

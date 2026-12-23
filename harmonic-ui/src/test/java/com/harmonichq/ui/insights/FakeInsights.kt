@@ -150,7 +150,7 @@ object Made {
     fun ratioTests(vararg ratios: Double) = ratios.mapIndexed { i, ratio -> TuningReading(LocalDateTime.of(2026, 12, 3 + i, 14, 40), ratio, 20.0, 118.0, 131.0) }
 
     /** One carb ratio all day, from 34 meals: 9.6 in 8.6 to 10.6, which holds the programmed 10.0. */
-    private val ratioAgrees = IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.6, 8.6, 10.6), meals(List(34) { 7.9 + it * 0.1 }))
+    private val ratioAgrees = IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.6, 8.6, 10.6), meals(List(34) { 7.9 + it * 0.1 }), byFactor = 0.01)
 
     private fun answers(basalFirst: Boolean, highsAfterMealsCount: Pair<Int, Int>, watched: Boolean) = InsightsAnswers(
         guidance = Guidance(
@@ -316,7 +316,7 @@ object Made {
     val bothSettings = settingFirst.copy(
         guidance = Guidance(settingFirst.guidance.candidates.map { if (it.subject == "setting:carb_ratio") it.copy(queued = true, admitted = true, priority = 95) else it }),
         analyze = settingFirst.analyze.copy(
-            icBlocks = listOf(IcBlock(0, 0, 1440, listOf(10.0), 9.0, assertsMove = true, Estimate(8.6, 7.4, 9.8), meals(List(31) { 7.0 + it * 0.11 }))),
+            icBlocks = listOf(IcBlock(0, 0, 1440, listOf(10.0), 9.0, assertsMove = true, Estimate(8.6, 7.4, 9.8), meals(List(31) { 7.0 + it * 0.11 }), byFactor = 0.01)),
         ),
     )
 
@@ -338,23 +338,19 @@ object Made {
     fun rounds(programmed: List<ProfileSegment> = oneSegment) =
         Estimate(38.0, 30.0, 46.0, margin = 19.63).let { TuningState(programmed, it, sources = listOf(threeTests), factorWithoutNights = it) }
 
-    private fun correction(start: Int, end: Int, from: Int, to: Int, e: Estimate, sources: List<Source>) = SettingSuggestion(
-        "setting:correction_factor:$start:$from>$to", "Correction factor", start, end, from.toDouble(), to.toDouble(), e, "mg/dL/U", 0, sources,
-    )
+    private fun correction(start: Int, end: Int, from: Int, to: Int) =
+        SettingSuggestion("setting:correction_factor:$start:$from>$to", Setting.CorrectionFactor, start, end, from.toDouble(), to.toDouble())
 
     /** Five tests: 45 in 38 to 52, over the programmed 34. */
     val correctionSuggested = Estimate(45.0, 38.0, 52.0, margin = 15.2).let { e ->
-        TuningState(oneSegment, e, listOf(fiveTests), listOf(correction(0, 1440, 34, 37, e, listOf(fiveTests))), factorWithoutNights = e)
+        TuningState(oneSegment, e, listOf(fiveTests), listOf(correction(0, 1440, 34, 37)), factorWithoutNights = e)
     }
 
-    /** The same five tests over a profile of three segments: the middle one's 38 is in the range. */
-    val correctionTwice = correctionSuggested.copy(
-        programmed = threeSegments,
-        suggestions = listOf(0 to 450, 1080 to 1440).map { (start, end) -> correction(start, end, 30, 33, correctionSuggested.correctionFactor!!, listOf(fiveTests)) },
-    )
+    /** The same five tests over a profile of three segments, of which the first and last are one stretch: the middle one's 38 is in the range. */
+    val correctionAtNight = correctionSuggested.copy(programmed = threeSegments, suggestions = listOf(correction(1080, 450, 30, 33)))
 
     /** A test of each kind: one that counted, one spoiled, and none of the correction factor. */
-    val lastTests = mapOf(Setting.OvernightBasal to LastTest(LocalDate.of(2026, 12, 14), 0.92), Setting.CarbRatio to LastTest(LocalDate.of(2026, 12, 9), null, spoiled = true))
+    val lastTests = mapOf(Setting.Basal to LastTest(LocalDate.of(2026, 12, 14), 0.92), Setting.CarbRatio to LastTest(LocalDate.of(2026, 12, 9), null, spoiled = true))
 
     /** No round has counted. */
     val noRounds = TuningState(oneSegment)
@@ -414,7 +410,7 @@ object Made {
         16.0, listOf(800, 950),
     )
 
-    /** [rates] that would have held, a Test night each, on nights with none of the everyday ones. */
+    /** [rates] that would have held, an overnight test each, on nights with none of the everyday ones. */
     fun testNights(vararg rates: Double) = rates.mapIndexed { i, r -> TuningReading(LocalDateTime.of(2026, 11, 10 + i * 2, 0, 0), r, drift = (r - 0.85) * 40 * 6) }
 
     /** Two rates in the night, 0.80 and from 3 AM 0.95, and [twoRatesAgree] measures each: 0.84 and 1.02, ±24 %, which holds both. Two carb ratios too. */
@@ -437,10 +433,6 @@ object Made {
     /** [severalMoves] a day later: each half hour's suggestion is a hair off. */
     val severalMovesNextDay = severalMoves.copy(analyze = severalMoves.analyze.copy(basal = severalMoves.analyze.basal.map { it.copy(recommended = it.recommended!! + 0.002) }))
 
-    private val farTests = tests("Carb-rise tests", 68.0, 71.0, 80.0, 86.0, 92.0, value = "80")
-    /** So far off the pump's 36 that its whole range is past the edge. */
-    val pastTheEdge = Estimate(80.0, 70.0, 90.0, margin = 12.5).let { e -> TuningState(lockProfile, e, listOf(farTests), listOf(correction(0, 1440, 36, 39, e, listOf(farTests))), factorWithoutNights = e) }
-
     private val lockCorrections = listOf(
         tests("Carb-rise tests", 43.0, 46.0, 48.0, 50.0, value = "47"), tests("Overnight corrections", 47.0, value = "47").let { o -> o.copy(readings = o.readings.map { it.copy(grams = null, rise = null, from = 236.0, to = 118.0) }) },
         tests("After-test corrections", 44.0, 45.0, 49.0, value = "45").let { o -> o.copy(readings = o.readings.map { it.copy(grams = null, rise = null, from = 186.0, to = 121.0) }) }, rescue,
@@ -448,9 +440,50 @@ object Made {
 
     /** The correction factor from every source it can have, 47 in 40 to 54, for the pump's 36. */
     val everySource = Estimate(47.0, 40.0, 54.0, margin = 14.0).let { e ->
-        TuningState(lockProfile, e, lockCorrections, listOf(correction(0, 1440, 36, 39, e, lockCorrections)), factorWithoutNights = e)
+        TuningState(lockProfile, e, lockCorrections, listOf(correction(0, 1440, 36, 39)), factorWithoutNights = e)
     }
-}
 
-/** How many readings a setting's range is from, each night, meal or test once. */
-val SettingTuning.readings get() = whole.sources.sumOf { it.readings.size }
+    // --- A whole day in three carb ratios, as docs/design/tuning-by-time.md draws it ---
+
+    /** Meals between [from] and [until], spread over the hours and around [ratio]; [far] is one a long way off. */
+    private fun mealsAround(ratio: Double, count: Int, from: Int, until: Int, far: Double? = null) = List(count) { i ->
+        val minute = from + (until - from) * ((i * 0.618) % 1.0)
+        val off = 1 + 0.28 * kotlin.math.sin(i * 1.9 + 1) * ((i % 5) + 1) / 5
+        MealRun(if (i == 0 && far != null) far else ratio * off, LocalDateTime.of(2026, 10, 1, 0, 0).plusDays(i.toLong()).plusMinutes(minute.toLong()).toString(), 25.0 + i % 6 * 8, 110.0 + i % 9 * 3, 120.0 + i % 13 * 4)
+    }
+
+    private val dayProfile = listOf(
+        ProfileSegment(0, 700, 12_000, 36), ProfileSegment(180, 850, 12_000, 36), ProfileSegment(390, 950, 8_000, 36), ProfileSegment(660, 800, 10_000, 36),
+        ProfileSegment(1020, 900, 10_000, 36), ProfileSegment(1320, 700, 12_000, 36),
+    )
+
+    private val dayNights = (0..47).map { slot ->
+        val on = when (slot) { in 0..5, in 44..47 -> 0.70; in 6..12 -> 0.85; in 13..21 -> 0.95; in 22..33 -> 0.80; else -> 0.90 }
+        val held = on + if (slot in 6..12) 0.13 else 0.02
+        BasalSlot(slot, on, if (slot in 6..12) 0.93 else on, 20, slot in 6..12, Estimate(held, held - 0.06, held + 0.06), nights(List(20) { held + 0.16 * kotlin.math.sin(it * 2.4) }))
+    }
+
+    /** Three ratios, the one past midnight in two pieces: breakfast's 8.0 is asked down a step, with lows after its meals; and seven basal stretches, of which one is asked up. */
+    val day = settingFirst.queued("setting:carb_ratio", true).copy(
+        findings = settingFirst.findings.copy(
+            rows = settingFirst.findings.rows.filter { it.kind != "setting" } + FindingRow("basal:180-390", "setting", "Basal", parameter = "basal_rate", span = Span(180, 390), members = listOf(SettingMember(180))),
+        ),
+        analyze = Analyze(
+            basal = dayNights,
+            icBlocks = listOf(
+                IcBlock(0, 1320, 390, listOf(12.0), 12.0, false, Estimate(11.7, 10.2, 13.2), mealsAround(11.7, 14, 1320, 1440) + mealsAround(11.7, 4, 200, 380), byFactor = 0.012, lowDays = 0, windowDays = 90),
+                IcBlock(1, 390, 660, listOf(8.0), 7.2, true, Estimate(6.9, 6.3, 7.5), mealsAround(6.9, 44, 390, 660, far = 21.0), byFactor = 0.021, lowDays = 11, windowDays = 90),
+                IcBlock(2, 660, 1320, listOf(10.0), 10.0, false, Estimate(10.3, 9.5, 11.1), mealsAround(10.3, 70, 660, 1320), byFactor = 0.008, lowDays = 6, windowDays = 90),
+            ),
+        ),
+    )
+
+    /** Its suggestion and the basal's set aside. */
+    val daySnoozed = day.copy(guidance = Guidance(day.guidance.candidates.map { if (it.kind == "setting") it.copy(queued = false, setAside = true, decidedAt = "2026-12-17 08:40:00") else it }))
+
+    /** Before any carb-rise test. */
+    val dayRounds = TuningState(dayProfile, ratioTests = listOf(TuningReading(LocalDateTime.of(2026, 12, 3, 8, 10), 6.6, 20.0, 118.0, 131.0), TuningReading(LocalDateTime.of(2026, 12, 6, 14, 40), 10.8, 20.0, 121.0, 116.0)), testNights = testNights(0.80, 0.84))
+
+    /** And with the correction factor measured and asked up. */
+    val dayTested = Estimate(47.0, 40.0, 54.0, margin = 14.0).let { dayRounds.copy(correctionFactor = it, factorWithoutNights = it, sources = lockCorrections, suggestions = listOf(correction(0, 1440, 36, 39))) }
+}

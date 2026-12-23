@@ -27,11 +27,11 @@ sealed interface Badge {
 
 /** A 17 dp badge, drawn over a tab's icon. */
 @Composable
-fun BadgeDot(badge: Badge, modifier: Modifier = Modifier) {
+fun BadgeDot(badge: Badge, modifier: Modifier = Modifier, on: Boolean = false) {
     val alert = badge == Badge.Alert
     val text = if (badge is Badge.Count) badge.count.toString() else "!"
-    val fill = if (alert) HarmonicColors.GlucoseLow else HarmonicColors.Rule
-    val ink = if (alert) HarmonicColors.OnLow else HarmonicColors.Ink
+    val fill = if (alert) HarmonicColors.GlucoseLow else if (on) HarmonicColors.Primary else HarmonicColors.Rule
+    val ink = if (alert) HarmonicColors.OnLow else if (on) HarmonicColors.OnPrimary else HarmonicColors.Ink
     val weight = if (alert) FontWeight.Bold else FontWeight.SemiBold
     Box(
         modifier

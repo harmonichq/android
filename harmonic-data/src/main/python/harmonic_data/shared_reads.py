@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from ciq_autotune.events import parse_t
 from ciq_autotune.store import Store
 
-from harmonic_data import fast_scans
+from harmonic_data import fast_scans, lows  # noqa: F401  (lows changes the engine as it loads)
 
 _original = {name: getattr(Store, name)
              for name in ("cgm_readings", "basal_events", "bolus_events", "settings_snapshots")}
