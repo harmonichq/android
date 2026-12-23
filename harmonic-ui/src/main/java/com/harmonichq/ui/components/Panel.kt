@@ -39,6 +39,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.paneTitle
@@ -47,11 +48,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+
+/** The title's row: 32 dp, or with large text as tall as the title, whose bottom was cut (#292). */
+@Composable
+private fun titleHeight() = with(LocalDensity.current) { max(32.dp, HarmonicType.PanelTitle.fontSize.toDp() * 1.25f) }
 
 /**
  * The panel that slides up over a screen, as Bolus and Log carbs use it.
@@ -122,7 +128,7 @@ fun BoxScope.HarmonicPanel(
             )
             Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
                 if (title != null) {
-                    Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.height(titleHeight()), verticalAlignment = Alignment.CenterVertically) {
                         if (onBack != null) {
                             IconButton(onClick = onBack, modifier = Modifier.offset(x = (-14).dp).size(48.dp)) {
                                 Icon(HarmonicIcons.Back, contentDescription = "Back", tint = HarmonicColors.Ink, modifier = Modifier.size(22.dp))
