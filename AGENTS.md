@@ -26,9 +26,11 @@ This document summarizes the structure, design, and common workflows inside the 
   - `./gradlew :shared:lintDebug` runs lint on the shared code; `:mobile:lintDebug` catches Compose/manifest issues in the app.
   - `./gradlew :<module>:testDebugUnitTest --tests '*SomeTest'` runs the tests a change touches, while you work on it.
   - `./gradlew :mobile:connectedDebugAndroidTest` runs instrumentation tests; requires an attached device/emulator with the service enabled.
-- **Before a push:** commit, then run `scripts/full-suite.sh` once. It runs the release build, every module's tests, the engine's Python tests and the picture check on that commit, and refuses a tree with uncommitted changes. Put its last line (`FULL SUITE PASSED on <commit>: ...`) in the pull request.
-  - **GitHub runs nothing on a pull request.** That line is the only proof its build and tests passed: check that its commit is the pull request's latest.
-  - `main` runs the same script after every merge. A red `main` is a missed local run or an unreliable test: fix it before the next merge.
+- **Before a push:** test in proportion to what the change can break.
+  - **Small changes** (screens, wording, pictures, docs, tests): run the tests and pictures they touch, once, on the final commit. No full suite.
+  - **Risky changes** (doses and when a tap sends one, tuning arithmetic, pump commands, stored history, or a library those use): the tests they touch while you work, then `scripts/full-suite.sh` once, on the final reviewed commit. It runs the release build, every module's tests, the engine's Python tests and the picture check, and refuses a tree with uncommitted changes.
+  - **GitHub runs nothing on a pull request**, so say in it what you ran and on which commit. For a risky change that is the script's last line (`FULL SUITE PASSED on <commit>: ...`): check that its commit is the pull request's latest.
+  - `main` runs the full suite after every merge, which is what covers small changes. When `main` is red, fix it before the next merge.
 - Command-line prerequisites when running inside the Codex container (fixes `SDK location not found` failures), for Codex runtime environment (repo-local, non-root):
   - `.codex/setup.sh`: installs command-line tools + SDK packages, accepts licenses, writes `local.properties`.
   - `.codex/build.sh`: runs `./gradlew :shared:compileDebugKotlin :mobile:compileDebugKotlin --console=plain` with the same repo-local SDK env.
