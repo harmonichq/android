@@ -1,12 +1,15 @@
 package com.harmonichq.ui.insights
 
 import com.harmonichq.ui.pump.ProfileSegment
+import com.harmonichq.ui.tuning.signed
 import java.time.LocalDateTime
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 
 /** Tuning's three settings, in its order, and what a segment of the pump's profile has for each. */
 enum class Setting(val title: String, val programmed: (ProfileSegment) -> Double) {
@@ -17,22 +20,24 @@ enum class Setting(val title: String, val programmed: (ProfileSegment) -> Double
 
 /**
  * One reading of a setting: when it began, and the [value] it gave; and what it was made of, as far as that is
- * known: [grams] of carbs, glucose [from] and [to], or how far it rose. [at] is null for a meal the engine served without its time.
+ * known: [grams] of carbs, glucose [from] and [to], how far it rose, or its [drift] over a night, mg/dL. [at] is null for a meal the engine served without its time.
  */
 data class TuningReading(
-    val at: LocalDateTime?, val value: Double, val grams: Double? = null, val from: Double? = null, val to: Double? = null, val rise: Double? = null,
+    val at: LocalDateTime?, val value: Double, val grams: Double? = null, val from: Double? = null, val to: Double? = null, val rise: Double? = null, val drift: Double? = null,
 ) {
     /** "15 g · 58 → 152". */
     val made: String? get() = listOfNotNull(
         grams?.let { "${format(it, 0)} g" },
         if (from != null && to != null) "${format(from, 0)} → ${format(to, 0)}" else null,
         rise?.let { "Rise ${format(it, 0)} mg/dL" },
+        drift?.let { "Drift ${signed(it.roundToInt())} mg/dL" },
     ).joinToString(" · ").ifEmpty { null }
 }
 
 /** Where some of a setting's [readings] came from, and the [value] they give; null for lows, which give none. [units] and [decimals] are the readings' own where they are not the setting's. Not [counted], they are not in the range. */
 data class Source(val name: String, val readings: List<TuningReading>, val value: String?, val units: String? = null, val decimals: Int? = null, val counted: Boolean = true)
 
+internal const val TEST_NIGHTS = "Test nights"
 internal const val EVERYDAY_NIGHTS = "Everyday nights"
 internal const val EVERYDAY_MEALS = "Everyday meals"
 
@@ -76,8 +81,8 @@ data class SettingTuning(
 fun barFill(margin: Double?): Float = if (margin == null) 0f else (10 / margin).let { it * it }.coerceAtMost(1.0).toFloat()
 
 /**
- * The three settings, in Tuning's order. Overnight basal and carb ratio are what the engine reads from
- * everyday history, until they have rounds of their own (#223, #224). [insights] is null before the engine's
+ * The three settings, in Tuning's order. Carb ratio is what the engine reads from
+ * everyday history, until it has a round of its own (#224), and overnight basal that and the Test nights. [insights] is null before the engine's
  * first answers. Nothing is suggested while the pump's own values are not known, nor from history for hours whose
  * programmed value has changed since: the engine's answer can be older than the phone's profile.
  */
@@ -89,7 +94,10 @@ fun tuning(insights: InsightsModel?, state: TuningState): List<SettingTuning> {
         open(all).filter { s -> state.programmed.during(s.startMin, s.endMin).all { (setting.programmed(it) * 1000).roundToInt() == (s.current * 1000).roundToInt() } }
     val night = state.programmed.filterIndexed { i, s -> inNight(s.startMinutes, state.programmed.end(i)) }
     return listOf(
-        everyday(Setting.OvernightBasal, "U/h", 2, "night", EVERYDAY_NIGHTS, basal.parts.filter { it.startMin < NIGHT_ENDS }, night, state.programmed, current(Setting.OvernightBasal, basal.suggestions)),
+        basal.parts.filter { it.startMin < NIGHT_ENDS }.let { parts ->
+            everyday(Setting.OvernightBasal, "U/h", 2, "night", EVERYDAY_NIGHTS, parts, night, state.programmed, current(Setting.OvernightBasal, basal.suggestions))
+                .withTestNights(state.testNights, parts, night)
+        },
         everyday(
             Setting.CarbRatio, "g/U", 1, "meal", EVERYDAY_MEALS, ratio.parts, state.programmed, state.programmed,
             if (state.programmed.eachRatioMeasured(ratio.parts)) current(Setting.CarbRatio, ratio.suggestions) else emptyList(),
@@ -137,6 +145,58 @@ private fun nights(halfHours: List<TuningReading>) = halfHours.groupBy { it.at?.
     val inOrder = night.sortedBy { it.at }
     TuningReading(inOrder.first().at, night.map { it.value }.average(), from = inOrder.first().from, to = inOrder.last().to)
 }
+
+/** Overnight basal's range before [night] and, with it counted, after, for its report. */
+internal fun withNight(insights: InsightsModel?, state: TuningState, night: TuningReading?): Pair<SettingTuning, SettingTuning> {
+    val others = state.testNights.filter { it.at != night?.at }
+    fun of(nights: List<TuningReading>) = tuning(insights, state.copy(testNights = nights)).first { it.setting == Setting.OvernightBasal }
+    return of(others) to of(others + listOfNotNull(night))
+}
+
+/**
+ * Overnight basal with [nights], its Test nights, taken together with what the everyday [parts] of the night measured
+ * (docs/adr/adr-223-overnight-basal.md). A Test night is taken to be off by [TEST_OFF_BY] either way, and history's figure counts for as many
+ * of them as its own ± is worth, less those of its nights that were Test nights. A Test night measures the night as a whole: how far off that is, each programmed rate is.
+ */
+private fun SettingTuning.withTestNights(nights: List<TuningReading>, parts: List<Everyday.Part>, hours: List<ProfileSegment>): SettingTuning {
+    if (nights.isEmpty()) return this
+    val dates = nights.map { it.at?.toLocalDate() }
+    val history = whole.sources.singleOrNull()
+    val kept = history?.readings.orEmpty().filter { it.at?.toLocalDate() !in dates }
+    val share = if (history == null) 0.0 else kept.size.toDouble() / history.readings.size
+    val programmed = hours.map { s -> setting.programmed(s) to profile.minutesAtNight(s) }
+    val mean = programmed.sumOf { (rate, minutes) -> rate * minutes } / NIGHT_ENDS
+    val known = parts.mapNotNull { p -> p.estimate?.let { p to it } }
+    val rates = programmed.map { it.first }.distinct().ifEmpty { listOf(mean) }
+    val each = rates.map { rate ->
+        // Measured at other rates than there are now, what history has is for the night as a whole too.
+        val (same, shift) = known.filter { abs(it.first.programmed - rate) < HAIR }.ifEmpty { null }?.let { it to 0.0 } ?: (known to rate - mean)
+        val everyday = rangeOf(listOf(same.map { it.second.value }.average() + shift), same.map { it.second }, decimals)
+            ?.let { e -> e.margin?.let { listOf(max(0.0, e.value) to share * (TEST_OFF_BY / it).pow(2)) } }
+        together(nights.map { max(0.0, it.value + rate - mean) to 1.0 } + everyday.orEmpty())
+    }
+    val sources = listOf(Source(TEST_NIGHTS, nights, format(nights.map { it.value }.average(), decimals))) + listOfNotNull(history?.copy(readings = kept)?.takeIf { kept.isNotEmpty() })
+    val measured = each.map { it.value }
+    return copy(whole = whole.copy(measured = measured, range = rangeOf(measured, each, decimals), sources = sources), evidence = counted(nights.size + kept.size, "night"))
+}
+
+/** Values and how many Test nights each counts for, as one: their mean, in a range as wide as their number leaves it or, where that is more, as they lie apart. */
+private fun SettingTuning.together(values: List<Pair<Double, Double>>): Estimate {
+    val weight = values.sumOf { it.second }
+    val middle = values.sumOf { (v, w) -> v * w } / weight
+    val apart = if (values.size == 1) 0.0 else DEVIATION * values.sumOf { (v, w) -> sqrt(w) * abs(v - middle) } / (values.size - 1)
+    val off = max(TEST_OFF_BY / 100 * middle, REACH * apart) / sqrt(weight)
+    val unit = 10.0.pow(decimals)
+    return Estimate(middle, max(0.0, floor((middle - off) * unit + HAIR) / unit), ceil((middle + off) * unit - HAIR) / unit, margin = if (middle > 0) off / middle * 100 else null)
+}
+
+/** The ± one Test night is taken to have, %, as ADR 229 has it for a carb-rise test; and its two numbers for how far apart values lie. */
+private const val TEST_OFF_BY = 34.0
+private const val REACH = 2.0
+private const val DEVIATION = 1.25
+
+/** How many minutes of midnight to 6 AM segment [s] is in force. */
+private fun List<ProfileSegment>.minutesAtNight(s: ProfileSegment) = (minOf(end(indexOf(s)), NIGHT_ENDS) - s.startMinutes).coerceAtLeast(0)
 
 /**
  * The range shown with [measured]: one part's own, or for several the figures and the least precise part's

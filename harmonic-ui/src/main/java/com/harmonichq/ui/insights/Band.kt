@@ -13,7 +13,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +56,22 @@ internal fun Band(m: Measurement, height: Dp, modifier: Modifier = Modifier) {
         val inset = if (height < 30.dp) 5.dp else 6.dp
         band(m.range, scale, inset, height - inset * 2)
         scale.lines.forEach { pump(scale.at(it), 0.dp, height) }
+    }
+}
+
+/** The band of a round's report: [after] it, with what it was [before] as a dashed outline, or [before] alone while the round does not count. */
+@Composable
+internal fun ReportBand(before: Measurement, after: Measurement?, modifier: Modifier = Modifier) {
+    val scale = Scale(after ?: before)
+    Canvas(modifier.fillMaxWidth().height(34.dp)) {
+        band((after ?: before).range, scale, 6.dp, 22.dp)
+        before.range?.takeIf { after != null }?.let { was ->
+            val from = (scale.at(was.lo) * size.width).coerceIn(0f, size.width)
+            val to = (scale.at(was.hi) * size.width).coerceIn(from, size.width)
+            val dashes = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))
+            drawRoundRect(HarmonicColors.Meta, Offset(from, 4.dp.toPx()), Size(to - from, 26.dp.toPx()), CornerRadius(7.dp.toPx()), Stroke(1.5.dp.toPx(), pathEffect = dashes))
+        }
+        scale.lines.forEach { pump(scale.at(it), 1.5.dp, 31.dp) }
     }
 }
 

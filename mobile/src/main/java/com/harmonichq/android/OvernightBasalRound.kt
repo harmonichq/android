@@ -452,7 +452,7 @@ class OvernightBasalRound internal constructor(
         return Found(
             Reading(
                 ReadingSource.OVERNIGHT_BASAL_ROUND, TuningSetting.OVERNIGHT_BASAL, drift, ReadingUnit.MGDL_PER_HOUR, 1.0, from,
-                basal = rates, basalRate = mean, correctionFactor = factor,
+                hours = OvernightBasal.hours(Duration.between(from, until)), basal = rates, basalRate = mean, correctionFactor = factor,
             ),
         )
     }
@@ -485,10 +485,9 @@ class OvernightBasalRound internal constructor(
         // The pump's history is still to be read.
         val found = n.found ?: return OvernightReport(ready = false)
         val spoiled = found.spoiled ?: round.verdict?.takeIf { it != Verdict.Counted }
-        val hours = OvernightBasal.hours(Duration.between(maxOf(n.midnight, round.startedAt), minOf(round.ending.at, n.morning)))
         return OvernightReport(
             ready = true,
-            measured = found.reading?.let { MeasuredNight(it.at.atZone(outside.pumpClock().zone).toLocalDateTime(), (it.value * hours).roundToInt(), hours.roundToInt(), OvernightBasal.wouldHold(it)!!) },
+            measured = found.reading?.let { MeasuredNight(OvernightBasal.reading(it, outside.pumpClock().zone)!!, it.hours!!.roundToInt()) },
             spoiled = spoiled?.let { v -> reason(round, v).let { (why, at) -> SpoiledNight(why, at?.toEpochMilli()) } },
             shown = n.reportShown,
             answered = round.verdict != null,

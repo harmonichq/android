@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.BackTopBar
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.HarmonicCard
+import com.harmonichq.ui.components.HarmonicSwitch
 import com.harmonichq.ui.components.PillButton
 import com.harmonichq.ui.components.Segments
 import com.harmonichq.ui.components.Working
@@ -209,11 +212,11 @@ private fun SettingCard(s: SettingTuning, start: RoundStart?, onClick: () -> Uni
 /**
  * One setting: what was measured with every reading in it, what is suggested, where the readings came from, and its
  * test. With several suggestions, [first] is chosen to begin with, or else the first of them, and what is
- * measured is that one's hours. [onSource] opens a source's readings, for the suggestion chosen.
+ * measured is that one's hours. [bedtime] is Overnight basal's Ask to test at bedtime, and is not there without it. [onSource] opens a source's readings, for the suggestion chosen.
  */
 @Composable
 fun SettingPage(
-    setting: Setting, first: String?, insights: InsightsLink, tuning: TuningLink, carbRiseTest: RoundStart?,
+    setting: Setting, first: String?, insights: InsightsLink, tuning: TuningLink, carbRiseTest: RoundStart?, bedtime: BedtimeSwitch?,
     onSource: (Source, SettingSuggestion?) -> Unit, onBack: () -> Unit,
 ) {
     val model = insights.answers?.let(InsightsModel::of)
@@ -240,6 +243,7 @@ fun SettingPage(
             if (s.suggestions.size > 1) SuggestedCard(s, chosen, { subject = it.subject }, snooze, onDone)
             if (shown.sources.isNotEmpty()) ReadingsCard(s, shown.sources) { onSource(it, chosen) }
             if (setting == Setting.CorrectionFactor && carbRiseTest != null) TestsCard(carbRiseTest, tuning)
+            if (setting == Setting.OvernightBasal && bedtime != null) BedtimeCard(bedtime)
         }
     }
 }
@@ -341,9 +345,21 @@ private fun TestsCard(start: RoundStart, tuning: TuningLink) {
     }
 }
 
+/** A setting's test that starts at bedtime alone: whether the app asks then. */
 @Composable
-private fun TestRow(name: String, under: String?, end: @Composable () -> Unit) =
-    Row(Modifier.heightIn(min = 52.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun BedtimeCard(bedtime: BedtimeSwitch) {
+    HarmonicCard {
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
+            CardHeader("Tests", Modifier.padding(bottom = 4.dp))
+            Rule()
+            TestRow("Ask to test at bedtime", null, Modifier.toggleable(bedtime.on, role = Role.Switch, onValueChange = bedtime.onChange)) { HarmonicSwitch(bedtime.on) }
+        }
+    }
+}
+
+@Composable
+private fun TestRow(name: String, under: String?, modifier: Modifier = Modifier, end: @Composable () -> Unit) =
+    Row(modifier.heightIn(min = 52.dp).padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Ends(middle = true) {
             Column {
                 Text(name, style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))

@@ -1,6 +1,6 @@
 package com.harmonichq.ui.tuning
 
-import java.time.LocalDateTime
+import com.harmonichq.ui.insights.TuningReading
 
 /** The round's name, on its card, its panels and its notification (docs/design/tuning-rounds.md). */
 const val OVERNIGHT_BASAL = "Overnight basal"
@@ -110,8 +110,8 @@ data class OvernightReport(
     val ready: Boolean, val measured: MeasuredNight? = null, val spoiled: SpoiledNight? = null, val shown: Boolean = false, val answered: Boolean = false,
 )
 
-/** What a night measured from [at] on: how far glucose drifted, mg/dL, over how many [hours], and the [rate] that would have held, U/h. */
-data class MeasuredNight(val at: LocalDateTime, val drift: Int, val hours: Int, val rate: Double)
+/** What a night measured, over how many [hours]: the [night] as Tuning would have it, with how far glucose drifted and the rate that would have held. */
+data class MeasuredNight(val night: TuningReading, val hours: Int)
 
 /** Why it does not count, [at] when (epoch ms), and the step it was at. */
 data class SpoiledNight(val reason: String, val at: Long?, val step: OvernightStep = OvernightStep.Morning)

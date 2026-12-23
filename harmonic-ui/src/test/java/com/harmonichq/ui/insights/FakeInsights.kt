@@ -382,6 +382,15 @@ object Made {
         ),
     )
 
+    /** The overnight basal sheet's: three everyday nights, 0.93 give or take 26 %, and nothing to move. */
+    val threeNights = settingFirst.copy(
+        findings = settingFirst.findings.copy(rows = settingFirst.findings.rows.filter { it.kind != "setting" }),
+        analyze = severalMoves.analyze.copy(basal = lockBasal(0..11, 0.85, 0.85, Estimate(0.93, 0.69, 1.17), listOf(.80, .92, 1.07), moves = false)),
+    )
+
+    /** [rates] that would have held, a Test night each, on nights with none of the everyday ones. */
+    fun testNights(vararg rates: Double) = rates.mapIndexed { i, r -> TuningReading(LocalDateTime.of(2026, 11, 10 + i * 2, 0, 0), r, drift = (r - 0.85) * 40 * 6) }
+
     /** One span of the engine's, midnight to 4 AM, over two programmed rates, 0.80 and from 2 AM 0.95: each is to be raised. */
     val twoRatesInOneSpan = severalMoves.copy(
         findings = severalMoves.findings.copy(rows = listOf(FindingRow("basal:0-240", "setting", "Basal", parameter = "basal_rate", span = Span(0, 240), members = listOf(SettingMember(0))))),

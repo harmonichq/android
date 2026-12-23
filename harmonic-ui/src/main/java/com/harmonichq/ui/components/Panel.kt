@@ -43,6 +43,8 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.harmonichq.ui.theme.HarmonicColors
@@ -69,6 +71,7 @@ fun BoxScope.HarmonicPanel(
     onBack: (() -> Unit)? = null,
     onScrim: () -> Unit = {},
     spokenTitle: String? = null,
+    warning: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onClose)
@@ -125,6 +128,10 @@ fun BoxScope.HarmonicPanel(
                             }
                         }
                         Text(title, style = HarmonicType.PanelTitle, modifier = Modifier.offset(x = if (onBack != null) (-20).dp else 0.dp))
+                        if (warning != null) Text(
+                            warning, style = HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber, textAlign = TextAlign.End),
+                            modifier = Modifier.weight(1f), maxLines = 1,
+                        )
                     }
                 }
                 content()

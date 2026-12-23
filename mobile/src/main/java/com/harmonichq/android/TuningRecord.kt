@@ -87,6 +87,8 @@ data class Reading(
     val counted: Boolean = true,
     /** The carb ratio the pump had programmed when it was taken, in grams per unit; null when that is not known. */
     val carbRatio: Double? = null,
+    /** How long it was measured for. */
+    val hours: Double? = null,
     /** The basal programmed over the hours it was taken in, one for each change; empty when it is not of basal. */
     val basal: List<BasalFrom> = emptyList(),
     /** The mean of [basal] over those hours, U/h. */
@@ -184,7 +186,7 @@ internal class TuningFile(private val file: File) {
 
         fun reading(r: Reading) = line(READING, r.id).put("source", r.source.name).put("setting", r.setting.name).put("value", r.value)
             .put("unit", r.unit.name).put("weight", r.weight).put("t", r.at.toEpochMilli()).putOpt("roundId", r.roundId).put("counted", r.counted)
-            .putOpt("carbRatio", r.carbRatio).putOpt("basalRate", r.basalRate).putOpt("correctionFactor", r.correctionFactor)
+            .putOpt("carbRatio", r.carbRatio).putOpt("hours", r.hours).putOpt("basalRate", r.basalRate).putOpt("correctionFactor", r.correctionFactor)
             .putOpt("basal", r.basal.takeIf { it.isNotEmpty() }?.let { all -> JSONArray(all.map { JSONObject().put("minute", it.minute).put("rate", it.rate) }) })
 
         /** What [reading] made of a reading. */
@@ -193,7 +195,7 @@ internal class TuningFile(private val file: File) {
             return Reading(
                 ReadingSource.valueOf(o.getString("source")), TuningSetting.valueOf(o.getString("setting")), o.getDouble("value"),
                 ReadingUnit.valueOf(o.getString("unit")), o.getDouble("weight"), o.time("t"),
-                roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"), carbRatio = number("carbRatio"),
+                roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"), carbRatio = number("carbRatio"), hours = number("hours"),
                 basal = o.optJSONArray("basal")?.objects().orEmpty().map { BasalFrom(it.getInt("minute"), it.getDouble("rate")) },
                 basalRate = number("basalRate"), correctionFactor = number("correctionFactor"), id = o.getString("id"),
             )

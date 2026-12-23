@@ -1,11 +1,13 @@
 package com.harmonichq.android
 
 import com.harmonichq.suggestions.PumpProfile
+import com.harmonichq.ui.insights.TuningReading
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -123,6 +125,10 @@ internal object OvernightBasal {
         val rate = night.basalRate ?: return null
         return max(0.0, rate + night.value / (night.correctionFactor ?: return null))
     }
+
+    /** A Test night as Tuning has it, its value the rate that [wouldHold]. */
+    fun reading(night: Reading, zone: ZoneId): TuningReading? =
+        wouldHold(night)?.let { TuningReading(night.at.atZone(zone).toLocalDateTime(), it, drift = night.value * (night.hours ?: return null)) }
 
     /**
      * Whether the overnight basal in [profile] is known to hold: the two latest counted Test nights each had a small drift. One measured at another
