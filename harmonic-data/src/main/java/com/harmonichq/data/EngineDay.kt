@@ -18,8 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import timber.log.Timber
+import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 import java.time.YearMonth
 
 /**
@@ -46,9 +46,10 @@ internal class PhoneDayEngine(private val context: Context) : DayEngine {
     override suspend fun fill() = engine.fill()
 
     private fun mark(day: DayAnswer): DayAnswer {
-        val zone = runCatching { ZoneId.of(HarmonicData.pumpZone()) }.getOrNull()
-        val suggested = runCatching { SuggestionRecord.mark(day, SuggestionRecord.delivered(context), zone!!) }.getOrDefault(day)
-        return runCatching { PreBolusRecord.mark(suggested, PreBolusRecord.read(context), zone!!) }.getOrDefault(suggested)
+        val clock = runCatching { HarmonicData.pumpClock(context) }.getOrNull()
+        val now = Instant.now()
+        val suggested = runCatching { SuggestionRecord.mark(day, SuggestionRecord.delivered(context), clock!!, now) }.getOrDefault(day)
+        return runCatching { PreBolusRecord.mark(suggested, PreBolusRecord.read(context), clock!!, now) }.getOrDefault(suggested)
     }
 
     override suspend fun answer(prompt: Prompt, answer: PromptAnswer) {
