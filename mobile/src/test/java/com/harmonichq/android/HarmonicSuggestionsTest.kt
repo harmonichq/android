@@ -811,7 +811,11 @@ class HarmonicSuggestionsTest {
         }
         bolusStatus = CurrentBolusStatusResponse(1, 77, 1L, 4_000L, 1, 1)
         next()
+        val ofReading = HarmonicSuggestions.carbsLeft
         assertEquals(Standing.BolusRunning, HarmonicSuggestions.standing(app))
+        // Asking starts a look. Left running, it answers for the next reading, with the bolus still running (#248).
+        until("the look's own carbs on board") { HarmonicSuggestions.carbsLeft !== ofReading }
+        drawn()
         bolusStatus = noBolus()
         PreBolusRecord.start(app, "p1", now.toEpochMilli(), 308, 80, 88)
         try {
