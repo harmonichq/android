@@ -252,6 +252,8 @@ private fun carbRatio(thousandths: Long) = BigDecimal.valueOf(thousandths, 3).st
 
 internal fun ago(d: Duration) = "${span(d)} ago"
 
+internal fun lasting(d: Duration) = "for ${span(d)}"
+
 internal fun left(d: Duration) = if (d.isNegative) "Ended" else "${span(d)} left"
 
 private fun span(d: Duration) = when {

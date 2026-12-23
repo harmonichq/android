@@ -210,7 +210,7 @@ class NowPageTest {
     fun aReadingOverTenMinutesOldStillShowsItsNumber() {
         open(inRange().copy(readings = day(142, lastAgoMin = 20)))
         rule.onNodeWithText("142").assertIsDisplayed()
-        rule.onNodeWithText("20 min ago").assertIsDisplayed()
+        rule.onNode(opensDevices and hasText("20 min ago")).assertIsDisplayed()
     }
 
     @Test
@@ -230,7 +230,8 @@ class NowPageTest {
     fun beforeThePumpHasReportedNoUnitStandsAlone() {
         open(inRange().copy(boluses = emptyList(), forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")), connected(onBoard = null).copy(basal = null, lastBolus = null))
         rule.onNodeWithText("On board").assertIsDisplayed()
-        rule.onAllNodesWithText("–").assertCountEquals(2)
+        rule.onAllNodes(hasText("–") and !hasText("Last bolus")).assertCountEquals(2)
+        rule.onNode(hasText("Last bolus") and hasText("–")).assertIsDisplayed()
         rule.onNodeWithContentDescription("Basal", substring = true).assertDoesNotExist()
         rule.onNodeWithContentDescription("U ", substring = true).assertDoesNotExist()
     }
@@ -711,7 +712,7 @@ class NowPageTest {
     fun withNoReadingTheDoseIsForTheCarbsAloneUntilOneIsTyped() {
         val link = open(inRange().copy(readings = day(212, lastAgoMin = 40)))
         rule.onNodeWithText("Bolus").performClick()
-        rule.onAllNodesWithText("No reading").assertCountEquals(2)
+        rule.onNode(hasText("Blood sugar") and hasText("No reading")).assertIsDisplayed()
         field("Carbs").performTextInput("45")
         settle()
         assertEquals(45 to null, link.quotes.last())
@@ -756,7 +757,7 @@ class NowPageTest {
         settle()
 
         assertEquals(45 to null, link.quotes.last())
-        rule.onAllNodesWithText("No reading").assertCountEquals(2)
+        rule.onNode(hasText("Blood sugar") and hasText("No reading")).assertIsDisplayed()
         compare()
         field("Bolus").assert(hasText("4.50"))
     }
@@ -1013,6 +1014,8 @@ class NowPageTest {
             "three" to three(),
             "nothing known" to inRange().copy(forecast = ForecastNow.Working),
             "nothing needed" to inRange(),
+            "no answer" to LockedNow.forecastFailed,
+            "no reading" to lastRead(52),
         )) {
             link.state = state
             rule.waitForIdle()
@@ -1175,6 +1178,69 @@ class NowPageTest {
         rule.onNodeWithText("Nothing needed").assertIsDisplayed()
     }
 
+    /** With no answer the slot says why, in the chart's word: what stops it, and for how long where that is known. */
+    @Test
+    fun withNoAnswerTheSlotSaysWhy() {
+        val link = open(pumpStatus = LockedNow.notConnectedPump)
+        quietCard("No answer. Pump Not connected, for 4 min. Reading 142 mg/dL, 3 min ago. Last bolus 3.15 U, 40 min ago")
+        rule.onNode(opensForecast and hasText("No answer")).assertIsDisplayed()
+        // The clock moves on, and the ages with it.
+        link.state = link.state.copy(nowMs = NOW_MS + 60_000)
+        rule.waitForIdle()
+        quietCard("No answer. Pump Not connected, for 5 min. Reading 142 mg/dL, 4 min ago. Last bolus 3.15 U, 41 min ago")
+        pump.status = pump.status.copy(lostAt = null)
+        rule.waitForIdle()
+        quietCard("No answer. Pump Not connected. Reading 142 mg/dL, 4 min ago. Last bolus 3.15 U, 41 min ago")
+        pump.status = connected()
+        for ((state, word, says) in listOf(
+            Triple(lastRead(34), "No reading", "No reading. Sensor No reading, for 34 min. Reading not known. Last bolus 3.15 U, 40 min ago"),
+            Triple(inRange().copy(readings = emptyList(), boluses = emptyList()), "No reading", "No reading. Sensor No reading. Reading not known. Last bolus 3.15 U, 40 min ago"),
+            Triple(lastRead(14), "Paused", "Paused. Forecast Paused. Reading 142 mg/dL, 14 min ago. Last bolus 3.15 U, 40 min ago"),
+            Triple(LockedNow.forecastPaused, "Paused", "Paused. Forecast Paused. Reading 142 mg/dL, 3 min ago. Last bolus 3.15 U, 40 min ago"),
+            Triple(LockedNow.forecastFailed, "No answer", "No answer. Forecast No answer. Reading 142 mg/dL, 3 min ago. Last bolus 3.15 U, 40 min ago"),
+        )) {
+            link.state = state
+            rule.waitForIdle()
+            quietCard(says)
+            rule.onNode(opensForecast and hasText(word)).assertIsDisplayed()
+        }
+    }
+
+    /** Nothing it shows is a forecast or a dose, and a tap does nothing. */
+    @Test
+    fun theNoAnswerCardGivesNoForecastAndTakesNoTap() {
+        val link = open(pumpStatus = LockedNow.notConnectedPump)
+        val card = rule.onNode(hasText("Reading") and hasText("Last bolus"))
+        for (words in listOf("Nothing needed", "Needed", "Forecast low")) rule.onNodeWithText(words).assertDoesNotExist()
+        card.assertHasNoClickAction().performTouchInput { click() }
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), link.sent)
+        card.assertIsDisplayed()
+    }
+
+    /** What is asked or under way has the slot before it, and an answer the chart shows, or one being worked out, does not bring it. */
+    @Test
+    fun theNoAnswerCardStandsOnlyWhereTheSlotIsFreeAndTheChartHasNoAnswer() {
+        val link = open()
+        for ((name, state) in listOf(
+            "Carbs needed" to LockedNow.forecastFailed.copy(carbsNeeded = carbsNeeded()), "a suggestion" to LockedNow.forecastFailed.copy(suggestion = suggested()),
+            "a pre-bolus" to LockedNow.preBolus, "a bolus going out" to LockedNow.bolusGoingOut,
+            "a first answer being worked out" to inRange().copy(forecast = ForecastNow.Working),
+            "an answer from a reading it could not use" to inRange().copy(forecast = noBolus().copy(checked = false)),
+        )) {
+            link.state = state
+            rule.waitForIdle()
+            assertEquals(name, 0, rule.onAllNodesWithText("Last bolus").fetchSemanticsNodes().size)
+        }
+        rounds.state = RoundState(round = flat())
+        link.state = LockedNow.forecastFailed
+        rule.waitForIdle()
+        rule.onNodeWithText("Last bolus").assertDoesNotExist()
+        rounds.state = RoundState()
+        rule.waitForIdle()
+        rule.onNodeWithText("Last bolus").assertIsDisplayed()
+    }
+
     @Test
     fun carbsNeededStandsOverABolusGoingOut() {
         open(inRange().copy(carbsNeeded = carbsNeeded(), bolus = delivering))
@@ -1249,6 +1315,9 @@ class NowPageTest {
         link.state = inRange()
         rule.waitForIdle()
         for (words in listOf("104 mg/dL", "0 U", "12.50 U")) assertWhole(words)
+        pump.status = LockedNow.notConnectedPump.copy(lastBolus = delivered(25, 12_500))
+        rule.waitForIdle()
+        for (words in listOf("Not connected", "142 mg/dL", "12.50 U")) assertWhole(words)
     }
 
     /** At the phone's own text size nothing on the quiet card is cut, its longest words included. */
@@ -1257,6 +1326,9 @@ class NowPageTest {
     fun theQuietCardIsWholeAtTheUsualTextSize() {
         open(pumpStatus = connected(onBoard = 12.45).copy(lastBolus = delivered(25, 12_500)))
         for (words in listOf("Nothing needed", "Forecast low", "104 mg/dL", "in 117 min", "Needed", "0 U", "12.45 U on board", "Last bolus", "12.50 U", "25 min ago")) assertWhole(words)
+        pump.status = LockedNow.notConnectedPump.copy(lastBolus = delivered(25, 12_500))
+        rule.waitForIdle()
+        for (words in listOf("Pump", "Not connected", "for 4 min", "Reading", "142 mg/dL", "Last bolus", "12.50 U", "25 min ago")) assertWhole(words)
     }
 
     /** His swap stands over the next reading's Carbs needed, and ends when another thing comes or one goes. */

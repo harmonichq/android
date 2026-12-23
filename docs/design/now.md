@@ -2,7 +2,7 @@
 Status: locked 2026-12-22. Connor, shown `lock-a.png`, `lock-b.png` and `lock-c.png`: "Locked".
 Embodiment: shipped (revise). Where this page and [harmonic-app.md](harmonic-app.md), [oref0-on-now.md](oref0-on-now.md) or [tuning.md](tuning.md) disagree about Now, this page wins; the rest of those pages stand.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in a round, Suggested bolus), `lock-b.png` (pre-bolus, bolus going out, a round's steps 1 and 3), `lock-c.png` (no reading, pump not connected, forecast paused), `lock-d.png` (nothing asked, merged bolus marks; its slot's height and what it holds are superseded), `slot3.png` (its A phones: the fixed slot and its line), `slot4.png` (the line's tap: two swap, three or more open a list), `quiet5.png` (the quiet card). Drawn by `mockups/redesign.py`; `rd*.png` and `quiet2.png` to `quiet4.png` are the record of the rounds. Every value is made up.
+Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in a round, Suggested bolus), `lock-b.png` (pre-bolus, bolus going out, a round's steps 1 and 3), `lock-c.png` (no reading, pump not connected, forecast paused), `lock-d.png` (nothing asked, merged bolus marks; its slot's height and what it holds are superseded), `slot3.png` (its A phones: the fixed slot and its line), `slot4.png` (the line's tap: two swap, three or more open a list), `quiet5.png` (the quiet card), `noans1.png` (its B: the no-answer card). Drawn by `mockups/redesign.py`; `rd*.png` and `quiet2.png` to `quiet4.png` are the record of the rounds. Every value is made up.
 
 ## Approved screens
 - Now, quiet, Forecast on chart on and off · `lock-a.png` · locked 2026-12-22
@@ -11,6 +11,7 @@ Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in 
 - Now, the slot with nothing asked, and boluses close together as one mark · `lock-d.png` · locked 2026-12-22
 - Now, the fixed slot: one thing, two and their swap, three and their list · `slot4.png`, and `slot3.png`'s A · locked 2026-12-22
 - Now, the quiet card: nothing needed, and why · `quiet5.png` · locked 2026-12-22
+- Now, the no-answer card: what stops the forecast · `noans1.png`'s B · chosen 2026-12-22
 - Now, trouble: No reading, Pump not connected, Forecast paused · `lock-c.png` · locked 2026-12-22
 
 ## Why
@@ -55,7 +56,7 @@ Rules carried over, because they are about safety and not layout:
    - Two: the more urgent in full at the top, 92 dp, and the other as one 48 dp line under a divider, ending in an up-chevron. A tap on the line swaps them.
    - Three or more: the line names the next most urgent and counts the rest, "2 more", with a right-chevron. A tap opens a sheet with each in full, the most urgent first, and no title; a screen reader names it "Actions". The bolus's card there has its own Cancel bolus, since the sheet covers the one below.
    - A line's words are its kind's own: "Carbs needed · 15 g" and "Low in 25 min", red with the warning mark; "Pre-bolus · 4.50 U" and "Sent 18 min ago"; "Bolus · 6.70 U" and its state; a round's own words when its step asks something, "Eat 15 g now", otherwise "Carb-rise test · Step 2" and "12 of 30 min"; "Carb-rise test · Check report", whose tap opens the report. A night's reads "Overnight basal · Step 2" and "3 of 6 h", and its offer "Overnight basal · Test tonight".
-   - Nothing asked or under way: the quiet card, only when an answer says so and he is not low or heading there. The answer must come from a reading that could be used, with carbs worked out: not one the pump rejected, a sensor error, an old one, or one of a stretch that has not changed at all. Otherwise the slot is empty.
+   - Nothing asked or under way: the quiet card, only when an answer says so and he is not low or heading there. The answer must come from a reading that could be used, with carbs worked out: not one the pump rejected, a sensor error, an old one, or one of a stretch that has not changed at all. With no answer, the no-answer card. Otherwise the slot is empty: a first answer still being worked out, or an answer that does not say nothing is needed, whose Lowest the chart shows.
    - The quiet card is filled like the others, with no button and no tap: a small green tick and "Nothing needed" at its top left, and under it three columns with thin dividers, each a label, a figure with its unit, and a detail. They are of one width until one's words need more.
      - "Forecast low": the chart's Lowest in mg/dL; "in 45 min" from now, or "now".
      - "Needed": 0 U; the header's insulin On board, "2.45 U on board", or no detail while that is not known.
@@ -63,6 +64,12 @@ Rules carried over, because they are about safety and not layout:
      - A figure that is not known reads "–", with no detail.
      - With large text the labels and details are cut short, never a figure or its unit.
      - While "Pre-bolus ended" stands, only the top line does.
+   - The no-answer card stands where the chart gives a word in Lowest's place and nothing is asked or under way. It is the quiet card's shape, with no button and no tap: a small amber dash and the chart's own word, "No answer", "No reading" or "Paused", over three columns.
+     - What stops it, its state in amber: "Pump", "Not connected"; "Sensor", "No reading"; otherwise "Forecast" and the chart's word. "for 4 min" only where the app knows since when: it saw the pump's connection go, or there is a last reading.
+     - "Reading": the latest in mg/dL and "3 min ago"; "–", with no detail, once it counts as no reading.
+     - "Last bolus": as on the quiet card.
+     - Never a "Needed" or a forecast figure: neither is known.
+     - With large text what stops it takes two lines, then smaller type, so that the figures stay whole.
    - With large text a line's name is cut short, never its figure or how it stands.
    - "Pre-bolus ended" and Undo take the line's row for their 10 seconds, as does a round's "15 g logged".
 
@@ -125,3 +132,6 @@ Behavior, not layout.
 - 2026-12-22 Connor, shown `quiet5.png`: "Yeah, okay, but we can't use a new word for insulin on board." It reads "on board", not "acting".
 - 2026-12-22 The coordinator's calls, not Connor's: "–" for a figure that is not known; no quiet card when the app cannot know that nothing is needed.
 - 2026-12-22 The builder's calls, not Connor's: "in 45 min" counts from now, not from the reading; "Needed" stays 0 U while insulin on board is not known, and only its detail goes; the ages past an hour in the Devices tab's words, "4 hours ago"; only the top line over "Pre-bolus ended".
+- 2026-12-22 Connor, shown `noans1.png`, the slot empty with no answer or saying why: "B, says why" (#260).
+- 2026-12-22 The coordinator's calls, not Connor's: the no-answer card never shows "Needed" or a forecast figure; "for 4 min" only where it is known; "–" for a reading the app does not have; what is asked or under way comes before it; words already on the screen; no tap.
+- 2026-12-22 The builder's calls, not Connor's: "Sensor" over "No reading", since the next column is "Reading"; an answer that could not be worked out reads "Forecast", "No answer"; no time on "Paused"; a lost pump found only by asking has no time; the slot still empty while a first answer is worked out.

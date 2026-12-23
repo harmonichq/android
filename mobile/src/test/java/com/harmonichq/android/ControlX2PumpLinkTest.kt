@@ -31,6 +31,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ProfileStatusResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,6 +117,15 @@ class ControlX2PumpLinkTest {
         assertTrue(s.insulinLow)
         assertFalse(s.batteryLow)
         assertTrue(s.needsAttention)
+    }
+
+    @Test
+    fun readsWhenTheConnectionWasLost() {
+        val link = link()
+        ds.pumpConnected.value = false
+        assertNull(link.status.lostAt)
+        ds.pumpLostAt.value = clock
+        assertEquals(clock, link.status.lostAt)
     }
 
     @Test

@@ -434,6 +434,25 @@ class CommServiceIntegrationTest {
         )
     }
 
+    /** Harmonic (#260): Now says for how long the pump has been gone only when its going was seen. */
+    @Test
+    fun aLostPump_isTimedOnlyWhenItsGoingWasSeen() {
+        startServiceNormal()
+        val pump = "made-up pump".toByteArray()
+        fun lostAfter(path: String): Instant? {
+            service.sendWearCommMessage(path, pump)
+            shadowOf(Looper.getMainLooper()).idle()
+            return dataStore.pumpLostAt.value
+        }
+        lostAfter(MessagePaths.FROM_PUMP_PUMP_CONNECTED)
+        val before = Instant.now()
+        val lost = lostAfter(MessagePaths.FROM_PUMP_PUMP_DISCONNECTED)!!
+        assertTrue(lost in before..Instant.now())
+        assertEquals("asked again while it is gone", lost, lostAfter(MessagePaths.FROM_PUMP_PUMP_NOT_CONNECTED))
+        assertNull("back", lostAfter(MessagePaths.FROM_PUMP_PUMP_CONNECTED))
+        assertNull("gone, found only by asking", lostAfter(MessagePaths.FROM_PUMP_PUMP_NOT_CONNECTED))
+    }
+
     /**
      * Keeps a made-up reading a few seconds short of turning old, and returns when it does by the
      * phone's clock. Robolectric's looper clock does not move the phone's clock (System.currentTimeMillis),

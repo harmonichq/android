@@ -71,7 +71,8 @@ object LockedNow {
         forecast = ForecastNow.Working,
         carbsOnBoard = CarbsOnBoard(12, NOW_MS - 34 * MINUTE),
     )
-    /** Last heard 25 minutes ago. */
-    val notConnectedPump: PumpStatus = pump.copy(connected = false, asOf = Instant.ofEpochMilli(NOW_MS - 25 * MINUTE))
+    /** Last heard 25 minutes ago, and gone for 4, as noans1.png draws it. */
+    val notConnectedPump: PumpStatus = pump.copy(connected = false, asOf = Instant.ofEpochMilli(NOW_MS - 25 * MINUTE), lostAt = Instant.ofEpochMilli(NOW_MS - 4 * MINUTE))
+    val forecastFailed = quiet.copy(forecast = ForecastNow.NoAnswer(NOW_MS - 3 * MINUTE, NOW_MS - 3 * MINUTE, "made up"))
     val forecastPaused = quiet.copy(forecast = ForecastNow.Paused(ForecastNow.Cause.BolusRunning))
 }

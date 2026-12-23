@@ -162,6 +162,7 @@ class CommService : Service(), CommServiceCallbacks {
         }
         if (connected != null && connected != pumpConnected) {
             pumpConnected = connected
+            dataStore.pumpLostAt.postValue(if (path == MessagePaths.FROM_PUMP_PUMP_DISCONNECTED) Instant.now() else null) // Harmonic (#260): a loss found by asking has no known time
             if (!connected) com.harmonichq.android.ControlIqWatch.of(applicationContext).onDisconnected() // Harmonic (#219)
             updateNotification()
         }

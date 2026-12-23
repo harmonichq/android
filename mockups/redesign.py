@@ -359,3 +359,10 @@ N.shoot("quiet4", [("C1. Three columns", gH(C17, QW1, 140)), ("C2. Three rows", 
 N.CSS += f""".rq.tp{{justify-content:flex-start}}.rq.tp .qh{{padding-top:14px}}.rq.tp .c3{{margin-top:14px}}"""
 QW4 = QW1
 N.shoot("quiet5", [("Quiet", gH(C17, QW4, 140).replace('class="rq fx"', 'class="rq fx tp"')), ("Suggestion", gH(S17, SUG, 140))])
+
+# No-answer slot (2026-12-22): what the slot says when the Forecast has no answer. Today it is an empty gap.
+NA_S = dict(Q2, bto=31, noans="No answer")
+def gN(rows): return phone(head15(NA_S, "nopump") + chart8(NA_S, MAIN - 99 - 6 - 36 - 12 - 140, True) + SW4 + f'<div class="rq fx tp" style="height:140px{"" if rows else ";background:none;border:0"}">{rows}</div>')
+DASH = f'<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="{N.AMBER}" stroke-width="2.6" stroke-linecap="round" style="vertical-align:-3px;margin-right:6px"><path d="M6 12h12"/></svg>'
+NA1 = f'<div class="qh">{DASH}No answer</div><div class="c3" style="grid-template-columns:1.25fr 1fr 1fr"><div><i>Pump</i><b style="font-size:14px;color:{N.AMBER}">Not connected</b><s>for 4 min</s></div><div><i>Reading</i><b>142 <u>mg/dL</u></b><s>3 min ago</s></div><div><i>Last bolus</i><b>3.15 <u>U</u></b><s>25 min ago</s></div></div>'
+N.shoot("noans1", [("A. Empty (today)", gN("")), ("B. Says why", gN(NA1))])

@@ -391,7 +391,7 @@ class DevicesScreensTest {
     @Test
     fun nowsNoReadingOpensDevicesToo() {
         readingOpensDevicesAndBackReturnsToNow(inRange().copy(readings = day(142, lastAgoMin = 52)))
-        rule.onNodeWithText("No reading").assertExists()
+        rule.onNodeWithText("No reading · 52 min").assertExists()
     }
 
     private fun readingOpensDevicesAndBackReturnsToNow(state: NowState) {

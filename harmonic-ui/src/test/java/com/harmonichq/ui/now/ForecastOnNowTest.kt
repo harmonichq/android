@@ -306,19 +306,20 @@ class ForecastOnNowTest {
     /** Nor does a card: with an old reading or no pump, its Deliver and its amount are gone. */
     @Test
     fun noCardStandsOnAnOldReadingOrWithoutThePump() {
+        fun paused(word: String) = rule.onNode(opensForecast and hasText(word)).assertIsDisplayed()
         val live = inRange().copy(forecast = suggesting(), suggestion = suggested())
         open(live)
         shown("Deliver")
         show(live.copy(readings = day(142, lastAgoMin = 11)))
-        shown("Paused"); none("Deliver"); none("0.30 U")
+        paused("Paused"); none("Deliver"); none("0.30 U")
         show(live.copy(readings = day(142, lastAgoMin = 11), carbsNeeded = carbsNeeded()))
-        shown("Paused"); none("Log")
+        paused("Paused"); none("Log")
         show(live.copy(bolus = running))
         shown("Delivering"); none("Deliver"); none("0.30 U")
         show(live)
         pump.status = connected().copy(connected = false)
         rule.waitForIdle()
-        shown("No answer"); none("Deliver"); none("0.30 U")
+        paused("No answer"); none("Deliver"); none("0.30 U")
     }
 
     /** A bolus starting leaves Carbs needed, as before #166. */

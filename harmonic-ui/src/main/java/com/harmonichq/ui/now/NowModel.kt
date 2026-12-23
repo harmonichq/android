@@ -9,6 +9,7 @@ import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.pump.ago
+import com.harmonichq.ui.pump.lasting
 import com.harmonichq.ui.theme.CardPalette
 import com.harmonichq.ui.tuning.RoundOnNow
 import com.harmonichq.ui.tuning.SlotReport
@@ -164,6 +165,19 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         ForecastNow.Working -> if (state.preBolus != null) Ahead.None("Paused") else Ahead.Working
     }
 
+    /**
+     * Why there is no answer, while the chart gives a word for that and the slot is free: the pump, the sensor, or else
+     * the forecast itself. How long it has been so only where that is known: the pump seen to go, or a last reading.
+     */
+    val noAnswer: NoAnswer? = (ahead as? Ahead.None)?.word?.takeIf { card.isEmpty() }?.let { word ->
+        fun since(ms: Long) = lasting(Duration.ofMillis(maxOf(0L, state.nowMs - ms)))
+        when ((forecast as? ForecastNow.Paused)?.cause) {
+            ForecastNow.Cause.PumpNotConnected -> NoAnswer(word, "Pump", "Not connected", pump.lostAt?.let { since(it.toEpochMilli()) })
+            ForecastNow.Cause.NoReading -> NoAnswer(word, "Sensor", word, latest?.let { since(it.timeMs) })
+            else -> NoAnswer(word, "Forecast", word, null)
+        }
+    }
+
     /** How far off the chart's Lowest is, "in 45 min", or "now" once it is reached. It counts down as its reading's age goes up. */
     val lowestIn: String? = (forecast as? ForecastNow.Answer)?.let { f -> f.lowestInMinutes?.let { it - (state.nowMs - f.readingMs) / 60_000 } }
         ?.let { if (it <= 0) "now" else "in $it min" }
@@ -195,7 +209,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
     private val drawn: List<Any?>
         get() = listOf(
             state.copy(nowMs = 0), pump, card, logged, state.nowMs / 60_000,
-            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard, lowestIn, lastBolusAgo,
+            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard, lowestIn, lastBolusAgo, noAnswer,
             state.readings.count { it.timeMs <= state.nowMs }, state.boluses.count { it.timeMs <= state.nowMs },
         )
 
@@ -279,6 +293,9 @@ internal enum class Going(val word: String) {
     Canceling(Wait.Canceling.word),
     NoAnswer("No answer"),
 }
+
+/** Why no answer stands: the chart's [word] for it, and what stops it, [thing], how that is, [stands], and for how long, null where that is not known. */
+internal data class NoAnswer(val word: String, val thing: String, val stands: String, val lasting: String?)
 
 /** What stands where Lowest does on the chart. Each opens the Forecast page. */
 internal sealed interface Ahead {

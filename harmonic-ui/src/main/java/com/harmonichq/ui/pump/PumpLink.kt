@@ -57,10 +57,12 @@ enum class Pairing {
 /**
  * What the pump last reported, exactly as it reported it. A null field is one it has not
  * reported. [asOf] is when it last answered; with [connected] false the values are as of then.
+ * [lostAt] is when the connection was lost, null unless the app saw it go.
  */
 data class PumpStatus(
     val connected: Boolean = false,
     val asOf: Instant? = null,
+    val lostAt: Instant? = null,
     val alerts: List<PumpAlert> = emptyList(),
     /** Whole units, as the pump shows them. */
     val insulinLeft: Int? = null,

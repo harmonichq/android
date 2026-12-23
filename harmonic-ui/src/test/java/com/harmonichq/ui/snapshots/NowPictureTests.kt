@@ -78,6 +78,8 @@ class NowPictureTests {
     @Test @Config(qualifiers = LOCKED) fun lock_noReading() = now(LockedNow.noReading, LockedNow.pump)
     @Test @Config(qualifiers = LOCKED) fun lock_notConnected() = now(LockedNow.quiet, LockedNow.notConnectedPump)
     @Test @Config(qualifiers = LOCKED) fun lock_forecastPaused() = now(LockedNow.forecastPaused, LockedNow.pump)
+    // noans1.png: the three above, and an answer that could not be worked out.
+    @Test @Config(qualifiers = LOCKED) fun lock_forecastFailed() = now(LockedNow.forecastFailed, LockedNow.pump)
     // The quiet screen with two hours missing from the pump's records, and with none for the last hour.
     @Test @Config(qualifiers = LOCKED) fun lock_quietBasalHole() = now(
         LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs <= NOW_MS - 150 * 60_000L } + listOf(BasalStep(NOW_MS - 150 * 60_000L, null), BasalStep(NOW_MS - 30 * 60_000L, 1.4), BasalStep(NOW_MS - 3 * 60_000L, 1.4))), LockedNow.pump,
@@ -98,6 +100,7 @@ class NowPictureTests {
     @Test @Config(qualifiers = LOCKED) fun lock_twoNoAnswer() = now(LockedNow.carbsNeeded.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.NO_ANSWER, running = false)), LockedNow.carbsNeededPump)
     // The phone's larger text sizes: every figure and button in the slot stays whole.
     @Test @Config(qualifiers = LOCKED) fun large_quiet130() = now(LockedNow.quiet, LockedNow.pump, fontScale = 1.3f)
+    @Test @Config(qualifiers = LOCKED) fun large_notConnected130() = now(LockedNow.quiet, LockedNow.notConnectedPump, fontScale = 1.3f)
     @Test @Config(qualifiers = LOCKED) fun large_twoSwapped115() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.15f) { rule.onNodeWithText("4.50 U").performClick() }
     @Test @Config(qualifiers = LOCKED) fun large_twoSwapped130() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.3f) { rule.onNodeWithText("4.50 U").performClick() }
     @Test @Config(qualifiers = LOCKED) fun large_two130() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.3f)

@@ -48,6 +48,7 @@ class DataStore {
     val pumpConnected = MutableLiveData<Boolean>()
     val pumpLastConnectionTimestamp = MutableLiveData<Instant>()
     val pumpLastMessageTimestamp = MutableLiveData<Instant>()
+    val pumpLostAt = MutableLiveData<Instant?>() // Harmonic (#260): when the service saw the connection go; null while there is one, or when it went unseen
     val watchConnected = MutableLiveData<Boolean>()
 
     val pumpSetupStage = MutableLiveData<PumpSetupStage>(PumpSetupStage.WAITING_PUMP_FINDER_INIT)
@@ -164,6 +165,7 @@ class DataStore {
         pumpConnected.logOnChange("pumpConnected")
         pumpLastConnectionTimestamp.logOnChange("pumpLastConnectionTimestamp")
         pumpLastMessageTimestamp.logOnChange("pumpLastMessageTimestamp")
+        pumpLostAt.logOnChange("pumpLostAt")
         watchConnected.logOnChange("watchConnected")
 
         pumpSetupStage.logOnChange("setupStage")

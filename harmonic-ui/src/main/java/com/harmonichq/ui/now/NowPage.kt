@@ -146,21 +146,24 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
  * The slot between the chart's hours and the buttons (docs/design/now.md): one height whatever it holds, so
  * nothing on Now moves. One thing stands in full in its middle. With more, the most urgent does at the top, or
  * the one he swapped to, over a line for the next; an Undo bar takes the line's row while it stands. With
- * none it says that nothing is needed, and why, when that is known ([NowModel.nothingNeeded]), and is empty when it is not.
+ * none it says that nothing is needed, and why, when that is known ([NowModel.nothingNeeded]);
+ * with no answer, what stops it ([NowModel.noAnswer]); and is empty otherwise.
  */
 @Composable
 private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) {
     val card = panels.inPlace(model.card)
     val undoes = model.undoes(panels)
     val afterStart = afterStart(card.firstOrNull())
+    val noAnswer = model.noAnswer
     Column(
         Modifier
             .padding(top = CARD_GAP).fillMaxWidth().height(FULL + LINE)
-            .then(if (card.isNotEmpty() || model.nothingNeeded) Modifier.background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
+            .then(if (card.isNotEmpty() || model.nothingNeeded || noAnswer != null) Modifier.background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (card.isNotEmpty()) FullPart(card.first(), model, link, panels, onForecast, settled = settled(card.first()), afterStart = afterStart)
             else if (model.nothingNeeded) QuietCard(model, why = !undoes)
+            else if (noAnswer != null) NoAnswerCard(model, noAnswer, why = !undoes)
         }
         // A report's full form is its panel, which its line opens.
         val report = (card.lastOrNull() as? Part.Report)?.takeIf { card.size == 2 }

@@ -106,7 +106,7 @@ class ControlX2PumpLink(
             (it as LiveData<Any?>).observeForever { then() }
         }
         watch(
-            ds.pumpConnected, ds.pumpLastMessageTimestamp, ds.notificationBundle, ds.cartridgeRemainingUnits,
+            ds.pumpConnected, ds.pumpLastMessageTimestamp, ds.pumpLostAt, ds.notificationBundle, ds.cartridgeRemainingUnits,
             ds.batteryPercent, ds.controlIQEnabled, ds.cgmStatusResponse, ds.idpManager,
             ds.iobUnits, ds.basalRate, ds.lastBolusStatusResponse,
         ) { read() }
@@ -283,6 +283,7 @@ class ControlX2PumpLink(
         status = PumpStatus(
             connected = ds.pumpConnected.value == true,
             asOf = ds.pumpLastMessageTimestamp.value,
+            lostAt = ds.pumpLostAt.value,
             alerts = alerts.map { PumpAlert(alertName(it), alertSeen.getValue(it)) },
             insulinLeft = ds.cartridgeRemainingUnits.value,
             insulinLow = alerts.any { "INSULIN" in it || "CARTRIDGE" in it },
