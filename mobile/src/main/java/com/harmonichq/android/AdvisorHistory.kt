@@ -7,6 +7,7 @@ import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.Glucose as Feed
+import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.suggestions.CapturedProfile
 import com.harmonichq.suggestions.Glucose
 import com.harmonichq.suggestions.SuggestionHistory
@@ -28,6 +29,7 @@ import timber.log.Timber
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlin.math.roundToInt
 
 /**
  * The suggestions' inputs on the phone: the engine's store, each row dated by the connected pump's own record
@@ -42,12 +44,12 @@ object AdvisorHistory {
         check(HarmonicData.pumpHistoryReady) { "the pump's history is not ready" }
         val readings = Feed.feed(app).since(now.toEpochMilli() - SuggestionHistory.LOOKBACK.toMillis())
         // Dexcom's LOW is under 40 and has no value: it is passed as 40, as Now's chart draws it, so that the low check stops a bolus.
-        val glucose = readings.mapNotNull { r -> (r.mgdl ?: LOW.takeIf { r.bound == Bound.BELOW })?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
+        val glucose = readings.mapNotNull { r -> r.value()?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
         SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
             SuggestionHistory.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, SuggestionLimits(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
         }.map { inputs ->
-            val rejected = rejected(app, now, clock)
-            inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.near(g.time) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
+            val rejected = rejected(app, now, clock, now)
+            inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.isOf(g.time, g.mgdl.roundToInt()) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
         }.onFailure { Timber.w("AdvisorHistory: %s", it.message) }
     } catch (e: Exception) {
         Timber.e(e, "AdvisorHistory: the history could not be read")
@@ -70,14 +72,27 @@ object AdvisorHistory {
         }
 
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */
-    fun wasRejected(app: Context, reading: Instant, clock: PumpClock): Boolean = rejected(app, reading, clock).any { it.near(reading) }
+    fun wasRejected(app: Context, reading: Instant, clock: PumpClock, now: Instant): Boolean =
+        rejected(app, reading, clock, now).any { it.isOf(reading, Feed.feed(app).since(reading.toEpochMilli()).firstOrNull()?.takeIf { r -> r.timeMs == reading.toEpochMilli() }?.value()) }
 
-    /** When each reading the pump rejected in the [SuggestionHistory.LOOKBACK] before [until], or since, was taken, on the phone's clock as PumpEvents moves the ones it accepted. */
-    private fun rejected(app: Context, until: Instant, clock: PumpClock): List<Instant> {
+    /**
+     * A reading the pump rejected (#181). It marks every moment it can be from, whatever the phone's zone did
+     * since. The feed may also have kept it where [instant][PumpClock.instant] puts it: from before the phone's own
+     * clock was put right, or from an app that dated it so. Another reading can be there, so that one must have its value.
+     */
+    private class Rejected(val canBe: Set<Instant>, val kept: Instant, val mgdl: Int) {
+        fun isOf(time: Instant, value: Int?) = canBe.any { it.near(time) } || (value == mgdl && kept.near(time))
+    }
+
+    /** The readings the pump rejected in the [SuggestionHistory.LOOKBACK] before [until], or since. */
+    private fun rejected(app: Context, until: Instant, clock: PumpClock, now: Instant): List<Rejected> {
         val from = (until - SuggestionHistory.LOOKBACK - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
         val items = HistoryLogDatabase.getDatabase(app).historyLogDao().getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(PumpForecastRecord.REJECTED), from)
-        return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::sensorTime).map(clock::instant)
+        return runBlocking { items.first() }.mapNotNull(PumpForecastRecord::rejection).map { (t, mgdl) -> Rejected(clock.canBe(t, now), clock.instant(t), if (Bound.of(mgdl) == Bound.BELOW) LOW else mgdl) }
     }
+
+    /** What the rules are given for it; null for Dexcom's HIGH, which has no number. */
+    private fun GlucoseReading.value() = mgdl ?: LOW.takeIf { bound == Bound.BELOW }
 
     private fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= SAME_READING
 

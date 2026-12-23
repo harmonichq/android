@@ -143,9 +143,9 @@ class PumpClock private constructor(
 
     /**
      * The instants of pump times given in the order the pump recorded them, whatever the phone's zone or
-     * daylight saving did since: for what is only shown (#181). Each is the one [instant] gives wherever
+     * daylight saving did since: for what is shown, and for glucose (#181). Each is the one [instant] gives wherever
      * the pump's offset allows it, and one that cannot be dated is too: this never refuses, so nothing
-     * that doses may read it.
+     * that counts insulin may read it.
      */
     fun moments(pumpTimes: List<Long>, now: Instant): List<Instant> {
         val start = stretches.firstOrNull()?.from ?: return pumpTimes.map(::instant)
@@ -161,6 +161,13 @@ class PumpClock private constructor(
             }
         }
     }
+
+    /**
+     * Every instant, up to [now], a pump time can be from: more than one when the pump's clock was set
+     * near then. It always holds the one [moments] gives.
+     */
+    fun canBe(pumpTimeSec: Long, now: Instant): Set<Instant> =
+        stretches.firstOrNull()?.let { possible(pumpTimeSec, it.from, now) }.orEmpty().toSet() + moments(listOf(pumpTimeSec), now)
 
     /** A pump time from before [start], in the offset the phone had then; null when the phone has not changed zone since. */
     private fun beforeOffsets(pumpTimeSec: Long, start: Instant, now: Instant): Instant? {

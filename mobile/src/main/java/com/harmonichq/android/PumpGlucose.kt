@@ -74,7 +74,7 @@ object PumpGlucose {
         if (timeSec == 0L || (bound == Bound.NONE && value <= 0) || !clock.covers(timeSec)) return null
         val shown = if (bound == Bound.NONE) Bound.of(value) else bound
         return GlucoseReading(
-            timeMs = clock.instant(timeSec).toEpochMilli(),
+            timeMs = clock.moments(listOf(timeSec), now).single().toEpochMilli(),
             mgdl = value.takeIf { shown == Bound.NONE },
             trend = Trend.fromRate(rate),
             bound = shown,
