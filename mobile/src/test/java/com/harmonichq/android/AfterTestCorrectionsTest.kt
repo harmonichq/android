@@ -17,6 +17,7 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistor
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog.BolusSource
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
+import com.harmonichq.suggestions.ForecastSuggestion
 import io.mockk.mockk
 import java.time.Duration
 import java.time.Instant
@@ -27,7 +28,11 @@ import java.time.format.DateTimeFormatter
 import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -55,8 +60,29 @@ class AfterTestCorrectionsTest {
         override fun latest() = readings.lastOrNull()
         override fun since(sinceMs: Long) = if (feedFails) error("made up") else readings.filter { it.timeMs >= sinceMs }
     }
-    private val rounds by lazy { TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, {}, { at(23) }) }
-    private val corrections by lazy { AfterTestCorrections(rounds, feed) { from, until -> RoundSources.basal(app, from, until) } }
+    private var now = at(23)
+    private var process: Pair<TuningRounds, AfterTestCorrections>? = null
+    private val rounds get() = process().first
+    private val corrections get() = process().second
+
+    /** What the service has, read from the files when first asked for. */
+    private fun process() = process ?: TuningRounds(app, ControlIqWatch.of(app), { _, _, _ -> }, {}, { now }).let { rounds ->
+        rounds to AfterTestCorrections(AfterTestCorrections.file(app), rounds, feed, { from, until -> RoundSources.basal(app, from, until) }, { now })
+    }.also { process = it }
+
+    private fun startAnew() {
+        process = null
+    }
+
+    /** As each write to the store does. */
+    @Suppress("UNCHECKED_CAST")
+    private fun wrote() = (field(HarmonicData::class.java, "written").get(HarmonicData) as MutableStateFlow<Long>).let { it.value += 1 }
+
+    /** Nothing found yet: what the pump or the sensor say is another day's. */
+    private fun forget() {
+        AfterTestCorrections.file(app).delete()
+        startAnew()
+    }
 
     @Before
     fun setUp() {
@@ -121,6 +147,7 @@ class AfterTestCorrectionsTest {
 
     /** Glucose [mgdl] at each five minutes from noon to 8 PM. */
     private fun glucose(mgdl: (minutesSinceBolus: Int) -> Int?) {
+        forget()
         readings.clear()
         for (m in -120..360 step 5) mgdl(m)?.let { readings += GlucoseReading((at(14) + Duration.ofMinutes(m.toLong())).toEpochMilli(), it.takeIf { v -> v >= 40 }, null, if (it < 40) Bound.BELOW else Bound.NONE) }
     }
@@ -147,11 +174,11 @@ class AfterTestCorrectionsTest {
     fun `the first bolus after a counted test is a weak reading of the correction factor`() {
         tested(); falls(); pump(correction())
         val r = found()!!
-        // Settled at 2 h 20: the first half hour within 15. By the curve about a tenth is still to act.
+        // Settled at 2 h 20: the first half hour within 15. By the curve about a sixth is still to act over it.
         assertEquals(listOf(200.0, "test", 0.25, at(14)), listOf(r.from, r.roundId, r.weight, r.at))
         assertEquals(r.change!! / r.units!!, r.value, 1e-9)
-        assertTrue("${r.units}", r.units!! in 1.7..1.95)
-        assertEquals(43.0, r.value, 3.0)
+        assertTrue("${r.units}", r.units!! in 1.6..1.75)
+        assertEquals(45.0, r.value, 3.0)
         assertEquals("nothing of it is in the file", emptyList<Reading>(), TuningFile(TuningRounds.file(app)).read().readings(source = ReadingSource.FOLLOW_UP_CORRECTION))
     }
 
@@ -178,6 +205,7 @@ class AfterTestCorrectionsTest {
     private fun pumpAgain(vararg boluses: Bolus, given: (Instant) -> Int = { 1_000 }, until: Instant = at(20), lost: (Instant) -> Boolean = { false }) {
         runBlocking { HistoryLogDatabase.getDatabase(app).historyLogDao().deleteAll() }
         itemLruCache.evictAll()
+        forget()
         pump(*boluses, given = given, until = until, lost = lost)
     }
 
@@ -289,11 +317,80 @@ class AfterTestCorrectionsTest {
     }
 
     @Test
-    fun `a look that fails leaves it as it was`() {
+    fun `what cannot be read is looked at again, and a carb log that cannot be leaves it as it was`() {
+        tested(); falls(); pump(correction())
+        feedFails = true
+        assertNull(found())
+        feedFails = false
+        val was = found()!!
+        logs(at(15))
+        store("alter table carb_entries rename to gone")
+        assertEquals(was, found())
+        store("alter table gone rename to carb_entries")
+        assertNull(found())
+    }
+
+    @Test
+    fun `it stays once found, when the pump's clock can no longer date that day`() {
         tested(); falls(); pump(correction())
         val was = found()!!
-        feedFails = true
+        // Out of the pump's reach for most of each hour.
+        for (hour in 24..24 * 12) HarmonicData.pumpClockRead(app, pumpTime(at(0) + Duration.ofHours(hour.toLong())), at(0) + Duration.ofHours(hour.toLong()))
+        now = at(0) + Duration.ofDays(12)
+        startAnew()
         assertEquals(was, found())
+        logs(at(15))
+        assertNull("its carbs still count", found())
+        forget()
+        store("delete from carb_entries")
+        assertNull("that long after, it is not looked for", found())
+    }
+
+    @Test
+    fun `a bolus that another round began with is that round's`() {
+        tested(); falls(); pump(correction())
+        assertEquals("test", found()!!.roundId)
+        TuningFile(TuningRounds.file(app)).let { it.append(it.read(), TuningFile.started("night", RoundKind.OVERNIGHT_CORRECTION, at(14, 10), at(13, 58), bolus = 41)) }
+        startAnew()
+        assertNull(found())
+    }
+
+    @Test
+    fun `insulin acts on while glucose settles, and that makes no reading low`() {
+        tested(); pump(correction())
+        glucose { m -> if (m <= 0) 200 else (200 - 45 * 2.0 * (ForecastSuggestion.shareStillToAct(0.0) - ForecastSuggestion.shareStillToAct(m.toDouble()))).roundToInt() }
+        assertEquals("45 mg/dL a unit, by the same curve", 45.0, found()!!.value, 0.5)
+    }
+
+    @Test
+    fun `a bolus over twelve hours after the test is none, not looked for`() {
+        tested(ended = at(1, 50), backOn = at(1, 55)); falls(); pump(correction())
+        assertNull(found())
+    }
+
+    @Test
+    fun `from a HIGH there is no fall to tell`() {
+        tested(); falls(); pump(correction())
+        readings.replaceAll { if (it.timeMs <= at(14).toEpochMilli()) GlucoseReading(it.timeMs, null, null, Bound.ABOVE) else it }
+        assertNull(found())
+    }
+
+    @Test
+    fun `it follows what is stored`() = runBlocking {
+        tested(); falls(); pump(correction())
+        fun known() = rounds.record.value.readings(source = ReadingSource.FOLLOW_UP_CORRECTION).size
+        suspend fun until(count: Int) = withTimeout(10_000) { while (known() != count) delay(10) }
+        val following = launch(Dispatchers.Default) { corrections.follow() }
+        until(1)
+        logs(at(15))
+        wrote()
+        until(0)
+        store("delete from carb_entries")
+        wrote()
+        until(1)
+        rounds.doNotCount(rounds.record.value.readings(source = ReadingSource.CARB_RISE_TEST).single().id)
+        until(0)
+        following.cancel()
     }
 
     @Test

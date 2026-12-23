@@ -14,9 +14,6 @@ interface GlucoseFeed {
     /** Readings from [sinceMs] (epoch milliseconds) up to the phone's clock, oldest first. */
     fun since(sinceMs: Long): List<GlucoseReading>
 
-    /** Those of [since] no later than [untilMs]. */
-    fun between(sinceMs: Long, untilMs: Long): List<GlucoseReading> = since(sinceMs).filter { it.timeMs <= untilMs }
-
     /** The newest reading, updated as readings arrive from either source. */
     val changes: StateFlow<GlucoseReading?>
 }

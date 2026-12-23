@@ -96,6 +96,15 @@ class CorrectionFactorEstimateTest {
     }
 
     @Test
+    fun `without the nights, they are held against the carb-rise tests alone`() {
+        // With the nights the tests give 60, 47 to 73, and 40 disagrees; the one test alone is 26 to 54.
+        val both = of(tests(40) + nights(60, 60, 60, 60) + List(3) { reading(39.0, FOLLOW_UP_CORRECTION) })!!
+        assertEquals(setOf(FOLLOW_UP_CORRECTION), both.leftOut)
+        assertEquals(of(tests(40) + List(3) { reading(39.0, FOLLOW_UP_CORRECTION) })!!.estimate, both.withoutNights)
+        assertEquals(39.0, both.withoutNights!!.value, 1.0)
+    }
+
+    @Test
     fun `they count while there are two, while one is to the other side, or while their middle one is in the range`() {
         fun leftOut(vararg values: Double) = of(tests(40) + values.map { reading(it, FOLLOW_UP_CORRECTION) })!!.leftOut
         assertEquals(emptySet<ReadingSource>(), leftOut(20.0, 20.0))

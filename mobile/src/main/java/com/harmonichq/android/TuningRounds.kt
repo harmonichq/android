@@ -158,12 +158,9 @@ class TuningRounds internal constructor(
     /** What the pump gave from one time to another: the boluses [his], in order, and Control-IQ's [automatic] ones, each when it began and its units. */
     data class Given(val his: List<GivenBolus>, val automatic: List<Pair<Instant, Double>>)
 
-    /** The first bolus he gave from [since] to [until], by the pump's history as far as it goes; null for none. Throws when that cannot be read. */
-    suspend fun firstBolus(since: Instant, until: Instant): GivenBolus? = changing { History(since, clock(), until).given().firstOrNull { it.at <= until } }
-
     /** What the pump gave from [since] to [until]; null while its history does not reach that far, or may lack a bolus of it. Throws when that cannot be read. */
     suspend fun given(since: Instant, until: Instant): Given? = changing {
-        History(since, clock(), until).takeIf { h -> h.reaches(until) && h.holes.none { it.from <= until } && h.unfinished().none { it.from <= until } }
+        History(since, clock()).takeIf { h -> h.reaches(until) && h.holes.none { it.from <= until } && h.unfinished().none { it.from <= until } }
             ?.let { h -> Given(h.given().filter { it.at <= until }, h.automatic().filter { it.first <= until }) }
     }
 
@@ -217,7 +214,7 @@ class TuningRounds internal constructor(
     /** Keeps a reading that no round gave. */
     suspend fun add(reading: Reading) = changing { add(TuningFile.reading(reading)) }
 
-    /** Has [readings] as the only ones from [source]: worked out afresh from what else is stored, so they are never in the file. */
+    /** Has [readings] as the only ones from [source]. Whoever works them out keeps what they are made from: they are never in this file. */
     suspend fun workedOut(source: ReadingSource, readings: List<Reading>) = changing {
         current.value = current.value.let { record -> record.copy(readings = record.readings.filter { it.source != source } + readings) }
     }
@@ -380,10 +377,10 @@ class TuningRounds internal constructor(
     private class Hole(val below: Long, val from: Instant, val until: Instant)
 
     /**
-     * The connected pump's history as the phone has it, for a round watched since [from], or no more of it than tells of the time up to [until]. Its basal
+     * The connected pump's history as the phone has it, for a round watched since [from]. Its basal
      * records, one every five minutes, date the boluses between them and say how far it reaches.
      */
-    private inner class History(private val from: Instant, now: Instant, private val until: Instant? = null) {
+    private inner class History(private val from: Instant, now: Instant) {
         private inner class Record(val item: HistoryLogItem, val date: PumpClock.Dated) {
             val bolus = if (item.typeId == BOLUS) runCatching { item.parse() }.getOrNull() as? BolusDeliveryHistoryLog else null
             val unreadable = item.typeId == BOLUS && bolus == null
@@ -397,7 +394,8 @@ class TuningRounds internal constructor(
         init {
             val dao = HistoryLogDatabase.getDatabase(context).historyLogDao()
             val pump = Prefs(context).currentPumpSid()
-            val items = items(BOLUS, BASAL)
+            val since = (from - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
+            val items = runBlocking { dao.getItemsForTypesSince(pump, listOf(BOLUS, BASAL), since).first() }
             val pumpClock = HarmonicData.pumpClock(context)
             val (unreadable, readable) = items.zip(pumpClock.inSequence(items.map { it.pumpTimeSec }, now)) { item, date ->
                 Record(item, date ?: pumpClock.instant(item.pumpTimeSec).let { PumpClock.Dated(it, it) })
@@ -415,14 +413,6 @@ class TuningRounds internal constructor(
             }
         }
 
-        private fun items(vararg types: Int): List<HistoryLogItem> {
-            val dao = HistoryLogDatabase.getDatabase(context).historyLogDao()
-            val pump = Prefs(context).currentPumpSid()
-            fun pumpTime(at: Instant) = at.epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
-            val since = pumpTime(from - ANY_ZONE)
-            return runBlocking { (if (until == null) dao.getItemsForTypesSince(pump, types.toList(), since) else dao.getItemsForTypesBetween(pump, types.toList(), since, pumpTime(until + ANY_ZONE))).first() }
-        }
-
         /**
          * The boluses of the round, by when each began: the pump records that, and again what it gave once
          * it is over. When the history is [whole], one that may be from the round counts as from its start:
@@ -437,7 +427,8 @@ class TuningRounds internal constructor(
 
         /** The boluses he gave, each once, with what the pump recorded as they were asked for and once they were over. */
         fun given(): List<GivenBolus> {
-            val more = items(REQUESTED, COMPLETED).mapNotNull { runCatching { it.parse() }.getOrNull() }
+            val more = runBlocking { HistoryLogDatabase.getDatabase(context).historyLogDao().getItemsForTypesSince(Prefs(context).currentPumpSid(), listOf(REQUESTED, COMPLETED), (from - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first() }
+                .mapNotNull { runCatching { it.parse() }.getOrNull() }
             val grams = more.filterIsInstance<BolusRequestedMsg1HistoryLog>().associate { it.bolusId to it.carbAmount }
             val over = more.filterIsInstance<BolusCompletedHistoryLog>().associateBy { it.bolusId }
             return records.filter { it.bolus != null }.groupBy { it.bolus!!.bolusID }.mapNotNull { (id, all) ->

@@ -69,7 +69,7 @@ Small drop is no such reader: it decides which nights enter the estimate. It tak
 
 It costs two things. A pump's factor that is too weak is never corrected from nights alone: he needs carb-rise tests for that. And nights never improve overnight basal's readings or carb ratio's, however many there are.
 
-"With the nights left out" is the carb-rise tests and the weak readings, rescue carbs and after-test corrections, as ADR 229 weighs them.
+"With the nights left out" is the carb-rise tests and the weak readings, which are after-test corrections alone since [ADR 222](adr-222-after-test-corrections.md), as ADR 229 weighs them.
 
 **What is kept** is the factor itself with its units, drop, basal rates and hours. It needs no carb ratio and no other setting to be read again, so a basal rate, carb ratio or correction factor changed later does not move it.
 
