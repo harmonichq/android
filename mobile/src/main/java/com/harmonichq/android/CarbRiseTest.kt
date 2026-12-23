@@ -126,7 +126,10 @@ class CarbRiseTest internal constructor(
         val undo: Boolean = false,
         val reportShown: Boolean = false,
         val backOn: Boolean = false,
-    )
+    ) {
+        /** Carbs can be logged only once it has said eat. */
+        fun eaten(carbs: OwnCarbs) = CarbRise.Eaten(carbs.at, toldAt = saidEatAt!!, dated = riseAt != null)
+    }
 
     private enum class Ask { CONTROL_IQ_OFF, ATE, NOT_TODAY }
 
@@ -331,7 +334,7 @@ class CarbRiseTest internal constructor(
         if (round != null) {
             points = withContext(Dispatchers.IO) { outside.feed.since(round!!.startedAt.toEpochMilli()) }.map(::point)
             round.ownCarbs.firstOrNull()?.takeIf { !round!!.settled }?.let { carbs ->
-                (if (t.notFlat) carbs.at else CarbRise.finished(points, carbs.at, now))?.takeIf { round!!.ending == null || it < round!!.ending!!.at }?.let { rounds.finish(round!!.id, it) }
+                (if (t.notFlat) carbs.at else CarbRise.finished(points, t.eaten(carbs), now))?.takeIf { round!!.ending == null || it < round!!.ending!!.at }?.let { rounds.finish(round!!.id, it) }
                 round = round()
             }
             if (round!!.ending == null) t = running(t, round!!, now)
@@ -355,7 +358,7 @@ class CarbRiseTest internal constructor(
         // What is not known is not safe.
         val safe = !steadyIsOver(now) && outside.carbsAsked() == 0 && outside.bolusUnderWay() == false &&
             outside.connected() && controlIq.status().state == ControlIqWatch.State.OFF
-        val flatEnough = flat != null && CarbRise.minutes(flat, points.last().at) >= CarbRise.FLAT_FOR.toMinutes()
+        val flatEnough = flat != null && CarbRise.minutes(flat, points.last().at) >= CarbRise.FLAT_FOR.toMinutes() && CarbRise.isSteady(points)
         return if (riseAt != null || safe && (t.step != RoundStep.Flat || flatEnough)) {
             t.copy(step = RoundStep.Eat, riseAt = riseAt, saidEatAt = t.saidEatAt ?: points.last().at, waitingSince = null)
         } else {
@@ -385,7 +388,7 @@ class CarbRiseTest internal constructor(
 
     // The report
 
-    private fun outcome(round: Round) = CarbRise.outcome(points, round.ownCarbs.first().at, round.ending!!.at)
+    private fun outcome(round: Round) = CarbRise.outcome(points, test!!.eaten(round.ownCarbs.first()), round.ending!!.at)
 
     /** For a round that is settled. */
     private fun spoiledBy(round: Round): SpoiledBy? = when {
@@ -476,7 +479,7 @@ class CarbRiseTest internal constructor(
             notToday = step == RoundStep.Flat && t.waitingSince != null && now >= t.waitingSince + CarbRise.NOT_TODAY_AFTER,
             risen = step == RoundStep.Eat && t.riseAt != null,
             sinceCarbs = eaten?.takeIf { step == RoundStep.Level }?.let { Duration.between(it.at, now).toMinutes().toInt().coerceAtLeast(0) } ?: 0,
-            rise = eaten?.takeIf { step == RoundStep.Level }?.let { CarbRise.riseSoFar(points, it.at) },
+            rise = eaten?.takeIf { step == RoundStep.Level }?.let { CarbRise.riseSoFar(points, t.eaten(it)) },
             canLog = !logging && !outside.placeTaken() && (step == RoundStep.Eat || step == RoundStep.Flat && t.saidEatAt != null),
             logging = logging,
             notLogged = notLogged && (step == RoundStep.Eat || step == RoundStep.Flat),
@@ -498,18 +501,15 @@ class CarbRiseTest internal constructor(
             posted = null
             return
         }
-        val line = outside.placeTaken()
-        val (alert, then) = alerting(t, r, now, line)
-        val title = if (line) r.title else r.says
-        val text = if (line) r.lineSays.orEmpty() else listOfNotNull(r.title, r.warning).joinToString(" · ")
-        val done = r.canLog && !line
-        val saying = listOf(title, text, done, r.step)
+        val (alert, then) = alerting(t, r, now, quiet = outside.placeTaken())
+        val text = listOfNotNull(r.title, r.warning).joinToString(" · ")
+        val saying = listOf(r.says, text, r.canLog, r.step)
         if (!alert && saying == posted) return
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         channel()
         val n = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.harmonic_mark)
-            .setContentTitle(title)
+            .setContentTitle(r.says)
             .setContentText(text)
             .setOnlyAlertOnce(!alert)
             .setSilent(!alert)
@@ -520,7 +520,7 @@ class CarbRiseTest internal constructor(
             .setContentIntent(PendingIntent.getActivity(context, 0, context.packageManager.getLaunchIntentForPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE))
             .setDeleteIntent(action(Actions.SWIPED))
             .apply {
-                if (done) addAction(0, "Done", action(Actions.DONE))
+                if (r.canLog) addAction(0, "Done", action(Actions.DONE))
                 if (r.step == RoundStep.ControlIqOn) addAction(0, "Dismiss", action(Actions.DISMISS))
             }
             .build()
@@ -529,16 +529,16 @@ class CarbRiseTest internal constructor(
         if (alert) keep(then)
     }
 
-    /** Whether this step alerts now, and the test with that noted. As one line on Now, only step 5 does. */
-    private fun alerting(t: Test, r: RoundNow, now: Instant, line: Boolean): Pair<Boolean, Test> {
-        fun once(ask: Ask) = (ask !in t.alerted && !line) to t.copy(alerted = t.alerted + ask)
+    /** Whether this step alerts now, and the test with that noted. While it is [quiet], only step 5 does. */
+    private fun alerting(t: Test, r: RoundNow, now: Instant, quiet: Boolean): Pair<Boolean, Test> {
+        fun once(ask: Ask) = (ask !in t.alerted && !quiet) to t.copy(alerted = t.alerted + ask)
         return when {
             r.step == RoundStep.ControlIqOff -> once(Ask.CONTROL_IQ_OFF)
             r.notToday -> once(Ask.NOT_TODAY)
             r.step == RoundStep.Eat && r.risen -> once(Ask.ATE)
             r.step == RoundStep.Eat -> {
                 val flat = CarbRise.flatSince(points, now)
-                (!line && (t.eatAlertedAt == null || flat != null && flat > t.eatAlertedAt)) to t.copy(eatAlertedAt = now)
+                (!quiet && (t.eatAlertedAt == null || flat != null && flat > t.eatAlertedAt)) to t.copy(eatAlertedAt = now)
             }
             r.step == RoundStep.ControlIqOn -> (!t.dismissed && (t.onAlertedAt == null || Duration.between(t.onAlertedAt, now).abs() >= ON_AGAIN_AFTER)) to t.copy(onAlertedAt = now)
             else -> false to t

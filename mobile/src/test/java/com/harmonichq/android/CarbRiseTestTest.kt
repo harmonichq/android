@@ -20,6 +20,7 @@ import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.InTheWay
+import com.harmonichq.ui.tuning.RoundReport
 import com.harmonichq.ui.tuning.RoundStep
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -53,6 +54,8 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
+import kotlin.random.Random
 
 /**
  * The carb-rise test as the app runs it, over the app's own rounds and stores: a made-up pump and sensor in,
@@ -373,18 +376,6 @@ class CarbRiseTestTest {
         assertEquals("the carb ratio programmed then", 10.0, kept.carbRatio!!, 0.0)
         newProcess()
         assertEquals(kept, rounds.record.value.readings.single())
-    }
-
-    @Test
-    fun `the drift glucose had before the carbs is taken off`() {
-        assertTrue(start()); turns(controlIqOn = false)
-        // 1 mg/dL each five minutes by itself, all through.
-        readings(120, 121, 122, 123, 124, 125, 126)
-        did(test::done)
-        val byCarbs = listOf(2, 10, 20, 30, 38, 44, 48, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50)
-        byCarbs.forEachIndexed { i, up -> five(127 + i + up) }
-        five(195); fetch()
-        assertEquals(50.0, report!!.measured!!.rise.toDouble(), 1.0)
     }
 
     @Test
@@ -722,23 +713,289 @@ class CarbRiseTestTest {
     }
 
     @Test
-    fun `a real rise over a falling drift counts, and one over a drift steeper than steady does not`() {
-        // Falling 15 an hour by itself, all through.
-        assertTrue(start()); turns(controlIqOn = false)
-        readings(128, 126, 125, 124, 123, 121, 120)
-        did(test::done)
-        repeat(24) { five(120 + minOf(60, 6 * (it + 1)) - (1.25 * (it + 1)).toInt()) }
-        five(null); fetch()
-        assertEquals(60.0, report!!.measured!!.rise.toDouble(), 3.0)
+    fun `a fall before the carbs is taken off and a rise left on, so that the reading is never low, nor high by more than the bound`() {
+        // Both close to the steepest that is steady: 10 down, or 5 up, in 30 minutes. The carbs' own rise is 60.
+        val falling = listOf(130, 128, 127, 125, 123, 122, 120)
+        val rising = listOf(115, 116, 117, 118, 118, 119, 120)
+        fun tooHigh(before: List<Int>, byItself: Double, levelAfter: Int): Double {
+            setUpAgain()
+            assertTrue(start()); turns(controlIqOn = false)
+            readings(*before.toIntArray())
+            assertEquals("Eat 15 g now", card!!.says)
+            did(test::done)
+            for (i in 1..24) five((120 + minOf(60.0, 60.0 * i / levelAfter) + byItself * i).roundToInt())
+            five(null); fetch()
+            return report!!.measured!!.rise.toDouble() - 60
+        }
+        fun within(what: String, range: ClosedRange<Double>, got: Double) = assertTrue("$what: $got", got in range)
+        within("falls on", -1.0..1.0, tooHigh(falling, -1.6, levelAfter = 10))
+        within("stops rising", -1.0..1.0, tooHigh(rising, 0.0, levelAfter = 10))
+        // From the carbs to the middle of the last half hour is 75 minutes when it ends at 90, and 105 at two hours.
+        within("stops falling, 90 minutes", 20.0..25.0, tooHigh(falling, 0.0, levelAfter = 10))
+        within("stops falling, two hours", 30.0..35.0, tooHigh(falling, 0.0, levelAfter = 18))
+        within("rises on, 90 minutes", 10.0..12.5, tooHigh(rising, 0.8, levelAfter = 10))
+        within("rises on, two hours", 15.0..17.5, tooHigh(rising, 0.8, levelAfter = 19))
+    }
 
+    /** What the report says glucose rose by, as [reported]. */
+    private fun measured(before: List<Int>, doneAfter: Int? = 0, after: (Int) -> Double): Int = reported(before, doneAfter, after = after).measured!!.rise
+
+    /**
+     * The report on glucose going on as [after] once he was told to eat at the last of [before]. He taps Done [doneAfter]
+     * readings from then, before a rise is seen; or, null, once it reads "Ate", with a restart since. The [missed] of the readings never come.
+     */
+    private fun reported(before: List<Int>, doneAfter: Int?, missed: Set<Int> = emptySet(), after: (Int) -> Double): RoundReport {
         setUpAgain()
         assertTrue(start()); turns(controlIqOn = false)
-        readings(130, 130, 130, 121, 120, 120, 120)
+        readings(*before.toIntArray())
+        assertEquals("Eat 15 g now", card!!.says)
+        if (doneAfter == 0) did(test::done)
+        for (i in 1..45) {
+            five(after(i).roundToInt().takeIf { i !in missed })
+            if (i == doneAfter) { assertEquals("Eat 15 g now", card!!.says); did(test::done) }
+            if (doneAfter == null && card!!.says == "Ate the 15 g") { did(test::done); newProcess(); answers(on = false); look() }
+        }
+        assertEquals(1, logged().size)
+        five(null); fetch()
+        return report!!
+    }
+
+    @Test
+    fun `a fall that began or turned within the hour before the carbs does not make the rise read low`() {
+        // Each falls on by 10 in 30 minutes, and the carbs raise it by 50.
+        for (before in listOf(
+            listOf(130, 130, 130, 130, 130, 130, 130, 128, 127, 125, 123, 122, 120),
+            listOf(120, 122, 123, 125, 127, 128, 130, 128, 127, 125, 123, 122, 120),
+            listOf(125, 127, 128, 130, 128, 127, 125),
+        )) {
+            val rise = measured(before) { before.last() + minOf(50.0, 5.0 * it) - 10 / 6.0 * it }
+            assertTrue("$before: $rise", rise in 49..55)
+        }
+    }
+
+    @Test
+    fun `carbs logged after glucose rose are measured from the drift before he was told to eat`() {
+        val falling = listOf(130, 128, 127, 125, 123, 122, 120)
+        val eaten = listOf(119, 120, 121, 125, 132, 140, 146, 152, 155)
+        val rise = measured(falling, doneAfter = null) { eaten.getOrNull(it - 1)?.toDouble() ?: (155 - 10 / 6.0 * (it - 9)) }
+        assertTrue("$rise", rise in 49..55)
+        // Level when told to eat, falling from then on, and eaten half an hour later.
+        val since = measured(List(7) { 130 }, doneAfter = null) { 130 - 10 / 6.0 * it + (5.0 * (it - 6)).coerceIn(0.0, 50.0) }
+        assertTrue("$since", since in 45..55)
+    }
+
+    @Test
+    fun `Done some minutes after he ate does not hide a fall`() {
+        val eaten = listOf(119, 120, 121, 125, 132, 140, 146, 152, 155)
+        val rise = measured(listOf(130, 128, 127, 125, 123, 122, 120), doneAfter = 3) { eaten.getOrNull(it - 1)?.toDouble() ?: (155 - 10 / 6.0 * (it - 9)) }
+        assertTrue("$rise", rise in 49..55)
+    }
+
+    @Test
+    fun `a rise that stopped while he waited does not make a late log read low`() {
+        // Level at 120 for an hour, and then he eats.
+        val eaten = listOf(121, 126, 136, 147, 155, 161, 165, 168)
+        val rise = measured(listOf(115, 116, 117, 118, 118, 119, 120), doneAfter = null) { if (it <= 12) 120.0 else (eaten.getOrNull(it - 13) ?: 170).toDouble() }
+        assertTrue("$rise", rise in 49..55)
+    }
+
+    @Test
+    fun `a fall after glucose crept up while he waited is not missed`() {
+        // Up to 130 in an hour, then falling as he eats, and on.
+        val eaten = listOf(128, 127, 125, 123, 123, 124, 128, 137, 145, 151, 157, 160)
+        val report = reported(List(7) { 120 }, doneAfter = null) { if (it <= 12) 120 + 5 / 6.0 * it else eaten.getOrNull(it - 13)?.toDouble() ?: (160 - 10 / 6.0 * (it - 24)) }
+        assertEquals("steeper than a test allows, by the last quarter of an hour", "Not level", report.spoiled?.reason)
+    }
+
+    @Test
+    fun `glucose that turned in the last quarter of an hour is not steady, though the half hour is`() {
+        for (before in listOf(listOf(128, 128, 128, 128, 126, 123, 121), listOf(120, 120, 120, 120, 121, 122, 123))) {
+            setUpAgain()
+            assertTrue(start()); turns(controlIqOn = false)
+            readings(*before.toIntArray())
+            assertEquals("Waiting for steady glucose", card!!.says)
+            assertEquals(30, card!!.flatMinutes)
+        }
+    }
+
+    @Test
+    fun `glucose that crept up through a long wait does not end a late log's test before the carbs acted`() {
+        // Up 13 in 80 minutes, and then he eats.
+        val rise = measured(List(7) { 120 }, doneAfter = null) { 120 + 5 / 6.0 * minOf(it, 16) + (5.0 * (it - 16)).coerceIn(0.0, 50.0) }
+        assertTrue("$rise", rise in 49..65)
+    }
+
+    @Test
+    fun `a fall that stopped long before he ate is not taken off`() {
+        // Level at 120 for two hours after he was told to eat.
+        val rise = measured(listOf(130, 128, 127, 125, 123, 122, 120), doneAfter = null) { 120 + (5.0 * (it - 24)).coerceIn(0.0, 50.0) }
+        assertTrue("$rise", rise in 49..55)
+    }
+
+    @Test
+    fun `carbs logged late with too few readings before them are No reading`() {
+        val told = now
+        // Level for the half hour and when he was told to eat. Then 25 minutes are missing, and the first reading after is when the rise began.
+        val points = ((-6..0) + (6..40)).map { CarbRise.Point(told + Duration.ofMinutes(5L * it), 120 + (5.0 * (it - 6)).coerceIn(0.0, 50.0)) }
+        val eaten = CarbRise.Eaten(CarbRise.riseBegan(points.filter { it.at >= told })!!, told, dated = true)
+        assertEquals(told + Duration.ofMinutes(30), eaten.at)
+        assertEquals(CarbRise.Outcome.NoReading, CarbRise.outcome(points, eaten, eaten.at + CarbRise.SOONEST))
+    }
+
+    @Test
+    fun `a rise no faster than flat glucose may drift is not taken for the carbs`() {
+        val report = reported(List(7) { 120 }, doneAfter = null) { 120 + 5 / 6.0 * minOf(it, 24) }
+        assertEquals("Not level", report.spoiled?.reason)
+    }
+
+    /**
+     * Made-up glucose that drifts, turning up to three times, until he eats at once or up to three hours after he was told to,
+     * and goes on or stops. The carbs raise it by 50. Done is tapped as he eats, up to 15 minutes later, or once a rise is seen.
+     * The limits are those the ADR gives.
+     */
+    @Test
+    fun `whatever drifts, turns and waits there are, the reading is low only for a fall that began as he ate, and by no more than it fell`() {
+        val told = now
+        fun at(i: Int) = told + Duration.ofMinutes(5L * i)
+        val random = Random(221)
+        val became = mutableMapOf<String, Int>()
+        val counted = mutableMapOf<String, Int>()
+        repeat(150_000) {
+            val ate = if (random.nextInt(3) == 0) 0 else random.nextInt(if (random.nextInt(3) == 0) 37 else 17)
+            val turns = List(1 + random.nextInt(3)) { -12 + random.nextInt(13 + ate) }.distinct().sorted()
+            val slopes = List(turns.size + 1) { listOf(-10.0, -7.5, -5.0, -2.5, 0.0, 2.5, 5.0).random(random) }
+            val goesOn = random.nextBoolean()
+            val levelAfter = listOf(8, 12, 17, 21).random(random)
+            val rounded = random.nextBoolean()
+            val missed = if (random.nextInt(3) == 0) -5 + random.nextInt(5 + ate) else null
+            /** Readings from eating to Done; null for one tapped once a rise is seen. */
+            val doneAfter = listOf(0, 1, 2, 3, null, null).random(random)
+            var byItself = 130.0
+            fun carbs(i: Int) = 50.0 * (i - ate).coerceIn(0, levelAfter) / levelAfter
+            val points = (-12..80).map { i ->
+                if (i > -12) byItself += (if (i <= ate) slopes[turns.count { i > it }] else if (goesOn) slopes.last() else 0.0) / 6
+                (byItself + carbs(i)).let { CarbRise.Point(at(i), if (rounded) it.roundToInt().toDouble() else it) }
+            }.filter { missed == 0 || it.at != missed?.let(::at) }
+            val before = points.filter { it.at <= told }
+            val what = "after $ate, turns $turns, $slopes, goes on $goesOn, level after $levelAfter, rounded $rounded, missed $missed, Done after $doneAfter"
+            fun became(what: String) { became.merge(what, 1, Int::plus) }
+            if (CarbRise.minutes(CarbRise.flatSince(before, told)!!, told) < 30 || !CarbRise.isSteady(before)) return@repeat became("not told to eat")
+            if (doneAfter != null && CarbRise.riseBegan(points.filter { it.at >= told && it.at <= at(ate + doneAfter) }) != null) return@repeat became("a rise seen before Done")
+            val eaten = if (doneAfter != null) CarbRise.Eaten(at(ate + doneAfter), told)
+                else CarbRise.Eaten(CarbRise.riseBegan(points.filter { it.at >= told }) ?: return@repeat became("no rise seen"), told, dated = true)
+            val until = CarbRise.finished(points, eaten, points.last().at)!!
+            val rise = (CarbRise.outcome(points, eaten, until) as? CarbRise.Outcome.Rise ?: return@repeat became("not level")).mgdl
+            became("counted")
+            val end = CarbRise.minutes(told, until) / 5
+            val tooHigh = rise - (end - 6..end).map(::carbs).average()
+            val fellAsHeAte = turns.indices.any { turns[it] > ate - 3 && slopes[it + 1] < slopes[it] }
+            // What half a mg/dL off each reading can do to the shorter line, carried on for 105 minutes.
+            val rounding = if (!rounded) 0.0 else if (missed == null) 9.5 else 11.7
+            assertTrue("$what: $tooHigh", tooHigh >= -rounding - if (fellAsHeAte) 10 / 6.0 * (end - 3 - ate) + 1 else 1e-6)
+            // In the last half hour of the wait a fall can have stopped, and it may have risen by itself, too.
+            val wait = CarbRise.minutes(told, eaten.at) / 5
+            assertTrue("$what: $tooHigh", tooHigh <= 10 / 6.0 * (end - 3 - wait) + 15 / 6.0 * minOf(wait, 6) + 3 + if (rounded) 1 else 0)
+            fun counted(what: String) { counted.merge(what, 1, Int::plus) }
+            counted(if (doneAfter == null) "logged late" else if (doneAfter == 0) "Done at once" else "Done some minutes late")
+            counted(if (ate == 0) "ate at once" else if (ate < 12) "waited" else if (ate < 24) "waited an hour or more" else "waited two hours or more"); if (missed != null) counted("one missed")
+            counted(if (fellAsHeAte) "fell as he ate" else if (slopes.last() < 0) "falling before" else if (slopes.last() > 0) "rising before" else "level before")
+            counted("${turns.size} turns"); counted(if (goesOn) "goes on" else "stops"); if (CarbRise.minutes(eaten.at, until) >= 120) counted("two hours")
+        }
+        // None is left out unseen.
+        assertEquals(150_000, became.values.sum())
+        assertTrue("$became", became["counted"]!! > 30_000 && (became["no rise seen"] ?: 0) < 1_000)
+        val kinds = listOf(
+            "Done at once", "Done some minutes late", "logged late", "ate at once", "waited", "waited an hour or more", "waited two hours or more", "one missed", "fell as he ate",
+            "falling before", "rising before", "level before", "1 turns", "2 turns", "3 turns", "goes on", "stops", "two hours",
+        )
+        for (kind in kinds) assertTrue("$kind: $counted", (counted[kind] ?: 0) > 500)
+    }
+
+    @Test
+    fun `carbs that raised nothing do not count for a rise that was there before them`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(115, 116, 117, 118, 118, 119, 120)
+        did(test::done)
+        for (i in 1..24) five((120 + 0.8 * i).roundToInt())
+        five(null); fetch()
+        assertEquals("Not level", report!!.spoiled?.reason)
+    }
+
+    @Test
+    fun `glucose that creeps up more than half of what it may fall is not steady`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(114, 115, 116, 117, 118, 119, 120)
+        assertEquals("Waiting for steady glucose", card!!.says)
+        assertEquals(30, card!!.flatMinutes)
+        readings(120, 120, 120, 120)
+        assertEquals("Eat 15 g now", card!!.says)
+        readings(120, 122, 123, 125, 126, 128, 129, 130)
         assertEquals("Eat 15 g now", card!!.says)
         did(test::done)
-        repeat(25) { five(120 + minOf(90, 9 * (it + 1)) - (2.1 * (it + 1)).toInt()) }
+        repeat(24) { five(130 + minOf(60, 6 * (it + 1))) }
+        five(null); fetch()
+        assertEquals("he ate on a steeper one", "Not level", report!!.spoiled?.reason)
+    }
+
+    @Test
+    fun `glucose that drifts more than a test can count is not steady, however flat it looks`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(130, 130, 130, 121, 120, 120, 120)
+        assertEquals("Waiting for steady glucose", card!!.says)
+        assertEquals(30, card!!.flatMinutes)
+        // The step down has moved to the start of the stretch, where it tilts the line less.
+        readings(120, 120, 120)
+        assertEquals("Eat 15 g now", card!!.says)
+    }
+
+    @Test
+    fun `a rise over a drift that turned too steep by the time he ate does not count`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(120, 120, 120, 120, 120, 120, 120)
+        assertEquals("Eat 15 g now", card!!.says)
+        readings(116, 113, 110, 107, 104, 101)
+        did(test::done)
+        repeat(25) { five(101 + minOf(90, 9 * (it + 1))) }
         fetch()
         assertEquals("Not level", report!!.spoiled?.reason)
+    }
+
+    @Test
+    fun `two readings missed in the half hour before the carbs are No reading, and one is not`() {
+        /** Told to eat at 120, and Done 30 minutes on, without those [missed] of the six readings since. */
+        fun ends(vararg missed: Int): RoundReport {
+            setUpAgain()
+            assertTrue(start()); turns(controlIqOn = false)
+            readings(120, 120, 120, 120, 120, 120, 120)
+            for (i in 1..6) five(120.takeIf { i !in missed })
+            assertEquals("Eat 15 g now", card!!.says)
+            did(test::done)
+            for (i in 1..25) five(120 + minOf(50, 5 * i))
+            fetch()
+            return report!!
+        }
+        assertEquals(50, ends(3).measured!!.rise)
+        assertEquals("the one due as he ate", 50, ends(6).measured!!.rise)
+        assertEquals("No reading", ends(2, 4).spoiled?.reason)
+        assertEquals("No reading", ends(3, 6).spoiled?.reason)
+    }
+
+    @Test
+    fun `two readings missed as he ate are No reading too when a fall made the rise show late`() {
+        // Falling as told, he eats half an hour on, and the carbs only just outweigh the fall at first.
+        val report = reported(List(7) { 120 }, doneAfter = null, missed = setOf(5, 6)) { 120 - 7.5 / 6 * it + (50 / 17.0 * (it - 6)).coerceIn(0.0, 50.0) }
+        assertEquals("No reading", report.spoiled?.reason)
+    }
+
+    @Test
+    fun `he is not told to eat with two readings missed in the half hour`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(120, 121); five(null); readings(120, 120); five(null); five(120)
+        assertEquals(30, card!!.flatMinutes)
+        assertEquals("Waiting for steady glucose", card!!.says)
+        // The first of them is over half an hour ago.
+        readings(120, 121, 120)
+        assertEquals("Eat 15 g now", card!!.says)
     }
 
     @Test
@@ -875,14 +1132,15 @@ class CarbRiseTestTest {
     }
 
     @Test
-    fun `while another card has its place it is one line, and only step 5 alerts`() {
+    fun `under Carbs needed or a pre-bolus it says the step, with no Done, and only step 5 alerts`() {
         toldToEat()
         placeTaken = true; carbsAsked = 15; look()
-        assertEquals("Carb-rise test · 2 of 5" to "Control-IQ Off", title to text)
+        assertEquals("Waiting for steady glucose" to "Carb-rise test · 2 of 5 · Control-IQ Off", title to text)
         assertEquals(emptyList<String>(), actions)
+        assertFalse(posted!!.alerts())
         assertFalse(card!!.canLog)
         did(test::end)
-        assertEquals("Carb-rise test · 5 of 5" to "Turn Control-IQ on", title to text)
+        assertEquals("Turn Control-IQ on" to "Carb-rise test · 5 of 5 · Control-IQ Off", title to text)
         assertTrue(posted!!.alerts())
         assertEquals(listOf("Dismiss"), actions)
     }

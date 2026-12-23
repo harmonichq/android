@@ -118,14 +118,14 @@ Connor locked a new Now under issue #238. Its page, `docs/design/now.md`, is not
 - **No five segments and no row of figures:** Flat for, Control-IQ, Next and Since carbs are gone.
 - **Step 4** has the same bar, with its minutes and the rise as one line under it: "40 of 90 min · Rise 31 mg/dL".
 - **"Not today"** and **"Notifications off"** are short amber states where the minutes go.
-- **Under Carbs needed or a pre-bolus** the round is a second part of the same card. The one-line form is dropped. The notification reads as it did for the one line (the design's own).
+- **Under Carbs needed or a pre-bolus** the round is a second part of the same card. The one-line form is dropped. The notification keeps the step's instruction as its title, with no Done (the coordinator's call).
 - **The report** still opens as a panel. Step 5's card has it as one row, Report, with a ring while the pump's history is awaited, then New, Counted or Spoiled and a chevron (the design's own).
 - **Carbs asked for with no card** are one line on the round's card, "Carbs needed 15 g" (the design's own).
 - **What is not known stands in the way of Start** as Bolus No data, Carbs needed No data and Last carbs No data; a running bolus as Bolus running. A test with no carb ratio to be had is Spoiled, No carb ratio. (The design's own, after an independent review.)
 
 ## The report
 A panel over Now, titled with the round's name. It slides up by itself once, when the round ends or the next time Now is opened. It waits while a bolus is running or has no answer, another panel is open, or Carbs needed is live. Swiping it down closes it, as every panel, and saves nothing.
-- **It opens with the question:** Rise (its drift taken off), Per gram, This test; the setting's bar as it was; **Other carbs eaten**, No or Yes, with neither chosen; and Done dark.
+- **It opens with the question:** Rise (a fall before the carbs taken off), Per gram, This test; the setting's bar as it was; **Other carbs eaten**, No or Yes, with neither chosen; and Done dark.
 - **No** turns it to **Counted**, green, and the bar grows from its old ± to its new one, what was added brighter; with reduced motion it is drawn grown. **Yes** turns it to Spoiled. He can change it until **Done**, which saves it. Only then does the reading join the bar.
 - **Spoiled**, amber: Reason, with its time (Bolus · Carbs · Control-IQ on · Other carbs · Ended · Not level · No reading), then Step, and the bar as it was. There is no question. Not level and No reading are a step 4 that reached its 2 hours without glucose levelling, or with too few readings.
 - **Turn Control-IQ on**, "On pump" under it, with amber Off or Unknown, turning to grey On. The row is left out if it is already on when the report opens.
@@ -136,7 +136,7 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - It alerts once each time a step asks something of him: Turn Control-IQ off, Eat 15 g now (once for each flat stretch), Ate the 15 g, and "Not today". At steps 2 and 4 it otherwise updates silently. It alerts during Control-IQ's Sleep too.
 - **Turn Control-IQ on alerts again every 15 minutes** until the pump says it is on, or he taps **Dismiss** on it. Dismiss stops the alerts only: the notification, the card and the badge stay until it is on. A swipe is not Dismiss: it is posted again, and the alerts go on. After a restart the notification is posted again too, and the alerts go on unless he had tapped Dismiss.
 - Its title is the card's imperative, its text "Carb-rise test · 3 of 5", with "Control-IQ Off" or "Control-IQ Unknown" whenever it is either. It has Done whenever the card does, and it does the same. A tap opens Now.
-- While the round is one line on Now it reads as that line does, with no Done. At step 5 it still alerts, and keeps Dismiss.
+- While Carbs needed or a pre-bolus is on Now's card it reads the same, with no Done, and only step 5 alerts. Step 5 keeps Dismiss. (Amended 2026-12-22, #221; coordinator's call. It read as the round's one line did.)
 
 ## Words
 - (Offer rounds, Looks right and Programmed went on 2026-12-23.)
@@ -145,7 +145,7 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - New here: Carb-rise test · Overnight basal · Programmed · Measures · Takes · Fast carbs · Ends on · Off until the end · Last carbs · the five imperatives · Ate the 15 g · Check report · Flat for · Not today · Since carbs · Rise · Unknown · Ends round · End · Report · New · On pump · 15 g logged · Not level · Notifications off · Per gram · This test · Other carbs eaten · Reason · Step · Ended
 
 ## Must survive
-- **Bolus suggestions pause while a round runs,** as they do around a pre-bolus: from Start until the round has ended and the pump says Control-IQ is on, there is no Suggested card, no notification and no amount. A live one goes at Start. The Forecast row gives its place to the round.
+- **Bolus suggestions pause while a round runs,** as they do around a pre-bolus: from Start until the round has ended and the pump says Control-IQ is on, there is no Suggested card, no notification and no amount. A live one goes at Start.
 - **Carbs needed is untouched.** A round never stops it, and its card, its notification and its place come before the round's.
 - Only what he does cuts a round short: a bolus, other carbs, Control-IQ on, or End round. A glucose level never does, and neither does a restart or a lost connection. Step 4's 2 hours are the test's full length, not a cut.
 - **Control-IQ is never left off by accident.** While it is off or unknown in a round, the notification says so. Now shows the step, and Now's own "Pump not connected" covers unknown. (Amended 2026-12-22, #221; it was Now and the notification both.) Once the round is over they ask for it back until the pump confirms it, through a lost connection and a restart.
@@ -161,7 +161,6 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - Screens, Insights: it also owns Tuning. Screens, Now: it also owns the running round.
 - Which setting suggestions show: one from everyday history needs its own range to exclude the programmed value.
 - Suggested boluses, "None while": a round running is added, for suggested boluses only. Carbs needed's own "None while" borrows that list; this entry does not carry over to it. Changed there too, as is what Now owns.
-- [oref0-on-now.md](oref0-on-now.md), the row on Now: no Forecast row while a round runs.
 - Devices, Tab badge: Now can carry a grey count.
 
 ## Not here
@@ -179,5 +178,7 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - 2026-12-22 A cold critique found 15 things, and its recheck 6 more. All are fixed above but one: the hyphens in "Carb-rise" and "Control-IQ", which are drawn as on every shipped screen.
 - 2026-12-22 Connor, relayed by the coordinator, on the six pictures: "locked". They do not show the card reading "Ate the 15 g", or the rules in the next entry.
 - 2026-12-22 The coordinator (#221): the round's card follows the new Now Connor locked under #238; "Card on the new Now" above has it. Now no longer says Control-IQ is off in a round; the notification does.
+- 2026-12-22 The coordinator (#221): before "Eat 15 g now" glucose must also drift no more than a test that counts may ([ADR 221](../adr/adr-221-carb-rise-test.md)), and the notification under Carbs needed or a pre-bolus is as "Notification" now says.
+- 2026-12-23 The coordinator (#221): that drift is at most 10 mg/dL down or 5 up in 30 minutes, over the last 30 minutes and over the last 15. A fall is taken off the rise in full, also one that carbs logged late would hide, and a rise is left on. So a drift that was there 15 minutes before he ate, logged within half an hour of eating, does not make the rise read low, beyond the sensor's rounding. A fall that begins as he eats, or in the 10 minutes before, still can: by up to 25 mg/dL at 90 minutes and 35 at 2 hours, and by more if it is steeper than that limit. [ADR 221](../adr/adr-221-carb-rise-test.md) lists the rarer ones. Done after a rise no faster than such a drift is Not level.
 - 2026-12-22 The coordinator, after an independent review: a daytime basal suggestion stays under Overnight basal, labelled with its hours; fourteen gaps in the rules are closed above, chiefly never asking twice for the test's carbs or while low, step 5 whenever Control-IQ is not known to be on, one line under a pending pre-bolus, no Looks right beside a suggestion, and no Start with notifications off.
 - 2026-12-23 Connor, relayed by the coordinator, on the six pictures of tuning-rounds.md: "honestly, yeah, sure. ... If there's any issues, I'll ask for them to be changed later". "Replaced on 2026-12-23" above lists what changed here.
