@@ -88,13 +88,13 @@ The first correction after a carb-rise test adds a little, as at most a quarter 
 - the bolus had no carbs, and Control-IQ was back on
 - glucose settled 2 to 5 hours later, staying within 15 mg/dL for half an hour
 - glucose fell at least 40 mg/dL
-- nothing was eaten and no other bolus was given before that
+- nothing was eaten, no other bolus was given and no other test was started before that
 
 Only the insulin that had acted by then is counted, Control-IQ's included. When three or more of these corrections all fall to one side of the tests, and their middle one is outside the tests' range, they are listed as Not counted until that changes.
 
 Carbs taken for a low are not used.
 
-**Suggested when** the pump's factor is outside the range. One step is 10%. A stronger factor, which means more insulin, also needs the carb-rise tests by themselves to agree.
+**Suggested when** the pump's factor is outside the range. One step is 10%. A stronger factor, which means more insulin, also needs the estimate without the overnight corrections to agree.
 
 ## Lows
 

@@ -92,7 +92,7 @@ class AfterTestCorrectionsTest {
         itemLruCache.evictAll()
         field(HarmonicData::class.java, "pumpClock").set(HarmonicData, null)
         Prefs(app).setCurrentPumpSid(SID)
-        HarmonicData.pumpClockRead(app, pumpTime(at(5)), at(5))
+        HarmonicData.pumpClockRead(app, pumpTime(at(0)), at(0))
         store("create table carb_entries (id integer primary key, t text not null, grams real, certainty text not null, source text not null, note text, created_at text not null)")
     }
 
@@ -134,9 +134,9 @@ class AfterTestCorrectionsTest {
         record(0, (b.units * 1000).roundToInt())
     }
 
-    /** The pump's records in order, basal of 1 U/h programmed every five minutes from 5 AM, [given] of it, until [until], but for those [lost]. */
-    private fun pump(vararg boluses: Bolus, given: (Instant) -> Int = { 1_000 }, until: Instant = at(20), lost: (Instant) -> Boolean = { false }) {
-        var next = at(5)
+    /** The pump's records in order, basal of 1 U/h programmed every five minutes [from] 5 AM, [given] of it, until [until], but for those [lost]. */
+    private fun pump(vararg boluses: Bolus, given: (Instant) -> Int = { 1_000 }, until: Instant = at(20), from: Instant = at(5), lost: (Instant) -> Boolean = { false }) {
+        var next = from
         val left = boluses.sortedBy { it.at }.toMutableList()
         while (next <= until) {
             while (left.isNotEmpty() && left.first().at <= next) gives(left.removeAt(0))
@@ -363,9 +363,56 @@ class AfterTestCorrectionsTest {
     }
 
     @Test
-    fun `a bolus over twelve hours after the test is none, not looked for`() {
-        tested(ended = at(1, 50), backOn = at(1, 55)); falls(); pump(correction())
+    fun `a bolus over twelve hours after the test is none`() {
+        tested(ended = at(1, 50), backOn = at(1, 55)); falls(); pump(correction(), from = at(1))
         assertNull(found())
+    }
+
+    @Test
+    fun `one just under twelve hours after it is`() {
+        tested(ended = at(2, 10), backOn = at(2, 15)); falls(); pump(correction(), from = at(1))
+        assertEquals(at(14), found()!!.at)
+    }
+
+    @Test
+    fun `glucose that arrives late changes it for a day`() {
+        tested(); falls(); pump(correction())
+        val late = readings.filter { it.timeMs in at(15, 30).toEpochMilli()..at(17).toEpochMilli() }
+        readings.removeAll(late)
+        val early = found()!!
+        assertEquals(3.5, early.hours!!, 0.1)
+        readings += late; readings.sortBy { it.timeMs }
+        val whole = found()!!
+        assertTrue("${whole.hours}", whole.hours!! < 2.5)
+        now = at(14) + Duration.ofDays(1)
+        readings.removeAll(late)
+        assertEquals(whole, found())
+        startAnew()
+        assertEquals(whole, found())
+    }
+
+    @Test
+    fun `it is still found six days on, the phone often away from the pump`() {
+        tested(); falls(); pump(correction())
+        val was = found()!!
+        now = at(12) + Duration.ofDays(6)
+        for (hour in 24..24 * 6 + 12) HarmonicData.pumpClockRead(app, pumpTime(at(0) + Duration.ofHours(hour.toLong())), at(0) + Duration.ofHours(hour.toLong()))
+        pumpAgain(correction(), until = now)
+        assertEquals(was, found())
+    }
+
+    @Test
+    fun `those kept are not lost when their file cannot be read`() {
+        tested(); falls(); pump(correction())
+        val was = found()!!
+        val file = AfterTestCorrections.file(app)
+        val whole = file.readText()
+        file.writeText("{")
+        startAnew()
+        assertNull(found())
+        assertEquals("{", file.readText())
+        file.writeText(whole)
+        assertEquals(was, found())
     }
 
     @Test

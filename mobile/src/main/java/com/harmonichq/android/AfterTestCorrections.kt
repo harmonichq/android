@@ -35,7 +35,10 @@ internal class AfterTestCorrections(
     private val clock: () -> Instant,
 ) {
     /** By the id of each one's test. */
-    private val kept by lazy { read().toMutableMap() }
+    private var kept: Map<String, Reading>
+        get() = known ?: read().also { known = it }
+        set(all) { known = all }
+    private var known: Map<String, Reading>? = null
 
     /** Works them out now and after each change, for as long as CommService runs. */
     suspend fun follow() = combine(rounds.record.map { it.rounds to it.tests() }.distinctUntilChanged(), HarmonicData.writes) { _, _ -> }.collect { look() }
@@ -45,8 +48,10 @@ internal class AfterTestCorrections(
         withContext(Dispatchers.IO) {
             val record = rounds.record.value
             val tests = record.tests()
-            for (test in tests.filter { it.id !in kept && it.ending!!.at + LOOKED_FOR > clock() }) try {
-                after(test)?.let { found -> file.keepWhole(json(kept + (test.id to found))); kept[test.id] = found }
+            for (test in tests.filter { it.ending!!.at + LOOKED_FOR > clock() && kept[it.id]?.let { found -> found.at + LATE > clock() } != false }) try {
+                val now = kept - test.id + listOfNotNull(after(test)?.let { test.id to it })
+                if (now != kept) file.keepWhole(json(now))
+                kept = now
             } catch (e: Exception) {
                 failed(e)
             }
@@ -61,9 +66,8 @@ internal class AfterTestCorrections(
         Timber.e(e, "AfterTestCorrections: they could not be worked out")
     }
 
-    private fun read(): Map<String, Reading> = if (!file.exists()) emptyMap() else runCatching {
+    private fun read(): Map<String, Reading> = if (!file.exists()) emptyMap() else
         JSONObject(file.readText()).let { o -> o.keys().asSequence().associateWith { TuningFile.reading(o.getJSONObject(it)) } }
-    }.onFailure { Timber.e(it, "AfterTestCorrections: those kept could not be read") }.getOrDefault(emptyMap())
 
     private fun json(all: Map<String, Reading>) = JSONObject().apply { all.forEach { (test, reading) -> put(test, TuningFile.reading(reading)) } }
 
@@ -102,7 +106,7 @@ internal class AfterTestCorrections(
         if (units < LEAST_UNITS || fall < LEAST_FALL) return null
         return Reading(
             ReadingSource.FOLLOW_UP_CORRECTION, TuningSetting.CORRECTION_FACTOR, fall / units, ReadingUnit.MGDL_PER_UNIT, WEIGHT, bolus.at, test.id,
-            hours = OvernightBasal.hours(Duration.between(bolus.at, settled)), units = units, from = before, to = after, change = fall,
+            hours = OvernightBasal.hours(Duration.between(bolus.at, settled)), units = units, from = before, to = after, change = fall, id = "after-${test.id}",
         )
     }
 
@@ -127,6 +131,8 @@ internal class AfterTestCorrections(
         private const val LEAST_UNITS = 0.2
         /** A test's bolus is looked for this long. The pump's clock is known for 8 days back, and the insulin before the bolus is dated by it too. */
         private val LOOKED_FOR: Duration = Duration.ofDays(7)
+        /** Glucose readings can come this long after they were taken: until then what was found is worked out again. */
+        private val LATE: Duration = Duration.ofDays(1)
         /** A bolus later than this after the test is not looked for. */
         private val WITHIN: Duration = Duration.ofHours(12)
         /** Insulin from longer before the bolus has done all it will. */
