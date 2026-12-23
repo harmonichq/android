@@ -53,6 +53,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import kotlin.math.roundToInt
 
 /**
  * The carb-rise test as the app runs it, over the app's own rounds and stores: a made-up pump and sensor in,
@@ -722,21 +723,44 @@ class CarbRiseTestTest {
     }
 
     @Test
-    fun `a real rise over a falling drift counts, and one over a drift steeper than steady does not`() {
-        // Falling 15 an hour by itself, all through.
-        assertTrue(start()); turns(controlIqOn = false)
-        readings(128, 126, 125, 124, 123, 121, 120)
-        did(test::done)
-        repeat(24) { five(120 + minOf(60, 6 * (it + 1)) - (1.25 * (it + 1)).toInt()) }
-        five(null); fetch()
-        assertEquals(60.0, report!!.measured!!.rise.toDouble(), 3.0)
+    fun `half of a falling drift is taken off, whether it goes on or stops by itself, and all of a rising one`() {
+        // A rise of 60 at the end, less what glucose does by itself. Before the carbs it falls, or rises, 16 an hour.
+        val falling = listOf(128, 126, 125, 124, 123, 121, 120)
+        val rising = listOf(112, 114, 115, 116, 117, 119, 120)
+        fun measured(before: List<Int>, byItself: Double): Int {
+            setUpAgain()
+            assertTrue(start()); turns(controlIqOn = false)
+            readings(*before.toIntArray())
+            did(test::done)
+            repeat(24) { five(120 + minOf(60, 6 * (it + 1)) + (byItself * (it + 1)).roundToInt()) }
+            five(null); fetch()
+            return report!!.measured!!.rise
+        }
+        // The end is an hour and a quarter after the carbs at its middle, where all of the drift is 20.
+        assertEquals("falls on", 50.0, measured(falling, -1.3).toDouble(), 2.0)
+        assertEquals("stops falling", 70.0, measured(falling, 0.0).toDouble(), 2.0)
+        assertEquals("rises on", 60.0, measured(rising, 1.3).toDouble(), 2.0)
+    }
 
-        setUpAgain()
+    @Test
+    fun `glucose that drifts more than a test can count is not steady, however flat it looks`() {
         assertTrue(start()); turns(controlIqOn = false)
         readings(130, 130, 130, 121, 120, 120, 120)
+        assertEquals("Waiting for steady glucose", card!!.says)
+        assertEquals(30, card!!.flatMinutes)
+        // The step down has moved to the start of the stretch, where it tilts the line less.
+        readings(120, 120, 120)
         assertEquals("Eat 15 g now", card!!.says)
+    }
+
+    @Test
+    fun `a rise over a drift that turned too steep by the time he ate does not count`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(120, 120, 120, 120, 120, 120, 120)
+        assertEquals("Eat 15 g now", card!!.says)
+        readings(116, 113, 110, 107, 104, 101)
         did(test::done)
-        repeat(25) { five(120 + minOf(90, 9 * (it + 1)) - (2.1 * (it + 1)).toInt()) }
+        repeat(25) { five(101 + minOf(90, 9 * (it + 1))) }
         fetch()
         assertEquals("Not level", report!!.spoiled?.reason)
     }
@@ -875,14 +899,15 @@ class CarbRiseTestTest {
     }
 
     @Test
-    fun `while another card has its place it is one line, and only step 5 alerts`() {
+    fun `under Carbs needed or a pre-bolus it says the step, with no Done, and only step 5 alerts`() {
         toldToEat()
         placeTaken = true; carbsAsked = 15; look()
-        assertEquals("Carb-rise test · 2 of 5" to "Control-IQ Off", title to text)
+        assertEquals("Waiting for steady glucose" to "Carb-rise test · 2 of 5 · Control-IQ Off", title to text)
         assertEquals(emptyList<String>(), actions)
+        assertFalse(posted!!.alerts())
         assertFalse(card!!.canLog)
         did(test::end)
-        assertEquals("Carb-rise test · 5 of 5" to "Turn Control-IQ on", title to text)
+        assertEquals("Turn Control-IQ on" to "Carb-rise test · 5 of 5 · Control-IQ Off", title to text)
         assertTrue(posted!!.alerts())
         assertEquals(listOf("Dismiss"), actions)
     }

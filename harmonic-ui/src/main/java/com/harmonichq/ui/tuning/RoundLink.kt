@@ -149,9 +149,6 @@ data class RoundNow(
     /** "Control-IQ Off" or "Control-IQ Unknown" while it is either. */
     val warning: String? get() = "Control-IQ $controlIq".takeIf { controlIq != ControlIq.On }
 
-    /** The notification's text while another card has the round's place on Now. */
-    val lineSays: String? get() = if (step == RoundStep.ControlIqOn) TURN_ON else warning
-
     /** It asks something of him. */
     val asks: Boolean get() = notToday || step == RoundStep.ControlIqOff || step == RoundStep.Eat || step == RoundStep.ControlIqOn
 

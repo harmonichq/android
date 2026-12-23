@@ -118,7 +118,7 @@ Connor locked a new Now under issue #238. Its page, `docs/design/now.md`, is not
 - **No five segments and no row of figures:** Flat for, Control-IQ, Next and Since carbs are gone.
 - **Step 4** has the same bar, with its minutes and the rise as one line under it: "40 of 90 min · Rise 31 mg/dL".
 - **"Not today"** and **"Notifications off"** are short amber states where the minutes go.
-- **Under Carbs needed or a pre-bolus** the round is a second part of the same card. The one-line form is dropped. The notification reads as it did for the one line (the design's own).
+- **Under Carbs needed or a pre-bolus** the round is a second part of the same card. The one-line form is dropped. The notification keeps the step's instruction as its title, with no Done (the coordinator's call).
 - **The report** still opens as a panel. Step 5's card has it as one row, Report, with a ring while the pump's history is awaited, then New, Counted or Spoiled and a chevron (the design's own).
 - **Carbs asked for with no card** are one line on the round's card, "Carbs needed 15 g" (the design's own).
 - **What is not known stands in the way of Start** as Bolus No data, Carbs needed No data and Last carbs No data; a running bolus as Bolus running. A test with no carb ratio to be had is Spoiled, No carb ratio. (The design's own, after an independent review.)
@@ -136,7 +136,7 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - It alerts once each time a step asks something of him: Turn Control-IQ off, Eat 15 g now (once for each flat stretch), Ate the 15 g, and "Not today". At steps 2 and 4 it otherwise updates silently. It alerts during Control-IQ's Sleep too.
 - **Turn Control-IQ on alerts again every 15 minutes** until the pump says it is on, or he taps **Dismiss** on it. Dismiss stops the alerts only: the notification, the card and the badge stay until it is on. A swipe is not Dismiss: it is posted again, and the alerts go on. After a restart the notification is posted again too, and the alerts go on unless he had tapped Dismiss.
 - Its title is the card's imperative, its text "Carb-rise test · 3 of 5", with "Control-IQ Off" or "Control-IQ Unknown" whenever it is either. It has Done whenever the card does, and it does the same. A tap opens Now.
-- While the round is one line on Now it reads as that line does, with no Done. At step 5 it still alerts, and keeps Dismiss.
+- While Carbs needed or a pre-bolus is on Now's card it reads the same, with no Done, and only step 5 alerts. Step 5 keeps Dismiss. (Amended 2026-12-22, #221; coordinator's call. It read as the round's one line did.)
 
 ## Words
 - (Offer rounds, Looks right and Programmed went on 2026-12-23.)
@@ -179,5 +179,6 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - 2026-12-22 A cold critique found 15 things, and its recheck 6 more. All are fixed above but one: the hyphens in "Carb-rise" and "Control-IQ", which are drawn as on every shipped screen.
 - 2026-12-22 Connor, relayed by the coordinator, on the six pictures: "locked". They do not show the card reading "Ate the 15 g", or the rules in the next entry.
 - 2026-12-22 The coordinator (#221): the round's card follows the new Now Connor locked under #238; "Card on the new Now" above has it. Now no longer says Control-IQ is off in a round; the notification does.
+- 2026-12-22 The coordinator (#221): before "Eat 15 g now" glucose must also drift no more than a test that counts may ([ADR 221](../adr/adr-221-carb-rise-test.md)), and the notification under Carbs needed or a pre-bolus is as "Notification" now says.
 - 2026-12-22 The coordinator, after an independent review: a daytime basal suggestion stays under Overnight basal, labelled with its hours; fourteen gaps in the rules are closed above, chiefly never asking twice for the test's carbs or while low, step 5 whenever Control-IQ is not known to be on, one line under a pending pre-bolus, no Looks right beside a suggestion, and no Start with notifications off.
 - 2026-12-23 Connor, relayed by the coordinator, on the six pictures of tuning-rounds.md: "honestly, yeah, sure. ... If there's any issues, I'll ask for them to be changed later". "Replaced on 2026-12-23" above lists what changed here.
