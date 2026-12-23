@@ -16,7 +16,7 @@ A phone app for a Tandem t:slim X2 running Control-IQ. It shows live glucose, se
 <div class="screens" markdown="0">
 {% include screen.html file="RealMomentPictureTests/now_suggested.png" alt="Now with a suggested bolus and the forecast on the chart" %}
 {% include screen.html file="RealMomentPictureTests/day_real.png" alt="Day with glucose, boluses and basal" %}
-{% include screen.html file="RealMomentPictureTests/overview_real.png" alt="Overview of 14 days" %}
+{% include screen.html file="RealMomentPictureTests/overview_real.png" alt="Overview of 30 days" %}
 </div>
 
 {: .warning }
