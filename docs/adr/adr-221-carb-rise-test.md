@@ -63,19 +63,19 @@ When he eats and taps Done as soon as he is told to:
 
 The bounds are the most drift above, from the carbs to the middle of the last half hour: 75 minutes when the test ends at 90, and 105 at 2 hours, with no reading missed. "True" is but for the sensor's rounding. A drift that turned before the carbs can add up to 3 mg/dL. The costs are accepted. He waits longer at step 2, while glucose creeps up and while the last 15 minutes alone look steep. Noise in those 15 minutes can be taken for a fall, and the rise then reads high, within the bound for a fall. And these errors lean toward a higher correction factor, which is a weaker correction.
 
-**When he waits, or taps Done late,** the readings up to the logged time can hide a fall: the carbs have lifted some of them, or glucose crept up first. So for a fall alone these lines count too, each carried on to the carbs:
-
-* those that end when he was first told to eat;
-* those that end at the lowest reading since, and at the lowest of the last 30 minutes before the carbs. One of these steeper than a test allows makes it Not level;
-* those that end at each reading of those 30 minutes and, for carbs logged after glucose rose, at each until the rise was seen.
+**When he waits, or taps Done late,** the readings up to the logged time can hide a fall: the carbs have lifted some of them, or glucose crept up first. So for a fall alone the lines that end at each reading he waited through count too, each carried on to the carbs. They go back to "Eat 15 g now", but no more than 30 minutes before the carbs. For carbs logged after glucose rose they go on until the rise was seen. When the lines that end at the lowest reading of that wait are steeper than a test allows, it is Not level.
 
 A rising line is never carried on. The rise may have stopped, and what was carried on would then be taken off the carbs' own.
 
-The price is a rise that reads higher the longer he waits, by up to 5 mg/dL for each 10 minutes from "Eat 15 g now" to the logged time, also when he then taps Done at once: 3.3 for a fall that had stopped, and the rest for glucose that crept up instead. After three hours a sweep found a true 50 read as 155.
+The price is a rise that reads higher when he waits, by up to 5 mg/dL for each 10 minutes from "Eat 15 g now" to the logged time, also when he then taps Done at once: 3.3 for a fall that had stopped, and the rest for glucose that crept up instead. It grows for 30 minutes only. So the most a rise can read too high, for a wait of 30 minutes or any longer one, is 53 mg/dL at 2 hours: 35 for a fall that stopped, 3 for a drift that turned and 15 for the wait. The sensor's rounding can add 1. The worst a sweep found was 50 for a wait of up to 30 minutes, and 51 for longer ones.
+
+The 30 minutes are the coordinator's ruling, 2026-12-23. Before, the lines that end at "Eat 15 g now" counted however long he waited, and after three hours a sweep found a true 50 read as 155. A test eaten more than 30 minutes after "Eat 15 g now" could instead not count at all. That was not needed.
+
+**Carbs logged after glucose rose, with too few readings before them** for a line of their own, are No reading, as they are when he taps Done himself.
 
 **Carbs logged after glucose rose do not count when that rise was no faster than a drift:** when glucose was flat, by the number above, in the 30 minutes before it was seen. That can be glucose creeping up with nothing eaten, or carbs nearly hidden by a fall, and the time he ate is not known. It is Not level.
 
-This rule, when a rise began, and the lines that end at each reading were added while building, after a search for what still read low, and are not among the coordinator's rulings.
+This rule, when a rise began, and the lines that end at each reading were added while building, after a search for what still read low. The coordinator accepted them, 2026-12-23.
 
 These were tried and rejected, because each could make a rise read low: taking off only half of a fall; taking off a rise, or carrying one on; one line over up to an hour, which misses a fall that began or turned within it; for carbs logged late, only the readings up to "Eat 15 g now", which misses a fall that begins while he waits; and only the lines that end at the lowest readings, which miss a fall after glucose crept up.
 
@@ -88,11 +88,11 @@ These were tried and rejected, because each could make a rise read low: taking o
 
 ## Limits
 
-* **A fall that begins as he eats, or within the 10 minutes before, still makes the rise read low.** Too few readings show it. One as steep as a test allows, 10 mg/dL in 30 minutes, that goes on to the end makes it read low by up to 25 mg/dL when the test ends at 90 minutes and 35 at 2 hours, and by 1 more if glucose was rising before it. Carbs logged late move the end later, for 3.3 more with each 10 minutes. The worst a sweep found was 28. A steeper fall that begins then has no bound.
-* **Done tapped before he eats** has the same limit, counted from the tap: a fall that begins after it is not seen at all. The worst the sweep found, with Done up to 15 minutes early, was 28.
-* **Two readings missed in the half hour before he eats** can hide a fall that began up to 25 minutes before. The worst the sweep found was 19. With one missed it found none, but for a fall that began in the 15 minutes before a Done tapped early: 16.
+* **A fall that begins as he eats, or within the 10 minutes before, still makes the rise read low.** Too few readings show it. One as steep as a test allows, 10 mg/dL in 30 minutes, that goes on to the end makes it read low by up to 25 mg/dL when the test ends at 90 minutes and 35 at 2 hours, and by 1 more if glucose was rising before it. Carbs logged late move the end later, for 3.3 more with each 10 minutes. The worst a sweep found was 32. A steeper fall that begins then has no bound.
+* **Done tapped before he eats** has the same limit, counted from the tap: a fall that begins after it is not seen at all. The worst the sweep found, with Done up to 15 minutes early, was 29.
+* **Readings missed in the half hour before he eats** can hide a fall. With one missed the worst the sweep found was 18, for a fall that began 15 minutes before, and 16 for one that began 20 to 30 minutes before. With two missed it was 34, and with three or four 35, also for a fall that began longer before. This is more common after a wait of more than 30 minutes, for then the fall seen at "Eat 15 g now" is no longer taken off: with two missed, a fall that began more than 30 minutes before and Done after "Ate the 15 g", 0.3% of the sweep's tests read more than 12.5 low, against 0.03% before.
 * **"Ate the 15 g" can show before he has eaten,** when glucose rises by itself by more than 10 mg/dL in 30 minutes. If he then eats, and taps Done, the test can measure that rise instead of the carbs'. The worst the sweep found was 27 low.
-* A drift that turned 15 minutes or more before he ate, with Done tapped then or later and no more than one reading missed, did not read low in the sweep, but for rounding.
+* A drift that turned 15 minutes or more before he ate, with Done tapped then or later and no reading missed, did not read low in the sweep, but for rounding.
 * A basal rate that changes meanwhile is not seen.
 * The sensor gives whole numbers. Carried on along a fall, that rounding can make the rise read low. For a steady fall the arithmetic allows 4.4 mg/dL at 90 minutes and 5.7 at 2 hours. For one that turned, which only the 15-minute line follows, it allows 7.1 and 9.5, and 8.7 and 11.7 with a reading missed. The worst the sweep found was 8.3.
 * A test's weight does not say how level it was.

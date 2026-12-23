@@ -123,22 +123,22 @@ internal object CarbRise {
     class Eaten(val at: Instant, val toldAt: Instant = at, val dated: Boolean = false)
 
     private fun drift(points: List<Point>, eaten: Eaten): Drift? {
-        val known = lines(points, if (eaten.dated) eaten.toldAt else eaten.at) ?: return null
-        // The carbs' own rise can hide a fall from the lines that end at them. So those that end when he was told to eat
-        // and at the lowest readings since count too, for a fall alone.
-        val waited = points.filter { it.at >= eaten.toldAt && it.at <= eaten.at && it.mgdl != null }
-        val lastOfWait = waited.filter { it.at >= eaten.at - FLAT_FOR - WOBBLE }
+        val last = lines(points, eaten.at) ?: return null
+        val known = if (eaten.dated) lines(points, eaten.toldAt) ?: return null else last
+        // The carbs' own rise can hide a fall from the lines that end at them. So those that end while he waited count too,
+        // for a fall alone. Only the last [FLAT_FOR] of a wait: a fall from before it says nothing of glucose at the carbs.
+        val waited = points.filter { it.at >= maxOf(eaten.toldAt, eaten.at - FLAT_FOR - WOBBLE) && it.at <= eaten.at && it.mgdl != null }
         fun ending(at: List<Instant>) = at.distinct().flatMap { lines(points, it).orEmpty() }
-        val judged = known + ending(listOfNotNull(eaten.toldAt, waited.minByOrNull { it.mgdl!! }?.at, lastOfWait.minByOrNull { it.mgdl!! }?.at))
+        val lowest = ending(listOfNotNull(waited.minByOrNull { it.mgdl!! }?.at))
         // Glucose that crept up and then fell can have its lowest before the fall: that is taken off by the lines that end in it.
         // The date of carbs logged late can be before he ate, so for them these go on until the rise was seen.
         val seen = if (eaten.dated) untilRisen(points.filter { it.at >= eaten.toldAt }) ?: return null else emptyList()
-        val all = judged + ending((lastOfWait + seen.filter { it.at > eaten.at }).map { it.at })
+        val all = last + ending((waited + seen.filter { it.at > eaten.at }).map { it.at })
         // A rise so slow that glucose was flat all the while can be a drift, and says nothing of when he ate.
         val ate = !eaten.dated || lately(seen).let { l -> l.maxOf { it.mgdl!! } - l.minOf { it.mgdl!! } > FLAT_WITHIN }
         return Drift(
             all.minOf { it.at(eaten.at) }, all.minOf { it.slope }.coerceAtMost(0.0), known.maxOf { it.slope }.coerceAtLeast(0.0),
-            steady = ate && known.all { it.steady } && judged.minOf { it.slope } * FLAT_FOR.seconds >= STEADY.start,
+            steady = ate && known.all { it.steady } && lowest.all { it.slope * FLAT_FOR.seconds >= STEADY.start },
         )
     }
 
