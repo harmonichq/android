@@ -11,8 +11,7 @@ Tuning shows what your history says your basal, carb ratio and correction factor
 Harmonic only suggests. It never changes a pump setting. You decide, and you enter the change on the pump yourself.
 
 <div class="screens" markdown="0">
-{% include screen.html file="InsightsPictureTests/insights_tuning.png" alt="Tuning, with all three settings" caption="Sample values." %}
-{% include screen.html file="InsightsPictureTests/insights_carbRatio.png" alt="Carb ratio by time of day" caption="Sample values." %}
+{% include screen.html file="RealMomentPictureTests/tuning_real.png" alt="Tuning, with all three settings" caption="Basal and carb ratio each have a change to look at. Correction factor has no tests yet, so No data." %}
 </div>
 
 ## Why Control-IQ makes this hard
@@ -50,6 +49,12 @@ In those minutes, what Control-IQ delivered is what you needed. Each night gives
 
 Lows that come back overnight, with no bolus acting, also suggest a lower rate, even where there are no clean nights to measure.
 
+<div class="screens" markdown="0">
+{% include screen.html file="RealMomentPictureTests/basal_real.png" alt="Basal by time of day, 6 to 6:30 AM chosen" caption="6 to 6:30 AM. Each dot is one night." %}
+</div>
+
+The pump is set to 0.72 U/h here. Control-IQ delivered more than that on 14 of the 22 clean nights, and the middle of them all is 0.90. The range, 0.74 to 1.03, leaves 0.72 out. The suggestion is 0.86, one step of 20%. [What happened after the change]({{ site.baseurl }}{% link insights.md %}#after-you-change-a-setting)
+
 ## Carb ratio
 
 For each meal in the last 90 days, Harmonic adds up all the insulin that went to it, over the five hours after:
@@ -63,6 +68,12 @@ Meals eaten close together share their insulin, so they are read as one. When th
 A meal is left out when its bolus was cut short, when unbolused carbs were logged during it, or when an earlier meal's insulin was still at work.
 
 **Suggested when** there are 90 days of history and at least eight meals' worth for that time of day, the everyday range leaves out the pump's ratio, and the meals eaten on the current ratio agree. One step goes half the way, and at most 20%.
+
+<div class="screens" markdown="0">
+{% include screen.html file="RealMomentPictureTests/carbRatio_real.png" alt="Carb ratio by time of day" caption="Each dot is one meal." %}
+</div>
+
+From 11 AM to 7 AM the pump has 5.6 g/U, and the meals measure 4.9 to 5.2. The suggestion goes half the way, to 5.3. From 7 to 11 AM the pump's 4.4 is still inside a wide range, so nothing is suggested. 5.3 means more insulin, and lows followed meals on 28 of the 90 days, so read [Lows](#lows) first.
 
 ### Possible
 
@@ -115,12 +126,6 @@ Overnight tests are off until you switch them on. They start around bedtime and 
 Another bolus, other carbs or Control-IQ coming back on ends a test. A ratio or carb-rise test then does not count. An overnight test still counts if it had already measured three hours, or five after a correction.
 
 Basal and ratio tests move the Measured range you see, for the hours they covered. Suggestions for those two come from your everyday nights and meals alone.
-
-<div class="screens" markdown="0">
-{% include screen.html file="OvernightPictureTests/night_nowOffer.png" alt="An overnight test offered on Now" caption="Sample values." %}
-{% include screen.html file="CarbRatioPictureTests/ratio_nowStep4.png" alt="A ratio test under way on Now" caption="Sample values." %}
-{% include screen.html file="RoundPictureTests/report_counted.png" alt="A carb-rise test's report" caption="Sample values." %}
-</div>
 
 {: .warning }
 With Control-IQ off, the pump does not cut insulin ahead of a low. The low alert of the pump or the sensor's own app is the only safeguard: Harmonic sounds none. Turning Control-IQ off is for you to decide with your care team. You switch it off and back on at the pump. Harmonic never does, never starts a test and names no dose.

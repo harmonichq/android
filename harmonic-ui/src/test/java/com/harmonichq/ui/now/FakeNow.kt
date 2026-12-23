@@ -84,9 +84,13 @@ class FakeNow(state: NowState) : NowLink {
         refreshes++
     }
 
+    /** The pump's calculator, when a test has its own. */
+    var calculator: ((carbs: Int, bloodSugar: Int?) -> Quote)? = null
+
     override suspend fun quote(carbs: Int, bloodSugar: Int?): Quote {
         quotes += carbs to bloodSugar
         quoteHold?.await()
+        calculator?.let { return it(carbs, bloodSugar) }
         val forCarbs = carbs / 10.0
         val forBloodSugar = bloodSugar?.let { (it - 110) / 34.0 } ?: 0.0
         // As the pump's calculator: a correction that what is on board covers is held back.

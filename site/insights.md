@@ -36,10 +36,12 @@ Highs after treating lows says only what was recorded: a low, then a high. Logge
 ## Reading a card
 
 <div class="screens" markdown="0">
-{% include screen.html file="InsightsPictureTests/insights_patternOpen.png" alt="Insights, Patterns, with Highs after meals open" caption="Sample values." %}
+{% include screen.html file="RealMomentPictureTests/insights_real.png" alt="Insights, Patterns, with Highs after meals open" caption="30 days, worst first." %}
 </div>
 
-"43 of 137 meals" is how often it happened out of the times it could have. **Pattern** is the middle glucose of those 43. **Typical** is the middle of ordinary ones, for comparison. Peak and Nadir are Pattern's highest and lowest point, and ▲ or ▼ is how far that is from Typical's.
+"10 of 122 meals" is how often it happened out of the times it could have. **Pattern** is the middle glucose of those 10. **Typical** is the middle of ordinary ones, for comparison. Peak and Nadir are Pattern's highest and lowest point, and ▲ or ▼ is how far that is from Typical's.
+
+Here the 10 meals start above the ordinary ones and stay above them for four hours. Seven of the 10 were bolused late, and three look undercounted.
 
 Swipe a pattern left to snooze it for two weeks. On Tuning, tap Snooze. It comes back sooner if it gets worse or its advice changes.
 
@@ -63,7 +65,7 @@ The pump knows about carbs only when you enter them with a bolus. So Day asks ab
 - **Rises**: glucose climbed quickly to 250 or more with no carb bolus. Did you eat?
 
 <div class="screens" markdown="0">
-{% include screen.html file="DayPictureTests/lows_question.png" alt="Day asks about a low" caption="Sample values." %}
+{% include screen.html file="RealMomentPictureTests/day_real_low.png" alt="Day asks about a low" caption="A low of 55 with no carbs logged, then a climb back to about 175. Your answer says whether you ate." %}
 </div>
 
 | Answer | What it does |
@@ -82,8 +84,10 @@ You make the change on the pump. **Done** says you have, and takes the suggestio
 It then follows the hours you changed for 14 days with data, one change at a time.
 
 <div class="screens" markdown="0">
-{% include screen.html file="InsightsPictureTests/insights_watchedChange.png" alt="A basal change on day 6 of 14, before and after" caption="Sample values." %}
+{% include screen.html file="RealMomentPictureTests/change_real.png" alt="A basal change on day 12 of 14, before and after" caption="Basal at 6 AM raised from 0.72 to 0.86 U/h." %}
 </div>
+
+This is the change Tuning suggests in [its example]({{ site.baseurl }}{% link tuning.md %}#basal). On day 12, those hours are in range 90.9% of the time against 78.8% before, with nothing below 70 either side. It still ended as Unclear, for the reasons below.
 
 Days without readings do not count, and for a carb ratio neither do days without a meal in those hours. After 28 days it stops with what it has.
 
