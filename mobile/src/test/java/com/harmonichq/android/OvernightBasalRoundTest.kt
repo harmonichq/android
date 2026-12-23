@@ -125,7 +125,7 @@ class OvernightBasalRoundTest {
             it.execSQL("create table carb_entries (id integer primary key, t text not null, grams real, certainty text not null, source text not null, note text, created_at text not null)")
         }
         app.getSharedPreferences("harmonic-tuning", 0).edit().putBoolean("ask at bedtime", true).commit()
-        basal()
+        evenings()
         newProcess()
         answers()
         sleeps()
@@ -200,6 +200,9 @@ class OvernightBasalRoundTest {
         put(0, 279, 2); put(2, pumpTime(now), 4); put(6, seq, 4); put(10, source.toLong(), 2); put(14, if (source == 0) 0 else (given ?: rate).toLong(), 2); put(16, rate.toLong(), 2)
         keep(HistoryLogItem(seq, SID, 279, b, pumpTime(now), LocalDateTime.now(), LocalDateTime.now())); seq++
     }
+
+    /** The pump's basal record of the evening until now, with its clock read as it began. */
+    private fun evenings(then: () -> Unit = {}) { val until = now; now = at(20); HarmonicData.pumpClockRead(app, pumpTime(now), now); basal(); then(); now = until; basal() }
 
     private fun pumpGaveBolus(by: BolusSource = BolusSource.GUI) {
         val bolus = BolusDeliveryHistoryLog(pumpTime(now), seq, 7, 0, setOf(BolusDeliveryHistoryLog.BolusType.FOOD2), by, 0, 1_000, 0, 0, 0, 1_000)
@@ -870,10 +873,22 @@ class OvernightBasalRoundTest {
         without { it.delete() }
         assertEquals(OvernightStep.Morning, card!!.step)
         until(at(6, 5)); fetch()
+        without { it.delete() }
+        silent()
         without(broken)
         silent()
         assertEquals(6, report!!.measured!!.hours)
-        did { night.save(false) }; turns(controlIqOn = true)
+        did { night.save(false) }
+        // Answered, and Control-IQ still off.
+        for (spoil in listOf<(File) -> Unit>(broken, { it.delete() })) {
+            without(spoil)
+            silent()
+            assertTrue(report!!.answered)
+            assertTrue(night.pausesBoluses)
+        }
+        logs(); look()
+        sounds()
+        turns(controlIqOn = true)
         assertNull(card)
         // It stands in the way of nothing after.
         without { it.delete() }
@@ -974,10 +989,18 @@ class OvernightBasalRoundTest {
         assertEquals("Basal stopped" to null, spoiled())
         // At step 1 Control-IQ is on, and may stop it itself.
         fun atStep1(then: () -> Unit) { again(); assertTrue(start()); then(); turns(controlIqOn = false); source = 1; given = null; until(at(6, 5)); fetch() }
-        atStep1 { source = 3; given = 0; five(118) }
-        assertNotNull("by Control-IQ, until it was off", report!!.measured)
-        atStep1 { source = 0; five(118) }
-        assertEquals("by him, and still so as it began", "Basal stopped" to null, spoiled())
+        atStep1 { source = 3; given = 0; repeat(3) { five(118) } }
+        assertNotNull("by Control-IQ, for 11 minutes until it was off", report!!.measured)
+        atStep1 { source = 3; given = 0; repeat(4) { five(118) } }
+        assertEquals("for 16", "Basal stopped" to null, spoiled())
+        atStep1 { source = 0; five(118); source = 1; five(118) }
+        assertEquals("by him, for 5", "Basal stopped" to null, spoiled())
+        atStep1 {}
+        assertNotNull(report!!.measured)
+        // Before Start.
+        again { now = at(21); source = 3; given = 0; basal(); now = at(21, 20); source = 1; given = null; basal() }
+        waiting(); until(at(6, 5)); fetch()
+        assertEquals("20 minutes, an hour and a half before", "Basal stopped" to null, spoiled())
         atStep1 { source = 2; five(118); source = 1; five(118) }
         assertEquals("a temporary rate then does spoil it", "Temporary basal" to null, spoiled())
     }
@@ -1026,13 +1049,13 @@ class OvernightBasalRoundTest {
     }
 
     /** Another night from nothing, the one before. */
-    private fun again() {
+    private fun again(then: () -> Unit = {}) {
         listOf(OvernightBasalRound.file(app), TuningRounds.file(app), ControlIqWatch.file(app), File(ControlIqWatch.file(app).parentFile, "confirmed")).forEach { it.delete() }
         SQLiteDatabase.openDatabase(HarmonicData.storeFile(app).path, null, SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("delete from carb_entries") }
         evening = evening.plusDays(1); now = at(22, 32)
         connected = true; pumpSays = true; rate = 850; readings.clear()
         manager.cancelAll()
-        basal(); newProcess(); answers(); lowAlert(); reads(118); look()
+        evenings(then); newProcess(); answers(); lowAlert(); reads(118); look()
     }
 
     private companion object { const val SID = 90_002 }

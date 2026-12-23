@@ -36,6 +36,10 @@ internal object OvernightBasal {
     private const val STEADY_WITHIN = 15.0
     /** The waiting step says a drift once it has this much to go by. */
     private val DRIFT_AFTER: Duration = Duration.ofHours(1)
+    /** Basal missed this long before a night still raises glucose in it. */
+    val BEFORE: Duration = Duration.ofHours(2)
+    /** The most of it that can be missed. */
+    private val STOPPED_WITHIN: Duration = Duration.ofMinutes(15)
     /** The most a drift can be, mg/dL per hour either way, for the basal to hold. */
     private const val SMALL_DRIFT = 2.5
 
@@ -108,8 +112,20 @@ internal object OvernightBasal {
 
     fun hours(d: Duration) = d.toMillis() / 3_600_000.0
 
-    /** What the pump gave [at] a time: the [programmed] rate, U/h, and whether it was a [temporary] rate, [stopped], or set [byControlIq]. */
-    data class Basal(val at: Instant, val programmed: Double, val temporary: Boolean, val stopped: Boolean, val byControlIq: Boolean)
+    /** What the pump gave [at] a time: the [programmed] rate, U/h, and whether it was a [temporary] rate or [stopped]: [suspended], or a rate of none. */
+    data class Basal(val at: Instant, val programmed: Double, val temporary: Boolean, val stopped: Boolean, val suspended: Boolean)
+
+    /** What was in force from [from] on: the record before it, and those after. */
+    fun since(basal: List<Basal>, from: Instant) = listOfNotNull(basal.lastOrNull { it.at <= from }) + basal.filter { it.at > from }
+
+    /** Whether the basal was stopped for longer than [STOPPED_WITHIN] in all of the [BEFORE] until [began]; null with no record from before them. */
+    fun missedBefore(basal: List<Basal>, began: Instant): Boolean? {
+        val from = began - BEFORE
+        if (basal.none { it.at <= from }) return null
+        val each = since(basal, from).filter { it.at < began }
+        return each.zip(each.drop(1).map { it.at } + began).filter { (b, _) -> b.stopped }
+            .fold(Duration.ZERO) { sum, (b, until) -> sum + Duration.between(maxOf(b.at, from), until) } > STOPPED_WITHIN
+    }
 
     /** The programmed rates from [from] to [until], each from a minute after [midnight], and their mean; null with no record from before [from]. */
     fun programmed(basal: List<Basal>, midnight: Instant, from: Instant, until: Instant): Pair<List<BasalFrom>, Double>? {

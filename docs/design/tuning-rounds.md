@@ -368,8 +368,8 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - Carbs for a low within 5 hours of a round's own bolus are left out of Rescue carbs.
 - **2026-12-23, what (b) had to settle.** Connor, 2026-12-23: "you're just gonna build all of this and get it built, right?" He has not been shown these one by one. Each is the cautious choice; the numbers and reasons are in [ADR 223](../adr/adr-223-overnight-basal.md).
   - **A temporary basal rate** at any time from Start on: the night is Spoiled, "Temporary basal". (coordinator)
-  - **Stopped basal** once the pump has said Control-IQ is off: Spoiled, "Basal stopped". (design) Before that Control-IQ may stop it itself, which spoils nothing. (coordinator)
-  - **Test nights from before a basal change** do not count toward the two for the gate. (coordinator)
+  - **Stopped basal** spoils it too, "Basal stopped": a suspend of his at any time from Start on; none at any time once the pump has said Control-IQ is off; or none for more than 15 minutes in all, whoever caused it, in the 2 hours before that. A shorter cut by Control-IQ is excused. Some good nights are lost by it. (coordinator)
+  - **Test nights from before a basal change** do not count toward the two for the gate. The basal is known to hold only for the hours those two measured. (coordinator)
   - **A small drift** is up to 2.5 mg/dL an hour, either way. (design)
   - **Not steady:** any half hour's mean over 15 mg/dL from the night's straight line. **No reading:** over 30 minutes without one, or a LOW or HIGH. (design)
   - **No correction factor,** measured or on the pump: the night is Spoiled, "No correction factor". (design)
@@ -378,7 +378,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **The low alert** keeps Start dark for Overnight basal too: off, "Off on pump"; not answered in 11 minutes, or the pump has no current reading of its own, "Unknown". It stands in amber where On board stands. The offer still shows. (design)
   - **Swiping the offer away** is Dismiss. After a Start there is no other offer that night. (design)
   - **The 30-minute watch** ends only at an answer given 30 minutes or more after the round went. (design)
-  - **A round whose record was lost** with the phone's power asks for Control-IQ silently, as a lapse does. (design)
+  - **A round whose record was lost** with the phone's power asks for Control-IQ silently, as a lapse does. (design) One whose own notes are lost goes on from its record, until the pump has said Control-IQ is on. (coordinator)
   - **A bolus from before a lapse that comes to light after it** is something he did: it sounds then. (design)
   - **Control-IQ first found off after 3 AM** is a lapse, not a round. (design)
 

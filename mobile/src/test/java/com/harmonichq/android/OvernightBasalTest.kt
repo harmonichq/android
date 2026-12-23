@@ -81,13 +81,33 @@ class OvernightBasalTest {
 
     @Test
     fun `a night from midnight is one from minute 0, whatever the seconds of the pump's record before it`() {
-        val before = OvernightBasal.Basal(Instant.parse("2026-12-10T23:57:20Z"), 0.85, temporary = false, stopped = false, byControlIq = false)
+        val before = OvernightBasal.Basal(Instant.parse("2026-12-10T23:57:20Z"), 0.85, temporary = false, stopped = false, suspended = false)
         val (rates, mean) = OvernightBasal.programmed(listOf(before), midnight, midnight, morning)!!
         assertEquals(listOf(BasalFrom(0, 0.85)), rates)
         assertEquals(0.85, mean, 1e-9)
         val night = reading(1.0).copy(basal = rates)
         assertTrue(OvernightBasal.holds(listOf(night, night), PumpProfile(listOf(segment(0, 0.85)))))
         assertFalse("another rate since", OvernightBasal.holds(listOf(night, night), PumpProfile(listOf(segment(0, 0.95)))))
+    }
+
+    @Test
+    fun `basal stopped for over 15 minutes in all of the 2 hours before it began is missed`() {
+        fun record(at: Instant, stopped: Boolean) = OvernightBasal.Basal(at, 0.85, temporary = false, stopped = stopped, suspended = false)
+        /** Stopped from and for so many minutes, before midnight. */
+        fun missed(vararg stops: Pair<Long, Duration>) = OvernightBasal.missedBefore(
+            listOf(record(midnight - Duration.ofHours(4), false)) + stops.flatMap { (from, lasted) -> (midnight - Duration.ofMinutes(from)).let { listOf(record(it, true), record(it + lasted, false)) } },
+            midnight,
+        )
+        fun minutes(n: Long) = Duration.ofMinutes(n)
+        assertEquals(false, missed())
+        assertEquals(false, missed(60L to minutes(15)))
+        assertEquals(true, missed(60L to minutes(15) + Duration.ofSeconds(1)))
+        assertEquals("in all", true, missed(100L to minutes(8), 50L to minutes(8)))
+        assertEquals("up to its beginning", false, missed(15L to minutes(60)))
+        assertEquals(true, missed(16L to minutes(60)))
+        assertEquals("what was before the 2 hours is not in them", false, missed(135L to minutes(30)))
+        assertEquals(true, missed(135L to minutes(31)))
+        assertNull("nobody knows", OvernightBasal.missedBefore(listOf(record(midnight - minutes(110), false)), midnight))
     }
 
     @Test
@@ -99,7 +119,7 @@ class OvernightBasalTest {
     @Test
     fun `a change of the rate is the profile's though the pump's record of it comes minutes later`() {
         fun at(minute: Int) = Instant.parse("2026-12-11T00:00:40Z") + Duration.ofMinutes(minute - 1L)
-        fun record(minute: Int, rate: Double) = OvernightBasal.Basal(at(minute), rate, temporary = false, stopped = false, byControlIq = false)
+        fun record(minute: Int, rate: Double) = OvernightBasal.Basal(at(minute), rate, temporary = false, stopped = false, suspended = false)
         val (rates, _) = OvernightBasal.programmed(listOf(record(-3, 0.85), record(60, 0.85), record(185, 1.05)), midnight, midnight, morning)!!
         val night = reading(1.0).copy(basal = rates)
         fun holds(vararg s: ProfileSegment) = OvernightBasal.holds(listOf(night, night), PumpProfile(s.toList()))

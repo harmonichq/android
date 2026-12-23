@@ -443,12 +443,13 @@ class OvernightBasalRound internal constructor(
         if (until < from + OvernightBasal.COUNTS_WITH) return Found(spoiled = Verdict.Spoiled(SpoiledBy.ENDED_TOO_SOON))
         if (!round.unconfirmed.isNullOrEmpty()) return Found(spoiled = Verdict.Spoiled(SpoiledBy.CONTROL_IQ_UNCONFIRMED))
         if (round.missing.isNotEmpty()) return Found(spoiled = Verdict.Spoiled(SpoiledBy.HISTORY_MISSING))
-        val basal = outside.basal(minOf(round.since, from), until)
+        val basal = outside.basal(minOf(round.since, round.startedAt - OvernightBasal.BEFORE), until)
         val (rates, mean) = OvernightBasal.programmed(basal, n.midnight, from, until) ?: return Found(spoiled = Verdict.Spoiled(SpoiledBy.HISTORY_MISSING))
-        if (basal.any { it.temporary }) return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL))
-        // Until he has turned Control-IQ off, it may stop the basal itself.
-        val asItBegan = basal.lastOrNull { it.at <= round.startedAt }
-        if (basal.any { it.stopped && (it.at > round.startedAt || it === asItBegan && !it.byControlIq) }) return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.BASAL_STOPPED))
+        val missed = OvernightBasal.missedBefore(basal, round.startedAt) ?: return Found(spoiled = Verdict.Spoiled(SpoiledBy.HISTORY_MISSING))
+        val sinceStart = OvernightBasal.since(basal, round.since)
+        if (sinceStart.any { it.temporary }) return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL))
+        // Until he has turned Control-IQ off, it may cut the basal to none for a little while.
+        if (missed || sinceStart.any { it.suspended || it.stopped && it.at > round.startedAt }) return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.BASAL_STOPPED))
         val drift = when (val o = OvernightBasal.outcome(points, from, until)) {
             is OvernightBasal.Outcome.Drift -> o.perHour
             OvernightBasal.Outcome.NotSteady -> return Found(spoiled = Verdict.NightSpoiled(NightSpoiledBy.NOT_STEADY))
@@ -692,7 +693,7 @@ class OvernightBasalRound internal constructor(
         })
         .putOpt("onAlertedAt", n.onAlertedAt?.toEpochMilli()).put("dismissed", n.dismissed).put("reportShown", n.reportShown).put("backOn", n.backOn)
 
-    private fun read(): Night? = if (!file.exists()) lost { it.ending == null } else file.let { f ->
+    private fun read(): Night? = if (!file.exists()) lost() else file.let { f ->
         runCatching {
             val o = JSONObject(f.readText())
             fun time(name: String) = if (o.has(name)) Instant.ofEpochMilli(o.getLong(name)) else null
@@ -709,12 +710,15 @@ class OvernightBasalRound internal constructor(
                 time("onAlertedAt"), o.getBoolean("dismissed"), o.getBoolean("reportShown"), o.getBoolean("backOn"),
             )
         }.onFailure { Timber.e(it, "OvernightBasalRound: the running night could not be read") }
-            .getOrElse { lost { r -> r.ending == null || r.verdict == null && r.ending.at > r.startedAt } }
+            .getOrElse { lost() }
     }
 
-    /** The night of the last round there is, when it [stands] and [file] does not have it. Its step 1 is behind it. */
-    private fun lost(stands: (Round) -> Boolean): Night? =
-        rounds.record.value.rounds.lastOrNull { it.kind == RoundKind.OVERNIGHT_BASAL }?.takeIf(stands)?.let { r ->
+    /**
+     * The night of the last round there is, when [file] does not have it and the round still waits for something: its end, the pump to say Control-IQ is
+     * on, or his answer to its report. Its step 1 is behind it.
+     */
+    private fun lost(): Night? = rounds.record.value.rounds.lastOrNull { it.kind == RoundKind.OVERNIGHT_BASAL }
+        ?.takeIf { it.ending == null || it.controlIqBackOn == null || it.verdict == null && it.ending.at > it.startedAt }?.let { r ->
             val clock = outside.pumpClock()
             val that = OvernightBasal.night(r.since, LocalDateTime.ofInstant(r.since + (clock.aheadOfPhone(r.since) ?: Duration.ZERO), clock.zone), emptyList())
             Night(r.since, that.midnight, that.morning, offAlerted = true, roundId = r.id)
@@ -785,7 +789,7 @@ class OvernightBasalRound internal constructor(
                 OvernightBasal.Basal(
                     dated?.at ?: return@mapNotNull null, log.profileBasalRate / 1000.0,
                     temporary = log.commandedRateSource in TEMPORARY, stopped = log.commandedRateSource == SUSPENDED || log.commandedRate == 0 && log.profileBasalRate > 0,
-                    byControlIq = log.commandedRateSource in CONTROL_IQ,
+                    suspended = log.commandedRateSource == SUSPENDED,
                 )
             }
             return listOfNotNull(all.lastOrNull { it.at <= from }) + all.filter { it.at > from && it.at <= until }
@@ -807,6 +811,5 @@ class OvernightBasalRound internal constructor(
         /** What the pump says drives the basal: 0 suspended, 1 the profile, 2 a temporary rate, 3 Control-IQ, 4 Control-IQ over a temporary rate. */
         private const val SUSPENDED = 0
         private val TEMPORARY = setOf(2, 4)
-        private val CONTROL_IQ = setOf(3, 4)
     }
 }
