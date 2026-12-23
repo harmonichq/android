@@ -6,6 +6,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.database.sqlite.SQLiteDatabase
+import android.os.Looper
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -58,7 +59,6 @@ import java.util.TimeZone
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -98,7 +98,7 @@ class OvernightBasalRoundTest {
     private val feed = object : GlucoseFeed {
         override val changes = MutableStateFlow<GlucoseReading?>(null)
         override fun latest() = readings.lastOrNull()
-        override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
+        override fun since(sinceMs: Long) = if (feedFails) error("made up") else readings.filter { it.timeMs >= sinceMs }
     }
     private val onScreen = MutableStateFlow(false)
     private var connected = true
@@ -112,6 +112,7 @@ class OvernightBasalRoundTest {
     private var suggestionsEnded = 0
     private var correctionFactor: Double? = 40.0
     private var basalFails = false
+    private var feedFails = false
     private val asked = mutableListOf<String>()
 
     /** What the pump answers when it is asked for Control-IQ, and at each reading: null for nothing. */
@@ -154,7 +155,8 @@ class OvernightBasalRoundTest {
     fun tearDown() {
         ShadowLooper.idleMainLooper()
         BadHistory.newProcess()
-        listOf(TuningRounds::class.java, OvernightBasalRound::class.java, CarbRiseTest::class.java).forEach { field(it, "instance").set(null, null) }
+        endRounds()
+        field(TuningRounds::class.java, "instance").set(null, null)
         TimeZone.setDefault(zone)
     }
 
@@ -164,8 +166,7 @@ class OvernightBasalRoundTest {
     private fun field(of: Class<*>, name: String) = of.getDeclaredField(name).apply { isAccessible = true }
 
     private fun newProcess() {
-        // The one before it does nothing more.
-        if (::night.isInitialized) (field(OvernightBasalRound::class.java, "scope").get(night) as CoroutineScope).cancel()
+        endRounds()
         controlIq = ControlIqWatch(ControlIqWatch.file(app), { connected }, { now }, { Duration.between(Instant.EPOCH, now) }, { HarmonicData.pumpClock(app) }, { if (connected) answers() })
         rounds = TuningRounds(app, controlIq, { _, _, _ -> error("a night logs nothing") }, {}, { now })
         field(TuningRounds::class.java, "instance").set(null, rounds)
@@ -1082,11 +1083,34 @@ class OvernightBasalRoundTest {
     @Test
     fun `the app opened again shows the round at once, with no service`() {
         waiting(); until(at(1))
-        val instance = field(OvernightBasalRound::class.java, "instance")
-        instance.set(null, null); field(TuningRounds::class.java, "instance").set(null, null)
+        endRounds(); field(TuningRounds::class.java, "instance").set(null, null)
         inApp {
             rule.waitUntil("asked", 10_000) { ShadowLooper.idleMainLooper(); OvernightBasalRound.of(app).state.round != null }
             assertEquals(1, onNow("Turn Control-IQ on"))
+        }
+    }
+
+    @Test
+    fun `with no service it looks again when a look fails, and each minute while the app is open`() {
+        waiting(); until(at(1, 55))
+        newProcess()
+        feedFails = true
+        fun minute() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(1)); repeat(100) { ShadowLooper.idleMainLooper(); Thread.sleep(2) } }
+        val following = CoroutineScope(Dispatchers.Main).launch { night.followOnScreen() }
+        try {
+            minute()
+            assertNull(card)
+            feedFails = false
+            minute()
+            assertEquals("1 of 6 h", card!!.progress.substringBefore(" ·"))
+            now = at(2, 1); minute()
+            assertEquals("not on screen", "1 of 6 h", card!!.progress.substringBefore(" ·"))
+            onScreen.value = true; minute()
+            assertEquals("2 of 6 h", card!!.progress.substringBefore(" ·"))
+            now = at(3, 1); minute()
+            assertEquals("3 of 6 h", card!!.progress.substringBefore(" ·"))
+        } finally {
+            following.cancel()
         }
     }
 
@@ -1124,6 +1148,12 @@ class OvernightBasalRoundTest {
         }
         during(2, at(2))
         assertEquals("Temporary basal" to null, spoiled())
+        OvernightBasalRound.file(app).run { writeText(readText().replace("\"spoiledBy\"", "\"nightSpoiledBy\"")); assertTrue("nightSpoiledBy" in readText()) }
+        // Nothing but the file can say so now.
+        source = 1; basalFails = true
+        newProcess(); look()
+        assertEquals("the night's own file is read under its first name too", "Temporary basal" to null, spoiled())
+        basalFails = false
         did { night.save(null) }
         assertEquals(Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL), rounds.record.value.rounds.single().verdict)
         newProcess()

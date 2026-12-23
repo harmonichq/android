@@ -143,6 +143,7 @@ class NightOnNowTest {
     @Test
     fun `X on the offer is not tonight`() {
         val night = open(offered)
+        rule.mainClock.advanceTimeBy(600)
         x("Dismiss").performClick()
         assertEquals(listOf("dismiss"), night.asked)
         gone("Test tonight")
@@ -188,6 +189,26 @@ class NightOnNowTest {
         text("Deliver").performClick()
         rule.mainClock.advanceTimeBy(100)
         assertEquals(1, now.sent.size)
+    }
+
+    /** The offer comes up into the suggestion's place, its X where that one's was. */
+    @Test
+    fun `a double tap on a suggestion's X leaves the offer`() {
+        val night = open(offered, inRange().copy(suggestion = suggested()))
+        rule.mainClock.advanceTimeBy(600)
+        rule.mainClock.autoAdvance = false
+        x("Dismiss").performClick()
+        rule.runOnUiThread { now.state = inRange() }
+        Snapshot.sendApplyNotifications()
+        rule.mainClock.advanceTimeBy(100)
+        text("Start").assertExists()
+        x("Dismiss").performClick()
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(emptyList<String>(), night.asked)
+        rule.mainClock.advanceTimeBy(500)
+        x("Dismiss").performClick()
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(listOf("dismiss"), night.asked)
     }
 
     @Test

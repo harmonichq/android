@@ -45,6 +45,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -161,6 +163,9 @@ class CarbRiseTest internal constructor(
         merge(ticks, outside.feed.changes.map { }, rounds.record.map { }, said.receiveAsFlow()).conflate().collect { attempt { look() } }
     }
 
+    /** What [follow] does, with no service: [lookOnScreen]. */
+    internal suspend fun followOnScreen() = lookOnScreen(HarmonicData.onScreen, held = { test != null }) { attempt { look() } }
+
     private val said = Channel<Unit>(Channel.CONFLATED)
 
     /** Every pump message, on the pump thread, after [ControlIqWatch] and [TuningRounds] have had it. */
@@ -254,11 +259,14 @@ class CarbRiseTest internal constructor(
         scope.launch { attempt { lock.withLock { what(); step(); show() } } }
     }
 
-    private suspend fun attempt(what: suspend () -> Unit) = try {
+    /** Whether it could. */
+    private suspend fun attempt(what: suspend () -> Unit): Boolean = try {
         what()
+        true
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         Timber.e(e, "CarbRiseTest: not looked at")
+        false
     }
 
     // Starting
@@ -657,17 +665,17 @@ class CarbRiseTest internal constructor(
         private val GOOD_FOR: Duration = Duration.ofMinutes(11)
         private const val LOOK_EVERY_MS = 30_000L
         private const val CHANNEL = "harmonic-rounds"
-        private const val NOTIFICATION_ID = 5304
+        private const val NOTIFICATION_ID = 5307 // 5304 is HistoryNotice's
 
         fun file(context: Context) = File(context.filesDir, "harmonic-tuning/test.json")
 
         private var instance: CarbRiseTest? = null
 
-        /** The process's one. It looks once by itself, so that Now has the round whatever keeps CommService from running. */
+        /** The process's one. It looks by itself too, so that Now has the round whatever keeps CommService from running. */
         @Synchronized
         fun of(context: Context): CarbRiseTest = instance ?: context.applicationContext.let { app ->
             CarbRiseTest(app, TuningRounds.of(app), ControlIqWatch.of(app), sources(app), { OvernightBasalRound.of(app).let { !it.state.startable || it.pausesBoluses } }, Instant::now)
-        }.also { made -> instance = made; made.scope.launch { made.attempt { made.look() } } }
+        }.also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
 
         /** The app's own. */
         internal fun sources(app: Context) = Sources(
@@ -686,5 +694,17 @@ class CarbRiseTest internal constructor(
             // Each of these has its carb ratio with it.
             estimate = { CorrectionFactorEstimate.of(it) { null }?.estimate },
         )
+    }
+}
+
+/**
+ * Looks at a round of any kind now and each time the app comes on screen, again a minute later while a look fails, and each minute
+ * while the app is open and a round is [held]. [look] says whether it could.
+ */
+internal suspend fun lookOnScreen(onScreen: StateFlow<Boolean>, held: () -> Boolean, look: suspend () -> Boolean) = onScreen.collectLatest { open ->
+    var looked = look()
+    while (open || !looked) {
+        delay(60_000)
+        if (!looked || held()) looked = look()
     }
 }

@@ -195,7 +195,7 @@ private const val SETTLES_MS = 500L
 private val FULL = 92.dp
 private val LINE = 48.dp
 
-/** One thing in full, with its own button and X, in the slot or the list. A round's X asks first. What opens a panel closes the list. Deliver goes dark where Bolus would, and takes no tap just [afterStart]. A round's Done takes none until it has [settled]. */
+/** One thing in full, with its own button and X, in the slot or the list. A round's X asks first. What opens a panel closes the list. Deliver goes dark where Bolus would, and takes no tap just [afterStart]. A round's Done and the offer's X, which stands where a suggestion's did, take none until they have [settled]. */
 @Composable
 internal fun FullPart(
     part: Part, model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit, settled: () -> Boolean = { true }, afterStart: () -> Boolean = { false },
@@ -226,7 +226,7 @@ internal fun FullPart(
             }
         }
         is Part.GoingOut -> GoingOut(part)
-        is Part.Offered -> OfferPart(part.of.name, onStart = { panels.close(); part.of.openStart() }, onDismiss = part.of::dismissOffer)
+        is Part.Offered -> OfferPart(part.of.name, onStart = { panels.close(); part.of.openStart() }, onDismiss = { if (settled()) part.of.dismissOffer() })
         is Part.Round -> RoundPart(part.of.name, part.round, part.carbsAsked, onDone = { if (settled()) panels.roundDone(part.of) }, onEnd = part.of::askToEnd)
         is Part.Report -> ReportPart(part.of.name, part.report) { panels.close(); part.of.openReport() }
     }
