@@ -29,10 +29,11 @@ internal object CarbRise {
     /** Glucose this much lower, mg/dL, than [FALLING_OVER] ago is falling. */
     private const val FALLING = 8.0
     private val FALLING_OVER: Duration = Duration.ofMinutes(15)
-    /** The most of the flat stretch before the carbs that the drift is worked out from. */
-    private val DRIFT_OVER: Duration = Duration.ofMinutes(60)
     /** Fewer readings than this in half an hour say nothing. */
     private const val ENOUGH = 4
+    /** The drift is worked out over this as well as [FLAT_FOR], for one that turned meanwhile, and from no fewer readings than [ENOUGH_FOR_TURN]. */
+    private val TURN_OVER: Duration = Duration.ofMinutes(15)
+    private const val ENOUGH_FOR_TURN = 3
     /** Step 4 ends this long after the carbs at the soonest, and at the latest. */
     val SOONEST: Duration = Duration.ofMinutes(RoundNow.LEVEL_AFTER.toLong())
     val LATEST: Duration = Duration.ofMinutes(RoundNow.LEVEL_BY.toLong())
@@ -79,25 +80,44 @@ internal object CarbRise {
         return null
     }
 
-    /** What glucose did by itself before the carbs: its value [atCarbs] and its slope, mg/dL a second. */
-    private class Drift(val carbsAt: Instant, val atCarbs: Double, val slope: Double) {
+    /** A straight line through readings: its value [atEnd] at [end], and its slope, mg/dL a second. */
+    private class Line(val end: Instant, val atEnd: Double, val slope: Double) {
+        fun at(t: Instant) = atEnd + slope * Duration.between(end, t).seconds
         val steady get() = slope * FLAT_FOR.seconds in STEADY
-        fun off(p: Point) = p.mgdl?.let { it - slope * Duration.between(carbsAt, p.at).seconds }
     }
 
-    /** The straight line through the flat stretch before the carbs, or its last half hour. Null with too few readings. */
-    private fun drift(points: List<Point>, carbsAt: Instant): Drift? {
-        val before = points.filter { it.at <= carbsAt }
-        val from = minOf(flatSince(before, carbsAt) ?: carbsAt, carbsAt - FLAT_FOR - WOBBLE).coerceAtLeast(carbsAt - DRIFT_OVER - WOBBLE)
-        val used = before.filter { it.at >= from && it.mgdl != null }.map { Duration.between(carbsAt, it.at).seconds.toDouble() to it.mgdl!! }
-        if (used.size < ENOUGH) return null
-        val (x, y) = used.map { it.first }.average() to used.map { it.second }.average()
-        val slope = used.sumOf { (it.first - x) * (it.second - y) } / used.sumOf { (it.first - x) * (it.first - x) }
-        return Drift(carbsAt, y - slope * x, slope)
+    /** The lines through the last [FLAT_FOR] and the last [TURN_OVER] of the readings up to [end]. Null with too few. */
+    private fun lines(points: List<Point>, end: Instant): List<Line>? {
+        val before = points.filter { it.at <= end }
+        val last = before.lastOrNull()?.at ?: return null
+        return listOf(FLAT_FOR to ENOUGH, TURN_OVER to ENOUGH_FOR_TURN).map { (over, enough) ->
+            val used = before.filter { it.at >= last - over - WOBBLE && it.mgdl != null }.map { Duration.between(end, it.at).seconds.toDouble() to it.mgdl!! }
+            if (used.size < enough) return null
+            val (x, y) = used.map { it.first }.average() to used.map { it.second }.average()
+            val slope = used.sumOf { (it.first - x) * (it.second - y) } / used.sumOf { (it.first - x) * (it.first - x) }
+            Line(end, y - slope * x, slope)
+        }
+    }
+
+    /**
+     * What glucose did by itself before the carbs: its value [atCarbs], the steepest [fall], 0 or less, and the
+     * steepest [rise], 0 or more, both mg/dL a second. Where the lines differ it is what makes the carbs' rise
+     * read higher: one that reads low would ask for more insulin.
+     */
+    private class Drift(val atCarbs: Double, val fall: Double, val rise: Double, val steady: Boolean)
+
+    /** [knownTo] is the last reading known to be before the carbs: earlier than [carbsAt] when they were logged after glucose rose. */
+    private fun drift(points: List<Point>, carbsAt: Instant, knownTo: Instant): Drift? {
+        val known = lines(points, knownTo) ?: return null
+        // A fall that began after [knownTo] counts too, down to its lowest reading: a rise since then may be the carbs' own.
+        val lowest = points.filter { it.at > knownTo && it.at <= carbsAt && it.mgdl != null }.minByOrNull { it.mgdl!! }
+        val all = known + lowest?.let { lines(points, it.at) }.orEmpty()
+        val fall = all.minOf { it.slope }.coerceAtMost(0.0)
+        return Drift(all.minOf { it.at(carbsAt) }, fall, known.maxOf { it.slope }.coerceAtLeast(0.0), known.all { it.steady } && fall * FLAT_FOR.seconds in STEADY)
     }
 
     /** Whether carbs eaten at the last of [points] would leave no more drift than a test that counts can have. */
-    fun isSteady(points: List<Point>): Boolean = points.lastOrNull()?.let { drift(points, it.at) }?.steady == true
+    fun isSteady(points: List<Point>): Boolean = points.lastOrNull()?.let { lines(points, it.at) }?.all { it.steady } == true
 
     /** What step 4 came to by [until]. */
     sealed interface Outcome {
@@ -107,30 +127,28 @@ internal object CarbRise {
         data object NoReading : Outcome
     }
 
-    fun outcome(points: List<Point>, carbsAt: Instant, until: Instant): Outcome {
-        val drift = drift(points, carbsAt) ?: return Outcome.NoReading
+    fun outcome(points: List<Point>, carbsAt: Instant, until: Instant, knownTo: Instant = carbsAt): Outcome {
+        val drift = drift(points, carbsAt, knownTo) ?: return Outcome.NoReading
         val seen = points.filter { it.at <= until && it.at >= until - FLAT_FOR - WOBBLE }
         val whole = seen.size >= ENOUGH && seen.none { it.mgdl == null } &&
             (listOf(until - FLAT_FOR) + seen.map { it.at } + until).zipWithNext().none { (a, b) -> isGap(a, b) }
         if (!whole) return Outcome.NoReading
-        val asSeen = seen.map { it.mgdl!! }
-        val driftOff = seen.map { drift.off(it)!! }
-        // Whether the drift went on or stopped is not known. The higher of the two never reads low, which would ask for more insulin.
-        val levels = if (drift.slope < 0) driftOff else asSeen
+        fun off(slope: Double) = seen.map { it.mgdl!! - slope * Duration.between(carbsAt, it.at).seconds }
+        val levels = off(drift.fall)
         // The drift alone, gone on or stopped, is no rise.
-        val risen = minOf(asSeen.average(), driftOff.average()) - drift.atCarbs >= RISEN
+        val risen = off(drift.rise).average() - drift.atCarbs >= RISEN
         return if (drift.steady && risen && levels.max() - levels.min() <= FLAT_WITHIN) Outcome.Rise(levels.average() - drift.atCarbs) else Outcome.NotLevel
     }
 
     /** When step 4 ended, by the readings up to [now]: at the first that is level, or after [LATEST]. Null while it goes on. */
-    fun finished(points: List<Point>, carbsAt: Instant, now: Instant): Instant? =
-        points.map { it.at }.firstOrNull { it >= carbsAt + SOONEST && it <= minOf(now, carbsAt + LATEST) && outcome(points, carbsAt, it) is Outcome.Rise }
+    fun finished(points: List<Point>, carbsAt: Instant, now: Instant, knownTo: Instant = carbsAt): Instant? =
+        points.map { it.at }.firstOrNull { it >= carbsAt + SOONEST && it <= minOf(now, carbsAt + LATEST) && outcome(points, carbsAt, it, knownTo) is Outcome.Rise }
             ?: (carbsAt + LATEST).takeIf { it <= now }
 
     /** How far glucose is above what it was when he ate. */
-    fun riseSoFar(points: List<Point>, carbsAt: Instant): Int? {
+    fun riseSoFar(points: List<Point>, carbsAt: Instant, knownTo: Instant = carbsAt): Int? {
         val last = points.lastOrNull()?.takeIf { it.at > carbsAt }?.mgdl ?: return null
-        val then = drift(points, carbsAt)?.atCarbs ?: return null
+        val then = drift(points, carbsAt, knownTo)?.atCarbs ?: return null
         return (last - then).roundToInt().coerceAtLeast(0)
     }
 

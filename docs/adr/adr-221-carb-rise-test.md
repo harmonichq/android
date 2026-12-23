@@ -20,8 +20,8 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 | Falling | 8 mg/dL or more lower than 15 minutes ago | Beyond a sensor's wander, and it comes before flat is lost. |
 | A rise | two readings in a row 15 mg/dL above the lowest | Beyond flat, so noise is not one, and one odd reading is not one. |
 | When a rise began | the last reading within 3 mg/dL of the lowest | |
-| The most drift | down 10 mg/dL in 30 minutes, as flat allows, and up 5; steeper is Not level | A steeper line is an end of the stretch moving, not a drift that goes on. Up is half of down, because a rise is left on the reading. |
-| The drift | a straight line through the flat stretch before the carbs: its last 30 to 60 minutes, at least 4 readings | Less than 30 minutes gives a slope that is mostly noise. |
+| The most drift | by either line, down 10 mg/dL in 30 minutes, as flat allows, and up 5; steeper is Not level | A steeper line is an end of the stretch moving, not a drift that goes on. Up is half of down, because a rise is left on the reading. |
+| The drift | two straight lines, through the last 30 minutes before the carbs (at least 4 readings) and the last 15 (at least 3) | A drift can turn, and one line over 30 minutes then says it is level. The shorter line sees the turn. It is noisier, and takes off more than was there more often. |
 | Level | the last 30 minutes flat, with a fall before the carbs taken off, and at least 15 mg/dL up both with the drift taken off, falling or rising, and as the sensor had it; no gap | The rise is the average of those 30 minutes, so that no single reading decides it. Asking for both keeps a drift from counting as a rise by itself: a fall that stopped, or a rise that went on. |
 | A gap | more than 11 minutes between readings | 10 is one missed reading. Readings come seconds early or late. |
 | Step 4's length | 90 minutes at the soonest, 2 hours at the latest | The design's. |
@@ -52,16 +52,18 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 
 **Nobody is told to eat for a test already lost.** Flat allows 10 mg/dL between the highest and lowest, and a single step of 9 is flat by that and still too steep a drift by the fitted line. So before step 2 moves to step 3 the drift, fitted up to the current reading, must also be within the most drift above. It is the same line and the same limit that judge the test later.
 
-**A fall before the carbs is taken off in full, and a rise is not taken off at all.** This is the coordinator's ruling, 2026-12-23, not Connor's. Nobody can tell whether a drift went on after the carbs or stopped. A rise that reads low gives a low correction factor, and so more insulin for the same correction. So of the two readings the test always takes the higher one:
+**A fall before the carbs is taken off in full, and a rise is not taken off at all.** This is the coordinator's ruling, 2026-12-23, not Connor's. Nobody can tell whether a drift went on after the carbs or stopped. A rise that reads low gives a low correction factor, and so more insulin for the same correction. So wherever the readings leave a choice, the test takes what makes the rise read higher: the steeper fall of the two lines, and the lower glucose at the carbs.
 
 | Before the carbs | It goes on | It stops | Reads high by at most, ending at 90 minutes | At 2 hours |
 | --- | --- | --- | --- | --- |
 | Falling, taken off | reads true | reads high | 25 mg/dL | 35 mg/dL |
 | Rising, left on | reads high | reads true | 12.5 mg/dL | 17.5 mg/dL |
 
-The bounds are the most drift above, from the carbs to the middle of the last half hour: 75 minutes when the test ends at 90, and 105 at 2 hours, with no reading missed. The limit for a rise is half the one for a fall, to keep what is left on small. Two costs are accepted. He waits longer at step 2 while glucose creeps up. And every error from a drift that goes on or stops leans toward a higher correction factor, which is a weaker correction, by at most these bounds.
+The bounds are the most drift above, from the carbs to the middle of the last half hour: 75 minutes when the test ends at 90, and 105 at 2 hours, with no reading missed and Done tapped as he ate. A drift that turned before the carbs can add up to 3 mg/dL. The costs are accepted. He waits longer at step 2, while glucose creeps up and while the last 15 minutes alone look steep. Noise in those 15 minutes can be taken for a fall, and the rise then reads high, within the bound for a fall. And these errors lean toward a higher correction factor, which is a weaker correction.
 
-Two other rules were tried and rejected, because each could make a rise read low: taking off only half of a fall, when the fall goes on, and taking off a rise, when the rise stops.
+**Carbs logged after glucose rose** are dated at the last reading near the lowest, which can be after they began to act. The readings up to then would hide a fall. So the drift is worked out from the readings up to the first "Eat 15 g now", and its lines are carried on to the carbs. A fall that began only after that is still seen: the lines up to the lowest reading since then count too, for a fall alone. The rise can then read high by up to 5 mg/dL more for each 10 minutes he waited, when a fall stopped and glucose crept up instead.
+
+These were tried and rejected, because each could make a rise read low: taking off only half of a fall; taking off a rise; one line over up to an hour, which misses a fall that began or turned within it; and, for carbs logged late, only the readings up to "Eat 15 g now", which misses a fall that begins while he waits.
 
 **Nothing starts a test yet.** It lands without its Start, because Now is being redesigned (#238) and has no place for a round. A test with no card would leave only the notification to say that Control-IQ is off. With no round there is no notification and no pause.
 
@@ -72,8 +74,8 @@ Two other rules were tried and rejected, because each could make a rise read low
 
 ## Limits
 
-* A drift is taken to go on as it was or to stop. A fall that gets steeper after the carbs, or a rise that turns into a fall, still makes the rise read low. A basal rate that changes meanwhile is not seen.
-* The sensor gives whole numbers. Carried on along a fall, that rounding can make the rise read low, by up to 4.2 mg/dL in the tests' sweep of drifts.
+* **A fall that begins as he eats, or within the 10 minutes before, still makes the rise read low.** Too few readings show it. One as steep as a test allows, 10 mg/dL in 30 minutes, that goes on to the end makes it read low by up to 25 mg/dL when the test ends at 90 minutes and 35 at 2 hours, and by up to 4 more if glucose was rising before it or the carbs were logged late. A sweep over drifts that turn gave 28 at the worst, in a test that ended at 100 minutes. A steeper fall that begins then has no bound. A drift that turned 15 minutes or more before the carbs, by the same sweep, reads low by less than 1 before rounding. A basal rate that changes meanwhile is not seen.
+* The sensor gives whole numbers. Carried on along a fall, that rounding can make the rise read low. For a steady fall the arithmetic allows 4.3 mg/dL at 90 minutes and 5.6 at 2 hours. For one that turned, which only the 15-minute line follows, it allows 7.1 and 9.5, and 8.7 and 11.7 with a reading missed. The worst the sweep found was 7.2.
 * A test's weight does not say how level it was.
 * Done tapped by mistake at step 2 has no Undo: the test is over, and its carbs stay in the log.
 * Nothing here was tried on a real pump or with a real sensor.

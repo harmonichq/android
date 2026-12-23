@@ -126,7 +126,10 @@ class CarbRiseTest internal constructor(
         val undo: Boolean = false,
         val reportShown: Boolean = false,
         val backOn: Boolean = false,
-    )
+    ) {
+        /** Carbs logged after glucose rose are dated by the readings, and may have acted before that: only the readings until it said eat are surely before them. */
+        fun knownTo(carbsAt: Instant): Instant = if (riseAt != null) saidEatAt!! else carbsAt
+    }
 
     private enum class Ask { CONTROL_IQ_OFF, ATE, NOT_TODAY }
 
@@ -331,7 +334,7 @@ class CarbRiseTest internal constructor(
         if (round != null) {
             points = withContext(Dispatchers.IO) { outside.feed.since(round!!.startedAt.toEpochMilli()) }.map(::point)
             round.ownCarbs.firstOrNull()?.takeIf { !round!!.settled }?.let { carbs ->
-                (if (t.notFlat) carbs.at else CarbRise.finished(points, carbs.at, now))?.takeIf { round!!.ending == null || it < round!!.ending!!.at }?.let { rounds.finish(round!!.id, it) }
+                (if (t.notFlat) carbs.at else CarbRise.finished(points, carbs.at, now, t.knownTo(carbs.at)))?.takeIf { round!!.ending == null || it < round!!.ending!!.at }?.let { rounds.finish(round!!.id, it) }
                 round = round()
             }
             if (round!!.ending == null) t = running(t, round!!, now)
@@ -385,7 +388,7 @@ class CarbRiseTest internal constructor(
 
     // The report
 
-    private fun outcome(round: Round) = CarbRise.outcome(points, round.ownCarbs.first().at, round.ending!!.at)
+    private fun outcome(round: Round) = round.ownCarbs.first().at.let { CarbRise.outcome(points, it, round.ending!!.at, test!!.knownTo(it)) }
 
     /** For a round that is settled. */
     private fun spoiledBy(round: Round): SpoiledBy? = when {
@@ -476,7 +479,7 @@ class CarbRiseTest internal constructor(
             notToday = step == RoundStep.Flat && t.waitingSince != null && now >= t.waitingSince + CarbRise.NOT_TODAY_AFTER,
             risen = step == RoundStep.Eat && t.riseAt != null,
             sinceCarbs = eaten?.takeIf { step == RoundStep.Level }?.let { Duration.between(it.at, now).toMinutes().toInt().coerceAtLeast(0) } ?: 0,
-            rise = eaten?.takeIf { step == RoundStep.Level }?.let { CarbRise.riseSoFar(points, it.at) },
+            rise = eaten?.takeIf { step == RoundStep.Level }?.let { CarbRise.riseSoFar(points, it.at, t.knownTo(it.at)) },
             canLog = !logging && !outside.placeTaken() && (step == RoundStep.Eat || step == RoundStep.Flat && t.saidEatAt != null),
             logging = logging,
             notLogged = notLogged && (step == RoundStep.Eat || step == RoundStep.Flat),
