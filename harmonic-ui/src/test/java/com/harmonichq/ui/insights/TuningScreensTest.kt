@@ -219,6 +219,16 @@ class TuningScreensTest {
     }
 
     @Test
+    fun aRowOnInsightsOpensItsSettingAndBackReturnsToInsights() {
+        open(FakeInsights(Made.settingFirst))
+        rule.onNodeWithText("Carb ratio").performClick()
+        shows("On pump 10.0")
+        rule.onNodeWithText("Everyday meals").assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Patterns").assertExists()
+    }
+
+    @Test
     fun aCardOpensItsSettingAndBackReturnsToTuning() {
         open(FakeInsights(Made.settingFirst))
         openTuning()

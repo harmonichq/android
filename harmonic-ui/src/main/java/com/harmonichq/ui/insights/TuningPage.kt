@@ -113,39 +113,34 @@ private fun CardsPage(title: String, insights: InsightsLink, onBack: () -> Unit,
 // --- Insights -----------------------------------------------------------------
 
 /**
- * Tuning on Insights: each setting's range and band, with a line under it for each suggestion. A tap on a
- * line opens the setting's page with it chosen; a tap anywhere else opens Tuning.
+ * Tuning on Insights, laid out as Patterns under it: its title, which opens the Tuning page, then a row for each setting
+ * with its range and band, which opens the setting's page. Under them a line for each suggestion, which opens that page with it chosen.
  */
 @Composable
-internal fun TuningCard(
+internal fun TuningSection(
     settings: List<SettingTuning>,
     onPage: () -> Unit,
-    onSetting: (Setting, SettingSuggestion) -> Unit,
+    onSetting: (Setting, SettingSuggestion?) -> Unit,
     onSnooze: (SettingSuggestion) -> Unit,
     onDone: (SettingSuggestion) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    HarmonicCard(modifier) {
-        Column(Modifier.clickable(onClick = onPage).padding(vertical = 14.dp)) {
-            Row(Modifier.padding(start = 16.dp, end = 12.dp).heightIn(min = 24.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Tuning", style = CardTitle, modifier = Modifier.weight(1f))
+) = Column {
+    SectionHeader("Tuning", onPage)
+    settings.forEach { s ->
+        SectionRow({ onSetting(s.setting, null) }) {
+            Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Ends(Modifier.weight(1f), middle = true) {
+                    Text(s.setting.title, style = HarmonicType.Body.copy(fontWeight = FontWeight.Medium))
+                    Text(s.whole.range?.let(s::printed) ?: NO_DATA, style = HarmonicType.Secondary)
+                }
                 Next()
             }
-            settings.forEach { s ->
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
-                    Ends {
-                        Text(s.setting.title, style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))
-                        Text(s.whole.range?.let(s::printed) ?: NO_DATA, style = HarmonicType.Secondary)
-                    }
-                    Band(s.whole, 24.dp, Modifier.padding(top = 6.dp))
-                }
-                s.suggestions.forEach { line ->
-                    key(line.subject) {
-                        SnoozeSwipe(onSnooze = { onSnooze(line) }, behind = HarmonicColors.Surface) {
-                            Ends(Modifier.clickable { onSetting(s.setting, line) }.padding(start = 16.dp, end = 16.dp, top = 4.dp), middle = true) {
-                                Move(line, s.heading(line), s.units)
-                                PillButton("Done", { onDone(line) })
-                            }
+            Band(s.whole, 24.dp, Modifier.padding(top = 6.dp, bottom = 10.dp))
+            s.suggestions.forEach { line ->
+                key(line.subject) {
+                    SnoozeSwipe(onSnooze = { onSnooze(line) }) {
+                        Ends(Modifier.clickable { onSetting(s.setting, line) }.padding(bottom = 6.dp), middle = true) {
+                            Move(line, s.heading(line), s.units)
+                            PillButton("Done", { onDone(line) })
                         }
                     }
                 }

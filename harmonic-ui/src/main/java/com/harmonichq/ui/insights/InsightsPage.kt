@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,8 +80,8 @@ private val BarColor = Color(0xFF3A342F)
 
 /**
  * Insights: the change being watched as a card at the top (gone when nothing is watched); Tuning,
- * the three settings with their bands and their suggestions ([TuningCard]), which opens its page by
- * [onTuning], and a suggestion's setting with it chosen by [onSetting]; Patterns, in the engine's order, the first open; then Previous and Snoozed, each shown
+ * the three settings with their bands and their suggestions ([TuningSection]), whose title opens its page by
+ * [onTuning] and whose rows open a setting's, with a suggestion chosen, by [onSetting]; Patterns, in the engine's order, the first open; then Previous and Snoozed, each shown
  * when it has something. Tapping a pattern opens it in its place and closes the one open; the open
  * card's chevron closes it. Swiping one, or a setting's suggestion, left snoozes it, and a bar above
  * the tab bar reads "Snoozed until" its date with Undo. Tapping the watched card calls [onWatched];
@@ -97,7 +98,7 @@ fun InsightsPage(
     onSettings: () -> Unit,
     onWatched: () -> Unit,
     onTuning: () -> Unit,
-    onSetting: (Setting, SettingSuggestion) -> Unit = { _, _ -> },
+    onSetting: (Setting, SettingSuggestion?) -> Unit = { _, _ -> },
     onPrevious: () -> Unit = {},
     onSnoozed: () -> Unit = {},
 ) {
@@ -114,12 +115,10 @@ fun InsightsPage(
     WithUndo(link, tuning, snoozed) { snooze ->
         Column(Modifier.fillMaxSize()) {
             TopBar("Insights", onSettings, updating = model != null && link.updating)
-            val tuningCard = @Composable {
-                TuningCard(settings, onTuning, onSetting, snooze, onDone = { done(it, link, tuning) }, Modifier.padding(top = 4.dp))
-            }
+            val tuningSection = @Composable { TuningSection(settings, onTuning, onSetting, snooze, onDone = { done(it, link, tuning) }) }
             if (model == null) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
-                    tuningCard()
+                    tuningSection()
                     if (link.updating) Working(Modifier.padding(top = 68.dp))
                 }
                 return@Column
@@ -134,9 +133,9 @@ fun InsightsPage(
                 model.watched?.let { w ->
                     item(key = "watched") { WatchedCard(w, onWatched, Modifier.padding(top = 4.dp, bottom = 8.dp)) }
                 }
-                item(key = "tuning") { tuningCard() }
+                item(key = "tuning") { tuningSection() }
                 if (model.patterns.isNotEmpty()) item(key = "patterns") {
-                    Text("Patterns", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 20.dp, bottom = 6.dp))
+                    SectionHeader("Patterns")
                 }
                 items(model.patterns, key = { it.subject }) { p ->
                     SnoozeSwipe(onSnooze = { snooze(p) }) {
@@ -190,9 +189,9 @@ internal fun done(s: SettingSuggestion, link: InsightsLink, tuning: TuningLink) 
 /** How long the snooze bar stays. */
 private const val BAR_MS = 6_000L
 
-/** The amber reveal a suggestion slides left over, itself the colour of what is [behind] it; a screen reader offers Snooze as an action. */
+/** The amber reveal a suggestion slides left over; a screen reader offers Snooze as an action. */
 @Composable
-internal fun SnoozeSwipe(onSnooze: () -> Unit, behind: Color = HarmonicColors.Canvas, content: @Composable () -> Unit) {
+internal fun SnoozeSwipe(onSnooze: () -> Unit, content: @Composable () -> Unit) {
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
         if (value == SwipeToDismissBoxValue.EndToStart) onSnooze()
         value == SwipeToDismissBoxValue.EndToStart
@@ -211,7 +210,7 @@ internal fun SnoozeSwipe(onSnooze: () -> Unit, behind: Color = HarmonicColors.Ca
                 Text("Snooze", style = HarmonicType.Secondary.copy(color = OnAmber, fontWeight = FontWeight.SemiBold))
             }
         },
-    ) { Box(Modifier.background(behind)) { content() } }
+    ) { Box(Modifier.background(HarmonicColors.Canvas)) { content() } }
 }
 
 /** "Snoozed until Dec 31" with Undo, above the tab bar. */
@@ -312,10 +311,29 @@ private fun WatchedCard(w: WatchedChange, onClick: () -> Unit, modifier: Modifie
     }
 }
 
+/** A section's title over its rows, on the canvas; with [onClick] it opens the section's page, and says so with a chevron. */
+@Composable
+internal fun SectionHeader(title: String, onClick: (() -> Unit)? = null) {
+    Row(
+        (if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).fillMaxWidth().padding(top = 20.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+        if (onClick != null) Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
+    }
+}
+
+/** One row of a section, tapped anywhere, with the line that ends it. */
+@Composable
+internal fun SectionRow(onClick: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.clickable(onClick = onClick)) {
+    content()
+    HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+}
+
 /** A closed pattern: its title and count, its level against Typical, and the chevron. */
 @Composable
 private fun PatternRow(s: PatternSuggestion, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick)) {
+    SectionRow(onClick) {
         Row(Modifier.fillMaxWidth().height(60.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(s.title, style = HarmonicType.Body.copy(fontWeight = FontWeight.Medium), maxLines = 1)
@@ -332,7 +350,6 @@ private fun PatternRow(s: PatternSuggestion, onClick: () -> Unit) {
             }
             Chevron(up = false)
         }
-        HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
     }
 }
 
