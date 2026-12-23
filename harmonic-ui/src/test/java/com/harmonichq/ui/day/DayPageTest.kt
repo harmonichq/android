@@ -185,9 +185,13 @@ class DayPageTest {
     private fun card(totals: InsulinTotals, vararg printed: String) {
         val day = sunday()
         open(dayState(day = day.copy(timeline = day.timeline.copy(insulinTotals = totals, boluses = emptyList()))))
-        printed.toList().groupingBy { it }.eachCount().forEach { (text, times) ->
-            rule.onAllNodesWithText(text, substring = " U" in text).assertCountEquals(times)
+        val left = { text: String -> rule.onAllNodesWithText(text).fetchSemanticsNodes().map { it.boundsInRoot.left } }
+        listOf("Basal", "Meal", "Correction", "Control-IQ").zip(printed.toList()).forEach { (name, units) ->
+            // A figure starts at its label's square, a little left of the label's words.
+            val label = left(name).single()
+            assertTrue("$units under $name", left(units).any { label - it in 0f..with(rule.density) { 16.dp.toPx() } })
         }
+        rule.onNodeWithText(printed.last()).assertExists()
     }
 
     @Test fun basalIsTheProfilesAndWhatWasGivenAboveItIsControlIqs() =
@@ -212,9 +216,7 @@ class DayPageTest {
 
     @Test fun controlIqOffAllDayIsZeroAndNotMinusZero() =
         // A sum of the same deliveries in floating point: a hair under the profile's.
-        card(InsulinTotals(14.399999999999988, 5.0, 0.0, 0.0, 19.399999999999988, 14.4), "14.40", "5.00", "19.40 U").also {
-            rule.onAllNodesWithText("0.00").assertCountEquals(2)
-        }
+        card(InsulinTotals(14.399999999999988, 5.0, 0.0, 0.0, 19.399999999999988, 14.4), "14.40", "5.00", "0.00", "0.00", "19.40 U")
 
     private fun drag(from: Float, to: Float) = rule.onNodeWithTag(DAY_BODY).performTouchInput {
         swipe(Offset(width * from, centerY), Offset(width * to, centerY), durationMillis = 400)

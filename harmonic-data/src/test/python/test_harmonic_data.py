@@ -369,7 +369,8 @@ class ProfileBasal(Folder):
         """(delivered, programmed) on ``iso``, of (wall, delivered mU/h, profile mU/h) five minutes apart."""
         store = self.path(f"{len(os.listdir(self.dir))}.sqlite")
         feed.record_pump_history(store, TZ, json.dumps([basal(i + 1, *r) for i, r in enumerate(records)]))
-        totals = json.loads(answers.day(store, iso))["answer"]["timeline"]["insulin_totals"]
+        self.answer = json.loads(answers.day(store, iso))["answer"]
+        totals = self.answer["timeline"]["insulin_totals"]
         self.assertAlmostEqual(totals["total"], totals["basal"])
         return totals["basal"], totals["basal_programmed"]
 
@@ -392,6 +393,9 @@ class ProfileBasal(Folder):
                    + self.records("2026-12-02 01:00", "2026-12-02 02:00", rate=0)
                    + self.records("2026-12-02 02:00", "2026-12-03 12:00"))
         self.check(self.basal_of("2026-12-02", records), 0.8 * 22, 0.6 * 24)
+        # The rate the chart draws the first hour of it by: none of the day's own records there has one.
+        self.assertEqual(self.answer["profile_rate_before"], 0.6)
+        self.assertIsNone(self.answer["timeline"]["basal"][0]["profile_basal_rate"])
 
     def test_time_with_no_pump_record_counts_for_neither(self):
         # The last record before the gap stands for ten minutes, the engine's most.

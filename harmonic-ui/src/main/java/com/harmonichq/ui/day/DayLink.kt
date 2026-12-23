@@ -66,13 +66,15 @@ data class DayState(
 
 /**
  * One day, from three engine answers for 00:00 to 24:00 of [date]: `GET /api/timeline`,
- * `GET /api/carbs` and the `findings` of `GET /api/model-view`.
+ * `GET /api/carbs` and the `findings` of `GET /api/model-view`. [profileRateBefore] is the pump profile's
+ * rate (U/h) last reported before the day, null where there is none or the day was worked out without it.
  */
 data class DayAnswer(
     val date: LocalDate,
     val timeline: Timeline,
     val carbEntries: List<CarbEntry>,
     val findings: List<Finding>,
+    val profileRateBefore: Double? = null,
 )
 
 /**
