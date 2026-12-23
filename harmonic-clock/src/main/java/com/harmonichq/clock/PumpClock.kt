@@ -77,13 +77,7 @@ class PumpClock private constructor(
      */
     fun inSequence(pumpTimes: List<Long>, now: Instant): List<Dated?> {
         val start = stretches.firstOrNull()?.from ?: return pumpTimes.map { null }
-        val can = pumpTimes.map { t ->
-            val then = firstZone?.let { asGiven(t, it) + behindAt(t) }?.takeIf { it <= start + WOBBLE }
-            val all = listOfNotNull(then) + stretches.mapIndexedNotNull { i, s ->
-                (utc(t) + s.behind).takeIf { it >= (stretches.getOrNull(i - 1)?.until ?: start) - WOBBLE && it <= (stretches.getOrNull(i + 1)?.from ?: it) + WOBBLE }
-            }
-            all.filter { it <= now + WOBBLE }.ifEmpty { all }
-        }
+        val can = pumpTimes.map { possible(it, start, now) }
         val dated = arrayOfNulls<Dated>(pumpTimes.size)
         var reached: Instant? = null
         var back: Instant? = null // From when a time can be believed again, while times are unexplained.
@@ -138,8 +132,56 @@ class PumpClock private constructor(
         return dated.asList()
     }
 
+    /** The instants a pump time can be, by each offset the pump had, up to [now] where one is; [start] is when the first was measured. */
+    private fun possible(pumpTimeSec: Long, start: Instant, now: Instant): List<Instant> {
+        val then = firstZone?.let { asGiven(pumpTimeSec, it) + behindAt(pumpTimeSec) }?.takeIf { it <= start + WOBBLE }
+        val all = listOfNotNull(then) + stretches.mapIndexedNotNull { i, s ->
+            (utc(pumpTimeSec) + s.behind).takeIf { it >= (stretches.getOrNull(i - 1)?.until ?: start) - WOBBLE && it <= (stretches.getOrNull(i + 1)?.from ?: it) + WOBBLE }
+        }
+        return all.filter { it <= now + WOBBLE }.ifEmpty { all }
+    }
+
+    /**
+     * The instants of pump times given in the order the pump recorded them, whatever the phone's zone or
+     * daylight saving did since: for what is shown, and for glucose (#181). Each is the one [instant] gives wherever
+     * the pump's offset allows it, and one that cannot be dated is too: this never refuses, so nothing
+     * that counts insulin may read it.
+     */
+    fun moments(pumpTimes: List<Long>, now: Instant): List<Instant> {
+        val start = stretches.firstOrNull()?.from ?: return pumpTimes.map(::instant)
+        return pumpTimes.zip(inSequence(pumpTimes, now)) { t, dated ->
+            val given = instant(t)
+            fun Instant.near(other: Instant) = Duration.between(this, other).abs() <= WOBBLE
+            val possible = possible(t, start, now)
+            when {
+                dated == null -> beforeOffsets(t, start, now) ?: given
+                possible.none { it.near(dated.at) } -> given
+                possible.any { it.near(given) } && given >= dated.at - WOBBLE && given <= dated.latest + WOBBLE -> given
+                else -> dated.at
+            }
+        }
+    }
+
+    /**
+     * Every instant, up to [now], a pump time can be from: more than one when the pump's clock was set
+     * near then. It always holds the one [moments] gives.
+     */
+    fun canBe(pumpTimeSec: Long, now: Instant): Set<Instant> =
+        stretches.firstOrNull()?.let { possible(pumpTimeSec, it.from, now) }.orEmpty().toSet() + moments(listOf(pumpTimeSec), now)
+
+    /** A pump time from before [start], in the offset the phone had then; null when the phone has not changed zone since. */
+    private fun beforeOffsets(pumpTimeSec: Long, start: Instant, now: Instant): Instant? {
+        if (phoneOffsets.none { zone.rules.getOffset(it.from) != it.offset }) return null
+        val wall = LocalDateTime.ofInstant(utc(pumpTimeSec) + behindAt(pumpTimeSec), ZoneOffset.UTC)
+        val given = instant(pumpTimeSec)
+        return phoneRead(wall, now).filter { it <= start + WOBBLE }.minByOrNull { Duration.between(it, given).abs() }
+    }
+
     /** Whether the pump's offset was first measured by [from], so a pump time [inSequence] cannot date is from before it. */
     fun keptSince(from: Instant): Boolean = stretches.firstOrNull()?.let { it.from <= from } == true
+
+    /** Whether the phone's own offset was kept by [from], so [phoneRead] knows which it had then. */
+    fun phoneKeptSince(from: Instant): Boolean = phoneOffsets.firstOrNull()?.let { it.from <= from } == true
 
     /**
      * When, up to [now], the phone's wall clock can have read [wall]: once, unless its offset changed

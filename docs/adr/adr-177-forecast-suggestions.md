@@ -335,7 +335,11 @@ The same figure is on the Forecast row and page and in the record.
 
 ### The Bolus panel's comparison
 
-The column's figure is the carbs entered over the carb ratio in force, plus Still needed as the bolus rule works it out when the step opens, with the pump's On board asked for then. The carbs are only priced: they are not given to the forecast or to `CarbsOnBoard`. Its other figures are what the rule used: the blood sugar, the lowest point of the line, the bolus insulin still acting, and the carbs on board from earlier meals. With no reading in the last ten minutes, or no answer from the rule, the column gives the reason and no number.
+The column's figure is the carbs entered over the carb ratio in force, plus a correction, worked out by the bolus rule when the step opens, with the pump's On board asked for then. The correction is step 1 of How much is suggested, without a floor: when more bolus insulin is acting than the lowest point calls for, it is under zero and comes off the carbs. The total stops at zero, and the correction shown is then cut to what the carbs leave, as the pump's calculator is shown.
+
+Until 2026-12-23 the correction was Still needed, which is never under zero. Connor, asked about that on #243: "Let it go negative". Only this column changed: Still needed, suggested boluses and Carbs needed keep their rules.
+
+The carbs are only priced: they are not given to the forecast or to `CarbsOnBoard`. Its other figures are what the rule used: the blood sugar, the lowest point of the line, the bolus insulin still acting, and the carbs on board from earlier meals. With no reading in the last ten minutes, or no answer from the rule, the column gives the reason and no number.
 
 The column is display only. It never fills, changes or sends a dose.
 

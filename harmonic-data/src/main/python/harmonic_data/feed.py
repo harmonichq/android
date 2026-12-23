@@ -186,6 +186,22 @@ def record_pump_history(store_path: str, tz: str, records_json: str) -> str:
     return json.dumps(written)
 
 
+def repair_boluses(store_path: str, tz: str, records_json: str) -> int:
+    """Give stored boluses that lost their requests (#170) their carbs and settings back, from these
+    pump records; returns how many. Only a stored bolus that lacks part of a request changes, and only
+    where the records have its completion and all three requests."""
+    records = json.loads(records_json)
+    asked = [{r["bolusId"] for r in records if r["name"] == f"LidBolusRequestedMsg{n}"} for n in (1, 2, 3)]
+    whole = {r["seqNum"] for r in records
+             if r["name"] == "LidBolusCompleted" and all(r["bolusId"] in ids for ids in asked)}
+    boluses = pump_rows(records, tz)["bolus"]
+    with _feeding(store_path) as store:
+        # Each of these comes from one of the three requests, and is empty only without it.
+        lost = {seq for (seq,) in store.conn.execute(
+            "SELECT seq_num FROM bolus_events WHERE pump_iob IS NULL OR bolus_options IS NULL OR food_insulin IS NULL")}
+        return store.upsert_bolus(r for r in boluses if r["seq_num"] in whole & lost)
+
+
 def record_glucose(store_path: str, tz: str, readings_json: str) -> int:
     """Write the phone's readings ``[{"t": wall clock, "mgdl": ...}]``, in the order the phone
     numbered them, wherever the pump has none; returns how many rows were new, different or removed.

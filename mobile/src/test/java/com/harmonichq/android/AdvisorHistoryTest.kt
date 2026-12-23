@@ -12,16 +12,21 @@ import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.suggestions.BasalDelivery
 import com.harmonichq.suggestions.Bolus
+import com.harmonichq.suggestions.ForecastAnswer
+import com.harmonichq.suggestions.ForecastSuggestion
 import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogTable
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse.EGVStatus
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +39,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.TimeZone
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** The suggestions' inputs from the phone's own databases. Every record is made up; no pump is reached. */
 @RunWith(RobolectricTestRunner::class)
@@ -101,8 +108,9 @@ class AdvisorHistoryTest {
         item(sid, seq, 279, at, b)
     }
 
-    /** A reading the pump rejected: the sensor's time at 18. */
-    private fun rejected(sid: Int, seq: Long, sensor: Long) = ByteArray(26).let { b ->
+    /** A reading the pump rejected: its mg/dL at 16 and the sensor's time at 18. */
+    private fun rejected(sid: Int, seq: Long, sensor: Long, mgdl: Int = 0) = ByteArray(26).let { b ->
+        repeat(2) { b[16 + it] = (mgdl shr (8 * it)).toByte() }
         repeat(4) { b[18 + it] = (sensor shr (8 * it)).toByte() }
         item(sid, seq, 428, min(0), b)
     }
@@ -205,10 +213,10 @@ class AdvisorHistoryTest {
         assertEquals(listOf(true, false, true), accepted())
         keep(rejected(7, 504, wall(min(0)) - 151))
         assertEquals(listOf(true, false, true), accepted())
-        assertEquals(false, AdvisorHistory.wasRejected(app, now, clock()))
+        assertEquals(false, AdvisorHistory.wasRejected(app, now, clock(), now))
         keep(rejected(7, 505, wall(min(0)) - 150))
         assertEquals(listOf(true, false, false), accepted())
-        assertEquals(true, AdvisorHistory.wasRejected(app, now, clock()))
+        assertEquals(true, AdvisorHistory.wasRejected(app, now, clock(), now))
     }
 
     /** The pump's clock runs two minutes slow: its times are moved by that before they are matched. */
@@ -216,7 +224,126 @@ class AdvisorHistoryTest {
     fun aRejectedReadingIsMovedOntoThePhonesClock() {
         val slow = PumpClock.unmeasured(ZoneId.of(pacific)).measured(wall(min(-782)), min(-780))
         keep(rejected(7, 503, wall(min(-6))))
-        assertEquals(true, AdvisorHistory.wasRejected(app, min(-2), slow))
-        assertEquals(false, AdvisorHistory.wasRejected(app, min(-7), slow))
+        assertEquals(true, AdvisorHistory.wasRejected(app, min(-2), slow, now))
+        assertEquals(false, AdvisorHistory.wasRejected(app, min(-7), slow, now))
+    }
+
+    /** The pump's clock asked every five minutes until [until] minutes from now, in the zone the phone was in before it moved. */
+    private fun home(until: Long) = (-780L..until step 5).fold(PumpClock.unmeasured(ZoneId.of(pacific))) { c, m -> c.measured(wall(min(m)), min(m)) }
+
+    /** The zone the phone moves to, by how far: as a trip either way, and as daylight saving starts and ends. */
+    private val moves = listOf("Etc/GMT+5", "Etc/GMT+10", "Etc/GMT+7", "Etc/GMT+9")
+
+    /**
+     * What is suggested now from the pump's own records, with the phone in [zone] for the last three minutes. All but the newest reading
+     * came before that. The newest is 30 mg/dL higher, and comes from the pump, and with [copy] from the sensor too. The
+     * pump rejected the one [rejectedBack] readings before it. [askedAgain]: the phone has asked the pump's clock since it moved.
+     */
+    private fun suggested(zone: String, askedAgain: Boolean, copy: Boolean, rejectedBack: Int? = null, raisedBack: Int = 0): ForecastAnswer {
+        forgetReadings()
+        app.deleteDatabase("harmonic-glucose.db")
+        TimeZone.setDefault(TimeZone.getTimeZone(pacific))
+        val before = home(-5)
+        fun value(back: Int) = (170 + 15 * sin(back / 7.0)).roundToInt() + if (back == raisedBack) 30 else 0
+        fun fromPump(back: Int, clock: PumpClock) =
+            Glucose.fromPump(app, PumpGlucose.readings(CurrentEGVGuiDataResponse(wall(min(-5L * back)), value(back), EGVStatus.VALID.id(), 0), clock, now))
+        for (back in 99 downTo 1) fromPump(back, before)
+        TimeZone.setDefault(TimeZone.getTimeZone(zone))
+        val moved = PumpClock.decode(ZoneId.systemDefault(), before.encode()).let { if (askedAgain) it.measured(wall(now), now) else it }
+        if (copy) Glucose.fromPump(app, listOf(GlucoseReading(now.toEpochMilli(), value(0), null)))
+        fromPump(0, moved)
+        HistoryLogDatabase.getDatabase(app).openHelper.writableDatabase.execSQL("delete from $HistoryLogTable")
+        keep(rejected(7, 600, wall(min(-5L * (rejectedBack ?: 1000)))))
+        val inputs = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true, largestMinutes = 120), moved).getOrThrow()
+        return ForecastSuggestion.at(inputs, 0.0, false)
+    }
+
+    private fun ForecastAnswer.hundredths() = (this as? ForecastAnswer.Amount)?.hundredths
+
+    private fun nothingDelivered() = store {
+        it.execSQL("delete from bolus_events")
+        it.execSQL("delete from basal_events")
+        it.execSQL("update profile_settings set segments_json = '[[0, 1.0, 40, 9.0, 80]]'")
+    }
+
+    /** #181: a rejected reading counted as good after a change of zone, and 1.45 U was suggested where nothing should be. */
+    @Test
+    fun aRejectedNewestReadingGivesNoSuggestionAfterAChangeOfZone() {
+        nothingDelivered()
+        assertEquals("the same reading, not rejected", 145, suggested(pacific, askedAgain = true, copy = true).hundredths())
+        for (zone in listOf(pacific) + moves) for (askedAgain in listOf(true, false)) for (copy in listOf(true, false)) {
+            val answer = suggested(zone, askedAgain, copy, rejectedBack = 0)
+            assertEquals("$zone, asked again $askedAgain, copy $copy", null, answer.hundredths())
+            assertEquals("$zone, asked again $askedAgain, copy $copy", ForecastAnswer.Stop.READING_REJECTED, (answer as? ForecastAnswer.None)?.stop)
+        }
+    }
+
+    /** A rejection fetched after the suggestion ends it, also when the phone moved in between. */
+    @Test
+    fun aRejectionFetchedAfterAMoveIsOfTheReadingItWasMadeFor() {
+        for (askedAgain in listOf(true, false)) for (zone in moves) {
+            val moved = PumpClock.decode(ZoneId.of(zone), home(-5).encode()).let { if (askedAgain) it.measured(wall(now), now) else it }
+            keep(rejected(7, 503, wall(min(-10))))
+            assertEquals("$zone, asked again $askedAgain", listOf(false, true, false), listOf(-15L, -10, -5).map { AdvisorHistory.wasRejected(app, min(it), moved, now) })
+        }
+    }
+
+    /** One the pump rejected ten minutes ago is still taken as rejected, and the amount is the one from before the change. */
+    @Test
+    fun anOlderRejectedReadingChangesNoAmountAfterAChangeOfZone() {
+        nothingDelivered()
+        val counted = suggested(pacific, askedAgain = true, copy = true, raisedBack = 2).hundredths()
+        val stayed = suggested(pacific, askedAgain = true, copy = true, rejectedBack = 2, raisedBack = 2).hundredths()
+        assertNotEquals(counted, stayed)
+        for (zone in moves) for (askedAgain in listOf(true, false))
+            assertEquals("$zone, asked again $askedAgain", stayed, suggested(zone, askedAgain, copy = true, rejectedBack = 2, raisedBack = 2).hundredths())
+    }
+
+    /** The pump's newest reading, which nothing else sent, is where it was taken: the amount comes from it. */
+    @Test
+    fun theNewestReadingCountsWhereItWasTakenAfterAChangeOfZone() {
+        nothingDelivered()
+        for (zone in moves) for (askedAgain in listOf(true, false))
+            assertEquals("$zone, asked again $askedAgain", 145, suggested(zone, askedAgain, copy = false).hundredths())
+    }
+
+    /** The phone's own clock ran an hour ahead, and the feed kept the reading there: it is still the rejected one once the clock is right. */
+    @Test
+    fun aRejectedReadingKeptWhileThePhonesClockWasAheadIsStillRejected() {
+        val right = home(-70).measured(wall(min(-65)), min(-5)).let { (-45L..0 step 5).fold(it) { c, m -> c.measured(wall(min(m)), min(m)) } }
+        assertKeptIsRejected(sensor = -60, kept = 0, right)
+        assertKeptIsRejected(sensor = -60, kept = 0, right, low = true)
+    }
+
+    /** The app before #181 kept a reading that arrived just after a move three hours early. */
+    @Test
+    fun aRejectedReadingKeptInTheWrongPlaceBeforeTheUpdateIsStillRejected() {
+        val moved = PumpClock.decode(ZoneId.of("Etc/GMT+5"), home(-185).encode()).let { (-175L..0 step 5).fold(it) { c, m -> c.measured(wall(min(m)), min(m)) } }
+        assertKeptIsRejected(sensor = -180, kept = -360, moved)
+    }
+
+    /** Only a reading of the rejected one's value counts as it there: another can have that place by right. */
+    private fun assertKeptIsRejected(sensor: Long, kept: Long, clock: PumpClock, low: Boolean = false) {
+        forgetReadings()
+        app.deleteDatabase("harmonic-glucose.db")
+        HistoryLogDatabase.getDatabase(app).openHelper.writableDatabase.execSQL("delete from $HistoryLogTable")
+        nothingDelivered()
+        Glucose.fromPump(app, listOf(if (low) GlucoseReading(min(kept).toEpochMilli(), null, null, com.harmonichq.glucose.Bound.BELOW) else GlucoseReading(min(kept).toEpochMilli(), 200, null)))
+        keep(rejected(7, 503, wall(min(sensor)), mgdl = 150))
+        assertEquals(false, AdvisorHistory.wasRejected(app, min(kept), clock, now))
+        keep(rejected(7, 504, wall(min(sensor)), mgdl = if (low) 39 else 200))
+        assertEquals(true, AdvisorHistory.wasRejected(app, min(kept), clock, now))
+        val inputs = AdvisorHistory.inputs(app, now, SuggestionSettings(boluses = true), clock)
+        assertEquals(listOf(false), inputs.getOrThrow().glucose.map { it.accepted })
+    }
+
+    /** The pump's clock was set an hour back since: the record can be from either side, and the reading counts as rejected on both. */
+    @Test
+    fun aRejectionThatCanBeOfTwoReadingsMarksBoth() {
+        keep(rejected(7, 503, wall(min(-90))))
+        val set = (-25L..0 step 5).fold(home(-30)) { c, m -> c.measured(wall(min(m)) - 3600, min(m)) }
+        assertEquals(true, AdvisorHistory.wasRejected(app, min(-90), set, now))
+        assertEquals(true, AdvisorHistory.wasRejected(app, min(-30), set, now))
+        assertEquals(false, AdvisorHistory.wasRejected(app, min(-60), set, now))
     }
 }

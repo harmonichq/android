@@ -1,5 +1,6 @@
 package com.harmonichq.ui.glucose
 
+import com.harmonichq.ui.assertStaysAboveTheKeyboard
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
@@ -90,6 +91,12 @@ class PairSensorScreensTest {
     private fun ended(result: PairResult) = Pairing(NOW_MS - 11 * min, null, result)
 
     // Pair sensor
+
+    @Test
+    fun theCodeStaysAboveTheKeyboard() {
+        openPairSensor(FakeGlucose())
+        rule.assertStaysAboveTheKeyboard(rule.onNodeWithContentDescription("Applicator code"))
+    }
 
     @Test
     fun theFourthDigitPairs() {

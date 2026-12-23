@@ -11,7 +11,9 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.DexcomG7CGMHistoryLo
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** The pump's readings as Harmonic's. Every reading and time is made up; no pump is reached. */
@@ -148,5 +150,22 @@ class PumpGlucoseTest {
         val read = { t: Long -> PumpGlucose.readings(CurrentEGVGuiDataResponse(t, 123, EGVStatus.VALID.id(), 0), later, now).single().timeMs }
         assertEquals((asGiven(pumpNow + 3700) + Duration.ofMinutes(10)).toEpochMilli(), read(pumpNow + 3700))
         assertEquals((asGiven(pumpNow + 60) + slow).toEpochMilli(), read(pumpNow + 60))
+    }
+
+    /** The pump's clock was last asked four minutes ago, in the zone the phone has just left (#181). */
+    @Test
+    fun aReadingThatArrivesJustAfterAChangeOfZoneKeepsItsMoment() {
+        val real = Instant.parse("2026-12-21T23:00:00Z")
+        val pump = { at: Instant -> at.epochSecond - 7 * 3600 - 1199145600L }
+        val home = (-600L..-4 step 5).fold(PumpClock.unmeasured(ZoneId.of("America/Phoenix"))) { c, m -> real.plusSeconds(60 * m).let { c.measured(pump(it), it) } }
+        val taken = real.minusSeconds(60)
+        for (to in listOf("America/New_York", "Pacific/Honolulu")) {
+            val moved = PumpClock.decode(ZoneId.of(to), home.encode())
+            for (clock in listOf(moved, moved.measured(pump(real), real))) {
+                assertEquals(to, taken.toEpochMilli(), PumpGlucose.readings(CurrentEGVGuiDataResponse(pump(taken), 123, EGVStatus.VALID.id(), 0), clock, real).single().timeMs)
+                val log = DexcomG7CGMHistoryLog(pump(taken), 1L, 0, 0, 0, 0, -60, 123, pump(taken).toInt(), 0, 1)
+                assertEquals(to, taken.toEpochMilli(), PumpGlucose.readings(log, clock, real).single().timeMs)
+            }
+        }
     }
 }

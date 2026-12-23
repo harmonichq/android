@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -64,7 +65,7 @@ fun PairSensorPage(glucose: GlucoseLink, nowMs: Long, onBack: () -> Unit) {
     val pairing = glucose.pairing
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Pair sensor", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             val dexcomStep = glucose.dexcomAppInstalled
             if (dexcomStep) {
                 Group("On your phone", top = 2.dp)

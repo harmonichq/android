@@ -105,11 +105,15 @@ class BolusCompareTest {
         compare()
         rule.onNodeWithText("Harmonic").assertIsDisplayed()
         rule.onNodeWithText("target 110").assertIsDisplayed()
-        rule.onNodeWithText("heading to 168").assertIsDisplayed()
-        rule.onNodeWithText("1.12", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("required").assertIsDisplayed()
+        rule.onNodeWithText("212 now").assertIsDisplayed()
+        rule.onNodeWithText("less 0.80 on board").assertIsDisplayed()
+        rule.onNodeWithText("168 at lowest").assertIsDisplayed()
+        rule.onNodeWithText("less 1.12 acting").assertIsDisplayed()
+        // 4.50 and 2.20 are the pump's 6.70; 4.50 and 0.59 are Harmonic's 5.09.
+        rule.onAllNodesWithText("4.50 U").assertCountEquals(2)
+        for (units in listOf("+ 2.20 U", "6.70 U", "+ 0.59 U", "5.09 U")) rule.onNodeWithText(units).assertIsDisplayed()
         rings().assertCountEquals(0)
-        // Harmonic's insulin required (2.10) never fills the dose: the box holds the calculator's 6.70.
+        // Harmonic's insulin (5.09) never fills the dose: the box holds the calculator's 6.70.
         field("Bolus").assert(hasText("6.70"))
         rule.onNodeWithText("Next").performClick()
         settle()
@@ -123,13 +127,79 @@ class BolusCompareTest {
         assertEquals(45 to 212, kept.quote.carbs to kept.quote.bloodSugar)
     }
 
+    /** 118 calls for 0.24 and 0.55 is acting: 0.31 comes off the 4.50 for the carbs. The dose box is the pump's as ever. */
+    @Test
+    fun moreInsulinActingThanTheLowestPointCallsForComesOffHarmonicsCarbs() {
+        val link = open()
+        link.harmonic = { adding(212, lowest = 118, acting = 55) }
+        compare()
+        rule.onNodeWithText("− 0.31 U").assertIsDisplayed()
+        rule.onNodeWithText("4.19 U").assertIsDisplayed()
+        rule.onNodeWithText("118 at lowest").assertIsDisplayed()
+        rule.onNodeWithText("less 0.55 acting").assertIsDisplayed()
+        rule.onAllNodesWithText("4.50 U").assertCountEquals(2)
+        field("Bolus").assert(hasText("6.70"))
+    }
+
+    @Test
+    fun harmonicsTotalStopsAtZeroAndTheColumnStillAddsUp() {
+        val link = open()
+        link.harmonic = { adding(212, lowest = 60, acting = 400) }
+        compare()
+        rule.onNodeWithText("− 4.50 U").assertIsDisplayed()
+        rule.onNodeWithText("0.00 U").assertIsDisplayed()
+        field("Bolus").assert(hasText("6.70"))
+    }
+
+    @Test
+    fun belowTargetThePumpsCorrectionIsTakenOff() {
+        open(inRange().copy(readings = day(96)))
+        compare()
+        // 14 under target is 0.42 at 1 U per 34, and 0.80 is on board.
+        rule.onNodeWithText("− 1.22 U").assertIsDisplayed()
+        rule.onNodeWithText("3.28 U").assertIsDisplayed()
+        rule.onNodeWithText("less 0.80 on board").assertIsDisplayed()
+    }
+
+    @Test
+    fun onBoardIsOnlyWhatTheCalculatorTookOff() {
+        val link = open(inRange().copy(readings = day(144)))
+        link.onBoard = 3.0
+        compare()
+        rule.onNodeWithText("less 1.00 on board").assertIsDisplayed()
+        rule.onNodeWithText("0.00 U").assertIsDisplayed()
+    }
+
+    @Test
+    fun twoTargetsThatDifferStandEachInItsColumn() {
+        val link = open()
+        link.harmonic = { answered().copy(target = 120) }
+        compare()
+        rule.onNodeWithText("target 110").assertIsDisplayed()
+        rule.onNodeWithText("target 120").assertIsDisplayed()
+    }
+
+    @Test
+    fun aTypedBloodSugarIsNotCalledNow() {
+        open()
+        rule.onNodeWithText("Bolus").performClick()
+        field("Carbs").performTextInput("45")
+        field("Blood sugar").performTextClearance()
+        field("Blood sugar").performTextInput("180")
+        settle()
+        rule.onNodeWithText("Next").performClick()
+        settle()
+        rule.onNodeWithText("blood sugar 180").assertIsDisplayed()
+        rule.onNodeWithText("now", substring = true).assertDoesNotExist()
+    }
+
     @Test
     fun whileHarmonicWorksEachCellTurnsAndNextStaysOffered() {
         val link = open()
         link.harmonicHold = CompletableDeferred()
         compare()
-        rings().assertCountEquals(4)
-        rule.onNodeWithText("heading to 168").assertDoesNotExist()
+        rings().assertCountEquals(3)
+        rule.onNodeWithText("168 at lowest").assertDoesNotExist()
         rule.onNodeWithText("Next").assertIsEnabled().performClick()
         settle()
         // An answer that comes once the confirm step is up changes nothing kept.
@@ -147,8 +217,8 @@ class BolusCompareTest {
         link.harmonic = { error }
         compare()
         rule.onNodeWithText("Could not read the pump's clock").assertIsDisplayed()
-        rule.onNodeWithText("heading to", substring = true).assertDoesNotExist()
-        rule.onNodeWithText("required").assertDoesNotExist()
+        rule.onNodeWithText("at lowest", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("+ 2.20 U").assertIsDisplayed()
         rings().assertCountEquals(0)
         rule.onNodeWithText("Next").assertIsEnabled().performClick()
         settle()
@@ -169,11 +239,11 @@ class BolusCompareTest {
         settle()
         first.complete(Unit)
         settle()
-        rings().assertCountEquals(4)
+        rings().assertCountEquals(3)
         link.harmonicHold!!.complete(Unit)
         settle()
         rings().assertCountEquals(0)
-        rule.onNodeWithText("heading to 168").assertIsDisplayed()
+        rule.onNodeWithText("168 at lowest").assertIsDisplayed()
     }
 
     @Test
@@ -201,7 +271,7 @@ class BolusCompareTest {
         link.state = link.state.copy(readings = day(250))
         pump.status = connected(onBoard = 1.25)
         settle()
-        rule.onNodeWithText("0.80", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("less 0.80 on board").assertIsDisplayed()
         field("Bolus").assert(hasText("6.70"))
         rule.onNodeWithText("Next").assertIsEnabled().performClick()
         settle()
@@ -251,6 +321,8 @@ class BolusCompareTest {
         assertEquals(listOf(0), link.asked)
         rule.onNodeWithText("target 80").assertIsDisplayed()
         rule.onNodeWithText("0 g").assertIsDisplayed()
+        // Its dose has a part a bolus has not, so it keeps the four rows (#243).
+        rule.onNodeWithText("Correction").assertDoesNotExist()
         field("Pre-bolus").assert(hasText("3.08"))
         rule.onNodeWithText("Next").performClick()
         settle()
@@ -275,6 +347,7 @@ class BolusCompareTest {
         assertEquals(listOf(45), link.asked)
         field("Finish").assert(hasText("3.62"))
         rule.onAllNodesWithText("3.62", substring = true).assertCountEquals(2)
+        rule.onNodeWithText("Correction").assertDoesNotExist()
         rule.onNodeWithText("Next").performClick()
         settle()
         rule.onNodeWithText("Deliver").performClick()

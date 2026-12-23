@@ -236,16 +236,16 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
         (typeId != BOLUS_COMPLETED || (float(8).isFinite() && float(12).isFinite()))
 
     // Little-endian fields, by their place after the record's header.
-    private fun HistoryLogItem.short(at: Int) = body().getShort(HEADER_BYTES + at).toInt() and 0xFFFF
     private fun HistoryLogItem.float(at: Int) = body().getFloat(HEADER_BYTES + at)
 
     companion object {
         fun file(context: Context) = File(context.filesDir, "harmonic-forecast/pump-forecast.jsonl")
 
-        /** When the sensor took the reading in a [REJECTED] record, in seconds on the pump's clock; null when the record is cut short. */
-        internal fun sensorTime(rejected: HistoryLogItem): Long? = rejected.takeIf { it.cargo.size >= RECORD_BYTES }?.int(SENSOR_TIME)
+        /** When the sensor took the reading in a [REJECTED] record, in seconds on the pump's clock, and its mg/dL; null when the record is cut short. */
+        internal fun rejection(rejected: HistoryLogItem): Pair<Long, Int>? = rejected.takeIf { it.cargo.size >= RECORD_BYTES }?.let { it.int(SENSOR_TIME) to it.short(6) }
 
         private fun HistoryLogItem.body() = ByteBuffer.wrap(cargo).order(ByteOrder.LITTLE_ENDIAN)
+        private fun HistoryLogItem.short(at: Int) = body().getShort(HEADER_BYTES + at).toInt() and 0xFFFF
         private fun HistoryLogItem.int(at: Int) = body().getInt(HEADER_BYTES + at).toLong() and 0xFFFFFFFFL
 
         /** One writer at a time: a reconnect makes a new record while the last one may still be writing. */

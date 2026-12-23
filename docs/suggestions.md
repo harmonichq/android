@@ -19,8 +19,9 @@ At each reading, in this order:
 2. **Carbs needed** (`CarbsRequired`): the grams to eat and how soon glucose goes low.
 3. **The bolus** (`ForecastSuggestion`): an amount to suggest, or the first reason there is none.
 
-On the Bolus panel's compare step: the carbs entered over the carb ratio in force, plus Still needed from
-the bolus rule, worked out afresh with the pump's On board asked for as the step opens.
+On the Bolus panel's compare step: the carbs entered over the carb ratio in force, plus a correction, worked out
+afresh with the pump's On board asked for as the step opens. The correction is Still needed without its floor, so
+it goes under zero when more bolus insulin is acting than the forecast's lowest point calls for (#243). Connor's words, 2026-12-23: "Let it go negative".
 
 Each gives an answer, an answer of none, or no answer with its cause. Settings → Suggestions gives Max on board
 (10.00 U until changed) and Largest (30 minutes of basal until changed), as `SuggestionLimits`.
@@ -63,7 +64,7 @@ UTC as the phone measured it (`PumpClock.inSequence`; `docs/adr/adr-181-advisor-
 
 | Input | Harmonic's data | Mapping |
 | --- | --- | --- |
-| Glucose | the glucose feed's readings, which hold instants (the pump's, the sensor's and Dexcom Share's) | A reading with no value is a gap and is left out, as is Dexcom's HIGH, which has no number; its LOW, which has none either, is passed as 40 (#177). Two readings within 150 s are one reading seen by both sources; the earlier is kept. Each is marked when the pump rejected it, from its history type 428, matched within 150 s. |
+| Glucose | the glucose feed's readings, which hold instants (the pump's, the sensor's and Dexcom Share's) | A reading with no value is a gap and is left out, as is Dexcom's HIGH, which has no number; its LOW, which has none either, is passed as 40 (#177). Two readings within 150 s are one reading seen by both sources; the earlier is kept. Each is marked when the pump rejected it, from its history type 428, matched within 150 s at each moment that record can be from. Both are dated by the pump's offset from UTC, so neither moves when the phone's zone does (#181). A rejected reading the feed kept in the wrong place earlier is matched there too, by its value. |
 | Boluses | the pump's bolus records with insulin above 0; `bolus_events` must agree with them | Every bolus that delivered insulin, Control-IQ's automatic corrections included. The amount is what was delivered, so a stopped bolus counts what it gave. |
 | Basal | the pump's basal records, one every five minutes; `basal_events` must agree with them | Each record (`delivery_type`: Control-IQ's `algorithmDelivery`, its suspensions, `profileDelivery`, a manual `tempDelivery`) runs at the commanded rate until the next record, 10 minutes at most. The store's `duration_mins` is not used: a move west shortens it. The forecast takes off the profile's rate recorded with it. A user suspension shows as rows at 0. |
 | Pump profile | `profile_settings` where `idp = active_idp` | The latest capture. `segments_json` gives each segment's start, basal rate, correction factor, carb ratio and target. The rules read the segment of a time of day on the phone's clock and the pump runs it on its own, so the segments are moved by the difference between the two. |
@@ -182,11 +183,19 @@ runs them while CommService runs.
   dismissed comes back, alerting, when a reading asks for 5 g more than he dismissed. Its lines in
   `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `lowest`, `bloodSugar`,
   `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.
-- The Bolus panel's compare step (#123, #190) shows Harmonic's own figure beside the pump's: the carbs entered
-  over the carb ratio in force, plus Still needed, worked out afresh with the pump's On board asked for as the step
-  opens. The carbs are only priced; the forecast and the carbs on board never see them. With no answer the step gives
+- The Bolus panel's compare step (#123, #190, #243) shows Harmonic's own figure beside the pump's, worked out afresh with
+  the pump's On board asked for as the step opens: the carbs entered over the carb ratio in force, plus Harmonic's correction,
+  (Lowest less target) over the correction factor, less the bolus insulin acting. The correction can be under zero; Still needed,
+  on the card and the Forecast page, cannot. The total stops at 0, and the correction shown is then cut so the column adds up.
+  For a bolus each column adds up on screen: Carbs plus Correction is Insulin.
+  - Harmonic takes off the bolus insulin acting: every bolus, automatic ones too, and no basal, on the forecast's curve, which
+    ends at 225 minutes. The pump takes off its On board: boluses and basal above or below the programmed rate, fading more
+    slowly (Tandem gives 5 hours). So the two differ, most after a recent bolus.
+  - Harmonic's carbs are shown as its total less its correction, so they can be 0.01 U from the pump's, which rounds down.
+
+  The carbs are only priced; the forecast and the carbs on board never see them. With no answer the step gives
   the reason and no number. A bolus sent from the panel keeps it in `runs.jsonl` (`"what": "panel"`) under
-  `harmonic`: `required`, `carbRatio`, `carbsOnBoard` and the figures an offer keeps, or `error`. Until #190 that
+  `harmonic`: `required`, `correction` (as shown, so it can be under zero), `carbRatio`, `carbsOnBoard` and the figures an offer keeps, or `error`. Until #190 that
   was oref0's answer, under `oref0`.
 
 ## What Harmonic cannot see

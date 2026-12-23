@@ -56,7 +56,7 @@ class EngineOverview internal constructor(
     }
 
     override fun answer(window: Window): OverviewAnswer? =
-        light.value?.get(window)?.let { it.copy(basal = basal.getValue(window).value ?: emptyList()) }
+        light.value?.get(window)?.let { it.copy(basal = basal.getValue(window).value) }
 
     override val updating: Boolean by derivedStateOf { !light.current || basal.values.any { !it.current } }
 

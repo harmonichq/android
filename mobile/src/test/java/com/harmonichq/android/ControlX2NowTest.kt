@@ -4,6 +4,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.BolusRequests
+import com.harmonichq.clock.PumpClock
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
@@ -36,6 +37,9 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
+import java.time.ZoneId
+import java.util.TimeZone
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -85,17 +89,22 @@ class ControlX2NowTest {
     private var keepFails = false
 
     private var roundRuns = false
+    private var pumpClock: PumpClock? = null
+    private val phoneZone = TimeZone.getDefault()
+
+    @After
+    fun zoneBack() = TimeZone.setDefault(phoneZone)
 
     private val now by lazy {
         ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
             harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
-            roundRuns = { roundRuns }, carbsLeft = { carbsLeft })
+            roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) })
     }
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and 0.60 U still needed, from 212 going down to 168, with 1.12 U acting and 12 g on board. */
     private val answer = Comparison.Answer(
-        required = 5.1, carbRatio = 10.0, carbsOnBoard = 12.0,
+        required = 5.1, correction = 0.6, carbRatio = 10.0, carbsOnBoard = 12.0,
         figures = ForecastAnswer.Figures(168.0, 0.6, 1.12, listOf(200.0, 168.0), 212.0, 110.0, 34.0, atMaxOnBoard = false, bolusWait = false),
     )
 
@@ -311,7 +320,7 @@ class ControlX2NowTest {
     fun harmonicsAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
         val shown = now.askHarmonic(45)
         assertEquals("it is asked with the panel's carbs", listOf(45), askedGrams)
-        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 510), shown)
+        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 510, correction = 60, target = 110), shown)
     }
 
     /** No answer is said in the words of the Forecast page, and no number comes with it. */
@@ -347,11 +356,23 @@ class ControlX2NowTest {
         assertEquals(listOf(45, 212, 670, 450, 300, -80), listOf("carbs", "bloodSugar", "hundredths", "forCarbs", "forBloodSugar", "onBoard").map(quote::getInt))
         val h = line.getJSONObject("harmonic")
         assertEquals(
-            listOf(5.1, 10.0, 12.0, 168.0, 0.6, 1.12, 212.0, 110.0, 34.0),
-            listOf("required", "carbRatio", "carbsOnBoard", "lowest", "stillNeeded", "bolusInsulinActing", "bloodSugar", "target", "correctionFactor").map(h::getDouble),
+            listOf(5.1, 0.6, 10.0, 12.0, 168.0, 0.6, 1.12, 212.0, 110.0, 34.0),
+            listOf("required", "correction", "carbRatio", "carbsOnBoard", "lowest", "stillNeeded", "bolusInsulinActing", "bloodSugar", "target", "correctionFactor").map(h::getDouble),
         )
         assertEquals("[200,168]", h.getJSONArray("line").toString())
         assertFalse("nothing named for oref0", line.toString().contains("oref0"))
+    }
+
+    /** More insulin acting than the lowest point calls for (#243): the correction is kept under zero, beside Still needed at 0. */
+    @Test
+    fun aCorrectionUnderZeroIsShownAndKeptAndStillNeededStaysAtZero() = runBlocking {
+        harmonic = { answer.copy(required = 4.19, correction = -0.31, figures = answer.figures.copy(needed = -0.31)) }
+        val shown = now.askHarmonic(45)
+        assertEquals(listOf(419, -31, 450), listOf(shown.required, shown.correction, shown.forCarbs))
+        now.bolus(670, 45, compared(shown))
+        val h = kept.single().getJSONObject("harmonic")
+        assertEquals(listOf(4.19, -0.31, 0.0), listOf("required", "correction", "stillNeeded").map(h::getDouble))
+        assertEquals(670, kept.single().getInt("offered"))
     }
 
     /** Only the last few whole answers are kept: a panel left open past them still keeps what it showed. */
@@ -362,8 +383,8 @@ class ControlX2NowTest {
         now.bolus(670, 45, compared(shown))
         val h = kept.single().getJSONObject("harmonic")
         assertEquals(
-            listOf(5.1, 12.0, 168.0, 1.12, 212.0),
-            listOf("required", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
+            listOf(5.1, 0.6, 110.0, 12.0, 168.0, 1.12, 212.0),
+            listOf("required", "correction", "target", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
         )
     }
 
@@ -442,7 +463,7 @@ class ControlX2NowTest {
 
     /** Made up: 24 points falling from 230.4 to the lowest, 163.6. */
     private val figures = ForecastAnswer.Figures(
-        lowest = 163.6, stillNeeded = 0.896, bolusInsulinActing = 0.704, line = List(23) { 230.4 - it } + 163.6,
+        lowest = 163.6, needed = 0.896, bolusInsulinActing = 0.704, line = List(23) { 230.4 - it } + 163.6,
         bloodSugar = 187.7, target = 100.0, correctionFactor = 39.6, atMaxOnBoard = false, bolusWait = false,
     )
 
@@ -467,6 +488,13 @@ class ControlX2NowTest {
         boluses.turnBoluses(false)
         now.refresh()
         assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.forecast as ForecastNow.Answer).quiet)
+    }
+
+    /** Only the Bolus panel's comparison goes under zero (#243). */
+    @Test
+    fun stillNeededOnTheForecastPageIsNeverUnderZero() {
+        val a = standsAs(answered(ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures.copy(needed = -0.31)))) as ForecastNow.Answer
+        assertEquals(0, a.stillNeeded)
     }
 
     /** No amount shows from Start until Control-IQ is on again (#221); carbs needed do. */
@@ -562,5 +590,41 @@ class ControlX2NowTest {
         HarmonicSuggestions.Settings(context).apply { turnBoluses(false); turnForecast(true) }
         assertEquals(listOf(false, true, true), settings().run { listOf(boluses, carbs, forecast) })
         prefs.edit().clear().apply()
+    }
+
+    /** F23: the chart's clock times are the phone's, whatever zone Now started in. */
+    @Test
+    fun theChartFollowsThePhonesZone() {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Phoenix"))
+        now.refresh()
+        assertEquals(ZoneId.of("America/Phoenix"), now.state.zone)
+
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+        now.refresh()
+
+        assertEquals(ZoneId.of("America/New_York"), now.state.zone)
+    }
+
+    /** F23: started again after the phone moved, the chart has the bolus and the basal where they were. */
+    @Test
+    fun theChartsBolusesAndBasalStayBesideTheirGlucoseAfterAMoveEast() = theChartKeepsItsPlacesAfterAMoveTo("America/New_York")
+
+    @Test
+    fun theChartsBolusesAndBasalStayBesideTheirGlucoseAfterAMoveWest() = theChartKeepsItsPlacesAfterAMoveTo("Pacific/Honolulu")
+
+    private fun theChartKeepsItsPlacesAfterAMoveTo(zone: String) {
+        val real = Instant.ofEpochMilli(clockMs)
+        val pump = { at: Instant -> at.epochSecond - 7 * 3600 - 1199145600L }
+        val home = (-600L..-4 step 5).fold(PumpClock.unmeasured(ZoneId.of("America/Phoenix"))) { c, m -> real.plusSeconds(60 * m).let { c.measured(pump(it), it) } }
+        pumpClock = PumpClock.decode(ZoneId.of(zone), home.encode()).measured(pump(real), real)
+        val bolus = real.minusSeconds(1800)
+        val basal = real.minusSeconds(600)
+
+        now
+        history.value = listOf(basalLog(pump(basal), 800), bolusLog(pump(bolus), delivered = 3_200))
+        await { now.state.boluses.isNotEmpty() }
+
+        assertEquals(listOf(DeliveredBolus(7, 3_200, bolus.toEpochMilli())), now.state.boluses)
+        assertEquals(listOf(BasalStep(basal.toEpochMilli(), 0.8)), now.state.basal)
     }
 }

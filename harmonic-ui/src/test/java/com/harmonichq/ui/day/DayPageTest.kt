@@ -154,8 +154,10 @@ class DayPageTest {
         rule.waitForIdle()
         rule.onNodeWithText("Sat, May 24").assertExists()
         assertEquals(SUNDAY.minusDays(1), link.opened.last())
+        rule.onNodeWithText("Processing data").assertIsDisplayed()
         link.answerLater(SUNDAY.minusDays(1))
         rule.waitForIdle()
+        rule.onNodeWithText("Processing data").assertDoesNotExist()
         rule.onNodeWithText("49.30", substring = true).assertExists()
     }
 

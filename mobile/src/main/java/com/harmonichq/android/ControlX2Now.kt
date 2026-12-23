@@ -13,6 +13,7 @@ import com.harmonichq.bolus.ControlX2Quotes
 import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
+import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.suggestions.CarbsAnswer
@@ -48,6 +49,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import timber.log.Timber
+import java.time.Instant
+import java.time.ZoneId
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -84,6 +87,7 @@ class ControlX2Now(
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
     private val roundRuns: () -> Boolean = { roundPausesBoluses(context) },
     private val carbsLeft: () -> CarbsLeft? = { HarmonicSuggestions.carbsLeft },
+    private val pumpClock: () -> PumpClock = { HarmonicData.pumpClock(context) },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
         private set
@@ -92,8 +96,11 @@ class ControlX2Now(
         scope.launch {
             history.asFlow().collectLatest { items ->
                 val (boluses, basal) = withContext(Dispatchers.IO) {
-                    val logs = items.mapNotNull { runCatching { it.parse() }.getOrNull() }
-                    boluses(logs) to basal(logs)
+                    val logs = items.sortedBy { it.seqId }.mapNotNull { runCatching { it.parse() }.getOrNull() }
+                    // In the pump's own order, which says which side of a set clock each is from.
+                    val moments = pumpClock().moments(logs.map { it.pumpTimeSec }, Instant.ofEpochMilli(clockMs()))
+                    val dated = logs.zip(moments) { log, at -> log to at.toEpochMilli() }
+                    boluses(dated) to basal(dated)
                 }
                 state = state.copy(boluses = boluses, basal = basal)
             }
@@ -112,6 +119,7 @@ class ControlX2Now(
         val waiting = runCatching { preBoluses.waiting() }.getOrNull()
         state = state.copy(
             nowMs = clockMs(),
+            zone = ZoneId.systemDefault(),
             bolusAllowed = requests != null && Prefs(context).insulinDeliveryActions(),
             bolus = requests?.current(),
             suggestion = HarmonicSuggestions.shown,
@@ -227,6 +235,8 @@ class ControlX2Now(
             bolusInsulinActing = hundredths(a.figures.bolusInsulinActing),
             carbsOnBoard = a.carbsOnBoard.roundToInt(),
             required = hundredths(a.required),
+            correction = hundredths(a.correction),
+            target = a.figures.target.roundToInt(),
         )
     }
 
@@ -270,11 +280,14 @@ class ControlX2Now(
             put("error", shown.error)
         } else if (a != null) {
             put("required", a.required)
+            put("correction", a.correction)
             put("carbRatio", a.carbRatio)
             put("carbsOnBoard", a.carbsOnBoard)
             with(HarmonicSuggestions) { putFigures(a.figures) }
         } else {
             put("required", shown.required?.let { it / 100.0 } ?: JSONObject.NULL)
+            put("correction", shown.correction?.let { it / 100.0 } ?: JSONObject.NULL)
+            put("target", shown.target ?: JSONObject.NULL)
             put("carbsOnBoard", shown.carbsOnBoard ?: JSONObject.NULL)
             put("lowest", shown.lowest ?: JSONObject.NULL)
             put("bolusInsulinActing", shown.bolusInsulinActing?.let { it / 100.0 } ?: JSONObject.NULL)
@@ -331,16 +344,16 @@ class ControlX2Now(
     }
 
     /** Each once: of two records of one bolus, the latest. */
-    private fun boluses(logs: List<HistoryLog>): List<DeliveredBolus> =
-        logs.filterIsInstance<BolusDeliveryHistoryLog>().filter { it.deliveredTotal > 0 }.map { DeliveredBolus(it.bolusID, it.deliveredTotal.toLong(), timeMs(it)) }
+    private fun boluses(logs: List<Pair<HistoryLog, Long>>): List<DeliveredBolus> =
+        logs.mapNotNull { (log, at) -> (log as? BolusDeliveryHistoryLog)?.takeIf { it.deliveredTotal > 0 }?.let { DeliveredBolus(it.bolusID, it.deliveredTotal.toLong(), at) } }
             .groupBy { it.id }.values.map { records -> records.maxBy { it.timeMs } }
 
     /**
      * The rates the pump ran, from the one running a day ago. It records one every five minutes: this keeps a step
      * where the rate changed, an unknown one from the last record before a hole, and the latest record.
      */
-    private fun basal(logs: List<HistoryLog>): List<BasalStep> {
-        val steps = logs.filterIsInstance<BasalDeliveryHistoryLog>().map { BasalStep(timeMs(it), it.commandedRate / 1000.0) }.sortedBy { it.timeMs }
+    private fun basal(logs: List<Pair<HistoryLog, Long>>): List<BasalStep> {
+        val steps = logs.mapNotNull { (log, at) -> (log as? BasalDeliveryHistoryLog)?.let { BasalStep(at, it.commandedRate / 1000.0) } }.sortedBy { it.timeMs }
         val dayAgo = clockMs() - DAY_MS
         val day = steps.drop(maxOf(0, steps.indexOfLast { it.timeMs <= dayAgo }))
         val holes = day.zipWithNext { a, b -> if (b.timeMs - a.timeMs > GAP_MS) listOf(BasalStep(a.timeMs, null), b) else listOf(b) }
@@ -348,8 +361,6 @@ class ControlX2Now(
             .fold(mutableListOf<BasalStep>()) { kept, step -> kept.apply { if (isEmpty() || last().unitsPerHour != step.unitsPerHour) add(step) } }
         return if (known.lastOrNull() == day.lastOrNull()) known else known + day.last()
     }
-
-    private fun timeMs(log: HistoryLog) = HarmonicData.pumpClock(context).instant(log.pumpTimeSec).toEpochMilli()
 
     companion object {
         private var instance: ControlX2Now? = null

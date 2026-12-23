@@ -36,6 +36,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import com.jwoglom.pumpx2.pump.PumpState
+import org.robolectric.shadows.ShadowToast
 import com.jwoglom.pumpx2.pump.TandemError
 import com.jwoglom.pumpx2.pump.bluetooth.TandemBluetoothHandler
 import com.jwoglom.pumpx2.pump.bluetooth.TandemPump
@@ -283,6 +284,15 @@ class CommServiceIntegrationTest {
         // Service should still function normally
         sendMessage(MessagePaths.TO_SERVER_REQUEST_SERVICE_STATUS)
         assertTrue(messageBus.hasMessage(MessagePaths.TO_SERVER_COMM_STARTED))
+    }
+
+    // Harmonic (#159): a pop-up here covered the tab bar at each start.
+    @Test
+    fun service_onStartCommand_showsNoPopUp() {
+        startServiceNormal()
+        serviceController.startCommand(0, 0)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, ShadowToast.shownToastCount())
     }
 
     // Harmonic: swiping the app away from recents must not end the service,

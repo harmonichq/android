@@ -201,7 +201,9 @@ class ForecastSuggestionTest {
         val waiting = none(inputs(boluses = listOf(Bolus(now - Duration.ofMinutes(3), 0.3))))
         assertEquals(Stop.JUST_BOLUSED, waiting.stop)
         assertTrue(waiting.figures!!.bolusWait)
-        assertEquals(0.0, none(inputs(target = 200.0)).figures!!.stillNeeded, 0.0)
+        val high = none(inputs(target = 200.0)).figures!!
+        assertEquals(0.0, high.stillNeeded, 0.0)
+        assertTrue("only the Bolus panel's comparison reads it under zero", high.needed < 0)
     }
 
     // No answer.

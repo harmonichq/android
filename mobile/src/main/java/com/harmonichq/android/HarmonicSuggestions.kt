@@ -266,7 +266,7 @@ object HarmonicSuggestions {
      */
     private suspend fun endRejected(app: Context): Boolean {
         val stands = suggestions.standing as? Standing.Answered ?: return false
-        if (stands.rejected || !withContext(Dispatchers.IO) { AdvisorHistory.wasRejected(app, stands.reading, HarmonicData.pumpClock(app)) }) return false
+        if (stands.rejected || !withContext(Dispatchers.IO) { AdvisorHistory.wasRejected(app, stands.reading, HarmonicData.pumpClock(app), outside.now()) }) return false
         suggestions.live?.let { record(app, "readRejected", it) }
         settled(app, Reading(suggestions.readingRejected(), CarbsChange.Nothing))
         return true

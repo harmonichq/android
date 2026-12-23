@@ -3,6 +3,7 @@ package com.harmonichq.ui.dexcom
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,7 +32,7 @@ import java.time.Instant
 fun DexcomPage(dexcom: DexcomLink, now: Instant, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Dexcom Share", onBack)
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
             when (val account = dexcom.account) {
                 is DexcomAccount.SignedIn -> {
                     val reading = lastReading(account, now)

@@ -12,7 +12,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.now.FakeNow
-import com.harmonichq.ui.now.HarmonicAnswer
+import com.harmonichq.ui.now.adding
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
 import com.harmonichq.ui.now.inRange
@@ -85,8 +85,8 @@ class BolusCorrectionPictureTests {
         field("Bolus").performTextInput(units)
     }
 
-    /** Made up to fill the column as the locked pictures do; not what the rule would say for 45 g. */
-    private fun harmonic(bg: Int?) = HarmonicAnswer("o1", bloodSugar = bg, lowest = bg?.plus(66), bolusInsulinActing = 112, carbsOnBoard = 57, required = when { bg == null || bg < 70 -> 0; bg < 110 -> 80; else -> 410 })
+    /** Harmonic for 45 g, its forecast never under the blood sugar now. */
+    private fun harmonic(bg: Int?) = adding(bg ?: 212, lowest = bg ?: 212, acting = 112)
 
     /** The panel over Now with 45 g in it, at [bg] or with no reading; then [act]. */
     private fun panel(bg: Int?, finish: Boolean = false, act: () -> Unit = {}) {

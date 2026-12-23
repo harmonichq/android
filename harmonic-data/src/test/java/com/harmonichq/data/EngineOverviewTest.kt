@@ -1,7 +1,9 @@
 package com.harmonichq.data
 
 import com.harmonichq.ui.components.Tab
+import com.harmonichq.ui.overview.BasalSlot
 import com.harmonichq.ui.overview.Window
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -12,6 +14,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -30,11 +33,11 @@ class EngineOverviewTest {
     }
 
     /** The engine, with [kept] pieces current; a computed piece is kept. */
-    private inner class Fake(vararg kept: String, val nothingKept: Boolean = false) : OverviewEngine {
+    private inner class Fake(vararg kept: String, val nothingKept: Boolean = false, val ninetyDays: CompletableDeferred<List<BasalSlot>>? = null) : OverviewEngine {
         val current = kept.toMutableSet()
         val computed = mutableListOf<String>()
         override suspend fun overview(saved: Boolean) = answer("light", EngineJson.overview(JSONObject(read("overview.json"))), saved)
-        override suspend fun basal(days: Int, saved: Boolean) = answer("basal $days", EngineJson.basal(JSONArray(read("basal-$days.json"))), saved)
+        override suspend fun basal(days: Int, saved: Boolean) = answer("basal $days", ninetyDays?.takeIf { days == 90 && !saved }?.await() ?: EngineJson.basal(JSONArray(read("basal-$days.json"))), saved)
         private fun <T : Any> answer(name: String, value: T, saved: Boolean): Engine.Answer<T> {
             if (!saved) { computed += name; current += name }
             return Engine.Answer(value.takeUnless { saved && nothingKept }, name in current)
@@ -72,6 +75,16 @@ class EngineOverviewTest {
         engine.current -= "basal 14"
         overview.refresh()
         assertEquals(listOf("basal 14"), engine.computed)
+    }
+
+    @Test fun aBasalEstimateNotWorkedOutYetIsNotAnEmptyOne() {
+        val engine = Fake("light", *basals, nothingKept = true, ninetyDays = CompletableDeferred())
+        val overview = EngineOverview(engine, scope)
+        assertEquals(48, overview.answer(Window.Days30)?.basal?.size)
+        assertNotNull(overview.answer(Window.Days90))
+        assertNull(overview.answer(Window.Days90)?.basal)
+        engine.ninetyDays!!.complete(emptyList())
+        assertEquals(emptyList<BasalSlot>(), overview.answer(Window.Days90)?.basal)
     }
 
     @Test fun everyPieceIsComputedWhenNothingIsKept() {
