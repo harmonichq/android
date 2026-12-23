@@ -399,6 +399,15 @@ object Made {
     /** [rates] that would have held, a Test night each, on nights with none of the everyday ones. */
     fun testNights(vararg rates: Double) = rates.mapIndexed { i, r -> TuningReading(LocalDateTime.of(2026, 11, 10 + i * 2, 0, 0), r, drift = (r - 0.85) * 40 * 6) }
 
+    /** Two rates in the night, 0.80 and from 3 AM 0.95, and [twoRatesAgree] measures each: 0.84 and 1.02, ±24 %, which holds both. Two carb ratios too. */
+    val twoRates = listOf(ProfileSegment(0, 800, 10_000, 36), ProfileSegment(180, 950, 10_000, 36), ProfileSegment(450, 950, 8_000, 36), ProfileSegment(1080, 800, 10_000, 36))
+    val twoRatesAgree = twoRatios.copy(
+        analyze = twoRatios.analyze.copy(
+            basal = lockBasal(0..5, 0.80, 0.80, Estimate(0.84, 0.64, 1.04), listOf(.70, .78, .82, .85, .90, .98), moves = false) +
+                lockBasal(6..11, 0.95, 0.95, Estimate(1.02, 0.78, 1.26), listOf(.88, .95, 1.00, 1.04, 1.08, 1.16), moves = false),
+        ),
+    )
+
     /** One span of the engine's, midnight to 4 AM, over two programmed rates, 0.80 and from 2 AM 0.95: each is to be raised. */
     val twoRatesInOneSpan = severalMoves.copy(
         findings = severalMoves.findings.copy(rows = listOf(FindingRow("basal:0-240", "setting", "Basal", parameter = "basal_rate", span = Span(0, 240), members = listOf(SettingMember(0))))),
