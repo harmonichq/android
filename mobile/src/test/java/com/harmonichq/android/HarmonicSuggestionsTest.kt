@@ -855,6 +855,20 @@ class HarmonicSuggestionsTest {
         assertEquals("nothing else is worked out", answers, workedOut.get())
     }
 
+    @Test fun `logged carbs that could not be looked at do not stop the next`() {
+        history = straight(150.0, 150.0)
+        reading()
+        val looked = AtomicInteger()
+        whileStoreRead = { looked.incrementAndGet(); error("made up") }
+        log(12.0)
+        until("looked at") { looked.get() > 0 }
+        drawn()
+        assertEquals(0.0, HarmonicSuggestions.carbsLeft!!.grams, 0.0)
+        whileStoreRead = {}
+        log(5.0)
+        until("both on board") { HarmonicSuggestions.carbsLeft?.grams == 17.0 }
+    }
+
     @Test fun `carbs logged while a reading is worked out are on board after it`() {
         history = straight(150.0, 150.0)
         reading()

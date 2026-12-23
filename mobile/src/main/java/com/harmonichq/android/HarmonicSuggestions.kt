@@ -68,6 +68,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbst
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -341,19 +342,23 @@ object HarmonicSuggestions {
     /**
      * Carbs on board worked out again, the carb log having changed: at once, so from what the pump said
      * lately and not asked for again, connected or not. Without that the next reading brings it. The forecast
-     * and what stands from it are left as they were.
+     * and what stands from it are left as they were. A failure is logged, and the next logged carbs still count.
      */
-    private suspend fun carbsLogged(app: Context) {
+    private suspend fun carbsLogged(app: Context) = try {
         lock.withLock {
             val now = outside.now()
             val lately = now.toEpochMilli() - ForecastNow.GOOD_FOR_MS
-            val clock = clock(app, lately) ?: return
+            val clock = clock(app, lately) ?: return@withLock
             val last = lastBolusSince(app, lately, clock, now)
-            if (last == LastBolus.Unknown) return
+            if (last == LastBolus.Unknown) return@withLock
             val settings = Settings.of(app).settings
-            val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrNull() ?: return
+            val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrNull() ?: return@withLock
             withContext(Dispatchers.Default) { suggestions.carbsLogged(inputs, last) }
         }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.e(e, "HarmonicSuggestions: carbs on board were not worked out for logged carbs")
     }
 
     /** What became of the two runs, recorded and shown. */

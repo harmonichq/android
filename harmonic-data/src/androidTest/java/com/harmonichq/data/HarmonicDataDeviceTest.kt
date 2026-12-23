@@ -46,6 +46,7 @@ class HarmonicDataDeviceTest {
         val start = 596_966_400L
         (0 until 12).forEach { repo.insert(basal(5_000L + it, start + 300L * it, 800 + it)) }
 
+        val carbWrites = HarmonicData.carbWrites.value
         HarmonicData.start(context, repo, readSettings = { error("no pump in this test") }) { PUMP }
         val deadline = System.currentTimeMillis() + 60_000
         while (System.currentTimeMillis() < deadline &&
@@ -61,8 +62,13 @@ class HarmonicDataDeviceTest {
         val basalLine = report.text.lines().first { it.startsWith("basal_events") }
         assertEquals(listOf("12", "12", "0", "0", "0"), basalLine.split(Regex("\\s+")).takeLast(5))
 
+        // Each change to the carb log is told of, and the sync above was none.
+        assertEquals(carbWrites, HarmonicData.carbWrites.value)
+        HarmonicData.takeOutCarbs(context, HarmonicData.logCarbs(context, System.currentTimeMillis(), 10.0))
+        assertEquals(carbWrites + 2, HarmonicData.carbWrites.value)
         val id = HarmonicData.logCarbs(context, System.currentTimeMillis(), 25.0)
         assertTrue(id > 0)
+        assertEquals(carbWrites + 3, HarmonicData.carbWrites.value)
         // Carbs logged on the phone that the website lacks: the move refuses and writes nothing.
         val moved = HarmonicData.moveHistory(context, export)
         assertFalse(moved.text, moved.ok)

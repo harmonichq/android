@@ -196,6 +196,11 @@ class ControlX2NowTest {
         assertEquals(ForecastNow.Working, now.state.forecast)
         assertEquals("p1", now.state.preBolus?.id)
         assertEquals(left, now.state.carbsOnBoard)
+
+        // 5 g logged since, with no reading: the next refresh, a second on, has them.
+        carbsLeft = CarbsLeft(17.4, Instant.ofEpochMilli(clockMs - 60_000))
+        now.refresh()
+        assertEquals(CarbsOnBoard(17, clockMs - 60_000), now.state.carbsOnBoard)
     }
 
     private fun at(pumpTimeSec: Long) = pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(pumpTimeSec)).toEpochMilli()
