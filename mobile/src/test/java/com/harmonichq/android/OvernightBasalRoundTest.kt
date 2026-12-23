@@ -1150,16 +1150,17 @@ class OvernightBasalRoundTest {
         }
         during(2, at(2))
         assertEquals("Temporary basal" to null, spoiled())
-        assertTrue("\"nightSpoiledBy\":\"TEMPORARY_BASAL\"" in OvernightBasalRound.file(app).readText())
+        OvernightBasalRound.file(app).asOnceWritten()
         // Nothing but the file can say so now.
         source = 1; basalFails = true
         newProcess(); look()
         assertEquals("the night's own file is read back", "Temporary basal" to null, spoiled())
         basalFails = false
         did { night.save(null) }
-        assertEquals(Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL), rounds.record.value.rounds.single().verdict)
+        assertEquals(Verdict.Spoiled(SpoiledBy.TEMPORARY_BASAL), rounds.record.value.rounds.single().verdict)
+        TuningRounds.file(app).asOnceWritten()
         newProcess()
-        assertEquals("it is read back", Verdict.NightSpoiled(NightSpoiledBy.TEMPORARY_BASAL), rounds.record.value.rounds.single().verdict)
+        assertEquals("it is read back", Verdict.Spoiled(SpoiledBy.TEMPORARY_BASAL), rounds.record.value.rounds.single().verdict)
         again()
         during(2, at(22, 45))
         assertEquals("before midnight too", "Temporary basal" to null, spoiled())

@@ -154,6 +154,13 @@ internal fun roundPausesBoluses(context: Context) =
     CarbRiseTest.of(context).pausesBoluses || OvernightBasalRound.of(context).pausesBoluses || CarbRatioRound.of(context).pausesBoluses ||
         OvernightCorrectionRound.of(context).pausesBoluses
 
+/** Whether a round of another kind than [kind] is there: from its Start until its report is answered and the pump says Control-IQ is on. */
+internal fun anotherRound(context: Context, kind: RoundKind) =
+    kind != RoundKind.CARB_RISE_TEST && CarbRiseTest.of(context).let { !it.state.startable || it.pausesBoluses } ||
+        kind != RoundKind.OVERNIGHT_BASAL && OvernightBasalRound.of(context).let { !it.state.startable || it.pausesBoluses } ||
+        kind != RoundKind.CARB_RATIO && CarbRatioRound.of(context).let { !it.state.startable || it.pausesBoluses } ||
+        kind != RoundKind.OVERNIGHT_CORRECTION && OvernightCorrectionRound.of(context).let { !it.state.startable || it.pausesBoluses }
+
 /** What the pump says Control-IQ is, as a round's screens have it. */
 internal val ControlIqWatch.shown get() = when (status().state) {
     ControlIqWatch.State.ON -> ControlIq.On
@@ -288,42 +295,36 @@ internal class StraightLine private constructor(private val from: Instant, priva
 }
 
 /** What a round came to once it was settled: a [reading], or what spoiled it. */
-internal data class Found(val reading: Reading? = null, val spoiled: Verdict? = null) {
+internal data class Found(val reading: Reading? = null, val spoiled: Verdict.Spoiled? = null) {
     fun json(): JSONObject = JSONObject().putOpt("reading", reading?.let(TuningFile::reading))
-        .putOpt("spoiledBy", (spoiled as? Verdict.Spoiled)?.by?.name).putOpt("nightSpoiledBy", (spoiled as? Verdict.NightSpoiled)?.by?.name)
+        .putOpt("spoiledBy", spoiled?.by?.name)
 
     companion object {
-        fun of(o: JSONObject) = Found(
-            o.optJSONObject("reading")?.let(TuningFile::reading),
-            o.optString("spoiledBy").ifEmpty { null }?.let { Verdict.Spoiled(SpoiledBy.valueOf(it)) }
-                ?: o.optString("nightSpoiledBy").ifEmpty { null }?.let { Verdict.NightSpoiled(NightSpoiledBy.valueOf(it)) },
-        )
+        fun of(o: JSONObject) = Found(o.optJSONObject("reading")?.let(TuningFile::reading), TuningFile.spoiled(o))
     }
 }
 
-/** Why [round] was [spoiled], in the report's words, and when. [carbs] is what it says of carbs that ended it, and [eaten] of those he says he ate. */
-internal fun reason(round: Round, spoiled: Verdict, carbs: String, eaten: String): Pair<String, Instant?> = when (spoiled) {
-    Verdict.Counted -> error("not spoiled")
-    is Verdict.NightSpoiled -> when (spoiled.by) {
-        NightSpoiledBy.TEMPORARY_BASAL -> "Temporary basal"
-        NightSpoiledBy.BASAL_STOPPED -> "Basal stopped"
-        NightSpoiledBy.NOT_STEADY -> "Not steady"
-        NightSpoiledBy.NO_CORRECTION_FACTOR -> "No correction factor"
-        NightSpoiledBy.BOLUS_CANCELED -> "Bolus canceled"
-        NightSpoiledBy.BOLUS_EXTENDED -> "Extended bolus"
-        NightSpoiledBy.PRE_BOLUS -> "Pre-bolus"
-        NightSpoiledBy.BASAL_CHANGED -> "Basal changed"
-        NightSpoiledBy.SMALL_DROP -> "Small drop"
-    } to null
-    is Verdict.Spoiled -> when (spoiled.by) {
-        SpoiledBy.CONTROL_IQ_UNCONFIRMED -> "Control-IQ unknown" to round.unconfirmed!!.firstOrNull()?.from
-        SpoiledBy.HISTORY_MISSING -> "No history" to round.missing.firstOrNull()?.from
-        SpoiledBy.NO_READING -> "No reading" to null
-        SpoiledBy.NOT_LEVEL -> "Not level" to round.ending!!.at
-        SpoiledBy.OTHER_CARBS -> eaten to null
-        else -> ended(round.ending!!.by, carbs) to round.ending.at
-    }
+/** Why [round] was spoiled [by], in the report's words, and when. [carbs] is what it says of carbs that ended it, and [eaten] of those he says he ate. */
+internal fun reason(round: Round, by: SpoiledBy, carbs: String, eaten: String): Pair<String, Instant?> = when (by) {
+    SpoiledBy.CONTROL_IQ_UNCONFIRMED -> "Control-IQ unknown" to round.unconfirmed!!.firstOrNull()?.from
+    SpoiledBy.HISTORY_MISSING -> "No history" to round.missing.firstOrNull()?.from
+    SpoiledBy.NO_READING -> "No reading" to null
+    SpoiledBy.NOT_LEVEL -> "Not level" to round.ending!!.at
+    SpoiledBy.OTHER_CARBS -> eaten to null
+    SpoiledBy.TEMPORARY_BASAL -> "Temporary basal" to null
+    SpoiledBy.BASAL_STOPPED -> "Basal stopped" to null
+    SpoiledBy.NOT_STEADY -> "Not steady" to null
+    SpoiledBy.NO_CORRECTION_FACTOR -> "No correction factor" to null
+    SpoiledBy.BOLUS_CANCELED -> "Bolus canceled" to null
+    SpoiledBy.BOLUS_EXTENDED -> "Extended bolus" to null
+    SpoiledBy.PRE_BOLUS -> "Pre-bolus" to null
+    SpoiledBy.BASAL_CHANGED -> "Basal changed" to null
+    SpoiledBy.SMALL_DROP -> "Small drop" to null
+    SpoiledBy.ENDED_TOO_SOON, SpoiledBy.CARBS_NOT_LOGGED, SpoiledBy.NO_CARB_RATIO -> ended(round.ending!!.by, carbs) to round.ending.at
 }
+
+/** The same of a verdict that is known to be [Verdict.Spoiled], as [OvernightCorrectionRound] has it. */
+internal fun reason(round: Round, spoiled: Verdict, carbs: String, eaten: String) = reason(round, (spoiled as Verdict.Spoiled).by, carbs, eaten)
 
 internal fun ended(by: EndedBy, carbs: String) = when (by) {
     EndedBy.BOLUS, EndedBy.AUTOMATIC_BOLUS -> "Bolus"

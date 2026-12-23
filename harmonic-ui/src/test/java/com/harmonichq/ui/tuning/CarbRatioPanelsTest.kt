@@ -17,7 +17,6 @@ import com.harmonichq.ui.insights.Made
 import com.harmonichq.ui.shell.HarmonicApp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -30,7 +29,6 @@ import org.robolectric.annotation.Config
 class CarbRatioPanelsTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
-    private val panels = CarbRatioPanels()
 
     private fun text(words: String) = rule.onNodeWithText(words)
     private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
@@ -39,7 +37,7 @@ class CarbRatioPanelsTest {
     @Test
     fun `Start test on its page opens the panel on the grams he keeps, and Start goes to Now`() {
         val ratio = FakeCarbRatio(); val tuning = FakeTuning(Made.everySource)
-        rule.setContent { RatioWired(ratio, panels, tuning = tuning) }
+        rule.setContent { RatioWired(ratio, tuning = tuning) }
         toPage()
         text("3 h 30 min").performScrollTo()
         text("20 g").assertIsSelected()
@@ -50,7 +48,7 @@ class CarbRatioPanelsTest {
         text("Start").performClick()
         rule.waitForIdle()
         assertEquals(listOf("start 15"), ratio.asked)
-        assertNull(panels.up)
+        assertFalse(CarbRatioPanels.of(ratio).up)
         rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
         ratio.state = ratio.state.copy(round = ratioLevel())
         rule.waitForIdle()
@@ -60,7 +58,7 @@ class CarbRatioPanelsTest {
     @Test
     fun `each round darkens the other's Start test`() {
         val ratio = FakeCarbRatio(); val rounds = FakeRounds(); val night = FakeOvernight()
-        rule.setContent { RatioWired(ratio, panels, rounds, night) }
+        rule.setContent { RatioWired(ratio, rounds, night) }
         rule.toTuning()
         fun starts(lit: Boolean) = rule.onAllNodesWithText("Start test").apply {
             assertCountEquals(2)
@@ -75,8 +73,8 @@ class CarbRatioPanelsTest {
     }
 
     @Test
-    fun `without a place for the round on Now there is no Start test`() {
-        rule.setContent { HarmonicApp(tuning = FakeTuning(Made.everySource), carbRatio = FakeCarbRatio(), carbRatioPanels = panels) }
+    fun `without startsCarbRatio there is no Start test`() {
+        rule.setContent { HarmonicApp(tuning = FakeTuning(Made.everySource), carbRatio = FakeCarbRatio()) }
         toPage()
         assertFalse(shows("Start test")); assertFalse(shows("3 h 30 min"))
     }
@@ -84,8 +82,8 @@ class CarbRatioPanelsTest {
     @Test
     fun `Start is dark with a reason, and before the pump says what is on board`() {
         val ratio = FakeCarbRatio(CarbRatioState(check = StartCheck(0.0, InTheWay("Last carbs", "50 min ago"))))
-        rule.setContent { RatioWired(ratio, panels) }
-        rule.runOnIdle { panels.openStart(20) }
+        rule.setContent { RatioWired(ratio) }
+        rule.runOnIdle { CarbRatioPanels.of(ratio).openStart(20) }
         text("Last carbs").assertExists(); text("50 min ago").assertExists()
         text("Start").assertIsNotEnabled()
         ratio.state = CarbRatioState(check = StartCheck(null, null)); text("Start").assertIsNotEnabled()
@@ -96,8 +94,8 @@ class CarbRatioPanelsTest {
     @Test
     fun `the report asks about other carbs, and No counts it`() {
         val ratio = FakeCarbRatio(CarbRatioState(round = ratioOn(), report = countedRatio()))
-        rule.setContent { RatioWired(ratio, panels) }
-        rule.runOnIdle { panels.openReport(ratio.state) }
+        rule.setContent { RatioWired(ratio) }
+        rule.runOnIdle { CarbRatioPanels.of(ratio).openReport() }
         assertFalse(shows("Counted"))
         listOf("118 mg/dL", "131 mg/dL", "8.8 g/U", "Fast carbs only", "±22 %").forEach { text(it).assertExists() }
         text("Done").assertIsNotEnabled()
@@ -105,7 +103,7 @@ class CarbRatioPanelsTest {
         text("Spoiled").assertExists(); text("Other carbs").assertExists(); text("4 of 5").assertExists()
         text("No").performClick()
         text("Counted").assertExists(); assertTrue(rule.onAllNodesWithText("±22 % → ±", substring = true).fetchSemanticsNodes().isNotEmpty() || shows("±22 %"))
-        text("Turn Control-IQ on").assertExists(); text("Off").assertExists()
+        assertEquals("on the card and in the report", 2, rule.onAllNodesWithText("Turn Control-IQ on").fetchSemanticsNodes().size); text("Off").assertExists()
         text("Done").performClick()
         assertEquals(listOf("save false"), ratio.asked)
     }
@@ -113,8 +111,8 @@ class CarbRatioPanelsTest {
     @Test
     fun `a spoiled report has no question`() {
         val ratio = FakeCarbRatio(CarbRatioState(report = spoiledRatio()))
-        rule.setContent { RatioWired(ratio, panels) }
-        rule.runOnIdle { panels.openReport(ratio.state) }
+        rule.setContent { RatioWired(ratio) }
+        rule.runOnIdle { CarbRatioPanels.of(ratio).openReport() }
         text("Spoiled").assertExists(); text("4 of 5").assertExists()
         assertFalse(shows("Other carbs eaten")); assertFalse(shows("Turn Control-IQ on"))
         text("Done").performClick()
@@ -124,7 +122,7 @@ class CarbRatioPanelsTest {
     @Test
     fun `from its last step Bolus says what Control-IQ is`() {
         val ratio = FakeCarbRatio(CarbRatioState(round = ratioBolus()))
-        rule.setContent { RatioWired(ratio, panels) }
+        rule.setContent { RatioWired(ratio) }
         text("Bolus").performClick()
         assertFalse(shows("Control-IQ Off"))
         ratio.state = CarbRatioState(round = ratioOn()); text("Control-IQ Off").assertExists()
@@ -133,15 +131,15 @@ class CarbRatioPanelsTest {
 
     @Test
     fun `the words of each step`() {
-        fun CarbRatioNow.words() = listOf(title, says, progress)
-        assertEquals(listOf("Carb ratio · Step 1 of 5", "Turn Control-IQ off", null), ratioOff().words())
-        assertEquals(listOf("Carb ratio · Step 2 of 5", "Waiting for steady glucose", "12 of 30 min"), ratioFlat().words())
-        assertEquals(listOf("Carb ratio · Step 3 of 5", "Bolus and eat 20 g", null), ratioBolus().words())
-        assertEquals(listOf("Carb ratio · Step 3 of 5", "Eat 20 g now", null), ratioEat().words())
-        assertEquals(listOf("Carb ratio · Step 4 of 5", "Wait to level off", "1 of 3 h · Change +22 mg/dL"), ratioLevel().words())
-        assertEquals("0 of 3 h", ratioLevel().copy(sinceBolus = 59, change = null).progress)
-        assertEquals(listOf("Carb ratio · Step 5 of 5", "Turn Control-IQ on", null), ratioOn().words())
+        fun CarbRatioNow.words() = listOf(title, says, notes.map { it.words })
+        assertEquals(listOf("Carb ratio · Step 1 of 5", "Turn Control-IQ off", emptyList<String>()), ratioOff().words())
+        assertEquals(listOf("Carb ratio · Step 2 of 5", "Waiting for steady glucose", listOf("12 of 30 min")), ratioFlat().words())
+        assertEquals(listOf("Carb ratio · Step 3 of 5", "Bolus and eat 20 g", emptyList<String>()), ratioBolus().words())
+        assertEquals(listOf("Carb ratio · Step 3 of 5", "Eat 20 g now", emptyList<String>()), ratioEat().words())
+        assertEquals(listOf("Carb ratio · Step 4 of 5", "Wait to level off", listOf("1 of 3 h", "Change +22 mg/dL")), ratioLevel().words())
+        assertEquals("0 of 3 h", ratioLevel().copy(sinceBolus = 59).brief!!.words)
+        assertEquals(listOf("Carb ratio · Step 5 of 5", "Turn Control-IQ on", emptyList<String>()), ratioOn().words())
         assertEquals(listOf(true, false, true, true, false, true), listOf(ratioOff(), ratioFlat(), ratioBolus(), ratioEat(), ratioLevel(), ratioOn()).map { it.asks })
-        assertTrue(ratioFlat().copy(notToday = true).asks)
+        ratioFlat().copy(notToday = true).run { assertTrue(asks); assertEquals("Not today", brief!!.words) }
     }
 }

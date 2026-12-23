@@ -60,6 +60,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.text.TextLayoutResult
+import com.harmonichq.ui.tuning.CarbRatioState
+import com.harmonichq.ui.tuning.FakeCarbRatio
 import com.harmonichq.ui.tuning.FakeOvernight
 import com.harmonichq.ui.tuning.FakeRounds
 import com.harmonichq.ui.tuning.OvernightState
@@ -75,6 +77,13 @@ import com.harmonichq.ui.tuning.countedNight
 import com.harmonichq.ui.tuning.morning
 import com.harmonichq.ui.tuning.nightOff
 import com.harmonichq.ui.tuning.nightOn
+import com.harmonichq.ui.tuning.countedRatio
+import com.harmonichq.ui.tuning.ratioBolus
+import com.harmonichq.ui.tuning.ratioEat
+import com.harmonichq.ui.tuning.ratioFlat
+import com.harmonichq.ui.tuning.ratioLevel
+import com.harmonichq.ui.tuning.ratioOff
+import com.harmonichq.ui.tuning.ratioOn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -93,12 +102,13 @@ class NowPageTest {
     private lateinit var pump: FakePump
     private val rounds = FakeRounds(RoundState())
     private val night = FakeOvernight(OvernightState())
+    private val ratio = FakeCarbRatio(CarbRatioState())
 
     private fun open(state: NowState = inRange(), pumpStatus: PumpStatus = connected(), fontScale: Float = 1f): FakeNow {
         val link = FakeNow(state)
         pump = FakePump(pumpStatus)
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = pump, now = link, rounds = rounds, overnight = night) }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = pump, now = link, rounds = rounds, overnight = night, carbRatio = ratio) }
         }
         return link
     }
@@ -1053,6 +1063,19 @@ class NowPageTest {
             assertEquals("$name, $under", quiet, places())
         }
         night.state = OvernightState()
+        for ((name, round) in listOf(
+            "step 1" to ratioOff(), "step 2" to ratioFlat(), "not today" to ratioFlat().copy(notToday = true, notificationsOff = true), "step 3" to ratioBolus(), "step 3, bolus in" to ratioEat(),
+            "step 4 with all it can say" to ratioLevel().copy(notificationsOff = true), "step 5 and its report" to ratioOn().copy(notificationsOff = true), "its report left" to null,
+        )) for ((under, state) in listOf(
+            "alone" to inRange(), "beside a suggestion" to inRange().copy(suggestion = suggested()), "with carbs asked" to inRange().copy(forecast = needingCarbs()),
+            "under Carbs needed" to inRange().copy(carbsNeeded = carbsNeeded()), "with three" to three(),
+        )) {
+            ratio.state = CarbRatioState(round = round, report = countedRatio().takeIf { round?.running != true })
+            link.state = state
+            rule.waitForIdle()
+            assertEquals("the carb ratio round's $name, $under", quiet, places())
+        }
+        ratio.state = CarbRatioState()
         link.state = inRange()
         rule.waitForIdle()
         pump.status = connected(onBoard = null).copy(lastBolus = null)

@@ -6,6 +6,16 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.database.sqlite.SQLiteDatabase
+import android.os.Looper
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.data.HarmonicData
@@ -18,9 +28,11 @@ import com.harmonichq.suggestions.ProfileSegment
 import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.SuggestionLimits
+import com.harmonichq.ui.tuning.CarbRatioPanels
 import com.harmonichq.ui.tuning.ControlIq
 import com.harmonichq.ui.tuning.InTheWay
 import com.harmonichq.ui.tuning.RoundStep
+import com.jwoglom.controlx2.MainActivity
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -53,6 +65,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -69,6 +82,10 @@ class CarbRatioRoundTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val manager = app.getSystemService(NotificationManager::class.java)
     private val zone = TimeZone.getDefault()
+    private val pumpX2Log = PumpX2Log()
+    @get:Rule
+    val rule = createEmptyComposeRule()
+
     private var day = LocalDate.now().minusDays(200)
     private lateinit var now: Instant
     private var seq = 100L
@@ -78,7 +95,7 @@ class CarbRatioRoundTest {
     private val feed = object : GlucoseFeed {
         override val changes = MutableStateFlow<GlucoseReading?>(null)
         override fun latest() = readings.lastOrNull()
-        override fun since(sinceMs: Long) = readings.filter { it.timeMs >= sinceMs }
+        override fun since(sinceMs: Long) = if (feedFails) error("made up") else readings.filter { it.timeMs >= sinceMs }
     }
     private var connected = true
     private var bolusUnderWay: Boolean? = false
@@ -93,6 +110,7 @@ class CarbRatioRoundTest {
     private var suggestionsEnded = 0
     private var correctionFactor: Double? = 40.0
     private var basalFails = false
+    private var feedFails = false
     /** The pump's history, and the pre-boluses, cannot be read. */
     private var bolusesFail = false
 
@@ -128,7 +146,9 @@ class CarbRatioRoundTest {
     fun tearDown() {
         ShadowLooper.idleMainLooper()
         BadHistory.newProcess()
-        listOf(TuningRounds::class.java, CarbRatioRound::class.java).forEach { field(it, "instance").set(null, null) }
+        pumpX2Log.restore()
+        endRounds()
+        field(TuningRounds::class.java, "instance").set(null, null)
         TimeZone.setDefault(zone)
     }
 
@@ -136,6 +156,7 @@ class CarbRatioRoundTest {
     private fun field(of: Class<*>, name: String) = of.getDeclaredField(name).apply { isAccessible = true }
 
     private fun newProcess() {
+        endRounds()
         controlIq = ControlIqWatch(ControlIqWatch.file(app), { connected }, { now }, { Duration.between(Instant.EPOCH, now) }, { HarmonicData.pumpClock(app) }, { if (connected) answers() })
         rounds = TuningRounds(app, controlIq, { _, _, _ -> error("this round logs nothing") }, {}, { now })
         field(TuningRounds::class.java, "instance").set(null, rounds)
@@ -352,7 +373,7 @@ class CarbRatioRoundTest {
         assertEquals("Waiting for steady glucose", card!!.says)
         assertFalse(ratio.state.waiting)
         repeat(6) { five(118) }
-        assertEquals("25 of 30 min", card!!.progress)
+        assertEquals("25 of 30 min", card!!.brief!!.words)
         assertFalse(rang())
         five(118)
         assertEquals("Bolus and eat 20 g", card!!.says)
@@ -374,7 +395,7 @@ class CarbRatioRoundTest {
         assertFalse("it says so once", rang())
         did(ratio::done)
         assertEquals("Wait to level off", card!!.says)
-        assertEquals("0 of 3 h · Change 0 mg/dL", card!!.progress)
+        assertEquals(listOf("0 of 3 h", "Change 0 mg/dL"), card!!.notes.map { it.words })
         assertFalse(ratio.state.waiting)
         assertFalse(rang())
         assertEquals("the phone wakes for its end", bolusAt + Duration.ofHours(3), woken())
@@ -865,6 +886,8 @@ class CarbRatioRoundTest {
         // Another basal than the profile's.
         eaten(); source = 2; five(120); source = 1; levels(); fetch()
         assertEquals("Temporary basal", spoiled())
+        CarbRatioRound.file(app).asOnceWritten(); basalFails = true; newProcess(); answers(); look()
+        assertEquals("read back", "Temporary basal", spoiled())
         again()
         eaten(); source = 0; five(120); source = 1; levels(); fetch()
         assertEquals("Basal stopped", spoiled())
@@ -889,6 +912,146 @@ class CarbRatioRoundTest {
         eaten(); levels(after = 100); fetch()
         // 1.94 less 18 at 40 a unit, 0.45: 20 g for 1.49.
         assertEquals(13.42, report!!.measured!!.value, 0.05)
+    }
+
+    // In the running app, with this round in it
+
+    /** The app open on Now; with [restarted] its process is a new one. Its service does not run here: [look] stands in for it. */
+    private fun inApp(restarted: Boolean = false, what: (ActivityScenario<MainActivity>) -> Unit) {
+        if (restarted) { newProcess(); if (connected) answers(); look() }
+        ActivityScenario.launch(MainActivity::class.java).use(what)
+    }
+
+    private fun shown(words: String) = rule.onAllNodesWithText(words, useUnmergedTree = true).fetchSemanticsNodes().size
+
+    /** What Now and the notification ask of him is the same, or there is neither. */
+    private fun asksFor(name: String, says: String?) {
+        rule.waitForIdle()
+        for (s in listOf("Turn Control-IQ off", "Waiting for steady glucose", "Bolus and eat 20 g", "Eat 20 g now", "Wait to level off", "Turn Control-IQ on"))
+            assertEquals("$name: $s on Now", (if (s == says) 1 else 0) + if (s == says && s == "Turn Control-IQ on" && CarbRatioPanels.of(ratio).up) 1 else 0, shown(s))
+        assertEquals("$name: the notification", says, round?.title)
+        val runs = says != null && says != "Turn Control-IQ on"
+        assertEquals("$name: X", if (runs) 1 else 0, rule.onAllNodesWithContentDescription("End round").fetchSemanticsNodes().size)
+        assertEquals("$name: Ends round", if (!runs) 0 else if (says == "Bolus and eat 20 g") 1 else 2, shown("Ends round"))
+    }
+
+    private val steps = mapOf<String, Pair<String, () -> Unit>>(
+        "step 1" to ("Turn Control-IQ off" to { assertTrue(start()) }), "step 2" to ("Waiting for steady glucose" to { waiting(); five(118) }),
+        "step 3" to ("Bolus and eat 20 g" to { asked() }), "step 3, bolus in" to ("Eat 20 g now" to { given() }), "step 4" to ("Wait to level off" to { eaten(); five(120) }),
+    )
+
+    @Test
+    fun `Start test on Carb ratio's page opens the panel, and Start puts step 1 on Now`() {
+        look()
+        inApp {
+            rule.onNodeWithContentDescription("Insights").performClick()
+            rule.onNodeWithText("Tuning", useUnmergedTree = true).performClick()
+            rule.onNodeWithText("Carb ratio").performScrollTo().performClick()
+            rule.onNodeWithText("Start test").performScrollTo().performClick()
+            rule.onNodeWithText("Fast carbs only").assertExists()
+            rule.waitUntil("nothing in the way: ${ratio.state}", 10_000) { ShadowLooper.idleMainLooper(); ratio.state.check?.let { c -> c.onBoard != null && c.inTheWay == null } == true }
+            rule.onNodeWithText("Start").performClick()
+            rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); card != null }
+            rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+            asksFor("started", "Turn Control-IQ off")
+        }
+    }
+
+    @Test
+    fun `each step is on Now and in the notification, after a restart too`() {
+        for ((step, to) in steps) {
+            val (says, go) = to
+            go()
+            inApp { asksFor(step, says) }
+            inApp(restarted = true) { asksFor("$step, restarted", says) }
+            again()
+        }
+    }
+
+    /** The endings of docs/design/tuning-rounds.md against all the pump can say, with the app open, and once more after a restart at that point. */
+    @Test
+    fun `however it ends, Now and the notification ask for Control-IQ unless the pump says on, after a restart too`() {
+        val pump = mapOf(
+            "On" to { pumpSays = true }, "Off" to { pumpSays = false }, "no answer" to { pumpSays = null },
+            "not connected" to { pumpSays = null; connected = false },
+        )
+        val his = mapOf(
+            "X" to { rule.onNodeWithContentDescription("End round").performClick(); rule.onNodeWithText("End").performClick(); ShadowLooper.idleMainLooper(); look() },
+            "carbs" to { logs(); look() }, "a bolus" to { gives(grams = 5) }, "a pre-bolus" to { preBoluses = listOf(now); look() },
+        )
+        val hours = "3 hours" to { now = rounds.record.value.running!!.startedAt + Duration.ofHours(3); look() }
+        for ((says, set) in pump) for ((step, to) in steps) for ((way, end) in if (step == "step 4") his + hours else his) {
+            val name = "$way at $step, $says"
+            to.second()
+            val then = if (says == "On") null else "Turn Control-IQ on"
+            inApp {
+                set(); end()
+                now += Duration.ofSeconds(10); answers(); look()
+                // An old answer is good for 11 minutes.
+                if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
+                asksFor(name, then)
+                if (then != null) rule.onNodeWithContentDescription("Now, 1 waiting").assertExists()
+            }
+            inApp(restarted = true) {
+                asksFor("$name, restarted", then)
+                connected = true; pumpSays = true; answers(); look()
+                asksFor("$name, then on", null)
+            }
+            again()
+        }
+    }
+
+    /** With the service not running, as without the phone's Bluetooth permission, nothing else would look. */
+    @Test
+    fun `the app opened again shows the round at once, with no service`() {
+        eaten()
+        endRounds(); field(TuningRounds::class.java, "instance").set(null, null)
+        inApp {
+            rule.waitUntil("asked", 10_000) { ShadowLooper.idleMainLooper(); CarbRatioRound.of(app).state.round != null }
+            assertEquals(1, shown("Turn Control-IQ on"))
+        }
+    }
+
+    /** Control-IQ may be off: nothing that cannot be read takes the round off Now, or keeps it from its last step. */
+    @Test
+    fun `with the readings or the boluses not readable, it is on Now after a restart, asks for no bolus, and still ends`() {
+        val fails = mapOf("readings" to { on: Boolean -> feedFails = on }, "boluses" to { on: Boolean -> bolusesFail = on })
+        for ((what, fail) in fails) for ((step, to) in steps) {
+            val name = "$step, no $what"
+            val (says, go) = to
+            go()
+            fail(true)
+            inApp(restarted = true) {
+                asksFor(name, if (step == "step 3") "Waiting for steady glucose" else says)
+                did(ratio::end)
+                now += Duration.ofSeconds(10); answers(); look()
+                asksFor("$name, X", if (step == "step 1") null else "Turn Control-IQ on")
+            }
+            fail(false)
+            again()
+        }
+        eaten(); rang(); feedFails = true
+        levels()
+        assertEquals("Turn Control-IQ on", card!!.says); assertTrue(rang())
+        fetch()
+        assertFalse("not worked out from readings it does not have", report!!.ready)
+        feedFails = false; look()
+        assertTrue(report!!.ready)
+    }
+
+    @Test
+    fun `with no service it looks again when a look could not read all`() {
+        asked(); newProcess(); answers(); feedFails = true
+        fun minute() { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(1)); repeat(100) { ShadowLooper.idleMainLooper(); Thread.sleep(2) } }
+        val following = CoroutineScope(Dispatchers.Main).launch { ratio.followOnScreen() }
+        try {
+            minute()
+            assertEquals("Waiting for steady glucose", card!!.says)
+            feedFails = false; minute()
+            assertEquals("Bolus and eat 20 g", card!!.says)
+        } finally {
+            following.cancel()
+        }
     }
 
     /** Another day from nothing. */

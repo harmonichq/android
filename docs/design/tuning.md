@@ -121,7 +121,7 @@ Now is one fixed slot, locked in [`now.md`](now.md), which wins about Now. The r
 - **The report** is a thing of its own, after the round: the line "Carb-rise test · Report" under step 5, with a ring while the pump's history is awaited, then "Check report" and New, and Counted or Spoiled once answered. With two things in the slot a tap on it opens the report and does not swap. Left alone, it stands in full.
 - **"15 g logged" and Undo** take the line's row, as "Pre-bolus ended" does.
 - **No suggested bolus** stands beside a round.
-- **Every kind of round** takes this place by these rules, with its own name, steps and words. Overnight basal's waiting step has "3 of 6 h · Drift +6 mg/dL" under its bar, and "3 of 6 h" on the line. (#223)
+- **Every kind of round** takes this place by these rules, with its own name, steps and words. Overnight basal's waiting step has "3 of 6 h · Drift +6 mg/dL" under its bar, and "3 of 6 h" on the line. (#223) Carb ratio's have "12 of 30 min", and "1 of 3 h · Change +22 mg/dL". (#224)
 - **Large text:** the step's words stay on one line and grow only as far as they fit. The name is cut short first, never the step or its minutes.
 - **What is not known stands in the way of Start** as Bolus No data, Carbs needed No data and Last carbs No data; a running bolus as Bolus running. A test with no carb ratio to be had is Spoiled, No carb ratio. (After an independent review.)
 - **While another round runs or its report is not answered,** Start is dark.

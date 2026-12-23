@@ -432,6 +432,7 @@ class CarbRiseTest internal constructor(
         SpoiledBy.NOT_LEVEL -> "Not level" to round.ending!!.at
         SpoiledBy.NO_READING -> "No reading" to round.ending!!.at
         SpoiledBy.NO_CARB_RATIO -> "No carb ratio" to null
+        SpoiledBy.TEMPORARY_BASAL, SpoiledBy.BASAL_STOPPED, SpoiledBy.NOT_STEADY, SpoiledBy.NO_CORRECTION_FACTOR, SpoiledBy.BOLUS_CANCELED, SpoiledBy.BOLUS_EXTENDED, SpoiledBy.PRE_BOLUS, SpoiledBy.BASAL_CHANGED, SpoiledBy.SMALL_DROP -> error("of other rounds")
     }
 
     /** What a round that counts gives: how far one gram raised glucose. That times the carb ratio programmed then, kept with it, is the correction factor (ADR 228). */
@@ -674,7 +675,7 @@ class CarbRiseTest internal constructor(
         /** The process's one. It looks by itself too, so that Now has the round whatever keeps CommService from running. */
         @Synchronized
         fun of(context: Context): CarbRiseTest = instance ?: context.applicationContext.let { app ->
-            CarbRiseTest(app, TuningRounds.of(app), ControlIqWatch.of(app), sources(app), { OvernightBasalRound.of(app).let { !it.state.startable || it.pausesBoluses } }, Instant::now)
+            CarbRiseTest(app, TuningRounds.of(app), ControlIqWatch.of(app), sources(app), { anotherRound(app, RoundKind.CARB_RISE_TEST) }, Instant::now)
         }.also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
 
         /** The app's own. */

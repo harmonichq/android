@@ -70,8 +70,11 @@ interface SlotRound {
     val hasDone: Boolean get() = false
     val logging: Boolean get() = false
 
-    /** Until its last step: X ends it, and so do a bolus and carbs. */
+    /** Until its last step: X ends it, and so do carbs and, but for one it asks for, a bolus. */
     val running: Boolean
+
+    /** A bolus given now ends it. A pre-bolus always does while it is [running]. */
+    val bolusEnds: Boolean get() = running
 
     val controlIq: ControlIq
 

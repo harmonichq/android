@@ -19,15 +19,20 @@ enum class RoundKind { CARB_RISE_TEST, OVERNIGHT_BASAL, OVERNIGHT_CORRECTION, CA
  */
 enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON, WEARER, FINISHED }
 
-/** Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records, or never said that a bolus was over. [OTHER_CARBS] is the wearer's own word at the end. [NO_CARB_RATIO] is a rise with no carb ratio to make a correction factor of. [NOT_LEVEL] and [NO_READING] are a round that finished with glucose still moving, or with too few readings to tell. */
-enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED, OTHER_CARBS, NOT_LEVEL, NO_READING, NO_CARB_RATIO }
-
 /**
- * What else spoils an overnight round, or a carb ratio's. [TEMPORARY_BASAL] and [BASAL_STOPPED] are the pump giving another basal than the one measured,
+ * Why a round does not count. For [ENDED_TOO_SOON], [Ending.by] says what ended it; for [HISTORY_MISSING], the pump did not give all of its records, or never said that a bolus was over. [OTHER_CARBS] is the wearer's own word at the end. [NO_CARB_RATIO] is a rise with no carb ratio to make a correction factor of. [NOT_LEVEL] and [NO_READING] are a round that finished with glucose still moving, or with too few readings to tell.
+ *
+ * The rest are of an overnight round or a carb ratio's. [TEMPORARY_BASAL] and [BASAL_STOPPED] are the pump giving another basal than the one measured,
  * at any time since Start. [NOT_STEADY] is glucose that went up and down with no one direction or, for a carb ratio, that was moving as he bolused.
  * [NO_CORRECTION_FACTOR] is a drift, or a change, with nothing to make a rate or units of. [BOLUS_CANCELED] and [BOLUS_EXTENDED] are of a round's own bolus: not all of it was given, or not all at once. [PRE_BOLUS] is one he sent since Start.
  * [BASAL_CHANGED] and [SMALL_DROP] are an overnight correction's: the basal programmed was another than the Test nights measured, or glucose fell too little for the insulin to be the one thing at work.
  */
+enum class SpoiledBy {
+    ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED, OTHER_CARBS, NOT_LEVEL, NO_READING, NO_CARB_RATIO,
+    TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR, BOLUS_CANCELED, BOLUS_EXTENDED, PRE_BOLUS, BASAL_CHANGED, SMALL_DROP,
+}
+
+/** The names [OvernightCorrectionRound] has for its reasons (#225), until it uses [SpoiledBy]'s: each is kept, and read, as that. */
 enum class NightSpoiledBy { TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR, BOLUS_CANCELED, BOLUS_EXTENDED, PRE_BOLUS, BASAL_CHANGED, SMALL_DROP }
 
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
@@ -39,7 +44,11 @@ enum class ReadingUnit { MGDL_PER_UNIT, MGDL_PER_GRAM, GRAMS_PER_UNIT, MGDL_PER_
 sealed interface Verdict {
     data object Counted : Verdict
     data class Spoiled(val by: SpoiledBy) : Verdict
-    data class NightSpoiled(val by: NightSpoiledBy) : Verdict
+
+    companion object {
+        /** As [NightSpoiledBy] says. */
+        @Suppress("FunctionName") fun NightSpoiled(by: NightSpoiledBy) = Spoiled(SpoiledBy.valueOf(by.name))
+    }
 }
 
 data class Ending(val by: EndedBy, val at: Instant)
@@ -158,11 +167,7 @@ internal class TuningFile(private val file: File) {
             }
             BACK_ON -> round { it.copy(controlIqBackOn = o.time("t")) }
             JUDGED -> {
-                val verdict = when {
-                    o.has("spoiledBy") -> Verdict.Spoiled(SpoiledBy.valueOf(o.getString("spoiledBy")))
-                    o.has("nightSpoiledBy") -> Verdict.NightSpoiled(NightSpoiledBy.valueOf(o.getString("nightSpoiledBy")))
-                    else -> Verdict.Counted
-                }
+                val verdict = spoiled(o) ?: Verdict.Counted
                 val found = o.getJSONArray("readings").objects().map { reading(it) }
                 round { it.copy(verdict = verdict) }.copy(readings = readings + found)
             }
@@ -197,7 +202,11 @@ internal class TuningFile(private val file: File) {
 
         /** The verdict and its readings are one line, so neither is ever there without the other. */
         fun judged(id: String, at: Instant, verdict: Verdict, readings: List<Reading>) = line(JUDGED, id).put("t", at.toEpochMilli())
-            .putOpt("spoiledBy", (verdict as? Verdict.Spoiled)?.by?.name).putOpt("nightSpoiledBy", (verdict as? Verdict.NightSpoiled)?.by?.name).put("readings", JSONArray(readings.map(::reading)))
+            .putOpt("spoiledBy", (verdict as? Verdict.Spoiled)?.by?.name).put("readings", JSONArray(readings.map(::reading)))
+
+        /** The verdict in [o] when it is a spoiled one. Some reasons were once written under a name of their own. */
+        fun spoiled(o: JSONObject): Verdict.Spoiled? =
+            listOf("spoiledBy", "nightSpoiledBy").firstOrNull(o::has)?.let { Verdict.Spoiled(SpoiledBy.valueOf(o.getString(it))) }
 
         fun reading(r: Reading) = line(READING, r.id).put("source", r.source.name).put("setting", r.setting.name).put("value", r.value)
             .put("unit", r.unit.name).put("weight", r.weight).put("t", r.at.toEpochMilli()).putOpt("roundId", r.roundId).put("counted", r.counted)

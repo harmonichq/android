@@ -132,6 +132,7 @@ class HarmonicShellInAppTest {
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
                 toTuning()
+                rule.onNodeWithText("Correction factor").performClick()
                 rule.onNodeWithText("Start test").performScrollTo().performClick()
                 rule.waitUntil("nothing in the way: ${test.state}", 10_000) { ShadowLooper.idleMainLooper(); test.state.check == StartCheck(0.0, null) }
                 rule.onNodeWithText("Start").performClick()

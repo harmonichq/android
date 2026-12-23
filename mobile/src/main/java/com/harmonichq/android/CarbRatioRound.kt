@@ -127,6 +127,12 @@ class CarbRatioRound internal constructor(
         merge(ticks, outside.round.app.feed.changes.map { }, rounds.record.map { }, HarmonicData.writes.map { }, said.receiveAsFlow()).conflate().collect { attempt { look() } }
     }
 
+    /** What [follow] does, with no service: [lookOnScreen]. */
+    internal suspend fun followOnScreen() = lookOnScreen(HarmonicData.onScreen, held = { test != null }) {
+        var read = false
+        attempt { read = looked() } && read
+    }
+
     private val said = Channel<Unit>(Channel.CONFLATED)
 
     /** Every pump message, on the pump thread, after [ControlIqWatch] and [TuningRounds] have had it. */
@@ -135,7 +141,10 @@ class CarbRatioRound internal constructor(
     }
 
     /** Works out where the round is now, and shows it. */
-    suspend fun look() = lock.withLock { step(); show() }
+    suspend fun look() { looked() }
+
+    /** [look], and whether it could read all it goes by. */
+    private suspend fun looked(): Boolean = lock.withLock { step().also { show() } }
 
     // What he does
 
@@ -199,11 +208,14 @@ class CarbRatioRound internal constructor(
         scope.launch { attempt { lock.withLock { what(); step(); show() } } }
     }
 
-    private suspend fun attempt(what: suspend () -> Unit) = try {
+    /** Whether it could. */
+    private suspend fun attempt(what: suspend () -> Unit): Boolean = try {
         what()
+        true
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         Timber.e(e, "CarbRatioRound: not looked at")
+        false
     }
 
     // Starting
@@ -222,17 +234,22 @@ class CarbRatioRound internal constructor(
     /** What the last look saw, for [show]. */
     private var points = emptyList<CarbRise.Point>()
 
-    /** Moves the round on as far as it goes now. */
-    private suspend fun step() {
+    /**
+     * Moves the round on as far as it goes now, and says whether it could read all it goes by. What it could not is read at a later look: the round
+     * is shown and ends all the same, for Control-IQ may be off. What is not known is not safe, so it does not ask for a bolus meanwhile.
+     */
+    private suspend fun step(): Boolean {
         val now = clock()
-        if (test?.let { it.offAt == null && it.going == null && it.roundId == null } == true) waitForOff(now)
+        var read = true
+        if (test?.let { it.offAt == null && it.going == null && it.roundId == null } == true) read = attempt { waitForOff(now) }
         fun off() = test?.takeIf { it.offAt != null && it.going == null && it.ended == null }
         off()?.let { t ->
-            points = withContext(Dispatchers.IO) { outside.round.app.feed.since(t.offAt!!.toEpochMilli()) }.map(::point)
-            if (t.roundId == null) waitForBolus(t, now)
+            read = attempt { points = withContext(Dispatchers.IO) { outside.round.app.feed.since(t.offAt!!.toEpochMilli()) }.map(::point) }
+            if (t.roundId == null) read = attempt { waitForBolus(t, now) } && read
         }
-        off()?.takeIf { it.roundId != null }?.let { bolused(it, now) }
-        val t = test ?: return
+        off()?.takeIf { !read && it.roundId == null && it.asking }?.let { keep(it.copy(askedUntil = now, waitingSince = now)) }
+        off()?.takeIf { it.roundId != null }?.let { bolused(it, now, read) }
+        val t = test ?: return read
         val round = round()
         when {
             t.going != null -> keep(t.going.next(controlIq.status(), now, anotherRound())?.let { t.copy(going = it) })
@@ -241,6 +258,7 @@ class CarbRatioRound internal constructor(
                 if (on && (t.answered || round?.verdict != null)) keep(null) else keep(t.copy(backOn = on))
             }
         }
+        return read
     }
 
     /** Step 1. */
@@ -304,8 +322,8 @@ class CarbRatioRound internal constructor(
         return newest.at + CarbRise.GAP < now || (newest.mgdl ?: Double.MAX_VALUE) < LOW_UNDER || CarbRise.isFalling(points)
     }
 
-    /** From its own bolus on: ends the round three hours later, or at once when that bolus is none to measure by, and works out what it came to once it is settled. */
-    private suspend fun bolused(t: Test, now: Instant) {
+    /** From its own bolus on: ends the round three hours later, or at once when that bolus is none to measure by, and works out what it came to once it is settled, with its readings [read]. */
+    private suspend fun bolused(t: Test, now: Instant, read: Boolean) {
         // Its record was lost with the phone's power: nothing can say what became of it, and Control-IQ is still off.
         val at = round() ?: return ends(t, "No history", now)
         val until = at.startedAt + CarbRatio.MEASURED_AFTER
@@ -320,7 +338,7 @@ class CarbRatioRound internal constructor(
         if (now >= until && !at.settled && (round()!!.ending == null || round()!!.ending!!.at > until)) rounds.finish(at.id, until)
         val round = round()!!
         if (!t.ate && round.ending == null && CarbRise.riseBegan(points.filter { it.at >= round.startedAt }) != null) keep(test!!.copy(ate = true))
-        if (round.settled && t.found == null) attempt { keep(test!!.copy(found = withContext(Dispatchers.IO) { found(t, round) })) }
+        if (round.settled && t.found == null && read) attempt { keep(test!!.copy(found = withContext(Dispatchers.IO) { found(t, round) })) }
     }
 
     private suspend fun own(round: Round) = rounds.boluses(round.since).firstOrNull { it.id == round.bolus }
@@ -332,12 +350,11 @@ class CarbRatioRound internal constructor(
 
     private suspend fun found(t: Test, round: Round): Found {
         fun spoiled(by: SpoiledBy) = Found(spoiled = Verdict.Spoiled(by))
-        fun spoiled(by: NightSpoiledBy) = Found(spoiled = Verdict.NightSpoiled(by))
         val bolus = own(round)
         when {
-            outside.preBolus(t.startedAt, round.ending!!.at) -> return spoiled(NightSpoiledBy.PRE_BOLUS)
-            bolus?.canceled == true -> return spoiled(NightSpoiledBy.BOLUS_CANCELED)
-            bolus?.extended == true -> return spoiled(NightSpoiledBy.BOLUS_EXTENDED)
+            outside.preBolus(t.startedAt, round.ending!!.at) -> return spoiled(SpoiledBy.PRE_BOLUS)
+            bolus?.canceled == true -> return spoiled(SpoiledBy.BOLUS_CANCELED)
+            bolus?.extended == true -> return spoiled(SpoiledBy.BOLUS_EXTENDED)
             bolus?.grams != null && bolus.grams != round.grams -> return spoiled(SpoiledBy.OTHER_CARBS)
             round.ending.by != EndedBy.FINISHED -> return spoiled(SpoiledBy.ENDED_TOO_SOON)
             !round.unconfirmed.isNullOrEmpty() || controlIq.gaps(t.offAt!!).any { it.from < round.startedAt } -> return spoiled(SpoiledBy.CONTROL_IQ_UNCONFIRMED)
@@ -351,11 +368,11 @@ class CarbRatioRound internal constructor(
         OvernightBasal.spoiledBy(basal, t.startedAt, t.offAt)?.let { return Found(spoiled = it) }
         val level = when (val o = CarbRatio.outcome(points, round.startedAt)) {
             is CarbRatio.Outcome.Level -> o
-            CarbRatio.Outcome.NotSteady -> return spoiled(NightSpoiledBy.NOT_STEADY)
+            CarbRatio.Outcome.NotSteady -> return spoiled(SpoiledBy.NOT_STEADY)
             CarbRatio.Outcome.NotLevel -> return spoiled(SpoiledBy.NOT_LEVEL)
             CarbRatio.Outcome.NoReading -> return spoiled(SpoiledBy.NO_READING)
         }
-        val factor = outside.round.correctionFactor(round.startedAt) ?: return spoiled(NightSpoiledBy.NO_CORRECTION_FACTOR)
+        val factor = outside.round.correctionFactor(round.startedAt) ?: return spoiled(SpoiledBy.NO_CORRECTION_FACTOR)
         val delivered = bolus.delivered
         val units = CarbRatio.units(delivered, level.change, factor) ?: return spoiled(SpoiledBy.NOT_LEVEL)
         val grams = round.grams!!.toDouble()
@@ -373,12 +390,12 @@ class CarbRatioRound internal constructor(
         if (round?.ending == null || t.going != null) return null
         // The pump's history is still to be read.
         val found = t.found ?: return CarbRatioReport(ready = false)
-        val spoiled = found.spoiled ?: round.verdict?.takeIf { it != Verdict.Counted }
+        val spoiled = found.spoiled ?: round.verdict as? Verdict.Spoiled
         val step = if (t.ate || round.ending.by == EndedBy.FINISHED) RoundStep.Level else RoundStep.Eat
         return CarbRatioReport(
             ready = true,
             measured = found.reading?.let { CarbRatio.reading(it, outside.round.pumpClock().zone, it.correctionFactor) },
-            spoiled = spoiled?.let { v -> reason(round, v, carbs = OTHER_CARBS, eaten = OTHER_CARBS).let { (why, at) -> Spoiled(why, at?.toEpochMilli(), step) } },
+            spoiled = spoiled?.let { v -> reason(round, v.by, carbs = OTHER_CARBS, eaten = OTHER_CARBS).let { (why, at) -> Spoiled(why, at?.toEpochMilli(), step) } },
             shown = t.reportShown,
             answered = round.verdict != null,
         )
@@ -554,16 +571,15 @@ class CarbRatioRound internal constructor(
 
         private var instance: CarbRatioRound? = null
 
-        /** The process's one. */
+        /** The process's one. It looks by itself too, so that Now has the round whatever keeps CommService from running. */
         @Synchronized
         fun of(context: Context): CarbRatioRound = instance ?: context.applicationContext.let { app ->
             CarbRatioRound(app, TuningRounds.of(app), ControlIqWatch.of(app), sources(app), Instant::now)
-        }.also { instance = it }
+        }.also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
 
         /** The app's own. */
         internal fun sources(app: Context) = Sources(
-            RoundSources.of(app) { CarbRiseTest.of(app).let { !it.state.startable || it.pausesBoluses } || OvernightBasalRound.of(app).let { !it.state.startable || it.pausesBoluses } ||
-                OvernightCorrectionRound.of(app).let { !it.state.startable || it.pausesBoluses } },
+            RoundSources.of(app) { anotherRound(app, RoundKind.CARB_RATIO) },
             preBolus = { from, until -> PreBolusRecord.read(app).any { it.kind == PreBolusRecord.START && it.t in from.toEpochMilli()..until.toEpochMilli() } },
         )
     }
