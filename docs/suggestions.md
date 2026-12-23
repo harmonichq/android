@@ -125,7 +125,7 @@ runs them while CommService runs.
   suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
   still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
 - Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
-  notification alone, and ends a live one; both are still worked out, for the Forecast row on Now (#166).
+  notification alone, and ends a live one; both are still worked out, for Lowest on Now's chart (#166).
 - Nothing is worked out while the pump is not connected, a bolus is requested and
   not yet delivered (on the phone, the watch or the pump itself), a bolus started while the
   pump was asked, the pump did not answer about its last bolus or whether one is running,
@@ -134,7 +134,7 @@ runs them while CommService runs.
 - There is no bolus without the pump's own On board asked for at this reading. Carbs needed does not use it (#214). There is
   neither while the forecast is not warmed up: about 7.5 hours after a gap of over three hours in the readings. When Carbs needed
   cannot be worked out, for this or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
-- The Forecast row and page read No answer, with the cause, when the readings or the history could not be read, or
+- Lowest on Now's chart reads No answer, and the Forecast page No answer with the cause, when the readings or the history could not be read, or
   Carbs needed or the forecast could not be worked out. Unchanged glucose, a jump and the other refusals of `ForecastSuggestion` are No bolus.
 - An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
   they stand on, or once the pump is not connected. The screen drops an old one at once. The notifications go

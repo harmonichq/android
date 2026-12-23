@@ -80,14 +80,14 @@ data class PumpStatus(
     val onBoard: Double? = null,
     /** The basal rate, in units per hour. */
     val basal: Double? = null,
-    val lastBolus: LastBolus? = null,
+    val lastBolus: DeliveredBolus? = null,
 ) {
     /** The Devices tab's "!" badge: an alert is up, or the pump is not connected. */
     val needsAttention get() = alerts.isNotEmpty() || !connected
 }
 
-/** The pump's last bolus: what it delivered, in thousandths of a unit, and when it ended (epoch milliseconds). */
-data class LastBolus(val milliunits: Long, val timeMs: Long)
+/** A bolus the pump delivered: its number for it, how much, in thousandths of a unit, and when it ended (epoch milliseconds). */
+data class DeliveredBolus(val id: Int, val milliunits: Long, val timeMs: Long)
 
 /** An alert or alarm the pump has up, named as the pump names it, and when the app first saw it. */
 data class PumpAlert(val name: String, val seen: Instant)

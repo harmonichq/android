@@ -122,7 +122,7 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * section's Connection opens Pair sensor, which returns to Devices once paired and stops the pairing
  * when left by Back. Devices tells every age by Now's clock.
  *
- * [now] feeds Now with [pump], and its Bolus and Log carbs panels, which slide up over the tabs too.
+ * [now] feeds Now with [pump], and its panels, which slide up over the tabs too.
  * Now's reading and its "Pump not connected" each switch to the Devices tab, so Back returns to Now.
  * Its Forecast row, and the suggestion's and Carbs needed's cards, open the Forecast page.
  *
@@ -341,7 +341,7 @@ fun HarmonicApp(
                     if (tab != null && !wide) BottomBar(selected = tab, badges = shown, onSelect = onSelect)
                 }
             }
-            NowPanelHost(panels, now)
+            NowPanelHost(panels, now, onForecast = { navController.navigate(FORECAST) })
             RoundPanelHost(roundPanels, rounds, now, pump, onStarted = { navController.selectTab(Tab.Now) })
             DayHost(dayScreen, day)
         }

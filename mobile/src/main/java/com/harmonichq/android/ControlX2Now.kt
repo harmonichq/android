@@ -33,6 +33,7 @@ import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.ui.now.Suggestion
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.DataStore
@@ -92,9 +93,9 @@ class ControlX2Now(
             history.asFlow().collectLatest { items ->
                 val (boluses, basal) = withContext(Dispatchers.IO) {
                     val logs = items.mapNotNull { runCatching { it.parse() }.getOrNull() }
-                    logs.mapNotNull(::bolusTimeMs) to basal(logs)
+                    boluses(logs) to basal(logs)
                 }
-                state = state.copy(bolusTimesMs = boluses, basal = basal)
+                state = state.copy(boluses = boluses, basal = basal)
             }
         }
         scope.launch {
@@ -183,6 +184,7 @@ class ControlX2Now(
             bolusJustGiven = used?.bolusWait == true,
             quiet = s.sleep && boluses,
             line = line?.map { it.roundToInt() },
+            checked = !s.rejected && (f as? ForecastAnswer.None)?.stop !in UNUSABLE && s.carbs !is CarbsAnswer.NoAnswer,
         )
     }
 
@@ -328,7 +330,10 @@ class ControlX2Now(
         refresh()
     }
 
-    private fun bolusTimeMs(log: HistoryLog): Long? = log.takeIf { it is BolusDeliveryHistoryLog && it.deliveredTotal > 0 }?.let(::timeMs)
+    /** Each once: of two records of one bolus, the latest. */
+    private fun boluses(logs: List<HistoryLog>): List<DeliveredBolus> =
+        logs.filterIsInstance<BolusDeliveryHistoryLog>().filter { it.deliveredTotal > 0 }.map { DeliveredBolus(it.bolusID, it.deliveredTotal.toLong(), timeMs(it)) }
+            .groupBy { it.id }.values.map { records -> records.maxBy { it.timeMs } }
 
     /**
      * The rates the pump ran, from the one running a day ago. It records one every five minutes: this keeps a step
@@ -361,6 +366,8 @@ class ControlX2Now(
         const val DAY_MS = 24 * 60 * 60_000L
         /** Harmonic's answers kept for the compare step: enough for the openings of one bolus. */
         private const val KEEP_ANSWERS = 8
+        /** The stops that say the reading itself could not be used: the rest are about a bolus. */
+        private val UNUSABLE = setOf(ForecastAnswer.Stop.SENSOR_ERROR, ForecastAnswer.Stop.READING_AGE, ForecastAnswer.Stop.GLUCOSE_UNCHANGED, ForecastAnswer.Stop.READING_REJECTED)
         /** What Now reads of the pump's history, and enough of it for a day's chart: basal every five minutes, and the boluses, automatic ones included. */
         val HISTORY = listOf(BolusDeliveryHistoryLog::class.java, BasalDeliveryHistoryLog::class.java)
         const val HISTORY_ITEMS = 400

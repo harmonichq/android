@@ -35,7 +35,7 @@ object LockedNow {
         val ahead = (1..24).map { j -> (if (j <= 10) last + (lowest - last) * sin(PI * j / 20) else lowest + 20 * ((j - 10) / 14.0).pow(1.5)).roundToInt() }
         return inRange().copy(
             readings = readings(line, last, trend),
-            bolusTimesMs = listOf(NOW_MS - 135 * MINUTE, NOW_MS - 40 * MINUTE),
+            boluses = listOf(delivered(135, 2_100), delivered(40, 3_150)),
             forecastOnChart = true,
             forecast = noBolus().copy(bloodSugar = last, lowest = lowest, lowestInMinutes = 50, carbsOnBoard = carbsOnBoard, line = ahead),
             carbsOnBoard = CarbsOnBoard(carbsOnBoard, NOW_MS - 3 * MINUTE),
@@ -52,9 +52,18 @@ object LockedNow {
     val suggested = now(risingLine, 196, Trend.FORTY_FIVE_UP, lowest = 164, carbsOnBoard = 34).copy(suggestion = suggested())
     val suggestedPump = connected(onBoard = 0.80)
 
+    // lock-d.png's boluses.
+    val bolusesTogether = quiet.copy(boluses = listOf(145 to 2_100L, 137 to 600L, 125 to 400L, 23 to 300L, 17 to 300L, 11 to 300L, 4 to 300L).map { (ago, amount) -> delivered(ago, amount) })
+    val bolusesTogetherPump = pump.copy(lastBolus = delivered(4, 300))
+    val suggestedBolusesTogether = suggested.copy(boluses = bolusesTogether.boluses)
+
     // lock-b.png's two phones without a round.
     val preBolus = quiet.copy(preBolus = PreBolus("p1", NOW_MS - 18 * MINUTE, 450, 80, 88), forecast = ForecastNow.Working)
     val bolusGoingOut = quiet.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true), forecast = ForecastNow.Paused(ForecastNow.Cause.BolusRunning))
+
+    // slot4.png, with a pre-bolus and a bolus where it draws a round.
+    val two = carbsNeeded.copy(preBolus = preBolus.preBolus)
+    val three = two.copy(bolus = bolusGoingOut.bolus)
 
     // lock-c.png
     val noReading = quiet.copy(

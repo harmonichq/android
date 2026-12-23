@@ -12,7 +12,7 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.Quote
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
-import com.harmonichq.ui.pump.LastBolus
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.Made
 import kotlinx.coroutines.CompletableDeferred
 import java.time.LocalDateTime
@@ -192,13 +192,16 @@ fun pending(sentMinAgo: Int = 15) = PreBolus("p1", NOW_MS - sentMinAgo * 60_000L
 /** The design's suggestion: 0.30 U, Lowest 164 with 0.90 U still needed. */
 fun suggested(hundredths: Int = 30) = Suggestion("s1", hundredths, lowest = 164, stillNeeded = 90)
 
+/** A bolus the pump ended [minAgo] minutes ago, numbered by that. */
+fun delivered(minAgo: Int, milliunits: Long) = DeliveredBolus(minAgo, milliunits, NOW_MS - minAgo * 60_000L)
+
 /** The design's Now: 142 and rising, with Bolus allowed. */
 fun inRange() = NowState(
     nowMs = NOW_MS,
     zone = ZoneId.of("UTC"),
     readings = day(142),
     bolusAllowed = true,
-    bolusTimesMs = listOf(NOW_MS - 40 * 60_000L, NOW_MS - 150 * 60_000L, NOW_MS - 7 * 3_600_000L),
+    boluses = listOf(delivered(40, 3_150), delivered(150, 2_100), delivered(7 * 60, 4_000)),
     basal = basalSteps(),
     forecast = noBolus(),
 )
@@ -218,7 +221,7 @@ val opensForecast = SemanticsMatcher("opens the Forecast page") { it.config.getO
 /** The design's pump: connected, 2.45 U on board after 3.15 U 40 minutes ago, 0.85 U/h. */
 fun connected(onBoard: Double? = 2.45) = Made.connected.copy(
     onBoard = onBoard,
-    lastBolus = LastBolus(3_150, NOW_MS - 40 * 60_000L),
+    lastBolus = delivered(40, 3_150),
     basal = 0.85,
 )
 
@@ -229,7 +232,7 @@ fun carbsNeeded(grams: Int = 15) = CarbsNeeded("n1", grams, lowest = 58, lowInMi
 fun noBolus() = ForecastNow.Answer(
     ranMs = NOW_MS - 3 * 60_000L, readingMs = NOW_MS - 3 * 60_000L, lowest = 104, lowestInMinutes = 120, stillNeeded = 0, bolusInsulinActing = 70,
     carbsOnBoard = 12, bloodSugar = 142, target = 100, correctionFactor = 40,
-    line = curve(142, 104),
+    line = curve(142, 104), checked = true,
 )
 
 /** That answer with [suggested]'s 0.30 U, at 188: (164 - 100) / 40 - 0.70 = 0.90 U still needed. */

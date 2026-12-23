@@ -2,7 +2,7 @@ package com.harmonichq.ui.now
 
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
-import com.harmonichq.ui.pump.LastBolus
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.PumpStatus
 
 /**
@@ -29,6 +29,7 @@ class RealMoment(
     private val line: List<Int>,
 ) {
     private val at = NOW_MS - 3 * 60_000L
+    private val lastBolus = DeliveredBolus(bolusMinutesAgo.last(), lastBolusMilliunits, at - bolusMinutesAgo.last() * 60_000L)
 
     /** The readings, the last one three minutes ago. */
     fun glucose(): List<GlucoseReading> = readings.mapIndexedNotNull { i, g ->
@@ -43,7 +44,8 @@ class RealMoment(
             zone = java.time.ZoneId.of("UTC"),
             readings = glucose(),
             bolusAllowed = true,
-            bolusTimesMs = bolusMinutesAgo.map { at - it * 60_000L },
+            // Only the last one's amount is known.
+            boluses = bolusMinutesAgo.dropLast(1).map { DeliveredBolus(it, 1_000, at - it * 60_000L) } + lastBolus,
             suggestion = if (suggested > 0) Suggestion("s1", suggested, lowest, stillNeeded) else null,
             carbsNeeded = if (carbsNeeded > 0) CarbsNeeded("n1", carbsNeeded, lowest, lowInMinutes) else null,
             forecastOnChart = true,
@@ -51,14 +53,14 @@ class RealMoment(
                 ranMs = at, readingMs = at, suggested = suggested, carbsNeeded = carbsNeeded, lowInMinutes = lowInMinutes,
                 lowest = lowest, lowestInMinutes = 5 * (line.indexOf(lowest) + 1), stillNeeded = stillNeeded,
                 bolusInsulinActing = bolusInsulinActing, carbsOnBoard = carbsOnBoard, bloodSugar = readings.last()!!,
-                target = target, correctionFactor = correctionFactor, line = line,
+                target = target, correctionFactor = correctionFactor, line = line, checked = true,
             ),
         )
     }
 
     /** The pump at this moment: its On board, its last bolus and its basal rate. */
     fun pump(): PumpStatus = connected(onBoard).copy(
-        lastBolus = LastBolus(lastBolusMilliunits, at - bolusMinutesAgo.last() * 60_000L),
+        lastBolus = lastBolus,
         basal = basal,
     )
 

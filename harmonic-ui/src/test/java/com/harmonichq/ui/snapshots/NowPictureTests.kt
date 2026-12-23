@@ -7,7 +7,6 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,16 +31,19 @@ import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
+import com.harmonichq.ui.now.delivered
 import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.now.lastRead
 import com.harmonichq.ui.now.pending
-import com.harmonichq.ui.pump.LastBolus
 import com.harmonichq.ui.now.suggested
 import com.harmonichq.ui.now.carbsNeeded
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
 import kotlinx.coroutines.CompletableDeferred
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,6 +82,29 @@ class NowPictureTests {
         LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs <= NOW_MS - 150 * 60_000L } + listOf(BasalStep(NOW_MS - 150 * 60_000L, null), BasalStep(NOW_MS - 30 * 60_000L, 1.4), BasalStep(NOW_MS - 3 * 60_000L, 1.4))), LockedNow.pump,
     )
     @Test @Config(qualifiers = LOCKED) fun lock_quietBasalStopped() = now(LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs < NOW_MS - 60 * 60_000L }), LockedNow.pump)
+    // lock-d.png's boluses, minutes apart: one mark each time, and at 24 hours.
+    @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump)
+    @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether24h() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump) { rule.onNodeWithText("24h").performClick() }
+    @Test @Config(qualifiers = LOCKED) fun lock_suggestedBolusesTogether() = now(LockedNow.suggestedBolusesTogether, LockedNow.suggestedPump.copy(lastBolus = LockedNow.bolusesTogetherPump.lastBolus))
+    // slot4.png: two, swapped, three, and the list; and a line for a bolus with no answer.
+    @Test @Config(qualifiers = LOCKED) fun lock_two() = now(LockedNow.two, LockedNow.carbsNeededPump)
+    @Test @Config(qualifiers = LOCKED) fun lock_twoSwapped() = now(LockedNow.two, LockedNow.carbsNeededPump) { rule.onNodeWithText("4.50 U").performClick() }
+    @Test @Config(qualifiers = LOCKED) fun lock_three() = now(LockedNow.three, LockedNow.carbsNeededPump, delivering = true)
+    @Test @Config(qualifiers = LOCKED) fun lock_threeList() = now(LockedNow.three, LockedNow.carbsNeededPump, delivering = true) {
+        rule.onNodeWithText("2 more").performClick()
+        rule.mainClock.advanceTimeBy(600)
+    }
+    @Test @Config(qualifiers = LOCKED) fun lock_twoNoAnswer() = now(LockedNow.carbsNeeded.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.NO_ANSWER, running = false)), LockedNow.carbsNeededPump)
+    // The phone's larger text sizes: every figure and button in the slot stays whole.
+    @Test @Config(qualifiers = LOCKED) fun large_twoSwapped115() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.15f) { rule.onNodeWithText("4.50 U").performClick() }
+    @Test @Config(qualifiers = LOCKED) fun large_twoSwapped130() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.3f) { rule.onNodeWithText("4.50 U").performClick() }
+    @Test @Config(qualifiers = LOCKED) fun large_two130() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.3f)
+    @Test @Config(qualifiers = LOCKED) fun large_suggested130() = now(LockedNow.suggested, LockedNow.suggestedPump, fontScale = 1.3f)
+    @Test @Config(qualifiers = LOCKED) fun large_bolusGoingOut130() = now(LockedNow.bolusGoingOut, LockedNow.pump, delivering = true, fontScale = 1.3f)
+    @Test @Config(qualifiers = LOCKED) fun large_threeList130() = now(LockedNow.three, LockedNow.carbsNeededPump, delivering = true, fontScale = 1.3f) {
+        rule.onNodeWithText("2 more").performClick()
+        rule.mainClock.advanceTimeBy(600)
+    }
     // The quiet screen at 24 hours, and Lowest at the right edge where it is low and the card is up.
     @Test @Config(qualifiers = LOCKED) fun lock_quiet24h() = now(LockedNow.quiet, LockedNow.pump) { rule.onNodeWithText("24h").performClick() }
     @Test @Config(qualifiers = LOCKED) fun lock_carbsNeededForecastOff() = now(LockedNow.carbsNeeded.copy(forecastOnChart = false), LockedNow.carbsNeededPump)
@@ -141,13 +166,6 @@ class NowPictureTests {
     @Test fun now_carbsNeeded() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded()))
     /** Two at once: Carbs needed over a bolus going out. */
     @Test fun now_carbsNeededBolusRunning() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded(), bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true)), delivering = true)
-    /** Three at once: Carbs needed, a pre-bolus and its own bolus going out. The chart keeps enough to read, and the card scrolls. */
-    @Test fun now_threeParts() = now(threeParts(), delivering = true)
-    @Test fun now_threePartsScrolled() = now(threeParts(), delivering = true) {
-        rule.onNodeWithText("Pre-bolus").performTouchInput { swipeUp(startY = centerY, endY = centerY - 400) }
-        rule.mainClock.advanceTimeBy(500)
-    }
-    private fun threeParts() = LockedNow.carbsNeeded.copy(preBolus = pending(sentMinAgo = 0), bolus = CurrentBolus("p1", 308, 0, Outcome.SENT, running = true))
     @Test fun carbsNeeded_log() = now(inRange().copy(readings = day(96, Trend.FORTY_FIVE_DOWN), carbsNeeded = carbsNeeded())) { rule.onNodeWithText("Log").performClick() }
 
     // Bolus.
@@ -244,7 +262,10 @@ class NowPictureTests {
     @Test fun prebolus_bolusRunning() = now(inRange().copy(preBolus = pending(sentMinAgo = 0), bolus = CurrentBolus("p1", 308, 0, Outcome.SENT, running = true)), pumpHigh, delivering = true)
     @Test fun prebolus_ended() = now(pendingNow(), pumpPending) { rule.onNodeWithContentDescription("End pre-bolus").performClick() }
     /** The bar stands clear of Carbs needed. */
-    @Test fun prebolus_endedCarbsNeeded() = now(pendingNow().copy(carbsNeeded = carbsNeeded()), pumpPending) { rule.onNodeWithContentDescription("End pre-bolus").performClick() }
+    @Test fun prebolus_endedCarbsNeeded() = now(pendingNow().copy(carbsNeeded = carbsNeeded()), pumpPending) {
+        rule.onNodeWithText("3.08 U").performClick()
+        rule.onNodeWithContentDescription("End pre-bolus").performClick()
+    }
     @Test fun prebolus_finishRecap() = now(pendingNow(), pumpPending) { link ->
         link.onBoard = 3.40
         rule.onNodeWithText("Finish").performClick()
@@ -254,9 +275,9 @@ class NowPictureTests {
     }
 
     /** 142 at the meal, the pre-bolus sent 15 minutes ago. */
-    private fun pendingNow() = inRange().copy(preBolus = pending(), bolusTimesMs = listOf(NOW_MS - 15 * 60_000L, NOW_MS - 150 * 60_000L, NOW_MS - 7 * 3_600_000L))
+    private fun pendingNow() = inRange().copy(preBolus = pending(), boluses = listOf(delivered(15, 3_080), delivered(150, 2_100), delivered(7 * 60, 4_000)))
     /** The pre-bolus's 3.08 U given 15 minutes ago: 3.40 U on board. */
-    private val pumpPending = connected(onBoard = 3.40).copy(lastBolus = LastBolus(3_080, NOW_MS - 15 * 60_000L))
+    private val pumpPending = connected(onBoard = 3.40).copy(lastBolus = delivered(15, 3_080))
 
     private fun preBolus() {
         rule.onNodeWithText("Bolus").performClick()
@@ -319,10 +340,12 @@ class NowPictureTests {
      * not. Its reading is the button to Devices, as in the app. With a bolus [delivering], the clock is
      * stopped where the bar shows its line.
      */
-    private fun now(state: NowState, pump: PumpStatus = connected(), delivering: Boolean = false, act: (FakeNow) -> Unit = {}) {
+    private fun now(state: NowState, pump: PumpStatus = connected(), delivering: Boolean = false, fontScale: Float = 1f, act: (FakeNow) -> Unit = {}) {
         val link = FakeNow(state)
         if (delivering) rule.mainClock.autoAdvance = false
-        rule.setContent { HarmonicApp(pump = FakePump(pump), now = link) }
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = FakePump(pump), now = link) }
+        }
         if (delivering) rule.mainClock.advanceTimeBy(700)
         act(link)
         // A request still with the pump: move on until its ring shows an arc.
