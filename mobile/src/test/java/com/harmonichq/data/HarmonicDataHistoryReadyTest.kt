@@ -70,6 +70,8 @@ class HarmonicDataHistoryReadyTest {
         mockk<Runnable>() // before the first database: mockk could not attach to this JVM after one
         BadHistory.newProcess()
         fails = false
+        repairFails = false
+        repairs = 0
         holding = null
         store(1..10)
         fetch(10)
@@ -225,6 +227,31 @@ class HarmonicDataHistoryReadyTest {
         }
     }
 
+    /** Issue #170: boluses that lost their carbs get them back once, when all of the pump's history could be read. */
+    @Test
+    fun bolusesAreRepairedOnceAndOnlyFromWholeHistory() {
+        runBlocking {
+            listOf(64, 65, 66, 20).forEachIndexed { i, type ->
+                val seq = 11L + i
+                repo.insert(HistoryLogItem(seq, SID, type, ByteArray(26).also { it[0] = type.toByte() }, timeOf(seq), LocalDateTime.now()))
+            }
+        }
+        BadHistory.newProcess()
+        java.io.File(bad.file.path + ".whole").delete()
+        sync()
+        assertEquals("history is not whole", 0, repairs)
+
+        fetch(14)
+        repairFails = true
+        sync()
+        assertEquals(1, repairs)
+        repairFails = false
+        sync()
+        assertEquals("tried again after it failed", 2, repairs)
+        sync()
+        assertEquals("done once", 2, repairs)
+    }
+
     @Implements(Python::class)
     class FakePython {
         @Implementation fun getModule(name: String): PyObject = pyObject()
@@ -243,6 +270,10 @@ class HarmonicDataHistoryReadyTest {
                 holding?.let { reached.countDown(); it.await() }
                 if (fails) error("made-up failure")
             }
+            if (name == "repair_boluses") {
+                repairs++
+                if (repairFails) error("made-up failure")
+            }
             return pyObject()
         }
         @Implementation fun toInt() = 1
@@ -254,6 +285,8 @@ class HarmonicDataHistoryReadyTest {
         @Volatile var holding: CountDownLatch? = null
         val reached = CountDownLatch(1)
         @Volatile var fails = false
+        @Volatile var repairs = 0
+        @Volatile var repairFails = false
 
         fun pyObject(): PyObject = ReflectionHelpers.callConstructor(PyObject::class.java, ClassParameter.from(Long::class.javaPrimitiveType, 1L))
     }

@@ -124,6 +124,43 @@ class PumpHistory(Folder):
         self.assertEqual(set(written.values()), {0})
         self.assertEqual(rows(store, "SELECT seq_num, carbs, carb_ratio FROM bolus_events"), [(505, 45.0, 9.0)])
 
+    def bolus(self, seq, bolus_id, wall, carbs):
+        """A bolus's four records: its requests at ``seq`` to ``seq + 2``, its completion after them."""
+        return [
+            event("LidBolusRequestedMsg1", seq, wall, bolusId=bolus_id, carbAmount=carbs, bg=142, iob=0.5,
+                  carbRatioRaw=9000),
+            event("LidBolusRequestedMsg2", seq + 1, wall, bolusId=bolus_id, optionsRaw=1, standardPercent=100,
+                  duration=0, isf=40, targetBg=110, userOverrideRaw=0, declinedCorrectionRaw=0, selectedIobRaw=1),
+            event("LidBolusRequestedMsg3", seq + 2, wall, bolusId=bolus_id, foodBolusSize=5.0,
+                  correctionBolusSize=0.0, totalBolusSize=5.0),
+            event("LidBolusCompleted", seq + 3, wall, bolusId=bolus_id, completionStatusRaw=3,
+                  insulinDelivered=5.0, insulinRequested=5.0),
+        ]
+
+    def test_a_bolus_that_lost_its_requests_gets_them_back_and_no_other_changes(self):
+        store = self.path("phone.sqlite")
+        lost = self.bolus(601, 81, "2026-12-01 08:07:00", 45)
+        part = self.bolus(611, 82, "2026-12-01 12:00:00", 30)
+        whole = self.bolus(621, 83, "2026-12-01 18:00:00", 60)
+        gone = self.bolus(631, 84, "2026-12-01 20:00:00", 20)
+        unknown = self.bolus(641, 85, "2026-12-01 22:00:00", 10)
+        columns = ("seq_num, t, insulin, carbs, bg, bolus_options, correction_insulin, food_insulin, pump_iob, "
+                   "isf, target_bg, carb_ratio")
+        everything = f"SELECT {columns} FROM bolus_events ORDER BY seq_num"
+        feed.record_pump_history(store, TZ, json.dumps(lost + part + whole + gone))
+        before = rows(store, everything)
+        # Rebuilt without their requests, as the sync did (#170): two of them wholly, one without its first.
+        feed.record_pump_history(store, TZ, json.dumps(lost[3:] + part[1:] + gone[3:]))
+        damaged = rows(store, everything)
+        self.assertEqual([r[3] for r in damaged], [None, None, 60.0, None])
+
+        # The phone no longer has the requests of one, and never stored another.
+        moved = [dict(r, pumpTimeSec=r["pumpTimeSec"] + 60) for r in whole]
+        given = json.dumps(lost + part + moved + gone[1:] + unknown)
+        self.assertEqual(feed.repair_boluses(store, TZ, given), 2)
+        self.assertEqual(rows(store, everything), before[:3] + damaged[3:])
+        self.assertEqual(feed.repair_boluses(store, TZ, given), 0)
+
     def test_a_deliverys_length_comes_from_the_instants_not_the_wall_clock(self):
         # Clocks go back at 02:00: the pump's 01:55 and its second 01:00 are five minutes apart.
         store = self.path("phone.sqlite")
