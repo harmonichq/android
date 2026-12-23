@@ -44,6 +44,7 @@ internal const val TEST_NIGHTS = "Test nights"
 internal const val EVERYDAY_NIGHTS = "Everyday nights"
 internal const val EVERYDAY_MEALS = "Everyday meals"
 internal const val RATIO_TESTS = "Tests"
+const val CARB_RISE_TESTS = "Carb-rise tests"
 
 /**
  * What was measured over some [hours], or all of the setting's: the [measured] value, or values where the
@@ -185,6 +186,18 @@ private fun SettingTuning.withTestNights(nights: List<TuningReading>, parts: Lis
     val measured = each.map { it.value }
     return copy(whole = whole.copy(measured = measured, range = rangeOf(measured, each, decimals), sources = sources), evidence = counted(nights.size + kept.size, "night"))
 }
+
+/** Whether the overnight basal is known to hold, which an overnight correction needs: [NotTested] until two Test nights in a row say so, and [OutsideRange] while the pump has any rate in the night outside what was measured. */
+enum class BasalHeld { Known, NotTested, OutsideRange }
+
+fun basalHeld(insights: InsightsModel?, state: TuningState): BasalHeld {
+    if (!state.nightsHold) return BasalHeld.NotTested
+    val night = tuning(insights, state).first { it.setting == Setting.OvernightBasal }.whole
+    return if (night.range != null && night.programmed.isNotEmpty() && night.programmed.all(night.range::includes)) BasalHeld.Known else BasalHeld.OutsideRange
+}
+
+/** The correction factor with [estimate] as its range, for a report's before and after. */
+internal fun withFactor(state: TuningState, estimate: Estimate?): SettingTuning = tuning(null, state.copy(correctionFactor = estimate)).first { it.setting == Setting.CorrectionFactor }
 
 /** Carb ratio's range before [test] and, with it counted, after, for its report. */
 internal fun withRatioTest(insights: InsightsModel?, state: TuningState, test: TuningReading?): Pair<SettingTuning, SettingTuning> {

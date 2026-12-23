@@ -35,14 +35,14 @@ import com.harmonichq.ui.theme.HarmonicType
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-// What the panels of the overnight basal round and the carb ratio round have in common.
+// What the panels of the overnight basal round and the carb ratio round have in common, and the overnight correction round's.
 
 /**
  * A start panel's last row and its Start: On board, or what stands in the way by [check]. While the panel is [open], [look] looks at that again every few
- * seconds: glucose, the pump and what he ate can change meanwhile. [start] starts the round, and [onStarted] follows when it did.
+ * seconds: glucose, the pump and what he ate can change meanwhile. [start] starts the round, and [onStarted] follows when it did. [last] is a row of the kind's own under that.
  */
 @Composable
-internal fun ColumnScope.StartButton(open: Boolean, check: StartCheck?, startable: Boolean, pump: PumpLink, look: suspend () -> Unit, start: suspend () -> Boolean, onStarted: () -> Unit) {
+internal fun ColumnScope.StartButton(open: Boolean, check: StartCheck?, startable: Boolean, pump: PumpLink, look: suspend () -> Unit, start: suspend () -> Boolean, last: @Composable () -> Unit = {}, onStarted: () -> Unit) {
     val scope = rememberCoroutineScope()
     var starting by remember { mutableStateOf(false) }
     LaunchedEffect(open) {
@@ -56,6 +56,7 @@ internal fun ColumnScope.StartButton(open: Boolean, check: StartCheck?, startabl
     val inTheWay = check?.inTheWay
     if (inTheWay != null) Line(inTheWay.label, HarmonicColors.Amber) { Value(inTheWay.value, HarmonicColors.Amber) }
     else Line("On board") { Value(check?.onBoard?.let(::onBoardText).orEmpty()) }
+    last()
     HarmonicButton(
         "Start",
         onClick = {

@@ -1,0 +1,148 @@
+package com.harmonichq.ui.tuning
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.ui.insights.BasalHeld
+import com.harmonichq.ui.insights.BedtimeSwitch
+import com.harmonichq.ui.insights.FakeInsights
+import com.harmonichq.ui.insights.FakeTuning
+import com.harmonichq.ui.insights.InsightsModel
+import com.harmonichq.ui.insights.Made
+import com.harmonichq.ui.insights.RoundStart
+import com.harmonichq.ui.insights.Setting
+import com.harmonichq.ui.insights.SettingPage
+import com.harmonichq.ui.insights.basalHeld
+import com.harmonichq.ui.theme.HarmonicTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** The overnight correction's panels and its switch, with made-up values. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-xhdpi")
+class CorrectionPanelsTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+    private val panels = CorrectionPanels()
+
+    private fun text(s: String) = rule.onNodeWithText(s, substring = false)
+    private fun shows(s: String) = rule.onAllNodesWithText(s).fetchSemanticsNodes().isNotEmpty()
+
+    @Test
+    fun `Start is dark until nothing stands in the way and the pump's low alert is on`() {
+        val correction = FakeCorrection()
+        var started = 0
+        rule.setContent { CorrectionWired(correction, panels) { started++ } }
+        rule.runOnIdle { panels.openStart() }
+        text("Pump, under 70").assertExists(); text("Start").assertIsEnabled()
+        for (alert in listOf(LowAlert.Off, LowAlert.Unknown)) {
+            correction.state = correction.state.copy(lowAlert = alert)
+            text(alert.words).assertExists(); text("Start").assertIsNotEnabled()
+        }
+        correction.state = CorrectionState(lowAlert = LowAlert.On(75), check = StartCheck(0.1, InTheWay("Overnight basal", "Outside range")))
+        text("Outside range").assertExists(); text("Pump, under 75").assertExists(); text("Start").assertIsNotEnabled()
+        correction.state = CorrectionState(lowAlert = LowAlert.On(70), check = StartCheck(0.1, null))
+        text("Start").performClick(); rule.waitForIdle()
+        assertEquals(listOf("start"), correction.asked)
+        assertEquals(1, started)
+        assertFalse(correction.state.startable)
+    }
+
+    @Test
+    fun `the report counts on his No, and Yes spoils it`() {
+        val correction = FakeCorrection(CorrectionState(round = correctionOn(), report = countedCorrection()))
+        rule.setContent { CorrectionWired(correction, panels) }
+        rule.runOnIdle { panels.openReport(correction.state) }
+        text("Done").assertIsNotEnabled()
+        assertFalse(shows("Counted"))
+        text("Yes").performClick()
+        text("Spoiled").assertExists(); assertTrue(rule.onAllNodesWithText("Carbs eaten").fetchSemanticsNodes().size == 2)
+        text("No").performClick()
+        text("Counted").assertExists(); text("Turn Control-IQ on").assertExists()
+        text("Done").performScrollTo().performClick()
+        assertEquals(listOf("save false"), correction.asked)
+    }
+
+    @Test
+    fun `a spoiled one asks nothing`() {
+        val correction = FakeCorrection(CorrectionState(report = spoiledCorrection()))
+        rule.setContent { CorrectionWired(correction, panels) }
+        rule.runOnIdle { panels.openReport(correction.state) }
+        text("Spoiled").assertExists(); text("3 of 4").assertExists()
+        assertFalse(shows("Carbs eaten")); assertFalse(shows("Turn Control-IQ on"))
+        text("Done").performClick()
+        assertEquals(listOf("save null"), correction.asked)
+    }
+
+    @Test
+    fun `the switch is not on Correction factor's page unless it is passed, and is dark until the basal has been tested`() {
+        val correction = FakeCorrection()
+        var held = BasalHeld.NotTested
+        fun switch() = correction.bedtimeSwitch(held)
+        assertFalse(switch().enabled); assertEquals(listOf("Overnight correction", "After 2 test nights"), switch().under)
+        held = BasalHeld.OutsideRange
+        assertTrue(switch().enabled); assertEquals(listOf("Overnight correction", "Overnight basal outside range"), switch().under)
+        held = BasalHeld.Known
+        assertTrue(switch().enabled); assertEquals(listOf("Overnight correction"), switch().under)
+        rule.setContent { CorrectionPage(switch()) }
+        text("Ask to test at bedtime").performScrollTo().performClick()
+        assertEquals(listOf("ask true"), correction.asked)
+        held = BasalHeld.NotTested
+        assertTrue("one that is on can be turned off", switch().enabled)
+    }
+
+    @Test
+    fun `without the switch the page has only its test by day`() {
+        rule.setContent { CorrectionPage(null) }
+        text("Fast carbs").assertExists()
+        assertFalse(shows("Ask to test at bedtime"))
+    }
+
+    @Test
+    fun `the overnight basal is held by two nights, and every rate inside the range`() {
+        val model = InsightsModel.of(Made.severalMoves)
+        val held = Made.everySource.copy(testNights = Made.testNights(0.85, 0.85), nightsHold = true)
+        fun at(rate: Double) = basalHeld(model, held.copy(programmed = listOf(Made.lockProfile.first().copy(startMinutes = 0, basalMilliunits = (rate * 1000).toInt()))))
+        assertEquals(BasalHeld.Known, at(0.85))
+        assertEquals(BasalHeld.OutsideRange, at(1.6))
+        assertEquals(BasalHeld.OutsideRange, at(0.3))
+        assertEquals(BasalHeld.NotTested, basalHeld(model, held.copy(nightsHold = false)))
+        assertEquals("with no range at all", BasalHeld.OutsideRange, basalHeld(null, held.copy(testNights = emptyList())))
+        assertEquals("with no profile read", BasalHeld.OutsideRange, basalHeld(model, held.copy(programmed = emptyList())))
+    }
+
+    @Test
+    fun `the words of each step`() {
+        fun CorrectionNow.words() = listOf(title, says, progress)
+        assertEquals(listOf("Overnight correction · Step 1 of 4", "Bolus the correction", null), correctionBolus().words())
+        assertEquals(listOf("Overnight correction · Step 2 of 4", "Turn Control-IQ off", null), correctionOff().words())
+        assertEquals(listOf("Overnight correction · Step 3 of 4", "Waiting for morning", "3 of 7 h · Drop 74 mg/dL"), correctionMorning().words())
+        assertEquals(listOf("Overnight correction · Step 4 of 4", "Turn Control-IQ on", null), correctionOn().words())
+        assertEquals("0 of 7 h", correctionMorning().copy(hours = 0 to 7, drop = null).progress)
+        assertEquals("0 of 7 h · Drop −4 mg/dL", correctionMorning().copy(hours = 0 to 7, drop = -4).progress)
+        assertEquals(listOf(true, true, false, true), listOf(correctionBolus(), correctionOff(), correctionMorning(), correctionOn()).map { it.asks })
+        assertNull(correctionBolus().warning)
+        assertFalse("the offer waits for nothing", CorrectionState(offered = true).waiting)
+    }
+}
+
+/** Correction factor's page with its test by day, and [switch]. */
+@androidx.compose.runtime.Composable
+fun CorrectionPage(switch: BedtimeSwitch?) = HarmonicTheme {
+    SettingPage(
+        Setting.CorrectionFactor, null, FakeInsights(Made.severalMoves), FakeTuning(Made.everySource), mapOf(Setting.CorrectionFactor to RoundStart(true) {}),
+        bedtime = null, onSource = { _, _ -> }, onBack = {}, correction = switch,
+    )
+}

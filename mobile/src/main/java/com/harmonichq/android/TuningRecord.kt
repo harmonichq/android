@@ -23,11 +23,12 @@ enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON,
 enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED, OTHER_CARBS, NOT_LEVEL, NO_READING, NO_CARB_RATIO }
 
 /**
- * What else spoils an overnight basal round, or a carb ratio's. [TEMPORARY_BASAL] and [BASAL_STOPPED] are the pump giving another basal than the one measured,
+ * What else spoils an overnight round, or a carb ratio's. [TEMPORARY_BASAL] and [BASAL_STOPPED] are the pump giving another basal than the one measured,
  * at any time since Start. [NOT_STEADY] is glucose that went up and down with no one direction or, for a carb ratio, that was moving as he bolused.
  * [NO_CORRECTION_FACTOR] is a drift, or a change, with nothing to make a rate or units of. [BOLUS_CANCELED] and [BOLUS_EXTENDED] are of a round's own bolus: not all of it was given, or not all at once. [PRE_BOLUS] is one he sent since Start.
+ * [BASAL_CHANGED] and [SMALL_DROP] are an overnight correction's: the basal programmed was another than the Test nights measured, or glucose fell too little for the insulin to be the one thing at work.
  */
-enum class NightSpoiledBy { TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR, BOLUS_CANCELED, BOLUS_EXTENDED, PRE_BOLUS }
+enum class NightSpoiledBy { TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR, BOLUS_CANCELED, BOLUS_EXTENDED, PRE_BOLUS, BASAL_CHANGED, SMALL_DROP }
 
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
 
@@ -65,7 +66,7 @@ data class Round(
     val controlIqBackOn: Instant? = null,
     /** A bolus or carbs from here on end it too: before [startedAt] when he was told so while the round still waited for Control-IQ to go off. */
     val since: Instant = startedAt,
-    /** The round's own bolus, by the pump's number for it: it began at [startedAt]. Null for a kind that has none. */
+    /** The round's own bolus, by the pump's number for it: it began at [startedAt], or before it for an overnight correction. Null for a kind that has none. */
     val bolus: Int? = null,
     /** The carbs it asked him to eat with that. */
     val grams: Int? = null,

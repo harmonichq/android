@@ -45,6 +45,8 @@ interface TuningLink {
  * [testNights] are the counted overnight basal rounds, each with the rate that would have held. Tuning puts them with the engine's everyday nights,
  * and [ratioTests], the counted carb ratio rounds, each with the ratio that would have ended level, with its everyday meals.
  *
+ * [nightsHold] is whether the two latest of [testNights] each had a small drift, at the rates programmed now.
+ *
  * [snoozes] and [done] are what he has said of any suggestion here, by its subject: until when, and those that
  * wait for the pump's settings to be read again. [fastCarbs] is the grams a carb-rise test's start panel opens on, and [ratioCarbs] a carb ratio round's.
  */
@@ -60,10 +62,11 @@ data class TuningState(
     val testNights: List<TuningReading> = emptyList(),
     val ratioTests: List<TuningReading> = emptyList(),
     val ratioCarbs: Int = FAST_CARBS.last(),
+    val nightsHold: Boolean = false,
 )
 
 /** Start test on a setting: [open] opens its test's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */
 class RoundStart(val enabled: Boolean, val open: () -> Unit)
 
-/** Ask to test at bedtime, his switch on a setting's page: [on], and what a tap makes it. */
-class BedtimeSwitch(val on: Boolean, val onChange: (Boolean) -> Unit)
+/** Ask to test at bedtime, his switch on a setting's page: [on], and what a tap makes it, with [under] it each a line. Dark while not [enabled]. */
+class BedtimeSwitch(val on: Boolean, val onChange: (Boolean) -> Unit, val under: List<String> = emptyList(), val enabled: Boolean = true)

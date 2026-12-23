@@ -1,0 +1,98 @@
+package com.harmonichq.ui.snapshots
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.ui.insights.BasalHeld
+import com.harmonichq.ui.theme.HarmonicColors
+import com.harmonichq.ui.theme.HarmonicTheme
+import com.harmonichq.ui.tuning.CorrectionPage
+import com.harmonichq.ui.tuning.CorrectionPanels
+import com.harmonichq.ui.tuning.CorrectionReport
+import com.harmonichq.ui.tuning.CorrectionState
+import com.harmonichq.ui.tuning.CorrectionWired
+import com.harmonichq.ui.tuning.FakeCorrection
+import com.harmonichq.ui.tuning.InTheWay
+import com.harmonichq.ui.tuning.LowAlert
+import com.harmonichq.ui.tuning.StartCheck
+import com.harmonichq.ui.tuning.bedtimeSwitch
+import com.harmonichq.ui.tuning.correctionOn
+import com.harmonichq.ui.tuning.countedCorrection
+import com.harmonichq.ui.tuning.spoiledCorrection
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * The overnight correction round (#225) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its switch on Correction factor's page, its
+ * start panel and its report. Its card on Now is not built. Every value is made up.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
+class CorrectionPictureTests {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+    private val panels = CorrectionPanels()
+
+    @Test fun correction_page() = page(BasalHeld.Known)
+    @Test fun correction_pageNotTested() = page(BasalHeld.NotTested)
+    @Test fun correction_pageOutside() = page(BasalHeld.OutsideRange)
+
+    @Test fun correction_start() = start(LowAlert.On(70))
+    @Test fun correction_startAlertOff() = start(LowAlert.Off)
+    @Test fun correction_startBlocked() = start(LowAlert.Unknown, InTheWay("Overnight basal", "Outside range"))
+
+    @Test fun correction_report() = report(countedCorrection())
+    @Test fun correction_reportCounted() = report(countedCorrection()) { rule.onNodeWithText("No").performClick() }
+    @Test fun correction_reportCarbs() = report(countedCorrection()) { rule.onNodeWithText("Yes").performClick() }
+    @Test fun correction_reportSpoiled() = report(spoiledCorrection(), on = true)
+
+    @Test fun correction_largeStart() { large(); start(LowAlert.Off) }
+    @Test fun correction_largeReport() { large(); report(countedCorrection()) { rule.onNodeWithText("No").performScrollTo().performClick() } }
+    @Test fun correction_largePage() { large(); page(BasalHeld.NotTested) }
+
+    private fun large() = RuntimeEnvironment.setFontScale(1.6f)
+
+    private fun page(basal: BasalHeld) {
+        val switch = FakeCorrection().bedtimeSwitch(basal)
+        rule.setContent { HarmonicTheme { Box(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) { CorrectionPage(switch) } } }
+        rule.onNodeWithText("Ask to test at bedtime").performScrollTo()
+        take()
+    }
+
+    private fun start(lowAlert: LowAlert, inTheWay: InTheWay? = null) {
+        rule.setContent { CorrectionWired(FakeCorrection(CorrectionState(lowAlert = lowAlert, check = StartCheck(0.1, inTheWay))), panels) }
+        rule.runOnIdle { panels.openStart() }
+        take()
+    }
+
+    private fun report(report: CorrectionReport, on: Boolean = false, act: () -> Unit = {}) {
+        val state = CorrectionState(round = correctionOn().takeIf { !on }, report = report)
+        rule.setContent { CorrectionWired(FakeCorrection(state), panels) }
+        rule.runOnIdle { panels.openReport(state) }
+        act()
+        take()
+    }
+
+    private fun take() {
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1_000)
+        val name = Throwable().stackTrace.first { it.className == javaClass.name && it.methodName.contains('_') }.methodName
+        val path = "src/test/snapshots/roborazzi/CorrectionPictureTests/$name.png"
+        File(path).parentFile?.mkdirs()
+        rule.picture(path)
+    }
+}

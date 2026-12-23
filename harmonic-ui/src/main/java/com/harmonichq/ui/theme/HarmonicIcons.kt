@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
  * 24 grid with round 1.7 strokes. Tint them with `Icon(tint = ...)`.
  */
 object HarmonicIcons {
+    val Warning = line("M12 4L2.8 19.5h18.4zM12 10v4.5M12 17v.2")
     val Now = line("M3 13h4l3-8 4 14 3-6h4")
     val Day = line("M6 5h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM4 10h16M9 3v4M15 3v4")
     val Insights = line("M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z")

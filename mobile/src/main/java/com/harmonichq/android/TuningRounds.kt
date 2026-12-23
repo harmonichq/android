@@ -119,8 +119,8 @@ class TuningRounds internal constructor(
         }
     }
 
-    /** Starts a round now. Control-IQ has to be off by the pump's own word. A bolus or carbs since [since] that only come to light later end it too. */
-    suspend fun start(kind: RoundKind, since: Instant? = null): Start = changing {
+    /** Starts a round now. Control-IQ has to be off by the pump's own word. A bolus or carbs since [since] that only come to light later end it too, but for [bolus], its own, by the pump's number for it. */
+    suspend fun start(kind: RoundKind, since: Instant? = null, bolus: Int? = null): Start = changing {
         look()
         val now = clock() // Before Control-IQ is read, so that a change after that is a change in the round.
         if (current.value.running != null) Start.Refused.ALREADY_RUNNING
@@ -128,7 +128,7 @@ class TuningRounds internal constructor(
             ControlIqWatch.State.ON -> Start.Refused.CONTROL_IQ_ON
             ControlIqWatch.State.UNKNOWN -> Start.Refused.CONTROL_IQ_UNKNOWN
             ControlIqWatch.State.OFF -> {
-                add(TuningFile.started(UUID.randomUUID().toString(), kind, now, minOf(since ?: now, now)))
+                add(TuningFile.started(UUID.randomUUID().toString(), kind, now, minOf(since ?: now, now), bolus))
                 Start.Started(current.value.rounds.last())
             }
         }
@@ -152,6 +152,9 @@ class TuningRounds internal constructor(
         val seen = seenDelivering?.takeIf { (id, e) -> e.by == EndedBy.BOLUS && e.at >= since && kept.none { it.id == id } }
         (kept + listOfNotNull(seen?.let { (id, e) -> GivenBolus(id, e.at) })).map { if (it.id == seenOver) it.copy(over = true) else it }.sortedBy { it.at }
     }
+
+    /** What Control-IQ gave by itself since [since]: each bolus that began then, with the units it came to. Throws when the pump's history cannot be read. */
+    suspend fun automatic(since: Instant): List<Pair<Instant, Double>> = changing { History(since, clock()).automatic() }
 
     /** When carbs were last logged, by hand or on the watch, since [since], with an amount or without; null for never. Throws when a log cannot be read. */
     suspend fun lastCarbs(since: Instant): Instant? = carbs(since).maxOrNull()
@@ -416,6 +419,11 @@ class TuningRounds internal constructor(
                 GivenBolus(id, began.date.at, grams[id], over[id]?.insulinRequested?.toDouble(), over[id]?.insulinDelivered?.toDouble(), all.any { it.bolus!!.requestedLater > 0 }, over = id in over || all.any { it.bolus!!.bolusDeliveryStatusId != STARTED })
             }
         }
+
+        /** Those Control-IQ gave, by when each began, with its units. */
+        fun automatic(): List<Pair<Instant, Double>> = records.filter { it.bolus != null }.groupBy { it.bolus!!.bolusID }.values
+            .filter { all -> all.first().date.at >= from && by(all.first().bolus!!.bolusSource) == EndedBy.AUTOMATIC_BOLUS }
+            .map { all -> all.first().date.at to all.maxOf { it.bolus!!.deliveredTotal } / 1000.0 }
 
         /** For each bolus begun with no record that it is over, from then until the next bolus: some of it may have been given. */
         fun unfinished(): List<Stretch> {

@@ -99,6 +99,10 @@
         <receiver
             android:name="com.harmonichq.android.CarbRatioRound$Actions"
             android:exported="false" />
+        <!-- Harmonic (#225): Dismiss from the overnight correction's notifications, and its alarm. -->
+        <receiver
+            android:name="com.harmonichq.android.OvernightCorrectionRound$Actions"
+            android:exported="false" />
         <receiver
             android:name=".BolusNotificationBroadcastReceiver"
             android:exported="false">
