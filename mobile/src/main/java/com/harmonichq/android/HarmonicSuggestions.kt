@@ -135,7 +135,7 @@ object HarmonicSuggestions {
         val carbsNeeded: (SuggestionInputs) -> CarbsAnswer = CarbsRequired::at,
         val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
         /** A tuning round runs, and no bolus is suggested (#221). Carbs needed goes on. */
-        val roundRuns: (Context) -> Boolean = { CarbRiseTest.of(it).pausesBoluses || OvernightBasalRound.of(it).pausesBoluses },
+        val roundRuns: (Context) -> Boolean = ::roundPausesBoluses,
     )
 
     private var outside = Sources()

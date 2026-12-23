@@ -62,6 +62,11 @@ class FakeTuning(state: TuningState = Made.rounds()) : TuningLink {
         writes += "fast carbs $grams"
         state = state.copy(fastCarbs = grams)
     }
+
+    override fun ratioCarbs(grams: Int) {
+        writes += "ratio carbs $grams"
+        state = state.copy(ratioCarbs = grams)
+    }
 }
 
 /**
@@ -140,6 +145,9 @@ object Made {
 
     /** A night of which 4 AM on asks for [move]. */
     private fun night(move: BasalSlot) = agreeing.take(8) + (8..14).map { move.copy(slot = it) }
+
+    /** Carb ratio rounds in December at 2:40 PM, a day apart: 20 g each, from 118 to 131. */
+    fun ratioTests(vararg ratios: Double) = ratios.mapIndexed { i, ratio -> TuningReading(LocalDateTime.of(2026, 12, 3 + i, 14, 40), ratio, 20.0, 118.0, 131.0) }
 
     /** One carb ratio all day, from 34 meals: 9.6 in 8.6 to 10.6, which holds the programmed 10.0. */
     private val ratioAgrees = IcBlock(0, 0, 1440, listOf(10.0), 10.0, assertsMove = false, Estimate(9.6, 8.6, 10.6), meals(List(34) { 7.9 + it * 0.1 }))

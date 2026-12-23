@@ -154,15 +154,15 @@ class OvernightBasalRoundTest {
         val own = OvernightBasalRound.sources(app)
         night = OvernightBasalRound(
             app, rounds, controlIq, pump,
-            OvernightBasalRound.Sources(
+            OvernightBasalRound.Sources(RoundSources(
                 CarbRiseTest.Sources(
                     feed, { connected }, { bolusUnderWay }, { carbsAsked }, { false }, { onBoard },
                     history = { SuggestionInputs(it, emptyList(), emptyList(), emptyList(), eaten, PumpProfile(listOf(ProfileSegment(0, 0.85, 40.0, 10.0, 110.0))), SuggestionLimits(10.0)) },
                     carbRatio = { null }, endSuggestion = { suggestionsEnded++ }, estimate = { null },
                 ),
-                pumpClock = { HarmonicData.pumpClock(app) }, onScreen = onScreen, preBolusPending = { preBolus }, delivered = { delivered }, otherRound = { otherRound },
-                basal = { from, until -> if (basalFails) error("made up") else own.basal(from, until) }, correctionFactor = { correctionFactor },
-            ),
+                pumpClock = { HarmonicData.pumpClock(app) }, preBolusPending = { preBolus }, otherRound = { otherRound },
+                basal = { from, until -> if (basalFails) error("made up") else own.round.basal(from, until) }, correctionFactor = { correctionFactor },
+            ), onScreen, { delivered }),
         ) { now }
         field(OvernightBasalRound::class.java, "instance").set(null, night)
     }

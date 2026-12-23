@@ -96,6 +96,9 @@ import com.harmonichq.ui.tandemsource.TandemSourcePage
 import com.harmonichq.ui.tandemsource.settingsState as tandemSourceState
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicTheme
+import com.harmonichq.ui.tuning.CarbRatioLink
+import com.harmonichq.ui.tuning.CarbRatioPanelHost
+import com.harmonichq.ui.tuning.CarbRatioPanels
 import com.harmonichq.ui.tuning.OvernightLink
 import com.harmonichq.ui.tuning.OvernightPanelHost
 import com.harmonichq.ui.tuning.OvernightPanels
@@ -152,8 +155,11 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * start panel and report, which [roundPanels] opens over everything.
  *
  * [overnight] feeds the overnight basal round (#223) the same way, with its panels in [overnightPanels]; one round runs at a time, so each darkens
- * the other's Start. Its switch, Ask to test at bedtime, is on Overnight basal's page once [askAtBedtime]: without it no round is ever offered.
- * From either round's last step until the pump says Control-IQ is on, Bolus says what it is.
+ * the others' Start. Its switch, Ask to test at bedtime, is on Overnight basal's page once [askAtBedtime]: without it no round is ever offered.
+ *
+ * [carbRatio] feeds the carb ratio round (#224) the same way, with its panels in [carbRatioPanels]. Start test is on Carb ratio's card and page
+ * once [startsCarbRatio]: without it nothing starts one.
+ * From any round's last step until the pump says Control-IQ is on, Bolus says what it is.
  *
  * [overview] feeds Overview with the engine's answers for each window.
  *
@@ -188,6 +194,9 @@ fun HarmonicApp(
     overnight: OvernightLink = OvernightLink.None,
     overnightPanels: OvernightPanels = remember { OvernightPanels() },
     askAtBedtime: Boolean = false,
+    carbRatio: CarbRatioLink = CarbRatioLink.None,
+    carbRatioPanels: CarbRatioPanels = remember { CarbRatioPanels() },
+    startsCarbRatio: Boolean = false,
     settings: () -> SettingsStatus = { SettingsStatus() },
     onProblemReport: () -> Unit = {},
     onTab: (Tab?) -> Unit = {},
@@ -219,7 +228,7 @@ fun HarmonicApp(
         val pumpShown = if (pump.status.needsAttention) badges + (Tab.Devices to Badge.Alert) else badges - Tab.Devices
         val questions = day.state.prompts.count { it.answer == null }
         val dayShown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
-        val shown = if (rounds.state.waiting || overnight.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
+        val shown = if (rounds.state.waiting || overnight.state.waiting || carbRatio.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
         val panels = remember(now, pump, rounds) { NowPanels.of(now, pump, rounds) }
         Box(Modifier.fillMaxSize()) {
@@ -353,15 +362,21 @@ fun HarmonicApp(
                             page(WATCHED) {
                                 WatchedChangePage(insights, onBack = { navController.popBackStack() }, onEnd = insights::endTrial)
                             }
-                            // The test's start panel opens on the grams he keeps for it.
-                            fun startTest() = carbRiseTest?.let { RoundStart(it.enabled && overnight.state.startable) { it.open(); roundPanels.grams = tuning.state.fastCarbs } }
+                            // Each test's start panel opens on the grams he keeps for it.
+                            fun starts() = listOfNotNull(
+                                carbRiseTest?.let {
+                                    Setting.CorrectionFactor to RoundStart(it.enabled && overnight.state.startable && carbRatio.state.startable) { it.open(); roundPanels.grams = tuning.state.fastCarbs }
+                                },
+                                if (!startsCarbRatio) null
+                                else Setting.CarbRatio to RoundStart(rounds.state.startable && overnight.state.startable && carbRatio.state.startable) { carbRatioPanels.openStart(tuning.state.ratioCarbs) },
+                            ).toMap()
                             page(TUNING) {
-                                TuningPage(insights, tuning, startTest(), onSetting = { navController.navigate(settingRoute(it)) }, onBack = { navController.popBackStack() })
+                                TuningPage(insights, tuning, starts(), onSetting = { navController.navigate(settingRoute(it)) }, onBack = { navController.popBackStack() })
                             }
                             page(SETTING, chosen) { entry ->
                                 val setting = entry.setting
                                 SettingPage(
-                                    setting, entry.arguments?.getString("chosen"), insights, tuning, startTest(),
+                                    setting, entry.arguments?.getString("chosen"), insights, tuning, starts(),
                                     BedtimeSwitch(overnight.state.asksAtBedtime, overnight::askAtBedtime).takeIf { askAtBedtime },
                                     onSource = { source, suggestion -> navController.navigate(sourceRoute(setting, source, suggestion)) },
                                     onBack = { navController.popBackStack() },
@@ -382,9 +397,11 @@ fun HarmonicApp(
                 }
             }
             val turnOn = rounds.state.round?.takeIf { it.step == RoundStep.ControlIqOn }?.warning ?: overnight.state.round?.takeIf { it.step == OvernightStep.ControlIqOn }?.warning
+                ?: carbRatio.state.round?.takeIf { it.step == RoundStep.ControlIqOn }?.warning
             NowPanelHost(panels, now, roundPanels, turnOn, onForecast = { navController.navigate(FORECAST) })
             RoundPanelHost(roundPanels, rounds, now, pump, tuning.state.programmed.map(Setting.CorrectionFactor.programmed), onStarted = { navController.selectTab(Tab.Now) })
             OvernightPanelHost(overnightPanels, overnight, insights, tuning, now, pump, onStarted = { navController.selectTab(Tab.Now) })
+            CarbRatioPanelHost(carbRatioPanels, carbRatio, insights, tuning, now, pump, onStarted = { navController.selectTab(Tab.Now) })
             DayHost(dayScreen, day)
         }
     }

@@ -209,6 +209,8 @@ Every word on these surfaces. New ones first.
 - Change — glucose since the bolus
 - This night — the night's own value
 - Not steady — a reason
+- Bolus canceled — a reason
+- Extended bolus — a reason: some of it was to come later
 - Tuning — the section and its page
 - Correction factor — the setting
 - Carb-rise test — the round
@@ -234,7 +236,7 @@ Every word on these surfaces. New ones first.
 - Outside range — the same, on the start panel
 - Falling — glucose, on the start panel
 - Bedtime — on the start panel, with Over
-- Pre-bolus — on the start panel, with Pending
+- Pre-bolus — on the start panel, with Pending; as a reason, one was sent
 - Pending — a pre-bolus not finished
 - Overnight basal outside range — why Correction factor's switch offers nothing
 - No, Yes — its answers
@@ -381,6 +383,21 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **A round whose record was lost** with the phone's power asks for Control-IQ silently, as a lapse does. (design) One whose own notes are lost goes on from its record, until the pump has said Control-IQ is on. (coordinator)
   - **A bolus from before a lapse that comes to light after it** is something he did: it sounds then. (design)
   - **Control-IQ first found off after 3 AM** is a lapse, not a round. (design)
+- **2026-12-23, what (c) had to settle.** Connor's words above hold for these too, and he has not been shown them one by one. Each is the cautious choice; the numbers, the reasons and which way each mistake errs are in [ADR 224](../adr/adr-224-carb-ratio-round.md).
+  - **The band widens** by the correction factor's own ±: the root of the two ± squared and added. (coordinator) With none measured, by the ±34 % of a single test. (design)
+  - **No carb ratio is suggested** while the correction factor's ± is over the Goal, 10 %. (coordinator) So none is while it has never been measured, or while the wider range still has the pump's value in it. (design) This hides suggestions that everyday history gave before.
+  - **The bolus is whatever he gives.** The app records it and names no amount. (coordinator)
+  - **Rescue carbs stay with (d2).** Its thresholds come from Connor's history and "None is to be guessed while building", so the lock wins over the order to build them here. (c) keeps each round's own bolus and its time, which the 5-hour rule needs, and carbs for a low end the round as Other carbs. (design)
+  - **Not level** at 3 hours: the last half hour is not flat, (design) or a rise is worth more than half of the bolus, or a fall more than a quarter. (coordinator) More of the tests that would show the pump's ratio is too strong are dropped by it.
+  - **A kept test's value** is worked out again with the correction factor known now, each time it is shown. One that then passes those limits is left out. (coordinator)
+  - **A rise before the bolus** is taken off the change, and a fall is left on. (design)
+  - **Its bolus canceled part way,** "Bolus canceled", or given over time, "Extended bolus": Spoiled. (design)
+  - **A temporary basal rate or stopped basal** spoils it as it does a night. (design, from (b))
+  - **No word that the bolus was delivered:** "Eat 20 g now" stands 5 minutes after it began all the same, so that he is not asked for another. (design)
+  - **A bolus up to 5 minutes after step 3 went back** is still the round's own. It is Spoiled, "Not steady", if glucose was moving. (design)
+  - **Not today** after 2 hours at step 2, as for the carb-rise test. (design)
+  - **A round whose record was lost** is Spoiled, "No history", and asks for Control-IQ. (design) One whose own notes are lost does not say "Eat 20 g now" again more than 10 minutes after its bolus. (coordinator)
+  - **Snoozed** does not list a carb ratio that is held back. (coordinator)
 
 ## Build order
 Four work packages, the fourth in two parts that do not depend on each other. Each is for one agent.
@@ -422,6 +439,8 @@ Does not exist yet:
 Unsettled: nothing. Amendments has what (b) settled.
 
 ### (c) The carb-ratio round, and the held-back band (#224)
+Built, but for its place on Now: the round's card and X, the report's row and its slide-up, and Ends round on the buttons, which Bolus does not have while step 3 asks for one. Until those are, Carb ratio has no Start test in the app.
+
 Depends on: (a), (b) for the shared round, and now.md.
 
 Does not exist yet:
@@ -430,7 +449,7 @@ Does not exist yet:
 - **An estimate from tests and everyday meals together.**
 - **How much a loosely known correction factor widens the band,** and what holds while none has been measured. The band still has to show with no round run.
 
-Unsettled: a temporary basal rate, and the terms marked (c) below.
+Unsettled: nothing. Amendments has what (c) settled.
 
 ### (d1) The overnight correction round (#225)
 Depends on: (b), for the offer, the night and its two latest counted Test nights; and now.md.
@@ -457,9 +476,8 @@ The estimate already holds weak readings to a quarter of a test and to no more t
 
 ### Unsettled, to set before building
 Each is for the package in brackets. None is to be guessed while building.
-- What a temporary basal rate does to a round (c, d1).
-- Not level, for an Overnight correction (d1) and at 3 hours for Carb ratio (c).
-- How much the correction factor widens Carb ratio's band (c).
-- A round's own bolus canceled part way (c, d1).
+- What a temporary basal rate does to a round (d1).
+- Not level, for an Overnight correction (d1).
+- A round's own bolus canceled part way (d1).
 - How much a source has to disagree (d2, #222).
 - When glucose has settled, for After-test corrections (d2).

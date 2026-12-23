@@ -292,6 +292,25 @@ class TuningRoundsTest {
     }
 
     @Test
+    fun `one that starts with its own bolus is ended by the next, and its record keeps both numbers`() = runBlocking {
+        answers(on = false); pumpRanBasal(now)
+        val since = now
+        later(40)
+        pumpBeganBolus(now, id = 7); pumpGave(now + Duration.ofMinutes(1), id = 7)
+        later(2)
+        val own = rounds.boluses(since).single()
+        val started = (rounds.start(RoundKind.CARB_RATIO, since, own, grams = 20) as Start.Started).round
+        assertEquals(listOf(since + Duration.ofMinutes(40), since, 7, 20), listOf(started.startedAt, started.since, started.bolus, started.grams))
+        assertEquals("one at a time", Start.Refused.ALREADY_RUNNING, rounds.start(RoundKind.CARB_RATIO, since, own, grams = 20))
+        following { bolusStatus(1) }
+        assertEquals("the same one, still seen", started, rounds.record.value.running)
+        later(20)
+        pumpGave(now, id = 8)
+        follow()
+        endedAt(BOLUS, now)
+    }
+
+    @Test
     fun `an automatic bolus is named as one`() {
         start()
         later(20)

@@ -23,10 +23,11 @@ enum class EndedBy { BOLUS, AUTOMATIC_BOLUS, CARBS, RESCUE_CARBS, CONTROL_IQ_ON,
 enum class SpoiledBy { ENDED_TOO_SOON, CONTROL_IQ_UNCONFIRMED, HISTORY_MISSING, CARBS_NOT_LOGGED, OTHER_CARBS, NOT_LEVEL, NO_READING, NO_CARB_RATIO }
 
 /**
- * What else spoils an overnight basal round. [TEMPORARY_BASAL] and [BASAL_STOPPED] are the pump giving another basal than the one measured,
- * at any time since Start. [NOT_STEADY] is glucose that went up and down with no one direction. [NO_CORRECTION_FACTOR] is a drift with nothing to make a rate of.
+ * What else spoils an overnight basal round, or a carb ratio's. [TEMPORARY_BASAL] and [BASAL_STOPPED] are the pump giving another basal than the one measured,
+ * at any time since Start. [NOT_STEADY] is glucose that went up and down with no one direction or, for a carb ratio, that was moving as he bolused.
+ * [NO_CORRECTION_FACTOR] is a drift, or a change, with nothing to make a rate or units of. [BOLUS_CANCELED] and [BOLUS_EXTENDED] are of a round's own bolus: not all of it was given, or not all at once. [PRE_BOLUS] is one he sent since Start.
  */
-enum class NightSpoiledBy { TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR }
+enum class NightSpoiledBy { TEMPORARY_BASAL, BASAL_STOPPED, NOT_STEADY, NO_CORRECTION_FACTOR, BOLUS_CANCELED, BOLUS_EXTENDED, PRE_BOLUS }
 
 enum class TuningSetting { OVERNIGHT_BASAL, CARB_RATIO, CORRECTION_FACTOR }
 
@@ -64,6 +65,10 @@ data class Round(
     val controlIqBackOn: Instant? = null,
     /** A bolus or carbs from here on end it too: before [startedAt] when he was told so while the round still waited for Control-IQ to go off. */
     val since: Instant = startedAt,
+    /** The round's own bolus, by the pump's number for it: it began at [startedAt]. Null for a kind that has none. */
+    val bolus: Int? = null,
+    /** The carbs it asked him to eat with that. */
+    val grams: Int? = null,
 ) {
     /** Whether it has ended and all of the pump's records up to then have been looked at, so that it can be judged. */
     val settled get() = unconfirmed != null
@@ -95,6 +100,14 @@ data class Reading(
     val basalRate: Double? = null,
     /** The correction factor known when it was taken, mg/dL per unit. */
     val correctionFactor: Double? = null,
+    /** The carbs it was measured with, and the units given for them. */
+    val grams: Double? = null,
+    val units: Double? = null,
+    /** Glucose as it began and as it ended, mg/dL. */
+    val from: Double? = null,
+    val to: Double? = null,
+    /** How much of the difference the round counted, mg/dL: a rise there was before is not in it. */
+    val change: Double? = null,
     val id: String = UUID.randomUUID().toString(),
 )
 
@@ -130,7 +143,8 @@ internal class TuningFile(private val file: File) {
         fun round(change: (Round) -> Round) = copy(rounds = rounds.map { if (it.id == id) change(it) else it })
         return when (o.getString("kind")) {
             STARTED -> copy(rounds = rounds + o.time("t").let { at ->
-                Round(id, RoundKind.valueOf(o.getString("round")), at, since = if (o.has("since")) o.time("since") else at)
+                Round(id, RoundKind.valueOf(o.getString("round")), at, since = if (o.has("since")) o.time("since") else at,
+                    bolus = if (o.has("bolus")) o.getInt("bolus") else null, grams = if (o.has("grams")) o.getInt("grams") else null)
             })
             ATE -> OwnCarbs(o.getLong("entry"), o.time("t"), o.getDouble("grams")).let { ate -> round { it.copy(ownCarbs = it.ownCarbs + ate) } }
             NOT_EATEN -> o.getLong("entry").let { entry -> round { it.copy(ownCarbs = it.ownCarbs.filter { c -> c.entry != entry }) } }
@@ -168,8 +182,8 @@ internal class TuningFile(private val file: File) {
         private const val READING = "reading"
         private const val NOT_COUNTED = "notCounted"
 
-        fun started(id: String, kind: RoundKind, at: Instant, since: Instant = at) = line(STARTED, id).put("round", kind.name).put("t", at.toEpochMilli())
-            .putOpt("since", since.toEpochMilli().takeIf { since != at })
+        fun started(id: String, kind: RoundKind, at: Instant, since: Instant = at, bolus: Int? = null, grams: Int? = null) = line(STARTED, id).put("round", kind.name).put("t", at.toEpochMilli())
+            .putOpt("since", since.toEpochMilli().takeIf { since != at }).putOpt("bolus", bolus).putOpt("grams", grams)
         fun ate(id: String, c: OwnCarbs) = line(ATE, id).put("entry", c.entry).put("t", c.at.toEpochMilli()).put("grams", c.grams)
         /** Entry [entry] was taken out of the carb log again. */
         fun notEaten(id: String, entry: Long) = line(NOT_EATEN, id).put("entry", entry)
@@ -187,6 +201,7 @@ internal class TuningFile(private val file: File) {
         fun reading(r: Reading) = line(READING, r.id).put("source", r.source.name).put("setting", r.setting.name).put("value", r.value)
             .put("unit", r.unit.name).put("weight", r.weight).put("t", r.at.toEpochMilli()).putOpt("roundId", r.roundId).put("counted", r.counted)
             .putOpt("carbRatio", r.carbRatio).putOpt("hours", r.hours).putOpt("basalRate", r.basalRate).putOpt("correctionFactor", r.correctionFactor)
+            .putOpt("grams", r.grams).putOpt("units", r.units).putOpt("from", r.from).putOpt("to", r.to).putOpt("change", r.change)
             .putOpt("basal", r.basal.takeIf { it.isNotEmpty() }?.let { all -> JSONArray(all.map { JSONObject().put("minute", it.minute).put("rate", it.rate) }) })
 
         /** What [reading] made of a reading. */
@@ -197,7 +212,8 @@ internal class TuningFile(private val file: File) {
                 ReadingUnit.valueOf(o.getString("unit")), o.getDouble("weight"), o.time("t"),
                 roundId = if (o.has("roundId")) o.getString("roundId") else null, counted = o.getBoolean("counted"), carbRatio = number("carbRatio"), hours = number("hours"),
                 basal = o.optJSONArray("basal")?.objects().orEmpty().map { BasalFrom(it.getInt("minute"), it.getDouble("rate")) },
-                basalRate = number("basalRate"), correctionFactor = number("correctionFactor"), id = o.getString("id"),
+                basalRate = number("basalRate"), correctionFactor = number("correctionFactor"),
+                grams = number("grams"), units = number("units"), from = number("from"), to = number("to"), change = number("change"), id = o.getString("id"),
             )
         }
 

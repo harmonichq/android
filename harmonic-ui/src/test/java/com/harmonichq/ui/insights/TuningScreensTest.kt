@@ -49,6 +49,10 @@ class TuningScreensTest {
 
     private fun settings(answers: InsightsAnswers?, state: TuningState = Made.rounds()) = tuning(answers?.let(InsightsModel::of), state)
 
+    /** The carb ratio with the correction factor known exactly, so that it widens nothing. */
+    private fun ratio(answers: InsightsAnswers, programmed: List<ProfileSegment> = Made.oneSegment) =
+        settings(answers, Made.rounds(programmed).copy(correctionFactor = Estimate(38.0, 38.0, 38.0, margin = 0.0)))[1]
+
     private fun SettingTuning.printed() = lowToHigh(whole.measured)
     private fun SettingTuning.span() = whole.range!!.let { listOf(it.lo, it.hi) }
 
@@ -134,7 +138,7 @@ class TuningScreensTest {
         assertEquals("1.49", basal.printed()) // eight half hours at 1.76 and four at 0.9635
         assertEquals(37.7, basal.whole.range!!.margin!!, 0.01) // 0.9635 in 0.7875 to 1.514
         assertEquals(listOf(0.93, 2.06), basal.span()) // 1.4945 less and plus 37.7 %: 0.931 and 2.058
-        assertEquals("one part has its own range", listOf(8.6, 10.6), settings(Made.settingFirst)[1].span())
+        assertEquals("one part has its own range", listOf(8.6, 10.6), ratio(Made.settingFirst).span())
         assertEquals("the same nights count once", "30 nights", basal.evidence)
         // By meals: 30 at 8.3 and 10 at 9.3 are 8.55.
         val one = Made.twoRatios.analyze.icBlocks.let { (a, b) -> listOf(a.copy(currentValues = listOf(8.0), estimate = Estimate(9.3, 9.0, 9.6)), b) }
@@ -152,7 +156,7 @@ class TuningScreensTest {
 
     @Test
     fun programmedValuesThatDifferAreMeasuredLowToHigh() {
-        val ratio = settings(Made.twoRatios, Made.rounds(Made.threeSegments))[1]
+        val ratio = ratio(Made.twoRatios, Made.threeSegments)
         assertEquals("8.3 to 9.8", ratio.printed())
         assertEquals("8.0 to 10.0", ratio.lowToHigh(ratio.whole.programmed))
         // The least precise is 8.3 in 7.3 to 9.3, 12.05 %: 8.3 less that is 7.30, and 9.8 plus it is 10.98.
@@ -162,12 +166,12 @@ class TuningScreensTest {
 
     @Test
     fun noCarbRatioIsSuggestedUntilEachOnThePumpHasAnEstimate() {
-        assertEquals(1, settings(Made.bothSettings)[1].suggestions.size)
+        assertEquals(1, ratio(Made.bothSettings).suggestions.size)
         val (night, day) = Made.twoRatios.analyze.icBlocks
-        fun ratio(vararg blocks: IcBlock) = settings(Made.bothSettings.copy(analyze = Analyze(icBlocks = blocks.toList())), Made.rounds(Made.threeSegments))[1]
+        fun of(vararg blocks: IcBlock) = ratio(Made.bothSettings.copy(analyze = Analyze(icBlocks = blocks.toList())), Made.threeSegments)
         val moves = day.copy(recommended = 8.8, assertsMove = true, estimate = Estimate(9.3, 8.6, 10.0))
-        assertEquals("10.0 has none", 0, ratio(moves).suggestions.size)
-        assertEquals(listOf(8.8), ratio(night, moves).suggestions.map { it.suggested })
+        assertEquals("10.0 has none", 0, of(moves).suggestions.size)
+        assertEquals(listOf(8.8), of(night, moves).suggestions.map { it.suggested })
     }
 
     @Test

@@ -23,6 +23,9 @@ interface TuningLink {
     /** Keeps the [grams] a carb-rise test's start panel opens on. */
     fun fastCarbs(grams: Int)
 
+    /** Keeps the [grams] a carb ratio round's start panel opens on. */
+    fun ratioCarbs(grams: Int)
+
     /** No rounds and no pump: nothing measured. */
     object None : TuningLink {
         override val state = TuningState()
@@ -30,6 +33,7 @@ interface TuningLink {
         override fun restore(subject: String) {}
         override fun done(subject: String) {}
         override fun fastCarbs(grams: Int) {}
+        override fun ratioCarbs(grams: Int) {}
     }
 }
 
@@ -38,10 +42,11 @@ interface TuningLink {
  * measured, from so many [tests]; null until one has counted. [sources] are the readings kept for it, weak ones too.
  * [suggestions] are for the profile segments outside its range, in the day's order, whatever he has said of them.
  *
- * [testNights] are the counted overnight basal rounds, each with the rate that would have held. Tuning puts them with the engine's everyday nights.
+ * [testNights] are the counted overnight basal rounds, each with the rate that would have held. Tuning puts them with the engine's everyday nights,
+ * and [ratioTests], the counted carb ratio rounds, each with the ratio that would have ended level, with its everyday meals.
  *
  * [snoozes] and [done] are what he has said of any suggestion here, by its subject: until when, and those that
- * wait for the pump's settings to be read again. [fastCarbs] is the grams a carb-rise test's start panel opens on.
+ * wait for the pump's settings to be read again. [fastCarbs] is the grams a carb-rise test's start panel opens on, and [ratioCarbs] a carb ratio round's.
  */
 data class TuningState(
     val programmed: List<ProfileSegment> = emptyList(),
@@ -53,9 +58,11 @@ data class TuningState(
     val done: Set<String> = emptySet(),
     val fastCarbs: Int = FAST_CARBS.first(),
     val testNights: List<TuningReading> = emptyList(),
+    val ratioTests: List<TuningReading> = emptyList(),
+    val ratioCarbs: Int = FAST_CARBS.last(),
 )
 
-/** Start test on the correction factor: [open] opens the carb-rise test's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */
+/** Start test on a setting: [open] opens its test's start panel. Dark while [enabled] is false: a round runs, or its report is not answered. */
 class RoundStart(val enabled: Boolean, val open: () -> Unit)
 
 /** Ask to test at bedtime, his switch on a setting's page: [on], and what a tap makes it. */

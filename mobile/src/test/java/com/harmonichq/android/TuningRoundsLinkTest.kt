@@ -6,8 +6,10 @@ import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.data.HarmonicData
+import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.SettingSuggestion
 import com.harmonichq.ui.insights.TuningState
+import com.harmonichq.ui.insights.tuning
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -101,6 +103,50 @@ class TuningRoundsLinkTest {
         assertEquals(50.0, link.state.correctionFactor!!.value, 0.0)
         assertEquals(12, link.state.tests)
         assertEquals(listOf("0-720 30 33", "720-1440 40 44"), link.state.suggestions.lines())
+    }
+
+    /** A carb ratio round at 2:40 PM: 20 g and 2 units, and [change] mg/dL, worked out by [factor]. */
+    private fun ratioTest(day: Int, change: Double, factor: Double = 40.0, counted: Boolean = true) = runBlocking {
+        val at = LocalDate.of(2026, 1, day).atTime(14, 40).atZone(ZoneId.systemDefault()).toInstant()
+        rounds.add(
+            Reading(
+                ReadingSource.CARB_RATIO_ROUND, TuningSetting.CARB_RATIO, 20 / CarbRatio.units(2.0, change, factor)!!, ReadingUnit.GRAMS_PER_UNIT, 1.0, at,
+                counted = counted, correctionFactor = factor, grams = 20.0, units = 2.0, from = 118.0, to = 118 + change, change = change,
+            ),
+        )
+    }
+
+    @Test
+    fun `a carb ratio round that counted is one of its tests, and the grams he picks are kept`() {
+        val link = link()
+        assertEquals(20, link.state.ratioCarbs)
+        link.ratioCarbs(15)
+        assertEquals(15, link().state.ratioCarbs)
+        ratioTest(15, 13.0); ratioTest(16, 5.0, counted = false)
+        val test = link.state.ratioTests.single()
+        assertEquals(LocalDate.of(2026, 1, 15).atTime(14, 40), test.at)
+        assertEquals("by the pump's 40 of that hour", 8.83, test.value, 0.01)
+        assertEquals("20 g · 118 → 131", test.made)
+        assertEquals("and none of the correction factor's", 0, link.state.tests)
+    }
+
+    @Test
+    fun `the band holds each carb ratio test as the correction factor known now makes it`() {
+        val link = link()
+        (12..14).forEach { ratioTest(it, 20.0) }
+        val asKept = 20 / CarbRatio.units(2.0, 20.0, 40.0)!!
+        fun band() = tuning(null, link.state).first { it.setting == Setting.CarbRatio }.whole
+        assertEquals(asKept, band().measured.single(), 1e-9)
+        val loose = band().range!!.margin!!
+        repeat(12) { test(6.25, hour = 15) } // 6.25 x 8.0 is 50, and twelve are ±10 %
+        val now = 20 / CarbRatio.units(2.0, 20.0, 50.0)!!
+        assertEquals(now, band().measured.single(), 1e-9)
+        assertTrue(band().range!!.margin!! < loose && band().range!!.includes(now))
+        // One that is more of its bolus than counts by today's is left out.
+        ratioTest(15, -19.0)
+        assertEquals("a fall of 0.38 U", 4, link.state.ratioTests.size)
+        ratioTest(16, -28.0, factor = 60.0)
+        assertEquals("0.47 U by its day's 60, 0.56 by 50", 4, link.state.ratioTests.size)
     }
 
     @Test
