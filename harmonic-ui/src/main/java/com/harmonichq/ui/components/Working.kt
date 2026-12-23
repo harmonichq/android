@@ -33,8 +33,9 @@ import com.harmonichq.ui.theme.HarmonicType
 
 /*
  * The mark Overview, Day and Insights show while the engine works out their answers
- * (`mockups/now/w1-working.png`, locked 2026-12-17): [Working] in place of a page with no
- * answers yet, [UpdatingMark] in the title bar over older ones.
+ * (`mockups/now/w1-working.png`, locked 2026-12-17): [Working] in place of a page, or
+ * of a day swiped to, with no answers yet; [WorkingMark] in place of one chart with none; and
+ * [UpdatingMark] in the title bar over older ones.
  */
 
 /**
@@ -45,15 +46,24 @@ import com.harmonichq.ui.theme.HarmonicType
 @Composable
 fun Working(modifier: Modifier = Modifier, above: Dp = 0.dp) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Ring(32.dp, ringWidth = 3.33.dp)
-            Text("Processing data", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold))
+        Column {
+            WorkingMark()
             // The block sits a little above the middle, as drawn.
-            Spacer(Modifier.height(68.dp + above))
+            Spacer(Modifier.height(80.dp + above))
         }
+    }
+}
+
+/** The ring over "Processing data", alone: in the place of one chart still being worked out. */
+@Composable
+fun WorkingMark(modifier: Modifier = Modifier) {
+    Column(
+        modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Ring(32.dp, ringWidth = 3.33.dp)
+        Text("Processing data", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold))
     }
 }
 

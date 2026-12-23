@@ -56,14 +56,14 @@ internal object EngineJson {
 
     // --- Overview ----------------------------------------------------------------------------
 
-    /** `answers.overview`: each window answered, without its basal estimate ([basal]), which is empty here. */
+    /** `answers.overview`: each window answered, without its basal estimate ([basal]), which is null here. */
     fun overview(o: JSONObject): Map<Window, OverviewAnswer> =
         Window.entries.mapNotNull { w -> o.optJSONObject(w.days.toString())?.let { w to overviewAnswer(it) } }.toMap()
 
     private fun overviewAnswer(o: JSONObject) = OverviewAnswer(
         outcomes = outcomes(o.getJSONObject("outcomes")),
         timeOfDay = timeOfDay(o.getJSONObject("time_of_day")),
-        basal = emptyList(),
+        basal = null,
         mealSize = mealSize(o.getJSONObject("meal_size")),
         insulin = insulin(o.getJSONObject("insulin")),
     )
