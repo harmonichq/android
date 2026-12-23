@@ -723,23 +723,27 @@ class CarbRiseTestTest {
     }
 
     @Test
-    fun `half of a falling drift is taken off, whether it goes on or stops by itself, and all of a rising one`() {
-        // A rise of 60 at the end, less what glucose does by itself. Before the carbs it falls, or rises, 16 an hour.
-        val falling = listOf(128, 126, 125, 124, 123, 121, 120)
-        val rising = listOf(112, 114, 115, 116, 117, 119, 120)
-        fun measured(before: List<Int>, byItself: Double): Int {
+    fun `all of a drift is taken off, and a fall that stops by itself adds no more than the steepest one could`() {
+        // Both close to the steepest that is steady, 10 in 30 minutes. The carbs' own rise is 60.
+        val falling = listOf(130, 128, 127, 125, 124, 122, 120)
+        val rising = listOf(110, 112, 113, 115, 116, 118, 120)
+        fun measured(before: List<Int>, byItself: Double, levelAfter: Int): Double {
             setUpAgain()
             assertTrue(start()); turns(controlIqOn = false)
             readings(*before.toIntArray())
+            assertEquals("Eat 15 g now", card!!.says)
             did(test::done)
-            repeat(24) { five(120 + minOf(60, 6 * (it + 1)) + (byItself * (it + 1)).roundToInt()) }
+            for (i in 1..24) five((120 + minOf(60.0, 60.0 * i / levelAfter) + byItself * i).roundToInt())
             five(null); fetch()
-            return report!!.measured!!.rise
+            return report!!.measured!!.rise.toDouble()
         }
-        // The end is an hour and a quarter after the carbs at its middle, where all of the drift is 20.
-        assertEquals("falls on", 50.0, measured(falling, -1.3).toDouble(), 2.0)
-        assertEquals("stops falling", 70.0, measured(falling, 0.0).toDouble(), 2.0)
-        assertEquals("rises on", 60.0, measured(rising, 1.3).toDouble(), 2.0)
+        assertEquals("falls on", 60.0, measured(falling, -1.6, levelAfter = 10), 1.5)
+        assertEquals("rises on", 60.0, measured(rising, 1.6, levelAfter = 10), 1.5)
+        // From the carbs to the middle of the last half hour is 75 minutes when it ends at 90, and 105 at two hours.
+        val at90 = measured(falling, 0.0, levelAfter = 10) - 60
+        assertTrue("stops, level at 90 minutes: $at90", at90 in 20.0..25.0)
+        val at120 = measured(falling, 0.0, levelAfter = 18) - 60
+        assertTrue("stops, level at two hours: $at120", at120 in 30.0..35.0)
     }
 
     @Test

@@ -52,7 +52,7 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 
 **Nobody is told to eat for a test already lost.** Flat allows 10 mg/dL between the highest and lowest, and a single step of 9 is flat by that and still too steep a drift by the fitted line. So before step 2 moves to step 3 the drift, fitted up to the current reading, must also be within the most drift above. It is the same line and the same limit that judge the test later.
 
-**Half of a falling drift is taken off, and all of a rising one.** This is the coordinator's call, after a review of #241, not Connor's. Taking a fall off adds to the rise. A fall that stops by itself, as the last insulin wears off, would then add a rise that never was, and nothing can tell afterwards whether it stopped. Half splits the error: a fall of 16 an hour that goes on makes a rise read about 10 mg/dL low, and one that stops makes it read about 10 high, where all of it would read 20 high. A rise that is taken off makes the result smaller, so it stays in full. Whether the drift is too steep goes by the whole of it.
+**All of the drift is taken off, a fall as well as a rise.** This is the coordinator's call, 2026-12-23, not Connor's. Taking off only half of a fall was tried and rejected. A fall that goes on would then make the rise read low, which gives a low correction factor and so more insulin for the same correction. The known cost of taking all of it off is a rise that reads high when a fall stops by itself, as the last insulin wears off. That errs toward less insulin. The most drift above bounds it: 10 mg/dL in 30 minutes, from the carbs to the middle of the last half hour, is 25 mg/dL when the test ends at 90 minutes and 35 at 2 hours, with no reading missed.
 
 **Nothing starts a test yet.** It lands without its Start, because Now is being redesigned (#238) and has no place for a round. A test with no card would leave only the notification to say that Control-IQ is off. With no round there is no notification and no pause.
 
@@ -63,8 +63,8 @@ A wrong number costs one of two things. Too loose, and a test counts that measur
 
 ## Limits
 
-* A rising drift is taken as going on as it was for two hours. A basal rate that changes meanwhile is not seen.
-* A rise that reads low gives a low correction factor, and one that reads high a high one. A low one asks for more insulin for the same correction.
+* The drift is taken as going on as it was for two hours. A basal rate that changes meanwhile is not seen.
+* A rising drift that stops by itself makes the rise read low, by no more than the same 25 to 35 mg/dL. That errs toward more insulin.
 * A test's weight does not say how level it was.
 * Done tapped by mistake at step 2 has no Undo: the test is over, and its carbs stay in the log.
 * Nothing here was tried on a real pump or with a real sensor.

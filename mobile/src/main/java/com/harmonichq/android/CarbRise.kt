@@ -82,8 +82,7 @@ internal object CarbRise {
     private class Drift(val carbsAt: Instant, val atCarbs: Double, val slope: Double) {
         /** No steeper than flat glucose may drift. */
         val steady get() = abs(slope) * FLAT_FOR.seconds <= FLAT_WITHIN
-        /** [p] with the drift taken off: all of a rise, but half of a fall, which can stop by itself and would then count as a rise. */
-        fun off(p: Point) = p.mgdl?.let { it - (if (slope < 0) slope / 2 else slope) * Duration.between(carbsAt, p.at).seconds }
+        fun off(p: Point) = p.mgdl?.let { it - slope * Duration.between(carbsAt, p.at).seconds }
     }
 
     /** The straight line through the flat stretch before the carbs, or its last half hour. Null with too few readings. */
@@ -117,7 +116,7 @@ internal object CarbRise {
         if (!whole) return Outcome.NoReading
         val levels = end.map { it.mgdl!! }
         val rise = levels.average() - drift.atCarbs
-        // As the sensor had it: the half of a fall taken off is not a rise.
+        // As the sensor had it: a drift that stopped by itself would else be taken off as a rise.
         val risen = seen.map { it.mgdl!! }.average() - drift.atCarbs
         return if (drift.steady && levels.max() - levels.min() <= FLAT_WITHIN && rise >= RISEN && risen >= RISEN) Outcome.Rise(rise) else Outcome.NotLevel
     }
