@@ -1,6 +1,6 @@
 # ADR 225 — What an overnight correction counts, and when one is offered
 
-Status: accepted with the pull request for issue #225, 2026-12-22.
+Status: accepted with the pull request for issue #225, 2026-12-22. Connor approved the round as built on 2026-12-23, relayed by the main coordinator.
 
 ## Context
 
