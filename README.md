@@ -7,7 +7,7 @@ A phone app for a Tandem t:slim X2 running Control-IQ. Live glucose, bolusing fr
 <p>
 <img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/now_suggested.png" alt="Now with a suggested bolus and the forecast on the chart" width="240">
 <img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/day_real.png" alt="Day: glucose, boluses and basal" width="240">
-<img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/overview_real.png" alt="Overview of 14 days" width="240">
+<img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/overview_real.png" alt="Overview of 30 days" width="240">
 </p>
 
 > [!WARNING]

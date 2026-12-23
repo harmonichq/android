@@ -130,6 +130,7 @@ Then use the standard commands documented in the "Running & testing" section abo
 - `compileSdk` is 36; ensure platform 36 is installed (the current `.codex/setup.sh` handles this automatically).
 - The root `build.gradle` reads `local.properties` eagerly at configuration time. If `local.properties` is missing, Gradle will fail immediately. Always run `.codex/setup.sh` first.
 - Roborazzi screenshot tests: record with `./gradlew :harmonic-ui:recordRoborazziDebug`, verify alone with `./gradlew :harmonic-ui:verifyRoborazziDebug`. Golden images are stored in `harmonic-ui/src/test/snapshots`.
+- The docs site shows some of those pictures, drawn from real cases. After a redesign, redo them as `docs/site-pictures.md` says.
 
 ## Claude Code cloud sandbox specific instructions
 
