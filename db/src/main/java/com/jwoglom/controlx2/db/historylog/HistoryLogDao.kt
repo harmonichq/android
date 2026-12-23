@@ -157,6 +157,15 @@ interface HistoryLogDao {
         SELECT * FROM $HistoryLogTable
         WHERE pumpSid = :pumpSid
         AND typeId IN(:typeIds)
+        AND pumpTimeSec BETWEEN :minPumpTimeSec AND :maxPumpTimeSec
+        ORDER BY seqId ASC
+    """)
+    fun getItemsForTypesBetween(pumpSid: Int, typeIds: List<Int>, minPumpTimeSec: Long, maxPumpTimeSec: Long): Flow<List<HistoryLogItem>>
+
+    @Query("""
+        SELECT * FROM $HistoryLogTable
+        WHERE pumpSid = :pumpSid
+        AND typeId IN(:typeIds)
         AND addedTime > :addedAfter
         ORDER BY seqId ASC
     """)

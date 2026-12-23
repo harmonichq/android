@@ -24,6 +24,7 @@ import com.harmonichq.ui.tuning.InTheWay
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
+import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import kotlinx.coroutines.Dispatchers
@@ -65,12 +66,14 @@ internal class RoundSources(
         )
 
         /** The connected pump's basal records over that time, and the one in force as it began. */
-        private suspend fun records(app: Context, from: Instant) =
-            HistoryLogDatabase.getDatabase(app).historyLogDao()
-                .getItemsForTypesSince(Prefs(app).currentPumpSid(), listOf(BASAL), (from - Duration.ofHours(24)).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first()
+        private suspend fun records(app: Context, from: Instant, until: Instant): List<HistoryLogItem> {
+            fun pumpTime(at: Instant) = at.epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
+            return HistoryLogDatabase.getDatabase(app).historyLogDao()
+                .getItemsForTypesBetween(Prefs(app).currentPumpSid(), listOf(BASAL), pumpTime(from - Duration.ofHours(24)), pumpTime(until + Duration.ofHours(24))).first()
+        }
 
-        private fun basal(app: Context, from: Instant, until: Instant): List<OvernightBasal.Basal> {
-            val items = runBlocking { records(app, from) }
+        fun basal(app: Context, from: Instant, until: Instant): List<OvernightBasal.Basal> {
+            val items = runBlocking { records(app, from, until) }
             val all = items.zip(HarmonicData.pumpClock(app).inSequence(items.map { it.pumpTimeSec }, Instant.now())).mapNotNull { (item, dated) ->
                 val log = item.parse() as? BasalDeliveryHistoryLog ?: return@mapNotNull null
                 OvernightBasal.Basal(

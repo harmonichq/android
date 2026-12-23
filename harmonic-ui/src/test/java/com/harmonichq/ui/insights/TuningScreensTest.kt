@@ -200,9 +200,10 @@ class TuningScreensTest {
         open(FakeInsights(Made.patternFirst), FakeTuning(Made.everySource))
         tap("Correction factor")
         tap("Readings")
-        listOf("Carb-rise tests", "Overnight corrections", "After-test corrections", "Not counted").forEach(::shows)
-        tap("Rescue carbs")
-        shows("15 g · 58 → 148")
+        listOf("Carb-rise tests", "Overnight corrections", "After-test corrections").forEach(::shows)
+        hides("Not counted")
+        tap("After-test corrections")
+        shows("186 → 121")
         back()
         tap("Carb-rise tests")
         shows("15 g · Rise 75 mg/dL")
@@ -212,12 +213,21 @@ class TuningScreensTest {
 
     @Test
     fun aFactorNeverMeasuredSaysThePumpsAndNoData() {
-        open(FakeInsights(Made.patternFirst), FakeTuning(Made.onlyRescues))
+        open(FakeInsights(Made.patternFirst), FakeTuning(Made.noRounds))
         tap("Correction factor")
         listOf("On pump", "34", "No data").forEach(::shows)
         rule.onNodeWithContentDescription("Time of day").assertDoesNotExist()
+        hides("Readings")
+    }
+
+    @Test
+    fun correctionsThatDisagreeWithTheTestsAreListedAsNotCounted() {
+        open(FakeInsights(Made.patternFirst), FakeTuning(Made.leftOut))
+        tap("Correction factor")
         tap("Readings")
         shows("Not counted")
+        tap("After-test corrections")
+        shows("186 → 121")
     }
 
     @Test

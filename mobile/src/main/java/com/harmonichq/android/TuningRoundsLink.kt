@@ -14,7 +14,6 @@ import com.harmonichq.ui.insights.CARB_RISE_TESTS
 import com.harmonichq.ui.insights.Hours
 import com.harmonichq.ui.insights.LastTest
 import com.harmonichq.ui.insights.OVERNIGHT_CORRECTIONS
-import com.harmonichq.ui.insights.RESCUE_CARBS
 import com.harmonichq.ui.insights.SNOOZE_DAYS
 import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.SettingSuggestion
@@ -80,7 +79,7 @@ class TuningRoundsLink internal constructor(
         val ratioAt = { at: Instant -> captured?.profile?.carbRatioAt(at, clock, now()) }
         val measured = CorrectionFactorEstimate.of(record.readings(TuningSetting.CORRECTION_FACTOR), ratioAt)
         return Known(
-            captured, measured, SOURCES.mapNotNull { (source, name) -> source(record, source, name, measured != null, ratioAt) },
+            captured, measured, SOURCES.mapNotNull { (source, name) -> source(record, source, name, measured != null && source !in measured.leftOut, ratioAt) },
             record.readings(TuningSetting.OVERNIGHT_BASAL).filter { it.counted }.mapNotNull { OvernightBasal.reading(it, ZoneId.systemDefault()) },
             record.readings(TuningSetting.CARB_RATIO).filter { it.counted }.mapNotNull { CarbRatio.reading(it, ZoneId.systemDefault(), measured.orOn(captured?.profile, it.at, clock, now())) },
             nightsHold = captured != null && OvernightBasal.holds(record.readings, captured.profile::basalRateAt),
@@ -103,9 +102,9 @@ class TuningRoundsLink internal constructor(
         return LastTest((if (kind == RoundKind.OVERNIGHT_BASAL) at.plusHours(12) else at).toLocalDate(), reading?.takeIf { !spoiled }?.let(value), spoiled)
     }
 
-    /** The readings kept from [source], with the middle one's value; not counted before a round has [measured] anything. Null when there are none. */
-    private fun source(record: TuningRecord, source: ReadingSource, name: String, measured: Boolean, ratioAt: (Instant) -> Double?): Source? {
-        val (counted, not) = record.readings(TuningSetting.CORRECTION_FACTOR, source).partition { it.counted && measured }
+    /** The readings kept from [source], with the middle one's value; not [counting] before a round has measured anything, or while they disagree with the rounds. Null when there are none. */
+    private fun source(record: TuningRecord, source: ReadingSource, name: String, counting: Boolean, ratioAt: (Instant) -> Double?): Source? {
+        val (counted, not) = record.readings(TuningSetting.CORRECTION_FACTOR, source).partition { it.counted && counting }
         val readings = counted.ifEmpty { not }.mapNotNull { r ->
             val grams = record.rounds.find { it.id == r.roundId }?.ownCarbs?.sumOf { it.grams }?.takeIf { it > 0 && r.unit == ReadingUnit.MGDL_PER_GRAM }
             CorrectionFactorEstimate.value(r, ratioAt)?.let { TuningReading(r.at.atZone(ZoneId.systemDefault()).toLocalDateTime(), it, grams, r.from, r.to, rise = grams?.times(r.value)) }
@@ -177,7 +176,7 @@ class TuningRoundsLink internal constructor(
         /** Where a correction factor's readings come from, in the order Tuning lists them. */
         private val SOURCES = listOf(
             ReadingSource.CARB_RISE_TEST to CARB_RISE_TESTS, ReadingSource.OVERNIGHT_CORRECTION_ROUND to OVERNIGHT_CORRECTIONS,
-            ReadingSource.FOLLOW_UP_CORRECTION to AFTER_TEST_CORRECTIONS, ReadingSource.RESCUE_CARBS to RESCUE_CARBS,
+            ReadingSource.FOLLOW_UP_CORRECTION to AFTER_TEST_CORRECTIONS,
         )
 
         private var instance: TuningRoundsLink? = null

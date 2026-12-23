@@ -89,10 +89,12 @@ internal class ReadingStore(
         db.query(TABLE, null, "time_ms <= ? AND source = ?", arrayOf(clock().toString(), source.name), null, null, "time_ms DESC", "1")
             .use { c -> if (c.moveToFirst()) c.toReading() else null }
 
-    override fun since(sinceMs: Long): List<GlucoseReading> =
+    override fun since(sinceMs: Long): List<GlucoseReading> = between(sinceMs, Long.MAX_VALUE)
+
+    override fun between(sinceMs: Long, untilMs: Long): List<GlucoseReading> =
         db.query(
             TABLE, null, "time_ms >= ? AND time_ms <= ?",
-            arrayOf(sinceMs.toString(), clock().toString()), null, null, "time_ms ASC",
+            arrayOf(sinceMs.toString(), minOf(untilMs, clock()).toString()), null, null, "time_ms ASC",
         ).use { c -> buildList { while (c.moveToNext()) add(c.toReading()) } }
 
     /** The readings numbered after [mark], as [Glucose.after] gives them. */

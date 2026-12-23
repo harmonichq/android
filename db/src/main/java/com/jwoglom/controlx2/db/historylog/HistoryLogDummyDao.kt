@@ -58,6 +58,11 @@ class HistoryLogDummyDao(val data: MutableList<HistoryLogItem>) : HistoryLogDao 
             .sortedBy { it.seqId }
     )
 
+    override fun getItemsForTypesBetween(pumpSid: Int, typeIds: List<Int>, minPumpTimeSec: Long, maxPumpTimeSec: Long): Flow<List<HistoryLogItem>> = flowOf(
+        data.filter { it.pumpSid == pumpSid && it.typeId in typeIds && it.pumpTimeSec in minPumpTimeSec..maxPumpTimeSec }
+            .sortedBy { it.seqId }
+    )
+
     override fun getItemsForTypesAddedAfter(pumpSid: Int, typeIds: List<Int>, addedAfter: LocalDateTime): Flow<List<HistoryLogItem>> = flowOf(
         data.filter { it.pumpSid == pumpSid && it.typeId in typeIds && it.addedTime > addedAfter }
             .sortedBy { it.seqId }

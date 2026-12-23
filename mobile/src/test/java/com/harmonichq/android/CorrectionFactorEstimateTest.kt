@@ -3,7 +3,6 @@ package com.harmonichq.android
 import com.harmonichq.android.ReadingSource.CARB_RISE_TEST
 import com.harmonichq.android.ReadingSource.FOLLOW_UP_CORRECTION
 import com.harmonichq.android.ReadingSource.OVERNIGHT_CORRECTION_ROUND
-import com.harmonichq.android.ReadingSource.RESCUE_CARBS
 import com.harmonichq.ui.insights.Estimate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -67,30 +66,50 @@ class CorrectionFactorEstimateTest {
 
     @Test
     fun `weak readings alone give nothing`() {
-        assertNull(of(List(30) { reading(40.0, RESCUE_CARBS) } + List(30) { reading(40.0, FOLLOW_UP_CORRECTION) }))
-        assertNull(of(listOf(reading(40.0).copy(counted = false), reading(40.0, RESCUE_CARBS))))
+        assertNull(of(List(30) { reading(40.0, FOLLOW_UP_CORRECTION) }))
+        assertNull(of(listOf(reading(40.0).copy(counted = false), reading(40.0, FOLLOW_UP_CORRECTION))))
     }
 
     @Test
     fun `a weak reading adds a quarter of a test, whatever weight it was kept with`() {
-        val margin = of(tests(40) + reading(40.0, RESCUE_CARBS, weight = 1.0))!!.estimate.margin!!
+        val margin = of(tests(40) + reading(40.0, FOLLOW_UP_CORRECTION, weight = 1.0))!!.estimate.margin!!
         assertEquals(30.41, margin, 0.01) // 34 / √1.25
-        assertEquals(32.42, of(tests(40) + reading(40.0, RESCUE_CARBS, weight = 0.1))!!.estimate.margin!!, 0.01) // 34 / √1.1
-        assertEquals("they are not tests", 1, of(tests(40) + reading(40.0, RESCUE_CARBS))!!.tests.size)
+        assertEquals(32.42, of(tests(40) + reading(40.0, FOLLOW_UP_CORRECTION, weight = 0.1))!!.estimate.margin!!, 0.01) // 34 / √1.1
+        assertEquals("they are not tests", 1, of(tests(40) + reading(40.0, FOLLOW_UP_CORRECTION))!!.tests.size)
     }
 
     @Test
     fun `weak readings together count for no more than the tests`() {
-        val many = of(tests(40) + List(100) { reading(40.0, RESCUE_CARBS) })!!.estimate
+        val many = of(tests(40) + List(100) { reading(40.0, FOLLOW_UP_CORRECTION) })!!.estimate
         assertEquals(24.04, many.margin!!, 0.01) // 34 / √2
-        assertEquals("the median is halfway", 45.0, of(tests(40) + List(100) { reading(50.0, RESCUE_CARBS) })!!.estimate.value, 0.0)
+        assertEquals("the median is halfway", 45.0, of(tests(40) + List(100) { reading(50.0, FOLLOW_UP_CORRECTION) })!!.estimate.value, 0.0)
+    }
+
+    @Test
+    fun `weak readings that all lie to one side, with their middle one outside the tests' range, are left out`() {
+        val low = List(3) { reading(20.0, FOLLOW_UP_CORRECTION) } // one test of 40 is 26 to 54
+        val with = of(tests(40) + low)!!
+        assertEquals(setOf(FOLLOW_UP_CORRECTION), with.leftOut)
+        assertEquals(of(tests(40))!!.estimate, with.estimate)
+        assertEquals(of(tests(40))!!.estimate, with.withoutNights)
+        assertEquals("above it too", setOf(FOLLOW_UP_CORRECTION), of(tests(40) + List(3) { reading(60.0, FOLLOW_UP_CORRECTION) })!!.leftOut)
+    }
+
+    @Test
+    fun `they count while there are two, while one is to the other side, or while their middle one is in the range`() {
+        fun leftOut(vararg values: Double) = of(tests(40) + values.map { reading(it, FOLLOW_UP_CORRECTION) })!!.leftOut
+        assertEquals(emptySet<ReadingSource>(), leftOut(20.0, 20.0))
+        assertEquals(emptySet<ReadingSource>(), leftOut(20.0, 20.0, 20.0, 41.0))
+        assertEquals("one at the tests' own value is to no side", emptySet<ReadingSource>(), leftOut(20.0, 20.0, 20.0, 40.0))
+        assertEquals(emptySet<ReadingSource>(), leftOut(20.0, 30.0, 30.0))
+        assertEquals(setOf(FOLLOW_UP_CORRECTION), leftOut(20.0, 20.0, 30.0))
     }
 
     @Test
     fun `weak readings that agree never hide how far apart the tests are`() {
         val apart = tests(30, 40, 60)
-        assertEquals(listOf(18, 40, 62), range(apart + List(12) { reading(40.0, RESCUE_CARBS) }))
-        assertEquals(of(apart)!!.estimate.margin!!, of(apart + List(12) { reading(40.0, RESCUE_CARBS) })!!.estimate.margin!!, 1e-9)
+        assertEquals(listOf(18, 40, 62), range(apart + List(12) { reading(40.0, FOLLOW_UP_CORRECTION) }))
+        assertEquals(of(apart)!!.estimate.margin!!, of(apart + List(12) { reading(40.0, FOLLOW_UP_CORRECTION) })!!.estimate.margin!!, 1e-9)
     }
 
     @Test

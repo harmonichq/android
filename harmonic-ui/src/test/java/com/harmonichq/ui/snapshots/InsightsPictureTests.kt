@@ -100,8 +100,9 @@ class InsightsPictureTests {
     /** The change being watched at its hours. */
     @Test fun insights_basalWatched() = setting("Basal", Made.withLists, Made.rounds(listOf(0 to 1_800, 120 to 1_000, 300 to 1_800).map { (start, rate) -> ProfileSegment(start, rate, 10_000, 34) }))
     @Test fun insights_correctionFactor() = setting("Correction factor", Made.day, Made.dayTested)
-    @Test fun insights_correctionFactorNoTests() = setting("Correction factor", Made.day, Made.onlyRescues)
+    @Test fun insights_correctionFactorNoTests() = setting("Correction factor", Made.day, Made.noRounds)
     @Test fun insights_factorReadings() = setting("Correction factor", Made.day, Made.dayTested) { rule.onNodeWithText("Readings").performScrollTo().performClick() }
+    @Test fun insights_factorReadingsLeftOut() = setting("Correction factor", Made.day, Made.leftOut) { rule.onNodeWithText("Readings").performScrollTo().performClick() }
     @Test fun insights_carbRiseTest() = setting("Correction factor", Made.day, Made.dayTested) { rule.onNodeWithText("Carb-rise test").performScrollTo().performClick() }
     @Test fun insights_meals() = setting("Carb ratio", Made.day, Made.dayRounds) { rule.onNodeWithText("Meals").performScrollTo().performClick() }
     /** Before the engine's first answers, what the pump has is there. */

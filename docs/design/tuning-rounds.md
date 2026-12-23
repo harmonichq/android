@@ -426,6 +426,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **Of the two bedtime offers the Overnight basal's stands,** and the other's is not there, on Now or as a notification: the correction needs what that round measures. Their glucose does not overlap, 70 to 180 and over 180, so the rule is for a change of either. (coordinator)
   - **Step 1 stops asking for a bolus** once nobody has been able to tell for 6 minutes whether he has given one, and the round goes, with a sound. A bolus the pump was seen giving is the round's own without its history. (design; Connor, as built)
   - **An offer held back because the rate before midnight is another** has no word on the page. (design)
+- **2026-12-23 Connor (#222): no Rescue carbs, and After-test corrections as built.** Told that rescue carbs are mostly noise in their history and lean toward more insulin, and asked whether to leave them out and build only the after-test corrections: "Great, drop one. Sounds good". Where "Weak readings", the glossary and "(d2)" speak of Rescue carbs, this holds: there is no such source, row or word. A correction counts if glucose falls at least 40 and settles 2 to 5 hours after it. A source disagrees with at least 3 readings, all to one side of the tests' estimate and their middle one outside its range. The rest is in [ADR 222](../adr/adr-222-after-test-corrections.md).
 - **2026-12-23, two ranges in a setting's first card,** after the owner saw them on his phone. Where the pump has several values, the estimate runs from one figure to another too, which the pictures do not show. Measured and Estimate still stand side by side, 12 dp apart or more: their figures take the largest of the app's 22, 20 and 17 sp that fits, both the same. Where none does, as with large text, Estimate stands under Measured, from the same edge. (design)
 - 2026-12-23 Connor (#283): a setting's page is redesigned by time of day, "Locked" in [tuning-by-time.md](tuning-by-time.md), and built. Where the two disagree, that page holds: the Tuning tab, a setting's page, what holds a suggestion back, and the drawing in the reports.
 
@@ -495,18 +496,6 @@ Unsettled: nothing. Amendments has what (d1) settled.
 There already: the pump's own latest reading, for Low alert Unknown, and an estimate that counts this round's readings as a test's.
 
 ### (d2) Weak readings (#222)
-Depends on: (a), for the sources and their pages, and #221.
+Built: After-test corrections, and leaving out a source that disagrees. Rescue carbs were dropped; Amendments says why.
 
-Does not exist yet:
-- **The thresholds** under "To be set from Connor's history". They are worked out first, on Connor's machine, and no record of theirs goes into the repo.
-- **Finding rescue carbs.** Today only carbs logged in answer to Day's low prompt are known as rescue carbs.
-- **The forecast's Lowest at the moment carbs were logged,** kept, or shown to be readable from what is kept now.
-- **The insulin given after a test,** Control-IQ's included, and when glucose had settled.
-- **Leaving out a source that disagrees with the tests,** and taking it back. Today only a single reading can be marked as not counted.
-
-The estimate already holds weak readings to a quarter of a test and to no more than the tests together.
-
-### Unsettled, to set before building
-Each is for the package in brackets. None is to be guessed while building.
-- How much a source has to disagree (d2, #222).
-- When glucose has settled, for After-test corrections (d2).
+Unsettled: nothing. [ADR 222](../adr/adr-222-after-test-corrections.md) has the numbers.
