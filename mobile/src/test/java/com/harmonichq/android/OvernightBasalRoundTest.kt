@@ -468,10 +468,10 @@ class OvernightBasalRoundTest {
         silent()
         five(130); fetch()
         val measured = report!!.measured!!
-        assertEquals(12.0, measured.drift.toDouble(), 1.0)
+        assertEquals(12.0, measured.night.drift!!.toDouble(), 1.0)
         assertEquals(6, measured.hours)
-        assertEquals("0.85, and 2 an hour at 40 a unit", 0.90, measured.rate, 0.01)
-        assertEquals(at(0).atZone(ZoneOffset.UTC).toLocalDateTime(), measured.at)
+        assertEquals("0.85, and 2 an hour at 40 a unit", 0.90, measured.night.value, 0.01)
+        assertEquals(at(0).atZone(ZoneOffset.UTC).toLocalDateTime(), measured.night.at)
 
         turns(controlIqOn = true)
         assertNull(card); assertNull(round)
@@ -748,6 +748,47 @@ class OvernightBasalRoundTest {
         silent()
     }
 
+    /** Every way a night ends, at each step, against everything the pump can say. */
+    @Test
+    fun `however it ends, it asks for Control-IQ unless the pump says on, and sounds at night only for him`() {
+        val pump = mapOf(
+            "On" to { pumpSays = true }, "Off" to { pumpSays = false }, "no answer" to { pumpSays = null },
+            "not connected" to { pumpSays = null; connected = false },
+        )
+        val his = mapOf("X" to { did(night::end) }, "carbs" to { logs() }, "a bolus" to { pumpGaveBolus() })
+        fun check(name: String, says: String, sound: Boolean, step1: Boolean) {
+            now += Duration.ofSeconds(10); answers(); look()
+            val heard = rang()
+            // An old answer is good for 11 minutes: until then the pump has only not said otherwise.
+            if (says != "On" && says != "Off") { now += Duration.ofMinutes(12); look() }
+            if (says == "On") {
+                assertNull(name, card); assertNull(name, round); assertFalse(name, night.pausesBoluses)
+            } else {
+                assertEquals(name, "Turn Control-IQ on", card!!.says)
+                assertEquals(name, if (says == "Off") "Control-IQ Off" else "Control-IQ Unknown", card!!.warning)
+                assertEquals(name, "Turn Control-IQ on", round?.title ?: "Turn Control-IQ on")
+                assertTrue(name, night.pausesBoluses)
+                assertEquals(name, sound, heard)
+                later(15)
+                assertEquals("$name, again", sound, rang())
+            }
+            assertEquals("$name, its report", step1, report == null)
+            again()
+        }
+        for ((says, set) in pump) {
+            for ((way, end) in his) {
+                assertTrue(start()); rang(); set(); end(); look()
+                check("$way at step 1, $says", says, sound = true, step1 = true)
+                waiting(); until(at(1)); rang(); set(); end(); look()
+                check("$way at step 2, $says", says, sound = true, step1 = false)
+            }
+            assertTrue(start()); until(at(2, 55)); rang(); set(); now = at(3); look()
+            check("a lapse, $says", says, sound = false, step1 = true)
+            waiting(); until(at(5, 55)); rang(); set(); now = at(6); look()
+            check("6 AM, $says", says, sound = false, step1 = false)
+        }
+    }
+
     @Test
     fun `a restart while the pump is asked, or watched, changes nothing`() {
         assertTrue(start()); rang(); pumpSays = null
@@ -890,7 +931,7 @@ class OvernightBasalRoundTest {
     fun `the rates programmed through the night are kept with it`() {
         waiting(); until(at(3)); rate = 1050
         until(at(6, 5)); fetch()
-        assertEquals(0.95, report!!.measured!!.rate, 0.01)
+        assertEquals(0.95, report!!.measured!!.night.value, 0.01)
         did { night.save(false) }
         assertEquals(listOf(0.85, 1.05), rounds.record.value.readings.single().basal.map { it.rate })
         assertEquals(180.0, rounds.record.value.readings.single().basal[1].minute.toDouble(), 5.0)
