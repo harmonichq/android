@@ -176,7 +176,7 @@ Harmonic (`docs/suggestions.md`) suggests small boluses beside Control-IQ, from 
 - Amounts are in hundredths of a unit, as every insulin amount here; suggestions are in the pump's 0.05 U steps.
 
 ## Bolus compare (issue #123), locked 2026-12-20
-Amended 2026-12-23, #243, for a bolus: Connor, on `mockups/now/bc6-adds-up.png`, relayed by the coordinator: "locked". The table shows how each dose adds up, in units, and [How a bolus adds up](#how-a-bolus-adds-up-issue-243-locked-2026-12-23) wins over the four rows below. A pre-bolus and a Finish keep the four rows until Connor has seen theirs.
+Amended 2026-12-23, #243, for a bolus: Connor, on `mockups/now/bc6-adds-up.png`, relayed by the coordinator: "locked". The table shows how each dose adds up, in units, and [How a bolus adds up](#how-a-bolus-adds-up-issue-243-locked-2026-12-23) wins over the four rows below. A pre-bolus and a Finish keep the four rows until Connor has seen theirs; their "required" is the total that section gives, not the carbs plus Still needed.
 Amended 2026-12-22, #190, by the coordinating session's ruling: the second column is headed "Harmonic" and holds Harmonic's own figures, and oref0 is not asked. Insulin, "required", is the entry step's carbs over the carb ratio in force plus Still needed ([oref0-on-now.md](oref0-on-now.md)); Blood sugar is the one the forecast used, over "heading to" and the forecast's Lowest; On board is the bolus insulin acting; Carbs, "on board", are Harmonic's own, from earlier meals only. With no answer the reason is in amber, in the Forecast page's words. Kept with the bolus is Harmonic's answer. Where the lines below say oref0, read this one; the layout and every other word stand.
 The Bolus panel shows the pump's calculator beside oref0 before he types the dose, so he can audit where they disagree. Display only: Harmonic works out no dose of its own, and oref0's answer never fills, changes or sends the dose. Pictures: `mockups/now/bc4-final.png`, drawn by `mockups/compare.py`; the rounds are `bc1` to `bc3`. Every value in them is made up.
 - Steps: entry, compare, confirm. Back on compare returns to entry; back on confirm returns to compare. Pre-bolus and Finish take the same three steps.
@@ -195,7 +195,7 @@ The Bolus panel shows the pump's calculator beside oref0 before he types the dos
 - Words: Pump, oref0, Blood sugar, target, heading to, On board, Carbs, on board, Insulin, required, Next, and oref0's own error text. Amounts in hundredths of a unit; carbs whole grams; glucose mg/dL.
 
 ## How a bolus adds up (issue #243), locked 2026-12-23
-The compare step of a bolus: Carbs plus Correction equals Insulin, in units, Pump and Harmonic side by side. It shows which part makes the two doses differ. Picture: `mockups/now/bc6-adds-up.png`; every value in it is made up. No dose or arithmetic changes, and the dose box, Next, waiting and error stay as in Bolus compare.
+The compare step of a bolus: Carbs plus Correction equals Insulin, in units, Pump and Harmonic side by side. It shows which part makes the two doses differ. Picture: `mockups/now/bc6-adds-up.png`; every value in it is made up. The dose offered does not change, and the dose box, Next, waiting and error stay as in Bolus compare.
 - **Carbs**, over the grams entered. Pump: the calculator's units for them. Harmonic: the same grams over the carb ratio.
 - **Correction**, over "target 110". Its sign is shown.
   - Pump: Blood sugar plus On board, exactly as the recap has them. Under it "212 now" and "less 2.40 on board", which is only what the calculator took off, so it can be under Now's On board. With Correction off, 0.00 U over "off", red below 70.
@@ -206,7 +206,7 @@ The compare step of a bolus: Carbs plus Correction equals Insulin, in units, Pum
 - Only this panel's figure goes under zero. Suggested boluses, Still needed on its card and the Forecast page (never under 0.00), Carbs needed and the dose in the box are as they were.
 - Amended 2026-12-23, relayed by the coordinator: Connor asked why Harmonic's correction never went below zero, as `bc6-adds-up.png` drew it in 2 and 3, and answered "Let it go negative". Picture: `mockups/now/bc8-negative-correction.png`, which replaces those two.
 - A pre-bolus and a Finish keep the four rows, and their "required" is this same total.
-- The builder's calls, not Connor's: a blood sugar he typed, or a reading that is old, reads "blood sugar 212", not "212 now"; with none, the pump's says "no blood sugar"; if the two targets differ, each column gives its own.
+- The builder's calls, not Connor's: a blood sugar he typed, or a reading that is old, reads "blood sugar 212", not "212 now"; with none, the pump's says "no blood sugar"; if the two targets differ, each column gives its own, the pump's only when its correction used one (not with Correction off or no blood sugar).
 - Words: Carbs, Correction, Insulin, target, now, at lowest, less, on board, acting, off, blood sugar, no blood sugar.
 
 ## Carbs needed (issue #97), locked 2026-12-17

@@ -183,7 +183,7 @@ fun asSent(state: NowState): NowState {
     )
 }
 
-/** Harmonic's answer in bc4-final, made up: 212 heading to 168, 1.12 U and 12 g on board, 2.10 U required. */
+/** Harmonic's answer for 45 g, made up: 212 heading to 168, 1.12 U and 12 g on board, 5.09 U required. */
 fun answered(id: String = "o1") = adding(212, lowest = 168, acting = 112).copy(id = id)
 
 /** Harmonic's answer for [grams] by its own rule, at the fake pump's settings: target 110, 1 U per 34, 1 U per 10 g. */

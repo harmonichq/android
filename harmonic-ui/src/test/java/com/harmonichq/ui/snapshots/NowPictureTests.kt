@@ -236,13 +236,13 @@ class NowPictureTests {
         next()
     }
     @Test fun compare_preBolus() = now(high(), pumpHigh) { link ->
-        link.harmonic = { HarmonicAnswer("o1", bloodSugar = 212, lowest = 176, bolusInsulinActing = 112, carbsOnBoard = 12, required = 210) }
+        link.harmonic = { adding(212, lowest = 176, acting = 112, grams = 0) }
         preBolus()
         next()
     }
     @Test fun compare_finish() = now(pendingNow(), pumpPending) { link ->
         link.onBoard = 3.40
-        link.harmonic = { HarmonicAnswer("o1", bloodSugar = 142, lowest = 128, bolusInsulinActing = 365, carbsOnBoard = 0, required = 40) }
+        link.harmonic = { adding(142, lowest = 128, acting = 365).copy(carbsOnBoard = 0) }
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")
         rule.mainClock.advanceTimeBy(300)
