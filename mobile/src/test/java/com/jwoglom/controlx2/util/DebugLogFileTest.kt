@@ -57,6 +57,8 @@ class DebugLogFileTest {
         Timber.tag("L:JpakeAuthBuilder").w("derivedSecret=00ff00ff")
         Timber.tag("L:Message").d("validate(00ff00ff) messageData: 0102")
         assertTrue("the rest of the line stays", log.readText().contains("using authenticationKey=[removed] pumpTimeSinceReset=12345"))
+        Timber.tag("L:TandemBluetoothHandler").e(IllegalStateException("CRC validation failed for: 0102 authKey=000111 a, b\n00ff00ff"), "Unable to parse pump response message")
+        assertTrue("where it failed stays", log.readText().contains("DebugLogFileTest.thePairingCodeIsLeftOut"))
         for (text in listOf(log.readText(), pumpx2Log.readText())) {
             assertTrue(text.contains("pairingCode=[removed], derivedSecret=[removed])"))
             for (secret in listOf("aaaa", "000111", "00ff00ff")) assertFalse(text.contains(secret))
