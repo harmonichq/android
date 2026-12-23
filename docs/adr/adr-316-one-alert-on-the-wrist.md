@@ -23,7 +23,7 @@ A notification held back is local only and ongoing. This was read in the code of
 
 A Garmin Connect update can change this, and only a real watch shows it.
 
-**The cost:** an ongoing notification stays when he taps Clear all on the phone. From Android 14 he can still swipe it away; before that he cannot. It goes when the suggestion ends.
+**The cost:** an ongoing notification stays when he taps Clear all on the phone. From Android 14 he can still swipe it away; before that he cannot. It goes when the suggestion ends, or if the phone's service had stopped by then, when that starts again.
 
 ## Rejected
 
