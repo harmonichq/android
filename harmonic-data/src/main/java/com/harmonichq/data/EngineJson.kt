@@ -168,7 +168,7 @@ internal object EngineJson {
         val t = o.getJSONObject("timeline")
         return DayAnswer(
             date = date,
-            profileRateBefore = if (o.has("profile_rate_before")) o.num("profile_rate_before") else null,
+            profileRateBefore = o.num("profile_rate_before"),
             timeline = Timeline(
                 cgm = t.getJSONArray("cgm").objects().mapNotNull(::cgm),
                 boluses = t.getJSONArray("boluses").objects().map {
