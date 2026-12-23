@@ -72,6 +72,8 @@ class HarmonicDataHistoryReadyTest {
         fails = false
         repairFails = false
         repairs = 0
+        fills = emptyList()
+        fillFails = false
         holding = null
         store(1..10)
         fetch(10)
@@ -85,8 +87,8 @@ class HarmonicDataHistoryReadyTest {
         context.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    private fun store(seqs: IntRange) = runBlocking {
-        seqs.forEach { repo.insert(HistoryLogItem(it.toLong(), SID, 279, ByteArray(26).also { c -> c[0] = 23; c[1] = 1 }, timeOf(it.toLong()), LocalDateTime.now())) }
+    private fun store(seqs: IntRange, type: Int = 279) = runBlocking {
+        seqs.forEach { repo.insert(HistoryLogItem(it.toLong(), SID, type, ByteArray(26).also { c -> c[0] = type.toByte(); c[1] = (type shr 8).toByte() }, timeOf(it.toLong()), LocalDateTime.now())) }
     }
 
     /** One pass of the sync, to the end of its pump history part. */
@@ -252,6 +254,25 @@ class HarmonicDataHistoryReadyTest {
         assertEquals("done once", 2, repairs)
     }
 
+    /** Issue #323: boluses stored without settings get the profile's once: those of the pump's history, then the website's. */
+    @Test
+    fun pastBolusesGetTheirSettingsOnceAfterTheRepair() {
+        store(11..14, type = 20)
+        fetch(14)
+        repairFails = true
+        sync()
+        assertEquals("the repair is not done", emptyList<Boolean>(), fills)
+        repairFails = false
+        fillFails = true
+        sync()
+        assertEquals(listOf(false), fills)
+        fillFails = false
+        sync()
+        assertEquals("started over after it failed", listOf(false, false, true), fills)
+        sync()
+        assertEquals("done once", listOf(false, false, true), fills)
+    }
+
     @Implements(Python::class)
     class FakePython {
         @Implementation fun getModule(name: String): PyObject = pyObject()
@@ -274,6 +295,10 @@ class HarmonicDataHistoryReadyTest {
                 repairs++
                 if (repairFails) error("made-up failure")
             }
+            if (name == "fill_boluses") {
+                fills += args[2] as Boolean
+                if (fillFails) error("made-up failure")
+            }
             return pyObject()
         }
         @Implementation fun toInt() = 1
@@ -287,6 +312,9 @@ class HarmonicDataHistoryReadyTest {
         @Volatile var fails = false
         @Volatile var repairs = 0
         @Volatile var repairFails = false
+        /** For each fill of past boluses, whether it was the website's. */
+        @Volatile var fills = emptyList<Boolean>()
+        @Volatile var fillFails = false
 
         fun pyObject(): PyObject = ReflectionHelpers.callConstructor(PyObject::class.java, ClassParameter.from(Long::class.javaPrimitiveType, 1L))
     }
