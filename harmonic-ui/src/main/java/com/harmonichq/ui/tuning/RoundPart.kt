@@ -39,35 +39,30 @@ import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 
 /**
- * The running round in full, in Now's slot or its list (docs/design/now.md): its step with the minutes of one that
- * waits, what to do, a bar for how far along that is, and Done where he answers. A step done on the pump says so and has no
+ * The running round [name] in full, in Now's slot or its list (docs/design/now.md): its step with how one that
+ * waits stands, what to do, a bar for how far along that is, and Done where he answers. A step done on the pump says so and has no
  * button. [carbsAsked] is the grams needed while their own part is not up. X asks by [onEnd].
  */
 @Composable
-internal fun RoundPart(r: RoundNow, carbsAsked: Int?, onDone: () -> Unit, onEnd: () -> Unit) = CardPart(
-    label = { Label(" · Step ${r.step.count}", if (r.notToday) RoundNow.NOT_TODAY else r.minutesText, amber = r.notToday, clearOfX = r.running) },
+internal fun RoundPart(name: String, r: SlotRound, carbsAsked: Int?, onDone: () -> Unit, onEnd: () -> Unit) = CardPart(
+    label = { Label(name, " · Step ${r.count}", r.stands, clearOfX = r.running) },
     close = "End round".takeIf { r.running },
     onClose = onEnd,
 ) {
-    val states = listOfNotNull(
-        carbsAsked?.let { "Carbs needed $it g" to HarmonicColors.Meta },
-        "Not logged".takeIf { r.notLogged }?.let { it to HarmonicColors.GlucoseLow },
-        InTheWay.NotificationsOff.label.takeIf { r.notificationsOff }?.let { it to HarmonicColors.Amber },
-        r.rise?.let { "Rise $it mg/dL" to HarmonicColors.Meta },
-    )
-    val done = r.canLog || r.logging
+    val notes = listOfNotNull(carbsAsked?.let { RoundNote("Carbs needed $it g") }) + r.notes
+    val done = r.hasDone
     // Done stands as every card's button does, clear of the X.
     Row(Modifier.padding(top = if (done) 8.dp else 4.dp).fillMaxWidth().height(if (done) 48.dp else 56.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
             Says(r.says, Modifier.weight(1f, fill = false))
-            r.minutes?.let { (at, of) ->
+            r.along?.let { (at, of) ->
                 Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(HarmonicColors.Rule)) {
                     Box(Modifier.fillMaxWidth((at.toFloat() / of).coerceAtMost(1f)).fillMaxHeight().background(HarmonicColors.Ink))
                 }
             }
-            if (states.isNotEmpty()) States(states)
+            if (notes.isNotEmpty()) Notes(notes)
         }
-        if (r.step == RoundStep.ControlIqOff || r.step == RoundStep.ControlIqOn) Text(
+        if (r.onPump) Text(
             "On pump", style = HarmonicType.Label, maxLines = 1,
             modifier = Modifier.padding(start = 8.dp).border(1.dp, HarmonicColors.Rule, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
         )
@@ -75,12 +70,12 @@ internal fun RoundPart(r: RoundNow, carbsAsked: Int?, onDone: () -> Unit, onEnd:
     }
 }
 
-/** A round's report in full: a tap opens its panel by [onOpen] once it is ready, and a ring turns until then. */
+/** The report of the round [name] in full: a tap opens its panel by [onOpen] once it is ready, and a ring turns until then. */
 @Composable
-internal fun ReportPart(report: RoundReport, onOpen: () -> Unit) = Box(
+internal fun ReportPart(name: String, report: SlotReport, onOpen: () -> Unit) = Box(
     Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp)).then(if (report.ready) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier),
 ) {
-    CardPart(label = { Label("", null) }, close = null, onClose = {}) {
+    CardPart(label = { Label(name) }, close = null, onClose = {}) {
         Row(Modifier.padding(top = 8.dp).fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) { Says(if (report.answered) "Report" else "Check report") }
             if (report.ready) {
@@ -91,17 +86,28 @@ internal fun ReportPart(report: RoundReport, onOpen: () -> Unit) = Box(
     }
 }
 
-/** The round's name, [step] and how that [stands]. With large text the name is cut short, never what follows it. */
+/** The bedtime offer of the round [name] in full. Start opens its panel by [onStart], and X ends the offer for tonight. */
 @Composable
-private fun Label(step: String, stands: String?, amber: Boolean = false, clearOfX: Boolean = false) = Row(Modifier.fillMaxWidth().padding(end = if (clearOfX) 26.dp else 0.dp)) {
+internal fun OfferPart(name: String, onStart: () -> Unit, onDismiss: () -> Unit) = CardPart(label = { Label(name, clearOfX = true) }, close = "Dismiss", onClose = onDismiss) {
+    Row(Modifier.padding(top = 8.dp).fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 8.dp)) { Says(TEST_TONIGHT) }
+        CardButton("Start", ButtonKind.Deliver, enabled = true, onClick = onStart)
+    }
+}
+
+internal const val TEST_TONIGHT = "Test tonight"
+
+/** The round's [name], its [step] and how that [stands]. With large text the name is cut short, never what follows it. */
+@Composable
+private fun Label(name: String, step: String = "", stands: RoundNote? = null, clearOfX: Boolean = false) = Row(Modifier.fillMaxWidth().padding(end = if (clearOfX) 26.dp else 0.dp)) {
     val small = HarmonicType.Secondary.copy(fontSize = 13.sp, lineHeight = 16.sp)
-    Text(CARB_RISE_TEST, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+    Text(name, style = small, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
     Text(
         buildAnnotatedString {
             append(step)
             if (stands != null) {
                 append(" · ")
-                withStyle(SpanStyle(color = if (amber) HarmonicColors.Amber else HarmonicColors.Meta)) { append(stands) }
+                withStyle(SpanStyle(color = stands.tone.color)) { append(stands.words) }
             }
         },
         style = small, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = small.fontSize, stepSize = 0.5.sp),
@@ -117,12 +123,19 @@ private fun Says(words: String, modifier: Modifier = Modifier) = Text(
 
 /** Short states under what to do. They grow with large text only so far, to leave it room. */
 @Composable
-private fun States(states: List<Pair<String, Color>>) = Text(
+private fun Notes(notes: List<RoundNote>) = Text(
     buildAnnotatedString {
-        states.forEachIndexed { i, (words, color) ->
+        notes.forEachIndexed { i, (words, tone) ->
             if (i > 0) append(" · ")
-            withStyle(SpanStyle(color = color)) { append(words) }
+            withStyle(SpanStyle(color = tone.color)) { append(words) }
         }
     },
     style = HarmonicType.Secondary.copy(fontSize = with(LocalDensity.current) { minOf(13.sp.toPx(), 17.dp.toPx()).toSp() }, lineHeight = 1.23.em), maxLines = 1, overflow = TextOverflow.Ellipsis,
 )
+
+internal val RoundNote.Tone.color: Color get() = when (this) {
+    RoundNote.Tone.Plain -> HarmonicColors.Meta
+    RoundNote.Tone.Strong -> HarmonicColors.Ink
+    RoundNote.Tone.Amber -> HarmonicColors.Amber
+    RoundNote.Tone.Red -> HarmonicColors.GlucoseLow
+}

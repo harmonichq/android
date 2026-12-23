@@ -65,7 +65,7 @@ Everything about the carb-rise test's card, X and its dialog, badge, restart, Co
 - **Bedtime** is an hour either side of the start of the pump's Sleep schedule tonight, and 10 PM to midnight with none. An offer, and Start on its panel, stop when too little of the night is left: 1 AM for the Overnight correction, which needs 5 hours, 3 AM for Overnight basal, which needs 3. (design)
 - The notification: "Test tonight"; the round's name, glucose and On board; "Control-IQ off overnight"; the low alert, for the Overnight correction; Start and Dismiss. (design)
 - It alerts once a night, goes when a condition stops holding, and comes back silently. Dismiss, X, or a delivered suggestion ends it for that night only. (design)
-- Carbs needed: the offer waits. (design) A Suggested bolus: the offer is the top part of the card and the Suggested bolus the second, so Start is not under Deliver. (coordinator) Any delivered suggestion ends the offer for that night. (coordinator)
+- Carbs needed: the offer waits. (design) A Suggested bolus: it stands in full and the offer is the line under it. (coordinator, 2026-12-22, #223: this was the other way round) Any delivered suggestion ends the offer for that night. (coordinator)
 
 ### The end of an overnight round
 - **Measuring stops at 6 AM by itself.** No time is picked. He turns Control-IQ on when he chooses. (Connor: the end of the night)
@@ -328,13 +328,13 @@ Every word on these surfaces. New ones first.
 **Stands:** what a suggestion is and its 10 % steps, one card for a whole setting from everyday history, the carb-rise test from start to report, the card on the new Now, notifications but for the overnight rule, and Patterns.
 
 ## Needed in now.md
-- The card has a sixth kind: a bedtime offer, with Start and X, and the pump's low alert under it for the Overnight correction.
-- "Two at once" gains the offer on top and a Suggested bolus as the second part, each with its own X and button.
-- An offer waits while Carbs needed stands; it does not stack.
-- A round's last step has the row Report, and other rounds have 3 or 4 steps. Done for the carb-rise test (#221): the report is a thing of its own in the slot, after the round. Other rounds' steps are open.
+- The card has a sixth kind: a bedtime offer, with Start and X, and the pump's low alert under it for the Overnight correction. Done for Overnight basal (#223); the low alert is open.
+- An offer beside a Suggested bolus: done (#223), the other way round from the first decision here. The Suggested bolus is in full and the offer is the line. So that a tap meant for Start never delivers, Deliver takes no tap in the half second after an offer stood in its place. (coordinator)
+- An offer waits while Carbs needed stands; it does not stack. Done (#223); a pre-bolus and a bolus going out hold it back too.
+- A round's last step has the row Report, and other rounds have 3 or 4 steps. Done for the carb-rise test (#221) and Overnight basal (#223): the report is a thing of its own in the slot, after the round, and any kind of round takes the same place with its own steps and words.
 - A bolus going out together with a round: at a round's own bolus step both are there, and now.md has to say which shows in full.
 - At step 1 of the Overnight correction, the tag "Bolus" where a pump step has "On pump".
-- **Now's card is becoming a fixed slot** (#245): one thing in full and one 48 dp line, which swap on a tap. The offer with a suggested bolus, and a round under Carbs needed, will be redrawn to that slot once it is on main. Until then the six sheets show the card with several parts. Which of the two shows in full stays as decided here: the offer over a suggested bolus, Carbs needed over a round. Done for the carb-rise round under Carbs needed or a pre-bolus (#221); the offer is open.
+- **Now's card is becoming a fixed slot** (#245): one thing in full and one 48 dp line, which swap on a tap. The offer with a suggested bolus, and a round under Carbs needed, will be redrawn to that slot once it is on main. Until then the six sheets show the card with several parts. Done for a round under Carbs needed or a pre-bolus (#221, #223), and for the offer under a suggested bolus (#223).
 - Bolus panel: "Control-IQ Off", if now.md comes to own that panel. Today neither page does.
 
 ## Approved screens
@@ -412,7 +412,7 @@ Built, the report's band with #221. The bedtime switches and Carb ratio's Start 
 
 Replaces shipped screens: the Tuning page, Tuning on Insights and the report's bar. No new round.
 
-Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime until (b) on Overnight basal and until (d1) on Correction factor, Start test on Carb ratio until (c). Correction factor's Start test is there (#221).
+Depends on: nothing. Rows with nothing behind them yet are left out: Ask to test at bedtime on Correction factor until (d1), Start test on Carb ratio until (c). Correction factor's Start test is there (#221).
 
 Does not exist yet:
 - **The value of each night and meal,** for the dots and for a source's page. Tuning gets each part's estimate and which nights or meals it had, not what each one gave.
@@ -421,7 +421,7 @@ Does not exist yet:
 - **A kept choice of Fast carbs** for each test.
 
 ### (b) The overnight basal round and its bedtime offer (#223)
-Built, but for its place on Now: the round's card and the offer's, the report's row and its slide-up, X, and Ends round on the buttons. Until those are, Ask to test at bedtime is left out of the app, so nothing is offered.
+Built, with its place on Now. Ask to test at bedtime is off until he turns it on, and nothing is offered before that.
 
 Also makes what (c) and (d1) use: a round's card, steps, start panel, notification and report for any kind; the bedtime offer; the end of an overnight round; and the Bolus panel's Control-IQ Off.
 

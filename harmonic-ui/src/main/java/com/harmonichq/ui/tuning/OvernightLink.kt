@@ -74,26 +74,33 @@ enum class OvernightStep {
  */
 data class OvernightNow(
     val step: OvernightStep,
-    val controlIq: ControlIq,
+    override val controlIq: ControlIq,
     val hours: Pair<Int, Int>? = null,
     val drift: Int? = null,
     val notificationsOff: Boolean = false,
-) {
+) : SlotRound {
     /** "Overnight basal · Step 1 of 3". */
     val title: String get() = "$OVERNIGHT_BASAL · Step ${step.count}"
 
-    /** The card's one short line. */
-    val says: String get() = when (step) {
+    override val number: Int get() = step.ordinal + 1
+    override val count: String get() = step.count
+
+    override val says: String get() = when (step) {
         OvernightStep.ControlIqOff -> "Turn Control-IQ off"
         OvernightStep.Morning -> "Waiting for morning"
         OvernightStep.ControlIqOn -> RoundNow.TURN_ON
     }
 
-    /** "3 of 6 h · Drift +6 mg/dL", under the bar. */
-    val progress: String? get() = hours?.let { (at, of) -> listOfNotNull("$at of $of h", drift?.let { "Drift ${signed(it)} mg/dL" }).joinToString(" · ") }
+    override val along: Pair<Int, Int>? get() = hours
 
-    /** "Control-IQ Off" or "Control-IQ Unknown" while it is either. */
-    val warning: String? get() = "Control-IQ $controlIq".takeIf { controlIq != ControlIq.On }
+    /** "3 of 6 h", under the bar and on the line. */
+    override val brief: RoundNote? get() = hours?.let { (at, of) -> RoundNote("$at of $of h", RoundNote.Tone.Strong) }
+
+    override val notes: List<RoundNote> get() =
+        listOfNotNull(RoundNow.NOTIFICATIONS_OFF.takeIf { notificationsOff }, brief, drift?.let { RoundNote("Drift ${signed(it)} mg/dL") })
+
+    override val onPump: Boolean get() = step != OvernightStep.Morning
+    override val running: Boolean get() = step != OvernightStep.ControlIqOn
 
     /** It asks something of him. */
     val asks: Boolean get() = step != OvernightStep.Morning
@@ -107,8 +114,9 @@ internal fun signed(n: Int) = if (n > 0) "+$n" else if (n < 0) "−${-n}" else "
  * about carbs, or [spoiled]. [shown] once it has slid up by itself; [answered] once saved.
  */
 data class OvernightReport(
-    val ready: Boolean, val measured: MeasuredNight? = null, val spoiled: SpoiledNight? = null, val shown: Boolean = false, val answered: Boolean = false,
-)
+    override val ready: Boolean, val measured: MeasuredNight? = null, override val spoiled: SpoiledNight? = null,
+    override val shown: Boolean = false, override val answered: Boolean = false,
+) : SlotReport
 
 /** What a night measured, over how many [hours]: the [night] as Tuning would have it, with how far glucose drifted and the rate that would have held. */
 data class MeasuredNight(val night: TuningReading, val hours: Int)

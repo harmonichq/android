@@ -55,6 +55,9 @@ class HarmonicShellInAppTest {
 
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
 
+    @org.junit.After
+    fun tearDown() = endRounds()
+
     private fun setUpAsPaired() = Prefs(context).apply {
         setTosAccepted(true)
         setPumpSetupComplete(true)
@@ -124,6 +127,7 @@ class HarmonicShellInAppTest {
                 carbRatio = { 10.0 }, endSuggestion = {}, estimate = { null },
             ), { false }, Instant::now,
         )
+        endRounds()
         instance.set(null, test)
         try {
             ActivityScenario.launch(MainActivity::class.java).use {
@@ -138,7 +142,7 @@ class HarmonicShellInAppTest {
                 rule.onAllNodesWithText("Ends round", useUnmergedTree = true).assertCountEquals(2)
             }
         } finally {
-            instance.set(null, null)
+            endRounds()
             CarbRiseTest.file(context).delete()
             HarmonicData.storeFile(context).delete()
         }

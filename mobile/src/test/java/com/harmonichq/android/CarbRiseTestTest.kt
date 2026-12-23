@@ -120,12 +120,14 @@ class CarbRiseTestTest {
     fun tearDown() {
         ShadowLooper.idleMainLooper()
         BadHistory.newProcess()
-        listOf(TuningRounds::class.java, CarbRiseTest::class.java).forEach { field(it, "instance").set(null, null) }
+        endRounds()
+        field(TuningRounds::class.java, "instance").set(null, null)
     }
 
     private fun field(of: Class<*>, name: String) = of.getDeclaredField(name).apply { isAccessible = true }
 
     private fun newProcess() {
+        endRounds()
         controlIq = ControlIqWatch(ControlIqWatch.file(app), { connected }, { now }, { Duration.between(present - Duration.ofDays(3), now) }, { HarmonicData.pumpClock(app) }, { pumpSays?.let(::answers) })
         rounds = TuningRounds(
             app, controlIq, { at, grams, note -> check(!carbLogFails) { "made up" }; log(at, grams, note) },
@@ -379,6 +381,27 @@ class CarbRiseTestTest {
         assertEquals("the carb ratio programmed then", 10.0, kept.carbRatio!!, 0.0)
         newProcess()
         assertEquals(kept, rounds.record.value.readings.single())
+    }
+
+    @Test
+    fun `its notification is no other's`() {
+        fun titles() = manager.activeNotifications.map { it.notification.extras.getCharSequence(Notification.EXTRA_TITLE).toString() }
+        look()
+        HistoryNotice(app).let { h -> h.javaClass.getDeclaredMethod("post", String::class.java, String::class.java).apply { isAccessible = true }.invoke(h, "Pump history is unavailable", "made up") }
+        look()
+        assertEquals("not taken down while no test runs", listOf("Pump history is unavailable"), titles())
+        assertTrue(start()); look()
+        assertEquals("nor replaced by one that does", setOf("Pump history is unavailable", "Turn Control-IQ off"), titles().toSet())
+    }
+
+    /** With the service not running, as without the phone's Bluetooth permission, nothing else would look. */
+    @Test
+    fun `the app opened again has the round at once, with no service`() {
+        assertTrue(start())
+        endRounds()
+        val again = CarbRiseTest.of(app)
+        val end = System.nanoTime() + 10_000_000_000
+        while (again.state.round == null) { check(System.nanoTime() < end) { "never looked" }; ShadowLooper.idleMainLooper(); Thread.sleep(1) }
     }
 
     @Test

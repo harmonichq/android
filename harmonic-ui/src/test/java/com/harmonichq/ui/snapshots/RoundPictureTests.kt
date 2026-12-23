@@ -139,8 +139,8 @@ class RoundPictureTests {
 
     private fun report(report: RoundReport, round: RoundNow? = controlIqOn(), act: () -> Unit = {}) {
         val link = FakeRounds(RoundState(round = round, report = report))
-        val panels = RoundPanels.of(link).apply { openReport(link.state) }
-        alone { Column { ReportContent(report, panels, link, FakeNow(inRange()), listOf(45.0)) } }
+        val panels = RoundPanels.of(link).apply { openReport() }
+        alone { Column { ReportContent(report, panels, FakeNow(inRange()), listOf(45.0)) } }
         act()
         take()
     }

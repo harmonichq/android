@@ -120,23 +120,25 @@ enum class ControlIq { On, Off, Unknown }
 data class RoundNow(
     val step: RoundStep,
     val grams: Int,
-    val controlIq: ControlIq,
+    override val controlIq: ControlIq,
     val flatMinutes: Int = 0,
     val notToday: Boolean = false,
     val risen: Boolean = false,
     val sinceCarbs: Int = 0,
     val rise: Int? = null,
     val canLog: Boolean = false,
-    val logging: Boolean = false,
+    override val logging: Boolean = false,
     val notLogged: Boolean = false,
     val undo: Boolean = false,
     val notificationsOff: Boolean = false,
-) {
+) : SlotRound {
     /** "Carb-rise test · 3 of 5". */
     val title: String get() = "$CARB_RISE_TEST · ${step.count}"
 
-    /** The card's one short line. */
-    val says: String get() = when (step) {
+    override val number: Int get() = step.ordinal + 1
+    override val count: String get() = step.count
+
+    override val says: String get() = when (step) {
         RoundStep.ControlIqOff -> "Turn Control-IQ off"
         RoundStep.Flat -> "Waiting for steady glucose"
         RoundStep.Eat -> if (risen) "Ate the $grams g" else "Eat $grams g now"
@@ -144,21 +146,24 @@ data class RoundNow(
         RoundStep.ControlIqOn -> TURN_ON
     }
 
-    /** How far along a step that takes time is, and its full length; null for the others. */
-    val minutes: Pair<Int, Int>? get() = when (step) {
+    /** In minutes. */
+    override val along: Pair<Int, Int>? get() = when (step) {
         RoundStep.Flat -> flatMinutes to FLAT_FOR
         RoundStep.Level -> sinceCarbs to if (sinceCarbs < LEVEL_AFTER) LEVEL_AFTER else LEVEL_BY
         else -> null
     }
 
-    /** "12 of 30 min", or past the full length only how long it has been. */
-    val minutesText: String? get() = minutes?.let { (at, of) -> if (at < of) "$at of $of min" else "$at min" }
+    /** "12 of 30 min", past the full length only how long it has been, or "Not today". */
+    override val stands: RoundNote? get() = if (notToday) RoundNote(NOT_TODAY, RoundNote.Tone.Amber)
+    else along?.let { (at, of) -> RoundNote(if (at < of) "$at of $of min" else "$at min") }
 
-    /** Until its last step: X ends it, and so do a bolus and other carbs. */
-    val running: Boolean get() = step != RoundStep.ControlIqOn
+    override val notes: List<RoundNote> get() = listOfNotNull(
+        RoundNote("Not logged", RoundNote.Tone.Red).takeIf { notLogged }, NOTIFICATIONS_OFF.takeIf { notificationsOff }, rise?.let { RoundNote("Rise $it mg/dL") },
+    )
 
-    /** "Control-IQ Off" or "Control-IQ Unknown" while it is either. */
-    val warning: String? get() = "Control-IQ $controlIq".takeIf { controlIq != ControlIq.On }
+    override val onPump: Boolean get() = step == RoundStep.ControlIqOff || step == RoundStep.ControlIqOn
+    override val hasDone: Boolean get() = canLog || logging
+    override val running: Boolean get() = step != RoundStep.ControlIqOn
 
     /** It asks something of him. */
     val asks: Boolean get() = notToday || step == RoundStep.ControlIqOff || step == RoundStep.Eat || step == RoundStep.ControlIqOn
@@ -166,6 +171,7 @@ data class RoundNow(
     companion object {
         const val TURN_ON = "Turn Control-IQ on"
         const val NOT_TODAY = "Not today"
+        internal val NOTIFICATIONS_OFF = RoundNote(InTheWay.NotificationsOff.label, RoundNote.Tone.Amber)
 
         /** Minutes: how long glucose is flat before he eats, and how long after the carbs step 4 ends at the soonest and the latest. */
         const val FLAT_FOR = 30
@@ -181,17 +187,14 @@ data class RoundNow(
  * once it has slid up by itself; [answered] once saved.
  */
 data class RoundReport(
-    val ready: Boolean,
+    override val ready: Boolean,
     val measured: Measured? = null,
-    val spoiled: Spoiled? = null,
+    override val spoiled: Spoiled? = null,
     val before: Estimate? = null,
     val after: Estimate? = null,
-    val shown: Boolean = false,
-    val answered: Boolean = false,
-) {
-    /** "New" until it is answered. */
-    val word: String get() = if (!answered) "New" else if (spoiled == null) "Counted" else "Spoiled"
-}
+    override val shown: Boolean = false,
+    override val answered: Boolean = false,
+) : SlotReport
 
 /** What a test measured: how far glucose rose, mg/dL, for one gram, and the correction factor that makes. */
 data class Measured(val rise: Int, val perGram: Double, val correctionFactor: Int)

@@ -89,12 +89,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.harmonichq.ui.pump.PumpLink
-import com.harmonichq.ui.tuning.CARB_RISE_TEST
-import com.harmonichq.ui.tuning.InTheWay
+import com.harmonichq.ui.tuning.OfferPart
 import com.harmonichq.ui.tuning.ReportPart
-import com.harmonichq.ui.tuning.RoundNow
-import com.harmonichq.ui.tuning.RoundPanels
 import com.harmonichq.ui.tuning.RoundPart
+import com.harmonichq.ui.tuning.TEST_TONIGHT
+import com.harmonichq.ui.tuning.color
 import kotlinx.coroutines.delay
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -107,10 +106,10 @@ private val HOURS = listOf(3, 6, 12, 24)
  * carbs side by side. Insulin on board, the last bolus, the basal rate and the connection are [pump]'s, as
  * the Devices tab reads them. [panels] opens Bolus and Log carbs over it, and over the tabs. The reading and
  * "Pump not connected" each open the Devices tab, [onDevices]. Lowest, and the card's "Low in" and "needed",
- * open the Forecast page, [onForecast] (#166). A tuning round's report slides up from [roundPanels].
+ * open the Forecast page, [onForecast] (#166). A tuning round's report slides up by itself.
  */
 @Composable
-internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, roundPanels: RoundPanels, onSettings: () -> Unit, onDevices: () -> Unit, onForecast: () -> Unit) {
+internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSettings: () -> Unit, onDevices: () -> Unit, onForecast: () -> Unit) {
     // While the app is in front, as the Devices tab reads; not in the background. The clock and the
     // bolus in progress each second, the pump's values each minute.
     KeepNowCurrent(link)
@@ -125,9 +124,8 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, roundPane
     }
     // The clock moves each second; the page is built again only when something it draws changes.
     val model by remember(panels) { derivedStateOf(NowModel.Drawn) { panels.model } }
-    val onReport = { roundPanels.openReport(panels.rounds.state) }
-    val reportDue = model.reportDue && panels.step == null && roundPanels.up == null
-    LaunchedEffect(reportDue) { if (reportDue) { onReport(); panels.rounds.reportShown() } }
+    val reportDue = model.reportDue?.takeIf { panels.step == null && panels.rounds.none { it.up } }
+    LaunchedEffect(reportDue) { if (reportDue != null) { reportDue.openReport(); reportDue.reportShown() } }
     var hours by rememberSaveable { mutableIntStateOf(3) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Now", onSettings)
@@ -138,7 +136,7 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, roundPane
             }
             GlucoseChart(model, hours, onForecast, Modifier.padding(top = 6.dp).fillMaxWidth().weight(1f))
             HoursPicker(hours) { hours = it }
-            Slot(model, link, panels, roundPanels, onReport, onForecast)
+            Slot(model, link, panels, onForecast)
         }
         Actions(model, panels)
     }
@@ -151,22 +149,23 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, roundPane
  * none it says that nothing is needed, and why, when that is known ([NowModel.nothingNeeded]), and is empty when it is not.
  */
 @Composable
-private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, roundPanels: RoundPanels, onReport: () -> Unit, onForecast: () -> Unit) {
+private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) {
     val card = panels.inPlace(model.card)
     val undoes = model.undoes(panels)
+    val afterStart = afterStart(card.firstOrNull())
     Column(
         Modifier
             .padding(top = CARD_GAP).fillMaxWidth().height(FULL + LINE)
             .then(if (card.isNotEmpty() || model.nothingNeeded) Modifier.background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-            if (card.isNotEmpty()) FullPart(card.first(), model, link, panels, roundPanels, onReport, onForecast, settled = settled(card.first()))
+            if (card.isNotEmpty()) FullPart(card.first(), model, link, panels, onForecast, settled = settled(card.first()), afterStart = afterStart)
             else if (model.nothingNeeded) QuietCard(model, why = !undoes)
         }
         // A report's full form is its panel, which its line opens.
-        val report = (card.lastOrNull() as? Part.Report)?.takeIf { card.size == 2 }?.report
+        val report = (card.lastOrNull() as? Part.Report)?.takeIf { card.size == 2 }
         if (undoes) UndoBar(model, panels)
-        else if (card.size > 1) NextLine(card, model, turns = report?.ready == false, up = report == null) { if (report != null) onReport() else panels.tapLine(card) }
+        else if (card.size > 1) NextLine(card, model, turns = report?.report?.ready == false, up = report == null) { if (report != null) report.of.openReport() else panels.tapLine(card) }
     }
 }
 
@@ -178,16 +177,28 @@ private fun settled(part: Part): () -> Boolean {
     return settled::get
 }
 
+/**
+ * Whether the offer's Start stood in the slot's full place, as [part] does now, in the last [SETTLES_MS]. A suggestion's Deliver comes to the very same place and sends at once,
+ * and what ends the offer, a reading over 180, is what brings a suggestion. Asked at a tap, as [settled] is.
+ */
+@Composable
+private fun afterStart(part: Part?): () -> Boolean {
+    val stood = remember { AtomicBoolean() }
+    val stands = part is Part.Offered
+    LaunchedEffect(stands) { if (stands) stood.set(true) else { delay(SETTLES_MS); stood.set(false) } }
+    return stood::get
+}
+
 private const val SETTLES_MS = 500L
 
 /** The slot holds one thing in full over one line. */
 private val FULL = 92.dp
 private val LINE = 48.dp
 
-/** One thing in full, with its own button and X, in the slot or the list. A round's X asks by [roundPanels], and its report opens by [onReport]. Deliver goes dark where Bolus would. A round's Done takes no tap until it has [settled]. */
+/** One thing in full, with its own button and X, in the slot or the list. A round's X asks first. What opens a panel closes the list. Deliver goes dark where Bolus would, and takes no tap just [afterStart]. A round's Done and the offer's X, which stands where a suggestion's did, take none until they have [settled]. */
 @Composable
 internal fun FullPart(
-    part: Part, model: NowModel, link: NowLink, panels: NowPanels, roundPanels: RoundPanels, onReport: () -> Unit, onForecast: () -> Unit, settled: () -> Boolean = { true },
+    part: Part, model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit, settled: () -> Boolean = { true }, afterStart: () -> Boolean = { false },
 ) = Box(Modifier.fillMaxWidth().height(FULL)) {
     when (part) {
         is Part.Carbs -> {
@@ -201,7 +212,7 @@ internal fun FullPart(
             val s = part.suggestion
             FigurePart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { link.dismiss(s) }) {
                 Box(Modifier.weight(1f)) { if (s.stillNeeded != null) Needed(s.stillNeeded, onForecast) }
-                CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { panels.deliver(s) }
+                CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { if (!afterStart()) panels.deliver(s) }
             }
         }
         is Part.Pending -> {
@@ -215,8 +226,9 @@ internal fun FullPart(
             }
         }
         is Part.GoingOut -> GoingOut(part)
-        is Part.Round -> RoundPart(part.round, part.carbsAsked, onDone = { if (settled()) panels.roundDone() }, onEnd = { roundPanels.ending = true })
-        is Part.Report -> ReportPart(part.report, onReport)
+        is Part.Offered -> OfferPart(part.of.name, onStart = { panels.close(); part.of.openStart() }, onDismiss = { if (settled()) part.of.dismissOffer() })
+        is Part.Round -> RoundPart(part.of.name, part.round, part.carbsAsked, onDone = { if (settled()) panels.roundDone(part.of) }, onEnd = part.of::askToEnd)
+        is Part.Report -> ReportPart(part.of.name, part.report) { panels.close(); part.of.openReport() }
     }
 }
 
@@ -229,16 +241,12 @@ private fun Part.line(model: NowModel): Line = when (this) {
     is Part.Pending -> Line("Pre-bolus", "${NowModel.hundredths(preBolus.hundredths)} U", sentAgo(model.preBolusMinutes))
     is Part.GoingOut -> Line("Bolus", "${NowModel.hundredths(hundredths)} U", AnnotatedString(going.word, SpanStyle(color = going.color)))
     is Part.Suggested -> Line("Suggested bolus", "${NowModel.hundredths(suggestion.hundredths)} U", AnnotatedString(""))
-    is Part.Round -> Line(
-        if (round.minutes == null) round.says else CARB_RISE_TEST, if (round.minutes == null) null else "Step ${round.step.ordinal + 1}",
-        when {
-            round.notLogged -> AnnotatedString("Not logged", SpanStyle(color = HarmonicColors.GlucoseLow))
-            round.notificationsOff -> AnnotatedString(InTheWay.NotificationsOff.label, SpanStyle(color = HarmonicColors.Amber))
-            round.notToday -> AnnotatedString(RoundNow.NOT_TODAY, SpanStyle(color = HarmonicColors.Amber))
-            else -> AnnotatedString(round.minutesText.orEmpty())
-        },
-    )
-    is Part.Report -> Line(CARB_RISE_TEST, if (report.answered || !report.ready) "Report" else "Check report", AnnotatedString(if (report.ready) report.word else ""))
+    is Part.Offered -> Line(of.name, TEST_TONIGHT, AnnotatedString(""))
+    is Part.Round -> (round.notes.firstOrNull { it.warns } ?: round.brief).let { stands ->
+        val words = stands?.let { if (it.warns) AnnotatedString(it.words, SpanStyle(color = it.tone.color)) else AnnotatedString(it.words) } ?: AnnotatedString("")
+        if (round.along == null) Line(round.says, null, words) else Line(of.name, "Step ${round.number}", words)
+    }
+    is Part.Report -> Line(of.name, if (report.answered || !report.ready) "Report" else "Check report", AnnotatedString(if (report.ready) report.word else ""))
 }
 
 /**
@@ -427,7 +435,7 @@ private fun Gliding(modifier: Modifier) {
 }
 
 /** Whether an Undo bar takes the line's row. */
-internal fun NowModel.undoes(panels: NowPanels) = panels.ended != null || rounds.round?.undo == true
+internal fun NowModel.undoes(panels: NowPanels) = panels.ended != null || logged != null
 
 /** What he did last that Undo takes back: X on a pre-bolus, "Pre-bolus ended", or Done on a round, "15 g logged". */
 @Composable
@@ -438,7 +446,7 @@ internal fun UndoBar(model: NowModel, panels: NowPanels) {
         // Undo brings back the same pre-bolus, its 30 minutes still counted from when it was sent: none once they are up.
         onUndo = if (panels.model.state.nowMs - p.sentMs < PreBolus.LAPSES_AFTER_MS) panels::undoEnd else null,
         onOver = { panels.closeEnded(p) },
-    ) else UndoBar("${model.rounds.round?.grams} g logged", Unit, panels.rounds::undo, panels.rounds::undoOver)
+    ) else model.logged?.let { (words, round) -> UndoBar(words, round, round::undo, round::undoOver) }
 }
 
 /** [words] and Undo, for [NowPanels.UNDO_FOR_MS] from when the bar for [what] is first drawn. */
@@ -672,7 +680,7 @@ private fun Actions(model: NowModel, panels: NowPanels) {
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val wide = Modifier.weight(1f)
-        val note = ENDS_ROUND.takeIf { model.rounds.round?.running == true }
+        val note = ENDS_ROUND.takeIf { model.round?.round?.running == true }
         when (model.offer) {
             Offer.Bolus, Offer.Sending -> HarmonicButton(
                 if (s.preBolus != null) "Finish" else "Bolus", onClick = panels::openBolus, icon = HarmonicIcons.Drop,

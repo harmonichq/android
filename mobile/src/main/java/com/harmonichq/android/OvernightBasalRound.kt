@@ -132,6 +132,9 @@ class OvernightBasalRound internal constructor(
         merge(ticks, outside.round.app.feed.changes.map { }, rounds.record.map { }, HarmonicData.writes.map { }, screen.map { }, said.receiveAsFlow()).conflate().collect { attempt { look() } }
     }
 
+    /** What [follow] does, with no service: [lookOnScreen]. */
+    internal suspend fun followOnScreen() = lookOnScreen(outside.onScreen, held = { night != null }) { attempt { look() } }
+
     private val said = Channel<Unit>(Channel.CONFLATED)
 
     /** Every pump message, on the pump thread, after [ControlIqWatch] and [TuningRounds] have had it. */
@@ -202,11 +205,14 @@ class OvernightBasalRound internal constructor(
         scope.launch { attempt { lock.withLock { what(); step(); show() } } }
     }
 
-    private suspend fun attempt(what: suspend () -> Unit) = try {
+    /** Whether it could. */
+    private suspend fun attempt(what: suspend () -> Unit): Boolean = try {
         what()
+        true
     } catch (e: Exception) {
         currentCoroutineContext().ensureActive()
         Timber.e(e, "OvernightBasalRound: not looked at")
+        false
     }
 
     // Bedtime, and starting
@@ -569,11 +575,11 @@ class OvernightBasalRound internal constructor(
 
         private var instance: OvernightBasalRound? = null
 
-        /** The process's one. */
+        /** The process's one. It looks by itself too, so that Now has the round whatever keeps CommService from running. */
         @Synchronized
         fun of(context: Context): OvernightBasalRound = instance ?: context.applicationContext.let { app ->
             OvernightBasalRound(app, TuningRounds.of(app), ControlIqWatch.of(app), pump(app, Instant::now, BolusPump::send), sources(app), Instant::now)
-        }.also { instance = it }
+        }.also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
 
         internal fun pump(app: Context, clock: () -> Instant, send: (Message) -> Unit) =
             BedtimePump(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE), clock, { HarmonicData.pumpClock(app).instant(it) }, send)

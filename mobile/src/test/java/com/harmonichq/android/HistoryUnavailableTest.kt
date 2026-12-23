@@ -38,7 +38,6 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBRespo
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogStreamResponse
-import com.jwoglom.pumpx2.shared.L
 import com.welie.blessed.BluetoothPeripheral
 import com.welie.blessed.ConnectionState
 import io.mockk.clearMocks
@@ -47,7 +46,6 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
-import java.lang.reflect.Modifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -94,8 +92,7 @@ class HistoryUnavailableTest {
     private val crashes = CopyOnWriteArrayList<Throwable>()
     private val handlerBefore = Thread.getDefaultUncaughtExceptionHandler()
 
-    /** Where PumpX2 logs to: the service sends it to Timber for the whole process. */
-    private val pumpX2LogBefore = L::class.java.fields.filterNot { Modifier.isFinal(it.modifiers) }.associateWith { it.get(null) }
+    private val pumpX2Log = PumpX2Log()
 
     /** What the service logged, for a failed bolus check to say why. */
     private val logged = CopyOnWriteArrayList<String>()
@@ -135,7 +132,7 @@ class HistoryUnavailableTest {
         runCatching { controller?.destroy() }
         timber.log.Timber.uproot(logTree)
         Thread.setDefaultUncaughtExceptionHandler(handlerBefore)
-        pumpX2LogBefore.forEach { (field, value) -> field.set(null, value) }
+        pumpX2Log.restore()
         MessageBusFactory.setInstanceForTesting(null)
         unmockkAll()
         prefs.edit().clear().commit()
