@@ -86,6 +86,9 @@ class TuningRoundsLinkTest {
     /** Those that wait for nothing he said. */
     private val TuningState.shown get() = suggestions.filter { it.subject !in snoozes && it.subject !in done }
 
+    /** How many readings the correction factor has, from every source. */
+    private val TuningState.readings get() = sources.sumOf { it.readings.size }
+
     private fun List<SettingSuggestion>.lines() = map { "${it.startMin}-${it.endMin} ${it.current.toInt()} ${it.suggested.toInt()}" }
 
     @Test
@@ -94,7 +97,7 @@ class TuningRoundsLinkTest {
         assertEquals(listOf(0 to 30, 720 to 40), state.programmed.map { it.startMinutes to it.correction })
         assertEquals(listOf(800 to 10_000L, 1_000 to 8_000L), state.programmed.map { it.basalMilliunits to it.carbRatioThousandths })
         assertNull(state.correctionFactor)
-        assertEquals(0, state.tests + state.suggestions.size)
+        assertEquals(0, state.readings + state.suggestions.size)
     }
 
     @Test
@@ -102,7 +105,7 @@ class TuningRoundsLinkTest {
         val link = link()
         repeat(6) { test(5.0, hour = 9); test(6.25, hour = 15) } // 5 x 10.0 and 6.25 x 8.0 are 50, 45 to 55
         assertEquals(50.0, link.state.correctionFactor!!.value, 0.0)
-        assertEquals(12, link.state.tests)
+        assertEquals(12, link.state.readings)
         assertEquals(listOf("0-720 30 33", "720-1440 40 44"), link.state.suggestions.lines())
     }
 
@@ -199,7 +202,7 @@ class TuningRoundsLinkTest {
         nights(40.0)
         assertTrue(link.state.correctionFactor!!.margin!! < 10)
         assertTrue(link.state.factorWithoutNights!!.margin!! > 10)
-        assertEquals(12, link.state.tests)
+        assertEquals(12, link.state.readings)
     }
 
     /** A carb ratio round at 2:40 PM: 20 g and 2 units, and [change] mg/dL, worked out by [factor]. */
@@ -238,7 +241,7 @@ class TuningRoundsLinkTest {
         assertEquals(LocalDate.of(2026, 1, 15).atTime(14, 40), test.at)
         assertEquals("by the pump's 40 of that hour", 8.83, test.value, 0.01)
         assertEquals("20 g · 118 → 131", test.made)
-        assertEquals("and none of the correction factor's", 0, link.state.tests)
+        assertEquals("and none of the correction factor's", 0, link.state.readings)
     }
 
     @Test
@@ -316,7 +319,7 @@ class TuningRoundsLinkTest {
         assertNull(unread.correctionFactor)
         assertEquals(0, unread.programmed.size + unread.suggestions.size)
         test(5.0, hour = 9, carbRatio = 10.0)
-        assertEquals("one that has its own needs neither", 1, link().state.tests)
+        assertEquals("one that has its own needs neither", 1, link().state.readings)
     }
 
     @Test
@@ -325,7 +328,7 @@ class TuningRoundsLinkTest {
         val link = link()
         val before = link.state.correctionFactor!!.margin!!
         runBlocking { rounds.doNotCount(rounds.record.value.readings.first().id) }
-        assertEquals(11, link.state.tests)
+        assertEquals(11, link.state.readings)
         assertTrue(link.state.correctionFactor!!.margin!! > before)
         runBlocking { rounds.record.value.readings.forEach { rounds.doNotCount(it.id) } }
         assertNull(link.state.correctionFactor)

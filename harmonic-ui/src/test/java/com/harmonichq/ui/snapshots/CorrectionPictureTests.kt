@@ -79,7 +79,7 @@ class CorrectionPictureTests {
 
     /** Two nights that agree on 34, and nothing else, with 45 on the pump. */
     private val waits = Made.everySource.copy(
-        programmed = Made.oneSegment.map { it.copy(correction = 45) }, correctionFactor = Estimate(34.0, 25.0, 43.0, margin = 24.0), tests = 2, suggestions = emptyList(), strongerWaits = listOf(0 to 1440),
+        programmed = Made.oneSegment.map { it.copy(correction = 45) }, correctionFactor = Estimate(34.0, 25.0, 43.0, margin = 24.0), suggestions = emptyList(), strongerWaits = listOf(0 to 1440),
         sources = listOf(Source("Overnight corrections", listOf(33.0, 35.0).mapIndexed { i, it -> TuningReading(LocalDateTime.of(2026, 12, 3 + i, 23, 0), it, from = 236.0, to = 236 - 2.5 * it) }, "34")),
     )
 
@@ -87,7 +87,7 @@ class CorrectionPictureTests {
     private val waitsForHours = Estimate(60.0, 45.0, 75.0, margin = 24.0).let { e ->
         val sources = listOf(Source("Overnight corrections", listOf(59.0, 61.0).mapIndexed { i, it -> TuningReading(LocalDateTime.of(2026, 12, 3 + i, 23, 0), it, from = 236.0, to = 236 - 1.5 * it) }, "60"))
         Made.everySource.copy(
-            programmed = listOf(0 to 30, 720 to 90).map { (start, factor) -> Made.oneSegment.single().copy(startMinutes = start, correction = factor) }, correctionFactor = e, tests = 2, sources = sources,
+            programmed = listOf(0 to 30, 720 to 90).map { (start, factor) -> Made.oneSegment.single().copy(startMinutes = start, correction = factor) }, correctionFactor = e, sources = sources,
             suggestions = listOf(SettingSuggestion("setting:correction_factor:0:30>33", "Correction factor", 0, 720, 30.0, 33.0, e, "mg/dL/U", 0, sources)), strongerWaits = listOf(720 to 1440),
         )
     }

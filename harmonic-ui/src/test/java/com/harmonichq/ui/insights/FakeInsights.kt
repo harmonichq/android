@@ -336,7 +336,7 @@ object Made {
 
     /** Three tests: 38 in 30 to 46, which holds the programmed 34. */
     fun rounds(programmed: List<ProfileSegment> = oneSegment) =
-        Estimate(38.0, 30.0, 46.0, margin = 19.63).let { TuningState(programmed, it, tests = 3, sources = listOf(threeTests), factorWithoutNights = it) }
+        Estimate(38.0, 30.0, 46.0, margin = 19.63).let { TuningState(programmed, it, sources = listOf(threeTests), factorWithoutNights = it) }
 
     private fun correction(start: Int, end: Int, from: Int, to: Int, e: Estimate, sources: List<Source>) = SettingSuggestion(
         "setting:correction_factor:$start:$from>$to", "Correction factor", start, end, from.toDouble(), to.toDouble(), e, "mg/dL/U", 0, sources,
@@ -344,7 +344,7 @@ object Made {
 
     /** Five tests: 45 in 38 to 52, over the programmed 34. */
     val correctionSuggested = Estimate(45.0, 38.0, 52.0, margin = 15.2).let { e ->
-        TuningState(oneSegment, e, 5, listOf(fiveTests), listOf(correction(0, 1440, 34, 37, e, listOf(fiveTests))), factorWithoutNights = e)
+        TuningState(oneSegment, e, listOf(fiveTests), listOf(correction(0, 1440, 34, 37, e, listOf(fiveTests))), factorWithoutNights = e)
     }
 
     /** The same five tests over a profile of three segments: the middle one's 38 is in the range. */
@@ -420,7 +420,7 @@ object Made {
     val severalMovesNextDay = severalMoves.copy(analyze = severalMoves.analyze.copy(basal = severalMoves.analyze.basal.map { it.copy(recommended = it.recommended!! + 0.002) }))
 
     /** So far off the pump's 36 that its whole range is past the edge. */
-    val pastTheEdge = Estimate(80.0, 70.0, 90.0, margin = 12.5).let { e -> TuningState(lockProfile, e, 5, listOf(fiveTests), listOf(correction(0, 1440, 36, 39, e, listOf(fiveTests))), factorWithoutNights = e) }
+    val pastTheEdge = Estimate(80.0, 70.0, 90.0, margin = 12.5).let { e -> TuningState(lockProfile, e, listOf(fiveTests), listOf(correction(0, 1440, 36, 39, e, listOf(fiveTests))), factorWithoutNights = e) }
 
     private val lockCorrections = listOf(
         tests("Carb-rise tests", 43.0, 46.0, 48.0, 50.0, value = "47"), tests("Overnight corrections", 47.0, value = "47").let { o -> o.copy(readings = o.readings.map { it.copy(grams = null, rise = null, from = 236.0, to = 118.0) }) },
@@ -429,7 +429,7 @@ object Made {
 
     /** The correction factor from every source it can have, 47 in 40 to 54, for the pump's 36. */
     val everySource = Estimate(47.0, 40.0, 54.0, margin = 14.0).let { e ->
-        TuningState(lockProfile, e, 5, lockCorrections, listOf(correction(0, 1440, 36, 39, e, lockCorrections)), factorWithoutNights = e)
+        TuningState(lockProfile, e, lockCorrections, listOf(correction(0, 1440, 36, 39, e, lockCorrections)), factorWithoutNights = e)
     }
 }
 

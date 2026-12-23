@@ -101,7 +101,7 @@ class TuningRoundsLink internal constructor(
         }
         fun said(what: String) = prefs.all.filterKeys { it.startsWith(what) }.map { (key, value) -> key.removePrefix(what) to value as String }.toMap()
         return TuningState(
-            programmed, measured?.estimate, measured?.tests?.size ?: 0, sources, measured?.let { suggestions(programmed, it, sources) }.orEmpty(),
+            programmed, measured?.estimate, sources, measured?.let { suggestions(programmed, it, sources) }.orEmpty(),
             snoozes = said(SNOOZE).mapValues { (_, day) -> LocalDate.parse(day).plusDays(SNOOZE_DAYS) }.filterValues { today() < it },
             done = said(DONE).filterValues { it == captured?.capturedAt }.keys,
             fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()), testNights = testNights,

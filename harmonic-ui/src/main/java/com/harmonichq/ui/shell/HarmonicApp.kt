@@ -155,7 +155,7 @@ private const val PRE_BOLUS_TARGET = "pre-bolus-target"
  * [overnight] feeds the overnight basal round (#223) and its bedtime offer the same way, with its panels in [overnightPanels]; one round runs at a time, so each darkens
  * the others' Start. Its switch, Ask to test at bedtime, is on Overnight basal's page with [askAtBedtime]. It is off until he turns it on, and until then no round is offered.
  *
- * [carbRatio] feeds the carb ratio round (#224) the same way, with its panels in [carbRatioPanels]. Start test is on Carb ratio's card and page
+ * [carbRatio] feeds the carb ratio round (#224) the same way, with its panels in [carbRatioPanels]. Start test is on Carb ratio's page
  * once [startsCarbRatio]: without it nothing starts one.
  * From any round's last step until the pump says Control-IQ is on, Bolus says what it is.
  *

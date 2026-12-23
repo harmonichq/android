@@ -73,7 +73,7 @@ private fun SettingTuning.printed(range: Estimate) = "${format(range.lo, decimal
 
 /** A figure with its unit after it in grey: "0.67 to 1.15 U/h". */
 @Composable
-private fun Figure(value: String, unit: String?, size: TextUnit, modifier: Modifier = Modifier) = Text(figure(value, unit), modifier, style = figureStyle(size))
+private fun Figure(value: String, unit: String?, size: TextUnit) = Text(figure(value, unit), style = figureStyle(size))
 
 private fun figure(value: String, unit: String?) = buildAnnotatedString {
     append(value)
@@ -83,8 +83,8 @@ private fun figure(value: String, unit: String?) = buildAnnotatedString {
 private fun figureStyle(size: TextUnit) = HarmonicType.Body.copy(fontSize = size, fontWeight = FontWeight.SemiBold)
 
 @Composable
-private fun NoData(size: TextUnit, modifier: Modifier = Modifier) =
-    Text(NO_DATA, modifier, style = HarmonicType.Body.copy(fontSize = size, fontWeight = FontWeight.Medium, color = HarmonicColors.Meta))
+private fun NoData(size: TextUnit) =
+    Text(NO_DATA, style = HarmonicType.Body.copy(fontSize = size, fontWeight = FontWeight.Medium, color = HarmonicColors.Meta))
 
 /** What [s] asks for, "0.85 → 0.76", under its [heading]. */
 @Composable
