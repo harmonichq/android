@@ -1,6 +1,5 @@
 package com.harmonichq.android
 
-import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.ui.insights.TuningReading
 import java.time.DayOfWeek
 import java.time.Duration
@@ -11,6 +10,7 @@ import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * An overnight basal round's numbers: when bedtime is, how far glucose drifted, when a night says nothing, the
@@ -46,16 +46,17 @@ internal object OvernightBasal {
     /** One of the pump's Sleep schedules: when it starts, in minutes after midnight, and on which days. */
     data class Sleep(val startMin: Int, val days: Set<DayOfWeek>)
 
-    /** A night as real moments: when bedtime [opens] and [closes], and its midnight and morning. [evening] is the day it began on. */
-    data class Night(val evening: LocalDate, val opens: Instant, val closes: Instant, val midnight: Instant, val morning: Instant) {
-        val lastStart: Instant get() = morning - COUNTS_WITH
-    }
+    /** A night as real moments: when bedtime [opens] and [closes], and its midnight and morning. [evening] is the day it began on, and [lastStart] the latest a round can start. */
+    data class Night(val evening: LocalDate, val opens: Instant, val closes: Instant, val midnight: Instant, val morning: Instant, val lastStart: Instant)
 
-    /** The night it is [now], or the next one by day, when the pump's clock reads [wall]. Of several schedules that start tonight, the last counts. */
-    fun night(now: Instant, wall: LocalDateTime, schedules: List<Sleep>): Night {
+    /**
+     * The night it is [now], or the next one by day, when the pump's clock reads [wall]. Of several schedules that start tonight, the last counts. A round that
+     * [needs] so long of the night starts no later than that before morning, and none sooner than [soonest] before midnight.
+     */
+    fun night(now: Instant, wall: LocalDateTime, schedules: List<Sleep>, needs: Duration = COUNTS_WITH, soonest: Duration = Duration.ofHours(12)): Night {
         val evening = wall.minusHours(12).toLocalDate()
         fun at(minute: Int) = now + Duration.between(wall, evening.atStartOfDay().plusMinutes(minute.toLong()))
-        val latest = DAY + MORNING - COUNTS_WITH.toMinutes().toInt()
+        val latest = DAY + MORNING - needs.toMinutes().toInt()
         val asleep = schedules.mapNotNull { s ->
             when {
                 s.startMin >= EVENING && evening.dayOfWeek in s.days -> s.startMin
@@ -64,7 +65,7 @@ internal object OvernightBasal {
             }
         }.maxOrNull()
         val (from, until) = if (asleep == null) NO_SCHEDULE.first to NO_SCHEDULE.last else asleep - EITHER_SIDE to min(asleep + EITHER_SIDE, latest)
-        return Night(evening, at(from), at(until), at(DAY), at(DAY + MORNING))
+        return Night(evening, at(max(from, DAY - soonest.toMinutes().toInt())), at(min(until, latest)), at(DAY), at(DAY + MORNING), at(latest))
     }
 
     /** A reading; [mgdl] is null for one the sensor gives no number, under 40 or over 400. */
@@ -80,8 +81,7 @@ internal object OvernightBasal {
     /** What glucose did over the hours measured. */
     fun outcome(points: List<Point>, from: Instant, until: Instant): Outcome {
         val inside = points.filter { it.at in from..until }
-        val gap = (listOf(from) + inside.map { it.at } + until).zipWithNext { a, b -> Duration.between(a, b) }.any { it > NO_READING_AFTER }
-        if (gap || inside.any { it.mgdl == null }) return Outcome.NoReading
+        if (hasGap(inside.map { it.at }, from, until) || inside.any { it.mgdl == null }) return Outcome.NoReading
         val line = lineThrough(inside)
         // The last reading, on the hour, is of the half hour before it: one alone decides nothing.
         val last = (Duration.between(from, until).toMinutes() - 1) / 30
@@ -89,6 +89,9 @@ internal object OvernightBasal {
         val steady = halfHours.all { half -> abs(half.map { it.mgdl!! - line.at(it.at) }.average()) <= STEADY_WITHIN }
         return if (steady) Outcome.Drift(line.perHour) else Outcome.NotSteady
     }
+
+    /** Whether too long went by with no reading, those [seen] being from [from] to [until]. */
+    fun hasGap(seen: List<Instant>, from: Instant, until: Instant) = (listOf(from) + seen + until).zipWithNext { a, b -> Duration.between(a, b) }.any { it > NO_READING_AFTER }
 
     /** How far glucose has drifted since [from], mg/dL; null until there is enough to go by. */
     fun driftSoFar(points: List<Point>, from: Instant): Double? {
@@ -101,8 +104,8 @@ internal object OvernightBasal {
 
     fun hours(d: Duration) = d.toMillis() / 3_600_000.0
 
-    /** What the pump gave [at] a time: the [programmed] rate, U/h, and whether it was a [temporary] rate or [stopped]: [suspended], or a rate of none. */
-    data class Basal(val at: Instant, val programmed: Double, val temporary: Boolean, val stopped: Boolean, val suspended: Boolean)
+    /** What the pump gave [at] a time: the [programmed] rate and the one [given], U/h, and whether that was a [temporary] rate or [stopped]: [suspended], or a rate of none. */
+    data class Basal(val at: Instant, val programmed: Double, val temporary: Boolean, val stopped: Boolean, val suspended: Boolean, val given: Double = if (stopped) 0.0 else programmed)
 
     /** What was in force from [from] on: the record before it, and those after. */
     fun since(basal: List<Basal>, from: Instant) = listOfNotNull(basal.lastOrNull { it.at <= from }) + basal.filter { it.at > from }
@@ -151,20 +154,28 @@ internal object OvernightBasal {
         wouldHold(night)?.let { TuningReading(night.at.atZone(zone).toLocalDateTime(), it, drift = night.value * (night.hours ?: return null)) }
 
     /**
-     * Whether the overnight basal in [profile] is known to hold: the two latest counted Test nights each had a small drift. One measured at another
-     * rate than is programmed now, at any of its hours, does not count toward the two. That every rate is inside the range as well is for whoever has the range.
+     * Whether the overnight basal is known to hold at the rate [programmed] at each minute of the day: the two latest counted Test nights each had a small drift, and measured
+     * all of midnight to morning. One measured at another rate than that, at any of its hours, does not count toward the two. That every rate is inside the range as well is for whoever has the range.
+     *
+     * No night measures the evening. From [since], in minutes before midnight as less than 0, it holds where the rate is the one that follows midnight, and is not known to where it is another.
+     * What is programmed from [until] on, a minute of the morning, does not matter.
      */
-    fun holds(readings: List<Reading>, profile: PumpProfile): Boolean {
-        val latest = readings.filter { it.source == ReadingSource.OVERNIGHT_BASAL_ROUND && it.counted }.sortedBy { it.at }.filter { it.isOf(profile) }.takeLast(2)
-        return latest.size == 2 && latest.all { abs(it.value) <= SMALL_DRIFT }
+    fun holds(readings: List<Reading>, programmed: (Int) -> Double?, since: Int = 0, until: Int = MORNING): Boolean {
+        val latest = readings.filter { it.source == ReadingSource.OVERNIGHT_BASAL_ROUND && it.counted }.sortedBy { it.at }.filter { it.isOf(programmed, until) }.takeLast(2)
+        // The pump's record of a rate that changes at midnight comes minutes after it.
+        val early = programmed(STAMPED_WITHIN) ?: return false
+        return latest.size == 2 && latest.all { abs(it.value) <= SMALL_DRIFT && it.isWhole() } && (since until 0).all { m -> programmed(m + DAY)?.let { abs(it - early) < SAME } == true }
     }
 
-    private fun Reading.isOf(profile: PumpProfile): Boolean {
+    /** It measured every hour the setting has. */
+    private fun Reading.isWhole() = basal.firstOrNull()?.minute == 0 && hours != null && (hours * 60).roundToInt() >= MORNING
+
+    private fun Reading.isOf(programmed: (Int) -> Double?, end: Int): Boolean {
         val from = basal.firstOrNull()?.minute ?: return false
-        val until = min(MORNING, from + ((hours ?: return false) * 60).toInt())
+        val until = min(end, from + ((hours ?: return false) * 60).toInt())
         fun measuredAt(minute: Int) = (basal.lastOrNull { it.minute <= minute } ?: basal.first()).rate
         return from < until && (from until until).all { m ->
-            val now = profile.basalRateAt(m) ?: return false
+            val now = programmed(m) ?: return false
             (m - STAMPED_WITHIN..m + STAMPED_WITHIN).any { abs(now - measuredAt(it)) < SAME }
         }
     }

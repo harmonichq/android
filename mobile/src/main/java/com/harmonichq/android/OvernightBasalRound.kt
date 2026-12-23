@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.ui.tuning.InTheWay
+import com.harmonichq.ui.tuning.LowAlert
 import com.harmonichq.ui.tuning.MeasuredNight
 import com.harmonichq.ui.tuning.OVERNIGHT_BASAL
 import com.harmonichq.ui.tuning.OvernightLink
@@ -34,7 +35,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -63,7 +63,7 @@ class OvernightBasalRound internal constructor(
     private val context: Context,
     private val rounds: TuningRounds,
     private val controlIq: ControlIqWatch,
-    private val pump: BedtimePump,
+    internal val pump: BedtimePump,
     private val outside: Sources,
     private val clock: () -> Instant,
 ) : OvernightLink {
@@ -78,7 +78,7 @@ class OvernightBasalRound internal constructor(
 
     /**
      * What the readings and the round do not say. [midnight] and [morning] are fixed at Start. [roundId] is null at step 1. [going] is there once it went
-     * before it had begun to measure: [byHim] when by something he did, and [awake] when he was at the app in the [AWAKE_FOR] before.
+     * before it had begun to measure: [byHim] when by something he did, and [awake] when he was at the app in the quarter of an hour before.
      * [found] is what the pump's history made of a round that is settled. [backOn] once a round has ended and the pump said on.
      */
     private data class Night(
@@ -105,22 +105,19 @@ class OvernightBasalRound internal constructor(
     private val lock = Mutex()
     private val file = file(context)
     private val notices = RoundNotices(context, Actions::class.java)
-    private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val offer = BedtimeOffer(
+        context, BedtimeOffer.Kind(OVERNIGHT_BASAL, OFFER_NOTIFICATION, needs = OvernightBasal.COUNTS_WITH, soonest = Duration.ofHours(12), suffix = ""), notices, pump, outside.round.pumpClock, outside.delivered,
+    )
+    private val atApp = AtTheApp(outside.onScreen, clock)
     private var loaded = false
     private var night: Night? = null
         get() { if (!loaded) { field = read(); loaded = true }; return field }
 
     /** What each notification last said, so that it is posted only for something new. */
     private var posted: List<Any?>? = null
-    private var offerPosted: List<Any?>? = null
 
-    /** When the app was last on screen, now included; null when it has not been since it started. */
-    @Volatile private var lastAtApp: Instant? = null
-
-    override var state by mutableStateOf(OvernightState(asksAtBedtime = asks))
+    override var state by mutableStateOf(OvernightState(asksAtBedtime = offer.asks))
         private set
-
-    private val asks: Boolean get() = prefs.getBoolean(ASKS, false)
 
     /** No bolus is suggested: from Start until the night has ended and the pump says Control-IQ is on. */
     val pausesBoluses: Boolean get() = synchronized(file) { night?.let { !it.backOn && !it.onlyWatched } == true }
@@ -128,8 +125,7 @@ class OvernightBasalRound internal constructor(
     /** Looks at the night whenever something may have moved it on, for as long as CommService runs. */
     suspend fun follow() = withContext(Dispatchers.Main.immediate) {
         val ticks = flow { while (true) { emit(Unit); delay(LOOK_EVERY_MS) } }
-        val screen = outside.onScreen.onEach { on -> if (on || lastAtApp != null) lastAtApp = clock() }
-        merge(ticks, outside.round.app.feed.changes.map { }, rounds.record.map { }, HarmonicData.writes.map { }, screen.map { }, said.receiveAsFlow()).conflate().collect { attempt { look() } }
+        merge(ticks, outside.round.app.feed.changes.map { }, rounds.record.map { }, HarmonicData.writes.map { }, atApp.changes.map { }, said.receiveAsFlow()).conflate().collect { attempt { look() } }
     }
 
     /** What [follow] does, with no service: [lookOnScreen]. */
@@ -148,14 +144,9 @@ class OvernightBasalRound internal constructor(
 
     // What he does
 
-    override fun askAtBedtime(on: Boolean) = act { prefs.edit().putBoolean(ASKS, on).apply() }
+    override fun askAtBedtime(on: Boolean) = act { offer.asks = on }
 
-    override fun dismissOffer() = act { notTonight() }
-
-    /** The offer is over for this night alone. */
-    private fun notTonight() {
-        tonight(clock())?.let { prefs.edit().putString(OVER, it.evening.toString()).apply() }
-    }
+    override fun dismissOffer() = act { offer.notTonight(clock()) }
 
     override suspend fun check() = lock.withLock {
         pump.askLowAlert()
@@ -166,11 +157,11 @@ class OvernightBasalRound internal constructor(
         step()
         val check = startCheck()
         state = state.copy(check = check)
-        val tonight = tonight(clock())
+        val tonight = offer.tonight(clock())
         if (night?.onlyWatched == false || anotherRound() || check.inTheWay != null || check.onBoard == null || tonight == null) return@withLock false
         keep(null)
         keep(Night(Instant.ofEpochMilli(clock().toEpochMilli()), tonight.midnight, tonight.morning))
-        notTonight()
+        offer.notTonight(clock())
         outside.round.app.endSuggestion()
         step(); show()
         true
@@ -217,17 +208,6 @@ class OvernightBasalRound internal constructor(
 
     // Bedtime, and starting
 
-    /** The night it is, by the pump's clock; null while that, or its Sleep schedules, was never read. */
-    private fun tonight(now: Instant): OvernightBasal.Night? {
-        val clock = outside.round.pumpClock()
-        val ahead = clock.aheadOfPhone(now) ?: return null
-        return OvernightBasal.night(now, LocalDateTime.ofInstant(now + ahead, clock.zone), pump.schedules ?: return null)
-    }
-
-    /** Whether the offer is over for [tonight]: he turned it down or took it, or a suggested bolus was delivered since bedtime began. */
-    private suspend fun over(tonight: OvernightBasal.Night, now: Instant) = prefs.getString(OVER, null) == tonight.evening.toString() ||
-        withContext(Dispatchers.IO) { outside.delivered() }.any { it >= tonight.opens && it <= now }
-
     private fun anotherRound() = outside.round.otherRound() || rounds.record.value.running != null
 
     private suspend fun startCheck(): StartCheck {
@@ -235,36 +215,17 @@ class OvernightBasalRound internal constructor(
         return StartCheck(onBoard, inTheWay() ?: lowAlertInTheWay())
     }
 
-    private fun lowAlertInTheWay() = when (pump.lowAlert(GOOD_FOR)) {
-        BedtimePump.LowAlert.ON -> null
-        BedtimePump.LowAlert.OFF -> InTheWay("Low alert", "Off on pump")
-        BedtimePump.LowAlert.UNKNOWN -> InTheWay("Low alert", "Unknown")
-    }
+    private fun lowAlertInTheWay() = pump.lowAlert(GOOD_FOR).takeIf { it !is LowAlert.On }?.let { InTheWay("Low alert", it.words) }
 
     /** What stands in the way of a Start, and so of the offer, but the pump's low alert. The offer stands with that off, and the panel says so. */
     private suspend fun inTheWay(): InTheWay? {
         val now = clock()
-        return outside.round.inTheWay(rounds, notices, now, OvernightBasal.GLUCOSE) {
-            val tonight = tonight(now)
-            when {
-                tonight == null -> InTheWay("Bedtime", "Unknown")
-                now !in tonight.opens..tonight.closes || over(tonight, now) -> InTheWay("Bedtime", "Over")
-                !asks -> InTheWay("Ask to test at bedtime", "Off")
-                else -> null
-            }
-        }
+        return outside.round.inTheWay(rounds, notices, now, OvernightBasal.GLUCOSE) { offer.inTheWay(now) }
     }
 
-    /** Whether "Test tonight" stands. It asks the pump what it needs for that while it is bedtime. */
-    private suspend fun offered(now: Instant): Boolean {
-        if (!asks) return false
-        if (outside.round.app.connected()) pump.askSchedules()
-        val tonight = tonight(now)?.takeIf { now in it.opens..it.closes } ?: return false
-        if (night?.onlyWatched == false || anotherRound()) return false
-        if (over(tonight, now)) { notTonight(); return false }
-        if (outside.round.app.connected()) pump.askLowAlert()
-        return outside.round.app.onBoard() != null && inTheWay() == null
-    }
+    /** Whether "Test tonight" stands. */
+    private suspend fun offered(now: Instant) = night?.onlyWatched != false && !anotherRound() &&
+        offer.stands(now, outside.round.app.connected()) { outside.round.app.onBoard() != null && inTheWay() == null }
 
     // The steps
 
@@ -278,7 +239,7 @@ class OvernightBasalRound internal constructor(
     /** Moves the night on as far as it goes now. */
     private suspend fun step() {
         val now = clock()
-        if (outside.onScreen.value) lastAtApp = now
+        atApp.look()
         var n = night ?: return
         if (n.roundId == null && n.going == null) {
             // Started just before the app stopped, and not kept here.
@@ -324,7 +285,7 @@ class OvernightBasalRound internal constructor(
     /** It goes before it has begun to measure, as of [at]. The pump is asked afresh: he may have switched Control-IQ since it last said. */
     private fun goes(n: Night, at: Instant, byHim: Boolean) {
         val now = clock()
-        keep(n.copy(going = Going(at, askedAt = now), byHim = byHim, awake = lastAtApp?.let { it >= minOf(at, now) - AWAKE_FOR } == true))
+        keep(n.copy(going = Going(at, askedAt = now), byHim = byHim, awake = atApp.awake(minOf(at, now))))
         controlIq.askAgain()
         scope.launch { delay(Going.ANSWER_WITHIN.toMillis()); attempt { look() } }
     }
@@ -396,9 +357,10 @@ class OvernightBasalRound internal constructor(
         val shown = n?.takeIf { !it.backOn && !it.onlyWatched && it.going?.awaitsAnswer(now) != true }?.let { nightNow(it, round, now) }
         var offered = false
         attempt { offered = offered(now) }
-        state = state.copy(asksAtBedtime = asks, offered = offered, round = shown, report = if (n != null && round != null) report(n, round) else null)
+        state = state.copy(asksAtBedtime = offer.asks, offered = offered, round = shown, report = if (n != null && round != null) report(n, round) else null)
         notify(shown, now)
-        notifyOffer(offered, now)
+        val newest = if (offered) outside.round.app.feed.latest() else null
+        offer.notify(offered, now, newest, outside.round.app.onBoard(), emptyList(), notices.open(OPEN_APP), notices.open(START, extra = START), notices.action(Actions.NOT_TONIGHT), Actions.OFFER_SWIPED)
         wakeAt(night, shown, offered, now)
     }
 
@@ -442,26 +404,6 @@ class OvernightBasalRound internal constructor(
         if (alert) keep(if (r.step == OvernightStep.ControlIqOff) n.copy(offAlerted = true) else n.copy(onAlertedAt = now))
     }
 
-    /** "Test tonight". It alerts once a night, and comes back silently. */
-    private fun notifyOffer(offered: Boolean, now: Instant) {
-        val newest = if (offered) outside.round.app.feed.latest() else null
-        val evening = tonight(now)?.evening?.toString()
-        if (newest == null || evening == null) {
-            offerPosted = null
-            return notices.cancel(OFFER_NOTIFICATION)
-        }
-        val saying = listOf(OVERNIGHT_BASAL, "${newest.mgdl} · On board ${InTheWay.onBoard(outside.round.app.onBoard() ?: return).value}", "Control-IQ off overnight")
-        val alert = prefs.getString(ALERTED, null) != evening
-        if (!alert && saying == offerPosted) return
-        val posting = notices.post(
-            OFFER_NOTIFICATION, "Test tonight", saying, alert, notices.open(OPEN_APP), Actions.OFFER_SWIPED,
-            listOf("Start" to notices.open(START, extra = START), "Dismiss" to notices.action(Actions.NOT_TONIGHT)), stays = false,
-        )
-        if (!posting) return
-        offerPosted = saying
-        if (alert) prefs.edit().putString(ALERTED, evening).apply()
-    }
-
     /** Wakes the phone for the next thing that comes by the clock alone, which a sleeping phone would let pass. */
     private fun wakeAt(n: Night?, r: OvernightNow?, offered: Boolean, now: Instant) {
         val round = when {
@@ -472,10 +414,7 @@ class OvernightBasalRound internal constructor(
             r.step == OvernightStep.Morning -> n.morning
             else -> if (!aloud || n.dismissed) null else RoundNotices.next(n.onAlertedAt, now)
         }
-        val bedtime = if (!asks) null else tonight(now)?.let { t ->
-            if (offered) t.closes + Duration.ofSeconds(1) else t.opens.takeIf { it > now } ?: tonight(now + Duration.ofDays(1))?.opens
-        }
-        notices.wake(listOfNotNull(round, bedtime).filter { it > now }.minOrNull(), Actions.LOOK)
+        notices.wake(listOfNotNull(round, offer.next(offered, now)).filter { it > now }.minOrNull(), Actions.LOOK)
     }
 
     /** The notifications' buttons and swipes, and the alarm. */
@@ -488,7 +427,7 @@ class OvernightBasalRound internal constructor(
                     round.attempt {
                         when (intent.action) {
                             DISMISS -> round.dismiss()
-                            NOT_TONIGHT, OFFER_SWIPED -> round.lock.withLock { round.notTonight(); round.show() }
+                            NOT_TONIGHT, OFFER_SWIPED -> round.lock.withLock { round.offer.notTonight(round.clock()); round.show() }
                             SWIPED -> round.swiped()
                             LOOK -> round.look()
                         }
@@ -557,19 +496,11 @@ class OvernightBasalRound internal constructor(
         const val START = "com.harmonichq.android.night.START"
         private const val OPEN_APP = "com.harmonichq.android.night.OPEN"
 
-        /** He is awake this long after the app was on screen. */
-        private val AWAKE_FOR: Duration = Duration.ofMinutes(15)
         /** What the pump said stands this long. */
         private val GOOD_FOR: Duration = Duration.ofMinutes(11)
         private const val LOOK_EVERY_MS = 30_000L
         private const val ROUND_NOTIFICATION = 5305
         private const val OFFER_NOTIFICATION = 5306
-
-        /** Tuning's preferences: his switch, and the nights the offer has alerted on and was turned down on, by the evening's date. */
-        private const val PREFS = "harmonic-tuning"
-        private const val ASKS = "ask at bedtime"
-        private const val ALERTED = "bedtime alerted"
-        private const val OVER = "bedtime over"
 
         fun file(context: Context) = File(context.filesDir, "harmonic-tuning/night.json")
 
@@ -582,11 +513,12 @@ class OvernightBasalRound internal constructor(
         }.also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
 
         internal fun pump(app: Context, clock: () -> Instant, send: (Message) -> Unit) =
-            BedtimePump(app.getSharedPreferences(PREFS, Context.MODE_PRIVATE), clock, { HarmonicData.pumpClock(app).instant(it) }, send)
+            BedtimePump(app.getSharedPreferences(BedtimeOffer.PREFS, Context.MODE_PRIVATE), clock, { HarmonicData.pumpClock(app).instant(it) }, send)
 
         /** The app's own. */
         internal fun sources(app: Context) = Sources(
-            RoundSources.of(app) { CarbRiseTest.of(app).let { !it.state.startable || it.pausesBoluses } || CarbRatioRound.of(app).let { !it.state.startable || it.pausesBoluses } },
+            RoundSources.of(app) { CarbRiseTest.of(app).let { !it.state.startable || it.pausesBoluses } || CarbRatioRound.of(app).let { !it.state.startable || it.pausesBoluses } ||
+                OvernightCorrectionRound.of(app).let { !it.state.startable || it.pausesBoluses } },
             onScreen = HarmonicData.onScreen,
             delivered = { SuggestionRecord.delivered(app).map { (sent, _) -> Instant.ofEpochMilli(sent) } },
         )

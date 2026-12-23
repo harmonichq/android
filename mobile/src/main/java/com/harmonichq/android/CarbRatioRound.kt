@@ -562,7 +562,8 @@ class CarbRatioRound internal constructor(
 
         /** The app's own. */
         internal fun sources(app: Context) = Sources(
-            RoundSources.of(app) { CarbRiseTest.of(app).let { !it.state.startable || it.pausesBoluses } || OvernightBasalRound.of(app).let { !it.state.startable || it.pausesBoluses } },
+            RoundSources.of(app) { CarbRiseTest.of(app).let { !it.state.startable || it.pausesBoluses } || OvernightBasalRound.of(app).let { !it.state.startable || it.pausesBoluses } ||
+                OvernightCorrectionRound.of(app).let { !it.state.startable || it.pausesBoluses } },
             preBolus = { from, until -> PreBolusRecord.read(app).any { it.kind == PreBolusRecord.START && it.t in from.toEpochMilli()..until.toEpochMilli() } },
         )
     }

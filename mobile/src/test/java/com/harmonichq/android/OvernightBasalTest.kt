@@ -63,7 +63,7 @@ class OvernightBasalTest {
     @Test
     fun `the basal holds after two small drifts in a row at the rates there are now`() {
         val now = PumpProfile(listOf(segment(0, 0.85), segment(360, 1.2)))
-        fun holds(vararg nights: Reading) = OvernightBasal.holds(nights.mapIndexed { i, r -> r.copy(at = midnight + Duration.ofDays(i.toLong())) }, now)
+        fun holds(vararg nights: Reading) = OvernightBasal.holds(nights.mapIndexed { i, r -> r.copy(at = midnight + Duration.ofDays(i.toLong())) }, now::basalRateAt)
         val small = reading(2.5)
         assertFalse(holds(small))
         assertTrue(holds(small, reading(-2.5)))
@@ -75,8 +75,8 @@ class OvernightBasalTest {
         assertTrue(holds(small, before, small))
         assertFalse("changed at one hour alone", holds(small, small.copy(basal = listOf(BasalFrom(0, 0.85), BasalFrom(180, 0.9)))))
         assertFalse("one marked as not counted", holds(small, small.copy(counted = false)))
-        assertFalse("a daytime change is none", !OvernightBasal.holds(listOf(small, small), PumpProfile(listOf(segment(0, 0.85), segment(360, 0.5)))))
-        assertFalse(OvernightBasal.holds(listOf(small, small), PumpProfile(listOf(segment(0, 0.85), segment(300, 0.9)))))
+        assertFalse("a daytime change is none", !OvernightBasal.holds(listOf(small, small), PumpProfile(listOf(segment(0, 0.85), segment(360, 0.5)))::basalRateAt))
+        assertFalse(OvernightBasal.holds(listOf(small, small), PumpProfile(listOf(segment(0, 0.85), segment(300, 0.9)))::basalRateAt))
     }
 
     @Test
@@ -86,8 +86,8 @@ class OvernightBasalTest {
         assertEquals(listOf(BasalFrom(0, 0.85)), rates)
         assertEquals(0.85, mean, 1e-9)
         val night = reading(1.0).copy(basal = rates)
-        assertTrue(OvernightBasal.holds(listOf(night, night), PumpProfile(listOf(segment(0, 0.85)))))
-        assertFalse("another rate since", OvernightBasal.holds(listOf(night, night), PumpProfile(listOf(segment(0, 0.95)))))
+        assertTrue(OvernightBasal.holds(listOf(night, night), PumpProfile(listOf(segment(0, 0.85)))::basalRateAt))
+        assertFalse("another rate since", OvernightBasal.holds(listOf(night, night), PumpProfile(listOf(segment(0, 0.95)))::basalRateAt))
     }
 
     @Test
@@ -113,7 +113,7 @@ class OvernightBasalTest {
     @Test
     fun `a night that begins at 6 AM or later measured nothing of the profile`() {
         val late = reading(1.0).copy(basal = listOf(BasalFrom(1439, 0.85)))
-        assertFalse(OvernightBasal.holds(listOf(late, late), PumpProfile(listOf(segment(0, 0.85)))))
+        assertFalse(OvernightBasal.holds(listOf(late, late), PumpProfile(listOf(segment(0, 0.85)))::basalRateAt))
     }
 
     @Test
@@ -122,11 +122,25 @@ class OvernightBasalTest {
         fun record(minute: Int, rate: Double) = OvernightBasal.Basal(at(minute), rate, temporary = false, stopped = false, suspended = false)
         val (rates, _) = OvernightBasal.programmed(listOf(record(-3, 0.85), record(60, 0.85), record(185, 1.05)), midnight, midnight, morning)!!
         val night = reading(1.0).copy(basal = rates)
-        fun holds(vararg s: ProfileSegment) = OvernightBasal.holds(listOf(night, night), PumpProfile(s.toList()))
+        fun holds(vararg s: ProfileSegment) = OvernightBasal.holds(listOf(night, night), PumpProfile(s.toList())::basalRateAt)
         assertTrue(holds(segment(0, 0.85), segment(180, 1.05)))
         assertFalse("the second changed since", holds(segment(0, 0.85), segment(180, 0.95)))
         assertFalse("it begins at another hour since", holds(segment(0, 0.85), segment(210, 1.05)))
         assertFalse("one rate now", holds(segment(0, 0.85)))
+    }
+
+    @Test
+    fun `it holds only for the hours the nights measured, and before midnight at the rate that follows it alone`() {
+        val night = reading(1.0)
+        fun holds(one: Reading, two: Reading = night, since: Int = 0, until: Int = 360, vararg s: ProfileSegment = arrayOf(segment(0, 0.85))) = OvernightBasal.holds(listOf(one, two), PumpProfile(s.toList())::basalRateAt, since, until)
+        assertTrue(holds(night))
+        assertFalse("from 1 AM", holds(night.copy(hours = 5.0, basal = listOf(BasalFrom(60, 0.85)))))
+        assertFalse("to 5 AM", holds(night.copy(hours = 5.0)))
+        assertTrue("the evening, at one rate", holds(night, since = -120))
+        assertFalse("another from 10 PM", holds(night, since = -120, s = arrayOf(segment(0, 0.85), segment(1320, 1.0))))
+        assertFalse("another at 11:59 PM", holds(night, since = -1, s = arrayOf(segment(0, 0.85), segment(1439, 1.0))))
+        assertTrue("it is past by now", holds(night, since = 0, s = arrayOf(segment(0, 0.85), segment(1320, 1.0))))
+        assertTrue("another after its end", holds(night, until = 300, s = arrayOf(segment(0, 0.85), segment(300, 1.0))))
     }
 
     private fun segment(start: Int, rate: Double) = ProfileSegment(start, rate, 40.0, 10.0, 110.0)

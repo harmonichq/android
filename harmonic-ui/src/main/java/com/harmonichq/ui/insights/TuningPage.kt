@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -213,12 +214,12 @@ private fun SettingCard(s: SettingTuning, start: RoundStart?, onClick: () -> Uni
 /**
  * One setting: what was measured with every reading in it, what is suggested, where the readings came from, and its
  * test. With several suggestions, [first] is chosen to begin with, or else the first of them, and what is
- * measured is that one's hours. [starts] has Start test for each setting that has one. [bedtime] is Overnight basal's Ask to test at bedtime, and is not there without it. [onSource] opens a source's readings, for the suggestion chosen.
+ * measured is that one's hours. [starts] has Start test for each setting that has one. [bedtime] is Overnight basal's Ask to test at bedtime and [correction] Correction factor's, not there without it. [onSource] opens a source's readings, for the suggestion chosen.
  */
 @Composable
 fun SettingPage(
     setting: Setting, first: String?, insights: InsightsLink, tuning: TuningLink, starts: Map<Setting, RoundStart>, bedtime: BedtimeSwitch?,
-    onSource: (Source, SettingSuggestion?) -> Unit, onBack: () -> Unit,
+    onSource: (Source, SettingSuggestion?) -> Unit, onBack: () -> Unit, correction: BedtimeSwitch? = null,
 ) {
     val model = insights.answers?.let(InsightsModel::of)
     val s = tuning(model, tuning.state).first { it.setting == setting }
@@ -243,7 +244,7 @@ fun SettingPage(
             }
             if (s.suggestions.size > 1) SuggestedCard(s, chosen, { subject = it.subject }, snooze, onDone)
             if (shown.sources.isNotEmpty()) ReadingsCard(s, shown.sources) { onSource(it, chosen) }
-            starts[setting]?.let { TestsCard(setting, it, tuning) }
+            starts[setting]?.let { TestsCard(setting, it, tuning, correction.takeIf { setting == Setting.CorrectionFactor }) }
             if (setting == Setting.OvernightBasal && bedtime != null) BedtimeCard(bedtime)
         }
     }
@@ -330,9 +331,9 @@ private fun ReadingsCard(s: SettingTuning, sources: List<Source>, onSource: (Sou
     }
 }
 
-/** [setting]'s test by day: [start], and the grams its start panel opens on. */
+/** [setting]'s test by day: [start], and the grams its start panel opens on; and [bedtime], for the one it has at night. */
 @Composable
-private fun TestsCard(setting: Setting, start: RoundStart, tuning: TuningLink) {
+private fun TestsCard(setting: Setting, start: RoundStart, tuning: TuningLink, bedtime: BedtimeSwitch?) {
     val ratio = setting == Setting.CarbRatio
     HarmonicCard {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
@@ -343,6 +344,10 @@ private fun TestsCard(setting: Setting, start: RoundStart, tuning: TuningLink) {
             TestRow("Fast carbs", null) {
                 val grams = if (ratio) tuning.state.ratioCarbs else tuning.state.fastCarbs
                 Segments(FAST_CARBS.map { "$it g" }, FAST_CARBS.indexOf(grams)) { FAST_CARBS[it].let(if (ratio) tuning::ratioCarbs else tuning::fastCarbs) }
+            }
+            if (bedtime != null) {
+                Rule()
+                BedtimeRow(bedtime)
             }
         }
     }
@@ -355,10 +360,15 @@ private fun BedtimeCard(bedtime: BedtimeSwitch) {
         Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp)) {
             CardHeader("Tests", Modifier.padding(bottom = 4.dp))
             Rule()
-            TestRow("Ask to test at bedtime", null, Modifier.toggleable(bedtime.on, role = Role.Switch, onValueChange = bedtime.onChange)) { HarmonicSwitch(bedtime.on) }
+            BedtimeRow(bedtime)
         }
     }
 }
+
+@Composable
+private fun BedtimeRow(bedtime: BedtimeSwitch) = TestRow(
+    "Ask to test at bedtime", bedtime.under.joinToString("\n").ifEmpty { null }, Modifier.toggleable(bedtime.on, enabled = bedtime.enabled, role = Role.Switch, onValueChange = bedtime.onChange),
+) { Box(Modifier.alpha(if (bedtime.enabled) 1f else 0.45f)) { HarmonicSwitch(bedtime.on) } }
 
 @Composable
 private fun TestRow(name: String, under: String?, modifier: Modifier = Modifier, end: @Composable () -> Unit) =

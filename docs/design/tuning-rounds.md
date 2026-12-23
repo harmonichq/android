@@ -224,6 +224,8 @@ Every word on these surfaces. New ones first.
 - New — not answered yet
 - Counted — a round's verdict
 - Spoiled — the other
+- Basal changed — a Reason: the night's basal was not the one the Test nights measured
+- Small drop — a Reason: glucose fell too little for the insulin to be the one thing at work
 - Reason — why
 - Step — how far it got
 - Rise — glucose after the carbs
@@ -398,6 +400,22 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **Not today** after 2 hours at step 2, as for the carb-rise test. (design)
   - **A round whose record was lost** is Spoiled, "No history", and asks for Control-IQ. (design) One whose own notes are lost does not say "Eat 20 g now" again more than 10 minutes after its bolus. (coordinator)
   - **Snoozed** does not list a carb ratio that is held back. (coordinator)
+- **2026-12-22, what (d1) had to settle.** Connor's words above hold for these too, and he has not been shown them one by one. Each is the cautious choice; the numbers, the reasons and which way each mistake errs are in [ADR 225](../adr/adr-225-overnight-correction.md). A correction factor that reads too low is the unsafe one.
+  - **The gate's hours.** Both Test nights have to have measured all of midnight to 6 AM. (coordinator) Before midnight nothing is measured: it is open for 2 hours at most, and only at the rate that follows midnight, so there is no offer before 10 PM. (design)
+  - **A small drift** is (b)'s, 2.5 mg/dL an hour. (design)
+  - **Basal changed:** the rates on the pump in the night were not those the two Test nights measured. Spoiled. (design; the word is new)
+  - **A temporary basal rate or stopped basal** spoils it as it does a night. (design, from (b))
+  - **Not steady** at the bolus, as for the carb ratio's. (design)
+  - **Not level:** a half hour over 15 mg/dL above an earlier one, or still falling faster than 10 mg/dL an hour at the end. (design)
+  - **Small drop:** under 40 mg/dL, or under two thirds of what the correction factor known then expects. Spoiled. It never drops a night for reading too high. (design; the word is new)
+  - **Its own bolus canceled, given over time or with carbs** ends the round. (design)
+  - **No word that the bolus was delivered:** step 2 comes 5 minutes after it began, as in (c). (design)
+  - **A bolus begun after step 1's time was up** ends the round, and it sounds. (design)
+  - **After a restart** what is not known yet is waited for 6 minutes, and nothing is measured meanwhile. (design)
+  - **While the pump's history cannot be read,** a round that goes sounds: nobody can tell that he has not bolused. One whose record was lost sounds too. (design)
+  - **Falling ends steps 1 and 2,** as locked. After a correction that is often within 20 minutes, before the 30 are up. (noted)
+  - **A counted night weighs as much as one carb-rise test.** (design)
+  - **An offer held back because the rate before midnight is another** has no word on the page. (design)
 
 ## Build order
 Four work packages, the fourth in two parts that do not depend on each other. Each is for one agent.
@@ -452,13 +470,15 @@ Does not exist yet:
 Unsettled: nothing. Amendments has what (c) settled.
 
 ### (d1) The overnight correction round (#225)
+Built, but for its place on Now: the offer's card and the round's with X, the report's row and its slide-up, the grey 1, and Ends round on the buttons, which Bolus does not have at step 1. Until those are, Ask to test at bedtime is left out of Correction factor's page, so nothing is offered.
+
 Depends on: (b), for the offer, the night and its two latest counted Test nights; and now.md.
 
 Does not exist yet:
 - **The pump's low-alert setting,** on or off and its level. The app asks for it only while it uploads to Tandem Source. It has to be read fresh at the offer, at Start, and through steps 1 and 2.
 - **A round recorded from Control-IQ off but measured from its bolus,** with all insulin since, Control-IQ's included.
 
-Unsettled: a temporary basal rate, and the terms marked (d1) below.
+Unsettled: nothing. Amendments has what (d1) settled.
 
 There already: the pump's own latest reading, for Low alert Unknown, and an estimate that counts this round's readings as a test's.
 
@@ -476,8 +496,5 @@ The estimate already holds weak readings to a quarter of a test and to no more t
 
 ### Unsettled, to set before building
 Each is for the package in brackets. None is to be guessed while building.
-- What a temporary basal rate does to a round (d1).
-- Not level, for an Overnight correction (d1).
-- A round's own bolus canceled part way (d1).
 - How much a source has to disagree (d2, #222).
 - When glucose has settled, for After-test corrections (d2).

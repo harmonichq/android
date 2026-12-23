@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.android.AdvisorHistory.carbRatioAt
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.suggestions.CapturedProfile
+import com.harmonichq.ui.insights.CARB_RISE_TESTS
 import com.harmonichq.ui.insights.CORRECTION_FACTOR
 import com.harmonichq.ui.insights.SNOOZE_DAYS
 import com.harmonichq.ui.insights.SettingSuggestion
@@ -51,7 +52,7 @@ class TuningRoundsLink internal constructor(
 ) : TuningLink {
     private data class Known(
         val captured: CapturedProfile? = null, val measured: CorrectionFactorEstimate? = null, val sources: List<Source> = emptyList(), val testNights: List<TuningReading> = emptyList(),
-        val ratioTests: List<TuningReading> = emptyList(),
+        val ratioTests: List<TuningReading> = emptyList(), val nightsHold: Boolean = false,
     )
 
     private val prefs = context.getSharedPreferences("harmonic-tuning", Context.MODE_PRIVATE)
@@ -75,6 +76,7 @@ class TuningRoundsLink internal constructor(
             captured, measured, SOURCES.mapNotNull { (source, name) -> source(record, source, name, measured != null, ratioAt) },
             record.readings(TuningSetting.OVERNIGHT_BASAL).filter { it.counted }.mapNotNull { OvernightBasal.reading(it, ZoneId.systemDefault()) },
             record.readings(TuningSetting.CARB_RATIO).filter { it.counted }.mapNotNull { CarbRatio.reading(it, ZoneId.systemDefault(), measured.orOn(captured?.profile, it.at, clock, now())) },
+            nightsHold = captured != null && OvernightBasal.holds(record.readings, captured.profile::basalRateAt),
         )
     }
 
@@ -83,7 +85,7 @@ class TuningRoundsLink internal constructor(
         val (counted, not) = record.readings(TuningSetting.CORRECTION_FACTOR, source).partition { it.counted && measured }
         val readings = counted.ifEmpty { not }.mapNotNull { r ->
             val grams = record.rounds.find { it.id == r.roundId }?.ownCarbs?.sumOf { it.grams }?.takeIf { it > 0 && r.unit == ReadingUnit.MGDL_PER_GRAM }
-            CorrectionFactorEstimate.value(r, ratioAt)?.let { TuningReading(r.at.atZone(ZoneId.systemDefault()).toLocalDateTime(), it, grams, rise = grams?.times(r.value)) }
+            CorrectionFactorEstimate.value(r, ratioAt)?.let { TuningReading(r.at.atZone(ZoneId.systemDefault()).toLocalDateTime(), it, grams, r.from, r.to, rise = grams?.times(r.value)) }
         }
         if (readings.isEmpty()) return null
         val sorted = readings.map { it.value }.sorted()
@@ -93,7 +95,7 @@ class TuningRoundsLink internal constructor(
 
     override val state: TuningState get() {
         said
-        val (captured, measured, sources, testNights, ratioTests) = known
+        val (captured, measured, sources, testNights, ratioTests, nightsHold) = known
         val programmed = captured?.profile?.segments.orEmpty().map {
             ProfileSegment(it.startMinute, (it.basalRate * 1000).roundToInt(), (it.carbRatio * 1000).roundToLong(), it.isf.roundToInt())
         }
@@ -103,7 +105,7 @@ class TuningRoundsLink internal constructor(
             snoozes = said(SNOOZE).mapValues { (_, day) -> LocalDate.parse(day).plusDays(SNOOZE_DAYS) }.filterValues { today() < it },
             done = said(DONE).filterValues { it == captured?.capturedAt }.keys,
             fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()), testNights = testNights,
-            ratioTests = ratioTests, ratioCarbs = prefs.getInt(RATIO, FAST_CARBS.last()),
+            ratioTests = ratioTests, ratioCarbs = prefs.getInt(RATIO, FAST_CARBS.last()), nightsHold = nightsHold,
         )
     }
 
@@ -144,7 +146,7 @@ class TuningRoundsLink internal constructor(
 
         /** Where a correction factor's readings come from, in the order Tuning lists them. */
         private val SOURCES = listOf(
-            ReadingSource.CARB_RISE_TEST to "Carb-rise tests", ReadingSource.OVERNIGHT_CORRECTION_ROUND to "Overnight corrections",
+            ReadingSource.CARB_RISE_TEST to CARB_RISE_TESTS, ReadingSource.OVERNIGHT_CORRECTION_ROUND to "Overnight corrections",
             ReadingSource.FOLLOW_UP_CORRECTION to "After-test corrections", ReadingSource.RESCUE_CARBS to "Rescue carbs",
         )
 

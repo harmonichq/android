@@ -1,6 +1,7 @@
 package com.harmonichq.android
 
 import android.content.SharedPreferences
+import com.harmonichq.ui.tuning.LowAlert
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.models.MultiDay
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CGMGlucoseAlertSettingsRequest
@@ -25,9 +26,7 @@ internal class BedtimePump(
     private val dated: (Long) -> Instant,
     private val send: (Message) -> Unit,
 ) {
-    enum class LowAlert { ON, OFF, UNKNOWN }
-
-    private class Said(val on: Boolean, val at: Instant)
+    private class Said(val lowAlert: LowAlert, val at: Instant)
 
     @Volatile private var lowAlert: Said? = null
     /** When the pump last had a glucose reading of its own, without which its low alert is silent. */
@@ -38,8 +37,7 @@ internal class BedtimePump(
     /** Known while the pump's last answer, and its own reading, are no older than [age]. */
     fun lowAlert(age: Duration): LowAlert {
         fun good(at: Instant?) = at != null && Duration.between(at, clock()).abs() <= age
-        val said = lowAlert?.takeIf { good(it.at) && good(readingAt) } ?: return LowAlert.UNKNOWN
-        return if (said.on) LowAlert.ON else LowAlert.OFF
+        return lowAlert?.takeIf { good(it.at) && good(readingAt) }?.lowAlert ?: LowAlert.Unknown
     }
 
     /** The Sleep schedules that are on; null until the pump has ever said. */
@@ -70,7 +68,7 @@ internal class BedtimePump(
     /** Every pump message, on the pump thread. */
     fun onPumpMessage(message: Message) {
         when (message) {
-            is CGMGlucoseAlertSettingsResponse -> lowAlert = Said(message.lowGlucoseAlertEnabled != 0, clock())
+            is CGMGlucoseAlertSettingsResponse -> lowAlert = Said(if (message.lowGlucoseAlertEnabled != 0) LowAlert.On(message.lowGlucoseAlertThreshold) else LowAlert.Off, clock())
             is CurrentEGVGuiDataResponse -> readingAt = dated(message.bgReadingTimestampSeconds).takeIf { message.egvStatus in HAS_READING }
             is ControlIQSleepScheduleResponse -> {
                 val on = listOf(message.schedule0, message.schedule1, message.schedule2, message.schedule3).filter { it.enabled != 0 }

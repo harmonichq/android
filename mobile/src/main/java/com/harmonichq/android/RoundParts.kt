@@ -38,7 +38,7 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 
-// What the overnight basal round and the carb ratio round have in common, beside TuningRounds. The carb-rise test has its own of each.
+// What the overnight basal round, the carb ratio round and the overnight correction round have in common, beside TuningRounds. The carb-rise test has its own of each.
 
 /** What else a round goes by, beside [app], which the carb-rise test goes by too. */
 internal class RoundSources(
@@ -76,7 +76,7 @@ internal class RoundSources(
                 OvernightBasal.Basal(
                     dated?.at ?: return@mapNotNull null, log.profileBasalRate / 1000.0,
                     temporary = log.commandedRateSource in TEMPORARY, stopped = log.commandedRateSource == SUSPENDED || log.commandedRate == 0 && log.profileBasalRate > 0,
-                    suspended = log.commandedRateSource == SUSPENDED,
+                    suspended = log.commandedRateSource == SUSPENDED, given = if (log.commandedRateSource == SUSPENDED) 0.0 else log.commandedRate / 1000.0,
                 )
             }
             return listOfNotNull(all.lastOrNull { it.at <= from }) + all.filter { it.at > from && it.at <= until }
@@ -146,7 +146,8 @@ private val NO_READING_AFTER: Duration = Duration.ofMinutes(30)
 
 /** A round of any kind pauses suggested boluses: from its Start until it has ended and the pump says Control-IQ is on. */
 internal fun roundPausesBoluses(context: Context) =
-    CarbRiseTest.of(context).pausesBoluses || OvernightBasalRound.of(context).pausesBoluses || CarbRatioRound.of(context).pausesBoluses
+    CarbRiseTest.of(context).pausesBoluses || OvernightBasalRound.of(context).pausesBoluses || CarbRatioRound.of(context).pausesBoluses ||
+        OvernightCorrectionRound.of(context).pausesBoluses
 
 /** What the pump says Control-IQ is, as a round's screens have it. */
 internal val ControlIqWatch.shown get() = when (status().state) {
@@ -306,6 +307,8 @@ internal fun reason(round: Round, spoiled: Verdict, carbs: String, eaten: String
         NightSpoiledBy.BOLUS_CANCELED -> "Bolus canceled"
         NightSpoiledBy.BOLUS_EXTENDED -> "Extended bolus"
         NightSpoiledBy.PRE_BOLUS -> "Pre-bolus"
+        NightSpoiledBy.BASAL_CHANGED -> "Basal changed"
+        NightSpoiledBy.SMALL_DROP -> "Small drop"
     } to null
     is Verdict.Spoiled -> when (spoiled.by) {
         SpoiledBy.CONTROL_IQ_UNCONFIRMED -> "Control-IQ unknown" to round.unconfirmed!!.firstOrNull()?.from

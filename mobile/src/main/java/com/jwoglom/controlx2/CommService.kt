@@ -296,6 +296,7 @@ class CommService : Service(), CommServiceCallbacks {
         scope.launch { com.harmonichq.android.CarbRiseTest.of(applicationContext).follow() } // Harmonic (#221): the carb-rise test's steps
         scope.launch { com.harmonichq.android.OvernightBasalRound.of(applicationContext).follow() } // Harmonic (#223): the night's steps and its bedtime offer
         scope.launch { com.harmonichq.android.CarbRatioRound.of(applicationContext).follow() } // Harmonic (#224): the carb ratio round's steps
+        scope.launch { com.harmonichq.android.OvernightCorrectionRound.of(applicationContext).follow() } // Harmonic (#225): the overnight correction's steps and its bedtime offer
         com.harmonichq.data.HarmonicData.start(applicationContext, historyLogRepo, readSettings = { tandemSourceUpload?.readSettings() ?: error("pump reads not ready") }) { pumpCommHandler?.getPumpSid() ?: Prefs(applicationContext).currentPumpSid().takeIf { it >= 0 } } // Harmonic (#11, #58): the engine's store, the pump's settings included
 
         // Initialize and start HTTP Debug API service
@@ -558,6 +559,7 @@ class CommService : Service(), CommServiceCallbacks {
         com.harmonichq.android.CarbRiseTest.of(applicationContext).onPumpMessage(message) // Harmonic (#221), after both
         com.harmonichq.android.OvernightBasalRound.of(applicationContext).onPumpMessage(message) // Harmonic (#223), after the first two
         com.harmonichq.android.CarbRatioRound.of(applicationContext).onPumpMessage(message) // Harmonic (#224), after the first two
+        com.harmonichq.android.OvernightCorrectionRound.of(applicationContext).onPumpMessage(message) // Harmonic (#225), after the first two and the night, which hears the pump's schedules and low alert for both
         com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, message)) // Harmonic (#124)
     }
 

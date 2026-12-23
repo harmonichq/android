@@ -50,7 +50,7 @@ internal object CarbRatio {
     }
 
     /** The readings of the half hour up to [end], each with a number; null with a gap in them. */
-    private fun halfHour(points: List<CarbRise.Point>, end: Instant): List<Pair<Instant, Double>>? {
+    fun halfHour(points: List<CarbRise.Point>, end: Instant): List<Pair<Instant, Double>>? {
         val seen = points.filter { it.at <= end && it.at >= end - CarbRise.FLAT_FOR - A_MINUTE }
         val gap = (listOf(end - CarbRise.FLAT_FOR) + seen.map { it.at } + end).zipWithNext { a, b -> Duration.between(a, b) }.any { it > CarbRise.GAP + A_MINUTE }
         // Under 40 it has no number either.
