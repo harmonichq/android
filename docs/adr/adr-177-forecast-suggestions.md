@@ -346,7 +346,8 @@ Until 2026-12-23 the correction was Still needed, which is never under zero. Con
 
 Made-up example, at 1 U per 10 g and with the lowest point at target: 4.50 U is acting and 45 g are still absorbing. The insulin is all for those carbs, so 15 g more shows 1.50 U, not 0.00 U. With 30 g still absorbing, 1.50 U is uncovered, and the 15 g more shows 0.00 U.
 
-* **Carbs on board** is `CarbsOnBoard`'s figure, from earlier meals only. The grams just entered are never in it. If the meal was already logged and its grams are then entered again, they count twice: once as on board, and once as new.
+* **Carbs on board** is `CarbsOnBoard`'s figure, from earlier meals only. The grams just entered are never in it. If the meal was already logged and its grams are then entered again, they count twice: once as on board, and once as new. The same goes for a meal bolus stopped partway whose grams are entered again.
+* **A bolus the store does not have yet**, for up to about five minutes: its carbs are read from the pump's own record, for this column alone. The forecast, Carbs needed and Now's carbs on board still wait for the store. In the moments before the phone has that record, the bolus's insulin counts and its carbs do not, so too much comes off, never too little.
 * **Not known**, when the forecast can answer and carbs on board cannot be worked out: all the insulin acting comes off.
 * **A Finish** counts its pre-bolus. A pre-bolus has no carbs of its own, so with no earlier carbs on board all of it that is still acting comes off. Carbs left from an earlier meal are met first, from everything that is acting.
 * **Carbs on board that need more than is acting** add nothing: uncovered insulin stops at zero.

@@ -116,6 +116,19 @@ class InputsNowTest {
         assertEquals(listOf(Carbs(winter.min(-4), 30.0, CarbSource.WITH_BOLUS)), inputs.carbs)
     }
 
+    /** The store takes up to five minutes to have a bolus (#295): until then its carbs stand apart, for the Bolus panel's compare step alone. */
+    @Test
+    fun carbsOfABolusTheStoreDoesNotHaveYetStandApart() {
+        val pump = pump(winter)
+        val stored = pump.bolus(winter.min(-60), 2.0, carbs = 20.0)
+        pump.log[stored] = pump.log.getValue(stored).copy(carbs = 20.0)
+        pump.log[stored + 1] = PumpRecord(PumpRecord.Kind.BOLUS, pump.wall(winter.min(-2)), 4.5, carbs = 45.0)
+        val inputs = pump.inputs(winter).getOrThrow()
+        assertEquals(listOf(2.0, 4.5), inputs.boluses.map { it.units })
+        assertEquals(listOf(Carbs(winter.min(-60), 20.0, CarbSource.WITH_BOLUS)), inputs.carbs)
+        assertEquals(listOf(Carbs(winter.min(-2), 45.0, CarbSource.WITH_BOLUS)), inputs.carbsNotStored)
+    }
+
     /** What Harmonic's forecast is defined on. */
     @Test
     fun aStoppedBolusAndTheProfilesRateComeWithTheirRecords() {

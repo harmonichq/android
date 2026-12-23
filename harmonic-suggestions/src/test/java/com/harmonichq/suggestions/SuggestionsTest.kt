@@ -687,6 +687,25 @@ class SuggestionsTest {
         assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING), Suggestions().compare(moment(inputs = level, onBoard = null), 18))
     }
 
+    /** With the rules themselves, two minutes after 45 g and 5.00 U: the store does not have the carbs yet, and the pump's record does. */
+    @Test fun aSnackMinutesAfterAMealIsNotCoveredByTheMealsInsulin() {
+        val meal = Bolus(now.minusSeconds(120), 5.0)
+        val level = priced.copy(glucose = (99 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) }, boluses = listOf(meal))
+        val m = moment(lastBolus = LastBolus.Delivered(meal), inputs = level.copy(carbsNotStored = listOf(Carbs(meal.time, 45.0, CarbSource.WITH_BOLUS))))
+        val answer = Suggestions().compare(m, 18) as Comparison.Answer
+        assertEquals("less what absorbed since", 45.0, answer.carbsOnBoard!!, 0.5)
+        assertColumn(2.0 + (answer.figures.lowest - 110) / 40, (answer.figures.lowest - 110) / 40, 0.0, answer)
+        val without = Suggestions().compare(m.copy(inputs = level), 18) as Comparison.Answer
+        assertEquals("the forecast waits for the store", without.figures, answer.figures)
+    }
+
+    /** The reason given is the first one's, as at a reading. */
+    @Test fun theCompareStepGivesTheReasonCarbsNeededGives() {
+        carbs = CarbsAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP)
+        forecast = { ForecastAnswer.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING) }
+        assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP), s.compare(moment(inputs = priced), 45))
+    }
+
     /**
      * With the rules themselves: a pre-bolus has no carbs of its own, so its insulin comes off its Finish in full, whatever
      * the Finish's grams. Carbs left from an earlier meal are met first by what is acting, the pre-bolus among it.

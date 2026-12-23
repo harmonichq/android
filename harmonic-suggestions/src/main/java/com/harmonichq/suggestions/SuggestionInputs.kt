@@ -24,6 +24,11 @@ data class SuggestionInputs(
     val settings: SuggestionLimits,
     /** The sensor's newest reading has no value and is left out (HIGH), so the newest in [glucose] is not what Now shows. */
     val newestHasNoValue: Boolean = false,
+    /**
+     * Carbs of boluses in [boluses] that the pump has recorded and the store does not have yet, for up to about five minutes.
+     * Only [Suggestions.compare] counts them; the forecast, Carbs needed and Now's carbs on board wait for the store.
+     */
+    val carbsNotStored: List<Carbs> = emptyList(),
 )
 
 /** [accepted] is false for a reading the pump rejected. */

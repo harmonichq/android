@@ -368,9 +368,11 @@ class Suggestions(
         val figures = when (val f = workOut(counted, moment.onBoard, carbs is CarbsAnswer.Needed)) {
             is ForecastAnswer.Amount -> f.figures
             is ForecastAnswer.None -> f.figures
-            is ForecastAnswer.NoAnswer -> return Comparison.NoAnswer(f.cause, f.error)
+            is ForecastAnswer.NoAnswer -> return (carbs as? CarbsAnswer.NoAnswer)?.let { Comparison.NoAnswer(it.cause, it.error) } ?: Comparison.NoAnswer(f.cause, f.error)
         }
-        val carbsOnBoard = when (carbs) {
+        val carbsOnBoard = if (counted.carbsNotStored.isNotEmpty()) {
+            runCatching { CarbsOnBoard.of(counted.copy(carbs = counted.carbs + counted.carbsNotStored)) }.getOrNull()
+        } else when (carbs) {
             is CarbsAnswer.Needed -> carbs.carbsOnBoard
             is CarbsAnswer.None -> carbs.carbsOnBoard
             is CarbsAnswer.NoAnswer -> null

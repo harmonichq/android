@@ -12,7 +12,8 @@ import kotlin.math.abs
 
 /**
  * The pump's own record of a bolus it finished or a basal rate it set: when, on its own clock, and how much.
- * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it.
+ * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it, and [carbs], for a bolus, the grams
+ * entered with it, null when they are not known.
  */
 data class PumpRecord(
     val kind: Kind,
@@ -21,6 +22,7 @@ data class PumpRecord(
     /** Units, or units an hour. */
     val amount: Double,
     val profileUnitsPerHour: Double? = null,
+    val carbs: Double? = null,
 ) {
     enum class Kind { BOLUS, BASAL }
 }
@@ -162,6 +164,8 @@ class SuggestionHistory private constructor(
             }
             val carbs = boluses.mapNotNull { b -> given[b.seq]?.let { carbsWithBolus(b.at, it) } } + logged
 
+            val carbsNotStored = boluses.mapNotNull { b -> b.record.carbs?.takeIf { b.seq !in given && it > 0 }?.let { Carbs(b.at, it, CarbSource.WITH_BOLUS) } }
+
             val pumps = latestProfile(store)?.profile ?: return cannot(NOT_READ)
             val profile = pumps.onPhoneClock(ahead)
             // Each basal row counts against the rate scheduled at its time of day, as the phone reads that
@@ -181,6 +185,7 @@ class SuggestionHistory private constructor(
                     carbs = carbs.sortedBy { it.time },
                     profile = profile,
                     settings = settings,
+                    carbsNotStored = carbsNotStored,
                 ),
             )
         }
