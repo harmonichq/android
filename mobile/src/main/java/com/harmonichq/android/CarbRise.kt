@@ -34,6 +34,10 @@ internal object CarbRise {
     /** The drift is worked out over this as well as [FLAT_FOR], for one that turned meanwhile, and from no fewer readings than [ENOUGH_FOR_TURN]. */
     private val TURN_OVER: Duration = Duration.ofMinutes(15)
     private const val ENOUGH_FOR_TURN = 3
+    /** A reading comes this often. */
+    private val EVERY: Duration = Duration.ofMinutes(5)
+    /** More readings missed than this in the [FLAT_FOR] before the carbs can hide a fall. */
+    private const val MAY_MISS = 1
     /** Step 4 ends this long after the carbs at the soonest, and at the latest. */
     val SOONEST: Duration = Duration.ofMinutes(RoundNow.LEVEL_AFTER.toLong())
     val LATEST: Duration = Duration.ofMinutes(RoundNow.LEVEL_BY.toLong())
@@ -109,6 +113,16 @@ internal object CarbRise {
         }
     }
 
+    /** The lines for carbs eaten [at]. Null too with more than [MAY_MISS] readings missed in the [FLAT_FOR] before. */
+    private fun linesAtCarbs(points: List<Point>, at: Instant): List<Line>? {
+        val before = points.filter { it.at <= at && it.mgdl != null }
+        val last = before.lastOrNull()?.at ?: return null
+        // Counted back from the last one, for he can eat between two, and then those due since.
+        val due = 0..(FLAT_FOR.seconds / EVERY.seconds).toInt() - (Duration.between(last, at).seconds / EVERY.seconds).toInt()
+        val came = before.map { (Duration.between(it.at, last).seconds / EVERY.seconds.toDouble()).roundToInt() }.distinct().count { it in due }
+        return if (came > FLAT_FOR.seconds / EVERY.seconds - MAY_MISS) lines(points, at) else null
+    }
+
     /**
      * What glucose did by itself before the carbs: its value [atCarbs], the steepest [fall], 0 or less, and the
      * steepest [rise], 0 or more, both mg/dL a second. Where the lines differ it is what makes the carbs' rise
@@ -123,11 +137,13 @@ internal object CarbRise {
     class Eaten(val at: Instant, val toldAt: Instant = at, val dated: Boolean = false)
 
     private fun drift(points: List<Point>, eaten: Eaten): Drift? {
-        val last = lines(points, eaten.at) ?: return null
+        val last = linesAtCarbs(points, eaten.at) ?: return null
         val known = if (eaten.dated) lines(points, eaten.toldAt) ?: return null else last
         // The carbs' own rise can hide a fall from the lines that end at them. So those that end while he waited count too,
         // for a fall alone. Only the last [FLAT_FOR] of a wait: a fall from before it says nothing of glucose at the carbs.
         val waited = points.filter { it.at >= maxOf(eaten.toldAt, eaten.at - FLAT_FOR - WOBBLE) && it.at <= eaten.at && it.mgdl != null }
+        // He can have eaten well before the date of carbs logged late.
+        if (eaten.dated && waited.any { linesAtCarbs(points, it.at) == null }) return null
         fun ending(at: List<Instant>) = at.distinct().flatMap { lines(points, it).orEmpty() }
         val lowest = ending(listOfNotNull(waited.minByOrNull { it.mgdl!! }?.at))
         // Glucose that crept up and then fell can have its lowest before the fall: that is taken off by the lines that end in it.
@@ -143,7 +159,7 @@ internal object CarbRise {
     }
 
     /** Whether carbs eaten at the last of [points] would leave no more drift than a test that counts can have. */
-    fun isSteady(points: List<Point>): Boolean = points.lastOrNull()?.let { lines(points, it.at) }?.all { it.steady } == true
+    fun isSteady(points: List<Point>): Boolean = points.lastOrNull()?.let { linesAtCarbs(points, it.at) }?.all { it.steady } == true
 
     /** What step 4 came to by [until]. */
     sealed interface Outcome {

@@ -738,20 +738,20 @@ class CarbRiseTestTest {
     }
 
     /** What the report says glucose rose by, as [reported]. */
-    private fun measured(before: List<Int>, doneAfter: Int? = 0, after: (Int) -> Double): Int = reported(before, doneAfter, after).measured!!.rise
+    private fun measured(before: List<Int>, doneAfter: Int? = 0, after: (Int) -> Double): Int = reported(before, doneAfter, after = after).measured!!.rise
 
     /**
      * The report on glucose going on as [after] once he was told to eat at the last of [before]. He taps Done [doneAfter]
-     * readings from then, before a rise is seen; or, null, once it reads "Ate", with a restart since.
+     * readings from then, before a rise is seen; or, null, once it reads "Ate", with a restart since. The [missed] of the readings never come.
      */
-    private fun reported(before: List<Int>, doneAfter: Int?, after: (Int) -> Double): RoundReport {
+    private fun reported(before: List<Int>, doneAfter: Int?, missed: Set<Int> = emptySet(), after: (Int) -> Double): RoundReport {
         setUpAgain()
         assertTrue(start()); turns(controlIqOn = false)
         readings(*before.toIntArray())
         assertEquals("Eat 15 g now", card!!.says)
         if (doneAfter == 0) did(test::done)
         for (i in 1..45) {
-            five(after(i).roundToInt())
+            five(after(i).roundToInt().takeIf { i !in missed })
             if (i == doneAfter) { assertEquals("Eat 15 g now", card!!.says); did(test::done) }
             if (doneAfter == null && card!!.says == "Ate the 15 g") { did(test::done); newProcess(); answers(on = false); look() }
         }
@@ -958,6 +958,44 @@ class CarbRiseTestTest {
         repeat(25) { five(101 + minOf(90, 9 * (it + 1))) }
         fetch()
         assertEquals("Not level", report!!.spoiled?.reason)
+    }
+
+    @Test
+    fun `two readings missed in the half hour before the carbs are No reading, and one is not`() {
+        /** Told to eat at 120, and Done 30 minutes on, without those [missed] of the six readings since. */
+        fun ends(vararg missed: Int): RoundReport {
+            setUpAgain()
+            assertTrue(start()); turns(controlIqOn = false)
+            readings(120, 120, 120, 120, 120, 120, 120)
+            for (i in 1..6) five(120.takeIf { i !in missed })
+            assertEquals("Eat 15 g now", card!!.says)
+            did(test::done)
+            for (i in 1..25) five(120 + minOf(50, 5 * i))
+            fetch()
+            return report!!
+        }
+        assertEquals(50, ends(3).measured!!.rise)
+        assertEquals("the one due as he ate", 50, ends(6).measured!!.rise)
+        assertEquals("No reading", ends(2, 4).spoiled?.reason)
+        assertEquals("No reading", ends(3, 6).spoiled?.reason)
+    }
+
+    @Test
+    fun `two readings missed as he ate are No reading too when a fall made the rise show late`() {
+        // Falling as told, he eats half an hour on, and the carbs only just outweigh the fall at first.
+        val report = reported(List(7) { 120 }, doneAfter = null, missed = setOf(5, 6)) { 120 - 7.5 / 6 * it + (50 / 17.0 * (it - 6)).coerceIn(0.0, 50.0) }
+        assertEquals("No reading", report.spoiled?.reason)
+    }
+
+    @Test
+    fun `he is not told to eat with two readings missed in the half hour`() {
+        assertTrue(start()); turns(controlIqOn = false)
+        readings(120, 121); five(null); readings(120, 120); five(null); five(120)
+        assertEquals(30, card!!.flatMinutes)
+        assertEquals("Waiting for steady glucose", card!!.says)
+        // The first of them is over half an hour ago.
+        readings(120, 121, 120)
+        assertEquals("Eat 15 g now", card!!.says)
     }
 
     @Test
