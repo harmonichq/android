@@ -229,7 +229,7 @@ Every word on these surfaces. New ones first.
 - Basal changed — a Reason: the night's basal was not the one the Test nights measured
 - Small drop — a Reason: glucose fell too little for the insulin to be the one thing at work
 - Stronger factor — a lower one, which the nights ask for
-- Needs carb-rise tests — why it is not suggested
+- From overnight corrections only — why it is not suggested
 - Reason — why
 - Step — how far it got
 - Rise — glucose after the carbs
@@ -421,7 +421,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **Falling ends steps 1 and 2,** as locked. After a correction that is often within 20 minutes, before the 30 are up. (noted)
   - **A counted night weighs as much as one carb-rise test.** (design)
   - **Nights feed only Correction factor's own band.** A stronger correction factor is suggested only where one is with the nights left out too; nights alone can still suggest a weaker one. Overnight basal's Test nights, Carb ratio's tests, and how far the correction factor holds a carb ratio back all go by the correction factor with the nights left out. Its cost: a factor that is too weak is never corrected from nights alone, for which he needs carb-rise tests, and nights never improve the other two settings' readings. (coordinator)
-  - **Stronger factor, Needs carb-rise tests:** a row under the band on Correction factor's page, under Suggested when there is one, while the nights ask for a stronger factor than is suggested. (that the page says why: coordinator; the words and the place: design)
+  - **Stronger factor, From overnight corrections only:** a row under the band on Correction factor's page, under Suggested when there is one, while the nights ask for a stronger factor than is suggested. The words hold with no carb-rise test and with tests that do not support it. Where the pump has other hours it does not hold for, it names its own: Stronger factor 12 PM to 12 AM; one row for each stretch. (that the page says why, and which hours: coordinator; the words and the place: design)
   - **An offer held back because the rate before midnight is another** has no word on the page. (design)
 - **2026-12-23, two ranges in a setting's first card,** after the owner saw them on his phone. Where the pump has several values, the estimate runs from one figure to another too, which the pictures do not show. Measured and Estimate still stand side by side, 12 dp apart or more: their figures take the largest of the app's 22, 20 and 17 sp that fits, both the same. Where none does, as with large text, Estimate stands under Measured, from the same edge. (design)
 

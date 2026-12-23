@@ -190,11 +190,11 @@ fun SettingPage(
                             Answers({ snooze(chosen) }, { onDone(chosen) })
                         }
                     }
-                    if (setting == Setting.CorrectionFactor && tuning.state.strongerWaits) {
+                    if (setting == Setting.CorrectionFactor) tuning.state.strongerWaits.forEach { (from, to) ->
                         Column(Modifier.padding(top = 10.dp)) { Rule() }
-                        Ends(Modifier.padding(top = 10.dp), middle = true) {
-                            Text("Stronger factor", style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))
-                            Text("Needs carb-rise tests", style = Small)
+                        Column(Modifier.padding(top = 10.dp)) {
+                            Text(listOfNotNull("Stronger factor", hours(from, to)).joinToString(" "), style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink))
+                            Text("From overnight corrections only", style = Small)
                         }
                     }
                 }

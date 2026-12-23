@@ -316,4 +316,7 @@ private fun inNight(startMin: Int, endMin: Int) = startMin < NIGHT_ENDS || endMi
 private val SettingSuggestion.atNight get() = inNight(startMin, endMin)
 
 /** Its hours, or none for the whole day. */
-internal val SettingSuggestion.hours get() = if ((endMin - startMin) % DAY == 0) null else block(startMin, endMin)
+internal val SettingSuggestion.hours get() = hours(startMin, endMin)
+
+/** "12 AM to 12 PM", or null for the whole day. */
+internal fun hours(startMin: Int, endMin: Int) = if ((endMin - startMin) % DAY == 0) null else block(startMin, endMin)

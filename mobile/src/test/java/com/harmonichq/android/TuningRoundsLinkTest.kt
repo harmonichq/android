@@ -168,12 +168,12 @@ class TuningRoundsLinkTest {
         nights(34.0)
         assertTrue("together they leave out 45", link.state.correctionFactor!!.hi < 45)
         assertEquals("without the night they do not", emptyList<String>(), link.state.suggestions.lines())
-        assertTrue("and its page says so", link.state.strongerWaits)
+        assertEquals("and its page says so, for the whole day", listOf(0 to 1440), link.state.strongerWaits)
         rounds.record.value.readings.forEach { runBlocking { rounds.doNotCount(it.id) } }
         repeat(4) { test(3.6, hour = 9) }
         nights(34.0)
         assertEquals(listOf("0-720 45 41", "720-1440 45 41"), link.state.suggestions.lines())
-        assertFalse(link.state.strongerWaits)
+        assertEquals(emptyList<Pair<Int, Int>>(), link.state.strongerWaits)
     }
 
     @Test
@@ -181,6 +181,15 @@ class TuningRoundsLinkTest {
         factors(30, 45)
         nights(60.0)
         assertEquals(listOf("0-720 30 33"), link().state.suggestions.lines())
+    }
+
+    @Test
+    fun `a stronger factor that waits is for its own hours, beside a weaker one suggested for others`() {
+        factors(30, 90)
+        nights(60.0, 60.0)
+        val state = link().state
+        assertEquals(listOf("0-720 30 33"), state.suggestions.lines())
+        assertEquals(listOf(720 to 1440), state.strongerWaits)
     }
 
     @Test

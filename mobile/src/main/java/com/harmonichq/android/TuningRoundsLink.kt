@@ -106,9 +106,16 @@ class TuningRoundsLink internal constructor(
             done = said(DONE).filterValues { it == captured?.capturedAt }.keys,
             fastCarbs = prefs.getInt(FAST, FAST_CARBS.first()), testNights = testNights,
             ratioTests = ratioTests, ratioCarbs = prefs.getInt(RATIO, FAST_CARBS.last()), nightsHold = nightsHold, factorWithoutNights = measured?.withoutNights,
-            strongerWaits = measured != null && programmed.any { measured.strongerWaits(it.correction) },
+            strongerWaits = measured?.let { strongerWaits(programmed, it) }.orEmpty(),
         )
     }
+
+    /** The hours of the segments for which a stronger factor waits, neighbors as one. */
+    private fun strongerWaits(programmed: List<ProfileSegment>, measured: CorrectionFactorEstimate) =
+        programmed.indices.filter { measured.strongerWaits(programmed[it].correction) }.fold(emptyList<Pair<Int, Int>>()) { hours, i ->
+            val (start, end) = programmed[i].startMinutes to programmed.end(i)
+            if (hours.lastOrNull()?.second == start) hours.dropLast(1) + (hours.last().first to end) else hours + (start to end)
+        }
 
     private fun suggestions(programmed: List<ProfileSegment>, measured: CorrectionFactorEstimate, sources: List<Source>) = programmed.mapIndexedNotNull { i, s ->
         measured.step(s.correction)?.let { to ->
