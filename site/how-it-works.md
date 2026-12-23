@@ -1,13 +1,11 @@
 ---
 title: How it works
-nav_order: 7
+nav_order: 3
 ---
 
 # How it works
 
-Harmonic keeps your pump's history on the phone and works everything out there: patterns, settings, the forecast and suggestions. There is no server.
-
-It is a fork of [ControlX2](https://github.com/jwoglom/controlX2), which supplies the pump connection, built on [PumpX2](https://github.com/jwoglom/pumpx2). Harmonic adds the screens, the glucose sources, the history engine, the forecast and the suggestions.
+Harmonic is a fork of [ControlX2](https://github.com/jwoglom/controlX2), which supplies the pump connection, built on [PumpX2](https://github.com/jwoglom/pumpx2). Harmonic supplies the screens, the glucose sources, the forecast, the suggestions and the history engine.
 
 ```mermaid
 flowchart TD
@@ -60,7 +58,7 @@ An answer is good for ten minutes after its reading. After that the card goes an
 
 ## History on the phone
 
-Day, [Insights]({{ site.baseurl }}{% link insights.md %}), [Tuning]({{ site.baseurl }}{% link tuning.md %}) and Overview come from the app's history engine. It is written in Python and runs inside the app through Chaquopy, over a SQLite store on the phone.
+Day, [Insights]({{ site.baseurl }}{% link insights.md %}), [Tuning]({{ site.baseurl }}{% link tuning.md %}) and Overview come from the app's history engine. It is written in Python and runs inside the app through Chaquopy, over a SQLite store on the phone, with no server.
 
 It works only while Harmonic is on screen. A finished day is worked out once and kept, and Insights and Tuning are worked out once a day. Your logged carbs, your answers on Day, and what the pump's settings were over time sit in the same store.
 
