@@ -218,8 +218,21 @@ The compare step: Carbs plus Correction equals Insulin, in units, Pump and Harmo
 - Amended 2026-12-23 (#292), at large text: Connor, shown `mockups/now/bc11-large-text-ab.png` with A recommended and asked "A or B?": "Yeah, looks good Your recommendation." A is built. Connor had turned down a table that scrolls the same day: "no scroll". Every state: `mockups/now/bc9-large-text.png`.
   - Only above normal text size, and only where the step as designed does not fit above the keyboard or across the screen. The small lines are left out until the keyboard is closed, the grams stand beside Carbs, and "off" stays. Names, heads and amounts take the largest size at which they all stand whole, and the title's row grows with its text. The dose box and Next are always above the keyboard.
   - The builder's calls, not Connor's: under a keyboard so tall that this does not fit either, the table's text and rows get smaller, never the dose box. On the first step a switch's name also gets smaller rather than lose its end.
+- Amended 2026-12-23: the dose box and Next: [Calmer Bolus panel](#calmer-bolus-panel-issue-292-locked-2026-12-23).
 - The builder's calls, not Connor's: a blood sugar he typed, or a reading that is old, reads "blood sugar 212", not "212 now"; with none, the pump's says "no blood sugar"; if the two targets differ, each column gives its own, the pump's only when its correction used one (not with Correction off or no blood sugar). Where a Finish's dose stops at 0.00 U, its Pre-bolus row shows only what came off, so the column adds up; the recap's line and what is sent are as they were. A pre-bolus's Target above the pump's adds nothing to the dose, so the pump's column then says the pump's target.
 - Words: Carbs, Correction, Pre-bolus, below target, Insulin, target, now, at lowest, less, on board, acting, off, blood sugar, no blood sugar.
+
+## Calmer Bolus panel (issue #292), locked 2026-12-23
+Status: locked by Connor, in Connor's own word: "Locked". It wins over the sections above on the panel's layout and sizes. Words, amounts, the order of the steps, and when Next and Deliver are offered do not change. Picture, before and after: `mockups/now/bc13-calmer.png`; every value in it is made up.
+- **Why:** Connor, on the first step's Next squeezed at the largest text: "Draw a fix". Then, on the second step: "The goofy ass gigantic tall next button and gluke gluke bolus numbers are just so silly to me".
+- **How it was chosen:** Connor was given a page to tap through with three questions of A or B, and answered "ABA": the dose beside Next, not on its own line; carbs and blood sugar on one line each, not in two boxes; the final dose a little bigger than the rest, not as big as it was. Then the three together, at normal and largest text: "Locked".
+- **First step:** Carbs and Blood sugar are a line each, name at the left and number (20 sp) in a field at the right. An old reading's age is under the name; "No reading" is in the field. The whole line takes the tap.
+- **Pre-bolus on:** Target takes the place of Carbs, and Blood sugar stays where it is. (design; on the page Connor locked, and named in the message with it)
+- **Second step:** the dose (20 sp) and Next share one row, both 56 dp tall.
+- **Third step:** the lines' amounts are 18 sp and the dose 22 sp.
+- **Log carbs** follows the second step. (design; on the page Connor locked, and named in the message with it)
+- A field without the keys has a thin grey edge, so that it reads as one. (design)
+- **Large text:** nothing more is designed for it. Connor, 2026-12-23, relayed by the coordinator: "Tell everyone to chill on large text fixes, this app is just for me, and it's pretty data dense." What was built for it before stays.
 
 ## The app stays upright on a phone (issue #293), 2026-12-23
 Sideways, the keyboard left no room for the Bolus panel's boxes or Next. Connor, shown `mockups/now/bc12-sideways-ab.png` with A (the app stays upright) recommended: "Yeah, looks good Your recommendation." Connor was told this was read as A here too and asked to say if not. What it gives up, Day's wider chart above all, is drawn in `mockups/now/bc10-sideways.png`.

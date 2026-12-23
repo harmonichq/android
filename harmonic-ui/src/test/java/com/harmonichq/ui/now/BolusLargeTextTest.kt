@@ -21,6 +21,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.raiseKeyboard
@@ -93,7 +94,7 @@ class BolusLargeTextTest {
 
     private fun assertDoseAndNextInSight(case: LargeText, keyboardTop: Int) {
         for (node in listOf(dose(case).fetchSemanticsNode(), rule.onNodeWithText("Next").fetchSemanticsNode())) {
-            assertTrue("$case at $keyboardTop: cut off", node.boundsInRoot.height >= node.size.height - 1 && node.size.height >= 70 * dp)
+            assertTrue("$case at $keyboardTop: cut off", node.boundsInRoot.height >= node.size.height - 1 && node.size.height >= 56 * dp - 1)
             assertTrue("$case at $keyboardTop: under the keyboard", node.boundsInRoot.bottom <= keyboardTop * dp + 1)
         }
     }
@@ -147,7 +148,7 @@ class BolusLargeTextTest {
         dose(case).assertIsFocused()
     }
 
-    /** At 1.3 a bolus has the room, so nothing goes; a Finish has not. */
+    /** At 1.3 a bolus has the room, so nothing goes; a Finish above a taller keyboard has not. */
     @Test
     fun theSmallLinesStayWhereTheyFit() {
         val bolus = LargeText(Kind.Bolus, 1.3f)
@@ -157,7 +158,7 @@ class BolusLargeTextTest {
         for (line in listOf("target 110", "212 now", "168 at lowest")) rule.onNodeWithText(line).assertIsDisplayed()
         val finish = LargeText(Kind.Finish, 1.3f)
         open(finish)
-        keyboard(KEYBOARD_TOP)
+        keyboard(KEYBOARD_TOP - 40)
         finish.next(rule)
         rule.onNodeWithText("128 at lowest").assertDoesNotExist()
     }
@@ -182,6 +183,38 @@ class BolusLargeTextTest {
         case.next(rule)
         rule.onAllNodesWithText("off").assertCountEquals(1)
         assertWhole(case, KEYBOARD_TOP, "off", "Correction", "0.00 U")
+    }
+
+    /** Below 70 with Correction off is the first step's tallest: Next keeps its height, and the red line is whole. */
+    @Test
+    fun theFirstStepFitsBelow70WithCorrectionOff() {
+        val case = LargeText(Kind.Bolus, 2f)
+        open(case)
+        rule.onNode(hasSetTextAction() and hasText("Blood sugar")).performTextReplacement("62")
+        rule.onNode(isToggleable() and hasText("Correction")).performClick()
+        rule.mainClock.advanceTimeBy(300)
+        rule.waitForIdle()
+        for (top in listOf(KEYBOARD_TOP, KEYBOARD_TOP - 40)) {
+            keyboard(top)
+            assertWhole(case, top, "Pre-bolus", "Carbs", "Blood sugar", "Correction", "Below 70, 2.22 U not taken off", "Next")
+            val next = rule.onNodeWithText("Next").fetchSemanticsNode()
+            assertEquals("Next at $top", 56 * dp, next.boundsInRoot.height, 1f)
+        }
+    }
+
+    /** Target takes the place of Carbs. */
+    @Test
+    fun bloodSugarStaysInPlaceAsPreBolusIsTurnedOn() {
+        open(LargeText(Kind.Bolus, 1f))
+        val bloodSugar = rule.onNode(hasSetTextAction() and hasText("Blood sugar"))
+        val before = bloodSugar.fetchSemanticsNode().positionInRoot
+        val carbs = rule.onNode(hasSetTextAction() and hasText("Carbs")).fetchSemanticsNode().positionInRoot
+        assertTrue(carbs.y < before.y)
+        rule.onNode(isToggleable() and hasText("Pre-bolus")).performClick()
+        rule.waitForIdle()
+        val target = rule.onNode(hasSetTextAction() and hasText("Target")).fetchSemanticsNode().positionInRoot
+        val after = bloodSugar.fetchSemanticsNode().positionInRoot
+        assertEquals("Target stands where Carbs did, above Blood sugar", before.y - carbs.y, after.y - target.y, 1f)
     }
 
     @Test
