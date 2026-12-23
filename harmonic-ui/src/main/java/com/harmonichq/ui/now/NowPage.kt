@@ -7,7 +7,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -138,22 +137,20 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
  * The slot between the chart's hours and the buttons (docs/design/now.md): one height whatever it holds, so
  * nothing on Now moves. One thing stands in full in its middle. With more, the most urgent does at the top, or
  * the one he swapped to, over a line for the next; "Pre-bolus ended" takes the line's row while it stands. With
- * none it reads "Nothing needed" when that is known ([NowModel.nothingNeeded]), and is empty when it is not.
+ * none it says that nothing is needed, and why, when that is known ([NowModel.nothingNeeded]), and is empty when it is not.
  */
 @Composable
 private fun Slot(model: NowModel, link: NowLink, panels: NowPanels, onForecast: () -> Unit) {
     val card = panels.inPlace(model.card)
     val ended = panels.ended
-    val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier
             .padding(top = CARD_GAP).fillMaxWidth().height(FULL + LINE)
-            .then(if (card.isNotEmpty() || model.nothingNeeded) Modifier.background(HarmonicColors.Surface, shape) else Modifier)
-            .then(if (model.nothingNeeded) Modifier.border(1.dp, HarmonicColors.Rule, shape) else Modifier),
+            .then(if (card.isNotEmpty() || model.nothingNeeded) Modifier.background(HarmonicColors.Surface, RoundedCornerShape(16.dp)) else Modifier),
     ) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (card.isNotEmpty()) FullPart(card.first(), model, link, panels, onForecast)
-            else if (model.nothingNeeded) Text("Nothing needed", style = HarmonicType.Secondary.copy(fontSize = 14.sp))
+            else if (model.nothingNeeded) QuietCard(model, why = ended == null)
         }
         if (ended != null) Ended(ended, panels) else if (card.size > 1) NextLine(card, model) { panels.tapLine(card) }
     }
@@ -284,7 +281,7 @@ private fun CardPart(label: String, amount: String, unit: String, close: String,
 }
 
 @Composable
-private fun CardLabel(text: String) = Text(text, style = HarmonicType.Secondary.copy(fontSize = 13.sp, lineHeight = 16.sp), maxLines = 1)
+internal fun CardLabel(text: String) = Text(text, style = HarmonicType.Secondary.copy(fontSize = 13.sp, lineHeight = 16.sp), maxLines = 1)
 
 /** A card's button: shaped like the screen's others, and tinted, so Bolus stays the one filled button. */
 @Composable
@@ -504,7 +501,7 @@ private object ReadingIndication : IndicationNodeFactory {
 private fun OnBoard(model: NowModel) {
     Column(Modifier.padding(top = 2.dp).width(112.dp)) {
         Text("On board", style = HarmonicType.Label.copy(lineHeight = 14.sp), modifier = Modifier.height(18.dp), maxLines = 1)
-        Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.pump.onBoard?.let { NowModel.decimal(it, 2) }, "U")
+        Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.onBoard, "U")
         Held(HarmonicIcons.Carbs, "Carbs", HarmonicColors.Meal, model.carbsOnBoard?.toString(), "g")
     }
 }

@@ -6,10 +6,13 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
+import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.pump.PumpStatus
+import com.harmonichq.ui.pump.ago
 import com.harmonichq.ui.theme.CardPalette
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.Duration
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 
@@ -144,6 +147,21 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
         ForecastNow.Working -> if (state.preBolus != null) Ahead.None("Paused") else Ahead.Working
     }
 
+    /** How far off the chart's Lowest is, "in 45 min", or "now" once it is reached. It counts down as its reading's age goes up. */
+    val lowestIn: String? = (forecast as? ForecastNow.Answer)?.let { f -> f.lowestInMinutes?.let { it - (state.nowMs - f.readingMs) / 60_000 } }
+        ?.let { if (it <= 0) "now" else "in $it min" }
+
+    /** Insulin on board, units, as Now writes it: the pump's figure. */
+    val onBoard: String? = pump.onBoard?.let { decimal(it, 2) }
+
+    /** The pump's boluses up to now, oldest first. Its status gives its last bolus before its history has it. */
+    val boluses: List<DeliveredBolus> =
+        (state.boluses + listOfNotNull(pump.lastBolus?.takeIf { it.milliunits > 0 && state.boluses.none { b -> b.id == it.id } }))
+            .filter { it.timeMs <= state.nowMs }.sortedBy { it.timeMs }
+
+    /** How long ago the latest of them was, in the Devices tab's words. */
+    val lastBolusAgo: String? = boluses.lastOrNull()?.let { ago(Duration.ofMillis(state.nowMs - it.timeMs)) }
+
     /** Carbs on board, grams. Nothing that pauses the forecast hides them; they go once their reading has turned old. */
     val carbsOnBoard: Int? = state.carbsOnBoard?.takeIf { state.nowMs - it.readingMs <= OLD_AFTER_MS }?.grams
 
@@ -160,7 +178,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus) {
     private val drawn: List<Any?>
         get() = listOf(
             state.copy(nowMs = 0), pump, state.nowMs / 60_000,
-            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard,
+            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard, lowestIn, lastBolusAgo,
             state.readings.count { it.timeMs <= state.nowMs }, state.boluses.count { it.timeMs <= state.nowMs },
         )
 

@@ -21,6 +21,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assert
 import androidx.lifecycle.Lifecycle
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -994,11 +995,18 @@ class NowPageTest {
             "a pre-bolus and its bolus" to inRange().copy(preBolus = pending(), bolus = delivering),
             "three" to three(),
             "nothing known" to inRange().copy(forecast = ForecastNow.Working),
+            "nothing needed" to inRange(),
         )) {
             link.state = state
             rule.waitForIdle()
             assertEquals(name, quiet, places())
         }
+        pump.status = connected(onBoard = null).copy(lastBolus = null)
+        link.state = inRange().copy(boluses = emptyList())
+        rule.waitForIdle()
+        rule.onNodeWithText("Nothing needed").assertIsDisplayed()
+        assertEquals("nothing needed, with figures not known", quiet, places())
+        pump.status = connected()
         link.state = three()
         rule.waitForIdle()
         tap("2 more")
@@ -1013,6 +1021,13 @@ class NowPageTest {
         rule.waitForIdle()
         rule.onNodeWithText("Pre-bolus ended").assertIsDisplayed()
         assertEquals("the ended bar", quiet, places())
+        // The bar leaves the quiet card room for its first line only.
+        link.state = inRange()
+        rule.waitForIdle()
+        rule.onNodeWithText("Nothing needed").assertIsDisplayed()
+        rule.onNodeWithText("Forecast low").assertDoesNotExist()
+        rule.onNodeWithText("Undo").assertIsDisplayed()
+        assertEquals("the ended bar under the quiet card", quiet, places())
     }
 
     /** "Nothing needed" is said only when an answer says so. */
@@ -1039,6 +1054,58 @@ class NowPageTest {
         }
     }
 
+    /** What the quiet card says, whole. */
+    private fun quietCard(says: String) = rule.onNodeWithContentDescription(says).assertIsDisplayed()
+
+    /** Each figure on the quiet card is one the rest of Now shows: the chart's Lowest, the header's On board, the track's latest bolus. */
+    @Test
+    fun theQuietCardsFiguresAreTheRestOfNows() {
+        val link = open(inRange().copy(boluses = listOf(delivered(90, 2_100), delivered(25, 3_150)), forecast = noBolus().copy(lowest = 97, lowestInMinutes = 50)), connected(onBoard = 1.85).copy(lastBolus = delivered(25, 3_150)))
+        rule.onNode(opensForecast and hasText("97")).assertIsDisplayed()
+        rule.onNodeWithText("1.85 U").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Bolus 3.15 U 25m ago", substring = true).assertIsDisplayed()
+        quietCard("Nothing needed. Forecast low 97 mg/dL, in 47 min. Needed 0 U, 1.85 U on board. Last bolus 3.15 U, 25 min ago")
+        for (words in listOf("Forecast low", "97 mg/dL", "in 47 min", "Needed", "0 U", "1.85 U on board", "Last bolus", "3.15 U", "25 min ago")) {
+            rule.onNode(hasText("Nothing needed") and hasText(words)).assertIsDisplayed()
+        }
+        // The pump's status has a bolus its history does not yet, close enough to the last to share its mark: the card gives that one alone.
+        pump.status = pump.status.copy(lastBolus = delivered(20, 300), onBoard = 2.1)
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("2 boluses 3.45 U, last 20m ago", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("2.10 U").assertIsDisplayed()
+        quietCard("Nothing needed. Forecast low 97 mg/dL, in 47 min. Needed 0 U, 2.10 U on board. Last bolus 0.30 U, 20 min ago")
+        // The clock moves on with no new reading, and the figures with it.
+        link.state = link.state.copy(nowMs = NOW_MS + 60_000)
+        rule.waitForIdle()
+        quietCard("Nothing needed. Forecast low 97 mg/dL, in 46 min. Needed 0 U, 2.10 U on board. Last bolus 0.30 U, 21 min ago")
+        link.state = inRange().copy(boluses = emptyList(), forecast = noBolus().copy(lowest = 140, lowestInMinutes = 5), nowMs = NOW_MS + 2 * 60_000)
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription("Forecast low 140 mg/dL, now", substring = true).assertIsDisplayed()
+    }
+
+    /** What is not known is a dash, never a zero or a guess. */
+    @Test
+    fun theQuietCardShowsADashForWhatIsNotKnown() {
+        open(inRange().copy(boluses = emptyList()), connected().copy(lastBolus = null))
+        quietCard("Nothing needed. Forecast low 104 mg/dL, in 117 min. Needed 0 U, 2.45 U on board. Last bolus not known")
+        rule.onNode(hasText("Nothing needed") and hasText("–")).assertIsDisplayed()
+        rule.onNode(hasText("Nothing needed") and hasText("ago", substring = true)).assertDoesNotExist()
+        pump.status = connected(onBoard = null)
+        rule.waitForIdle()
+        quietCard("Nothing needed. Forecast low 104 mg/dL, in 117 min. Needed 0 U. Last bolus 3.15 U, 40 min ago")
+        rule.onNode(hasText("Nothing needed") and hasText("0 U")).assertIsDisplayed()
+        rule.onNode(hasText("Nothing needed") and (hasText("–") or hasText("on board", substring = true))).assertDoesNotExist()
+    }
+
+    /** The last bolus stands on the card also when it is before the chart's hours, with no mark on the track. */
+    @Test
+    fun theQuietCardGivesALastBolusFromBeforeTheChart() {
+        val old = delivered(4 * 60 + 48, 3_200)
+        open(inRange().copy(boluses = listOf(old)), connected().copy(lastBolus = old))
+        rule.onNodeWithContentDescription("Basal 0.85 U/h").assertIsDisplayed()
+        rule.onNode(hasText("Nothing needed") and hasText("3.20 U") and hasText("4 hours ago")).assertIsDisplayed()
+    }
+
     @Test
     fun nothingNeededIsNotSaidWithoutThePump() {
         open(pumpStatus = connected().copy(connected = false))
@@ -1046,9 +1113,9 @@ class NowPageTest {
     }
 
     @Test
-    fun aTapOnTheEmptySlotSendsNothing() {
+    fun aTapOnTheQuietCardDoesNothing() {
         val link = open()
-        rule.onNodeWithText("Nothing needed").performTouchInput { click() }
+        rule.onNodeWithText("Nothing needed").assertHasNoClickAction().performTouchInput { click() }
         rule.waitForIdle()
         assertEquals(emptyList<String>(), link.sent)
         rule.onNodeWithText("Nothing needed").assertIsDisplayed()
@@ -1124,6 +1191,18 @@ class NowPageTest {
         rule.waitForIdle()
         for (words in listOf("0.30 U", "of 0.90 U", "needed", "Deliver")) assertWhole(words)
         rule.onNodeWithText("Deliver").assertHeightIsAtLeast(48.dp)
+        pump.status = connected(onBoard = 12.45).copy(lastBolus = delivered(25, 12_500))
+        link.state = inRange()
+        rule.waitForIdle()
+        for (words in listOf("104 mg/dL", "0 U", "12.50 U")) assertWhole(words)
+    }
+
+    /** At the phone's own text size nothing on the quiet card is cut, its longest words included. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theQuietCardIsWholeAtTheUsualTextSize() {
+        open(pumpStatus = connected(onBoard = 12.45).copy(lastBolus = delivered(25, 12_500)))
+        for (words in listOf("Nothing needed", "Forecast low", "104 mg/dL", "in 117 min", "Needed", "0 U", "12.45 U on board", "Last bolus", "12.50 U", "25 min ago")) assertWhole(words)
     }
 
     /** His swap stands over the next reading's Carbs needed, and ends when another thing comes or one goes. */
