@@ -33,6 +33,7 @@ Connor follows a private artifact titled "Harmonic status", not the chat. Find i
   phone), what merged, test runs, and what has not started.
 - Update it whenever a step changes. Check a claim before it goes on the page: an issue's last
   comment can be out of date.
+- Titles, steps and links only. No captions, timestamps or explanations.
 - No health data, ever. This repository is public, so keep the page's link out of it.
 
 In chat, do not narrate, and tell every session you start or take over the same. Write to him only for
