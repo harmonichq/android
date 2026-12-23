@@ -90,7 +90,7 @@ The compare step shows Harmonic's figure beside the pump's calculator: the carbs
 
 $$ \text{correction} = \frac{L - \text{target}}{\text{CF}} - \max\left(0,\ \text{acting} - \frac{\text{carbs on board}}{\text{carb ratio}}\right) $$
 
-So a snack soon after a meal is not covered by the meal's own insulin. The correction can go below zero, when more comes off than the forecast calls for. Both columns show how the dose adds up: carbs plus correction. A Finish also takes its pre-bolus off the pump's side; Harmonic's correction already counts it. It is there to compare. The dose is the one you type.
+So a snack soon after a meal is not covered by the meal's own insulin. The correction can go below zero, when more comes off than the forecast calls for. Both columns show how the dose adds up: carbs plus correction. A Finish also takes its pre-bolus off the pump's side; Harmonic's correction always takes off all of the pre-bolus that is still acting, whatever other carbs are on board. It is there to compare. The dose is the one you type.
 
 ## How the rule did on real history
 

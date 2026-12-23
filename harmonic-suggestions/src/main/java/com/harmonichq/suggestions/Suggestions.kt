@@ -122,7 +122,7 @@ sealed interface Comparison {
      * [correction] is the insulin the forecast's lowest calls for less [uncovered], so it can be under zero; where [required]
      * stops at zero it is cut to what the carbs leave, so the two still add up. [uncovered] is the bolus insulin acting
      * that [carbsOnBoard], the grams from earlier meals without the panel's, do not need: all of it when they are not
-     * known, null. [figures] is what the bolus rule worked out.
+     * known, null, and always all of a Finish's own pre-bolus. [figures] is what the bolus rule worked out.
      */
     data class Answer(
         val required: Double, val correction: Double, val uncovered: Double, val carbRatio: Double, val carbsOnBoard: Double?, val figures: ForecastAnswer.Figures,
@@ -356,14 +356,15 @@ class Suggestions(
     /**
      * The Bolus panel's compare step (#123): the panel's [grams] at the carb ratio in force, plus a correction, whatever the
      * switch, Sleep, a bolus busy or a pre-bolus pending say. The correction is what [read]'s bolus rule needs now, but only
-     * the insulin acting that earlier carbs do not need comes off (#295), and it can go under zero (#243). The grams are only
+     * the insulin acting that earlier carbs do not need comes off (#295), and it can go under zero (#243). For a Finish,
+     * [preBolus] is the pump's number for its pre-bolus, which was given for these grams: it comes off in full. The grams are only
      * priced: the forecast and the carbs on board never see them. The live suggestion, Carbs needed and [standing] are left as they were.
      */
-    fun compare(moment: Moment, grams: Int): Comparison {
+    fun compare(moment: Moment, grams: Int, preBolus: Int? = null): Comparison {
         val inputs = moment.inputs
         if (inputs == null || moment.lastBolus == LastBolus.Unknown) return Comparison.Failed(NO_HISTORY)
         if (newest(moment, inputs) == null) return Comparison.Failed(NO_READING)
-        val counted = inputs.counting(moment.lastBolus)
+        val counted = inputs.counting(moment.lastBolus, byNumber = true)
         val carbs = carbsNeeded(counted)
         val figures = when (val f = workOut(counted, moment.onBoard, carbs is CarbsAnswer.Needed)) {
             is ForecastAnswer.Amount -> f.figures
@@ -371,7 +372,7 @@ class Suggestions(
             is ForecastAnswer.NoAnswer -> return (carbs as? CarbsAnswer.NoAnswer)?.let { Comparison.NoAnswer(it.cause, it.error) } ?: Comparison.NoAnswer(f.cause, f.error)
         }
         val carbsOnBoard = if (counted.carbsNotStored.isNotEmpty()) {
-            runCatching { CarbsOnBoard.of(counted.copy(carbs = counted.carbs + counted.carbsNotStored)) }.getOrNull()
+            runCatching { CarbsOnBoard.of(counted.copy(carbs = counted.carbs + counted.carbsNotStored.map { it.copy(grams = it.grams * it.deliveredShare) })) }.getOrNull()
         } else when (carbs) {
             is CarbsAnswer.Needed -> carbs.carbsOnBoard
             is CarbsAnswer.None -> carbs.carbsOnBoard
@@ -381,7 +382,8 @@ class Suggestions(
         if (figures == null || carbRatio == null) return Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
         val forCarbs = grams / carbRatio
         val acting = figures.bolusInsulinActing
-        val uncovered = maxOf(0.0, acting - (carbsOnBoard ?: 0.0) / carbRatio)
+        val preBolusActing = counted.boluses.filter { preBolus != null && it.pumpId == preBolus }.sumOf { ForecastSuggestion.acting(it, counted.now) }
+        val uncovered = preBolusActing + maxOf(0.0, acting - preBolusActing - (carbsOnBoard ?: 0.0) / carbRatio)
         // [ForecastAnswer.Figures.needed] has all of it off.
         val correction = maxOf(figures.needed + (acting - uncovered), -forCarbs)
         return Comparison.Answer(forCarbs + correction, correction, uncovered, carbRatio, carbsOnBoard, figures)
@@ -492,10 +494,14 @@ class Suggestions(
         true
     }
 
-    /** These inputs with the pump's last bolus, unless the store's history already has it. */
-    private fun SuggestionInputs.counting(last: LastBolus): SuggestionInputs {
+    /**
+     * These inputs with the pump's last bolus, unless the history already has it: one within [SAME_BOLUS] of it. [byNumber],
+     * two with different pump numbers are two boluses, however close, so a Finish never misses its pre-bolus.
+     */
+    private fun SuggestionInputs.counting(last: LastBolus, byNumber: Boolean = false): SuggestionInputs {
         val b = (last as? LastBolus.Delivered)?.bolus?.takeIf { it.time <= now } ?: return this
-        if (boluses.any { Duration.between(it.time, b.time).abs() <= SAME_BOLUS }) return this
+        fun another(it: Bolus) = byNumber && it.pumpId != null && b.pumpId != null && it.pumpId != b.pumpId
+        if (boluses.any { Duration.between(it.time, b.time).abs() <= SAME_BOLUS && !another(it) }) return this
         return copy(boluses = (boluses + b).sortedBy { it.time })
     }
 

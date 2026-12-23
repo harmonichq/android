@@ -109,7 +109,7 @@ class CorrectionOffToThePumpTest {
         }
         val now = ControlX2Now(
             context, MutableLiveData(), ControlX2Quotes(ds, { _, _ -> }, { 0L }), feed, requests = { requests },
-            harmonic = { com.harmonichq.suggestions.Comparison.Failed("not asked") }, keep = { kept += it },
+            harmonic = { _, _ -> com.harmonichq.suggestions.Comparison.Failed("not asked") }, keep = { kept += it },
         )
         val pump = object : com.harmonichq.ui.pump.PumpLink by com.harmonichq.ui.pump.PumpLink.None {
             override val status = PumpStatus(connected = true, onBoard = 0.80)

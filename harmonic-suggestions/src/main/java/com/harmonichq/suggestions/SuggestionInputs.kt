@@ -34,7 +34,8 @@ data class SuggestionInputs(
 /** [accepted] is false for a reading the pump rejected. */
 data class Glucose(val time: Instant, val mgdl: Double, val accepted: Boolean = true)
 
-data class Bolus(val time: Instant, val units: Double)
+/** [pumpId] is the number the pump gave it; null where that was not read. */
+data class Bolus(val time: Instant, val units: Double, val pumpId: Int? = null)
 
 /**
  * [unitsPerHour] ran from [start] for [minutes]. [profileUnitsPerHour] is the profile's rate recorded

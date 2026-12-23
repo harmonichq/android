@@ -415,6 +415,7 @@ class BolusCompareTest {
     fun aFinishIsAskedWhileThePreBolusIsPendingAndOffersTheDoseLessItsLine() {
         val link = openFinish("45") { it.harmonic = { adding(142, lowest = 128, acting = 290) } }
         assertEquals(listOf(45), link.asked)
+        assertEquals(listOf("p1"), link.askedFinishing.map { it?.id })
         field("Finish").assert(hasText("3.62"))
         // 4.50, 0.00 and − 0.88 are the pump's 3.62; 4.50 and − 2.37 are Harmonic's 2.13, with nothing for the pre-bolus.
         rule.onAllNodesWithText("4.50 U").assertCountEquals(2)

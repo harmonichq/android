@@ -240,6 +240,9 @@ class BolusRequests internal constructor(
         }
     }
 
+    /** The number the connected pump gave the bolus sent as [id]; null for one it never took up, or another pump's. */
+    fun pumpBolusId(id: String): Int? = log[id]?.takeIf { it.pumpSid == pump.pumpSid }?.pumpBolusId
+
     /** Every carbs entry logged, oldest first. */
     fun loggedCarbs(): List<LoggedCarbs> = log.all()
         .filter { it.kind == Kind.CARBS && it.outcome == LOGGED }

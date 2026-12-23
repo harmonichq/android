@@ -37,9 +37,9 @@ interface NowLink : BolusQuotes {
     /**
      * Harmonic's own answer now, for the Bolus panel's compare step (#123): worked out fresh, whatever the
      * Suggestions switch says and also while a pre-bolus is pending, with the panel's [carbs] at the
-     * carb ratio. It never throws: when it cannot be worked out, the answer carries the error.
+     * carb ratio, and for a Finish the pre-bolus it is [finishing]. It never throws: when it cannot be worked out, the answer carries the error.
      */
-    suspend fun askHarmonic(carbs: Int): HarmonicAnswer
+    suspend fun askHarmonic(carbs: Int, finishing: PreBolus?): HarmonicAnswer
 
     /**
      * Deliver on a suggestion: sends a bolus of its units only if [suggestion] is still the live
@@ -81,7 +81,7 @@ interface NowLink : BolusQuotes {
         override suspend fun check(bolusId: String) = error("no pump")
         override suspend fun cancel(bolusId: String) = error("no pump")
         override suspend fun logCarbs(grams: Int) = error("no pump")
-        override suspend fun askHarmonic(carbs: Int) = HarmonicAnswer("none", error = "No pump")
+        override suspend fun askHarmonic(carbs: Int, finishing: PreBolus?) = HarmonicAnswer("none", error = "No pump")
         override suspend fun deliver(suggestion: Suggestion): Answer? = null
         override fun dismiss(suggestion: Suggestion) {}
         override fun dismiss(carbs: CarbsNeeded) {}

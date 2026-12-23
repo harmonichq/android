@@ -124,7 +124,7 @@ class AdvisorHistoryTest {
     private fun clock() = PumpClock.unmeasured(ZoneId.of(pacific)).measured(wall(min(-780)), min(-780)).let { PumpClock.decode(ZoneId.systemDefault(), it.encode()) }
 
     private fun assertDated() = inputs().getOrThrow().let {
-        assertEquals(listOf(Bolus(min(-4), 4.0)), it.boluses)
+        assertEquals(listOf(Bolus(min(-4), 4.0, pumpId = 77)), it.boluses)
         assertEquals(listOf(BasalDelivery(min(-9), 5.0, 1.6, 1.0)), it.basal)
     }
 

@@ -187,10 +187,12 @@ runs them while CommService runs.
 - The Bolus panel's compare step (#123, #190, #243) shows Harmonic's own figure beside the pump's, worked out afresh with
   the pump's On board asked for as the step opens: the carbs entered over the carb ratio in force, plus Harmonic's correction,
   (Lowest less target) over the correction factor, less the uncovered insulin: the bolus insulin acting, less carbs on board
-  over the carb ratio, never under zero (#295). Those carbs include the ones the pump has recorded with a bolus and the store
-  does not have yet, which nothing else here counts. With carbs on board not known, all of it comes off. Still needed takes all the
-  acting insulin off, whatever the carbs. The correction can be under zero; Still needed,
-  on the card and the Forecast page, cannot. The total stops at 0, and the correction shown is then cut so the column adds up.
+  over the carb ratio, never under zero (#295). With carbs on board not known, all the acting insulin comes off. Those carbs
+  include the ones the pump has recorded with a bolus and the store does not have yet, which nothing else here counts; if that
+  bolus was stopped partway, they count by the share delivered until the store has it, and in full after. A Finish always
+  takes off what is still acting of its own pre-bolus, and only the other insulin is set against carbs on board. Still needed
+  takes all the acting insulin off, whatever the carbs. The correction can be under zero; Still needed, on the card and the
+  Forecast page, cannot. The total stops at 0, and the correction shown is then cut so the column adds up.
   Each column adds up on screen: Carbs plus Correction is Insulin. A pre-bolus has no carbs, and the pump's correction goes
   down to the pre-bolus's own target. A Finish takes what is left of the pre-bolus off the pump's dose; Harmonic's acting
   insulin already counts it, so its cell is blank.

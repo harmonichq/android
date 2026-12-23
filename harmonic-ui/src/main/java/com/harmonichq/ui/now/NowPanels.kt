@@ -345,8 +345,9 @@ internal class NowPanels(
         harmonic = null
         val n = ++asking
         val grams = recap?.carbs ?: 0
+        val preBolus = finishing
         scope.launch {
-            val answer = link.askHarmonic(grams)
+            val answer = link.askHarmonic(grams, preBolus)
             if (n == asking && step === Step.Compare) harmonic = answer
         }
     }

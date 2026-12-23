@@ -85,6 +85,7 @@ class ControlX2NowTest {
     private var carbsLeft: CarbsLeft? = null
     private var standingAsked = 0
     private val askedGrams = mutableListOf<Int>()
+    private val askedPreBolus = mutableListOf<String?>()
     private val kept = mutableListOf<JSONObject>()
     private var keepFails = false
 
@@ -98,7 +99,7 @@ class ControlX2NowTest {
     private val now by lazy {
         ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
-            harmonic = { askedGrams += it; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
+            harmonic = { grams, preBolus -> askedGrams += grams; askedPreBolus += preBolus; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
             roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) })
     }
 
@@ -318,16 +319,24 @@ class ControlX2NowTest {
 
     @Test
     fun harmonicsAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
-        val shown = now.askHarmonic(45)
+        val shown = now.askHarmonic(45, null)
         assertEquals("it is asked with the panel's carbs", listOf(45), askedGrams)
         assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, uncovered = 72, carbsOnBoard = 4, required = 550, correction = 100, target = 110), shown)
+    }
+
+    /** A Finish says which pre-bolus it is finishing (#295), by the id it was sent under. */
+    @Test
+    fun aFinishAsksWithItsPreBolus() = runBlocking {
+        now.askHarmonic(45, PreBolus("p1", clockMs, 308, 80, 88))
+        now.askHarmonic(45, null)
+        assertEquals(listOf("p1", null), askedPreBolus)
     }
 
     /** Carbs on board can be unknown while the forecast answers (#295): the figures are shown and kept without them. */
     @Test
     fun anAnswerWithCarbsOnBoardNotKnownIsShownAndKept() = runBlocking {
         harmonic = { answer.copy(required = 5.1, correction = 0.6, uncovered = 1.12, carbsOnBoard = null) }
-        val shown = now.askHarmonic(45)
+        val shown = now.askHarmonic(45, null)
         assertEquals(listOf(510, 60, 112, null, null), listOf(shown.required, shown.correction, shown.uncovered, shown.carbsOnBoard, shown.error))
         now.bolus(670, 45, compared(shown))
         val h = kept.single().getJSONObject("harmonic")
@@ -340,7 +349,7 @@ class ControlX2NowTest {
     fun withNoAnswerTheCompareStepGetsWhyAndNoNumber() = runBlocking {
         suspend fun says(words: String, said: suspend () -> Comparison) {
             harmonic = said
-            val shown = now.askHarmonic(45)
+            val shown = now.askHarmonic(45, null)
             assertEquals(HarmonicAnswer(shown.id, error = words), shown)
         }
         says("Could not read the pump's clock") { Comparison.Failed("Could not read the pump's clock") }
@@ -353,7 +362,7 @@ class ControlX2NowTest {
 
     @Test
     fun aBolusFromThePanelKeepsHarmonicsWholeAnswerBesideThePumpsQuoteAndTheTypedDose() = runBlocking {
-        val shown = now.askHarmonic(45)
+        val shown = now.askHarmonic(45, null)
         val answer = now.bolus(550, 45, compared(shown, typed = 550))
 
         val line = kept.single()
@@ -379,7 +388,7 @@ class ControlX2NowTest {
     @Test
     fun aCorrectionUnderZeroIsShownAndKeptAndStillNeededStaysAtZero() = runBlocking {
         harmonic = { answer.copy(required = 4.19, correction = -0.31, figures = answer.figures.copy(needed = -0.31)) }
-        val shown = now.askHarmonic(45)
+        val shown = now.askHarmonic(45, null)
         assertEquals(listOf(419, -31, 450), listOf(shown.required, shown.correction, shown.forCarbs))
         now.bolus(670, 45, compared(shown))
         val h = kept.single().getJSONObject("harmonic")
@@ -390,8 +399,8 @@ class ControlX2NowTest {
     /** Only the last few whole answers are kept: a panel left open past them still keeps what it showed. */
     @Test
     fun anAnswerNoLongerKeptWholeIsKeptAsItWasShown() = runBlocking {
-        val shown = now.askHarmonic(45)
-        repeat(8) { now.askHarmonic(45) }
+        val shown = now.askHarmonic(45, null)
+        repeat(8) { now.askHarmonic(45, null) }
         now.bolus(670, 45, compared(shown))
         val h = kept.single().getJSONObject("harmonic")
         assertEquals(
@@ -415,7 +424,7 @@ class ControlX2NowTest {
     @Test
     fun aPreBolusAndAFinishKeepHarmonicsErrorOrNone() = runBlocking {
         harmonic = { Comparison.Failed("Could not read the pump's clock") }
-        val failed = now.askHarmonic(45)
+        val failed = now.askHarmonic(45, null)
         now.preBolus(308, 80, 88, compared(failed))
         now.finish(PreBolus("p1", clockMs, 308, 80, 88), 362, 45, 88, compared(null))
 

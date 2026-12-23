@@ -104,7 +104,7 @@ object AdvisorHistory {
         runBlocking { items.first() }.sortedBy { it.seqId }.mapNotNull { item ->
             when (val log = item.parse()) {
                 is BolusRequestedMsg1HistoryLog -> null.also { grams[log.bolusId] = log.carbAmount.toDouble() }
-                is BolusCompletedHistoryLog -> PumpRecord(PumpRecord.Kind.BOLUS, item.pumpTimeSec, log.insulinDelivered.toDouble(), carbs = grams[log.bolusId])
+                is BolusCompletedHistoryLog -> PumpRecord(PumpRecord.Kind.BOLUS, item.pumpTimeSec, log.insulinDelivered.toDouble(), requested = log.insulinRequested.toDouble(), carbs = grams[log.bolusId], bolusId = log.bolusId)
                 is BasalDeliveryHistoryLog -> PumpRecord(PumpRecord.Kind.BASAL, item.pumpTimeSec, log.commandedRate / 1000.0, log.profileBasalRate / 1000.0)
                 else -> null
             }?.let { item.seqId to it }
