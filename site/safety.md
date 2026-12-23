@@ -1,6 +1,6 @@
 ---
 title: Safety
-nav_order: 6
+nav_order: 8
 ---
 
 # Safety
@@ -16,7 +16,7 @@ Three things, each started by a tap:
 - **Deliver**, on a suggestion: sends the amount shown, on Now or from the notification.
 - **Pre-bolus and Finish**: the Bolus panel with a lower target.
 
-Nothing else sends insulin. Harmonic sets no temp basal and changes no pump setting. Control-IQ keeps running on the pump as it always does.
+Nothing else sends insulin. Harmonic sets no temp basal and changes no pump setting. Control-IQ keeps running on the pump as it always does, unless you turn it off.
 
 ## What cannot
 
@@ -37,12 +37,14 @@ The forecast and the suggestion rules live in two modules that cannot reach the 
 - **Half at a time**: a suggestion is half of what is missing.
 - **Ten minutes**: Deliver sends nothing once its reading is over ten minutes old.
 - **Still current**: if a new reading changed the amount, Deliver shows the new amount and sends nothing.
+- **Tuning tests**: no bolus is suggested while one runs.
 - **Sleep**: while Control-IQ's Sleep is on, suggestions show on Now and send no notification.
 
-The full list of what stops a suggestion is under [Suggestions]({% link suggestions.md %}#when-nothing-is-suggested).
+The full list of what stops a suggestion is under [Suggestions]({{ site.baseurl }}{% link suggestions.md %}#when-nothing-is-suggested).
 
 ## What Harmonic does not do
 
 - No glucose alarms. The pump's own alerts stay your alarms.
 - No dosing without a tap, with any setting.
-- No changes to the pump's profile.
+- No changes to the pump's profile. A setting change under [Tuning]({{ site.baseurl }}{% link tuning.md %}) is a suggestion, and you enter it on the pump yourself.
+- No switching Control-IQ. A [tuning test]({{ site.baseurl }}{% link tuning.md %}#the-tests) asks you to turn it off at the pump and back on after. While it is off, the pump does not cut insulin ahead of a low, and only the low alert of the pump or the sensor's own app will warn you.
