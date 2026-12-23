@@ -1,6 +1,6 @@
 # ADR 225 — What an overnight correction counts, and when one is offered
 
-Status: accepted with the pull request for issue #225, 2026-12-22.
+Status: accepted with the pull request for issue #225, 2026-12-22. Connor approved the round as built on 2026-12-23, relayed by the main coordinator.
 
 ## Context
 
@@ -50,7 +50,9 @@ In the morning the pump's own record of what was programmed is held against the 
 
 **Sound.** Before a bolus the lapse rules of ADR 223 hold: silent unless he was at the app. With a bolus in, one with no answer from the pump, one that comes to light later, or while the pump's history cannot be read, it sounds at once and every 15 minutes. A round whose record was lost sounds too, for there had been a bolus. At 6 AM it is silent until his first bolus or carbs.
 
-**When history cannot be read,** each time limit and 6 AM still end the round, and Control-IQ is asked for. The night is worked out once it can be read.
+**When history cannot be read,** each time limit and 6 AM still end the round, and Control-IQ is asked for. The night is worked out once it can be read. The same holds for the glucose readings, and the round stays on Now after a restart. In steps 1 and 2 it goes by the last readings it saw until they are old, and the record does not start.
+
+**Step 1 must not go on asking for a bolus he may have given.** A bolus the pump was seen giving is the round's own, history or not. With none seen, and history, carbs or pre-boluses unreadable for 6 minutes, the round goes and sounds. It costs a night whenever the phone's history fails for that long.
 
 **What spoils a night besides:** a temporary basal rate or stopped basal, as ADR 223 has them; a pre-bolus; carbs from the 4 hours before Start that come to light later; no correction factor; a time in which nobody knows whether Control-IQ was off; or history the pump no longer has.
 
@@ -105,6 +107,8 @@ Each of these can still read too low. The examples are made up: a true factor of
 * **A later Test night that finds the basal wrong** does not take back an overnight correction it had let by.
 * **The low alert turned off, or the pump's sensor lost, once he sleeps** is not noticed, by the design.
 
-## Left for its place on Now
+## Its place on Now
 
-**A carb-rise test can start while an overnight correction runs.** The check in `CarbRiseTest` asks only the overnight basal round. This round cannot be reached in the app until its place on Now is built, and that change will add the check. It must be there before this round is offered.
+**One offer.** While the overnight basal round's offer stands this one does not, on Now or as a notification. This round rests on what that one measures. The two cannot meet today: that one is offered from 70 to 180 mg/dL, this one over 180.
+
+**One round.** Each kind asks the other three before Start and before it offers. One counts from Start, before it has a record, until the pump has said Control-IQ is on and its report is answered.

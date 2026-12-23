@@ -323,9 +323,6 @@ internal fun reason(round: Round, by: SpoiledBy, carbs: String, eaten: String): 
     SpoiledBy.ENDED_TOO_SOON, SpoiledBy.CARBS_NOT_LOGGED, SpoiledBy.NO_CARB_RATIO -> ended(round.ending!!.by, carbs) to round.ending.at
 }
 
-/** The same of a verdict that is known to be [Verdict.Spoiled], as [OvernightCorrectionRound] has it. */
-internal fun reason(round: Round, spoiled: Verdict, carbs: String, eaten: String) = reason(round, (spoiled as Verdict.Spoiled).by, carbs, eaten)
-
 internal fun ended(by: EndedBy, carbs: String) = when (by) {
     EndedBy.BOLUS, EndedBy.AUTOMATIC_BOLUS -> "Bolus"
     EndedBy.CARBS, EndedBy.RESCUE_CARBS -> carbs

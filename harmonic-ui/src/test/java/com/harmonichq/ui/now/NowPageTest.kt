@@ -65,6 +65,15 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextLayoutResult
 import com.harmonichq.ui.tuning.CarbRatioState
 import com.harmonichq.ui.tuning.FakeCarbRatio
+import com.harmonichq.ui.tuning.correctionBolus
+import com.harmonichq.ui.tuning.correctionMorning
+import com.harmonichq.ui.tuning.correctionOff
+import com.harmonichq.ui.tuning.correctionOffer
+import com.harmonichq.ui.tuning.correctionOn
+import com.harmonichq.ui.tuning.countedCorrection
+import com.harmonichq.ui.tuning.CorrectionState
+import com.harmonichq.ui.tuning.FakeCorrection
+import com.harmonichq.ui.tuning.LowAlert
 import com.harmonichq.ui.tuning.FakeOvernight
 import com.harmonichq.ui.tuning.FakeRounds
 import com.harmonichq.ui.tuning.OvernightState
@@ -106,12 +115,13 @@ class NowPageTest {
     private val rounds = FakeRounds(RoundState())
     private val night = FakeOvernight(OvernightState())
     private val ratio = FakeCarbRatio(CarbRatioState())
+    private val correction = FakeCorrection(CorrectionState())
 
     private fun open(state: NowState = inRange(), pumpStatus: PumpStatus = connected(), fontScale: Float = 1f): FakeNow {
         val link = FakeNow(state)
         pump = FakePump(pumpStatus)
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = pump, now = link, rounds = rounds, overnight = night, carbRatio = ratio) }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = pump, now = link, rounds = rounds, overnight = night, carbRatio = ratio, correction = correction) }
         }
         return link
     }
@@ -1102,6 +1112,22 @@ class NowPageTest {
             assertStandsEitherWay("the carb ratio round's $name, $under")
         }
         ratio.state = CarbRatioState()
+        for ((name, tonight) in listOf(
+            "offer" to correctionOffer(), "offer without the low alert" to correctionOffer(LowAlert.Off), "step 1" to CorrectionState(round = correctionBolus()), "step 2" to CorrectionState(round = correctionOff()),
+            "step 3 with all it can say" to CorrectionState(round = correctionMorning().copy(notificationsOff = true)), "step 4" to CorrectionState(round = correctionOn()),
+            "step 4 and its report" to CorrectionState(round = correctionOn().copy(notificationsOff = true), report = countedCorrection()), "report left" to CorrectionState(report = countedCorrection()),
+        )) for ((under, state) in listOf(
+            "alone" to inRange(), "beside a suggestion" to inRange().copy(suggestion = suggested()), "with carbs asked" to inRange().copy(forecast = needingCarbs()),
+            "under Carbs needed" to inRange().copy(carbsNeeded = carbsNeeded()), "with three" to three(),
+        )) {
+            correction.state = tonight
+            link.state = state
+            rule.waitForIdle()
+            assertStandsEitherWay("the overnight correction's $name, $under")
+        }
+        correction.state = CorrectionState()
+        link.state = inRange()
+        rule.waitForIdle()
         link.state = three()
         rule.waitForIdle()
         tap("2 more")

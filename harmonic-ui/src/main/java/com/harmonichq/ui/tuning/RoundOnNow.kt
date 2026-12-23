@@ -17,6 +17,9 @@ interface RoundOnNow {
     /** Whether "Test tonight" stands. */
     val offered: Boolean get() = false
 
+    /** What stands under it, in full: the line has no Start, and no room. */
+    val offerNote: RoundNote? get() = null
+
     /** What Done logged, "15 g logged", while Undo is offered. */
     val logged: String? get() = null
 
@@ -65,6 +68,9 @@ interface SlotRound {
 
     /** The step is done on the pump. */
     val onPump: Boolean
+
+    /** The step is done with a bolus, which Now's Bolus gives. */
+    val byBolus: Boolean get() = false
 
     /** The step has Done, which is dark while [logging]. */
     val hasDone: Boolean get() = false

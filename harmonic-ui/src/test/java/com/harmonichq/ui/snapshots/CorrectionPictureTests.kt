@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -19,6 +22,12 @@ import com.harmonichq.ui.insights.TuningReading
 import com.harmonichq.ui.insights.TuningState
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicTheme
+import com.harmonichq.ui.now.FakeNow
+import com.harmonichq.ui.now.NowState
+import com.harmonichq.ui.now.carbsNeeded
+import com.harmonichq.ui.now.inRange
+import com.harmonichq.ui.now.suggested
+import com.harmonichq.ui.tuning.CorrectionNow
 import com.harmonichq.ui.tuning.CorrectionPage
 import com.harmonichq.ui.tuning.CorrectionPanels
 import com.harmonichq.ui.tuning.CorrectionReport
@@ -29,6 +38,10 @@ import com.harmonichq.ui.tuning.InTheWay
 import com.harmonichq.ui.tuning.LowAlert
 import com.harmonichq.ui.tuning.StartCheck
 import com.harmonichq.ui.tuning.bedtimeSwitch
+import com.harmonichq.ui.tuning.correctionBolus
+import com.harmonichq.ui.tuning.correctionMorning
+import com.harmonichq.ui.tuning.correctionOff
+import com.harmonichq.ui.tuning.correctionOffer
 import com.harmonichq.ui.tuning.correctionOn
 import com.harmonichq.ui.tuning.countedCorrection
 import com.harmonichq.ui.tuning.spoiledCorrection
@@ -43,7 +56,7 @@ import java.time.LocalDateTime
 
 /**
  * The overnight correction round (#225) as docs/design/tuning-rounds.md has it, dark, 360 dp wide: its switch on Correction factor's page, its
- * start panel and its report. Its card on Now is not built. Every value is made up.
+ * start panel, its report, its place on Now, and Bolus while it runs. Every value is made up.
  */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -51,7 +64,6 @@ import java.time.LocalDateTime
 class CorrectionPictureTests {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
-    private val panels = CorrectionPanels()
 
     @Test fun correction_page() = page(BasalHeld.Known)
     @Test fun correction_pageNotTested() = page(BasalHeld.NotTested)
@@ -70,6 +82,25 @@ class CorrectionPictureTests {
     @Test fun correction_reportCounted() = report(countedCorrection()) { rule.onNodeWithText("No").performClick() }
     @Test fun correction_reportCarbs() = report(countedCorrection()) { rule.onNodeWithText("Yes").performClick() }
     @Test fun correction_reportSpoiled() = report(spoiledCorrection(), on = true)
+
+    @Test fun correction_bolusStep1() = bolus(correctionBolus())
+    @Test fun correction_bolusControlIqOff() = bolus(correctionOn())
+
+    // Now's slot: the offer, each step and the report, alone and with others.
+    @Test fun correction_nowOffer() = now(correctionOffer())
+    @Test fun correction_nowOfferAlertOff() = now(correctionOffer(LowAlert.Off))
+    @Test fun correction_nowOfferUnderSuggestion() = now(correctionOffer(), inRange().copy(suggestion = suggested()))
+    @Test fun correction_nowStep1() = now(CorrectionState(round = correctionBolus()))
+    @Test fun correction_nowStep2() = now(CorrectionState(round = correctionOff()))
+    @Test fun correction_nowStep3() = now(CorrectionState(round = correctionMorning()))
+    @Test fun correction_nowStep3NotificationsOff() = now(CorrectionState(round = correctionMorning().copy(notificationsOff = true)))
+    @Test fun correction_nowStep4() = now(CorrectionState(round = correctionOn()))
+    @Test fun correction_nowStep4Report() = now(CorrectionState(round = correctionOn(), report = countedCorrection()))
+    @Test fun correction_nowUnderCarbsNeeded() = now(CorrectionState(round = correctionMorning()), inRange().copy(carbsNeeded = carbsNeeded()))
+    @Test fun correction_nowReportLeft() = now(CorrectionState(report = countedCorrection()))
+    @Test fun correction_largeNowOffer() { RuntimeEnvironment.setFontScale(1.3f); now(correctionOffer(LowAlert.Off)) }
+    @Test fun correction_largeNowStep1() { large(); now(CorrectionState(round = correctionBolus())) }
+    @Test fun correction_largeNowStep3() { large(); now(CorrectionState(round = correctionMorning().copy(notificationsOff = true))) }
 
     @Test fun correction_largeStart() { large(); start(LowAlert.Off) }
     @Test fun correction_largeReport() { large(); report(countedCorrection()) { rule.onNodeWithText("No").performScrollTo().performClick() } }
@@ -99,16 +130,28 @@ class CorrectionPictureTests {
         take()
     }
 
+    private fun now(correction: CorrectionState, state: NowState = inRange()) {
+        rule.setContent { CorrectionWired(FakeCorrection(correction), now = FakeNow(state)) }
+        take()
+    }
+
+    private fun bolus(round: CorrectionNow) {
+        rule.setContent { CorrectionWired(FakeCorrection(CorrectionState(round = round))) }
+        rule.onAllNodesWithText("Bolus").filterToOne(hasClickAction()).performClick()
+        take()
+    }
+
     private fun start(lowAlert: LowAlert, inTheWay: InTheWay? = null) {
-        rule.setContent { CorrectionWired(FakeCorrection(CorrectionState(lowAlert = lowAlert, check = StartCheck(0.1, inTheWay))), panels) }
-        rule.runOnIdle { panels.openStart() }
+        val correction = FakeCorrection(CorrectionState(lowAlert = lowAlert, check = StartCheck(0.1, inTheWay)))
+        rule.setContent { CorrectionWired(correction) }
+        rule.runOnIdle { CorrectionPanels.of(correction).openStart() }
         take()
     }
 
     private fun report(report: CorrectionReport, on: Boolean = false, act: () -> Unit = {}) {
-        val state = CorrectionState(round = correctionOn().takeIf { !on }, report = report)
-        rule.setContent { CorrectionWired(FakeCorrection(state), panels) }
-        rule.runOnIdle { panels.openReport(state) }
+        val correction = FakeCorrection(CorrectionState(round = correctionOn().takeIf { !on }, report = report))
+        rule.setContent { CorrectionWired(correction) }
+        rule.runOnIdle { CorrectionPanels.of(correction).openReport() }
         act()
         take()
     }
