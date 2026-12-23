@@ -81,7 +81,18 @@ There is one value for the whole day, the middle of the tests:
 | 5 | ±15% |
 | 12 | ±10% |
 
-Tests that disagree widen it. Carbs taken for a low, and a correction given after a test, add a little to a value the tests have measured. They never make one.
+Tests that disagree widen it.
+
+The first correction after a carb-rise test adds a little, as at most a quarter of a test. It never makes a value by itself. It counts when:
+
+- the bolus had no carbs, and Control-IQ was back on
+- glucose settled 2 to 5 hours later, staying within 15 mg/dL for half an hour
+- glucose fell at least 40 mg/dL
+- nothing was eaten and no other bolus was given before that
+
+Only the insulin that had acted by then is counted, Control-IQ's included. When three or more of these corrections all fall to one side of the tests, and their middle one is outside the tests' range, they are listed as Not counted until that changes.
+
+Carbs taken for a low are not used.
 
 **Suggested when** the pump's factor is outside the range. One step is 10%. A stronger factor, which means more insulin, also needs the carb-rise tests by themselves to agree.
 
