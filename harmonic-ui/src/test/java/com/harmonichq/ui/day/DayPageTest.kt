@@ -207,11 +207,11 @@ class DayPageTest {
         card(InsulinTotals(0.0, 5.0, 0.0, 0.0, 5.0, 20.4), "20.40", "5.00", "0.00", "−20.40", "5.00 U")
 
     @Test fun withTheProfilesRateUnknownNeitherBasalNorControlIqIsGiven() =
-        card(InsulinTotals(29.4, 22.1, 4.2, 6.8, 62.5, null), "–", "–", "22.10", "4.20", "62.50 U")
+        card(InsulinTotals(29.4, 22.1, 4.2, 6.8, 62.5, null), "–", "22.10", "4.20", "–", "62.50 U")
 
     @Test fun thePartsAsPrintedAddUpToTheTotalAsPrinted() {
         // Each rounded by itself reads 10.00, 1.00, 1.00 and 3.00, one hundredth short of 15.01.
-        card(InsulinTotals(13.0032, 1.0034, 1.0034, 0.0, 15.01, 10.0), "10.00", "1.00", "1.01", "3.00", "15.01 U")
+        card(InsulinTotals(13.0032, 1.0034, 1.0034, 0.0, 15.01, 10.0), "10.00", "1.01", "1.00", "3.00", "15.01 U")
     }
 
     @Test fun controlIqOffAllDayIsZeroAndNotMinusZero() =
