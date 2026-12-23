@@ -20,8 +20,9 @@ At each reading, in this order:
 3. **The bolus** (`ForecastSuggestion`): an amount to suggest, or the first reason there is none.
 
 On the Bolus panel's compare step: the carbs entered over the carb ratio in force, plus a correction, worked out
-afresh with the pump's On board asked for as the step opens. The correction is Still needed without its floor, so
-it goes under zero when more bolus insulin is acting than the forecast's lowest point calls for (#243). Connor's words, 2026-12-23: "Let it go negative".
+afresh with the pump's On board asked for as the step opens. The correction is what the forecast's lowest point calls
+for, less only the bolus insulin acting that carbs on board do not need (#295). It has no floor, so it goes under zero
+when more comes off than the lowest point calls for (#243). Connor's words, 2026-12-23: "Let it go negative".
 
 Each gives an answer, an answer of none, or no answer with its cause. Settings → Suggestions gives Max on board
 (10.00 U until changed) and Largest (30 minutes of basal until changed), as `SuggestionLimits`.
@@ -185,19 +186,21 @@ runs them while CommService runs.
   `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.
 - The Bolus panel's compare step (#123, #190, #243) shows Harmonic's own figure beside the pump's, worked out afresh with
   the pump's On board asked for as the step opens: the carbs entered over the carb ratio in force, plus Harmonic's correction,
-  (Lowest less target) over the correction factor, less the bolus insulin acting. The correction can be under zero; Still needed,
+  (Lowest less target) over the correction factor, less the uncovered insulin: the bolus insulin acting, less carbs on board
+  over the carb ratio, never under zero (#295). With carbs on board not known, all of it comes off. Still needed takes all the
+  acting insulin off, whatever the carbs. The correction can be under zero; Still needed,
   on the card and the Forecast page, cannot. The total stops at 0, and the correction shown is then cut so the column adds up.
   Each column adds up on screen: Carbs plus Correction is Insulin. A pre-bolus has no carbs, and the pump's correction goes
   down to the pre-bolus's own target. A Finish takes what is left of the pre-bolus off the pump's dose; Harmonic's acting
   insulin already counts it, so its cell is blank.
-  - Harmonic takes off the bolus insulin acting: every bolus, automatic ones too, and no basal, on the forecast's curve, which
+  - Harmonic's bolus insulin acting, before the carbs' share, is every bolus, automatic ones too, and no basal, on the forecast's curve, which
     ends at 225 minutes. The pump takes off its On board: boluses and basal above or below the programmed rate, fading more
     slowly (Tandem gives 5 hours). So the two differ, most after a recent bolus.
   - Harmonic's carbs are shown as its total less its correction, so they can be 0.01 U from the pump's, which rounds down.
 
   The carbs are only priced; the forecast and the carbs on board never see them. With no answer the step gives
   the reason and no number. A bolus sent from the panel keeps it in `runs.jsonl` (`"what": "panel"`) under
-  `harmonic`: `required`, `correction` (as shown, so it can be under zero), `carbRatio`, `carbsOnBoard` and the figures an offer keeps, or `error`. Until #190 that
+  `harmonic`: `required`, `correction` (as shown, so it can be under zero), `uncovered` (lines without it took off all of `bolusInsulinActing`), `carbRatio`, `carbsOnBoard` and the figures an offer keeps, or `error`. Until #190 that
   was oref0's answer, under `oref0`.
 
 ## What Harmonic cannot see

@@ -102,9 +102,9 @@ class ControlX2NowTest {
             roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) })
     }
 
-    /** Harmonic's answer, made up: 45 g at 10 g to the unit and 0.60 U still needed, from 212 going down to 168, with 1.12 U acting and 12 g on board. */
+    /** Harmonic's answer, made up: 45 g at 10 g to the unit and a correction of 1.00 U, from 212 going down to 168, with 1.12 U acting, 0.72 U of it over what 4 g on board need. */
     private val answer = Comparison.Answer(
-        required = 5.1, correction = 0.6, carbRatio = 10.0, carbsOnBoard = 12.0,
+        required = 5.5, correction = 1.0, uncovered = 0.72, carbRatio = 10.0, carbsOnBoard = 4.0,
         figures = ForecastAnswer.Figures(168.0, 0.6, 1.12, listOf(200.0, 168.0), 212.0, 110.0, 34.0, atMaxOnBoard = false, bolusWait = false),
     )
 
@@ -320,7 +320,19 @@ class ControlX2NowTest {
     fun harmonicsAnswerIsShownAsTheCompareStepReadsIt() = runBlocking {
         val shown = now.askHarmonic(45)
         assertEquals("it is asked with the panel's carbs", listOf(45), askedGrams)
-        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, carbsOnBoard = 12, required = 510, correction = 60, target = 110), shown)
+        assertEquals(HarmonicAnswer(shown.id, bloodSugar = 212, lowest = 168, bolusInsulinActing = 112, uncovered = 72, carbsOnBoard = 4, required = 550, correction = 100, target = 110), shown)
+    }
+
+    /** Carbs on board can be unknown while the forecast answers (#295): the figures are shown and kept without them. */
+    @Test
+    fun anAnswerWithCarbsOnBoardNotKnownIsShownAndKept() = runBlocking {
+        harmonic = { answer.copy(required = 5.1, correction = 0.6, uncovered = 1.12, carbsOnBoard = null) }
+        val shown = now.askHarmonic(45)
+        assertEquals(listOf(510, 60, 112, null, null), listOf(shown.required, shown.correction, shown.uncovered, shown.carbsOnBoard, shown.error))
+        now.bolus(670, 45, compared(shown))
+        val h = kept.single().getJSONObject("harmonic")
+        assertTrue(h.isNull("carbsOnBoard"))
+        assertEquals(1.12, h.getDouble("uncovered"), 0.0)
     }
 
     /** No answer is said in the words of the Forecast page, and no number comes with it. */
@@ -356,8 +368,8 @@ class ControlX2NowTest {
         assertEquals(listOf(45, 212, 670, 450, 300, -80), listOf("carbs", "bloodSugar", "hundredths", "forCarbs", "forBloodSugar", "onBoard").map(quote::getInt))
         val h = line.getJSONObject("harmonic")
         assertEquals(
-            listOf(5.1, 0.6, 10.0, 12.0, 168.0, 0.6, 1.12, 212.0, 110.0, 34.0),
-            listOf("required", "correction", "carbRatio", "carbsOnBoard", "lowest", "stillNeeded", "bolusInsulinActing", "bloodSugar", "target", "correctionFactor").map(h::getDouble),
+            listOf(5.5, 1.0, 0.72, 10.0, 4.0, 168.0, 0.6, 1.12, 212.0, 110.0, 34.0),
+            listOf("required", "correction", "uncovered", "carbRatio", "carbsOnBoard", "lowest", "stillNeeded", "bolusInsulinActing", "bloodSugar", "target", "correctionFactor").map(h::getDouble),
         )
         assertEquals("[200,168]", h.getJSONArray("line").toString())
         assertFalse("nothing named for oref0", line.toString().contains("oref0"))
@@ -383,8 +395,8 @@ class ControlX2NowTest {
         now.bolus(670, 45, compared(shown))
         val h = kept.single().getJSONObject("harmonic")
         assertEquals(
-            listOf(5.1, 0.6, 110.0, 12.0, 168.0, 1.12, 212.0),
-            listOf("required", "correction", "target", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
+            listOf(5.5, 1.0, 0.72, 110.0, 4.0, 168.0, 1.12, 212.0),
+            listOf("required", "correction", "uncovered", "target", "carbsOnBoard", "lowest", "bolusInsulinActing", "bloodSugar").map(h::getDouble),
         )
     }
 

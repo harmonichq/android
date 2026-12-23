@@ -335,11 +335,23 @@ The same figure is on the Forecast row and page and in the record.
 
 ### The Bolus panel's comparison
 
-The column's figure is the carbs entered over the carb ratio in force, plus a correction, worked out by the bolus rule when the step opens, with the pump's On board asked for then. The correction is step 1 of How much is suggested, without a floor: when more bolus insulin is acting than the lowest point calls for, it is under zero and comes off the carbs. The total stops at zero, and the correction shown is then cut to what the carbs leave, as the pump's calculator is shown.
+The column's figure is the carbs entered over the carb ratio in force, plus a correction, worked out by the bolus rule when the step opens, with the pump's On board asked for then. The correction is step 1 of How much is suggested, with two differences. Only the bolus insulin acting that earlier carbs do not need comes off (below). And there is no floor: when more comes off than the lowest point calls for, the correction is under zero and comes off the carbs. The total stops at zero, and the correction shown is then cut to what the carbs leave, as the pump's calculator is shown.
 
 Until 2026-12-23 the correction was Still needed, which is never under zero. Connor, asked about that on #243: "Let it go negative". Only this column changed: Still needed, suggested boluses and Carbs needed keep their rules.
 
-The carbs are only priced: they are not given to the forecast or to `CarbsOnBoard`. Its other figures are what the rule used: the blood sugar, the lowest point of the line, the bolus insulin still acting, and the carbs on board from earlier meals. With no reading in the last ten minutes, or no answer from the rule, the column gives the reason and no number.
+**Insulin that earlier carbs still need is not taken off** (2026-12-23, #295). Until then all the bolus insulin still acting came off, and the carbs it was given for were not counted. A snack minutes after a meal bolus could then show 0.00 U. Connor, shown a replay on his own history and asked "Should I build the middle option?", answered "Yes ... build it". In this column alone:
+
+* Uncovered insulin = bolus insulin still acting, less carbs on board ÷ carb ratio, never under zero.
+* Correction = (the lowest point of the line, less target) ÷ correction factor, less uncovered insulin.
+
+Made-up example, at 1 U per 10 g and with the lowest point at target: 4.50 U is acting and 45 g are still absorbing. The insulin is all for those carbs, so 15 g more shows 1.50 U, not 0.00 U. With 30 g still absorbing, 1.50 U is uncovered, and the 15 g more shows 0.00 U.
+
+* **Carbs on board** is `CarbsOnBoard`'s figure, from earlier meals only. The grams just entered are never in it. If the meal was already logged and its grams are then entered again, they count twice: once as on board, and once as new.
+* **Not known**, when the forecast can answer and carbs on board cannot be worked out: all the insulin acting comes off.
+* **A Finish** counts its pre-bolus. A pre-bolus has no carbs of its own, so with no earlier carbs on board all of it that is still acting comes off. Carbs left from an earlier meal are met first, from everything that is acting.
+* **Carbs on board that need more than is acting** add nothing: uncovered insulin stops at zero.
+
+The carbs are only priced: they are not given to the forecast or to `CarbsOnBoard`. Its other figures are the blood sugar and the lowest point of the line that the rule used, and the uncovered insulin. The record also keeps all the bolus insulin acting and the carbs on board. With no reading in the last ten minutes, or no answer from the rule, the column gives the reason and no number.
 
 The column is display only. It never fills, changes or sends a dose.
 

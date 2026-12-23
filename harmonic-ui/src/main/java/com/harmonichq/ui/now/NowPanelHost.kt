@@ -299,11 +299,11 @@ private fun AddsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?) {
     PartRow("Insulin", null, DosePart(NowModel.hundredths(panels.calculated)), waiting, a?.required?.let { DosePart(NowModel.hundredths(it)) })
 }
 
-/** What Harmonic's correction comes from: the forecast's lowest point, its own [target] if it needs saying, and the bolus insulin acting. */
+/** What Harmonic's correction comes from: the forecast's lowest point, its own [target] if it needs saying, and the bolus insulin acting that earlier carbs do not need. */
 private fun harmonicsReasons(a: HarmonicAnswer, target: String?) = listOfNotNull(
     a.lowest?.let { "${mgdlText(it)} at lowest" },
     target,
-    a.bolusInsulinActing?.takeIf { it > 0 }?.let { "less ${NowModel.hundredths(it)} acting" },
+    a.uncovered?.takeIf { it > 0 }?.let { "less ${NowModel.hundredths(it)} acting" },
 )
 
 /** The two value columns of [AddsUp]: "less 2.40 on board" fits the pump's on one line. */

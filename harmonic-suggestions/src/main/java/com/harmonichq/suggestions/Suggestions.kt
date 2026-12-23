@@ -119,11 +119,14 @@ data class CarbsLeft(val grams: Double, val reading: Instant)
 sealed interface Comparison {
     /**
      * [required] is the insulin for the panel's carbs, at [carbRatio], plus [correction], in units, never under zero.
-     * [correction] is what the bolus rule needs without Still needed's floor, so it can be under zero; where [required]
-     * stops at zero it is cut to what the carbs leave, so the two still add up. [figures] is what
-     * the bolus rule worked out, and [carbsOnBoard] the grams from earlier meals, without the panel's.
+     * [correction] is the insulin the forecast's lowest calls for less [uncovered], so it can be under zero; where [required]
+     * stops at zero it is cut to what the carbs leave, so the two still add up. [uncovered] is the bolus insulin acting
+     * that [carbsOnBoard], the grams from earlier meals without the panel's, do not need: all of it when they are not
+     * known, null. [figures] is what the bolus rule worked out.
      */
-    data class Answer(val required: Double, val correction: Double, val carbRatio: Double, val carbsOnBoard: Double, val figures: ForecastAnswer.Figures) : Comparison
+    data class Answer(
+        val required: Double, val correction: Double, val uncovered: Double, val carbRatio: Double, val carbsOnBoard: Double?, val figures: ForecastAnswer.Figures,
+    ) : Comparison
 
     /** There was nothing to work from: [why]. */
     data class Failed(val why: String) : Comparison
@@ -300,7 +303,7 @@ class Suggestions(
 
     /** Carbs needed and the bolus from [inputs], with the pump's last bolus counted; null with no reading in the last [goodFor]. */
     private fun workedOut(m: Moment, inputs: SuggestionInputs): Standing.Answered? {
-        val used = inputs.glucose.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor } ?: return null
+        val used = newest(m, inputs) ?: return null
         val counted = inputs.counting(m.lastBolus)
         val needed = carbsNeeded(counted)
         val forecast = when (needed) {
@@ -310,6 +313,9 @@ class Suggestions(
         }
         return Standing.Answered(m.now, used, forecast, needed, m.sleep == true, rejected = !inputs.glucose.maxBy { it.time }.accepted)
     }
+
+    /** When the newest reading was taken; null with none in the last [goodFor]. */
+    private fun newest(m: Moment, inputs: SuggestionInputs) = inputs.glucose.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor }
 
     /** Ends whatever stands on a reading over [goodFor] old, or all of it once the pump is not connected. */
     fun expire(now: Instant, pumpConnected: Boolean): Reading = synchronized(this) {
@@ -348,30 +354,35 @@ class Suggestions(
     }
 
     /**
-     * The Bolus panel's compare step (#123): the panel's [grams] at the carb ratio in force, plus what [read]'s
-     * bolus rule needs now, under zero when more insulin is acting than that (#243), whatever the switch, Sleep, a bolus busy or a pre-bolus
-     * pending say. The grams are only priced: the forecast and the carbs on board never see them. The
-     * live suggestion, Carbs needed and [standing] are left as they were.
+     * The Bolus panel's compare step (#123): the panel's [grams] at the carb ratio in force, plus a correction, whatever the
+     * switch, Sleep, a bolus busy or a pre-bolus pending say. The correction is what [read]'s bolus rule needs now, but only
+     * the insulin acting that earlier carbs do not need comes off (#295), and it can go under zero (#243). The grams are only
+     * priced: the forecast and the carbs on board never see them. The live suggestion, Carbs needed and [standing] are left as they were.
      */
     fun compare(moment: Moment, grams: Int): Comparison {
         val inputs = moment.inputs
         if (inputs == null || moment.lastBolus == LastBolus.Unknown) return Comparison.Failed(NO_HISTORY)
-        val said = workedOut(moment, inputs) ?: return Comparison.Failed(NO_READING)
-        val figures = when (val f = said.forecast) {
+        if (newest(moment, inputs) == null) return Comparison.Failed(NO_READING)
+        val counted = inputs.counting(moment.lastBolus)
+        val carbs = carbsNeeded(counted)
+        val figures = when (val f = workOut(counted, moment.onBoard, carbs is CarbsAnswer.Needed)) {
             is ForecastAnswer.Amount -> f.figures
             is ForecastAnswer.None -> f.figures
             is ForecastAnswer.NoAnswer -> return Comparison.NoAnswer(f.cause, f.error)
         }
-        val carbsOnBoard = when (val c = said.carbs) {
-            is CarbsAnswer.Needed -> c.carbsOnBoard
-            is CarbsAnswer.None -> c.carbsOnBoard
+        val carbsOnBoard = when (carbs) {
+            is CarbsAnswer.Needed -> carbs.carbsOnBoard
+            is CarbsAnswer.None -> carbs.carbsOnBoard
             is CarbsAnswer.NoAnswer -> null
         }
         val carbRatio = Scheduled.at(inputs.now, inputs.profile)?.carbRatio
-        if (figures == null || carbsOnBoard == null || carbRatio == null) return Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
+        if (figures == null || carbRatio == null) return Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
         val forCarbs = grams / carbRatio
-        val correction = maxOf(figures.needed, -forCarbs)
-        return Comparison.Answer(forCarbs + correction, correction, carbRatio, carbsOnBoard, figures)
+        val acting = figures.bolusInsulinActing
+        val uncovered = maxOf(0.0, acting - (carbsOnBoard ?: 0.0) / carbRatio)
+        // [ForecastAnswer.Figures.needed] has all of it off.
+        val correction = maxOf(figures.needed + (acting - uncovered), -forCarbs)
+        return Comparison.Answer(forCarbs + correction, correction, uncovered, carbRatio, carbsOnBoard, figures)
     }
 
     /** Carbs are needed while Carbs is [on], and none needed clears a dismissal. No [answer], or one that could not be worked out, keeps it. */

@@ -576,6 +576,41 @@ class SuggestionsTest {
         assertEquals(0.0, noCarbs.correction, 0.0)
     }
 
+    /** The forecast's [lowest] with [acting] units acting, and [onBoard] grams from earlier meals, null when not known. At 9 g to the unit, target 110 and 40 mg/dL per unit. */
+    private fun comparing(lowest: Double, acting: Double, onBoard: Double?, grams: Int): Comparison.Answer {
+        val f = figures.copy(lowest = lowest, needed = (lowest - 110) / 40 - acting, bolusInsulinActing = acting)
+        forecast = { ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, f) }
+        carbs = onBoard?.let { CarbsAnswer.None(it) } ?: CarbsAnswer.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
+        val answer = compared(moment(inputs = priced), grams)
+        assertEquals("what the bolus rule worked out stays as it was", f, answer.figures)
+        assertEquals(onBoard, answer.carbsOnBoard)
+        assertEquals("the column adds up", answer.required, grams / 9.0 + answer.correction, 1e-9)
+        return answer
+    }
+
+    private fun assertColumn(required: Double, correction: Double, uncovered: Double, answer: Comparison.Answer) =
+        listOf(required to answer.required, correction to answer.correction, uncovered to answer.uncovered).forEach { (e, a) -> assertEquals("$answer", e, a, 1e-9) }
+
+    /** 45 g just eaten with 5.00 U (#295): what is acting is for those carbs, and 18 g more needs its own 2.00 U. */
+    @Test fun aSnackSoonAfterAMealIsNotCoveredByTheMealsInsulin() {
+        assertColumn(2.0, 0.0, 0.0, comparing(lowest = 110.0, acting = 4.9, onBoard = 45.0, grams = 18))
+        assertColumn(1.5, -0.5, 0.5, comparing(lowest = 110.0, acting = 4.5, onBoard = 36.0, grams = 18))
+    }
+
+    /** With no food, every correction still acting comes off the next. */
+    @Test fun stackedCorrectionsWithNoFoodAllComeOff() {
+        assertColumn(0.5, 0.5, 1.5, comparing(lowest = 190.0, acting = 1.5, onBoard = 0.0, grams = 0))
+        assertColumn(1.6, -0.4, 2.4, comparing(lowest = 190.0, acting = 2.4, onBoard = 0.0, grams = 18))
+    }
+
+    /** The gap under target still comes off new food, whatever covers the insulin acting. */
+    @Test fun aForecastUnderTargetStillComesOffTheCarbs() =
+        assertColumn(1.0, -1.0, 0.0, comparing(lowest = 70.0, acting = 4.0, onBoard = 45.0, grams = 18))
+
+    /** The carbs then cover nothing, and the forecast still answers. */
+    @Test fun withCarbsOnBoardNotKnownAllTheInsulinActingComesOff() =
+        assertColumn(1.5, -0.5, 1.5, comparing(lowest = 150.0, acting = 1.5, onBoard = null, grams = 18))
+
     @Test fun theCompareStepWithNothingStillNeededIsTheCarbsAlone() {
         needs(0.0)
         assertEquals(5.0, compared(moment(inputs = priced), grams = 45).required, 1e-9)
@@ -614,8 +649,6 @@ class SuggestionsTest {
             forecast = { ForecastAnswer.NoAnswer(cause) }
             assertEquals(Comparison.NoAnswer(cause), s.compare(moment(inputs = priced), 45))
         }
-        carbs = carbsFailed
-        assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.FAILED, (carbsFailed as CarbsAnswer.NoAnswer).error), s.compare(moment(inputs = priced), 45))
     }
 
     /** With no forecast worked out, and never from a reading over ten minutes old, or in place of a figure that is newer. */
@@ -647,10 +680,29 @@ class SuggestionsTest {
         val answer = Suggestions().compare(moment(lastBolus = LastBolus.Delivered(given), inputs = level), grams = 18) as Comparison.Answer
         val rule = (ForecastSuggestion.at(level.copy(boluses = listOf(given)), 2.5, carbsAsked = false) as ForecastAnswer.None).figures!!
         assertEquals(rule, answer.figures)
-        assertTrue(rule.stillNeeded > 0)
-        assertEquals(2.0 + rule.stillNeeded, answer.required, 1e-9)
-        assertEquals(20.0, answer.carbsOnBoard, 0.0)
+        assertTrue(rule.bolusInsulinActing > 0)
+        assertEquals("20 g need all that is acting", 0.0, answer.uncovered, 0.0)
+        assertEquals(2.0 + (rule.lowest - 110) / 40, answer.required, 1e-9)
+        assertEquals(20.0, answer.carbsOnBoard!!, 0.0)
         assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING), Suggestions().compare(moment(inputs = level, onBoard = null), 18))
+    }
+
+    /**
+     * With the rules themselves: a pre-bolus has no carbs of its own, so its insulin comes off its Finish in full, whatever
+     * the Finish's grams. Carbs left from an earlier meal are met first by what is acting, the pre-bolus among it.
+     */
+    @Test fun aFinishCountsItsPreBolus() {
+        val preBolus = Bolus(now.minusSeconds(900), 3.0)
+        val level = priced.copy(glucose = (99 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) })
+        fun finish(inputs: SuggestionInputs, grams: Int, lastBolus: LastBolus = LastBolus.Delivered(preBolus)) =
+            Suggestions().compare(moment(preBolus = true, lastBolus = lastBolus, inputs = inputs), grams) as Comparison.Answer
+        val acting = 3.0 * 0.92
+        for (grams in listOf(18, 45)) {
+            val answer = finish(level, grams)
+            assertColumn(grams / 9.0 + (answer.figures.lowest - 110) / 40 - acting, (answer.figures.lowest - 110) / 40 - acting, acting, answer)
+        }
+        val afterASnack = level.copy(carbs = listOf(Carbs(now.minusSeconds(30), 9.0)))
+        assertEquals("9 g need 1.00 U of it", acting - 1.0, finish(afterASnack, 45).uncovered, 1e-9)
     }
 
     // --- What stands for the row and page on Now (#166) ---
