@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.chaquo.python.Kwarg
 import com.chaquo.python.PyException
-import com.chaquo.python.PyObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,10 +31,10 @@ import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The engine's answers on the phone (`harmonic_data/answers.py`). A saved answer is read at once,
+ * The engine's answers on the phone (`harmonic_data/answers.py`, and Kotlin's own in [Analysis]). A saved answer is read at once,
  * beside any computation. Computations take [Turns], one at a time, lightest and most needed
  * first, apart from the store's writer so a write never waits for an answer. Every answer is
- * kept beside the store, so the next start opens on it, and one about finished days alone
+ * kept beside the store, or Kotlin's in the app's cache, so the next start opens on it, and one about finished days alone
  * stays current through the day's new readings (`harmonic_data/kept.py`).
  *
  * A computation runs only while Harmonic is on screen. One that is running when Harmonic leaves
@@ -44,6 +43,7 @@ import java.util.concurrent.ConcurrentHashMap
 internal class Engine(context: Context) : OverviewEngine {
     private val app = context.applicationContext
     private val answers by lazy { HarmonicData.python(app).getModule("harmonic_data.answers") }
+    private val analysis = Analysis({ StoreReads.open(app) }, KeptAnswers(File(app.cacheDir, "harmonic-answers")))
     private val store: String get() = HarmonicData.storeFile(app).path
 
     /** One answer as a screen's own type, null when it holds none, and whether it is for the store as it is now. */
@@ -71,15 +71,17 @@ internal class Engine(context: Context) : OverviewEngine {
     }
 
     override suspend fun overview(saved: Boolean) =
-        read(Turns.OVERVIEW, saved, { o: JSONObject -> EngineJson.overview(o).ifEmpty { null } }) { answers.callAttr("overview", store, it) }!!
+        read(Turns.OVERVIEW, saved, { o: JSONObject -> EngineJson.overview(o).ifEmpty { null } }) {
+            Analysis.withMealSize(answers.callAttr("overview", store, saved(it)).toString(), analysis.mealSize(it))
+        }!!
     override suspend fun basal(days: Int, saved: Boolean) =
-        read(Turns.basal(days), saved, EngineJson::basal) { answers.callAttr("basal", store, days, it) }
-    suspend fun status(saved: Boolean) = read(Turns.DAY_FRAME, saved, EngineJson::frame) { answers.callAttr("status", store, it) }!!
+        read(Turns.basal(days), saved, EngineJson::basal) { answers.callAttr("basal", store, days, saved(it)).toString() }
+    suspend fun status(saved: Boolean) = read(Turns.DAY_FRAME, saved, EngineJson::frame) { answers.callAttr("status", store, saved(it)).toString() }!!
     /** [mark] adds the phone's own marks to the day, in the background too. */
     suspend fun day(date: LocalDate, saved: Boolean, mark: (DayAnswer) -> DayAnswer) =
-        read(Turns.DAY, saved, { o: JSONObject -> mark(EngineJson.day(date, o)) }) { answers.callAttr("day", store, date.toString(), it) }!!
+        read(Turns.DAY, saved, { o: JSONObject -> mark(EngineJson.day(date, o)) }) { answers.callAttr("day", store, date.toString(), saved(it)).toString() }!!
     suspend fun navigator(month: YearMonth, saved: Boolean) =
-        read(Turns.MONTH, saved, EngineJson::navigator) { answers.callAttr("navigator", store, month.toString(), it) }!!
+        read(Turns.MONTH, saved, EngineJson::navigator) { answers.callAttr("navigator", store, month.toString(), saved(it)).toString() }!!
 
     /**
      * Works out every finished day and past month that is not kept yet, the newest first, so Day
@@ -96,20 +98,22 @@ internal class Engine(context: Context) : OverviewEngine {
         }
     }
 
-    private suspend fun <A : Any, T : Any> read(piece: Turns.Piece, saved: Boolean, read: (A) -> T?, call: (Kwarg) -> PyObject): Answer<T>? {
+    private fun saved(saved: Boolean) = Kwarg("saved", saved)
+
+    private suspend fun <A : Any, T : Any> read(piece: Turns.Piece, saved: Boolean, read: (A) -> T?, call: (Boolean) -> String): Answer<T>? {
         val json = if (saved) {
-            withContext(Dispatchers.IO) { forgetOtherEngines(app); ProcessorTime.readingKept { call(Kwarg("saved", true)) }.toString() }
+            withContext(Dispatchers.IO) { forgetOtherEngines(app); ProcessorTime.readingKept { call(true) } }
         } else {
-            Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); onScreen { call(Kwarg("saved", false)) }.toString() } } ?: return null
+            Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); onScreen { call(false) } } } ?: return null
         }
         return Answer.of(json, read)
     }
 
     companion object {
         /** One of the engine's computations. [EngineStopped] when Harmonic is off screen, or leaves it before this ends. */
-        fun onScreen(compute: () -> PyObject?): PyObject = onScreenOrNull(compute)!!
+        fun <T : Any> onScreen(compute: () -> T?): T = onScreenOrNull(compute)!!
 
-        fun onScreenOrNull(compute: () -> PyObject?): PyObject? {
+        fun <T : Any> onScreenOrNull(compute: () -> T?): T? {
             if (!Turns.shown) throw EngineStopped()
             try {
                 return ProcessorTime.calculating(Turns::spent, compute)

@@ -145,4 +145,40 @@ class HistoryTest {
         assertNull(empty.programmedBasalBefore(at("08:00:00")))
         assertEquals(emptyList<Snapshot>(), empty.snapshots)
     }
+
+    @Test
+    fun aStretchIsReadAsTheWholeHistoryCutThere() {
+        val store = Database()
+        // Two slots over the edges, one that starts before and one that ends after, and a site change at each edge.
+        for ((clock, bg) in listOf("07:58:30" to 90.0, "07:59:30" to null, "08:00:30" to 91.0, "08:06:00" to 95.0, "08:59:50" to null, "09:00:40" to 99.0, "09:02:00" to 99.0, "09:05:00" to 97.0)) {
+            store.add("cgm_readings", "t" to "2026-12-01 $clock", "bg" to bg)
+        }
+        for ((n, clock) in listOf("07:59:59", "08:00:00", "08:59:59", "09:00:00").withIndex()) {
+            val t = "t" to "2026-12-01 $clock"
+            store.add("basal_events", t, "delivery_type" to "profileDelivery", "basal_rate" to n)
+            store.add("bolus_events", t, "insulin" to n)
+            store.add("pump_events", t, "event_type" to PumpEvent.SITE_CHANGE)
+            store.add("carb_entries", t, "grams" to n, "certainty" to "exact", "source" to "manual", "created_at" to "2026-12-01 $clock")
+        }
+        val (from, until) = at("08:00:00") to at("09:00:00")
+        val (whole, part) = History(store) to History(store, from, until)
+        assertEquals(listOf(CgmReading(at("08:06:00"), 95.0)), part.readings())
+        assertEquals(whole.readings(from, until), part.readings())
+        assertEquals(whole.basal(from, until), part.basal())
+        assertEquals(whole.boluses(from, until), part.boluses())
+        assertEquals(whole.pumpEvents(from, until), part.pumpEvents())
+        assertEquals(whole.carbEntries(from, until), part.carbEntries())
+        assertEquals(listOf(2, 2, 2, 2), listOf(part.basal(), part.boluses(), part.pumpEvents(), part.carbEntries()).map { it.size })
+    }
+
+    @Test
+    fun theLastSnapshotIsReadAlone() {
+        val store = Database()
+        assertNull(History(store).latestSnapshot)
+        for ((clock, profile) in listOf("08:00:00" to 1, "09:00:00" to 1, "09:00:00" to 2)) {
+            store.add("profile_settings", "captured_at" to "2026-12-01 $clock", "idp" to profile, "active_idp" to 2, "segments_json" to "[]")
+        }
+        assertEquals(History(store).snapshots.last(), History(store).latestSnapshot)
+        assertEquals(2, History(store).latestSnapshot!!.profiles.size)
+    }
 }

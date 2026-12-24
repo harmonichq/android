@@ -12,11 +12,14 @@ fun interface Rows {
 
 /**
  * The recorded history, typed, as the Python engine's `Store` reads it. Each kind of row is read once, when it is
- * first asked for, so one of these is for one calculation on one unchanging view of the store.
+ * first asked for, so one of these is for one calculation on one unchanging view of the store. With [since] and [before]
+ * it holds what was recorded in that stretch alone, but for the answers, the settings and what is asked of a moment.
  */
-class History(private val store: Rows) {
+class History(private val store: Rows, private val since: WallTime?, private val before: WallTime?) {
+    constructor(store: Rows) : this(store, null, null)
+
     private val everyBasal by lazy {
-        store.rows("SELECT t, delivery_type, duration_mins, basal_rate, profile_basal_rate FROM basal_events ORDER BY t").map {
+        store.rows("SELECT t, delivery_type, duration_mins, basal_rate, profile_basal_rate FROM basal_events ${during()} ORDER BY t", *edges).map {
             BasalEvent(it.time(0), it.text(1), it.number(2), it.number(3), it.number(4))
         }
     }
@@ -24,7 +27,7 @@ class History(private val store: Rows) {
     private val everyBolus by lazy {
         store.rows(
             "SELECT t, completion, insulin, requested_insulin, carbs, bg, user_override, extended, bolus_options, correction_insulin, food_insulin, " +
-                "pump_iob, standard_percent, extended_duration, isf, carb_ratio, target_bg, seq_num FROM bolus_events ORDER BY t, seq_num"
+                "pump_iob, standard_percent, extended_duration, isf, carb_ratio, target_bg, seq_num FROM bolus_events ${during()} ORDER BY t, seq_num", *edges
         ).map {
             BolusEvent(
                 it.time(0), it[1] as String?, it.number(2), it.number(3), it.number(4), it.number(5), it.whole(6), it.whole(7), it.whole(8),
@@ -34,15 +37,27 @@ class History(private val store: Rows) {
     }
 
     private val everyReading by lazy {
-        onePerSlot(store.rows("SELECT t, bg FROM cgm_readings ORDER BY t").map { CgmReading(it.time(0), it.number(1)) })
+        fun readings(where: String, vararg edges: String) = store.rows("SELECT t, bg FROM cgm_readings $where", *edges).map { CgmReading(it.time(0), it.number(1)) }
+        val held = ArrayDeque(readings("${during()} ORDER BY t", *edges))
+        // A slot over an edge is read whole, and is in the stretch when the reading kept of it is.
+        while (since != null && held.isNotEmpty()) {
+            held.addFirst(readings("WHERE t < ? ORDER BY t DESC LIMIT 1", "${held.first().t}").firstOrNull()?.takeIf { held.first().t - it.t < SLOT } ?: break)
+        }
+        while (before != null && held.isNotEmpty()) {
+            held.addLast(readings("WHERE t > ? ORDER BY t LIMIT 1", "${held.last().t}").firstOrNull()?.takeIf { it.t - held.last().t < SLOT } ?: break)
+        }
+        onePerSlot(held).within(since, before) { it.t }
     }
 
+    private val edges = listOfNotNull(since, before).map { "$it" }.toTypedArray()
+    private fun during() = listOfNotNull(since?.let { "t >= ?" }, before?.let { "t < ?" }).joinToString(" AND ").let { if (it.isEmpty()) "" else "WHERE $it" }
+
     private val everyPumpEvent by lazy {
-        store.rows("SELECT t, event_type, duration_mins FROM pump_events ORDER BY t").map { PumpEvent(it.time(0), it.text(1), it.number(2)) }
+        store.rows("SELECT t, event_type, duration_mins FROM pump_events ${during()} ORDER BY t", *edges).map { PumpEvent(it.time(0), it.text(1), it.number(2)) }
     }
 
     private val everyCarbEntry by lazy {
-        store.rows("SELECT id, t, grams, certainty, source, note, created_at FROM carb_entries ORDER BY t").map {
+        store.rows("SELECT id, t, grams, certainty, source, note, created_at FROM carb_entries ${during()} ORDER BY t", *edges).map {
             CarbEntry(it[0] as Long, it.time(1), it.number(2), it.text(3), it.text(4), it[5] as String?, it.time(6))
         }
     }
@@ -55,11 +70,16 @@ class History(private val store: Rows) {
     }
 
     /** Every reading of the pump's settings, oldest first. */
-    val snapshots: List<Snapshot> by lazy {
+    val snapshots: List<Snapshot> by lazy { snapshots("") }
+
+    /** The last of [snapshots], read alone. */
+    val latestSnapshot: Snapshot? by lazy { snapshots("WHERE captured_at = (SELECT max(captured_at) FROM profile_settings)").lastOrNull() }
+
+    private fun snapshots(where: String): List<Snapshot> {
         // Most captures repeat the one before, so each text is read once.
         val segments = HashMap<String, List<ProfileSegment>>()
         val sleep = HashMap<String, List<SleepSchedule>>()
-        store.rows("SELECT captured_at, active_idp, control_iq_json, idp, segments_json, name, dia_min, carb_entry, max_bolus FROM profile_settings ORDER BY captured_at, idp")
+        return store.rows("SELECT captured_at, active_idp, control_iq_json, idp, segments_json, name, dia_min, carb_entry, max_bolus FROM profile_settings $where ORDER BY captured_at, idp")
             .groupBy { it.text(0) }.map { (at, profiles) ->
                 Snapshot(
                     WallTime.parse(at),
@@ -114,7 +134,6 @@ class History(private val store: Rows) {
     fun revision(): Long = store.rows("SELECT revision FROM recorded_data_revision WHERE id = 1").single()[0] as Long
 
     private companion object {
-        val SLOT = 2.minutes
         val SITE_CHANGE_GAP = 30.minutes
 
         fun Rows.rows(sql: String, vararg args: String) = rows(sql, args.asList())
@@ -128,21 +147,6 @@ class History(private val store: Rows) {
             fun before(t: WallTime) = binarySearch { if (time(it) < t) -1 else 1 }.inv()
             val start = from?.let(::before) ?: 0
             return subList(start, maxOf(start, until?.let(::before) ?: size))
-        }
-
-        /**
-         * One reading for each run of readings under two minutes apart: the same one twice, or two sensors side by side.
-         * The first with a value stands, or where two values disagree neither does.
-         */
-        fun onePerSlot(readings: List<CgmReading>): List<CgmReading> = buildList {
-            var start = 0
-            for (i in 1..readings.size) {
-                if (i < readings.size && readings[i].t - readings[i - 1].t < SLOT) continue
-                val slot = readings.subList(start, i)
-                val valued = slot.filter { it.bg != null }
-                add(if (valued.any { it.bg != valued[0].bg }) slot[0].copy(bg = null) else valued.firstOrNull() ?: slot[0])
-                start = i
-            }
         }
 
         fun siteChangesOnce(events: List<PumpEvent>): List<PumpEvent> = buildList {
@@ -166,6 +170,24 @@ class History(private val store: Rows) {
         fun sleepSchedules(json: String) = if (json.isEmpty()) emptyList() else arrays(json).map { schedule ->
             SleepSchedule(schedule[0].asDouble.toInt(), schedule[1].asDouble.toInt(), schedule[2].asJsonArray.map { it.asInt })
         }
+    }
+}
+
+/** Readings closer than this are of one five-minute slot. */
+private val SLOT = 2.minutes
+
+/**
+ * One reading for each run of readings under two minutes apart: the same one twice, or two sensors side by side.
+ * The first with a value stands, or where two values disagree neither does.
+ */
+internal fun onePerSlot(readings: List<CgmReading>): List<CgmReading> = buildList {
+    var start = 0
+    for (i in 1..readings.size) {
+        if (i < readings.size && readings[i].t - readings[i - 1].t < SLOT) continue
+        val slot = readings.subList(start, i)
+        val valued = slot.filter { it.bg != null }
+        add(if (valued.any { it.bg != valued[0].bg }) slot[0].copy(bg = null) else valued.firstOrNull() ?: slot[0])
+        start = i
     }
 }
 

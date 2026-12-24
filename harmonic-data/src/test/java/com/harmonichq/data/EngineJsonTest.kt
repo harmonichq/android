@@ -7,8 +7,6 @@ import com.harmonichq.ui.day.Stretch
 import com.harmonichq.ui.day.TargetRange
 import com.harmonichq.ui.overview.BasalEstimate
 import com.harmonichq.ui.overview.BasalSlot
-import com.harmonichq.ui.overview.MealLine
-import com.harmonichq.ui.overview.MealSizeRow
 import com.harmonichq.ui.overview.Window
 import org.json.JSONArray
 import org.json.JSONObject
@@ -32,7 +30,7 @@ class EngineJsonTest {
 
     @Test
     fun overviewReadsEveryWindowWithTheEnginesNumbers() {
-        val answers = EngineJson.overview(read("overview.json"))
+        val answers = EngineJson.overview(wholeOverview())
         assertEquals(Window.entries.toSet(), answers.keys)
         val thirty = answers.getValue(Window.Days30)
 
@@ -55,14 +53,6 @@ class EngineJsonTest {
         assertEquals(48, basal.size)
         assertEquals(BasalSlot(0, 0.6, BasalEstimate(0.6, 0.6, 0.6), false, null), basal[0])
         assertEquals(BasalSlot(6, 0.6, BasalEstimate(0.48, 0.48, 0.48), true, "lower"), basal[6])
-
-        // Each size's two lines, Climb and At 3 h, each its median and middle half (ADR 602).
-        assertEquals(3, thirty.mealSize.horizonHours)
-        assertEquals(
-            MealSizeRow(40, 60, 31, MealLine(7.0, 4.450000000000003, 9.549999999999997), 31, MealLine(6.400000000000006, 3.1999999999999953, 9.399999999999999)),
-            thirty.mealSize.sizes[2],
-        )
-        assertEquals(MealSizeRow(null, 25, 0, MealLine(null, null, null), 0, MealLine(null, null, null)), thirty.mealSize.sizes[0])
 
         val i = thirty.insulin
         assertEquals(30, i.deliveryDays)

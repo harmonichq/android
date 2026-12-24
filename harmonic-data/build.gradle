@@ -213,7 +213,8 @@ dependencies {
     // The pump's clock against the phone's, through which every pump time is stored (#86).
     api project(path: ':harmonic-clock')
     implementation project(path: ':harmonic-glucose')
-    // The history's types and Python's arithmetic, for the writer that replaces the app's Python (#230).
+    // The analysis in Kotlin, which takes over from the Python engine answer by answer, and for the writer that
+    // replaces the app's Python the history's types and Python's arithmetic (#230).
     implementation project(path: ':harmonic-analysis')
     // Day's and Overview's types, which the engine's answers are read into.
     implementation project(path: ':harmonic-ui')
