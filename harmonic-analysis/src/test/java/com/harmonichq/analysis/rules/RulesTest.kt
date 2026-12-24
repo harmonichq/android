@@ -56,8 +56,9 @@ class RulesTest {
         val small = bolus(20, 1.0)
         val large = bolus(0, 5.0)
         assertEquals(listOf(large, small), BolusOnBoard(listOf(large, small), InsulinCurve.ACCOUNTING).byBolusAt(at(30)).map { it.first })
-        val ends = listOf(bolus(0, 1.0, number = 1), bolus(0, 1.0, number = 2))
-        assertEquals(ends, BolusOnBoard(ends, InsulinCurve.ACCOUNTING).byBolusAt(at(30)).map { it.first })
+        val left = InsulinCurve.ACCOUNTING.left(30.0)
+        val alike = BolusOnBoard(listOf(bolus(0, 1.0, number = 1), bolus(30, left, number = 2), bolus(30, left, number = 3)), InsulinCurve.ACCOUNTING)
+        assertEquals(listOf(2L to left, 3L to left, 1L to left), alike.byBolusAt(at(30)).map { (bolus, units) -> bolus.number to units })
     }
 
     @Test
@@ -268,6 +269,7 @@ class RulesTest {
         assertEquals(listOf(null, 0.31), listOf(0.3, 0.31).map { units -> of(carbs(0, 15.0), bolus(0, units)).single().bolus?.units })
         // One that was read is a low treated, and one in answer to a question is not Connor's own.
         assertEquals(emptyList<TreatedLow>(), of(carbs(40, 15.0), meal, readings = readings(10 to 75.0)))
+        assertEquals(listOf(0, 1), listOf(70, 71).map { of(carbs(40, 15.0), meal, readings = readings(it to 75.0)).size })
         assertEquals(1, of(carbs(41, 15.0), meal, readings = readings(10 to 75.0, 40 to 75.1, 45 to null)).size)
         assertEquals(emptyList<TreatedLow>(), of(carbs(60, 15.0, "low-prompt"), meal))
     }

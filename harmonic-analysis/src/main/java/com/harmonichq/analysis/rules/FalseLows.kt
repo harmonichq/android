@@ -21,7 +21,7 @@ fun List<CgmReading>.without(falseLows: List<FalseLow>): List<CgmReading> {
     val kept = ArrayList<CgmReading>(size)
     var next = 0
     for (span in falseLows.map { it.span }.joined()) {
-        kept += subList(next, maxOf(next, firstIndex { it.t >= span.start }))
+        kept += subList(next, firstIndex { it.t >= span.start })
         next = firstIndex { it.t > span.end }
     }
     return kept.apply { addAll(this@without.subList(next, this@without.size)) }

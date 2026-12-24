@@ -56,9 +56,6 @@ private fun lastRiseIn(readings: List<CgmReading>): WallTime? = readings.asRever
 private fun rises(from: CgmReading, to: CgmReading) = from.bg != null && to.bg != null && to.bg - from.bg >= 30.0
 
 /** How much of [span] lies between readings, or a reading and its end, no more than ten minutes apart. */
-private fun covered(span: Span, readings: List<CgmReading>): Duration {
-    val within = readings.between(span.start, span.end)
-    if (within.isEmpty()) return Duration.ZERO
-    return (listOf(span.start) + within.map { it.t } + span.end).zipWithNext { a, b -> b - a }.filter { it <= 10.minutes }
-        .fold(Duration.ZERO, Duration::plus)
-}
+private fun covered(span: Span, readings: List<CgmReading>): Duration =
+    (listOf(span.start) + readings.between(span.start, span.end).map { it.t } + span.end).zipWithNext { a, b -> b - a }
+        .filter { it <= 10.minutes }.fold(Duration.ZERO, Duration::plus)
