@@ -29,6 +29,7 @@ import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.day.DayAnswer
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The engine's answers on the phone (`harmonic_data/answers.py`). A saved answer is read at once,
@@ -97,7 +98,7 @@ internal class Engine(context: Context) : OverviewEngine {
 
     private suspend fun <A : Any, T : Any> read(piece: Turns.Piece, saved: Boolean, read: (A) -> T?, call: (Kwarg) -> PyObject): Answer<T>? {
         val json = if (saved) {
-            withContext(Dispatchers.IO) { forgetOtherEngines(app); call(Kwarg("saved", true)).toString() }
+            withContext(Dispatchers.IO) { forgetOtherEngines(app); ProcessorTime.analysing { call(Kwarg("saved", true)) }.toString() }
         } else {
             Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); onScreen { call(Kwarg("saved", false)) }.toString() } } ?: return null
         }
@@ -111,7 +112,7 @@ internal class Engine(context: Context) : OverviewEngine {
         fun onScreenOrNull(compute: () -> PyObject?): PyObject? {
             if (!Turns.shown) throw EngineStopped()
             try {
-                return compute()
+                return ProcessorTime.analysing(Turns::spent, compute)
             } catch (e: PyException) {
                 // harmonic_data/stopping.py's Stopped, which HarmonicData.onScreen raises in it.
                 if (e.message.orEmpty().startsWith("Stopped")) throw EngineStopped()
@@ -165,7 +166,9 @@ internal class EngineStopped : Exception("Harmonic is off screen")
  * gives the engine to a piece that goes first at each boundary inside it, so Insights' read never
  * holds up the open tab or the Overview's light pieces.
  *
- * Each piece logs when it starts, how long it waited and how long it took; never its values.
+ * Each piece logs when it starts, how long it waited, how long it took, its processor time and, for a piece of the
+ * tab on screen, how long after the tap on that tab it ended; never its values. So does each tab, the first time an
+ * answer of its own is on screen after the tap ([landed]).
  */
 internal object Turns {
     /** One kind of piece: its name in the log, the tab it is for, and its turn. */
@@ -184,6 +187,11 @@ internal object Turns {
 
     private class Waiting(val piece: Piece, val order: Long, val since: Long, val go: CompletableDeferred<Boolean>)
 
+    /** A tab as it was opened: when, and what of it has been on screen since, by whether it was current. */
+    private class Opening(val tab: Tab, val at: Long = System.currentTimeMillis(), val landed: MutableSet<Pair<Piece, Boolean>> = mutableSetOf())
+
+    @Volatile private var opening: Opening? = null
+
     private val waiting = mutableListOf<Waiting>()
     private var running: Waiting? = null
     private var asked = 0L
@@ -194,6 +202,7 @@ internal object Turns {
     var open: Tab?
         get() = tab.value
         set(on) {
+            if (on != opening?.tab) opening = on?.let { Opening(it) }
             tab.value = on
             Timber.i("Harmonic engine: %s is open", on?.name ?: "no engine tab")
         }
@@ -223,6 +232,7 @@ internal object Turns {
             }
             if (!go.await()) return null
             val start = System.currentTimeMillis()
+            processor[piece] = 0
             Timber.i("Harmonic engine: %s started after waiting %d ms", piece.name, start - since)
             var how = "failed"
             try {
@@ -230,11 +240,28 @@ internal object Turns {
             } catch (e: EngineStopped) {
                 how = "stopped"
             } finally {
-                Timber.i("Harmonic engine: %s %s after %d ms", piece.name, how, System.currentTimeMillis() - start)
+                val tapped = opening?.takeIf { it.tab == piece.tab }?.let { ", ${it.ago()}" }.orEmpty()
+                Timber.i("Harmonic engine: %s %s after %d ms, %d ms of processor time%s", piece.name, how, System.currentTimeMillis() - start, processor[piece], tapped)
                 synchronized(this) { next() }
             }
         }
     }
+
+    /** The processor time of each piece since it last started. */
+    private val processor = ConcurrentHashMap<Piece, Long>()
+
+    /** The running piece took [ms] of processor time. */
+    fun spent(ms: Long) {
+        synchronized(this) { running }?.let { processor.merge(it.piece, ms, Long::plus) }
+    }
+
+    /** An answer of [piece] is on screen: for the store as it is now ([current]), or an older one where there was none. */
+    fun landed(piece: Piece, current: Boolean) {
+        val on = opening?.takeIf { it.tab == piece.tab } ?: return
+        if (on.landed.add(piece to current)) Timber.i("Harmonic engine: %s on screen, %s, %s", piece.name, if (current) "current" else "older", on.ago())
+    }
+
+    private fun Opening.ago() = "${System.currentTimeMillis() - at} ms after the tap on ${tab.name}"
 
     /**
      * Called by the running [piece] at a boundary inside it: when a waiting piece goes before it,
@@ -335,10 +362,10 @@ internal class Asks(private val scope: CoroutineScope, tab: Tab? = null, private
 }
 
 /**
- * One answer a screen holds, as Compose state: its last value, and whether it is for the store as
+ * One answer of [piece] a screen holds, as Compose state: its last value, and whether it is for the store as
  * it is now. A value that lands replaces the held one; a saved value with nothing in it does not.
  */
-internal class Held<T : Any> {
+internal class Held<T : Any>(private val piece: Turns.Piece) {
     var value by mutableStateOf<T?>(null)
         private set
     private var currentAt by mutableStateOf<Long?>(null)
@@ -369,5 +396,6 @@ internal class Held<T : Any> {
         }
         value = answer.value ?: return
         currentAt = if (answer.current) writes else null
+        Turns.landed(piece, answer.current)
     }
 }

@@ -36,8 +36,8 @@ class EngineOverview internal constructor(
     private val engine: OverviewEngine,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : OverviewLink {
-    private val light = Held<Map<Window, OverviewAnswer>>()
-    private val basal = Window.entries.associateWith { Held<List<BasalSlot>>() }
+    private val light = Held<Map<Window, OverviewAnswer>>(Turns.OVERVIEW)
+    private val basal = Window.entries.associateWith { Held<List<BasalSlot>>(Turns.basal(it.days)) }
 
     private val asks = Asks(scope, Tab.Overview) {
         val since = HarmonicData.writes.value

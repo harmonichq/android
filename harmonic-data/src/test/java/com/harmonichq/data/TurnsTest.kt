@@ -11,6 +11,7 @@ import org.junit.Before
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import timber.log.Timber
 
 /** The engine's queue: the open tab's pieces go first at the next piece boundary. */
 class TurnsTest {
@@ -156,5 +157,50 @@ class TurnsTest {
         Turns.shown = true
         insights.join()
         assertEquals(listOf("insights part 1", "insights part 2", "insights part 3"), ran)
+    }
+
+    /** What Harmonic's log says while [run] runs. */
+    private suspend fun logged(run: suspend () -> Unit): List<String> {
+        val lines = mutableListOf<String>()
+        val tree = object : Timber.Tree() {
+            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { lines += message }
+        }
+        Timber.plant(tree)
+        try { run() } finally { Timber.uproot(tree) }
+        return lines
+    }
+
+    @Test
+    fun aPieceLogsItsProcessorTimeAndHowLongAfterTheTapOnItsTabItEnded() = runTest {
+        Turns.open = Tab.Insights
+        val lines = logged {
+            Turns.take(Turns.INSIGHTS) {
+                Turns.spent(40)
+                launch { Turns.take(Turns.basal(14)) { Turns.spent(7) } }
+                Turns.spent(2)
+            }
+            runCurrent()
+        }
+        val ends = lines.filter { " ended " in it }.map { it.replace(Regex("ended after \\d+"), "ended after N").replace(Regex(", \\d+ ms after the tap"), ", N ms after the tap") }
+        // The basal analysis is Overview's, which was not tapped.
+        assertEquals(listOf("Harmonic engine: Insights ended after N ms, 42 ms of processor time, N ms after the tap on Insights",
+            "Harmonic engine: Overview's 14-day basal ended after N ms, 7 ms of processor time"), ends)
+    }
+
+    @Test
+    fun theFirstAnswerAndTheFirstCurrentOneAfterEachTapAreLogged() = runTest {
+        val insights = Held<String>(Turns.INSIGHTS)
+        val lines = logged {
+            Turns.open = Tab.Insights
+            insights.land(Engine.Answer("kept", current = false), 1)
+            insights.land(Engine.Answer("new", current = true), 1)
+            insights.land(Engine.Answer("newer", current = true), 2)
+            Turns.open = Tab.Overview
+            insights.land(Engine.Answer("newer", current = true), 3)
+            Turns.open = Tab.Insights
+            insights.land(Engine.Answer("newer", current = true), 3)
+        }.filter { "on screen" in it }.map { it.replace(Regex("\\d+"), "N") }
+        val current = "Harmonic engine: Insights on screen, current, N ms after the tap on Insights"
+        assertEquals(listOf(current.replace("current", "older"), current, current), lines)
     }
 }

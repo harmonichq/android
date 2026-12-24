@@ -45,6 +45,7 @@ DAYS = {
     "2026-12-08": "the carb ratio changes",
     "2026-12-11": "a low treated with logged carbs",
     "2026-12-14": "a false low",
+    "2026-12-17": "a rise with no bolus, answered with carbs of an unknown amount",
     "2026-12-19": "two rises with no bolus, which Day asks about: one with no answer yet, one answered this morning",
     "2026-12-20": "today",
 }

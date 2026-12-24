@@ -397,6 +397,16 @@ class Stopping(MadeUp):
     def test_a_failure_in_a_calculation_reaches_who_asked(self):
         self.assertRaises(ZeroDivisionError, stopping.stoppable, lambda: 1 / 0)
 
+    def test_the_processor_time_of_a_calculation_is_counted_though_it_has_a_thread_of_its_own(self):
+        def work():
+            until = time.thread_time() + 0.05
+            while time.thread_time() < until:
+                pass
+        before = stopping.spent_ms()
+        stopping.stoppable(work)
+        stopping.stoppable(time.sleep, 0.05)
+        self.assertTrue(50 <= stopping.spent_ms() - before < 90)
+
     def test_a_stopped_read_goes_on_from_the_part_it_was_in(self):
         parts = []
         call = server._call

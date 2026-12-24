@@ -167,6 +167,7 @@ object HarmonicData {
                 step("glucose") { syncGlucose(app) }
                 // Last: with the pump away the read waits a minute for it, then fails.
                 step("pump settings") { pumpSid()?.let { captureSettings(app, historyLogRepo, it, readSettings) } }
+                Timber.i("HarmonicData: processor time since the app started: %s", ProcessorTime)
                 delay(SYNC_EVERY_MS)
             }
         }
@@ -202,7 +203,7 @@ object HarmonicData {
     /** Log carbs eaten without a bolus at [timeMs]; returns the entry's id in the carb log. */
     suspend fun logCarbs(context: Context, timeMs: Long, grams: Double, note: String? = null): Long =
         withContext(writer) {
-            feed(context).callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note, timeMs / 1000, zones(context))
+            feed(context) { it.callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note, timeMs / 1000, zones(context)) }
                 .toLong().also { wroteCarbs() }
         }
 
@@ -213,7 +214,7 @@ object HarmonicData {
     suspend fun logWatchCarbs(context: Context, all: List<WatchCarbs>) {
         withContext(writer) {
             val entries = JSONArray(all.map { JSONArray(listOf(it.id, wallClock(it.timeMs), it.grams, it.timeMs / 1000)) })
-            val new = feed(context).callAttr("log_watch_carbs", storeFile(context).path, pumpZone(), entries.toString(), zones(context)).toInt()
+            val new = feed(context) { it.callAttr("log_watch_carbs", storeFile(context).path, pumpZone(), entries.toString(), zones(context)) }.toInt()
             if (new > 0) wroteCarbs()
         }
     }
@@ -230,7 +231,7 @@ object HarmonicData {
     /** Corrects [entry] of the carb log to [grams]. Throws when it is not there. */
     suspend fun changeCarbs(context: Context, entry: Long, grams: Double) {
         withContext(writer) {
-            check(feed(context).callAttr("change_carbs", storeFile(context).path, entry, grams).toInt() == 1) { "no carb entry $entry" }
+            check(feed(context) { it.callAttr("change_carbs", storeFile(context).path, entry, grams) }.toInt() == 1) { "no carb entry $entry" }
             wroteCarbs()
         }
     }
@@ -238,7 +239,7 @@ object HarmonicData {
     /** Takes [entry] out of the carb log again. */
     suspend fun takeOutCarbs(context: Context, entry: Long) {
         withContext(writer) {
-            feed(context).callAttr("take_out_carbs", storeFile(context).path, entry)
+            feed(context) { it.callAttr("take_out_carbs", storeFile(context).path, entry) }
             wroteCarbs()
         }
     }
@@ -250,7 +251,7 @@ object HarmonicData {
      */
     suspend fun answerPrompt(context: Context, detector: String, anchorT: String, answer: String, grams: Int?) {
         withContext(writer) {
-            server(context).callAttr("answer_prompt", storeFile(context).path, detector, anchorT, answer, grams)
+            ProcessorTime.feeding { server(context).callAttr("answer_prompt", storeFile(context).path, detector, anchorT, answer, grams) }
             wroteCarbs()
         }
     }
@@ -285,7 +286,7 @@ object HarmonicData {
     internal suspend fun savedInsights(context: Context): Engine.Answer<InsightsJson.Read> {
         val json = withContext(Dispatchers.IO) {
             Engine.forgetOtherEngines(context)
-            server(context).callAttr("saved", storeFile(context).path).toString()
+            ProcessorTime.analysing { server(context).callAttr("saved", storeFile(context).path) }.toString()
         }
         // One that cannot be read is as none kept.
         return Engine.Answer.of(json) { o: JSONObject -> runCatching { InsightsJson.read(o) }.getOrNull() }
@@ -294,7 +295,7 @@ object HarmonicData {
     /** One of Insights' writes ([write]: snooze, restore, done, end_trial) through the server's own route. */
     internal suspend fun followUp(context: Context, write: String, vararg args: String) {
         withContext(writer) {
-            server(context).callAttr(write, storeFile(context).path, *args)
+            ProcessorTime.feeding { server(context).callAttr(write, storeFile(context).path, *args) }
             wrote()
         }
     }
@@ -331,7 +332,7 @@ object HarmonicData {
     private suspend fun syncPumpHistory(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
         val prefs = prefs(context)
         val sync = PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.TYPE_IDS)) { window ->
-            val written = feed(context).callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context), withMoments = true), zones(context), SentBoluses.json(context))
+            val written = feed(context) { it.callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context), withMoments = true), zones(context), SentBoluses.json(context)) }
             Timber.i("HarmonicData: pump history %s", written)
             val rows = JSONObject(written.toString())
             if (rows.keys().asSequence().sumOf { rows.getInt(it) } > 0) wrote()
@@ -348,7 +349,7 @@ object HarmonicData {
     /** Once: boluses that lost their carbs and settings (#170) get them back from ControlX2's history log. */
     private suspend fun repairBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) =
         onceOverBoluses(context, repo, pumpSid, BOLUSES_REPAIRED) { records ->
-            feed(context).callAttr("repair_boluses", storeFile(context).path, pumpZone(), records).toInt()
+            feed(context) { it.callAttr("repair_boluses", storeFile(context).path, pumpZone(), records) }.toInt()
         }
 
     /**
@@ -358,7 +359,7 @@ object HarmonicData {
      */
     private suspend fun fillBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
         if (!prefs(context).getBoolean(BOLUSES_REPAIRED, false)) return
-        fun fill(records: String, others: Boolean) = feed(context).callAttr("fill_boluses", storeFile(context).path, records, others, SentBoluses.json(context)).toInt()
+        fun fill(records: String, others: Boolean) = feed(context) { it.callAttr("fill_boluses", storeFile(context).path, records, others, SentBoluses.json(context)) }.toInt()
         onceOverBoluses(context, repo, pumpSid, BOLUSES_FILLED, last = { fill("[]", others = true) }) { fill(it, others = false) }
     }
 
@@ -399,7 +400,7 @@ object HarmonicData {
             newestChange = { repo.getLatestForTypesBefore(pumpSid, SettingsCapture.CHANGE_TYPE_IDS, Long.MAX_VALUE).first()?.seqId },
             read = readSettings,
             write = { details ->
-                val rows = feed(context).callAttr("record_settings", storeFile(context).path, pumpZone(), details)
+                val rows = feed(context) { it.callAttr("record_settings", storeFile(context).path, pumpZone(), details) }
                 Timber.i("HarmonicData: pump settings, %s profiles", rows)
                 wrote()
             },
@@ -424,7 +425,7 @@ object HarmonicData {
         val (readings, nextMark) = Glucose.after(context, markPrefs.getLong(GLUCOSE_MARK, 0))
         if (readings.isNotEmpty()) {
             val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL).put("moment", it.timeMs / 1000) })
-            if (feed(context).callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString(), zones(context)).toInt() > 0) wrote()
+            if (feed(context) { it.callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString(), zones(context)) }.toInt() > 0) wrote()
         }
         // Also with nothing to hand over: a mark past every reading starts over while the phone's store is still empty.
         markPrefs.edit().putLong(GLUCOSE_MARK, nextMark).apply()
@@ -437,7 +438,7 @@ object HarmonicData {
      */
     private fun forgetDexcomReadings(context: Context) {
         val times = JSONArray(Glucose.feed(context).since(0).map { wallClock(it.timeMs) })
-        val forgotten = feed(context).callAttr("forget_glucose", storeFile(context).path, times.toString())
+        val forgotten = feed(context) { it.callAttr("forget_glucose", storeFile(context).path, times.toString()) }
         Timber.i("HarmonicData: forgot %s Dexcom readings stored beside the pump's", forgotten)
         if (forgotten.toInt() > 0) wrote()
         markPrefs(context).edit().remove(GLUCOSE_MARK).apply() // first: were the app to stop between the two, this runs again
@@ -474,7 +475,8 @@ object HarmonicData {
     private fun report(result: PyObject) =
         Report(result.callAttr("text").toString(), result["ok"]!!.toBoolean())
 
-    private fun feed(context: Context) = python(context).getModule("harmonic_data.feed")
+    /** One of the engine's writes to the store (`harmonic_data/feed.py`). */
+    private fun <T> feed(context: Context, write: (PyObject) -> T): T = ProcessorTime.feeding { write(python(context).getModule("harmonic_data.feed")) }
 
     private fun server(context: Context) = python(context).getModule("harmonic_data.server")
 

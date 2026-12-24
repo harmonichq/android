@@ -1,6 +1,6 @@
 # Moving the analysis from Python to Kotlin
 
-Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Piece 1 is built, in the pull request that brings this plan; nothing else is. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 and 2 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
 
 The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 22 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
 
@@ -107,7 +107,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | # | Piece | Size | What changes in the app | Main files | Needs |
 | --- | --- | --- | --- | --- | --- |
 | 1 | One SQLite on the live history | S | Built. Nothing visible; the risk in section 4 goes | `StoreReads`, `rows.py`, `AdvisorHistory`, `TuningRounds`, `HarmonicData` | – |
-| 2 | Python's arithmetic in Kotlin, and the comparison tool | S, 300 | Nothing yet | new module, `settings.gradle`, test files | – |
+| 2 | Python's arithmetic in Kotlin, and the comparison tool | S, 300 | Built. Nothing visible; the log has the times of section 7 | `harmonic-analysis`, its tests, `saved_answers.py`, `Turns` | – |
 | 3 | Rows, settings and their history | M, 930 | Nothing yet | `analysis/rows` | 1, 2 |
 | 4 | Shared rules: insulin, meals, false lows, treated lows | M, 940 | Nothing yet | `analysis/rules` | 3 |
 | 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4 |
@@ -149,6 +149,18 @@ Pieces that share `answers.py`, `EngineOverview` or `EngineDay` can be built tog
 
 One tool runs Python and Kotlin on the same database, at the same moment, and compares every field the app reads.
 
+```bash
+./gradlew :harmonic-analysis:compareEngines -Pdatabase=<file> -PcutOff=-,2026-12-05 -Pdays=7
+```
+
+* `cutOff` lists days. The store is compared as it was when each one ended; `-` is the store as it is. A row changed since the cut-off keeps what it holds now.
+* `days` is how many days of Day to compare, back from the newest, or the dates themselves.
+* It names each field that differs and how often, never a value. It ends with an error when a field differs, when Kotlin fails, and when there was nothing to compare.
+* It reads the database only, and works on a copy that it deletes. Give it a copy of the phone's history, not the live file.
+* It needs Python 3.14 on this Mac, the version in the app.
+
+**Adding a piece.** The piece adds its answers, or the parts of one that it has so far, to `KOTLIN` in `CompareEngines.kt`. The tool then compares them, and so does a test, with Python's saved answers. The fields are listed in `app-fields.txt`. A test fails when the app reads a field that is not in the list.
+
 **Tolerance**
 
 | Field | Must be |
@@ -163,8 +175,15 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 
 **Histories**
 
-* **Made up, in the repo.** `made_up_history.py` already makes a history at real volume. It grows to cover clock changes, missing data, extended boluses, false lows, a setting change with its follow-up, and each phone fix. The Python answers are saved beside it, so the check outlives Python.
+* **Made up, in the repo.** `made_up_history.py` already makes a history at real volume. It grows to cover clock changes, missing data, extended boluses, false lows, a setting change with its follow-up, and each phone fix. The Python answers are saved beside it, so the check outlives Python. `made_up_cases.py` writes it and says which day has what. `./gradlew :harmonic-data:saveAnswers` saves it with Python's answers for three moments, in `harmonic-analysis/src/test/resources/saved`. A test fails when Python no longer gives the saved answers.
 * **Connor's own, on this Mac only.** It is compared at the latest day and at earlier cut-off days, so that one history gives many cases. The tool prints which fields differ and never prints values. Nothing from it is committed.
+
+**Not in the made-up history yet.** Each is added by the piece that first needs it:
+
+* a card that he snoozed or marked Done, and a trial that he ended, with its verdicts (pieces 14 and 17)
+* a carb ratio that is suggested to change (piece 13)
+* the findings for stacked corrections and for too much insulin at a meal (piece 9)
+* repeated and out-of-order events for the writers (pieces 19 and 20)
 
 **Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical.
 
@@ -196,9 +215,9 @@ These are not phone times. They show where the time goes: 5.3 of the 5.7 s in on
 
 **Before and after, on the phone:**
 
-* **Opening Insights.** The app shows kept answers at once and then refreshes them. The two times to compare are from the tap to the first cards, and from the tap to fresh answers. The app's log already has the waiting and working time of each calculation. Piece 2 adds the tap and the processor time to the same line.
+* **Opening Insights.** The app shows kept answers at once and then refreshes them. The two times to compare are from the tap to the first cards, and from the tap to fresh answers. The app's log has a line when each calculation ends, with its working time, its processor time and how long after the tap on its tab that was: `Harmonic engine: Insights ended after 9100 ms, 8700 ms of processor time, 9400 ms after the tap on Insights`. It also has a line for the first answer on screen after a tap, and for the first current one: `Harmonic engine: Insights on screen, older, 310 ms after the tap on Insights`. With no `older` line, the answers were there at the tap, or the first ones were already current.
 * **Same conditions.** Use the same phone, a release build compiled as `AGENTS.md` says, the same history, and kept answers cleared. Take the middle of five runs. A test phone or emulator with the made-up history gives the repeatable figure.
-* **Battery.** Android's battery percentage for one app is too coarse to credit to this change. Measure the app's processor seconds per day, split into feed, analysis and the rest, over three ordinary days before and three after. Android's battery page is a cross-check only.
+* **Battery.** Android's battery percentage for one app is too coarse to credit to this change. Measure the app's processor seconds per day, split into feed, analysis and the rest, over three ordinary days before and three after. After each five-minute sync the log has all three, counted since the app started: `HarmonicData: processor time since the app started: feed 5200 ms, analysis 81000 ms, the whole app 140000 ms`. The counts begin again when the app restarts, so add the last line of each run. Android's battery page is a cross-check only.
 
 No target is promised. A piece that is slower than Python does not ship.
 
