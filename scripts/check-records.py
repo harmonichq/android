@@ -199,7 +199,7 @@ def boluses(copy):
         if kind == 55:
             of["on_board"] = f32(cargo, 14)
         elif kind == 64:
-            of["carbs"] = u16(cargo, 14)
+            of["carbs"], of["asked"] = u16(cargo, 14), at
         elif kind == 65:
             of["options"] = cargo[12]
         else:
@@ -244,7 +244,7 @@ def checks(copy, reached_before):
     # 4 is a bolus sent over Bluetooth, the app's; the pump's own get a line apart, which has no known gap.
     # The app fills those in from the captures of the pump's settings, where they are certain.
     certain = settled(copy)
-    out.append(kind("app boluses with their settings", added(s for s in carbs if pump[s]["options"] == 4 and certain(stored[s]["t"])), settings))
+    out.append(kind("app boluses with their settings", added(s for s in carbs if pump[s]["options"] == 4 and certain(stored[s]["t"], pump[s]["at"] - pump[s]["asked"])), settings))
     out.append(kind("pump boluses with their settings", added(s for s in carbs if pump[s]["options"] != 4), settings))
 
     known = [s for s in whole if pump[s].get("on_board") is not None]
@@ -279,7 +279,8 @@ def checks(copy, reached_before):
 
 
 def settled(copy):
-    """Whether the pump's settings at a time are certain: the capture before it and the one after say the same. A meal
+    """Whether the pump's settings are certain for a bolus that ended at a time, so many seconds after it was asked
+    for: the capture before it was and the one after it ended say the same. A meal
     from before the first capture never gets any, nor one with a change between the two or the phone's clock
     put back there, and one since the last capture gets them at the next. A capture that names no real
     profile (#65) says nothing."""
@@ -291,10 +292,11 @@ def settled(copy):
     back = [tuple(str(_1970 + timedelta(seconds=since + offset)) for offset in (after, before))
             for (_, _, before), (since, _, after) in zip(copy.offsets, copy.offsets[1:]) if after < before]
 
-    def certain(t):
-        n = bisect.bisect_right(times, t)
-        return (0 < n < len(times) and captures[n - 1][1] == captures[n][1]
-                and not any(start <= times[n] and end >= times[n - 1] for start, end in back))
+    def certain(ended, seconds):
+        before = bisect.bisect_right(times, str(datetime.fromisoformat(ended) - timedelta(seconds=seconds))) - 1
+        after = bisect.bisect_right(times, ended)
+        return (0 <= before and after < len(times) and captures[before][1] == captures[after][1]
+                and not any(start <= times[after] and end >= times[before] for start, end in back))
     return certain
 
 

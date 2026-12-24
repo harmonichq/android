@@ -184,11 +184,12 @@ class CheckRecords(unittest.TestCase):
     def test_an_app_meal_whose_settings_are_not_certain_is_no_gap(self):
         a_change = "UPDATE profile_settings SET segments_json = 'changed' WHERE captured_at = (SELECT max(captured_at) FROM profile_settings)"
         no_capture_before = "DELETE FROM profile_settings WHERE captured_at = (SELECT min(captured_at) FROM profile_settings)"
-        for at, spoil in ((START + 5100, None), (START + 3000, no_capture_before), (START + 3000, a_change)):
-            with self.subTest(at=at, spoil=spoil), tempfile.TemporaryDirectory() as folder:
+        captured_while_it_ran = f"INSERT INTO profile_settings VALUES ('{wall(START + 2990)}', 1, 1, 'changed')"
+        for at, *spoils in ((START + 5100,), (START + 3000, no_capture_before), (START + 3000, a_change), (START + 3000, a_change, captured_while_it_ran)):
+            with self.subTest(at=at, spoils=spoils), tempfile.TemporaryDirectory() as folder:
                 self.phone = Phone(folder)
                 self.app_meal_without_its_carb_ratio(at)
-                if spoil:
+                for spoil in spoils:
                     self.phone.store.execute(spoil)
                 self.phone.check()
                 self.assertNotIn("NEW GAP", self.phone.line("app boluses with their settings"))
