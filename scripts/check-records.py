@@ -25,6 +25,7 @@ dose, carbs, glucose or time is in it.
 """
 
 import argparse
+import bisect
 import json
 import os
 import sqlite3
@@ -52,9 +53,7 @@ GLUCOSE_MARK = "shared_prefs/harmonic-glucose-mark.xml"
 # script has seen them in the carb log look like #318 for good.
 KNOWN = {
     "carbs from the watch": 318,
-    "app boluses with their settings": 323,
     "extended boluses, whole": 324,
-    "boluses with their on board": 325,
     "basal with a programmed rate": 327,
     "boluses Overview can file": 328,
     "app corrections marked as one": 330,
@@ -245,7 +244,9 @@ def checks(copy, reached_before):
     carbs = [s for s in whole if pump[s]["carbs"] > 0 and pump[s]["delivered"] > 0]
     settings = lambda s: None not in (stored[s]["carb_ratio"], stored[s]["isf"], stored[s]["target_bg"])
     # 4 is a bolus sent over Bluetooth, the app's; the pump's own get a line apart, which has no known gap.
-    out.append(kind("app boluses with their settings", added(s for s in carbs if pump[s]["options"] == 4), settings))
+    # The app fills those in from the captures of the pump's settings, where they are certain.
+    certain = settled(copy)
+    out.append(kind("app boluses with their settings", added(s for s in carbs if pump[s]["options"] == 4 and certain(stored[s]["t"])), settings))
     out.append(kind("pump boluses with their settings", added(s for s in carbs if pump[s]["options"] != 4), settings))
 
     known = [s for s in whole if pump[s].get("on_board") is not None]
@@ -274,6 +275,26 @@ def checks(copy, reached_before):
     out += the_rest(copy, at_its_time, synced)
     out += [gaps, stuck(copy)]
     return out, [id for id in watch if in_log(id) or id in reached_before]
+
+
+def settled(copy):
+    """Whether the pump's settings at a time are certain: the capture before it and the one after say the same. A meal
+    from before the first capture never gets any, nor one with a change between the two or the phone's clock
+    put back there, and one since the last capture gets them at the next. A capture that names no real
+    profile (#65) says nothing."""
+    captures = {}
+    for r in copy.rows("SELECT captured_at, idp, active_idp, segments_json FROM profile_settings ORDER BY captured_at, idp"):
+        captures.setdefault(r["captured_at"], []).append((r["idp"], r["active_idp"], r["segments_json"]))
+    captures = [(at, said) for at, said in captures.items() if any(idp == active for idp, active, _ in said)]
+    times = [at for at, _ in captures]
+    back = [tuple(str(_1970 + timedelta(seconds=since + offset)) for offset in (after, before))
+            for (_, _, before), (since, _, after) in zip(copy.offsets, copy.offsets[1:]) if after < before]
+
+    def certain(t):
+        n = bisect.bisect_right(times, t)
+        return (0 < n < len(times) and captures[n - 1][1] == captures[n][1]
+                and not any(start <= times[n] and end >= times[n - 1] for start, end in back))
+    return certain
 
 
 def requests(copy, pump, fetching):
