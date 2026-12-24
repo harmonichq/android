@@ -33,12 +33,14 @@ class FakeDay(state: DayState) : DayLink {
         months += month
     }
 
-    override fun answer(prompt: Prompt, answer: PromptAnswer) {
+    override suspend fun answer(prompt: Prompt, answer: PromptAnswer): Boolean {
+        if (!writes) return false
         answers += prompt to answer
         state = state.copy(prompts = state.prompts.map { if (it == prompt) it.copy(answer = answer.wire) else it })
+        return true
     }
 
-    /** Whether the carb log can be written. */
+    /** Whether the history can be written. */
     var writes = true
 
     override suspend fun changeCarbs(entry: CarbEntry, grams: Int) = log { if (it == entry) it.copy(grams = grams.toDouble()) else it }

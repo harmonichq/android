@@ -3,12 +3,14 @@ package com.harmonichq.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -63,6 +65,35 @@ class EngineInsightsTest {
         insights.snooze(basal)
         engine.writing.complete(Unit)
         assertEquals(1, engine.reads)
+        assertTrue(insights.queued())
+        assertEquals(basal, insights.unsaved?.subject)
+        insights.refresh()
+        assertNull(insights.unsaved)
+    }
+
+    @Test fun oneThatIsNotSavedLeavesTheOthersAsHeDecidedThem() {
+        val kept = Fake(current = true)
+        val saves = ArrayDeque<CompletableDeferred<Unit>>()
+        val engine = object : InsightsEngine by kept {
+            var refuses = true
+            override suspend fun saved() = Engine.Answer(this@EngineInsightsTest.kept, !refuses)
+            override suspend fun read() = awaitCancellation() // the engine's own answer never comes
+            override suspend fun decide(decision: Decision) = CompletableDeferred<Unit>().also(saves::add).await()
+        }
+        val insights = EngineInsights(engine, scope)
+        insights.snooze(basal)
+        insights.restore(basal)
+        assertTrue(insights.queued())
+        assertTrue(insights.isSaving)
+        saves[1].completeExceptionally(IllegalStateException("disk full"))
+        assertFalse("the snooze is still being saved", insights.queued())
+        assertEquals(basal, insights.unsaved?.subject)
+        saves[0].complete(Unit)
+        assertFalse("and is kept", insights.queued())
+        assertFalse(insights.isSaving)
+        insights.restore(basal)
+        assertNull(insights.unsaved)
+        saves[2].complete(Unit)
         assertTrue(insights.queued())
     }
 }

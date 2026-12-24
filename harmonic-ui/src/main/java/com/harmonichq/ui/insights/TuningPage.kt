@@ -219,10 +219,13 @@ fun SettingPage(setting: Setting, insights: InsightsLink, tuning: TuningLink, te
                 }
             }
             p.suggestion?.let { asked ->
-                Suggested(asked, { minute = here; snooze(asked) }, { minute = here; done(asked, insights, tuning) }, onLows = { pages.lows(here) })
+                Suggested(asked, { minute = here; snooze(asked) }, { minute = here; done(asked, insights, tuning) }, onLows = { pages.lows(here) }) { NotSaved(insights, asked, Modifier.padding(bottom = 12.dp)) }
             }
             p.watched?.let { Watched(it) { pages.change(it.trialId) } }
-            p.snoozed?.let { aside -> Snoozed(aside) { minute = here; restore(aside, insights, tuning) } }
+            p.snoozed?.let { aside ->
+                Snoozed(aside) { minute = here; restore(aside, insights, tuning) }
+                NotSaved(insights, aside, Modifier.padding(bottom = 12.dp))
+            }
             if (setting == Setting.CorrectionFactor) tuning.state.strongerWaits.forEach { (from, to) ->
                 Line {
                     Column {
@@ -317,9 +320,9 @@ private fun DrawScope.range(fill: Float, edge: Float, line: Boolean) {
 private fun DrawScope.dot() = drawCircle(ReadingDot, 2.5.dp.toPx())
 private fun DrawScope.ring() = drawCircle(EstimateLine, 4.dp.toPx(), style = Stroke(2.dp.toPx()))
 
-/** What is suggested, with Snooze and Done, and under it the lows of its hours, as a fact. */
+/** What is suggested, with Snooze and Done, [failed] when one was not saved, and under it the lows of its hours, as a fact. */
 @Composable
-private fun Suggested(s: SettingSuggestion, onSnooze: () -> Unit, onDone: () -> Unit, onLows: () -> Unit) {
+private fun Suggested(s: SettingSuggestion, onSnooze: () -> Unit, onDone: () -> Unit, onLows: () -> Unit, failed: @Composable () -> Unit) {
     Line(least = 60) {
         Column(Modifier.weight(1f)) {
             Text("Suggested", style = Small.copy(color = HarmonicColors.Primary))
@@ -330,6 +333,7 @@ private fun Suggested(s: SettingSuggestion, onSnooze: () -> Unit, onDone: () -> 
             PillButton("Done", onDone, kind = ButtonKind.Primary)
         }
     }
+    failed()
     val lows = s.lows ?: return
     val opens = lows.readings.isNotEmpty()
     Row(

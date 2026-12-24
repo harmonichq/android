@@ -110,6 +110,9 @@ internal class Asking(val detector: String, val prompts: List<Prompt>) {
     var index by mutableIntStateOf(0)
     var yes by mutableStateOf(false)
     var grams by mutableStateOf("")
+    var writing by mutableStateOf(false)
+    /** What could not be done, or null. */
+    var failed by mutableStateOf<String?>(null)
     val prompt: Prompt get() = prompts[index]
 }
 

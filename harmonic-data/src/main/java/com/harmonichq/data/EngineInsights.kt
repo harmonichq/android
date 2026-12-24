@@ -1,6 +1,10 @@
 package com.harmonichq.data
 
 import android.content.Context
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.harmonichq.ui.insights.Acknowledgment
 import com.harmonichq.ui.insights.Candidate
 import com.harmonichq.ui.insights.InsightsAnswers
@@ -61,8 +65,8 @@ internal class PhoneInsightsEngine(private val context: Context) : InsightsEngin
  *
  * Each decision is saved in the history ([StoreWriter][com.harmonichq.data.store.StoreWriter]), which keeps the rules.
  * It shows in [answers] at once, as the history will have it, then Insights reads again.
- * A refused one (its card changed since it was drawn) saves nothing, and the read
- * after it draws the card as it is. One per process ([of]).
+ * One that was not saved (its card changed since it was drawn, or the history could not be written) is
+ * taken out of [answers] at once and is [unsaved], and the read after it draws the card as it is. One per process ([of]).
  */
 class EngineInsights internal constructor(
     private val engine: InsightsEngine,
@@ -70,12 +74,15 @@ class EngineInsights internal constructor(
 ) : InsightsLink {
     private val read = Held<InsightsJson.Read>(Turns.INSIGHTS)
     private var writesMade = 0
-    private var writesUnderWay = 0
+
+    /** What is being saved: [read] does not have it yet, and [answers] does. */
+    private var saving by mutableStateOf(emptyList<Change>())
+    private class Change(val subject: String, val shown: (InsightsAnswers) -> InsightsAnswers)
 
     private val asks = Asks(scope) {
         val since = HarmonicData.writes.value
         // A read a write crossed is from before it: the read the write asks for lands instead.
-        if (writesUnderWay > 0) return@Asks
+        if (saving.isNotEmpty()) return@Asks
         val made = writesMade
         val saved = engine.saved()
         if (writesMade != made) return@Asks
@@ -86,11 +93,19 @@ class EngineInsights internal constructor(
         read.land(Engine.Answer(answer, current = true), since)
     }
 
-    override val answers: InsightsAnswers? get() = read.value?.answers
+    override val answers: InsightsAnswers? by derivedStateOf { read.value?.let { saving.fold(it.answers) { answers, change -> change.shown(answers) } } }
+
+    override var unsaved: InsightsLink.Unsaved? by mutableStateOf(null)
+        private set
+
+    override val isSaving: Boolean get() = saving.isNotEmpty()
 
     override val updating: Boolean get() = !read.current
 
-    override fun refresh() = asks.ask()
+    override fun refresh() {
+        unsaved = null
+        asks.ask()
+    }
 
     override fun snooze(subject: String) {
         val token = read.value?.tokens?.get(subject) ?: return
@@ -108,36 +123,29 @@ class EngineInsights internal constructor(
         change(subject, Decision.Done(subject, token)) { it.copy(queued = false, acknowledgment = Acknowledgment("waiting")) }
     }
 
-    override fun endTrial(trialId: String) {
-        read.change { h ->
-            InsightsJson.Read(
-                h.answers.copy(changes = h.answers.changes.copy(activeId = null, activeKind = null, canFinishTrial = false)),
-                h.tokens,
-            )
-        }
-        send(Decision.EndWatched(trialId))
-    }
+    override fun endTrial(trialId: String) = send(Decision.EndWatched(trialId), Change(trialId) {
+        it.copy(changes = it.changes.copy(activeId = null, activeKind = null, canFinishTrial = false))
+    })
 
-    /** Shows [change] on the [subject]'s candidate at once, then sends the [decision]. */
-    private fun change(subject: String, decision: Decision, change: (Candidate) -> Candidate) {
-        read.change { h ->
-            val candidates = h.answers.guidance.candidates.map { if (it.subject == subject) change(it) else it }
-            InsightsJson.Read(h.answers.copy(guidance = h.answers.guidance.copy(candidates = candidates)), h.tokens)
-        }
-        send(decision)
-    }
+    /** Shows [change] on the [subject]'s candidate at once, and sends the [decision]. */
+    private fun change(subject: String, decision: Decision, change: (Candidate) -> Candidate) = send(decision, Change(subject) { a ->
+        a.copy(guidance = a.guidance.copy(candidates = a.guidance.candidates.map { if (it.subject == subject) change(it) else it }))
+    })
 
-    private fun send(decision: Decision) {
+    private fun send(decision: Decision, change: Change) {
         writesMade++
-        writesUnderWay++
+        unsaved = null
+        saving = saving + change
         scope.launch {
             try {
                 engine.decide(decision)
+                read.change { InsightsJson.Read(change.shown(it.answers), it.tokens) }
             } catch (e: Exception) {
                 // Its card changed since it was drawn, or the history could not be written.
                 Timber.w(e, "Harmonic engine: %s was not recorded", decision::class.java.simpleName)
+                unsaved = InsightsLink.Unsaved(change.subject)
             }
-            writesUnderWay--
+            saving = saving - change
             asks.ask()
         }
     }

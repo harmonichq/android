@@ -1,7 +1,9 @@
 package com.harmonichq.data.store
 
 import android.database.Cursor
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import android.os.Build
 import android.database.sqlite.SQLiteStatement
 import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Rows
@@ -124,11 +126,9 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase, pri
          * [written] is told of each write that changed the recorded data.
          */
         fun open(file: File, written: (Change) -> Unit = {}): StoreFile {
-            val flags = SQLiteDatabase.CREATE_IF_NECESSARY or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING or SQLiteDatabase.NO_LOCALIZED_COLLATORS
-            val db = SQLiteDatabase.openDatabase(file.path, null, flags) { Timber.e("The history file is damaged") }
+            val db = database(file)
             try {
                 db.setForeignKeyConstraintsEnabled(true)
-                db.execSQL("PRAGMA synchronous = FULL") // as Python has it: what was written outlives a dead battery
                 val store = StoreFile(db, written)
                 val tables = store.rows("SELECT name FROM sqlite_master WHERE type = 'table'").map { it[0] }
                 if (tables.isEmpty()) db.transaction { TABLES.split(";\n").forEach(db::execSQL); db.version = VERSION }
@@ -138,6 +138,17 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase, pri
                 db.close()
                 throw e
             }
+        }
+
+        /**
+         * What was written outlives a dead battery, as with Python. Android writes on one connection and runs a PRAGMA on another,
+         * so only opening the file with the setting reaches the one that writes. Android 8 cannot, and may lose the last writes then.
+         */
+        private fun database(file: File): SQLiteDatabase {
+            val flags = SQLiteDatabase.CREATE_IF_NECESSARY or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING or SQLiteDatabase.NO_LOCALIZED_COLLATORS
+            val damaged = DatabaseErrorHandler { Timber.e("The history file is damaged") }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return SQLiteDatabase.openDatabase(file.path, null, flags, damaged)
+            return SQLiteDatabase.openDatabase(file, SQLiteDatabase.OpenParams.Builder().addOpenFlags(flags).setErrorHandler(damaged).setSynchronousMode("FULL").build())
         }
 
         /** Whether two values are one in the history. A computed -0.0 is stored as 0, and to `==` on `Any` the two differ. */

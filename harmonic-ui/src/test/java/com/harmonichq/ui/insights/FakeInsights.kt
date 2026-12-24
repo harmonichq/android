@@ -15,17 +15,21 @@ class FakeInsights(answers: InsightsAnswers? = Made.patternFirst) : InsightsLink
     var refreshes = 0
     val writes = mutableListOf<String>()
 
-    override fun refresh() { refreshes++ }
+    /** Whether the history can be written. */
+    var saves = true
+    override var unsaved by mutableStateOf<InsightsLink.Unsaved?>(null)
+
+    override fun refresh() { refreshes++; unsaved = null }
     /** The engine's clock, for the decision time a snooze records. */
     var now = "2026-12-17 09:00:00"
 
     override fun snooze(subject: String) {
-        writes += "snooze $subject"
+        write("snooze", subject) || return
         set(subject) { it.copy(setAside = true, queued = false, decidedAt = now) }
     }
 
     override fun restore(subject: String) {
-        writes += "restore $subject"
+        write("restore", subject) || return
         set(subject) { it.copy(setAside = false, queued = true, decidedAt = null) }
     }
 
@@ -34,8 +38,14 @@ class FakeInsights(answers: InsightsAnswers? = Made.patternFirst) : InsightsLink
         val a = answers ?: return
         answers = a.copy(guidance = Guidance(a.guidance.candidates.map { if (it.subject == subject) change(it) else it }))
     }
-    override fun done(subject: String) { writes += "done $subject" }
-    override fun endTrial(trialId: String) { writes += "end $trialId" }
+    override fun done(subject: String) { write("done", subject) }
+    override fun endTrial(trialId: String) { write("end", trialId) }
+
+    private fun write(what: String, subject: String): Boolean {
+        writes += "$what $subject"
+        unsaved = if (saves) null else InsightsLink.Unsaved(subject)
+        return saves
+    }
 }
 
 /** The rounds' side of Tuning for tests: it serves what it is told and records every write. */

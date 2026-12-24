@@ -121,7 +121,6 @@ object HarmonicData {
             while (isActive) {
                 step("pump history") {
                     pumpSid()?.let { sid ->
-                        prefs(app).edit().putInt("pumpSid", sid).apply()
                         try {
                             val hasRecords = historyLogRepo.getLatest(sid).first() != null // first: it opens the file
                             val failedWrites = HistoryFile.failedWrites // before the state, which changes first

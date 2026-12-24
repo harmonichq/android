@@ -1,6 +1,8 @@
 package com.harmonichq.data.store
 
 import android.content.Context
+import android.database.DatabaseUtils
+import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -17,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.LocalDate
 
 /**
  * Kotlin's writer on Android itself, with the phone's SQLite and the app's Python: what `StoreWriterTest` holds it to on a Mac. Everything here
@@ -72,14 +75,28 @@ class StoreWriterDeviceTest {
             assertSame("$name, after Python's write", read(both[1]), read(both[0]))
             // The engine looks at the watched changes, and so works out what Insights is made of, and writes what it found.
             for (file in both) server.callAttr("follow", file.path)
-            // The moment each look saved something is the emulator's own clock, and the two are seconds apart.
+            // The moments of each look are the emulator's own clock, and the two are seconds apart.
+            val moment = Regex("\"(recorded_at|first_observed_at|captured_at)\": ?\"${LocalDate.now()} [^\"]*\"")
             fun looked(file: File) = read(file).also { tables ->
-                tables["follow_up_records"]?.let { t -> tables["follow_up_records"] = Table(t.sql, t.rows.mapTo(HashSet()) { it.dropLast(1) + (it.last() as String).replace(Regex("\"recorded_at\": ?\"[^\"]*\""), "\"recorded_at\":\"\"") }) }
+                tables["follow_up_records"]?.let { t -> tables["follow_up_records"] = Table(t.sql, t.rows.mapTo(HashSet()) { it.dropLast(1) + (it.last() as String).replace(moment, "\"$1\":\"\"") }) }
             }
             assertSame("$name, after Python's look", looked(both[1]), looked(both[0]))
             done += name
         }
         assertEquals(setOf("new", "long", "decided"), done)
+    }
+
+    /** Android writes on one connection and reads on others, each with its own setting. A transaction holds the one that writes. */
+    @Test
+    fun whatIsWrittenOutlivesADeadBattery() {
+        val file = File(folder, "synchronous.sqlite")
+        StoreFile.open(file).use { store ->
+            val setting = StoreFile::class.java.getDeclaredField("db").apply { isAccessible = true }.get(store).let { it as SQLiteDatabase }.run {
+                beginTransactionNonExclusive()
+                try { DatabaseUtils.longForQuery(this, "PRAGMA synchronous", null) } finally { endTransaction() }
+            }
+            assertEquals("FULL", 2, setting)
+        }
     }
 
     @Test

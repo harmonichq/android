@@ -74,8 +74,10 @@ import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.noAutofill
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.ConfirmDialog
+import com.harmonichq.ui.components.Failed
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
+import com.harmonichq.ui.components.NOT_SAVED
 import com.harmonichq.ui.now.AMOUNT
 import com.harmonichq.ui.now.AmountField
 import com.harmonichq.ui.now.banded
@@ -97,12 +99,13 @@ import java.time.temporal.TemporalAdjusters
 @Composable
 fun BoxScope.DayHost(screen: DayScreen, link: DayLink) {
     Picker(screen, link)
+    val scope = rememberCoroutineScope()
     val asking = screen.asking
     // The panel keeps what it showed while it slides away.
     val last = remember { arrayOfNulls<Asking>(1) }
     if (asking != null) last[0] = asking
     HarmonicPanel(visible = asking != null, title = null, onClose = { screen.asking = null }) {
-        last[0]?.let { Question(it, link.state.targetRange, onAnswer = { a -> answer(screen, link, it, a) }) }
+        last[0]?.let { Question(it, link.state.targetRange, onAnswer = { a -> scope.launch { answer(screen, link, it, a) } }) }
     }
     val changing = screen.changing
     val lastChanging = remember { arrayOfNulls<Changing>(1) }
@@ -138,7 +141,7 @@ private fun ColumnScope.LoggedCarbs(changing: Changing, link: DayLink, onDone: (
         )
     }
     // Its line is kept while it is empty, so that nothing moves under the finger.
-    changing.failed.orEmpty().let { Text(it, style = HarmonicType.Secondary.copy(color = HarmonicColors.Amber), modifier = Modifier.padding(top = 12.dp).align(Alignment.CenterHorizontally)) }
+    Failed(changing.failed.orEmpty())
     TextButton(onClick = { changing.confirming = true }, enabled = !changing.writing, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(48.dp)) {
         Text("Remove", style = HarmonicType.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.GlucoseLow))
     }
@@ -149,10 +152,17 @@ private fun ColumnScope.LoggedCarbs(changing: Changing, link: DayLink, onDone: (
     )
 }
 
-private fun answer(screen: DayScreen, link: DayLink, asking: Asking, answer: PromptAnswer) {
-    link.answer(asking.prompt, answer)
-    if (asking.index + 1 >= asking.prompts.size) {
-        screen.asking = null
+/** The question stays, with what he typed, until its answer is saved. */
+private suspend fun answer(screen: DayScreen, link: DayLink, asking: Asking, answer: PromptAnswer) {
+    if (asking.writing) return
+    asking.writing = true
+    asking.failed = null
+    val saved = link.answer(asking.prompt, answer)
+    asking.writing = false
+    if (!saved) {
+        asking.failed = NOT_SAVED
+    } else if (asking.index + 1 >= asking.prompts.size) {
+        if (screen.asking === asking) screen.asking = null
     } else {
         asking.index += 1
         asking.yes = false
@@ -356,7 +366,10 @@ private fun ColumnScope.Question(asking: Asking, range: TargetRange, onAnswer: (
                 modifier = Modifier.weight(1f).fillMaxHeight(), kind = ButtonKind.Primary,
             )
         }
-    } else {
+    }
+    // Its line is kept while it is empty, so that nothing moves under the finger.
+    Failed(asking.failed.orEmpty())
+    if (!asking.yes) {
         TextButton(onClick = { onAnswer(PromptAnswer.NotSure) }, modifier = Modifier.padding(top = 8.dp).fillMaxWidth().height(48.dp)) {
             Text("Not sure", style = HarmonicType.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Primary))
         }

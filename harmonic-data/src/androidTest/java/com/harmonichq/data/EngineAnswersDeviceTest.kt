@@ -113,7 +113,7 @@ class EngineAnswersDeviceTest {
 
         // A low's question answered with carbs: they are logged at the low, as the website does.
         val low = Prompt(Prompt.LOW, LocalDateTime.of(2024, 6, 30, 3, 0), 62.0, LocalDateTime.of(2024, 6, 30, 3, 0), "", null, 0.5, emptyList(), null)
-        main.runOnMainSync { day.answer(low, PromptAnswer.Carbs(15)) }
+        assertTrue(runBlocking(Dispatchers.Main) { day.answer(low, PromptAnswer.Carbs(15)) })
         val both = waitFor("the low's carbs") { day.state.days[june30]?.carbEntries?.takeIf { it.size == 2 } }
         assertEquals(listOf(low.anchorT to "low-prompt", at to "manual"), both.map { it.t to it.source })
         assertEquals(DayState(today = LocalDate.of(2024, 7, 2)).targetRange, onMain { day.state.targetRange })

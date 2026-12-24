@@ -31,9 +31,9 @@ interface DayLink {
     /**
      * Records his answer to [prompt], as the engine's `POST /api/prompts/answer` does. Recording
      * is a write to the phone's own store; once made, [prompt] carries [answer] in
-     * [DayState.prompts], or leaves it.
+     * [DayState.prompts], or leaves it. False when it could not be written.
      */
-    fun answer(prompt: Prompt, answer: PromptAnswer)
+    suspend fun answer(prompt: Prompt, answer: PromptAnswer): Boolean
 
     /** [entry] of the carb log was [grams]. False, with the log as it was, when that could not be written. */
     suspend fun changeCarbs(entry: CarbEntry, grams: Int): Boolean
@@ -46,7 +46,7 @@ interface DayLink {
         override val state = DayState(today = LocalDate.of(2026, 1, 1))
         override fun open(date: LocalDate) {}
         override fun month(month: YearMonth) {}
-        override fun answer(prompt: Prompt, answer: PromptAnswer) {}
+        override suspend fun answer(prompt: Prompt, answer: PromptAnswer) = false
         override suspend fun changeCarbs(entry: CarbEntry, grams: Int) = false
         override suspend fun removeCarbs(entry: CarbEntry) = false
     }
