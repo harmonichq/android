@@ -868,6 +868,22 @@ class FilledSettings(Folder):
         self.assertEqual(self.sync(store, self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"))["filled"], 1)
         self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
 
+    def test_one_missing_gets_filled_in_once_a_capture_put_right_makes_it_certain(self):
+        store = self.path("phone.sqlite")
+        meal = self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00")
+        self.capture(store, "2026-12-01 08:00:00")
+        with mock.patch.object(feed.captures, "repair"):
+            self.capture(store, "2026-12-01 09:15:00")
+            with contextlib.closing(sqlite3.connect(store)) as conn, conn:  # as the app's first day has it (#329)
+                conn.execute("UPDATE profile_settings SET active_idp = 2562 WHERE captured_at = '2026-12-01 09:15:00'")
+            self.capture(store, "2026-12-01 09:30:00", isf_at_0830=40)
+            self.sync(store, meal)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, None, 110.0, 6.0)])
+        self.capture(store, "2026-12-01 09:45:00", isf_at_0830=40)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
+        self.assertEqual(set(self.sync(store, meal).values()), {0})
+        self.assertEqual(rows(store, self.FILLED), [(604, 45.0, 110.0, 6.0)])
+
     IOB = "SELECT seq_num, round(pump_iob, 2) FROM bolus_events ORDER BY seq_num"
 
     def with_iob(self, bolus, end, start=None):
@@ -973,9 +989,9 @@ class FilledSettings(Folder):
     def test_a_capture_that_names_no_profile_the_pump_has_is_passed_over(self):
         store = self.path("phone.sqlite")
         self.capture(store, "2026-12-01 08:00:00")
-        self.capture(store, "2026-12-01 08:55:00", active=2562)  # as the app's first captures did (#65)
+        self.capture(store, "2026-12-01 08:55:00", active=7)
         self.sync(store, self.bolus(601, "2026-12-01 09:10:00", "2026-12-01 09:11:00"))
-        self.capture(store, "2026-12-01 09:20:00", active=2562)
+        self.capture(store, "2026-12-01 09:20:00", active=7)
         self.assertEqual(rows(store, self.SETTINGS), [(604, None, None, None)])
         self.capture(store, "2026-12-01 09:30:00")
         self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
@@ -1362,6 +1378,207 @@ class RealShapes(Folder):
         shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], path)
         cgm = json.loads(answers.day(path, "2024-06-30", saved=False))["answer"]["timeline"]["cgm"]
         self.assertEqual([{"t": "2024-06-30 08:00:00", "bg": None}], [c for c in cgm if c["bg"] is None])
+
+
+class AppBolusesOnOverview(Folder):
+    """How Overview counts a bolus sent from the app, whose size the pump says was changed, always (#328)."""
+
+    def store(self, *boluses):
+        """Three days of basal and readings, and each bolus as (options, override, food, correction, carbs)."""
+        path = os.path.join(tempfile.mkdtemp(dir=self.dir), "phone.sqlite")
+        records = [basal(n, f"2026-12-0{n} 00:00:00", 600) for n in (1, 2, 3)]
+        for n, (options, override, food, correction, carbs) in enumerate(boluses):
+            seq, wall, total = 100 + 10 * n, f"2026-12-02 {8 + n:02d}:00:00", food + correction
+            records += [
+                event("LidBolusRequestedMsg1", seq, wall, bolusId=seq, carbAmount=carbs, bg=0, iob=0.0, carbRatioRaw=0),
+                event("LidBolusRequestedMsg2", seq + 1, wall, bolusId=seq, optionsRaw=options, standardPercent=100, duration=0,
+                      isf=0, targetBg=0, userOverrideRaw=override, declinedCorrectionRaw=0, selectedIobRaw=0),
+                event("LidBolusRequestedMsg3", seq + 2, wall, bolusId=seq, foodBolusSize=food, correctionBolusSize=correction, totalBolusSize=total),
+                event("LidBolusCompleted", seq + 3, wall, bolusId=seq, completionStatusRaw=3, iob=0.0, insulinDelivered=total, insulinRequested=total)]
+        feed.record_pump_history(path, TZ, json.dumps(records))
+        feed.record_glucose(path, TZ, json.dumps([{"t": "2026-12-03 12:00:00", "mgdl": 120}]))
+        return path
+
+    def insulin(self, path):
+        """Overview's units over its 14 days, as (food, correction, override), and Standard's."""
+        served = json.loads(answers.overview(path))["answer"]["14"]["insulin"]
+        days = served["delivery_days"]
+        kinds = tuple(round(served["by_type"][k]["units"] * days, 6) for k in ("food", "correction", "override"))
+        return kinds, round(served["by_method"]["standard"]["units"] * days, 6)
+
+    def test_it_is_food_or_correction_as_on_day_and_standard(self):
+        path = self.store((4, 1, 4.0, 0.0, 30), (4, 1, 0.0, 1.5, 0), (4, 1, 3.0, 1.0, 25), (4, 0, 2.0, 0.0, 20))
+        self.assertEqual(((9.0, 2.5, 0.0), 11.5), self.insulin(path))
+        totals = json.loads(answers.day(path, "2026-12-02"))["answer"]["timeline"]["insulin_totals"]
+        self.assertEqual((9.0, 2.5), (totals["meal"], totals["correction"]))
+
+    def test_override_keeps_a_size_changed_on_the_pump(self):
+        path = self.store((0, 1, 4.0, 0.0, 30), (0, 0, 2.0, 0.0, 20), (4, 1, 1.0, 0.0, 10))
+        self.assertEqual(((3.0, 0.0, 4.0), 7.0), self.insulin(path))
+
+
+class FoodAndCorrection(Folder):
+    """The food and correction parts of a bolus sent from the app, which the pump records as all food or neither (#330)."""
+
+    PARTS = "SELECT seq_num, round(food_insulin, 4), correction_insulin FROM bolus_events ORDER BY seq_num"
+    capture, revision = FilledSettings.capture, FilledSettings.revision
+
+    def bolus(self, seq, asked, units, carbs=0, options=4, correction=0.0):
+        """A bolus's records. The pump's food part is the dose to its 32-bit rounding, not to the last digit."""
+        fields = dict(bolusId=seq)
+        return [
+            event("LidBolusRequestedMsg1", seq, asked, carbAmount=carbs, bg=0, iob=0.0, carbRatioRaw=0, **fields),
+            event("LidBolusRequestedMsg2", seq + 1, asked, optionsRaw=options, standardPercent=100, duration=0,
+                  isf=0, targetBg=0, userOverrideRaw=1, declinedCorrectionRaw=0, selectedIobRaw=0, **fields),
+            event("LidBolusRequestedMsg3", seq + 2, asked, foodBolusSize=units + 2e-7 - correction if carbs else 0.0, correctionBolusSize=correction, totalBolusSize=units, **fields),
+            event("LidBolusCompleted", seq + 3, asked[:-2] + "40", completionStatusRaw=3, iob=units, insulinDelivered=units, insulinRequested=units, **fields)]
+
+    def wrote(self, at, hundredths, carbs=0, worked=None, for_carbs=None, taken=None):
+        """What the app wrote down of a bolus, two seconds after it was asked for."""
+        return {"t": (pump_time(at) + EPOCH_2008 + 7 * HOUR + 2) * 1000, "hundredths": hundredths, "carbs": carbs,
+                "worked": worked, "forCarbs": for_carbs, "taken": taken}
+
+    def sync(self, store, boluses, sent=()):
+        return json.loads(feed.record_pump_history(store, TZ, json.dumps(sum(boluses, [])), "[]", json.dumps(sent)))
+
+    def test_it_has_the_parts_the_app_worked_out(self):
+        store = self.path("phone.sqlite")
+        boluses, sent = [], []
+        for n, (hundredths, carbs, worked, for_carbs, taken) in enumerate((
+                (400, 30, 400, 300, None),   # partly a correction
+                (250, 30, 250, 300, None),   # insulin on board took off from the food
+                (450, 30, 400, 300, None),   # changed to more: the parts are still those worked out
+                (120, 0, 120, 0, None),
+                (150, 0, 150, 0, -50),       # a pre-bolus, 0.50 U of it below the pump's target
+                (300, 30, 300, 300, 50),     # its Finish, that taken off and 0.50 U of correction
+        )):
+            at = f"2026-12-01 {9 + n:02d}:00:00"
+            boluses.append(self.bolus(601 + 10 * n, at, hundredths / 100, carbs))
+            sent.append(self.wrote(at, hundredths, carbs, worked, for_carbs, taken))
+        self.assertEqual(self.sync(store, boluses, sent)["filled"], 6)
+        settled = [(604, 3.0, 1.0), (614, 2.5, 0.0), (624, 3.0, 1.0), (634, 0.0, 1.2), (644, 0.5, 1.0), (654, 2.5, 0.5)]
+        self.assertEqual(rows(store, self.PARTS), settled)
+        with Store.open_readonly(store) as opened:
+            gaps = {b.seq_num: round(b.override_gap, 2) for b in opened.bolus_events() if b.override_gap}
+        self.assertEqual({k: v for k, v in gaps.items() if v}, {624: 0.5})
+        # Every sync hands the last day over again, and what the app wrote down stays known without it.
+        before = self.revision(store)
+        self.assertEqual(set(self.sync(store, boluses).values()), {0})
+        self.assertEqual((rows(store, self.PARTS), self.revision(store)), (settled, before))
+
+    def test_one_the_app_wrote_nothing_down_of_is_split_by_its_carb_ratio(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:00:00")
+        meal, correction = self.bolus(601, "2026-12-01 09:00:00", 6.0, 30), self.bolus(611, "2026-12-01 09:10:00", 1.0)
+        another = self.wrote("2026-12-01 09:00:00", 500, 30, 500, 400)
+        self.sync(store, [meal, correction], [another])
+        # Without a carb ratio, what the meal needed is not known.
+        self.assertEqual(rows(store, self.PARTS), [(604, 6.0, 0.0), (614, 0.0, 1.0)])
+        self.capture(store, "2026-12-01 09:30:00")
+        settled = [(604, 5.0, 1.0), (614, 0.0, 1.0)]
+        self.assertEqual(rows(store, self.PARTS), settled)
+        self.assertEqual(set(self.sync(store, [meal, correction]).values()), {0})
+        self.assertEqual(rows(store, self.PARTS), settled)
+
+    def test_one_the_pump_recorded_the_parts_of_keeps_them(self):
+        store = self.path("phone.sqlite")
+        self.sync(store, [self.bolus(601, "2026-12-01 09:00:00", 4.0, 30, correction=1.5), self.bolus(611, "2026-12-01 10:00:00", 4.0, 30, options=0)],
+                  [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300), self.wrote("2026-12-01 10:00:00", 400, 30, 400, 300)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 2.5, 1.5), (614, 4.0, 0.0)])
+
+    def test_one_whose_food_part_is_not_the_whole_dose_is_not_the_apps(self):
+        store = self.path("phone.sqlite")
+        raised = self.bolus(601, "2026-12-01 09:00:00", 3.0, 30)
+        raised[2]["totalBolusSize"] = raised[3]["insulinRequested"] = raised[3]["insulinDelivered"] = 4.0
+        self.sync(store, [raised], [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 3.0, 0.0)])
+
+    def test_what_is_written_down_after_it_is_stored_is_added(self):
+        store = self.path("phone.sqlite")
+        start = self.bolus(601, "2026-12-01 09:00:00", 1.5)
+        self.sync(store, [start], [self.wrote("2026-12-01 09:00:00", 150, 0, 150, 0)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 0.0, 1.5)])
+        self.sync(store, [start], [self.wrote("2026-12-01 09:00:00", 150, 0, 150, 0, -50)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 0.5, 1.0)])
+
+    def test_one_from_before_the_phone_changed_zone_is_found_by_its_moment(self):
+        store = self.path("phone.sqlite")
+        meal = [dict(r, moment=r["epochSec"], epochSec=r["epochSec"] + 3 * HOUR) for r in self.bolus(601, "2026-12-01 09:00:00", 4.0, 30)]
+        self.sync(store, [meal], [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 3.0, 1.0)])
+
+    def test_past_boluses_get_theirs_and_the_websites_too_until_their_records_come(self):
+        store = self.path("phone.sqlite")
+        known, websites = self.bolus(601, "2026-12-01 09:00:00", 4.0, 30), self.bolus(501, "2026-11-30 09:00:00", 1.5)
+        sent = [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300), self.wrote("2026-11-30 09:00:00", 150, 0, 150, 0, -50)]
+        with mock.patch.object(feed.parts, "fill", return_value=0):
+            self.sync(store, [known, websites])
+        self.assertEqual(rows(store, self.PARTS), [(504, 0.0, 0.0), (604, 4.0, 0.0)])
+
+        def fill(records, others):
+            return feed.fill_boluses(store, json.dumps(records), others, json.dumps(sent))
+        self.assertEqual((fill(known, False), fill([], True)), (1, 1))
+        self.assertEqual(rows(store, self.PARTS), [(504, 0.0, 1.5), (604, 3.0, 1.0)])
+        self.assertEqual((fill(known, False), fill([], True)), (0, 0))
+        self.sync(store, [websites], sent)
+        self.assertEqual(rows(store, self.PARTS), [(504, 0.5, 1.0), (604, 3.0, 1.0)])
+
+
+class WrongProfileNumbers(Folder):
+    """Captures whose active profile's number has the active segment's index in its high byte, as those of the
+    app's first day do (#65), put right, with the changes they made up (#329)."""
+
+    def captured(self, wrong=(), factors=((24, 45), (25, 45), (26, 45), (27, 40), (28, 40))):
+        """The synthetic history with a capture a day, a changed correction factor in the last two, those ``wrong``
+        numbered as the app's first day's were."""
+        path = os.path.join(tempfile.mkdtemp(dir=self.dir), "harmonic.sqlite")
+        shutil.copyfile(os.environ["HARMONIC_SYNTHETIC_DB"], path)
+        with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("DELETE FROM profile_settings")
+        for day, isf in factors:
+            self.capture(path, day, isf)
+        with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+            for day in wrong:
+                self.assertEqual(2, conn.execute("UPDATE profile_settings SET active_idp = 2562 WHERE date(captured_at) = ?", (f"2024-06-{day}",)).rowcount)
+        return path
+
+    def capture(self, path, day, isf=40):
+        with mock.patch.object(feed, "wall_clock_now", return_value=datetime(2024, 6, day, 8)):
+            feed.record_settings(path, TZ, settings_details(2, isf))
+
+    def changes(self, path):
+        """Each change Insights watches, by when: which setting, from what to what, and how it ended."""
+        json.loads(server.read(path))
+        with Store.open_readonly(path) as store:
+            return {(r["changed_at"], r["parameter"], r["before"], r["after"], r["ending"].get("kind"), r["ending"].get("effective_at"))
+                    for r in store.follow_up_records("trial")}, store.follow_up_frontier()["trial_id"]
+
+    def test_the_next_capture_puts_them_right_and_the_changes_with_them(self):
+        path, right = self.captured(wrong=(25, 26)), self.captured()
+        false, _ = self.changes(path)
+        self.assertEqual({"2024-06-25 08:00:00", "2024-06-27 08:00:00"}, {at for at, parameter, *_ in false if parameter == "profile"})
+        for store in (path, right):
+            self.capture(store, 29)
+        self.assertEqual(rows(right, "SELECT * FROM profile_settings ORDER BY 1, 2"), rows(path, "SELECT * FROM profile_settings ORDER BY 1, 2"))
+        changes, newest = self.changes(path)
+        self.assertIn(("2024-06-27 08:00:00", "isf", 45.0, 40.0, None, None), changes)
+        self.assertEqual((changes, newest), self.changes(right))
+
+    def test_a_change_undone_in_a_wrong_capture_is_known_as_undone(self):
+        factors = ((22, 45), (24, 40), (27, 45), (28, 45))
+        path = self.captured((27,), factors)
+        self.assertIn(("2024-06-24 08:00:00", "isf", 45.0, 40.0, "superseded", "2024-06-27 08:00:00"), self.changes(path)[0])
+        self.capture(path, 29, 45)
+        self.assertIn(("2024-06-24 08:00:00", "isf", 45.0, 40.0, "reverted", "2024-06-27 08:00:00"), self.changes(path)[0])
+
+    def test_a_number_that_names_no_profile_either_way_is_left(self):
+        path = self.captured()
+        with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+            conn.execute("UPDATE profile_settings SET active_idp = CASE date(captured_at) WHEN '2024-06-25' THEN 7 ELSE 2567 END "
+                         "WHERE date(captured_at) IN ('2024-06-25', '2024-06-26')")
+        self.capture(path, 29)
+        self.assertEqual([(2,), (7,), (2567,), (2,), (2,), (2,)],
+                         rows(path, "SELECT max(active_idp) FROM profile_settings GROUP BY captured_at ORDER BY captured_at"))
 
 
 class Server(Folder):

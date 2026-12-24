@@ -28,7 +28,7 @@ from ciq_autotune.settings import parse_pump_settings
 from ciq_autotune.store import Store, format_t, parse_t, wall_clock_now
 from ciq_autotune.tandemsource_map import events_to_rows
 
-from harmonic_data import filled, kept, lived
+from harmonic_data import captures, filled, kept, lived, parts
 
 # Seconds from 1970 to the pump's 2008-01-01 epoch.
 _TANDEM_EPOCH = 1199145600
@@ -150,6 +150,11 @@ def _asked(records: list) -> dict:
             for r in records if r["name"] == "LidBolusCompleted" and r["bolusId"] in requests}
 
 
+def _asked_at(records: list, asked: dict) -> dict:
+    """When each of ``asked`` was asked for, in Unix seconds: by its ``moment``, which holds after the phone changes zone."""
+    return {r["seqNum"]: r.get("moment", r["epochSec"]) - asked[r["seqNum"]].seconds for r in records if r["seqNum"] in asked}
+
+
 # The phone's readings (Dexcom's, or the pump's own as they arrived) are stored as this kind;
 # those of the pump's history are "EGV", as on the website.
 DEXCOM = "Dexcom"
@@ -194,7 +199,7 @@ def _delete_dexcom_at(store: Store, times) -> int:
     return _delete_dexcom(store, f"t IN ({', '.join('?' * len(times))})", tuple(times))
 
 
-def record_pump_history(store_path: str, tz: str, records_json: str, zones_json: str = "[]") -> str:
+def record_pump_history(store_path: str, tz: str, records_json: str, zones_json: str = "[]", sent_json: str = "[]") -> str:
     """Write pump history records into the store. Returns how many rows per table were new
     or different, as JSON, the phone readings removed counted under "cgm": none when nothing changed.
 
@@ -207,7 +212,8 @@ def record_pump_history(store_path: str, tz: str, records_json: str, zones_json:
     phone's offsets from UTC, ``[[since, seconds], ...]`` up to now. Rows changed there count as "lived".
 
     A bolus the pump recorded no settings on gets its profile's (``filled.py``, #323), counted as "filled",
-    and the insulin on board from the pump's other records of it (#325)."""
+    and the insulin on board from the pump's other records of it (#325). ``sent_json`` is what the app wrote
+    down of the boluses it sent, for their food and correction parts (``parts.py``, #330), counted likewise."""
     records = json.loads(records_json)
     rows = pump_rows(records, tz)
     asked = _asked(records)
@@ -222,12 +228,13 @@ def record_pump_history(store_path: str, tz: str, records_json: str, zones_json:
 
     with _feeding(store_path) as store:
         filled.restore(store, rows["bolus"], asked)
+        parts.restore(store, rows["bolus"])
         written = {table: getattr(store, upsert)(rows[table]) for table, upsert in _UPSERTS}
         written["cgm"] += _delete_dexcom(store, _pumps_own("cgm_readings.t"))
         changed = lived.write(store, json.loads(zones_json), keep)
         if changed:
             written["lived"] = changed
-        settled = filled.fill(store, asked)
+        settled = filled.fill(store, asked) + parts.fill(store, _asked_at(records, asked), json.loads(sent_json))
         if settled:
             written["filled"] = settled
     return json.dumps(written)
@@ -249,11 +256,14 @@ def repair_boluses(store_path: str, tz: str, records_json: str) -> int:
         return store.upsert_bolus(r for r in boluses if r["seq_num"] in whole & lost)
 
 
-def fill_boluses(store_path: str, records_json: str, others: bool = False) -> int:
-    """Fill in the settings and insulin on board of boluses stored without, given their pump records;
-    returns how many changed. ``others``: also those the phone has no records of, which came from the website (``filled.py``)."""
+def fill_boluses(store_path: str, records_json: str, others: bool = False, sent_json: str = "[]") -> int:
+    """Fill in the settings, the insulin on board and the food and correction parts of boluses stored without,
+    given their pump records and what the app wrote down of those it sent; returns how many of these were filled in.
+    ``others``: also those the phone has no records of, which came from the website (``filled.py``, ``parts.py``)."""
+    records = json.loads(records_json)
+    asked = _asked(records)
     with _feeding(store_path) as store:
-        return filled.fill(store, _asked(json.loads(records_json)), others)
+        return filled.fill(store, asked, others) + parts.fill(store, _asked_at(records, asked), json.loads(sent_json), others)
 
 
 def record_glucose(store_path: str, tz: str, readings_json: str, zones_json: str = "[]") -> int:
@@ -302,14 +312,18 @@ def record_settings(store_path: str, tz: str, settings_json: str) -> int:
     its ``timeDependentSegments``) and ``controlIqSettings`` (the sleep schedules), in the
     pump's own units. It goes through the engine's own parser and capture write, exactly as
     a website fetch does, stamped now on the pump's wall clock after every earlier capture.
-    It can settle what the boluses since the capture before it were given under (``filled.py``).
+    It can settle what the boluses since the capture before it were given under (``filled.py``), and with
+    that their parts (``parts.py``).
+    Earlier captures that name the wrong active profile are put right with it (``captures.py``).
     """
     use_zone(tz)
     settings = parse_pump_settings(json.loads(settings_json))
     with _feeding(store_path) as store:
         captured_at = wall_clock_now(after=store.latest_server_stamp())
         rows = store.upsert_settings_snapshot(captured_at.strftime("%Y-%m-%d %H:%M:%S"), settings)
+        captures.repair(store)
         filled.fill(store, {})
+        parts.fill(store, {}, [])
         return rows
 
 

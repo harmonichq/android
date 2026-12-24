@@ -52,9 +52,6 @@ GLUCOSE_MARK = "shared_prefs/harmonic-glucose-mark.xml"
 # The gaps that have an issue, by the kind's name below.
 KNOWN = {
     "extended boluses, whole": 324,
-    "boluses Overview can file": 328,
-    "app corrections marked as one": 330,
-    "settings that name a real profile": 329,
 }
 
 _2008 = datetime(2008, 1, 1)
@@ -253,12 +250,13 @@ def checks(copy, reached_before):
     out.append(kind("extended boluses, whole", dict.fromkeys(extended), lambda s: (extended[s]["insulin"] or 0) >= (extended[s]["food_insulin"] or 0) + (extended[s]["correction_insulin"] or 0) - 0.05))
 
     given = [s for s in pump if s in stored and pump[s]["delivered"] > 0]
-    out.append(kind("boluses Overview can file", added(given), lambda s: stored[s]["bolus_options"] in (0, 1, 2, 3, 6)))
+    out.append(kind("boluses Overview can file", added(given), lambda s: stored[s]["bolus_options"] in (0, 1, 2, 3, 4, 6)))
 
-    # A pre-bolus has no carbs either, and is for food.
+    # A pre-bolus has no carbs either, and is for food. One he typed where the panel worked out none corrects nothing.
     starts = {r["id"] for r in copy.json_lines(PRE_BOLUSES) if r.get("kind") == "start"}
-    for_food = {int(f[8]) for id, f in copy.requests.items() if id in starts and f[8]}
-    corrections = [s for s in whole if pump[s]["options"] == 4 and not pump[s]["carbs"] and pump[s]["delivered"] > 0 and pump[s]["id"] not in for_food]
+    of_his_own = {r["bolusId"] for r in copy.json_lines(SUGGESTIONS) if r.get("what") == "panel" and r["offered"] == 0}
+    others = {int(f[8]) for id, f in copy.requests.items() if id in starts | of_his_own and f[8]}
+    corrections = [s for s in whole if pump[s]["options"] == 4 and not pump[s]["carbs"] and pump[s]["delivered"] > 0 and pump[s]["id"] not in others]
     out.append(kind("app corrections marked as one", added(corrections), lambda s: (stored[s]["correction_insulin"] or 0) > 0))
 
     gaps = holes(copy)

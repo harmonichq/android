@@ -74,6 +74,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import com.harmonichq.bolus.Quote
+import com.harmonichq.watch.WatchBolus
+import com.harmonichq.watch.WatchBolusKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -655,6 +658,9 @@ class HarmonicSuggestionsTest {
         assertEquals(400L, bolusesSent.single().totalVolume)
         until("withdrawn") { dose == null }
         assertEquals("Day calls the bolus Suggested by the dose he set", listOf(40), SuggestionRecord.delivered(app).map { it.second })
+        lines().single { it.optString("kind") == "delivered" }.let {
+            assertEquals("with what was suggested, so the change shows", listOf<Any>(30, 40, "watch", "w1"), listOf("hundredths", "asked", "from", "bolusId").map(it::get))
+        }
         assertNull(onWatch.suggestion); assertNull("paused while it runs", onWatch.forecast)
     }
 
@@ -685,6 +691,19 @@ class HarmonicSuggestionsTest {
         later(5); reading()
         asked { dismissSuggestion(bolus.id, bolus.run); dismissCarbs(needed.id, needed.run) }
         assertBothGone()
+    }
+
+    @Test fun `a bolus sent from the watch's panel is written down with its quote, as the phone's is`() {
+        val quote = Quote(carbs = 30, bloodSugar = 190, hundredths = 400, forCarbs = 300, forBloodSugar = 120, onBoard = -20, carbRatio = 10_000, target = 110, correctionFactor = 50)
+        fun line(hundredths: Int, offered: Int, correction: Boolean): JSONObject {
+            onWatch.sent(WatchBolus(WatchBolusKind.BOLUS, hundredths, offered, correction, quote, Answer("w1", Outcome.SENT)))
+            return lines().last()
+        }
+        line(450, 400, true).let {
+            assertEquals(listOf<Any>("panel", "bolus", "w1", "sent", 400, 450, true, "watch"), listOf("what", "kind", "bolusId", "firstOutcome", "offered", "typed", "correction", "from").map(it::get))
+            assertEquals(listOf(30, 300), listOf("carbs", "forCarbs").map(it.getJSONObject("quote")::get))
+        }
+        line(300, 300, false).let { assertEquals(listOf(300, JSONObject.NULL, false), listOf("offered", "typed", "correction").map(it::get)) }
     }
 
     @Test fun `carbs logged on the watch go in the carb log and answer Carbs needed`() {

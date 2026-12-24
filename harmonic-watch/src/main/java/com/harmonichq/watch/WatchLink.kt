@@ -89,7 +89,17 @@ class WatchLink(
                     PRE_BOLUS -> preBoluses?.sending(id, PreBoluses.Sending.Start(units, int(m["target"]) ?: return, int(m["belowTarget"]) ?: return))
                     FINISH -> preBoluses?.sending(id, PreBoluses.Sending.Finish(units, m["preBolusId"] as? String ?: return, carbs, int(m["preBolus"]) ?: return))
                 }
-                act(id, Outcome.NOT_SENT, answers = id) { it.bolus(id, sentAt, units, carbs) }
+                val kind = when (m["kind"]) {
+                    PRE_BOLUS -> WatchBolusKind.PRE_BOLUS
+                    FINISH -> WatchBolusKind.FINISH
+                    else -> WatchBolusKind.BOLUS
+                }
+                // None after a restart, or for a bolus of other carbs than were last asked about.
+                val from = quoted?.takeIf { it.kind == kind && it.quote.carbs == carbs }
+                act(id, Outcome.NOT_SENT, answers = id) { r ->
+                    val again = r.answered(id) != null
+                    r.bolus(id, sentAt, units, carbs).also { if (!again && from != null) advice?.sent(from.sentAs(units, it)) }
+                }
             }
             "endPreBolus" -> {
                 preBoluses?.end(m["preBolusId"] as? String ?: return)
@@ -130,6 +140,16 @@ class WatchLink(
             "posted" -> advice?.posted(m["run"] as? String ?: return)
         }
     }
+
+    /** The dose last worked out for the watch: [units], and [offUnits] with Correction off, null where it has no such switch. */
+    private class Quoted(val kind: WatchBolusKind, val quote: Quote, val units: Int, val offUnits: Int?) {
+        /** A size that is neither was changed from the one with the correction in it: the watch does not say. */
+        fun sentAs(hundredths: Int, answer: Answer): WatchBolus {
+            val off = hundredths != units && hundredths == offUnits
+            return WatchBolus(kind, hundredths, if (off) hundredths else units, !off, quote, answer)
+        }
+    }
+    @Volatile private var quoted: Quoted? = null
 
     /** Held through a request of each kind, so the same id sent twice at once is acted on once. */
     private val delivering = Mutex()
@@ -271,6 +291,7 @@ class WatchLink(
             val below = PreBoluses.belowTarget(q, target) ?: return
             answer += listOf("units" to q.hundredths + below, "carbs" to 0, "kind" to PRE_BOLUS, "target" to target, "belowTarget" to below)
             answer += madeOf(q, reading)
+            quoted = Quoted(WatchBolusKind.PRE_BOLUS, q, q.hundredths + below, null)
             return send(answer)
         }
         val q: Quote = quotes.quote(carbs, bloodSugar) ?: return
@@ -296,6 +317,7 @@ class WatchLink(
             if (bloodSugar < LOW_UNDER && more > 0) off["notTakenOff"] = more
             answer["off"] = off
         }
+        quoted = Quoted(if (waiting == null) WatchBolusKind.BOLUS else WatchBolusKind.FINISH, q, units, off.getValue("units") as Int)
         send(answer)
     }
 

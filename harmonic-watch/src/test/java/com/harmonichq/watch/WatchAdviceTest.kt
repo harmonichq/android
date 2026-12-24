@@ -112,6 +112,38 @@ class WatchAdviceTest {
         assertTrue(pump.boluses.isEmpty())
     }
 
+    @Test fun `a bolus from the watch's panel is written down once with the quote it came from`() {
+        fun bolus(id: String, units: Int, carbs: Int = 24) {
+            repeat(2) { handle("bolus", id, "units" to units, "carbs" to carbs) }
+            pump.finish()
+            handle("check", "c$id", "bolusId" to id)
+        }
+        bolus("b0", 300)
+        assertTrue("nothing was worked out for it", advice.boluses.isEmpty())
+        handle("quote", "q1", "carbs" to 24)
+        val (units, off) = last("quote").let { it["units"] as Int to (it["off"] as Map<*, *>)["units"] as Int }
+        bolus("b1", units); bolus("b2", off); bolus("b3", units + 50); bolus("b4", units, carbs = 30)
+        assertEquals(listOf(Triple(units, units, true), Triple(off, off, false), Triple(units + 50, units, true)),
+            advice.boluses.map { Triple(it.hundredths, it.offered, it.correction) })
+        assertEquals(setOf(24 to off), advice.boluses.map { it.quote.carbs to it.quote.forCarbs }.toSet())
+        assertEquals(listOf("b1", "b2", "b3"), advice.boluses.map { it.answer.id })
+        assertEquals(setOf(WatchBolusKind.BOLUS), advice.boluses.map { it.kind }.toSet())
+
+        handle("quote", "q2", "carbs" to 0, "kind" to "preBolus")
+        val start = last("quote")
+        handle("bolus", "p1", "units" to start["units"]!!, "carbs" to 0, "kind" to "preBolus", "target" to start["target"]!!, "belowTarget" to start["belowTarget"]!!)
+        assertEquals(WatchBolusKind.PRE_BOLUS to start["units"], advice.boluses.last().let { it.kind to it.offered })
+        pump.finish()
+        handle("check", "cp1", "bolusId" to "p1")
+
+        // Its Finish, with Correction off.
+        waiting = WaitingPreBolus("p1", nowMs, start["units"] as Int, 80, start["belowTarget"] as Int)
+        handle("quote", "q3", "carbs" to 24)
+        val finish = last("quote")["off"] as Map<*, *>
+        handle("bolus", "f1", "units" to finish["units"]!!, "carbs" to 24, "kind" to "finish", "preBolusId" to "p1", "preBolus" to finish["preBolus"]!!)
+        assertEquals(listOf<Any?>(WatchBolusKind.FINISH, finish["units"], false), advice.boluses.last().run { listOf(kind, offered, correction) })
+    }
+
     @Test fun `Deliver sends the suggestion once, however often it is asked`() {
         advice.suggestion = suggested()
         repeat(2) {
@@ -278,6 +310,8 @@ internal class FakeAdvice(private val requests: () -> BolusRequests) : WatchAdvi
     }
     override suspend fun dismissSuggestion(id: String, run: String?) { if (suggestion?.run { this.id == id || this.run == run } == true) suggestion = null }
     override suspend fun dismissCarbs(id: String, run: String?) { if (carbsNeeded?.run { this.id == id || this.run == run } == true) carbsNeeded = null }
+    val boluses = mutableListOf<WatchBolus>()
+    override fun sent(bolus: WatchBolus) { boluses += bolus }
     override suspend fun logged(carbs: LoggedCarbs) { logged += carbs }
     override fun posts(on: Boolean) { said += "posts $on" }
     override fun posted(run: String) { said += "posted $run" }

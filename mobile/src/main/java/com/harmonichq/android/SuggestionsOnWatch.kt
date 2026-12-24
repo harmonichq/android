@@ -3,12 +3,16 @@ package com.harmonichq.android
 import android.content.Context
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.LoggedCarbs
+import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.ui.now.Suggestion
 import com.harmonichq.watch.WatchAdvice
+import com.harmonichq.watch.WatchBolus
+import com.harmonichq.watch.WatchBolusKind
 import com.harmonichq.watch.WatchCarbsNeeded
 import com.harmonichq.watch.WatchCarbsOnBoard
 import com.harmonichq.watch.WatchForecast
 import com.harmonichq.watch.WatchSuggestion
+import timber.log.Timber
 import java.time.Instant
 import kotlin.math.roundToInt
 
@@ -40,6 +44,19 @@ internal class SuggestionsOnWatch(private val app: Context, private val carbLog:
 
     override suspend fun dismissSuggestion(id: String, run: String?) = HarmonicSuggestions.dismiss(app, id, run)
     override suspend fun dismissCarbs(id: String, run: String?) = HarmonicSuggestions.dismissCarbs(app, id, run)
+
+    /** As the phone's panel writes one down. A line not written is logged; the bolus was sent regardless. */
+    override fun sent(bolus: WatchBolus) {
+        val kind = when (bolus.kind) {
+            WatchBolusKind.BOLUS -> "bolus"
+            WatchBolusKind.PRE_BOLUS -> "pre-bolus"
+            WatchBolusKind.FINISH -> "finish"
+        }
+        runCatching {
+            val line = SentLine.of(System.currentTimeMillis(), kind, bolus.answer, bolus.offered, bolus.hundredths.takeIf { it != bolus.offered }, bolus.correction, bolus.quote)
+            SuggestionRecord.append(app, line.put("from", "watch"))
+        }.onFailure { Timber.e(it, "Harmonic: the watch's bolus was not recorded") }
+    }
 
     /** As the phone's Log carbs: they go in the carb log, and answer a Carbs needed that is up. */
     override suspend fun logged(carbs: LoggedCarbs) {

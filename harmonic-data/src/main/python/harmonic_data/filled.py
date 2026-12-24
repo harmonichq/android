@@ -32,8 +32,8 @@ _SETTINGS = ("isf", "target_bg", "carb_ratio")
 # A bolus with its request that carries none of the three. One without its request (#170) is not known to be such.
 _NONE_RECORDED = "bolus_options IS NOT NULL AND isf IS NULL AND target_bg IS NULL AND carb_ratio IS NULL"
 
-# The pump's ``bolus_options`` for a bolus sent to it over Bluetooth.
-_SENT = 4
+#: The pump's ``bolus_options`` for a bolus sent to it over Bluetooth.
+SENT = 4
 
 # A bolus is stored at its end. The longest took a little over 4 minutes from its request.
 _LONGEST = timedelta(minutes=10)
@@ -89,16 +89,18 @@ def fill(store, asked: dict, others: bool = False) -> int:
             if seq in asked:
                 if asked[seq].iob != iob:
                     put(seq, t, {"pump_iob": asked[seq].iob})
-            elif iob == 0 and asked_t is None and options == _SENT:
+            elif iob == 0 and asked_t is None and options == SENT:
                 # With no other record to ask, a zero may only mean that it was not written.
                 put(seq, t, {"pump_iob": None})
-        for seq, asked_t, seconds, t, carbs in store.conn.execute(
-                f"SELECT seq_num, asked_t, seconds, t, carbs FROM filled_settings JOIN (SELECT seq_num, t, carbs FROM bolus_events WHERE {_NONE_RECORDED}) "
-                "USING (seq_num)").fetchall():
+        # One with some of them too: a capture put right since (``captures.py``) can make the others certain.
+        for seq, asked_t, seconds, t, carbs, *held in store.conn.execute(
+                f"SELECT seq_num, asked_t, seconds, t, carbs, {', '.join(f'b.{s}' for s in _SETTINGS)} FROM filled_settings JOIN bolus_events b USING (seq_num) "
+                "WHERE b.isf IS NULL OR b.target_bg IS NULL OR b.carb_ratio IS NULL AND b.carbs > 0").fetchall():
             values = _in_force(store, parse_t(t), parse_t(asked_t) if asked_t else None, seconds)
             if not carbs:
                 values["carb_ratio"] = None  # as the engine has it for the pump's own
-            if any(values.values()):
+            values = {s: values[s] if had is None else had for s, had in zip(_SETTINGS, held)}
+            if list(values.values()) != held:
                 store.conn.execute("UPDATE filled_settings SET isf = :isf, target_bg = :target_bg, carb_ratio = :carb_ratio WHERE seq_num = :seq",
                                    {**values, "seq": seq})
                 put(seq, t, values)
@@ -135,7 +137,7 @@ def _around(store, asked: datetime, ended: datetime) -> list:
 
 def _capture(store, nearest: str, side: str, t: datetime):
     """The nearest capture on one side of ``t`` that says which profile was active. Those of the app's first
-    day name one the pump does not have (#65), and so say nothing."""
+    day name one the pump does not have (#65) until ``captures.py`` has put them right, and so say nothing."""
     rows = store.conn.execute(
         f"SELECT * FROM profile_settings WHERE captured_at = (SELECT {nearest}(captured_at) FROM profile_settings WHERE idp = active_idp AND captured_at {side} ?)",
         (format_t(t),)).fetchall()

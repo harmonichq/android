@@ -187,36 +187,13 @@ class ControlX2Now(
     }
 
     /**
-     * One line in the suggestions' record for a bolus sent from the panel (#123): the pump's first
-     * answer to it, the quote, the dose offered and typed, and Harmonic's whole answer as the compare
-     * step showed it. A line not written is logged; the bolus goes on regardless.
+     * One line in the suggestions' record for a bolus sent from the panel ([SentLine]), with Harmonic's whole answer
+     * as the compare step showed it. A line not written is logged; the bolus goes on regardless.
      */
     private fun kept(kind: String, compared: Compared, answer: Answer) = runCatching {
-        val q = compared.quote
         val h = compared.harmonic
-        keep(JSONObject().apply {
-            put("t", clockMs())
-            put("what", "panel")
-            put("kind", kind)
-            put("bolusId", answer.id)
-            put("firstOutcome", answer.outcome.wire)
-            put("offered", compared.offered)
-            put("typed", compared.typed ?: JSONObject.NULL)
-            // Off, the quote's forBloodSugar and onBoard are the amounts not used (#165).
-            put("correction", compared.correction)
-            put("quote", JSONObject().apply {
-                put("carbs", q.carbs)
-                put("bloodSugar", q.bloodSugar ?: JSONObject.NULL)
-                put("hundredths", q.hundredths)
-                put("forCarbs", q.forCarbs)
-                put("forBloodSugar", q.forBloodSugar)
-                put("onBoard", q.onBoard)
-                put("carbRatio", q.carbRatio)
-                put("target", q.target)
-                put("correctionFactor", q.correctionFactor)
-            })
-            put("harmonic", if (h == null) JSONObject.NULL else harmonicJson(h))
-        })
+        keep(SentLine.of(clockMs(), kind, answer, compared.offered, compared.typed, compared.correction, compared.quote)
+            .put("harmonic", if (h == null) JSONObject.NULL else harmonicJson(h)))
     }.onFailure { Timber.e(it, "Harmonic: the bolus's compare was not recorded") }
 
     /** Harmonic's whole answer for [shown], or why there was none; what was shown if it is no longer kept. */

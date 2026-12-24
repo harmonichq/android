@@ -207,7 +207,7 @@ class CheckRecords(unittest.TestCase):
             ("extended boluses, whole", 324, "UPDATE bolus_events SET standard_percent = 50, insulin = insulin, food_insulin = 6 WHERE carbs = 40"),
             ("boluses with their on board", None, "UPDATE bolus_events SET pump_iob = 0 WHERE carbs = 40"),
             ("programmed basal rates", None, "UPDATE basal_events SET profile_basal_rate = NULL WHERE seq_num = 1001"),
-            ("settings that name a real profile", 329, "UPDATE profile_settings SET active_idp = 2562"),
+            ("settings that name a real profile", None, "UPDATE profile_settings SET active_idp = 2562"),
             ("basal", None, "DELETE FROM basal_events WHERE seq_num = 1001"),
             ("site changes, suspends, modes", None, "DELETE FROM pump_events"),
             ("glucose from the pump", None, "UPDATE cgm_readings SET bg = 99 WHERE bg = 105"),
@@ -228,7 +228,10 @@ class CheckRecords(unittest.TestCase):
 
     def test_app_boluses_overview_cannot_file(self):
         self.phone.bolus(3, START + 3000, 25, options=4)
-        self.assertGap("boluses Overview can file", 328)
+        self.phone.check()
+        self.assertNotIn("NEW GAP", self.phone.line("boluses Overview can file"))
+        self.phone.bolus(4, START + 3500, 25, options=5)
+        self.assertGap("boluses Overview can file")
 
     def test_a_bolus_the_app_sent_that_is_not_in_the_pumps_history(self):
         self.phone.request("sent-2", "BOLUS", START + 2500, "SENT", "77")
@@ -281,6 +284,10 @@ class CheckRecords(unittest.TestCase):
         self.assertIn("NEW GAP", self.phone.line("app corrections marked as one"))
         self.phone.request("pre-1", "BOLUS", START + 2990, "SENT", "3")
         self.phone.lines(check_records.PRE_BOLUSES, [json.dumps({"kind": "start", "id": "pre-1", "t": 1})])
+        self.phone.check(known={})
+        self.assertNotIn("NEW GAP", self.phone.line("app corrections marked as one"))
+        self.phone.lines(check_records.PRE_BOLUSES, [])
+        self.phone.lines(check_records.SUGGESTIONS, [json.dumps({"what": "panel", "bolusId": "pre-1", "offered": 0, "typed": 300})])
         self.phone.check(known={})
         self.assertNotIn("NEW GAP", self.phone.line("app corrections marked as one"))
 

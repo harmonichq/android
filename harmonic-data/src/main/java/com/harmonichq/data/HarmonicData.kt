@@ -333,7 +333,7 @@ object HarmonicData {
     private suspend fun syncPumpHistory(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
         val prefs = prefs(context)
         val sync = PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.TYPE_IDS)) { window ->
-            val written = feed(context).callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context), withMoments = true), zones(context))
+            val written = feed(context).callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context), withMoments = true), zones(context), SentBoluses.json(context))
             Timber.i("HarmonicData: pump history %s", written)
             val rows = JSONObject(written.toString())
             if (rows.keys().asSequence().sumOf { rows.getInt(it) } > 0) wrote()
@@ -355,11 +355,12 @@ object HarmonicData {
 
     /**
      * Once: boluses the pump recorded no settings on (#323), stored before the app filled them in, get the
-     * profile's. A repair can bring such boluses back, so it goes first.
+     * profile's, and those sent from the app their food and correction parts (#330). A repair can bring such
+     * boluses back, so it goes first.
      */
     private suspend fun fillBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
         if (!prefs(context).getBoolean(BOLUSES_REPAIRED, false)) return
-        fun fill(records: String, others: Boolean) = feed(context).callAttr("fill_boluses", storeFile(context).path, records, others).toInt()
+        fun fill(records: String, others: Boolean) = feed(context).callAttr("fill_boluses", storeFile(context).path, records, others, SentBoluses.json(context)).toInt()
         onceOverBoluses(context, repo, pumpSid, BOLUSES_FILLED, last = { fill("[]", others = true) }) { fill(it, others = false) }
     }
 
@@ -375,7 +376,7 @@ object HarmonicData {
             Timber.i("HarmonicData: %s, %s boluses", done, changed)
             if (changed > 0) wrote()
         }
-        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window -> count(change(records(window, pumpClock(context)))) }.pass(0)
+        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window -> count(change(records(window, pumpClock(context), withMoments = true))) }.pass(0)
         // Still so: the log could have been lost while it was read.
         if (!pumpHistoryReady) return
         count(last())
@@ -445,7 +446,7 @@ object HarmonicData {
         prefs(context).edit().putBoolean(DEXCOM_APART, true).apply()
     }
 
-    /** [items] as the engine reads them. [withMoments], each also has when it was, for Day (`lived.py`, #181). */
+    /** [items] as the engine reads them. [withMoments], each also has when it was, for Day (`lived.py`, #181) and to know a bolus the phone sent (#330). */
     private fun records(items: List<HistoryLogItem>, clock: PumpClock, withMoments: Boolean = false): String {
         val logs = items.map { it.parse() }
         val moments = if (withMoments) PumpEvents.moments(logs, clock, Instant.now()) else emptyMap()
@@ -504,7 +505,7 @@ object HarmonicData {
     private const val MOVED_THROUGH_SEQ = "movedThroughSeq"
     private const val DEXCOM_APART = "dexcomApart"
     private const val BOLUSES_REPAIRED = "bolusesRepaired"
-    private const val BOLUSES_FILLED = "bolusesFilled"
+    private const val BOLUSES_FILLED = "bolusesFilledWithParts" // "bolusesFilled" was without them (#330)
 
     /** The engine has been handed what [Glucose.after] gave up to this mark. */
     private const val GLUCOSE_MARK = "glucoseMark"
