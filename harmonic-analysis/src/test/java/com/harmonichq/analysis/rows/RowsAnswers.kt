@@ -20,7 +20,7 @@ fun rowsAnswers(history: History): Map<String, Any?> {
         "snapshots" to snapshots.map { s ->
             listOf(
                 "${s.capturedAt}", s.activeProfile,
-                s.profiles.map { p -> listOf(p.number, p.segments.map { listOf(it.start, it.basalRate, it.correctionFactor, it.carbRatio, it.target) }) },
+                s.profiles.map { p -> listOf(p.number, p.name, p.insulinMinutes, p.carbEntry, p.maxBolus, p.segments.map { listOf(it.start, it.basalRate, it.correctionFactor, it.carbRatio, it.target) }) },
                 s.sleep.map { listOf(it.start, it.end, it.days) },
             )
         },
@@ -84,7 +84,7 @@ private fun basal(rows: List<BasalEvent>) = rows.map { listOf("${it.t}", it.deli
 private fun boluses(rows: List<BolusEvent>) = rows.map {
     listOf(
         "${it.t}", it.completion, it.units, it.requested, it.carbs, it.bg, it.overridden, it.extended, it.options, it.correctionUnits, it.foodUnits, it.onBoard,
-        it.immediatePercent, it.extendedMinutes, it.correctionFactor, it.carbRatio, it.number, it.overrideGap, it.automatic,
+        it.immediatePercent, it.extendedMinutes, it.correctionFactor, it.carbRatio, it.target, it.number, it.overrideGap, it.automatic,
     )
 }
 

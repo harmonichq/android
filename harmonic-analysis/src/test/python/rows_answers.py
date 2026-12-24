@@ -31,7 +31,7 @@ def _basal(rows) -> list:
 
 def _boluses(rows) -> list:
     return [[_t(b.t), b.completion, b.insulin, b.requested_insulin, b.carbs, b.bg, b.user_override, b.extended, b.bolus_options,
-             b.correction_insulin, b.food_insulin, b.pump_iob, b.standard_percent, b.extended_duration, b.isf, b.carb_ratio, b.seq_num,
+             b.correction_insulin, b.food_insulin, b.pump_iob, b.standard_percent, b.extended_duration, b.isf, b.carb_ratio, b.target_bg, b.seq_num,
              b.override_gap, b.is_automatic_bolus] for b in rows]
 
 
@@ -68,7 +68,7 @@ def answers(path: str) -> dict:
             "pump_events": _pump_events(store.pump_events()), "carb_entries": _carbs(store.list_carb_entries()),
             "prompt_responses": [[r["id"], r["detector"], r["anchor_t"], r["answer"], r["carb_entry_id"], r["answered_at"]] for r in store.prompt_responses()],
             "snapshots": [[_t(s.captured_at), s.settings.active_idp,
-                           [[p.idp, [[g.start_min, g.basal_rate, g.isf, g.carb_ratio, g.target_bg] for g in p.segments]] for p in s.settings.profiles],
+                           [[p.idp, p.name, p.dia_min, p.carb_entry, p.max_bolus, [[g.start_min, g.basal_rate, g.isf, g.carb_ratio, g.target_bg] for g in p.segments]] for p in s.settings.profiles],
                            [[w.start_min, w.end_min, list(w.active_days)] for w in s.settings.sleep_schedules]] for s in snapshots],
             "latest_reading_or_basal": _t(store.latest_cgm_or_basal_timestamp()), "latest_record": _t(store.latest_data_instant()),
             "reading_days": list(store.cgm_day_bounds()), "revision": store.recorded_data_revision(),

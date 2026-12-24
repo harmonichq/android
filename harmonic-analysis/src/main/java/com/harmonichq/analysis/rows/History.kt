@@ -24,11 +24,11 @@ class History(private val store: Rows) {
     private val everyBolus by lazy {
         store.rows(
             "SELECT t, completion, insulin, requested_insulin, carbs, bg, user_override, extended, bolus_options, correction_insulin, food_insulin, " +
-                "pump_iob, standard_percent, extended_duration, isf, carb_ratio, seq_num FROM bolus_events ORDER BY t, seq_num"
+                "pump_iob, standard_percent, extended_duration, isf, carb_ratio, target_bg, seq_num FROM bolus_events ORDER BY t, seq_num"
         ).map {
             BolusEvent(
                 it.time(0), it[1] as String?, it.number(2), it.number(3), it.number(4), it.number(5), it.whole(6), it.whole(7), it.whole(8),
-                it.number(9), it.number(10), it.number(11), it.whole(12), it.whole(13), it.number(14), it.number(15), it[16] as Long?,
+                it.number(9), it.number(10), it.number(11), it.whole(12), it.whole(13), it.number(14), it.number(15), it.number(16), it[17] as Long?,
             )
         }
     }
@@ -59,13 +59,16 @@ class History(private val store: Rows) {
         // Most captures repeat the one before, so each text is read once.
         val segments = HashMap<String, List<ProfileSegment>>()
         val sleep = HashMap<String, List<SleepSchedule>>()
-        store.rows("SELECT captured_at, active_idp, idp, segments_json, control_iq_json FROM profile_settings ORDER BY captured_at, idp")
+        store.rows("SELECT captured_at, active_idp, control_iq_json, idp, segments_json, name, dia_min, carb_entry, max_bolus FROM profile_settings ORDER BY captured_at, idp")
             .groupBy { it.text(0) }.map { (at, profiles) ->
                 Snapshot(
                     WallTime.parse(at),
                     profiles.last().whole(1)!!,
-                    profiles.map { Profile(it.whole(2)!!, segments.getOrPut(it.text(3)) { profileSegments(it.text(3)) }) },
-                    (profiles.first()[4] as String?).orEmpty().let { sleep.getOrPut(it) { sleepSchedules(it) } },
+                    profiles.map { row ->
+                        val held = segments.getOrPut(row.text(4)) { profileSegments(row.text(4)) }
+                        Profile(row.whole(3)!!, held, row[5] as String?, row.whole(6), (row.whole(7) ?: 0) != 0, row.number(8))
+                    },
+                    (profiles.first()[2] as String?).orEmpty().let { sleep.getOrPut(it) { sleepSchedules(it) } },
                 )
             }
     }

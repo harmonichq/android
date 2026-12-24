@@ -20,7 +20,16 @@ data class ProfileSegment(val start: Int, val basalRate: Double, val correctionF
 }
 
 /** One of the pump's profiles. [number] is the pump's own for it. */
-data class Profile(val number: Int, val segments: List<ProfileSegment>) {
+data class Profile(
+    val number: Int,
+    val segments: List<ProfileSegment>,
+    val name: String? = null,
+    /** How long the pump counts insulin as on board. */
+    val insulinMinutes: Int? = null,
+    /** Whether the pump asks for carbs, not units. */
+    val carbEntry: Boolean = false,
+    val maxBolus: Double? = null,
+) {
     fun schedule(parameter: Parameter): List<Programmed> = segments.map { Programmed(it.start, it[parameter]) }
 }
 

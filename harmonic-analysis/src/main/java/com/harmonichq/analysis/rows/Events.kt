@@ -35,6 +35,7 @@ data class BolusEvent(
     /** The settings that the pump worked this bolus out with. */
     val correctionFactor: Double? = null,
     val carbRatio: Double? = null,
+    val target: Double? = null,
     val number: Long? = null,
 ) {
     /** The size asked for less the size that the pump worked out. Not known for an extended bolus, whose parts do not add up. */

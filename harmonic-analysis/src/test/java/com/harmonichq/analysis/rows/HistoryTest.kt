@@ -6,7 +6,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 import kotlin.time.Duration.Companion.minutes
 
-/** What the reads make of rows that neither made-up history has. That they give Python's answers is [RowsComparisonTest]'s to show. */
+/** What the reads make of rows. [rowsAnswers] is for holding them to Python's answers on a whole history. */
 class HistoryTest {
     private fun at(clock: String) = WallTime.parse("2026-12-01 $clock")
 
@@ -25,6 +25,62 @@ class HistoryTest {
         for (text in listOf("", "2026-12-01", "2026-12-01T08:00:00", "2026-13-01 08:00:00", "2026-02-29 08:00:00", "2026-12-01 24:00:00", "2026-12-01 08:0x:00")) {
             assertThrows(text, Exception::class.java) { WallTime.parse(text) }
         }
+    }
+
+    /** No two values of a row are the same, so one read for another shows. */
+    @Test
+    fun everyColumnIsReadAsWhatItIs() {
+        val asked = ArrayList<String>()
+        fun one(columns: Map<String, Any?>) = History { sql, _ ->
+            asked += sql
+            listOf(sql.substringAfter("SELECT ").substringBefore(" FROM").split(", ").map { columns.getValue(it) })
+        }
+        val t = "2026-12-01 08:00:00"
+        val basal = mapOf("t" to t, "delivery_type" to "algorithmDelivery", "duration_mins" to 5.0, "basal_rate" to 0.7, "profile_basal_rate" to 0.6)
+        assertEquals(listOf(BasalEvent(at("08:00:00"), "algorithmDelivery", minutes = 5.0, rate = 0.7, programmed = 0.6)), one(basal).basal())
+        assertEquals(0.6, one(basal).programmedBasalBefore(at("09:00:00"))!!, 0.0)
+
+        val bolus = mapOf(
+            "t" to t, "completion" to "Completed", "insulin" to 4.0, "requested_insulin" to 4.5, "carbs" to 31.0, "bg" to 151.0, "user_override" to 1L, "extended" to 0L,
+            "bolus_options" to 2L, "correction_insulin" to 1.1, "food_insulin" to 3.2, "pump_iob" to 0.8, "standard_percent" to 60L, "extended_duration" to 90L,
+            "isf" to 35.0, "carb_ratio" to 9.0, "target_bg" to 110.0, "seq_num" to 501L,
+        )
+        assertEquals(
+            listOf(
+                BolusEvent(
+                    at("08:00:00"), completion = "Completed", units = 4.0, requested = 4.5, carbs = 31.0, bg = 151.0, overridden = 1, extended = 0, options = 2,
+                    correctionUnits = 1.1, foodUnits = 3.2, onBoard = 0.8, immediatePercent = 60, extendedMinutes = 90, correctionFactor = 35.0,
+                    carbRatio = 9.0, target = 110.0, number = 501,
+                )
+            ),
+            one(bolus).boluses(),
+        )
+
+        val carbs = mapOf("id" to 7L, "t" to t, "grams" to 15.0, "certainty" to "estimate", "source" to "low-prompt", "note" to "Juice", "created_at" to "2026-12-01 08:10:00")
+        assertEquals(listOf(CarbEntry(7, at("08:00:00"), 15.0, "estimate", "low-prompt", "Juice", at("08:10:00"))), one(carbs).carbEntries())
+        val answer = mapOf("id" to 8L, "detector" to "low", "anchor_t" to t, "answer" to "carbs", "carb_entry_id" to 7L, "answered_at" to "2026-12-01 08:10:00")
+        assertEquals(listOf(PromptResponse(8, "low", at("08:00:00"), "carbs", 7, at("08:10:00"))), one(answer).promptResponses)
+        assertEquals(42, one(mapOf("revision" to 42L)).revision())
+        assertEquals(at("08:00:00"), one(mapOf("max(t)" to t)).latestReadingOrBasal())
+        assertEquals(at("08:00:00").day..at("08:00:00").day + 1, one(mapOf("min(t)" to t, "max(t)" to "2026-12-02 01:00:00")).readingDays())
+    }
+
+    /** The active profile is the last row's, and the sleep schedules are the first row's. */
+    @Test
+    fun theRowsOfOneTimeAreOneSnapshot() {
+        val history = history("profile_settings" to listOf(
+            listOf("2026-12-01 08:00:00", 1L, "[[1380, 420, [0, 4]]]", 1L, "[[0, 0.65, 35, 9.0, 110], [480, 1, 30.0, 8, 120]]", "Day", 300L, 1L, 15.0),
+            listOf("2026-12-01 08:00:00", 2L, null, 2L, "[]", null, null, null, null),
+            listOf("2026-12-01 09:00:00", 2L, "", 2L, "[]", "Ill", 240L, 0L, 10.0),
+        ))
+        val day = Profile(1, listOf(ProfileSegment(0, 0.65, 35, 9.0, 110), ProfileSegment(480, 1.0, 30, 8.0, 120)), "Day", insulinMinutes = 300, carbEntry = true, maxBolus = 15.0)
+        assertEquals(
+            listOf(
+                Snapshot(at("08:00:00"), 2, listOf(day, Profile(2, emptyList())), listOf(SleepSchedule(1380, 420, listOf(0, 4)))),
+                Snapshot(at("09:00:00"), 2, listOf(Profile(2, emptyList(), "Ill", insulinMinutes = 240, maxBolus = 10.0))),
+            ),
+            history.snapshots,
+        )
     }
 
     /** The first with a value stands, and neither does where two values disagree. */

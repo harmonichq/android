@@ -109,16 +109,16 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 1 | One SQLite on the live history | S | Built. Nothing visible; the risk in section 4 goes | `StoreReads`, `rows.py`, `AdvisorHistory`, `TuningRounds`, `HarmonicData` | – |
 | 2 | Python's arithmetic in Kotlin, and the comparison tool | S, 300 | Built. Nothing visible; the log has the times of section 7 | `harmonic-analysis`, its tests, `saved_answers.py`, `Turns` | – |
 | 3 | Rows, settings and their history | M, 930 | Built. Nothing yet | `analysis/rows` | 1, 2 |
-| 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night | M, 940 | Nothing yet | `analysis/rules` | 3 |
-| 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Nothing yet | `analysis/estimates` | Insulin and carbs from 4a |
+| 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night, glucose at a time | M, 940 | Nothing yet | `analysis/rules` | 3 |
+| 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Nothing yet | `analysis/estimates` | 4a |
 | 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
-| 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 4a, and a day's insulin totals from 5 |
+| 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
 | 7 | Finding meals; Meal size | M, 870 | One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
 | 8 | The other detectors | M, 750 | Nothing yet | `analysis/detectors` | 4a |
-| 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 8 |
+| 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
 | 10 | Day's findings and questions, and filling past days | M, 680 | All of Day, and the badge | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
 | 11 | Basal analysis | L, 1,370 | Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
-| 12 | Carb ratio: which meals count | L, 1,840 | Nothing yet | `analysis/carbratio` | 4b |
+| 12 | Carb ratio: which meals count | L, 1,840 | Nothing yet | `analysis/carbratio` | 4b. It brings the rule for lows treated before they show, which 9 uses too |
 | 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Nothing yet | `analysis/carbratio` | 12 |
 | 14 | Patterns, and the order of suggestions | L, 1,550 | Nothing yet | `analysis/insights` | 9, 11, 13 |
 | 15 | Evidence behind each pattern | M, 920 | Nothing yet | `analysis/evidence` | 9, 14 |
@@ -130,16 +130,16 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
 | 22 | Remove Python | M, mostly deletion | A smaller app | build files, docs, tests | 21, and time in use |
 
-**What can run together.** The last column was checked on 2026-12-23 against what each part of the engine calls. Three lines of work share no rules:
+**What can run together.** The last column was checked on 2026-12-23 against what each part of the engine calls. Once 4a is there, three lines of work can go on side by side:
 
-* **Causes:** 4a, then 5, 6, 7 and 8 in any order, then 9 and 10.
+* **Causes:** 5, 7 and 8 in any order, 6 after 5, then 9 and 10.
 * **Settings:** 4b, then 11 and 12 side by side, then 13.
-* **Writers:** 19, then the carbs and answers of 20. This can start now.
+* **Writers:** 19, then the carbs and answers of 20. This needs only 3, so it can start now.
 
 They meet at 14 and 16, which can run side by side, as can 15 and 17 after them. Then 18 and 21. Three things differ from the first version of this plan:
 
 * **Day's questions moved from 8 to 10.** The app does not ask about a high that a low explains, and piece 9 works that out.
-* **The carb ratio (12) needs neither finding meals (7) nor basal (11).** It groups meals by rules of its own. What it shares with basal is now 4b.
+* **The carb ratio (12) needs neither finding meals (7) nor basal (11).** It groups meals by rules of its own. What it shares with basal is now 4a and 4b.
 * **Before-and-after comparisons (16) need 11 and 13 as well as 9.** They count nights as basal does, and meals as the carb ratio does.
 
 Piece 14 orders what 11 and 13 find. It can be built beside them on Python's answers and joined up when they land.
