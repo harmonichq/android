@@ -28,7 +28,7 @@ internal interface OverviewEngine {
  * The light pieces of all three windows (outcomes, glucose profile, Meal size, insulin) read
  * today, so every reading makes them older: they are computed only while Overview is open, or
  * when none are held. Each window's basal analysis, the costliest piece, is made once a day and
- * when a past day changes, after the light pieces and Day; the 90-day one only while Overview is
+ * when a past day changes, after the light pieces; the 90-day one only while Overview is
  * open. Each piece keeps its last answer until its new one lands, and [updating] says while any
  * is older than the store. One per process ([of]).
  */

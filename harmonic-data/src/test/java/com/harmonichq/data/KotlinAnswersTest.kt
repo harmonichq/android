@@ -2,11 +2,13 @@ package com.harmonichq.data
 
 import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.harmonichq.analysis.day.dayChart
+import com.harmonichq.analysis.day.dayFrame
 import com.harmonichq.analysis.day.dayPicker
+import com.harmonichq.analysis.day.dayShown
 import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.Rows
+import com.harmonichq.analysis.rows.WallTime
 import com.harmonichq.data.store.StoreFile
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -30,8 +32,8 @@ class KotlinAnswersTest {
     @Test
     fun dayIsAsPythonsWas() = ofEachStore { store, python ->
         val day = LocalDate.parse(python("status").getString("latest_data_day"))
-        val read = python("day")
-        assertSame(EngineJson.day(day, read), EngineJson.day(day, kotlin(dayChart(store, day.toEpochDay())).put("findings", read.getJSONArray("findings"))))
+        assertSame(EngineJson.day(day, python("day")), EngineJson.day(day, kotlin(dayShown(store, day.toEpochDay()))))
+        assertSame(EngineJson.frame(python("status")).prompts, EngineJson.frame(kotlin(dayFrame(store, WallTime.of(day.plusDays(1).atStartOfDay())))).prompts)
         val month = YearMonth.from(day)
         assertSame(EngineJson.navigator(python("navigator")), EngineJson.navigator(kotlin(dayPicker(store, month))))
     }

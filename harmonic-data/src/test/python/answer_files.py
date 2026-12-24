@@ -22,7 +22,7 @@ def main():
         if os.path.exists(leftover):
             os.remove(leftover)
     shutil.copyfile(source, store_path)
-    frame = json.loads(answers.status(store_path))["answer"]
+    frame = before_kotlin.status(store_path)
     latest = frame["latest_data_day"]
     files = {
         "overview.json": before_kotlin.overview(store_path),

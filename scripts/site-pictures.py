@@ -430,7 +430,7 @@ def main():
         sys.exit("DAY has to be a Sunday, as SUNDAY is")
     store = cut("overview", when(db, OVERVIEW))
     write_overview(before_kotlin.overview(store)["30"], answer(answers.basal(store, 30)))
-    asked = answer(answers.status(cut("low", when(db, LOW_ASKED))))["prompts"]
+    asked = before_kotlin.status(cut("low", when(db, LOW_ASKED)))["prompts"]
     write_day(day, before_kotlin.day(cut("day", day + timedelta(days=2)), str(day.date())), asked[-1])
     cases = []
     for name, record, says in INSIGHTS:

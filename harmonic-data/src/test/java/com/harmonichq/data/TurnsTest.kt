@@ -34,7 +34,6 @@ class TurnsTest {
         // Overview's light pieces are running when Insights opens and asks.
         val first = launch { Turns.take(Turns.OVERVIEW) { ran += "overview"; running.await() } }
         runCurrent()
-        launch { Turns.take(Turns.DAY_FRAME) { ran += "day" } }
         launch { Turns.take(Turns.basal(14)) { ran += "basal 14" } }
         launch { Turns.take(Turns.INSIGHTS) { ran += "insights" } }
         runCurrent()
@@ -42,8 +41,8 @@ class TurnsTest {
         running.complete(Unit)
         first.join()
         runCurrent()
-        // Insights jumps ahead of Day's frame and the basal analysis; the rest keep their turns.
-        assertEquals(listOf("overview", "insights", "day", "basal 14"), ran)
+        // Insights jumps ahead of the basal analysis.
+        assertEquals(listOf("overview", "insights", "basal 14"), ran)
     }
 
     private suspend fun insightsInThreeParts(ran: MutableList<String>, part: CompletableDeferred<Unit>) =
@@ -101,8 +100,8 @@ class TurnsTest {
         running.complete(Unit)
         first.join()
         assertNull(ninety.await())
-        Turns.take(Turns.DAY) { ran += "day" }
-        assertEquals(listOf("overview", "day"), ran)
+        Turns.take(Turns.INSIGHTS) { ran += "insights" }
+        assertEquals(listOf("overview", "insights"), ran)
     }
 
     @Test
