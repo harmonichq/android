@@ -454,10 +454,10 @@ class SuggestionsTest {
     @Test fun theSecondOfTwoBolusesCloseTogetherIsCounted() {
         val first = Bolus(now.minusSeconds(990), 0.3, pumpId = 76)
         val second = Bolus(now.minusSeconds(900), 6.0, pumpId = 77)
-        val eaten = priced.copy(glucose = (11 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) }, carbs = listOf(Carbs(now.minusSeconds(3600), 60.0)))
+        val eaten = priced.copy(glucose = (11 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) }, carbs = listOf(Carbs(now.minusSeconds(990), 10.0)))
         val behind = eaten.copy(boluses = listOf(first))
         val onBoard = CarbsOnBoard.of(eaten.copy(boluses = listOf(first, second)))!!
-        assertTrue("the second bolus changes them", CarbsOnBoard.of(behind)!! - onBoard > 1)
+        assertTrue("the second bolus changes them", CarbsOnBoard.of(behind)!! - onBoard > 0.5)
         val m = moment(lastBolus = LastBolus.Delivered(second), inputs = behind)
         fun assertBothCounted() {
             assertEquals(listOf(first, second), readWith!!.boluses)
@@ -698,6 +698,14 @@ class SuggestionsTest {
         assertColumn(1.5, -0.5, 0.5, comparing(lowest = 110.0, acting = 4.5, onBoard = 36.0, grams = 18))
     }
 
+    /** Fewer earlier carbs leave more of the insulin acting to come off: the figure is the same or smaller, never larger (#185). */
+    @Test fun fewerCarbsOnBoardNeverMakeTheFigureLarger() {
+        for (lowest in listOf(60.0, 110.0, 190.0)) for (acting in listOf(0.0, 1.5, 4.9)) for (grams in listOf(0, 18, 45)) {
+            val figures = (0..60).map { comparing(lowest, acting, onBoard = it.toDouble(), grams = grams).required }
+            assertEquals("$lowest, $acting, $grams", figures.sorted(), figures)
+        }
+    }
+
     /** With no food, every correction still acting comes off the next. */
     @Test fun stackedCorrectionsWithNoFoodAllComeOff() {
         assertColumn(0.5, 0.5, 1.5, comparing(lowest = 190.0, acting = 1.5, onBoard = 0.0, grams = 0))
@@ -758,7 +766,8 @@ class SuggestionsTest {
             glucose = (99 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) },
             carbs = listOf(Carbs(now.minusSeconds(30), 20.0)),
         )
-        val left = CarbsLeft(20.0, now.minusSeconds(60))
+        val left = CarbsLeft(CarbsOnBoard.of(eaten)!!, now.minusSeconds(60))
+        assertEquals(20.0, left.grams, 0.01)
         for (m in listOf(moment(busy = true, inputs = eaten), moment(preBolus = true, inputs = eaten))) {
             val s = Suggestions(carbsNeeded = { error("no forecast is asked for") }, workOut = { _, _, _ -> error("no forecast is asked for") })
             s.read(m)
@@ -771,7 +780,7 @@ class SuggestionsTest {
         assertNull(old.carbsLeft)
     }
 
-    /** With the rules themselves: the figures are the bolus rule's own, and 20 g eaten before the last level hour are still on board. */
+    /** With the rules themselves: the figures are the bolus rule's own, and 20 g just eaten are on board. */
     @Test fun theCompareStepsFiguresAreTheBolusRulesOwn() {
         val given = Bolus(now.minusSeconds(3600), 1.0)
         val level = priced.copy(
@@ -784,7 +793,7 @@ class SuggestionsTest {
         assertTrue(rule.bolusInsulinActing > 0)
         assertEquals("20 g need all that is acting", 0.0, answer.uncovered, 0.0)
         assertEquals(2.0 + (rule.lowest - 110) / 40, answer.required, 1e-9)
-        assertEquals(20.0, answer.carbsOnBoard!!, 0.0)
+        assertEquals(20.0, answer.carbsOnBoard!!, 0.01)
         assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING), Suggestions().compare(moment(inputs = level, onBoard = null), 18))
     }
 

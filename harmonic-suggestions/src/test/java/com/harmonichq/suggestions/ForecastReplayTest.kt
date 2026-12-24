@@ -17,7 +17,7 @@ import java.util.TreeMap
 /**
  * [CarbsRequired]'s and [ForecastSuggestion]'s answers over a store's history, for scoring against the readings that followed.
  * They are asked just after each reading in the store, open loop, one JSON line per reading: the grams
- * needed (`cGrams`, 0 for none), and the bolus and its figures, or why there is none. The pump's On board is its latest figure in the store, and is not known when that is over
+ * needed (`cGrams`, 0 for none), the carbs on board, and the bolus and its figures, or why there is none. The pump's On board is its latest figure in the store, and is not known when that is over
  * [ON_BOARD_GOOD_FOR] old, which most are: such a reading has Carbs needed and no bolus. It runs only when given a store, so the normal build never reads real data:
  *
  *   ./gradlew :harmonic-suggestions:test --tests '*ForecastReplayTest' \
@@ -80,8 +80,12 @@ class ForecastReplayTest {
             is CarbsAnswer.Needed -> {
                 o.addProperty("cGrams", carbs.grams)
                 o.addProperty("lowInMinutes", carbs.lowInMinutes)
+                o.addProperty("carbsOnBoard", carbs.carbsOnBoard)
             }
-            is CarbsAnswer.None -> o.addProperty("cGrams", 0)
+            is CarbsAnswer.None -> {
+                o.addProperty("cGrams", 0)
+                o.addProperty("carbsOnBoard", carbs.carbsOnBoard)
+            }
             is CarbsAnswer.NoAnswer -> {}
         }
         val figures = when (rule) {

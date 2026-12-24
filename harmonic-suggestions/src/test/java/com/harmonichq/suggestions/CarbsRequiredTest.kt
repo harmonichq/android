@@ -95,7 +95,7 @@ class CarbsRequiredTest {
     fun carbsEnteredWithABolusCountThroughTheLine() {
         val eaten = inputs(carbs = listOf(Carbs(ago(20), 10.0, CarbSource.WITH_BOLUS)))
         assertTrue(chart(eaten).lowest > chart(inputs()).lowest)
-        assertEquals(10.0, needed(eaten).carbsOnBoard, 0.0)
+        assertEquals(8.5, needed(eaten).carbsOnBoard, 0.1)
         assertEquals(Math.round((75 - chart(eaten).lowest) / 5).toInt(), needed(eaten).grams)
     }
 
@@ -103,16 +103,17 @@ class CarbsRequiredTest {
     @Test
     fun carbsLoggedOnTheirOwnChangeNoFigure() {
         val logged = needed(inputs(carbs = listOf(Carbs(ago(10), 20.0))))
-        assertEquals(20.0, logged.carbsOnBoard, 0.0)
-        assertEquals(needed().copy(carbsOnBoard = 20.0), logged)
+        assertEquals(19.1, logged.carbsOnBoard, 0.1)
+        assertEquals(needed().copy(carbsOnBoard = logged.carbsOnBoard), logged)
     }
 
     /** The Forecast page shows them whether or not carbs are needed. */
     @Test
     fun carbsOnBoardAreGivenWhenNoneAreNeeded() {
         val eaten = listOf(Carbs(ago(10), 20.0))
-        assertEquals(CarbsAnswer.None(20.0), CarbsRequired.at(inputs(readings(121.0, 120.0), carbs = eaten)))
-        assertEquals("the reading is too old", CarbsAnswer.None(20.0), CarbsRequired.at(inputs(carbs = eaten).copy(now = newest.plusSeconds(726))))
+        fun left(inputs: SuggestionInputs) = (CarbsRequired.at(inputs) as CarbsAnswer.None).carbsOnBoard
+        assertEquals(19.1, left(inputs(readings(121.0, 120.0), carbs = eaten)), 0.1)
+        assertEquals("the reading is too old", 16.6, left(inputs(carbs = eaten).copy(now = newest.plusSeconds(726))), 0.1)
     }
 
     // No Carbs needed.
