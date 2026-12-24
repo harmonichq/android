@@ -1367,14 +1367,14 @@ class WrongProfileNumbers(Folder):
     """Captures whose active profile's number has the active segment's index in its high byte, as those of the
     app's first day do (#65), put right, with the changes they made up (#329)."""
 
-    def captured(self, wrong=()):
+    def captured(self, wrong=(), factors=((24, 45), (25, 45), (26, 45), (27, 40), (28, 40))):
         """The synthetic history with a capture a day, a changed correction factor in the last two, those ``wrong``
         numbered as the app's first day's were."""
         path = os.path.join(tempfile.mkdtemp(dir=self.dir), "harmonic.sqlite")
         shutil.copyfile(os.environ["HARMONIC_SYNTHETIC_DB"], path)
         with contextlib.closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("DELETE FROM profile_settings")
-        for day, isf in ((24, 45), (25, 45), (26, 45), (27, 40), (28, 40)):
+        for day, isf in factors:
             self.capture(path, day, isf)
         with contextlib.closing(sqlite3.connect(path)) as conn, conn:
             for day in wrong:
@@ -1402,6 +1402,13 @@ class WrongProfileNumbers(Folder):
         changes, newest = self.changes(path)
         self.assertIn(("2024-06-27 08:00:00", "isf", 45.0, 40.0, None, None), changes)
         self.assertEqual((changes, newest), self.changes(right))
+
+    def test_a_change_undone_in_a_wrong_capture_is_known_as_undone(self):
+        factors = ((22, 45), (24, 40), (27, 45), (28, 45))
+        path = self.captured((27,), factors)
+        self.assertIn(("2024-06-24 08:00:00", "isf", 45.0, 40.0, "superseded", "2024-06-27 08:00:00"), self.changes(path)[0])
+        self.capture(path, 29, 45)
+        self.assertIn(("2024-06-24 08:00:00", "isf", 45.0, 40.0, "reverted", "2024-06-27 08:00:00"), self.changes(path)[0])
 
     def test_a_number_that_names_no_profile_either_way_is_left(self):
         path = self.captured()

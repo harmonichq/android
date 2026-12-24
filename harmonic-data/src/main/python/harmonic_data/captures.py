@@ -28,7 +28,7 @@ def repair(store) -> None:
         before = _changes(store)
         store.conn.execute(f"UPDATE profile_settings SET active_idp = active_idp & 255 WHERE {_WRONG}")
         after = _changes(store)
-        _forget(store, gone={at for at in before if at not in after}, other={at for at in before if at in after and before[at] != after[at]})
+        _forget(store, {at for at in before if before[at] != after.get(at)})
         store._advance_revision(recorded_data=True)
 
 
@@ -37,13 +37,13 @@ def _changes(store) -> dict:
     return {str(change.at): change.blocks for change in _pump_changes(store.settings_snapshots())}
 
 
-def _forget(store, gone: set, other: set) -> None:
-    """Removes the watched changes dated at either, one that never happened or was another change, and opens
-    again those that ended for one in ``gone``. The newest change is then for the engine to find again."""
+def _forget(store, untrue: set) -> None:
+    """Removes the watched changes dated at a time in ``untrue``, where nothing changed or something else did, and
+    opens again those that ended for one. The newest change is then for the engine to find again."""
     for record in store.follow_up_records("trial"):
-        if record["changed_at"] in gone | other:
+        if record["changed_at"] in untrue:
             store.conn.execute("DELETE FROM follow_up_records WHERE kind = 'trial' AND id = ?", (record["id"],))
             store.conn.execute("UPDATE follow_up_frontier SET trial_id = NULL, detected_at = NULL WHERE trial_id = ?", (record["id"],))
-        elif record["ending"].get("kind") in ("superseded", "reverted") and record["ending"].get("effective_at") in gone:
+        elif record["ending"].get("kind") in ("superseded", "reverted") and record["ending"].get("effective_at") in untrue:
             store.conn.execute("UPDATE follow_up_records SET record_json = ? WHERE kind = 'trial' AND id = ?",
                                (json.dumps({**record, "ending": store._follow_up_unavailable()}), record["id"]))

@@ -13,7 +13,7 @@ The engine compares each capture with the one before. It saw a switch to an unkn
 * **The number is put right only where it is certain.** The number is over 255, no profile in that capture has it, and one has its low byte.
 * **Each new capture looks for such captures and puts them right**, in one transaction with the changes. It is not a repair that runs once: a restored backup or a move from the website can bring them again. With none to repair it is one query.
 * **A kept change goes when the corrected captures no longer show it, or show another at that time.** The engine records the real one at its next look, with the time of the capture that first shows it.
-* **A change that ended because of one that never happened is opened again.** The engine then ends it by its own rule.
+* **A change that ended because of one that is removed is opened again.** The engine then ends it by its own rule.
 
 `harmonic_data/captures.py` does this.
 
