@@ -56,7 +56,7 @@ private const val FEWEST_TO_JOIN = 3
  * changed count for it. With [joinAgreeing], those before count too where they agree with enough of the nights since.
  */
 fun basalAnalysis(history: History, days: Int, joinAgreeing: Boolean): List<BasalHalfHour> {
-    val now = listOfNotNull(history.basal().lastOrNull()?.t, history.readings().lastOrNull()?.t).maxOrNull() ?: WallTime(0)
+    val now = history.lastReadingOrBasal() ?: WallTime(0)
     val from = now - days.days
     val end = now + 1.microseconds
     // A bolus of the day before can still be acting.

@@ -58,7 +58,7 @@ private fun cause(bolus: BolusEvent, ranHigh: Boolean): Cause {
 }
 
 /** Lows on fewer nights than this do not recur. */
-private const val RECURS = 2
+internal const val RECURS = 2
 
 private const val HALF_HOUR = 30
 private const val NIGHT_ENDS = 6 * 60

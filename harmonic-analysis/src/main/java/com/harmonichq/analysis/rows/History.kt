@@ -91,6 +91,9 @@ class History(private val store: Rows) {
         store.rows("SELECT profile_basal_rate FROM basal_events WHERE t < ? AND profile_basal_rate IS NOT NULL ORDER BY t DESC LIMIT 1", "$t")
             .firstOrNull()?.number(0)
 
+    /** The time of the last of [readings] or [basal], which is what suggestions take as now. Two sensors' readings side by side are one, so it can be a minute before [latestReadingOrBasal]. */
+    fun lastReadingOrBasal(): WallTime? = listOfNotNull(everyReading.lastOrNull()?.t, everyBasal.lastOrNull()?.t).maxOrNull()
+
     /** The time of the last reading or basal record, which is what the analysis takes as now. */
     fun latestReadingOrBasal(): WallTime? = latest("SELECT max(t) AS t FROM cgm_readings UNION ALL SELECT max(t) FROM basal_events")
 
