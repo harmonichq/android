@@ -125,7 +125,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 16 | Before-and-after comparisons | L, 1,130 | Nothing yet | `analysis/changes` | 9, 11, 13 |
 | 17 | Watched and past changes | L, 1,250 | Nothing yet | `analysis/changes` | 14, 16 |
 | 18 | Insights reads Kotlin's answers | S, 250 | Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
-| 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Nothing yet | new `StoreWriter`, `PumpHistorySync` | 3 |
+| 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Built. Nothing yet | new `data/store/StoreWriter` | 3 |
 | 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 17 for the decisions |
 | 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
 | 22 | Remove Python | M, mostly deletion | A smaller app | build files, docs, tests | 21, and time in use |
@@ -194,9 +194,14 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 * a card snoozed or marked Done, and a trial ended by hand, with its verdicts (pieces 14 and 17)
 * a carb ratio that is suggested to change (piece 13)
 * the findings for stacked corrections and for too much insulin at a meal (piece 9)
-* repeated and out-of-order events for the writers (pieces 19 and 20)
 
-**Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical.
+**Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical. Piece 19's check is `StoreWriterTest`: `feed_stories.py` writes down every table after each write that Python makes, and Kotlin repeats the writes.
+
+Kotlin's writer differs from Python's in three ways, all on purpose:
+
+* **Each write is one transaction.** Python takes a few, so a stop could leave the first of them. A stop now leaves the history as it was, and the next sync brings the same events again.
+* **It opens only a history the app's Python has brought up to date.** It refuses an older one, and leaves its rows as they are. Python opens and updates the app's own history until piece 21, so the switch meets no older one. Piece 21 must see to a history brought in from a file or the website.
+* **It refuses a figure that is not a number.** Python stores none in its place.
 
 **Known problems, copied as they are**
 
