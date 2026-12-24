@@ -14,8 +14,8 @@ import com.harmonichq.analysis.rules.without
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.microseconds
 
-/** What Insights is made of: all there is to suggest, the patterns behind it, and each thing found, in order. */
-class Insights(val suggestions: List<Suggestion>, val patterns: List<Pattern>, val findings: List<Finding>)
+/** What Insights is made of: all there is to suggest, the patterns behind it, and each thing found, in order. The patterns are counted in [episodes]. */
+class Insights(val suggestions: List<Suggestion>, val patterns: List<Pattern>, val findings: List<Finding>, internal val episodes: List<Episode>)
 
 /** The days that patterns are looked for in, and that the basal rates are measured over. */
 const val INSIGHTS_DAYS = 30
@@ -26,7 +26,7 @@ const val INSIGHTS_DAYS = 30
  * marked as done and waits for the pump.
  */
 fun insights(history: History, day: List<BasalHalfHour>, blocks: List<BlockRatio>, waiting: Set<Parameter>): Insights {
-    val now = history.lastReadingOrBasal() ?: return Insights(emptyList(), emptyList(), emptyList())
+    val now = history.lastReadingOrBasal() ?: return Insights(emptyList(), emptyList(), emptyList(), emptyList())
     val from = now - INSIGHTS_DAYS.days
     val end = now + 1.microseconds
     val readings = history.readings(from, end).without(falseLows(history.readings(), history.promptResponses))
@@ -50,5 +50,5 @@ internal fun insights(
     val patterns = patterns(counted, habits, blocks, ratioPriority)
     val suggestions = suggestions(day, basalPriority, blocks, ratioPriority, habits, patterns, snoozes, waiting)
     val asking = suggestions.filter { it.asks }.map { it.subject }.toSet()
-    return Insights(suggestions, patterns, findings(day, basalPriority, blocks, ratioPriority, counted, habits, patterns, asking))
+    return Insights(suggestions, patterns, findings(day, basalPriority, blocks, ratioPriority, counted, habits, patterns, asking), counted)
 }

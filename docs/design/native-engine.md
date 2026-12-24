@@ -126,7 +126,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 12 | Carb ratio: which meals count | L, 1,840 | Built. Nothing yet | `analysis/carbratio` | 4b |
 | 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Built. Nothing yet | `analysis/carbratio` | 12 |
 | 14 | Patterns, and the order of suggestions | L, 1,550 | Built. Nothing yet | `analysis/insights` | 9, 11, 13 |
-| 15 | Evidence behind each pattern | M, 920 | Nothing yet | `analysis/evidence` | 9, 14 |
+| 15 | Evidence behind each pattern | M, 920 | Built. Nothing yet | `analysis/evidence` | 9, 14 |
 | 16 | Before-and-after comparisons | L, 1,130 | Built. Nothing yet | `analysis/changes` | 12 |
 | 17 | Watched and past changes, and the part of the day of an old basal change | L, 1,250 | Built. Nothing yet | `analysis/changes` | 16 |
 | 18 | Insights reads Kotlin's answers | S, 250 | Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
@@ -224,12 +224,14 @@ Before and after an answer to one of Day's questions, Python also looks at the w
 * A site change that runs over midnight is an event on both days.
 * A rise in glucose in the first hour of a night's rest stays in the rest, though the engine's own description says that it is cut off. A reading with no value counts as a reading there.
 * Stacked corrections are judged by insulin on board, and it is counted in two ways. Day and Insights count only the boluses that are corrections, or partly so, and leave out those for food alone. The evidence behind a pattern counts every bolus. Both count the second correction itself, so nearly every pair passes.
-* Of several stacked corrections close together, Day and Insights judge only the last two, and do not put a low after an earlier pair down to it. The evidence behind a pattern judges every pair.
+* Of several stacked corrections close together, Day and Insights judge only the last two, and do not put a low after an earlier pair down to it. The evidence behind a pattern judges every pair, with every bolus counted as on board, but nothing the app reads shows that, so Kotlin does not.
 * Where stacked corrections are what brought on a low, they count from the first correction of that stretch, even one that is not of the pair. So they win over any cause that comes after it. The engine's own description says that they count from the second of the pair.
 * A low's rebound is cut into an episode of its own without stopping at the next meal, but whether the low was over-treated is judged with that stop.
 * A snoozed carb ratio comes straight back where the block that is to change runs past midnight.
 * A pattern with both a habit and a new carb ratio behind it asks for the one with the higher priority. The engine's own description says that the carb ratio wins where the two are too close to tell apart, but it is never given the ranges to tell that by.
 * A suggested carb ratio is rounded to 0.1 g, also from 10 g up, where the pump takes whole grams.
+* A low that was answered as not real counts for nothing, but its readings are still drawn in the evidence behind a pattern.
+* Python counts missed meals twice, once judged up to the next episode and once by all that follows. Where the two counts differ it has no evidence for them, and the whole of Insights fails. Kotlin draws them by the second count.
 * Times are kept as wall-clock times, so in the hour that repeats in autumn a later event can replace an earlier one. The phone corrects this for Day only.
 
 A new oddity found on the way gets an issue and a line here.

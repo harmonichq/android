@@ -53,9 +53,9 @@ def _judged(cgm, basal, boluses, isf) -> dict:
         none = found.rebound.peak is None
         return [_why(found.verdict), found.rebound.peak, _t(found.rebound.peak_t), None if none else _t(found.rebound.terminal)]
 
-    def stacked(some, every):
-        near, given, before = around(some[0].t, some[-1].t)
-        found = classify_correction_stacking(some, near, given, iob_boluses=before if every else None)
+    def stacked(some):
+        near, given, _ = around(some[0].t, some[-1].t)
+        found = classify_correction_stacking(some, near, given)
         return [_why(found), found.previous_seq_num, found.second_seq_num, _t(found.nadir_t) if found.matched else None]
 
     def explained(t):
@@ -72,8 +72,7 @@ def _judged(cgm, basal, boluses, isf) -> dict:
         "on_board": [on_board(low) for low in lows],
         "over_treated": [over_treated(low) for low in lows],
         "corrections": [b.seq_num for b in corrections],
-        "stacked": [stacked(one, False) for one in some],
-        "stacked_on_every_bolus": [stacked(one, True) for one in some],
+        "stacked": [stacked(one) for one in some],
         "explained": [explained(r.t) for r in cgm[::11]],
     }
 

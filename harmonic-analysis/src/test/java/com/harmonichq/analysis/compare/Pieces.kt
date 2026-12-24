@@ -11,6 +11,7 @@ import com.harmonichq.analysis.causes.causesAnswers
 import com.harmonichq.analysis.changes.changesAnswers
 import com.harmonichq.analysis.detectors.detectorsAnswers
 import com.harmonichq.analysis.estimates.estimatesAnswers
+import com.harmonichq.analysis.evidence.evidenceAnswers
 import com.harmonichq.analysis.insights.insightsAnswers
 import com.harmonichq.analysis.meals.mealsAnswers
 import com.harmonichq.analysis.rows.Database
@@ -38,6 +39,7 @@ val PIECES: List<Piece> = listOf(
     Piece("meals", near = { true }, ::mealsAnswers),
     Piece("causes", near = { true }) { causesAnswers(History(it)) },
     Piece("insights", work = ::insightsAnswers),
+    Piece("evidence", near = { true }, ::evidenceAnswers),
 )
 
 /** Compares each piece's answers with Python's, and [say]s where they differ: the place, never a value. */

@@ -93,11 +93,8 @@ class DetectorsTest {
     /** The second is on board in full when it lands, so what the first has left matters only with a very small second. */
     @Test
     fun insulinOnBoardHasTheSecondCorrectionInIt() {
-        fun judged(units: Double, given: List<BolusEvent>? = null) = listOf(correction(-60, 0.1), correction(0, units)).let {
-            stackedCorrections(it, glucose(100 to 60.0), emptyList(), given ?: it).silence
-        }
-        assertEquals(listOf(null, Silence.DID_NOT_HAPPEN), listOf(0.5, 0.4).map { judged(it) })
-        assertNull(judged(0.4, listOf(food(-30))))
+        fun judged(units: Double) = stackedCorrections(listOf(correction(-60, 0.1), correction(0, units)), glucose(100 to 60.0), emptyList()).silence
+        assertEquals(listOf(null, Silence.DID_NOT_HAPPEN), listOf(0.5, 0.4).map(::judged))
     }
 
     private fun low(minutes: Int = 0) = Low(CgmReading(at(minutes), 60.0), at(minutes), at(minutes))

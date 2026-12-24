@@ -37,9 +37,7 @@ private fun judged(readings: List<CgmReading>, basal: List<BasalEvent>, boluses:
     fun onBoard(low: Low) = around(low.nadir.t).run { correctionOnBoard(low, this.readings, this.basal, this.boluses) }.let { listOf(text(it.silence), text(it.correction?.t)) }
     fun overTreated(low: Low) = around(low.nadir.t).run { overTreatedLow(low, this.readings, this.boluses) }
         .let { listOf(text(it.silence), it.rebound?.peak?.bg, text(it.rebound?.peak?.t), if (it.rebound?.peak == null) null else text(it.rebound.end)) }
-    fun stacked(some: List<BolusEvent>, every: Boolean) = around(some.first().t, some.last().t).run {
-        if (every) stackedCorrections(some, this.readings, this.basal, this.boluses) else stackedCorrections(some, this.readings, this.basal)
-    }.let { listOf(text(it.silence), it.first?.number, it.second?.number, text(it.nadir?.t)) }
+    fun stacked(some: List<BolusEvent>) = around(some.first().t, some.last().t).run { stackedCorrections(some, this.readings, this.basal) }.let { listOf(text(it.silence), it.first?.number, it.second?.number, text(it.nadir?.t)) }
 
     val meals = meals(boluses)
     val lows = lows(readings)
@@ -51,8 +49,7 @@ private fun judged(readings: List<CgmReading>, basal: List<BasalEvent>, boluses:
         "on_board" to lows.map(::onBoard),
         "over_treated" to lows.map(::overTreated),
         "corrections" to corrections.map { it.number },
-        "stacked" to some.map { stacked(it, false) },
-        "stacked_on_every_bolus" to some.map { stacked(it, true) },
+        "stacked" to some.map(::stacked),
         "explained" to readings.filterIndexed { i, _ -> i % 11 == 0 }.map { reading -> around(reading.t).run { explained(reading.t, this.readings, this.basal) } },
     )
 }
