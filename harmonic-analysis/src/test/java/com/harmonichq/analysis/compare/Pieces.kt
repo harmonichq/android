@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
+import com.harmonichq.analysis.estimates.estimatesAnswers
 import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.rowsAnswers
@@ -14,15 +15,16 @@ import java.sql.DriverManager
 
 /**
  * What a part of the analysis makes of a history: a part that no answer the app reads shows by itself. Python's half is
- * `<name>_answers.py`. All that it gives is compared, and must be identical, or [near]: its numbers can then differ in their last digits, as the
- * maths libraries of the two do.
+ * `<name>_answers.py`. All that it gives is compared, and must be identical, but at the places that are
+ * [near]: numbers can differ there in their last digits, as the maths libraries of the two do.
  */
-class Piece(val name: String, val near: Boolean = false, val work: (Rows) -> Map<String, Any?>)
+class Piece(val name: String, val near: (place: String) -> Boolean = { false }, val work: (Rows) -> Map<String, Any?>)
 
 /** The same as `PIECES` in `engine_answers.py`. */
 val PIECES: List<Piece> = listOf(
     Piece("rows") { rowsAnswers(History(it)) },
-    Piece("rules", near = true) { rulesAnswers(History(it)) },
+    Piece("rules", near = { true }) { rulesAnswers(History(it)) },
+    Piece("estimates", near = { it == "estimates.lows[][]" }) { estimatesAnswers(History(it)) },
 )
 
 /** Compares each piece's answers with Python's, and [say]s where they differ: the place, never a value. */
@@ -56,7 +58,7 @@ private fun java.sql.Connection.rows() = Rows { sql, args ->
     }
 }
 
-private class PieceComparison(private val near: Boolean) {
+private class PieceComparison(private val near: (place: String) -> Boolean) {
     val differences = sortedMapOf<String, Int>()
     var values = 0
         private set
@@ -71,7 +73,7 @@ private class PieceComparison(private val near: Boolean) {
                 if (kotlin.size != python.size()) note("$place (how many)") else kotlin.forEachIndexed { i, one -> walk("$place[]", python[i], one) }
             else -> {
                 values++
-                if (!same(python, kotlin)) note(place)
+                if (!same(python, kotlin, near(place))) note(place)
             }
         }
     }
@@ -80,7 +82,7 @@ private class PieceComparison(private val near: Boolean) {
         differences.merge(place, 1, Int::plus)
     }
 
-    private fun same(python: JsonElement?, kotlin: Any?): Boolean = when {
+    private fun same(python: JsonElement?, kotlin: Any?, near: Boolean): Boolean = when {
         kotlin == null -> python != null && python.isJsonNull
         python !is JsonPrimitive -> false
         kotlin is Number -> python.isNumber && same(python.asDouble, kotlin.toDouble(), near)
