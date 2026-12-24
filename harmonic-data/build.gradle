@@ -78,6 +78,23 @@ tasks.configureEach { task ->
     if (task.name.contains('AndroidTestAssets')) task.dependsOn 'testStore'
 }
 
+// Twelve days of made-up history at a real one's volume, for mobile's tests of the store's reads.
+tasks.register('madeUpHistory', Exec) {
+    description = 'Writes a made-up history at the volume of a real one.'
+    dependsOn 'fetchHarmonicEngine'
+    def generator = file('src/test/python/made_up_history.py')
+    inputs.file(generator)
+    inputs.property('ref', harmonicEngine.ref)
+    def dir = layout.buildDirectory.dir('made-up-history')
+    outputs.dir(dir)
+    workingDir generator.parentFile
+    environment 'PYTHONPATH', harmonicEngine.python.get().asFile.path
+    def out = dir.get().file('harmonic.sqlite').asFile
+    doFirst { out.parentFile.mkdirs(); out.delete() }
+    commandLine providers.gradleProperty('harmonic.testPython').getOrElse('python3'),
+            '-m', 'made_up_history', out.path, '12', '2026-12-20 12:00'
+}
+
 // The Python half's tests, on this machine's Python against the same pinned
 // engine and the engine's synthetic database. -Pharmonic.testPython=<path>
 // picks the interpreter; the engine needs 3.9 or later.

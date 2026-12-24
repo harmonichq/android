@@ -48,6 +48,7 @@ class TuningRoundsLinkTest {
 
     @Before
     fun setUp() {
+        StoreOnAndroid.use()
         // One left running reads its own test's pump clock back into the process at any write here (#265).
         assertNull("an earlier test left the app's Tuning link running: open the app with openApp", tuningLink.get(null))
         TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))

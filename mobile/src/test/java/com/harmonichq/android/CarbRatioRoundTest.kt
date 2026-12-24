@@ -128,6 +128,7 @@ class CarbRatioRoundTest {
     @Before
     fun setUp() {
         mockk<Runnable>() // before the first database: the tests after this could not attach mockk to this JVM
+        StoreOnAndroid.use()
         TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
         now = at(12)
         BadHistory.newProcess()

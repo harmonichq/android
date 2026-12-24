@@ -1,0 +1,233 @@
+# Moving the analysis from Python to Kotlin
+
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Piece 1 is built, in the pull request that brings this plan; nothing else is. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+
+The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 22 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
+
+Three rules shape the order:
+
+* **Readers move first and writers move last.** Python stays the only writer of the history until every answer comes from Kotlin. Until then, going back is installing the previous build.
+* **All writers move in one switch.** Two copies of SQLite in one app do not see each other's locks (section 4).
+* **The port copies the engine, oddities included.** Known problems are listed in section 6 and fixed afterwards, on their own.
+
+## 1. What Kotlin asks Python for
+
+Every call goes through `harmonic-data`. The analysis runs only while the app is on screen. The feed also runs with the screen off.
+
+**Answers** (`Engine.kt` → `harmonic_data/answers.py`)
+
+| Call | Returns | Used by |
+| --- | --- | --- |
+| `overview` | Outcomes, Time of day, Meal size and Insulin for 14, 30 and 90 days | Overview |
+| `basal` | 48 half hours: programmed rate, estimate, whether and which way to move | Overview's basal chart |
+| `status` | First and latest day, target range, open questions | Day's frame, and the question badge on every tab |
+| `day` | One day's chart, carb entries, findings, and the basal rate it began with | Day |
+| `navigator` | One month of days | Day's date picker |
+| `Fill` | Nothing; works out finished days and months ahead of time | Day |
+| `new_engine` | Nothing; forgets kept answers after an engine change | Overview, Day, Insights |
+
+**Insights** (`EngineInsights.kt`, `HarmonicData.kt` → `harmonic_data/server.py`)
+
+| Call | Returns or writes | Used by |
+| --- | --- | --- |
+| `Read`, `saved` | Suggestions, basal slots, carb ratio blocks, evidence for each pattern, watched and past changes | Insights, with its Tuning tab |
+| `snooze`, `restore`, `done`, `end_trial` | Writes the decision | Insights |
+| `answer_prompt` | Writes the answer, and its carbs | Day |
+
+**Feed** (`HarmonicData.kt` → `harmonic_data/feed.py`)
+
+| Call | Writes | Used by |
+| --- | --- | --- |
+| `record_pump_history`, `record_glucose` | New pump events and readings, every 5 minutes, in the background | Everything |
+| `record_settings` | The pump's profiles, hourly and when they change | Everything |
+| `log_carbs`, `change_carbs`, `take_out_carbs` | Carb entries | Now, Day, tuning rounds |
+| `log_watch_carbs` | Carbs from the watch, once each | Watch |
+| `repair_boluses`, `fill_boluses`, `forget_glucose` | One-time repairs of older rows | Nothing on screen |
+
+**Other calls.** `stopping.allow` lets the app stop a long calculation. `move.py` copies in the website's history, for one tool that is started over adb (`MoveHistoryActivity`). `harmonic-engine-bench` is a separate test app.
+
+**What reaches a dose or a suggestion.** Suggested boluses, Carbs needed, carbs on board and the watch never read an analysis answer. They do read rows that Python wrote: boluses, basal, carbs and profiles, through `AdvisorHistory` and `SuggestionHistory`. Tuning rounds read carb entries and the profile the same way. The feed is therefore the part of this port that can reach a suggestion. Insights' own suggestions reach the pump only when Connor programs them by hand.
+
+## 2. What is dropped
+
+These were found by tracing which lines run for every call above, on made-up histories and on a real one. A line that did not run is not proof that it never can, so each piece checks its own part again.
+
+* **Focus.** The phone has no Focus card and no way to start one. The engine only checks whether one is active. The logic goes. The table stays, because the previous build expects it.
+* **The website and its server:** the web routes, sign-in, stored credentials, the t:connect download, the reports, and the command line.
+* **Research tools:** backtest, replay, pattern sweep, admission.
+* **Unused answers:** the scenarios list, the outcomes trend page, single-event evidence, the consolidated profile, and the wording the phone replaces with its own.
+* **Python-only machinery:** the FastAPI stand-in, the derived-answers file, `shared_reads.py`, `fast_scans.py` and `stopping.py`. Kotlin reads the rows once and stops with its coroutine.
+* **The website import** (`move.py`, `MoveHistoryActivity`). It is not on any screen. After it goes, a website export can no longer be loaded into the app.
+
+No screen loses anything.
+
+## 3. What Kotlin already has
+
+| Already in Kotlin | Use it for |
+| --- | --- |
+| `PumpClock` (`harmonic-clock`) | Pump time, phone time and zones |
+| `PumpEvents`, `PumpHistorySync` | Decoding pump events; they can go straight to rows |
+| `SettingsCapture`, `SentBoluses`, `SuggestionRecord`, `PreBolusRecord` | Profiles, and whose bolus is whose |
+| `ReadingStore` (`harmonic-glucose`) | Which readings are the same reading |
+| `SuggestionHistory` (`harmonic-suggestions`) | Reading boluses, basal, carbs and profile segments from the store |
+| `EngineJson`, `InsightsJson`, and the types in `harmonic-ui` | The shape of every answer |
+| `Turns` | One calculation at a time, with the visible screen first |
+
+**Insulin curves stay separate.** The suggestions and the forecast each have their own model of insulin, and so does the engine. They give different numbers on purpose. Merging them would change a suggestion or an analysis.
+
+## 4. The history database
+
+**Today.** The engine's `Store` creates `harmonic.sqlite`, changes its schema and writes every row, all from Python. The app's Python adds seven small tables beside the engine's. Kotlin only reads, and through Python (`StoreReads`). Calculated answers sit in separate files and can be thrown away. There is no cloud backup ([ADR 187](../adr/adr-187-backup.md)), so carbs, answers and decisions entered on the phone exist nowhere else.
+
+**The problem piece 1 fixed.** Python carries its own SQLite, and Android has another. The app read the live store through Android's in six places while Python wrote it. Two copies of SQLite in one app do not see each other's locks:
+
+* On the Mac, both copies got the write lock at once, and one saved row was lost.
+* On the Mac, a read by one copy, while the other saved and tidied the file, ended with "database disk image is malformed". Android's default response to that error is to delete the database, even when it was opened only for reading.
+* On an emulator, reading through Android's SQLite while Python wrote, over and over, crashed the whole app inside Python's SQLite within two seconds (a bus error). The same loop with both sides in Python's SQLite ran for 45 seconds, 48,000 reads and 2,500 writes, with no error.
+
+The loop is far busier than the app is. Nothing shows that any of this has happened on Connor's phone.
+
+**How the history carries over:**
+
+1. The file, its tables, its columns and its version number (393) do not change. Kotlin takes over the same file.
+2. Until the writer switch, Kotlin never opens the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite. They wait a little while an analysis runs: on an emulator, with ten months of made-up history, a suggestion's read took 8 ms alone, and 88 ms (at most 263 ms) beside an analysis. Readings are five minutes apart, so this does not matter. A suggestion's read that takes over ten seconds counts as failed. The new analysis reads a private copy that Python makes, which stays out of backups and phone transfers. Copying a file of about 20 MB took 0.02 s on the Mac.
+3. Kotlin keeps its calculated answers in a new file. The previous build does not see it.
+4. At the writer switch, the app copies the store once before Kotlin's first write, checks the copy, and keeps it.
+5. The switch passes only if the previous build's Python opens a store that Kotlin has written to, gives the same answers, and goes on writing to it.
+6. Kotlin opens the store with write-ahead logging on, without Android's extra table, and with an error handler that never deletes. Room is not used, because it checks for a schema of its own.
+
+Going back is then always the same step: install the previous build over the new one, without uninstalling. The saved copy is only for a damaged file, because restoring it loses what was entered since.
+
+## 5. The pieces
+
+Size is lines of Python to match, not counting tests: **S** under 400, **M** 400 to 1,000, **L** over 1,000. The figures are the most that can be needed, because they count whole functions when any line ran.
+
+New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with no Android in it. Each piece has its own package there. When a piece moves an answer to Kotlin, it also takes that part out of the app's own Python, so nothing is worked out twice.
+
+| # | Piece | Size | What changes in the app | Main files | Needs |
+| --- | --- | --- | --- | --- | --- |
+| 1 | One SQLite on the live history | S | Built. Nothing visible; the risk in section 4 goes | `StoreReads`, `rows.py`, `AdvisorHistory`, `TuningRounds`, `HarmonicData` | – |
+| 2 | Python's arithmetic in Kotlin, and the comparison tool | S, 300 | Nothing yet | new module, `settings.gradle`, test files | – |
+| 3 | Rows, settings and their history | M, 930 | Nothing yet | `analysis/rows` | 1, 2 |
+| 4 | Shared rules: insulin, meals, false lows, treated lows | M, 940 | Nothing yet | `analysis/rules` | 3 |
+| 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4 |
+| 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 4 |
+| 7 | Finding meals; Meal size | M, 870 | One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4 |
+| 8 | The other detectors; Day's questions | L, 1,050 | Questions and the badge | `analysis/detectors`, `EngineDay`, `answers.py` | 7 |
+| 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 8 |
+| 10 | Day's findings, and filling past days | S, 380 | All of Day | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
+| 11 | Basal analysis | L, 1,370 | Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4 |
+| 12 | Carb ratio: which meals count | L, 1,840 | Nothing yet | `analysis/carbratio` | 7, 11 |
+| 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Nothing yet | `analysis/carbratio` | 12 |
+| 14 | Patterns, and the order of suggestions | L, 1,550 | Nothing yet | `analysis/insights` | 9, 13 |
+| 15 | Evidence behind each pattern | M, 920 | Nothing yet | `analysis/evidence` | 14 |
+| 16 | Before-and-after comparisons | L, 1,130 | Nothing yet | `analysis/changes` | 9 |
+| 17 | Watched and past changes | L, 1,250 | Nothing yet | `analysis/changes` | 14, 16 |
+| 18 | Insights reads Kotlin's answers | S, 250 | Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
+| 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Nothing yet | new `StoreWriter`, `PumpHistorySync` | 3 |
+| 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Nothing yet | `StoreWriter`, `analysis/changes` | 17, 19 |
+| 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
+| 22 | Remove Python | M, mostly deletion | A smaller app | build files, docs, tests | 21, and time in use |
+
+**What can run together.** At most two at once, because of the Mac's memory.
+
+* Now: 2.
+* After 4: 5, 6, 7 and 11 are independent, and 19 needs only 3.
+* After 9: 16 can run beside 11, 12 and 13.
+
+Pieces that share `answers.py`, `EngineOverview` or `EngineDay` can be built together but merge one at a time. The edits there are small.
+
+**The large pieces.** Pieces 9 and 12 are the largest. Each is one body of rules that cannot be shown to be right in halves. If the first week of either says otherwise, split it at its tests, not at the screen.
+
+**The long gap.** Nothing on Insights changes from piece 12 to piece 17. Each of those pieces is still compared with Python as it lands.
+
+**In piece 18, Python still writes.** Snooze and Done carry a fingerprint of the card, and Python refuses one that does not match. Kotlin must produce the same fingerprint, byte for byte. Python also still updates the record of watched changes when Insights refreshes, so Insights gets its full speed only at piece 21.
+
+**Changes the phone already makes to the engine** move with the piece that owns them: lows never hold back a suggestion (11 and 12), boluses sent from the app (6), filled-in settings, food and correction parts, and wrong profile numbers (19), clock-change days (5 for reading, 19 for writing), and the rule that an estimate needs three samples (18).
+
+## 6. Checking that the answers are the same
+
+One tool runs Python and Kotlin on the same database, at the same moment, and compares every field the app reads.
+
+**Tolerance**
+
+| Field | Must be |
+| --- | --- |
+| Counts, dates, words, order, whether and which way to move, fingerprints | Identical |
+| Every number the engine rounds | Identical |
+| Numbers it does not round | Within one part in a billion |
+
+The small allowance is for the last bits of functions such as `exp`, which differ between maths libraries. Nothing else needs one. The random draws behind each range use a fixed seed, so Kotlin repeats the same draws. A difference inside the allowance still fails if it changes a decision or a rounded number.
+
+Piece 2 has to copy four Python habits exactly: rounding halves to even on the true binary value, its random generator, its more accurate `sum`, and its text form of numbers in fingerprints.
+
+**Histories**
+
+* **Made up, in the repo.** `made_up_history.py` already makes a history at real volume. It grows to cover clock changes, missing data, extended boluses, false lows, a setting change with its follow-up, and each phone fix. The Python answers are saved beside it, so the check outlives Python.
+* **Connor's own, on this Mac only.** It is compared at the latest day and at earlier cut-off days, so that one history gives many cases. The tool prints which fields differ and never prints values. Nothing from it is committed.
+
+**Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical.
+
+**Known problems, copied as they are**
+
+* A carb ratio change never gets Better or Worse ([#311](https://github.com/harmonichq/android/issues/311)).
+* An extended bolus counts only its immediate part ([#324](https://github.com/harmonichq/android/issues/324)).
+* Day's findings are cut short on the day the 30-day window starts in ([ADR 152](../adr/adr-152-engine-runs-once.md)).
+* Carbs and answers entered after the newest reading are ignored until the next reading.
+* An answered question can come back until the next write.
+* Snooze and Done are refused when today's readings have changed the card since it was drawn.
+* Times are kept as wall-clock times, so in the hour that repeats in autumn a later event can replace an earlier one. The phone corrects this for Day only.
+
+A new oddity found on the way gets an issue and a line here.
+
+## 7. Speed and battery
+
+Times on this Mac, for a real history of many months:
+
+| Work | Python |
+| --- | --- |
+| Overview's four cards | 1.1 s |
+| Basal, each window | 5.9 to 6.6 s |
+| One day | 0.4 s |
+| Insights, full read | 9.9 s |
+| Filling all past days | 7.7 s |
+
+These are not phone times. They show where the time goes: 5.3 of the 5.7 s in one 30-day basal run is the carb ratio estimate, which Overview does not show. Piece 11 leaves it out.
+
+**Before and after, on the phone:**
+
+* **Opening Insights.** The app shows kept answers at once and then refreshes them. The two times to compare are from the tap to the first cards, and from the tap to fresh answers. The app's log already has the waiting and working time of each calculation. Piece 2 adds the tap and the processor time to the same line.
+* **Same conditions.** Use the same phone, a release build compiled as `AGENTS.md` says, the same history, and kept answers cleared. Take the middle of five runs. A test phone or emulator with the made-up history gives the repeatable figure.
+* **Battery.** Android's battery percentage for one app is too coarse to credit to this change. Measure the app's processor seconds per day, split into feed, analysis and the rest, over three ordinary days before and three after. Android's battery page is a cross-check only.
+
+No target is promised. A piece that is slower than Python does not ship.
+
+## 8. The end
+
+**Removing Python (piece 22)** takes out Chaquopy, `gradle/harmonic-engine.gradle`, the Python sources and tests, `harmonic-engine-bench`, and the import tool. The saved answers from section 6 stay as Kotlin's tests. `AGENTS.md`, `docs/phone-engine.md` and the decision records are updated.
+
+It waits until piece 21 has been in daily use for two weeks, with no difference found and no restore needed. After it, the previous build still carries Python, so going back still works.
+
+**App size.** The release at `be0a7959` is 74.5 MB, and 38.6 MB of that is Python for two processor types. About 36 MB remains, plus the new Kotlin, which has not been measured.
+
+**Archiving `harmonichq/harmonic`.** Every build downloads the engine from it, so it stays public and reachable until piece 22 is on `main`. Archiving keeps it readable, so older versions of the app can still be built. Deleting it or making it private would break them. Before archiving:
+
+1. Connor deals with the uncommitted work in the local copy.
+2. Its open issues are closed, or moved here if they concern the analysis.
+3. Links to it in this repo point at fixed commits.
+4. Its readme says that the work continues here.
+5. The website's server is stopped, and one last export of its database is kept privately.
+
+## 9. Risks, most serious first
+
+1. **A wrong row changes a suggestion.** A lost or doubled bolus, a wrong carb entry or a wrong profile changes insulin on board. *Guard:* pieces 19 and 20 are compared row by row while turned off, and suggestions from both must be identical. `SuggestionHistory` keeps checking rows against the pump's own log and refuses on a mismatch. Carbs have no such second record, so they get the most tests. Connor still sends every bolus.
+2. **The history is damaged or deleted.** Until piece 1 this risk was there every day (section 4). *Guard:* piece 1, there is never more than one kind of writer, and the store is copied before the switch.
+3. **A wrong analysis answer leads Connor to program a wrong setting.** *Guard:* decisions and rounded numbers must be identical on both histories before a screen changes over.
+4. **Going back fails after the switch.** *Guard:* the previous build is tested on a store that Kotlin has written to, before piece 21 merges.
+5. **The analysis changes during the port.** Five fixes to it landed in the week of this plan. Each one after piece 3 has to be written twice. *Guard:* the decision below.
+6. **The histories miss a case.** Two histories agreeing is not proof. *Guard:* earlier cut-off days, and made-up cases for each branch that neither history reaches.
+7. **The port stops halfway.** The app then carries both engines and is larger. *Guard:* every piece leaves a working app, so stopping costs size and not function.
+
+## Decision for Connor
+
+**Hold changes to the analysis from piece 3 until piece 21, except a fix that affects safety.** The two open problems above, #311 and #324, would wait. The alternative is to keep fixing, write each fix in both languages, and accept a longer port. Pieces 1 and 2 do not depend on this.

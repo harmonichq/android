@@ -1,10 +1,10 @@
 package com.harmonichq.android
 
 import android.content.Context
-import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
+import android.os.SystemClock
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
+import com.harmonichq.data.StoreReads
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.Glucose as Feed
 import com.harmonichq.glucose.GlucoseReading
@@ -40,15 +40,15 @@ import kotlin.math.roundToInt
 object AdvisorHistory {
     /** The rules' inputs [now], or a failure that says why there are none. It reads databases: call it off the main thread. */
     fun inputs(app: Context, now: Instant, s: SuggestionSettings, clock: PumpClock): Result<SuggestionInputs> = try {
-        val file = HarmonicData.storeFile(app)
-        check(file.exists()) { "no store yet" }
+        check(HarmonicData.storeFile(app).exists()) { "no store yet" }
         check(HarmonicData.pumpHistoryReady) { "the pump's history is not ready" }
         val readings = Feed.feed(app).since(now.toEpochMilli() - SuggestionHistory.LOOKBACK.toMillis())
         // Dexcom's LOW is under 40 and has no value: it is passed as 40, as Now's chart draws it, so that the low check stops a bolus.
         val glucose = readings.mapNotNull { r -> r.value()?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
-        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            SuggestionHistory.inputsNow({ sql, args -> rows(db, sql, args) }, log(app), clock, now, glucose, SuggestionLimits(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
-        }.map { inputs ->
+        val asked = SystemClock.elapsedRealtime()
+        StoreReads.read(app) { store ->
+            SuggestionHistory.inputsNow(store::rows, log(app), clock, now, glucose, SuggestionLimits(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
+        }.also { check(SystemClock.elapsedRealtime() - asked < LATE_MS) { "the store took too long to read" } }.map { inputs ->
             val rejected = rejected(app, now, clock, now)
             inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.isOf(g.time, g.mgdl.roundToInt()) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
         }.onFailure { Timber.w("AdvisorHistory: %s", it.message) }
@@ -58,9 +58,9 @@ object AdvisorHistory {
     }
 
     /** The pump's active profile as last captured, or null when there is none to read. It reads a database: call it off the main thread. */
-    fun profile(app: Context): CapturedProfile? = HarmonicData.storeFile(app).takeIf { it.exists() }?.let { file ->
+    fun profile(app: Context): CapturedProfile? = HarmonicData.storeFile(app).takeIf { it.exists() }?.let {
         runCatching {
-            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db -> SuggestionHistory.latestProfile { sql, args -> rows(db, sql, args) } }
+            StoreReads.read(app) { store -> SuggestionHistory.latestProfile(store::rows) }
         }.onFailure { Timber.w(it, "AdvisorHistory: the profile could not be read") }.getOrNull()
     }
 
@@ -79,10 +79,10 @@ object AdvisorHistory {
     fun programmedRate(milliunits: Int): Double? = if (milliunits == NO_VALUE) null else milliunits / 1000.0
 
     /** The rate the pump's profile had at [pumpTimeSec] on the pump's own clock ([SuggestionHistory.scheduledRate]); null when that is not known. It reads a database: call it off the main thread. */
-    fun scheduledRate(app: Context, pumpTimeSec: Long): Double? = HarmonicData.storeFile(app).takeIf { it.exists() }?.let { file ->
+    fun scheduledRate(app: Context, pumpTimeSec: Long): Double? = HarmonicData.storeFile(app).takeIf { it.exists() }?.let {
         runCatching {
             val phoneWall = LocalDateTime.of(2008, 1, 1, 0, 0).plusSeconds(HarmonicData.pumpClock(app).onPhoneClock(pumpTimeSec))
-            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db -> SuggestionHistory.scheduledRate({ sql, args -> rows(db, sql, args) }, pumpTimeSec, phoneWall) }
+            StoreReads.read(app) { store -> SuggestionHistory.scheduledRate(store::rows, pumpTimeSec, phoneWall) }
         }.onFailure { Timber.w(it, "AdvisorHistory: the scheduled rate could not be read") }.getOrNull()
     }
 
@@ -126,19 +126,8 @@ object AdvisorHistory {
         }.toMap()
     }
 
-    private fun rows(db: SQLiteDatabase, sql: String, args: List<String>): List<List<Any?>> =
-        db.rawQuery(sql, args.toTypedArray()).use { c ->
-            buildList {
-                while (c.moveToNext()) add((0 until c.columnCount).map { i ->
-                    when (c.getType(i)) {
-                        Cursor.FIELD_TYPE_NULL -> null
-                        Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
-                        Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
-                        else -> c.getString(i)
-                    }
-                })
-            }
-        }
+    /** Inputs that took this long to read are of a moment too long ago to suggest from. */
+    private const val LATE_MS = 10_000L
 
     /** What the pump writes for a rate it does not give. */
     private const val NO_VALUE = 0xFFFF

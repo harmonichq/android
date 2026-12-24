@@ -70,6 +70,7 @@ This document summarizes the structure, design, and common workflows inside the 
 ### Data persistence & DB layer
 - `HistoryLogDatabase` is a Room database storing `HistoryLogItem` entities keyed by sequence ID + pump SID. `HistoryLogDao` exposes typed queries for counts, ranges, and latest logs, while `HistoryLogRepo`/`HistoryLogViewModel` provide coroutine/LiveData wrappers for the UI.
 - `HistoryLogFetcher` uses the repo to detect missing IDs and issues batches of `HistoryLogRequest`s until the DB is filled.
+- The engine's store (`harmonic/harmonic.sqlite`) is read from Kotlin only through `StoreReads` (`harmonic-data`). Never open the live file with Android's `SQLiteDatabase`: Python writes it with its own SQLite, and the two do not see each other's locks (#230, `docs/adr/adr-11-phone-data.md`).
 - A history file that cannot be opened never reaches a reader: `HistoryFile` (`com.harmonichq.history`, in `db`) sets a damaged one aside or keeps history in memory for the run. See `docs/adr/adr-179-history-file.md`.
 - `db/util/Converters` handle `LocalDateTime` ↔ epoch conversions.
 

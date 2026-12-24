@@ -229,3 +229,16 @@ android.sourceSets.androidTest.assets.srcDir(project(':harmonic-data').layout.bu
 tasks.configureEach { task ->
     if (task.name.contains('AndroidTestAssets')) task.dependsOn ':harmonic-data:testStore'
 }
+
+// StoreReadsTest reads made-up stores through harmonic-data's own Python, run by this machine's.
+tasks.matching { it.name == 'testDebugUnitTest' }.configureEach {
+    dependsOn ':harmonic-data:testStore', ':harmonic-data:madeUpHistory'
+    def data = project(':harmonic-data')
+    inputs.dir(data.file('src/main/python'))
+    inputs.file(data.file('src/test/python/rows_served.py'))
+    inputs.files(['made-up-history', 'harmonic-test-store'].collect { data.layout.buildDirectory.file("$it/harmonic.sqlite") })
+    systemProperty 'harmonic.python', providers.gradleProperty('harmonic.testPython').getOrElse('python3')
+    systemProperty 'harmonic.pythonPath', [data.file('src/main/python').path, data.file('src/test/python').path].join(File.pathSeparator)
+    systemProperty 'harmonic.testStores', ['made-up-history', 'harmonic-test-store']
+            .collect { data.layout.buildDirectory.file("$it/harmonic.sqlite").get().asFile.path }.join(File.pathSeparator)
+}

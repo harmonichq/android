@@ -1,10 +1,10 @@
 package com.harmonichq.android
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
+import com.harmonichq.data.StoreReads
 import com.harmonichq.ui.day.CarbEntry
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -350,32 +350,23 @@ class TuningRounds internal constructor(
     }
 
     /** The entries of the engine's carb log that [roundId] asked for, whatever their times. */
-    private fun ownEntries(roundId: String): Set<Long> = SQLiteDatabase.openDatabase(HarmonicData.storeFile(context).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-        db.rawQuery("select id from carb_entries where note = ?", arrayOf(OWN + roundId)).use { c -> buildSet { while (c.moveToNext()) add(c.getLong(0)) } }
+    private fun ownEntries(roundId: String): Set<Long> = StoreReads.read(context) { store ->
+        store.rows("select id from carb_entries where note = ?", listOf(OWN + roundId)).mapTo(HashSet()) { it[0] as Long }
     }
 
     /** What the engine's carb log has as eaten from [since] on, those [roundId] asked for as its own. */
     private fun carbs(since: Instant, now: Instant, roundId: String? = null): List<Logged> {
-        val store = HarmonicData.storeFile(context)
-        if (!store.exists()) return emptyList()
+        if (!HarmonicData.storeFile(context).exists()) return emptyList()
         val pumpClock = HarmonicData.pumpClock(context)
         val from = LocalDateTime.ofInstant(since - ANY_ZONE, ZoneOffset.UTC).format(STORE_TIME)
-        return SQLiteDatabase.openDatabase(store.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            db.rawQuery("select id, t, grams, source, note from carb_entries where t >= ?", arrayOf(from)).use { c ->
-                buildList {
-                    while (c.moveToNext()) {
-                        // The store has only the phone's wall clock, which can have read one time twice.
-                        val wall = LocalDateTime.parse(c.getString(1), STORE_TIME)
-                        val at = pumpClock.phoneRead(wall, now).ifEmpty { setOf(wall.atZone(pumpClock.zone).toInstant()) }
-                            .filter { it in during(since, now) }.minOrNull() ?: continue
-                        val own = roundId != null && c.getString(4) == OWN + roundId
-                        add(
-                            if (own) Logged(OwnCarbs(c.getLong(0), at, c.getDouble(2)), null)
-                            else Logged(null, Ending(if (c.getString(3) == LOW_PROMPT) EndedBy.RESCUE_CARBS else EndedBy.CARBS, maxOf(at, since))),
-                        )
-                    }
-                }
-            }
+        val entries = StoreReads.read(context) { store -> store.rows("select id, t, grams, source, note from carb_entries where t >= ?", listOf(from)) }
+        return entries.mapNotNull { (id, t, grams, source, note) ->
+            // The store has only the phone's wall clock, which can have read one time twice.
+            val wall = LocalDateTime.parse(t as String, STORE_TIME)
+            val at = pumpClock.phoneRead(wall, now).ifEmpty { setOf(wall.atZone(pumpClock.zone).toInstant()) }
+                .filter { it in during(since, now) }.minOrNull() ?: return@mapNotNull null
+            if (roundId != null && note == OWN + roundId) Logged(OwnCarbs(id as Long, at, (grams as Number?)?.toDouble() ?: 0.0), null)
+            else Logged(null, Ending(if (source == LOW_PROMPT) EndedBy.RESCUE_CARBS else EndedBy.CARBS, maxOf(at, since)))
         }
     }
 
