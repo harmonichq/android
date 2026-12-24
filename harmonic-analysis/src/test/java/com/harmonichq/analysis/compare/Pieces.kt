@@ -10,11 +10,10 @@ import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.rowsAnswers
 import java.io.File
 import java.sql.DriverManager
-import kotlin.math.abs
 
 /**
  * What a part of the analysis makes of a history: a part that no answer the app reads shows by itself. Python's half is
- * `<name>_answers.py`, and all that it gives is compared.
+ * `<name>_answers.py`. All that it gives is compared, and must be identical.
  */
 class Piece(val name: String, val work: (History) -> Map<String, Any?>)
 
@@ -79,14 +78,10 @@ private class PieceComparison {
     private fun same(python: JsonElement?, kotlin: Any?): Boolean = when {
         kotlin == null -> python != null && python.isJsonNull
         python !is JsonPrimitive -> false
-        kotlin is Number -> python.isNumber && near(python.asDouble, kotlin.toDouble())
+        kotlin is Number -> python.isNumber && python.asDouble == kotlin.toDouble()
         kotlin is Boolean -> python.isBoolean && python.asBoolean == kotlin
         else -> python.isString && python.asString == kotlin
     }
-
-    /** Whole numbers are the same or are not. Others may differ as an unrounded field of the app's may. */
-    private fun near(python: Double, kotlin: Double) =
-        python == kotlin || python % 1.0 != 0.0 && kotlin % 1.0 != 0.0 && abs(python - kotlin) <= Fields.ALLOWANCE * abs(python)
 }
 
 /** The message of an error can hold a value, so only the kind and where it came from are said. */

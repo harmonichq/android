@@ -164,13 +164,13 @@ One tool runs Python and Kotlin on the same database, at the same moment, and co
 
 * `cutOff` lists days. The store is compared as it was when each one ended; `-` is the store as it is. A row changed since the cut-off keeps what it holds now. Trials ended by hand are open again and a Done is forgotten, so compare those with `-`.
 * `days` is how many days of Day to compare, back from the newest, or the dates themselves. A date the store does not have is refused.
-* It names each field that differs and how often, never a value. It ends with an error when a field differs, and when Kotlin fails.
+* It names each field that differs and how often, never a value. It ends with an error when a field differs, when Kotlin fails, and when none of the app's answers that are in Kotlin was compared.
 * It reads the database only, and works on a copy that it deletes. Give it a copy of the phone's history, not the live file.
 * It needs Python 3.14 on this Mac, the version in the app.
 
 **Adding a piece.** The piece adds its answers, or the parts of one that it has so far, to `KOTLIN` in `CompareEngines.kt`. The tool then compares them, and so does a test, with Python's saved answers. The fields are listed in `app-fields.txt`. A test fails when the app reads a field that is not in the list.
 
-A piece that no answer of the app shows by itself, such as the rows, is compared in all that it gives. It adds itself to `PIECES`, in `Pieces.kt` and in `engine_answers.py`, with Python's half in `harmonic-analysis/src/test/python/<piece>_answers.py`. Its answers for the whole made-up history are saved with the rest.
+A piece that no answer of the app shows by itself, such as the rows, is compared in all that it gives, and must be identical. It adds itself to `PIECES`, in `Pieces.kt` and in `engine_answers.py`, with Python's half in `harmonic-analysis/src/test/python/<piece>_answers.py`. Its answers for the whole made-up history are saved with the rest.
 
 **Tolerance**
 

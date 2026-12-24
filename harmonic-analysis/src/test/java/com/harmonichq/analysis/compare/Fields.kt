@@ -77,7 +77,7 @@ class Fields private constructor(private val root: Field) {
     private fun String.isIn(part: String) = removeSuffix(" ~").let { it == part || it.startsWith("$part.") || it.startsWith("$part[]") }
 
     companion object {
-        internal const val ALLOWANCE = 1e-9
+        private const val ALLOWANCE = 1e-9
 
         /** Every field the app reads. */
         val ALL: Fields by lazy {

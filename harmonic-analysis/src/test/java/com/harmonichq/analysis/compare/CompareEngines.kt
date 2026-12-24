@@ -94,6 +94,7 @@ fun main(args: Array<String>) {
         if (asking!!.waitFor() != 0) stop("Python has no answers to compare with")
         PythonAnswers(out).let { found -> listOf(comparePieces(found) { println(it) }, compareEngines(found) { println(it) }) }.also { out.deleteRecursively() }
     }
+    if (KOTLIN.isNotEmpty() && Outcome.NOTHING_COMPARED in outcomes) stop("no answer the app reads was compared")
     println(if (Outcome.DIFFERENT in outcomes) "The two engines differ." else "The two engines give the same answers.")
     exitProcess(if (Outcome.DIFFERENT in outcomes) 1 else 0)
 }

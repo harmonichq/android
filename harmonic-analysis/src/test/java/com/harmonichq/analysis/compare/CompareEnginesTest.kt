@@ -60,6 +60,9 @@ class CompareEnginesTest {
         }
         assertEquals("  rows.revision: 1 differ", wrong { it["revision"] = WRONG })
         assertEquals("  rows.revision: 1 differ", wrong { it["revision"] = null })
+        assertEquals("  rows.steps[][]: 1 differ", wrong { all ->
+            all["steps"] = (all["steps"] as List<*>).let { steps -> listOf((steps[0] as List<*>).let { listOf(Math.nextUp(it[0] as Double), it[1]) }) + steps.drop(1) }
+        })
         assertEquals("  rows (which ones): 1 differ", wrong { it.remove("revision") })
         assertEquals("  rows.readings (how many): 1 differ", wrong { it["readings"] = (it["readings"] as List<*>).drop(1) })
         assertEquals("  rows.readings[][]: 2 differ", wrong { all -> all["readings"] = (all["readings"] as List<*>).let { listOf(listOf(WRONG, -1.0)) + it.drop(1) } })
