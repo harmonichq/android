@@ -78,7 +78,7 @@ internal fun sha256(text: String): String = MessageDigest.getInstance("SHA-256")
  * ratios, and [ratioPriority] that of their changes.
  */
 internal fun patterns(episodes: List<Episode>, habits: List<Habit>, blocks: List<BlockRatio>, ratioPriority: Int): List<Pattern> = PatternKind.entries.mapNotNull { kind ->
-    val seen = Frequency(kind.causes.flatMap { broughtOn(episodes, it) }.distinct().size, count(episodes, kind.over))
+    val seen = Frequency(broughtOn(episodes, kind).size, count(episodes, kind.over))
     if (seen.times == 0) return@mapNotNull null
     Pattern(
         kind, seen, kind.causes.mapNotNull { cause -> habits.firstOrNull { it.cause == cause } },
@@ -88,17 +88,24 @@ internal fun patterns(episodes: List<Episode>, habits: List<Habit>, blocks: List
 
 internal val BlockRatio.raises: Boolean get() = suggested!! > block.ratio!!
 
-/** When each meal or low was that has [cause]. Stacked corrections have the low that they brought on, in whichever episode it is. */
-private fun broughtOn(episodes: List<Episode>, cause: Cause): List<WallTime> {
+/**
+ * The meals and lows of a pattern of this [kind], by when each was, with when what brought it on was: a correction, and
+ * else the same. One that has two causes is of the first. Stacked corrections have the low that they brought on, in
+ * whichever episode it is.
+ */
+internal fun broughtOn(episodes: List<Episode>, kind: PatternKind): Map<WallTime, WallTime> {
     val lows = episodes.flatMap { it.happenings }.filterIsInstance<WentLow>().map { it.low }
-    return episodes.filter { it.driver?.cause == cause }.mapNotNull { episode ->
-        when (val at = episode.driver!!.happening) {
+    val found = LinkedHashMap<WallTime, WallTime>()
+    for (cause in kind.causes) for (episode in episodes) {
+        if (episode.driver?.cause != cause) continue
+        val at = episode.driver.happening
+        val judged = episode.judgements.flatten().first { it.cause == cause && it.silence == null }
+        val brought = when (at) {
             is MealEaten, is WentLow -> at.t
             is Rebounded -> at.low.nadir.t
-            else -> {
-                val nadir = episode.judgements.flatten().firstNotNullOf { it.nadir }.t
-                lows.firstOrNull { nadir in it.start..it.end }?.nadir?.t
-            }
+            else -> judged.nadir!!.t.let { nadir -> lows.firstOrNull { nadir in it.start..it.end }?.nadir?.t } ?: continue
         }
+        found.putIfAbsent(brought, if (cause == Cause.STACKED_CORRECTIONS) at.t else judged.correction?.t ?: brought)
     }
+    return found
 }

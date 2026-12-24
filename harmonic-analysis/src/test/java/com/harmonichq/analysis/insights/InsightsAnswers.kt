@@ -27,7 +27,7 @@ fun insightsAnswers(store: Rows): Map<String, Any?> {
         val states = found.suggestions.map { listOf(it.subject, "2026-01-01 00:00:00", "383:1", json(it.state, compact = false)) }
         val snoozed = listOf(snoozed(null), snoozed(states), snoozed(before), snoozed(before.map { it.take(2) + "1" + it[3] }))
         before = states
-        "$glucose ${repr(ratio)} ${repr(basal)}" to mapOf(
+        named(glucose, ratio, basal) to mapOf(
             "suggestions" to found.suggestions.map { listOf(it.subject, it.kind, it.title, it.units, it.priority, it.asks, it.token, it.state) },
             "snoozed" to snoozed,
             "patterns" to found.patterns.map {
@@ -45,6 +45,11 @@ private fun told(one: Finding) = mapOf(
 )
 
 private fun told(tally: Tally?) = tally?.let { listOf(mapOf("count" to it.seen.times, "denominator" to it.seen.of, "noun" to it.of.noun)) }
+
+/** The histories that `insights_answers.py` reads, each by its name there. */
+fun changedWays(store: Rows): Map<String, History> = WAYS.associate { (glucose, ratio, basal) -> named(glucose, ratio, basal) to History(store.changed(glucose, ratio, basal, null)) }
+
+private fun named(glucose: Int, ratio: Double, basal: Double) = "$glucose ${repr(ratio)} ${repr(basal)}"
 
 /** The store as `insights_answers.py` changes it, and with [snoozes] in place of its own. */
 private fun Rows.changed(glucose: Int, ratio: Double, basal: Double, snoozes: List<List<Any?>>?) = Rows { sql, args ->
