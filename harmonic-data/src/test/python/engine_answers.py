@@ -3,11 +3,12 @@ be compared with (docs/design/native-engine.md, section 6).
 
     python3.14 -m engine_answers <database> <folder> [<cut-off day> or -] [<days>]
 
-It leaves the database as it is, and writes two files to the folder:
+It leaves the database as it is, and writes these files to the folder:
 
     store.sqlite  the copy the answers are of: with a cut-off, the store as it was when that day ended. It has the
                   changes Python found in it and recorded, as the app's own store has once Insights has read it
     answers.json  {"moment": ..., "answers": {"overview": ..., "basal 14": ..., "day 2026-12-20": ..., ...}}
+    rows.json     and one for each other piece: what `<piece>_answers.py`, beside Kotlin's tests, makes of the store
 
 ``days``: how many days it answers, back from the newest (7), or the dates themselves, with commas between.
 The clock stands at the store's newest data throughout, so the same store has the same answers whenever it is asked.
@@ -18,6 +19,7 @@ Whatever goes wrong, it names the place and never prints a value, as the databas
 
 from __future__ import annotations
 
+import importlib
 import json
 import logging
 import os
@@ -43,6 +45,9 @@ _TIMES = (("cgm_readings", "t"), ("bolus_events", "t"), ("basal_events", "t"), (
 _FOLLOW_UP = ("follow_up_records", "follow_up_frontier", "follow_up_requests")
 # The app's own, whose rows go by a bolus's or a carb entry's number.
 _BY_NUMBER = (("filled_settings", "seq_num", "bolus_events", "seq_num"), ("app_parts", "seq_num", "bolus_events", "seq_num"))
+
+# The parts of the analysis that no answer the app reads shows by itself. The same as `PIECES` in Pieces.kt.
+PIECES = ("rows",)
 
 
 def copy(database: str, out: str) -> None:
@@ -117,6 +122,9 @@ def main(database: str, folder: str, cut_off: str = "-", days: str = "7") -> Non
         conn.execute("PRAGMA journal_mode = DELETE")  # so that the one file is all of it
     with open(os.path.join(folder, "answers.json"), "w") as f:
         json.dump(found, f)
+    for piece in PIECES:
+        with open(os.path.join(folder, f"{piece}.json"), "w") as f:
+            json.dump(importlib.import_module(f"{piece}_answers").answers(store_path), f)
 
 
 assert engine_store.wall_clock_now  # the one clock ``every`` stops; without it the answers would hang on the hour

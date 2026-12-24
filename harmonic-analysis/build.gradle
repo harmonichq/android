@@ -19,6 +19,8 @@ kotlin {
 
 dependencies {
     testImplementation 'junit:junit:4.13.2'
+    // Reads the store the two engines are compared on.
+    testImplementation 'org.xerial:sqlite-jdbc:3.55.0.0'
     // The answers of both engines, and Python's own arithmetic, are JSON.
     implementation 'com.google.code.gson:gson:2.11.0'
 }
@@ -40,7 +42,8 @@ tasks.register('compareEngines', JavaExec) {
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'com.harmonichq.analysis.compare.CompareEnginesKt'
     def data = rootProject.file('harmonic-data')
-    environment 'PYTHONPATH', ['build/harmonic-engine/python', 'src/main/python', 'src/test/python'].collect { new File(data, it).path }.join(File.pathSeparator)
+    environment 'PYTHONPATH', (['build/harmonic-engine/python', 'src/main/python', 'src/test/python'].collect { new File(data, it) } + file('src/test/python'))
+            .collect { it.path }.join(File.pathSeparator)
     environment 'PYTHONDONTWRITEBYTECODE', '1'
     args providers.gradleProperty('harmonic.python314').getOrElse('python3.14'),
             database.present ? rootProject.file(database.get()).path : '',

@@ -3,7 +3,7 @@ moments: as it is, on the day the clock moved three hours west, and with six day
 
     ./gradlew :harmonic-data:saveAnswers
 
-    <folder>/<moment>/store.sqlite.gz, answers.json.gz    as engine_answers.py writes them
+    <folder>/<moment>/store.sqlite.gz, answers.json.gz    as engine_answers.py writes them, with whole/rows.json.gz
 
 It is run again when Python's half of the app changes an answer; test_saved_answers.py says when.
 """
@@ -26,6 +26,10 @@ MOMENTS = {
     "2026-11-04": ("2026-11-04", "2026-11-04"),
 }
 
+#: What is saved of each. The pieces' answers are long, and are saved for the whole history alone.
+FILES = {name: ["answers.json"] for name in MOMENTS}
+FILES["whole"] += [f"{piece}.json" for piece in engine_answers.PIECES]
+
 
 def _zip(source: str, out: str) -> None:
     with open(source, "rb") as f, open(out, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0, filename="") as packed:
@@ -42,12 +46,12 @@ def save(folder: str) -> None:
             with closing(sqlite3.connect(os.path.join(worked, "store.sqlite"))) as conn:
                 conn.execute("VACUUM")
             os.makedirs(out, exist_ok=True)
-            for file in ("store.sqlite", "answers.json"):
+            for file in ("store.sqlite", *FILES[name]):
                 _zip(os.path.join(worked, file), os.path.join(out, file + ".gz"))
 
 
-def read(folder: str, name: str) -> dict:
-    with gzip.open(os.path.join(folder, name, "answers.json.gz"), "rt") as f:
+def read(folder: str, name: str, file: str = "answers.json") -> dict:
+    with gzip.open(os.path.join(folder, name, file + ".gz"), "rt") as f:
         return json.load(f)
 
 
