@@ -163,6 +163,7 @@ object HarmonicData {
                     }
                 }
                 step("bolus repair") { pumpSid()?.let { repairBoluses(app, historyLogRepo, it) } }
+                step("bolus settings") { pumpSid()?.let { fillBoluses(app, historyLogRepo, it) } }
                 // After the pump's readings, which Dexcom's give way to.
                 step("glucose") { syncGlucose(app) }
                 // Last: with the pump away the read waits a minute for it, then fails.
@@ -306,6 +307,8 @@ object HarmonicData {
      */
     suspend fun moveHistory(context: Context, export: File): Report = withContext(writer) {
         val move = python(context).getModule("harmonic_data.move")
+        // The website's boluses can need theirs ([fillBoluses]). First: were the app to stop in the move, they still get them.
+        prefs(context).edit().remove(BOLUSES_FILLED).commit()
         report(move.callAttr("move_history", storeFile(context).path, export.path)).also { report ->
             wrote()
             // ControlX2's fetcher reaches back to the export's newest record ([historyWantedFrom]).
@@ -344,20 +347,39 @@ object HarmonicData {
         }
     }
 
+    /** Once: boluses that lost their carbs and settings (#170) get them back from ControlX2's history log. */
+    private suspend fun repairBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) =
+        onceOverBoluses(context, repo, pumpSid, BOLUSES_REPAIRED) { records ->
+            feed(context).callAttr("repair_boluses", storeFile(context).path, pumpZone(), records).toInt()
+        }
+
     /**
-     * Once: boluses that lost their carbs and settings (#170) get them back from ControlX2's history log.
-     * It waits for [pumpHistoryReady], so a log that could not be opened does not count as done.
+     * Once: boluses the pump recorded no settings on (#323), stored before the app filled them in, get the
+     * profile's. A repair can bring such boluses back, so it goes first.
      */
-    private suspend fun repairBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
+    private suspend fun fillBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
+        if (!prefs(context).getBoolean(BOLUSES_REPAIRED, false)) return
+        fun fill(records: String, others: Boolean) = feed(context).callAttr("fill_boluses", storeFile(context).path, records, others).toInt()
+        onceOverBoluses(context, repo, pumpSid, BOLUSES_FILLED, last = { fill("[]", others = true) }) { fill(it, others = false) }
+    }
+
+    /**
+     * Hands every bolus in ControlX2's history log to [change], then runs [last], and marks it [done]; both return
+     * how many stored boluses they changed. It waits for [pumpHistoryReady], so a log that could not be opened does
+     * not count as done. Stopped halfway, it starts over.
+     */
+    private suspend fun onceOverBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int, done: String, last: () -> Int = { 0 }, change: (String) -> Int) {
         val prefs = prefs(context)
-        if (prefs.getBoolean(BOLUSES_REPAIRED, false) || !pumpHistoryReady) return
-        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window ->
-            val repaired = feed(context).callAttr("repair_boluses", storeFile(context).path, pumpZone(), records(window, pumpClock(context))).toInt()
-            Timber.i("HarmonicData: %s boluses repaired", repaired)
-            if (repaired > 0) wrote()
-        }.pass(0)
+        if (prefs.getBoolean(done, false) || !pumpHistoryReady) return
+        fun count(changed: Int) {
+            Timber.i("HarmonicData: %s, %s boluses", done, changed)
+            if (changed > 0) wrote()
+        }
+        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window -> count(change(records(window, pumpClock(context)))) }.pass(0)
         // Still so: the log could have been lost while it was read.
-        if (pumpHistoryReady) prefs.edit().putBoolean(BOLUSES_REPAIRED, true).apply()
+        if (!pumpHistoryReady) return
+        count(last())
+        prefs.edit().putBoolean(done, true).apply()
     }
 
     private fun historyLog(repo: HistoryLogRepo, pumpSid: Int, types: List<Int>) = object : PumpHistorySync.Log {
@@ -482,6 +504,7 @@ object HarmonicData {
     private const val MOVED_THROUGH_SEQ = "movedThroughSeq"
     private const val DEXCOM_APART = "dexcomApart"
     private const val BOLUSES_REPAIRED = "bolusesRepaired"
+    private const val BOLUSES_FILLED = "bolusesFilled"
 
     /** The engine has been handed what [Glucose.after] gave up to this mark. */
     private const val GLUCOSE_MARK = "glucoseMark"

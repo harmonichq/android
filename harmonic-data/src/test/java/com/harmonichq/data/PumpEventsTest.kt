@@ -1,5 +1,6 @@
 package com.harmonichq.data
 
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusActivatedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.ControlIQUserModeChangeHistoryLog
@@ -50,7 +51,7 @@ class PumpEventsTest {
         val cargo = record(279, 42L, 1_000L, 10 to 3, 14 to 850, 16 to 700, 18 to 840, 20 to 0)
         assertEquals(
             mapOf(
-                "name" to "LidBasalDelivery", "seqNum" to 42L, "pumpTimeSec" to 1_000L, "epochSec" to 1199145600L + 1_000L + 7 * 3600,
+                "name" to "LidBasalDelivery", "seqNum" to 42L, "pumpTimeSec" to 1_000L, "epochSec" to 1199145600L + 1_000L + 7 * 3600, "ownTimeSec" to 1_000L,
                 "commandedRateSourceRaw" to 3, "commandedRate" to 850, "profileBasalRate" to 700,
                 "algorithmRate" to 840, "tempRate" to 0,
             ),
@@ -88,6 +89,13 @@ class PumpEventsTest {
         assertEquals(60, record["exerciseTime"])
     }
 
+    /** Issue #325: of a bolus sent from the app, only its start and its end say what was on board. */
+    @Test
+    fun aBolusStartHasTheInsulinOnBoard() {
+        val started = fromBytes(55, BolusActivatedHistoryLog(1_000L, 45L, 77, 0, 3.5f, 4f).cargo)!!
+        assertEquals(listOf("LidBolusActivated", 77, 3.5), listOf(started["name"], started["bolusId"], started["iob"]))
+    }
+
     @Test
     fun everyListedTypeBecomesARecordAndOthersAreSkipped() {
         for (id in PumpEvents.TYPE_IDS) {
@@ -106,6 +114,7 @@ class PumpEventsTest {
         val bolus = fromBytes(20, BolusCompletedHistoryLog(pump("2026-12-17T17:17:00"), 43L, 3, 77, 0.5f, 1.15f, 1.15f).cargo, slow)!!
         assertEquals(pump("2026-12-17T17:19:30"), bolus["pumpTimeSec"])
         assertEquals(LocalDateTime.parse("2026-12-17T17:19:30").atZone(phoenix).toEpochSecond(), bolus["epochSec"])
+        assertEquals("the pump's own clock, which its profile runs on", pump("2026-12-17T17:17:00"), bolus["ownTimeSec"])
 
         val g7 = DexcomG7CGMHistoryLog(pump("2026-12-17T17:16:00"), 44L, 0, 1, 1, 1, 1, 120, pump("2026-12-17T17:15:00").toInt(), 1, 1)
         val reading = fromBytes(399, g7.cargo, slow)!!
