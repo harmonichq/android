@@ -345,9 +345,20 @@ object HarmonicSuggestions {
     }
 
     /** Dismiss on Carbs needed, from Now or the notification: hides it until a reading asks for none, or for well over that. */
-    suspend fun dismissCarbs(context: Context, id: String, run: String? = null) {
+    suspend fun dismissCarbs(context: Context, id: String, run: String? = null) = dismissCarbs(context) { suggestions.dismissCarbs(id, run) }
+
+    /**
+     * He logged [grams] eaten [at] that time, from Now or the watch, which answers a Carbs needed that is up: dismissed, until that entry is
+     * taken out or lowered on Day (#317). Call it once they are [stored] in the carb log, or before they are put there.
+     */
+    suspend fun carbsAnswered(context: Context, at: Instant, grams: Int, stored: Boolean) {
+        val (up) = carbsNow() ?: return
+        dismissCarbs(context) { suggestions.carbsAnswered(up.id, up.runId, at, grams, outside.now().takeIf { stored }) }
+    }
+
+    private suspend fun dismissCarbs(context: Context, dismiss: () -> Boolean) {
         val app = context.applicationContext
-        val live = lock.withLock { if (suggestions.dismissCarbs(id, run)) suggestions.carbs else null } ?: return
+        val live = lock.withLock { if (dismiss()) suggestions.carbs else null } ?: return
         withContext(Dispatchers.Main) { showCarbs(app) }
         recordCarbs(app, "dismissed", live)
     }

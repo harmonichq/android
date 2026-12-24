@@ -692,6 +692,27 @@ class HarmonicSuggestionsTest {
         asked { SuggestionsOnWatch(app) { logged += it }.logged(LoggedCarbs("k1", now.epochSecond, 15)) }
         assertEquals(listOf(15), logged.map { it.grams })
         assertNull(carbs); assertNull(onWatch.carbsNeeded)
+        comesBackOnceTakenOut()
+    }
+
+    @Test fun `carbs logged on the phone answer Carbs needed until they are taken out on Day`() {
+        reading()
+        eaten = eaten + Carbs(now, 15.0)
+        asked { HarmonicSuggestions.carbsAnswered(app, now, 15, stored = true) }
+        assertNull(carbs); assertNull(HarmonicSuggestions.shownCarbs)
+        comesBackOnceTakenOut()
+    }
+
+    /** Carbs needed was answered by 15 g logged now, which are in the carb log at the next reading, and not at the one after. */
+    private fun comesBackOnceTakenOut() {
+        eaten = listOf(Carbs(Instant.ofEpochSecond(now.epochSecond), 15.0))
+        later(5); reading()
+        assertNull("still in the log", carbs)
+        eaten = emptyList()
+        carbWrites.value++
+        later(5); reading()
+        assertTrue(alerts(carbs!!))
+        assertNotNull(HarmonicSuggestions.shownCarbs); assertNotNull(onWatch.carbsNeeded)
     }
 
     /** As the watch's carbs from before #316 are, all at once. */

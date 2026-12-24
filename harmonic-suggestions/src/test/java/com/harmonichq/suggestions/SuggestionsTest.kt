@@ -526,6 +526,66 @@ class SuggestionsTest {
         assertTrue(!(read().carbs as CarbsChange.Started).live.dismissed)
     }
 
+    /** A reading [minutes] on, with [logged] in the carb log, that asks for 15 g. */
+    private fun asksWith(minutes: Long, vararg logged: Carbs): CarbsChange {
+        val at = now.plusSeconds(minutes * 60)
+        return read(moment(now = at, inputs = inputs.copy(now = at, glucose = listOf(Glucose(at.minusSeconds(60), 142.0)), carbs = logged.toList()))).carbs
+    }
+
+    private fun answered(grams: Int, stored: Boolean = true) {
+        carbs = needed(15)
+        val up = (asksWith(0) as CarbsChange.Started).live
+        assertTrue(s.carbsAnswered(up.id, up.runId, now.plusMillis(700), grams, now.plusSeconds(1).takeIf { stored }))
+        assertTrue(s.carbs!!.dismissed)
+    }
+
+    @Test fun carbsNeededComesBackOnceTheEntryThatDismissedItIsTakenOutOrLowered() {
+        for ((how, left) in listOf("taken out" to emptyList(), "lowered" to listOf(Carbs(now, 12.0)))) {
+            answered(20)
+            val dismissed = s.carbs!!.runId
+            assertTrue(how, (asksWith(5, Carbs(now, 20.0)) as CarbsChange.Updated).live.dismissed)
+            s.carbsLogged(inputs.copy(now = now.plusSeconds(400), carbs = left), LastBolus.None)
+            assertTrue("$how, not before a reading", s.carbs!!.dismissed)
+            val back = asksWith(10, *left.toTypedArray()) as CarbsChange.Started
+            assertFalse(how, back.live.dismissed)
+            assertTrue("$how: a new run, which alerts", back.live.runId != dismissed)
+            assertFalse("$how, and stays", (asksWith(15, *left.toTypedArray()) as CarbsChange.Updated).live.dismissed)
+            s.end()
+        }
+    }
+
+    @Test fun carbsNeededStaysDismissedWhileItsEntryStandsOrAsNothingAsksForThem() {
+        answered(20)
+        assertTrue("raised, beside another", (asksWith(5, Carbs(now, 30.0), Carbs(now.plusSeconds(60), 5.0)) as CarbsChange.Updated).live.dismissed)
+        assertTrue("only the other is taken out", (asksWith(10, Carbs(now, 30.0)) as CarbsChange.Updated).live.dismissed)
+        assertTrue("read before it was logged", (read(moment(inputs = inputs)).carbs as CarbsChange.Updated).live.dismissed)
+        assertTrue("from too long ago to be read", (asksWith(13 * 60) as CarbsChange.Started).live.dismissed)
+        carbs = noCarbs
+        asksWith(13 * 60 + 5)
+        assertNull("taken out, and none are needed", s.carbs)
+    }
+
+    /** From the watch: the entry gets to the carb log later. */
+    @Test fun carbsNeededWaitsForAnEntryThatHasYetToGetToTheCarbLog() {
+        answered(20, stored = false)
+        assertTrue((asksWith(5) as CarbsChange.Updated).live.dismissed)
+        s.carbsLogged(inputs.copy(now = now.plusSeconds(400), carbs = listOf(Carbs(now, 20.0))), LastBolus.None)
+        assertFalse((asksWith(10) as CarbsChange.Started).live.dismissed)
+    }
+
+    @Test fun carbsNeededDismissedByHandStaysSoWhateverIsTakenOut() {
+        answered(20)
+        s.dismissCarbs(s.carbs!!.id)
+        assertTrue((asksWith(5) as CarbsChange.Updated).live.dismissed)
+        s.end()
+        carbs = noCarbs
+        asksWith(10)
+        carbs = needed(15)
+        asksWith(15, Carbs(now, 20.0))
+        s.dismissCarbs(s.carbs!!.id)
+        assertTrue((asksWith(20) as CarbsChange.Updated).live.dismissed)
+    }
+
     /** An answer thrown away for a bolus starting changes carbs needed neither. */
     @Test fun aBolusStartingMeanwhileLeavesCarbsNeeded() {
         units = 0.0
