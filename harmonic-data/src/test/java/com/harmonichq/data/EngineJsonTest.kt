@@ -20,8 +20,7 @@ import java.time.YearMonth
 
 /**
  * The engine's answers for the synthetic database, as Day and Overview receive them. The
- * answers are computed by `harmonic_data/answers.py` on this machine's Python (Gradle's
- * `engineAnswers`), the same code the phone runs.
+ * answers are Python's, computed on this machine (Gradle's `engineAnswers`): Kotlin's on the phone are the same.
  */
 class EngineJsonTest {
     private val dir = File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"))
@@ -39,7 +38,7 @@ class EngineJsonTest {
         assertEquals(96, pooled.bins.size)
         assertEquals(124.0, pooled.bins[0].p90, 0.0)
 
-        val basal = EngineJson.basal(JSONArray(File(dir, "basal-30.json").readText()))
+        val basal = thirty.basal
         assertEquals(48, basal.size)
         assertEquals(BasalSlot(0, 0.6, BasalEstimate(0.6, 0.6, 0.6), false, null), basal[0])
         assertEquals(BasalSlot(6, 0.6, BasalEstimate(0.48, 0.48, 0.48), true, "lower"), basal[6])
@@ -49,6 +48,22 @@ class EngineJsonTest {
         assertEquals(19.987000000002112, i.dailyDose!!, 0.0)
         assertEquals(1.1333333333333333, i.boluses.manual.count!!, 0.0)
         assertEquals(0.6382978723404256, i.boluses.controlIq.share!!, 0.0)
+    }
+
+    @Test
+    fun whereNoBasalWasEverRecordedThereIsNoEstimateAndTheOtherCardsAreRead() {
+        val none = wholeOverview()
+        none.getJSONObject("30").getJSONArray("basal").let { slots -> for (i in 0 until slots.length()) slots.getJSONObject(i).put("current", JSONObject.NULL) }
+        val thirty = EngineJson.overview(none).getValue(Window.Days30)
+        assertEquals(emptyList<BasalSlot>(), thirty.basal)
+        assertEquals(99.4, thirty.outcomes.metrics.tir!!, 0.0)
+    }
+
+    @Test
+    fun onlyTheHalfHoursWithARateSetAreShown() {
+        val some = wholeOverview()
+        some.getJSONObject("30").getJSONArray("basal").let { slots -> for (i in 8 until 16) slots.getJSONObject(i).put("current", JSONObject.NULL) }
+        assertEquals((0 until 48) - (8 until 16), EngineJson.overview(some).getValue(Window.Days30).basal.map { it.slot })
     }
 
     @Test

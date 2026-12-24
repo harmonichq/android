@@ -181,7 +181,7 @@ class CompareEnginesTest {
             JsonObject().apply { python.answers.getAsJsonObject("overview").entrySet().forEach { (days, one) -> add(days, JsonObject().apply { add("outcomes", one.asJsonObject["outcomes"]) }) } }
         }
         assertEquals("$said", Outcome.SAME, compareEngines(python, listOf(outcomes), said::add))
-        assertTrue("$said", said.last().startsWith("  not in Kotlin yet: all or part of basal, day, insights, navigator, overview, status"))
+        assertTrue("$said", said.last().startsWith("  not in Kotlin yet: all or part of day, insights, navigator, overview, status"))
     }
 
     @Test

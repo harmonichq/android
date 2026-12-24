@@ -25,7 +25,7 @@ from ciq_autotune.store import Store
 from ciq_autotune.uncertainty import Estimate
 
 import before_kotlin
-from harmonic_data import answers, feed, move, server
+from harmonic_data import feed, move, server
 
 TZ = "America/Phoenix"  # UTC-7 all year: no daylight saving to reason about
 EPOCH_2008 = 1199145600
@@ -1040,14 +1040,14 @@ class FilledSettings(Folder):
         self.assertEqual(rows(store, "SELECT count(*) FROM filled_settings"), [(0,)])
         self.assertEqual(feed.fill_boluses(store, known), 2)
 
-    def test_the_basal_analysis_and_tuning_are_worked_out_again(self):
+    def test_insights_and_tuning_are_worked_out_again(self):
         store, known = self.past()
         self.sync(store, [basal(701, "2026-12-03 08:00:00", 800)])
-        answers.basal(store, 30)
+        server.read(store)
         revision = self.revision(store)
-        self.assertTrue(json.loads(answers.basal(store, 30, saved=True))["current"])
+        self.assertTrue(json.loads(server.saved(store))["current"])
         feed.fill_boluses(store, known)
-        self.assertFalse(json.loads(answers.basal(store, 30, saved=True))["current"])
+        self.assertFalse(json.loads(server.saved(store))["current"])
         self.assertNotEqual(self.revision(store), revision)  # what Insights and Tuning are kept by
 
 
@@ -1201,7 +1201,7 @@ class CompareWithWebsite(Folder):
 
 
 class Answers(Folder):
-    """Day's and Overview's answers, against the engine's own functions on the same store."""
+    """What the app answers from the store."""
 
     def store(self):
         path = self.path("harmonic.sqlite")
@@ -1209,29 +1209,7 @@ class Answers(Folder):
         return path
 
     def test_nothing_is_saved_before_the_first_computation(self):
-        self.assertEqual({"answer": None, "current": False}, json.loads(answers.basal(self.store(), 30, saved=True)))
-
-    def test_the_basal_analysis_is_the_engines_and_a_restart_opens_on_it(self):
-        from ciq_autotune.analyze import analyze
-        path = self.store()
-        computed = {w: json.loads(answers.basal(path, w)) for w in (14, 30, 90)}
-        self.assertTrue(all(a["current"] and len(a["answer"]) == 48 for a in computed.values()))
-        with Store.open(path) as store:
-            slots = analyze(store, window_days=90, carb_entries=store.carb_entries(),
-                            prompt_responses=store.prompt_responses()).to_dict()["basal"]
-        self.assertEqual([s["estimate"] for s in slots], [s["estimate"] for s in computed[90]["answer"]])
-        # A restart reads it back without computing, as current.
-        self.assertEqual(computed[90], json.loads(answers.basal(path, 90, saved=True)))
-
-    def test_after_a_write_the_last_answer_stays_marked_older_until_computed_again(self):
-        path = self.store()
-        before = json.loads(answers.basal(path, 30))["answer"]
-        feed.log_carbs(path, TZ, "2024-06-30 15:00:00", 30.0)
-        # The saved answer is now from before the write: still served, as the server does, and not current.
-        self.assertEqual({"answer": before, "current": False}, json.loads(answers.basal(path, 30, saved=True)))
-        after = json.loads(answers.basal(path, 30))
-        self.assertTrue(after["current"])
-        self.assertEqual(after, json.loads(answers.basal(path, 30, saved=True)))
+        self.assertEqual({"answer": None, "current": False}, json.loads(server.saved(self.store())))
 
     def everything(self, path, on):
         """All that is worked out from the carb log here, but for its entries' ids: Day, Overview, the date picker and Insights with Tuning."""
@@ -1241,7 +1219,7 @@ class Answers(Folder):
         insights = json.loads(server.read(path))
         del insights["analysis_generation"], insights["input_revision"]  # which server start, and which write, not what was found
         return {"day": day, "month": before_kotlin.navigator(path, "2024-06"), "overview": before_kotlin.overview(path),
-                "basal": answers.basal(path, 90), "insights": insights}
+                "insights": insights}
 
     def test_an_entry_changed_or_taken_out_leaves_every_answer_as_if_it_never_was(self):
         source = self.store()
@@ -1263,7 +1241,7 @@ class Answers(Folder):
                 entry = logged(path, 90.0)
                 wrong = self.everything(path, day)
                 self.assertNotEqual(without["day"], wrong["day"])
-                self.assertNotEqual(without["basal"], wrong["basal"])
+                self.assertNotEqual(without["overview"]["90"]["basal"], wrong["overview"]["90"]["basal"])
                 feed.change_carbs(path, entry, 9.0)
                 logged(right, 9.0)
                 self.assertEqual(self.everything(right, day), self.everything(path, day))

@@ -152,9 +152,11 @@ internal fun BasalChart(slots: List<BasalSlot>, modifier: Modifier) {
         }
         if (slots.isNotEmpty()) {
             val current = Path().apply {
-                moveTo(0f, y(slots.first().current))
+                var reached = -1
                 for (s in slots) {
-                    lineTo(x(s.slot), y(s.current))
+                    // It breaks where half hours have no rate set.
+                    if (s.slot == reached) lineTo(x(s.slot), y(s.current)) else moveTo(x(s.slot), y(s.current))
+                    reached = s.slot + 1
                     lineTo(x(s.slot + 1), y(s.current))
                 }
             }

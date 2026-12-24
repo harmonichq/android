@@ -97,6 +97,20 @@ class DetectorsTest {
         assertEquals(listOf(null, Silence.DID_NOT_HAPPEN), listOf(0.5, 0.4).map(::judged))
     }
 
+    @Test
+    fun ofTwoReasonsThatStackingIsNoMistakeTheFirstIsGiven() {
+        fun small(vararg but: Pair<Int, Double?>) = stackedCorrections(listOf(correction(-60, 0.1), correction(0, 0.4)), glucose(*but), emptyList()).silence
+        assertEquals(Silence.EXPLAINED, small(-90 to 70.0, 100 to 60.0))
+        assertEquals(Silence.DID_NOT_HAPPEN, small())
+    }
+
+    @Test
+    fun aCorrectionLandsOnInsulinAtWorkFromHalfAUnit() {
+        assertEquals(listOf(null, Silence.DID_NOT_HAPPEN), listOf(0.55, 0.49).map { onBoard(food(-121, units = it), correction(-120)).silence })
+        // Too little is said before what would explain it.
+        assertEquals(Silence.DID_NOT_HAPPEN, onBoard(correction(-120), basal = suspended(-140, -130)).silence)
+    }
+
     private fun low(minutes: Int = 0) = Low(CgmReading(at(minutes), 60.0), at(minutes), at(minutes))
     private fun onBoard(vararg boluses: BolusEvent, readings: List<CgmReading> = glucose(0 to 60.0), basal: List<BasalEvent> = emptyList()) =
         correctionOnBoard(low(), readings, basal, boluses.sortedBy { it.t })

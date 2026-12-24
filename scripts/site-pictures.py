@@ -191,7 +191,7 @@ private val basal get() = listOf(
 # --- Overview ----------------------------------------------------------------------------------
 
 
-def write_overview(answer, basal):
+def write_overview(answer):
     def when(t):
         t = moved(t)
         return call("LocalDateTime.of", *map(str, (t.year, t.month, t.day, t.hour, t.minute)))
@@ -237,7 +237,7 @@ fun realThirtyDays() = OverviewAnswer(
     ),
     timeOfDay = TimeOfDay({by_time["target_range"]["low"]}, {by_time["target_range"]["high"]}, Pooled({by_time["pooled"]["bin_minutes"]}, profile)),
     basal = listOf(
-{lines(map(slot, basal), ' ' * 8)}
+{lines(map(slot, answer["basal"]), ' ' * 8)}
     ),
     mealSize = MealSize(
         {meals["horizon_hours"]},
@@ -411,7 +411,7 @@ def main():
     global moved_by
     source, folder = sys.argv[1:]
     import before_kotlin  # some of it is Kotlin's in the app, with the same answers
-    from harmonic_data import answers, server
+    from harmonic_data import server
     os.makedirs(folder, exist_ok=True)
     db = sqlite3.connect(f"file:{source}?mode=ro&immutable=1", uri=True)
 
@@ -421,15 +421,12 @@ def main():
     def cut(name, until):
         return copy_until(source, os.path.join(folder, f"{name}.sqlite"), str(until))
 
-    def answer(told):
-        return json.loads(told)["answer"]
-
     day = midnight(DAY)
     moved_by = day - SUNDAY
     if moved_by.days % 7:
         sys.exit("DAY has to be a Sunday, as SUNDAY is")
     store = cut("overview", when(db, OVERVIEW))
-    write_overview(before_kotlin.overview(store)["30"], answer(answers.basal(store, 30)))
+    write_overview(before_kotlin.overview(store)["30"])
     asked = before_kotlin.status(cut("low", when(db, LOW_ASKED)))["prompts"]
     write_day(day, before_kotlin.day(cut("day", day + timedelta(days=2)), str(day.date())), asked[-1])
     cases = []

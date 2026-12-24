@@ -21,7 +21,7 @@ import kotlin.system.exitProcess
 /**
  * One of the engine's answers as Kotlin works it out, or the [parts] of it that Kotlin has so far, named as in
  * `app-fields.txt` (`overview.*.outcomes`). [work] is given a copy of the store, the moment that is now, and what
- * the answer is of: the day, the month or the number of days, or nothing.
+ * the answer is of: the day or the month, or nothing.
  */
 class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: LocalDateTime, of: String?) -> JsonElement) {
     val name = parts.map { it.substringBefore('.').substringBefore('[') }.distinct().single()
@@ -29,7 +29,7 @@ class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: Loca
 
 /** What Kotlin works out so far. Each piece of the plan adds its answers. */
 val KOTLIN: List<KotlinAnswer> = listOf(
-    kotlin("overview.*.outcomes", "overview.*.time_of_day", "overview.*.meal_size", "overview.*.insulin") { store, _, _ -> overviewCards(store) },
+    kotlin("overview") { store, _, _ -> overviewCards(store) },
     kotlin("status") { store, moment, _ -> dayFrame(store, WallTime.of(moment)) },
     kotlin("day") { store, _, day -> dayShown(store, LocalDate.parse(day).toEpochDay()) },
     kotlin("navigator") { store, _, month -> dayPicker(store, YearMonth.parse(month)) },

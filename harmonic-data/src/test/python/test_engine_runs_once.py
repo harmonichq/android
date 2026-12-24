@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -20,8 +21,8 @@ from ciq_autotune.store import Store
 
 import before_kotlin
 import made_up_history
-from engine_alone import every_answer
-from harmonic_data import answers, feed, kept, server, stopping
+from engine_alone import insights
+from harmonic_data import feed, kept, server, stopping
 from test_harmonic_data import TZ, basal, settings_details
 
 END = datetime(2025, 3, 20, 14, 0)
@@ -35,11 +36,6 @@ def day(back: int) -> str:
 
 def load(text: str) -> dict:
     return json.loads(text)
-
-
-def nothing_calculates():
-    """The engine's function behind the basal analyses, refusing to run."""
-    return mock.patch.object(answers, "analyze", side_effect=AssertionError("calculated"))
 
 
 class MadeUp(unittest.TestCase):
@@ -60,20 +56,16 @@ class MadeUp(unittest.TestCase):
         with Store.open(self.path) as store:
             return store.input_data_revision()
 
-    def calculate(self) -> None:
-        answers.basal(self.path, 30)
-        server.read(self.path)
-
-    def are_current(self) -> tuple:
-        """Whether the kept basal analysis and Insights are for the store as it is now."""
-        return load(answers.basal(self.path, 30, saved=True))["current"], load(server.saved(self.path))["current"]
+    def is_current(self) -> bool:
+        """Whether what is kept of Insights is for the store as it is now."""
+        return load(server.saved(self.path))["current"]
 
     def reading(self, wall: str, mgdl=120) -> int:
         return feed.record_glucose(self.path, TZ, json.dumps([{"t": wall, "mgdl": mgdl}]))
 
 
 class SameAnswers(MadeUp):
-    """The phone's answers are the engine's own."""
+    """The phone's Insights is the engine's own."""
 
     @classmethod
     def setUpClass(cls):
@@ -92,9 +84,9 @@ class SameAnswers(MadeUp):
         self.assertEqual(engine.keys(), phone.keys())
         self.assertEqual([], [name for name in engine if engine[name] != phone[name]])
 
-    def test_every_answer_is_what_the_engine_says_on_its_own(self):
+    def test_insights_is_what_the_engine_says_on_its_own(self):
         self.assertTrue(any(before_kotlin.chart(self.path, day(n))["timeline"]["false_low_exclusion_spans"] for n in range(DAYS)))
-        self.assert_same(self.engine, every_answer(self.path))
+        self.assert_same(self.engine, insights(self.path))
 
     def test_an_answer_and_past_carbs_count_once_the_readings_pass_them(self):
         # Given at 14:03, after the newest reading (14:00): the engine leaves them out until the next.
@@ -108,23 +100,22 @@ class SameAnswers(MadeUp):
                     store.record_prompt_response(detector="low", anchor_t=datetime.fromisoformat(low[0]), answer="no", answered_at=given)
                 store.upsert_carb_entry(CarbEntry(t=datetime.fromisoformat(f"{day(back)} 03:00:00"), grams=40.0,
                                                certainty="estimate", source="manual", created_at=given))
-        before = every_answer(self.path)
-        self.assertEqual((True, True), self.are_current())
+        before = insights(self.path)
+        self.assertTrue(self.is_current())
         self.reading("2025-03-20 14:05:00")
-        self.assertEqual((False, False), self.are_current())
-        after, engine = every_answer(self.path), self.engine_alone(self.path)
+        self.assertFalse(self.is_current())
+        after, engine = insights(self.path), self.engine_alone(self.path)
         self.assert_same(engine, after)
-        changed = {name for name in after if after[name] != before[name]}
-        self.assertLessEqual({"basal 30", "insights"}, changed)
+        self.assertNotEqual({**before, "input_revision": 0}, {**after, "input_revision": 0})
 
     def test_carbs_logged_today_count_once_a_reading_passes_them(self):
         with Store.open(self.path) as store:
             store.upsert_carb_entry(CarbEntry(t=END + timedelta(minutes=2), grams=40.0, certainty="exact", source="manual",
                                               created_at=END + timedelta(minutes=2)))
-        self.calculate()
-        self.assertEqual((True, True), self.are_current())
+        server.read(self.path)
+        self.assertTrue(self.is_current())
         self.reading("2025-03-20 14:05:00")
-        self.assertEqual((False, False), self.are_current())
+        self.assertFalse(self.is_current())
 
 
 class Once(MadeUp):
@@ -143,27 +134,25 @@ class Once(MadeUp):
         self.assertEqual(1, load(feed.record_pump_history(self.path, TZ, changed))["basal"])
         self.assertNotEqual(before, self.revision())
 
-    def test_a_reading_today_calculates_neither_the_basal_analysis_nor_insights_again(self):
-        self.calculate()
+    def test_a_reading_today_leaves_insights_as_it_is(self):
+        server.read(self.path)
         self.reading("2025-03-20 14:05:00")
-        self.assertEqual((True, True), self.are_current())
-        with nothing_calculates():
-            answers.basal(self.path, 30)
+        self.assertTrue(self.is_current())
 
     def test_the_hourly_capture_of_unchanged_settings_calculates_nothing_again(self):
         feed.record_settings(self.path, TZ, settings_details(2, 45))
-        self.calculate()
+        server.read(self.path)
         feed.record_settings(self.path, TZ, settings_details(2, 45))
-        self.assertEqual((True, True), self.are_current())
+        self.assertTrue(self.is_current())
         feed.record_settings(self.path, TZ, settings_details(2, 40))
-        self.assertEqual((False, False), self.are_current())
+        self.assertFalse(self.is_current())
 
-    def test_the_next_day_makes_the_basal_analysis_and_insights_older(self):
-        self.calculate()
+    def test_the_next_day_makes_insights_older(self):
+        server.read(self.path)
         self.reading("2025-03-21 00:05:00")
-        self.assertEqual((False, False), self.are_current())
+        self.assertFalse(self.is_current())
 
-    def test_a_change_on_a_past_day_makes_them_older(self):
+    def test_a_change_on_a_past_day_makes_insights_older(self):
         def the_watchs():
             feed.log_watch_carbs(self.path, TZ, json.dumps([["w1", f"{day(10)} 15:00:00", 31, 0], ["w2", f"{day(4)} 09:00:00", 32, 0]]))
 
@@ -172,7 +161,7 @@ class Once(MadeUp):
                 stored = store.conn.execute("SELECT t FROM cgm_readings WHERE t LIKE ?", (f"{day(10)} 12:%",)).fetchone()[0]
                 # Only the phone's own readings are ever deleted.
                 store.upsert_cgm([{"EventDateTime": stored, "Readings (CGM / BGM)": 120, "Description": feed.DEXCOM}])
-            self.calculate()
+            server.read(self.path)
             self.assertEqual(1, feed.forget_glucose(self.path, json.dumps([stored])))
 
         def one_the_phone_did_not_note():
@@ -181,16 +170,16 @@ class Once(MadeUp):
                 store.upsert_cgm([{"EventDateTime": f"{day(10)} 12:01:00", "Readings (CGM / BGM)": 250.0, "Description": "EGV"}])
 
         for change in (lambda: feed.log_carbs(self.path, TZ, f"{day(10)} 15:00:00", 30.0), the_watchs, a_deleted_reading, one_the_phone_did_not_note):
-            self.calculate()
-            self.assertEqual((True, True), self.are_current())
+            server.read(self.path)
+            self.assertTrue(self.is_current())
             change()
-            self.assertEqual((False, False), self.are_current())
+            self.assertFalse(self.is_current())
 
-    def test_a_follow_up_write_makes_insights_older_and_not_the_basal_analysis(self):
-        self.calculate()
+    def test_a_follow_up_write_makes_insights_older(self):
+        server.read(self.path)
         with Store.open(self.path) as store:
             store.pin_focus("basal", "2025-03-20 08:00:00")
-        self.assertEqual((True, False), self.are_current())
+        self.assertFalse(self.is_current())
 
     def test_a_refused_snooze_makes_insights_older_so_it_draws_what_the_engine_suggests_now(self):
         server.read(self.path)
@@ -199,10 +188,10 @@ class Once(MadeUp):
         self.assertIsNotNone(load(server.saved(self.path))["answer"])
 
     def test_another_engine_calculates_everything_again_and_insights_shows_its_last_answer(self):
-        answers.basal(self.path, 30)
         read = load(server.read(self.path))
-        answers.new_engine(self.path)
-        self.assertEqual({"answer": None, "current": False}, load(answers.basal(self.path, 30, saved=True)))
+        kept.write(self.path, "another", "kept by an earlier version", 1)
+        kept.forget(self.path)
+        self.assertIsNone(kept.read(self.path, "another"))
         self.assertEqual({"answer": read, "current": False}, load(server.saved(self.path)))
 
 
@@ -214,13 +203,19 @@ class Stopping(MadeUp):
         self.addCleanup(stopping.allow, True)
 
     def test_nothing_starts_off_screen_and_what_is_kept_is_still_read(self):
-        basal = load(answers.basal(self.path, 30))
+        read = load(server.read(self.path))
+        self.reading("2025-03-21 00:05:00")
         stopping.allow(False)
-        for calculate in (lambda: answers.basal(self.path, 14), lambda: server.read(self.path)):
-            self.assertRaises(stopping.Stopped, calculate)
-        self.assertEqual(basal, load(answers.basal(self.path, 30, saved=True)))
+        self.assertRaises(stopping.Stopped, server.read, self.path)
+        self.assertEqual({"answer": read, "current": False}, load(server.saved(self.path)))
         stopping.allow(True)
-        self.assertTrue(load(answers.basal(self.path, 14))["current"])
+        server.read(self.path)
+        self.assertTrue(self.is_current())
+
+    def test_leaving_while_the_engine_loads_does_not_fail(self):
+        loading = types.ModuleType("harmonic_data.shared_reads")  # as Python lists it before its functions are there
+        with mock.patch.dict(sys.modules, {loading.__name__: loading}):
+            stopping.allow(False)
 
     def test_a_running_calculation_stops_within_a_second_and_saves_nothing(self):
         stopped = []
@@ -228,8 +223,8 @@ class Stopping(MadeUp):
         def calculate():
             try:
                 while True:
-                    answers.basal(self.path, 90)
-                    kept.forget(self.path)
+                    kept.outdate(self.path, "insights")
+                    server.read(self.path)
             except stopping.Stopped:
                 stopped.append(time.monotonic())
 
@@ -240,7 +235,7 @@ class Stopping(MadeUp):
         stopping.allow(False)
         running.join(20)
         self.assertLess(stopped[0] - left, 1.0)
-        self.assertEqual({"answer": None, "current": False}, load(answers.basal(self.path, 90, saved=True)))
+        self.assertFalse(self.is_current())
 
     def test_leaving_just_as_a_calculation_starts_stops_it(self):
         starting, left, calculated = threading.Event(), threading.Event(), []

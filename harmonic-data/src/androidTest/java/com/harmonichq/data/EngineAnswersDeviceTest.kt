@@ -72,20 +72,19 @@ class EngineAnswersDeviceTest {
 
     @Test
     fun overviewAnswersEveryWindowAndARestartOpensOnThem() {
-        // Overview is the tab on screen: its 90-day analysis computes only while it is.
         HarmonicData.open(Tab.Overview)
         val overview = onMain { EngineOverview(Engine(context)) }
-        waitFor("every piece") { overview.takeIf { !it.updating } }
+        waitFor("Overview") { overview.takeIf { !it.updating } }
         val answers = Window.entries.associateWith { w -> onMain { overview.answer(w)!! } }
         assertEquals(98.6, answers.getValue(Window.Days14).outcomes.metrics.tir!!, 0.0)
         // The disputed reading has no value, so it is not counted.
         assertEquals(4032, answers.getValue(Window.Days14).outcomes.metrics.nReadings)
         assertEquals(99.4, answers.getValue(Window.Days30).outcomes.metrics.tir!!, 0.0)
-        assertEquals(48, answers.getValue(Window.Days90).basal!!.size)
+        assertEquals(48, answers.getValue(Window.Days90).basal.size)
 
         // The app starts again: the saved answers are the same answers, and current.
         val again = onMain { EngineOverview(Engine(context)) }
-        Window.entries.forEach { w -> assertEquals(answers[w], waitFor("$w saved answer") { again.answer(w)?.takeIf { it.basal != null } }) }
+        Window.entries.forEach { w -> assertEquals(answers[w], waitFor("$w saved answer") { again.answer(w) }) }
         assertEquals(false, onMain { again.updating })
     }
 
@@ -122,29 +121,29 @@ class EngineAnswersDeviceTest {
 
     @Test
     fun aComputationStopsWhenHarmonicLeavesAndGoesOnWhenItIsBack() = runBlocking {
-        val engine = Engine(context)
-        engine.basal(14, saved = true) // the engine is loaded
-        val basal = async(Dispatchers.Default) { engine.basal(30, saved = false)!! }
+        val engine = PhoneInsightsEngine(context)
+        engine.saved() // the engine is loaded
+        val insights = async(Dispatchers.Default) { engine.read() }
         delay(200)
         HarmonicData.onScreen(false)
         // No calculation is running within a second: none can be kept while Harmonic is away.
         delay(6_000)
-        assertFalse(basal.isCompleted)
-        assertFalse(engine.basal(30, saved = true)!!.current)
+        assertFalse(insights.isCompleted)
+        assertFalse(engine.saved().current)
         HarmonicData.onScreen(true)
-        assertTrue(withTimeout(120_000) { basal.await() }.current)
-        assertTrue(engine.basal(30, saved = true)!!.current)
+        withTimeout(120_000) { insights.await() }
+        assertTrue(engine.saved().current)
     }
 
     @Test
-    fun aDayAndAMonthAreReadAtOnceBesideAnAnalysis() = runBlocking {
-        val basal = async(Dispatchers.Default) { Engine(context).basal(30, saved = false) }
+    fun aDayAndAMonthAreReadAtOnceBesideInsights() = runBlocking {
+        val insights = async(Dispatchers.Default) { PhoneInsightsEngine(context).read() }
         delay(200)
         val engine = PhoneDayEngine(context)
         assertTrue(engine.day(LocalDate.of(2024, 6, 10)).timeline.cgm.isNotEmpty())
         assertTrue(engine.navigator(YearMonth.of(2024, 5)).days.any { it.hasData })
-        assertFalse(basal.isCompleted)
-        basal.await()
+        assertFalse(insights.isCompleted)
+        insights.await()
         Unit
     }
 

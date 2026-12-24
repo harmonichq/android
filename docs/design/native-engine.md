@@ -14,17 +14,17 @@ Three rules shape the order:
 
 Every call goes through `harmonic-data`. The analysis runs only while the app is on screen. The feed also runs with the screen off.
 
-**Answers** (`Engine.kt` → `harmonic_data/answers.py`)
+**Answers** (`Engine.kt` → `harmonic_data/answers.py`, until piece 11: all of them are Kotlin's since, and the file is gone)
 
 | Call | Returns | Used by |
 | --- | --- | --- |
-| `overview` | Outcomes for 14, 30 and 90 days; until pieces 6 and 7 Time of day, Meal size and Insulin too | Overview |
-| `basal` | 48 half hours: programmed rate, estimate, whether and which way to move | Overview's basal chart |
+| `overview`, until piece 9 | Outcomes for 14, 30 and 90 days; until pieces 6 and 7 Time of day, Meal size and Insulin too | Overview |
+| `basal`, until piece 11 | 48 half hours: programmed rate, estimate, whether and which way to move | Overview's basal chart |
 | `status`, until piece 10 | First and latest day, target range, open questions | Day's frame, and the question badge on every tab |
 | `day`; from piece 5 to piece 10 `findings` | One day's chart, carb entries, findings, and the basal rate it began with; from piece 5 its findings alone | Day |
 | `navigator`, until piece 5 | One month of days | Day's date picker |
 | `Fill`, until piece 10 | Nothing; works out finished days ahead of time, and until piece 5 months | Day |
-| `new_engine` | Nothing; forgets kept answers after an engine change | Overview, Day, Insights |
+| `new_engine`, from piece 11 `kept.forget` | Nothing; forgets kept answers after an engine change | Insights |
 
 **Insights** (`EngineInsights.kt`, `HarmonicData.kt` → `harmonic_data/server.py`)
 
@@ -122,7 +122,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 8 | The other detectors | M, 750 | Built. Nothing yet | `analysis/detectors` | 4a |
 | 9 | What caused each high and low; Outcomes | L, 1,980 | Built. One Overview card | `analysis/causes`, `analysis/overview`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
 | 10 | Day's findings and questions, and filling past days | M, 680 | Built. All of Day, and the badge. Past days are not filled: a day is worked out when it is shown | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
-| 11 | Basal analysis | L, 1,370 | Built, and not in the app yet. Then Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
+| 11 | Basal analysis | L, 1,370 | Built. Overview's basal chart | `analysis/basal`, `analysis/overview`, `EngineOverview`, `answers.py` | 4b |
 | 12 | Carb ratio: which meals count | L, 1,840 | Built. Nothing yet | `analysis/carbratio` | 4b |
 | 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Built. Nothing yet | `analysis/carbratio` | 12 |
 | 14 | Patterns, and the order of suggestions | L, 1,550 | Built. Nothing yet | `analysis/insights` | 9, 11, 13 |
@@ -149,7 +149,7 @@ They meet at 14. Then 15, and then 18 and 21. Three things differ from the first
 
 Piece 14 orders what 11 and 13 find. It can be built beside them on Python's answers and joined up when they land.
 
-At most two pieces run at once, because of the Mac's memory, and one full test run at a time. Pieces that share `answers.py`, `EngineOverview` or `EngineDay` can be built together but merge one at a time. The edits there are small.
+At most two pieces run at once, because of the Mac's memory, and one full test run at a time. Pieces that share `EngineOverview` or `EngineDay` can be built together but merge one at a time. The edits there are small.
 
 **The large pieces.** Pieces 9 and 12 are the largest. Each is one body of rules that cannot be shown to be right in halves. If the first week of either says otherwise, split it at its tests, not at the screen.
 
@@ -248,7 +248,7 @@ Times on this Mac, for a real history of many months:
 | Insights, full read | 9.9 s |
 | Filling all past days, which Kotlin does not need | 7.7 s |
 
-These are not phone times. They show where the time goes: 5.3 of the 5.7 s in one 30-day basal run is the carb ratio estimate, which Overview does not show. Piece 11 leaves it out.
+These are not phone times. They show where the time goes: 5.3 of the 5.7 s in one 30-day basal run is the carb ratio estimate, which Overview does not show. Piece 11 leaves it out, so basal is worked out with Overview's other cards after each reading, and no longer once a day.
 
 **Before and after, on the phone:**
 

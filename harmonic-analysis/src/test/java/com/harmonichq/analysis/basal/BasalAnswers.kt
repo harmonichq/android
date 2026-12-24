@@ -11,7 +11,7 @@ private fun slots(rows: List<BasalHalfHour>) = rows.map {
     val moves = it.step.verdict.moves
     listOf(
         it.index, it.set, it.measured.value, it.measured.lo, it.measured.hi, it.measured.n, it.nights.size, it.step.rate, it.step.verdict.text, moves,
-        if (moves) (if (it.step.rate!! > it.set!!) "raise" else "lower") else null,
+        it.direction,
         it.nights.map { night -> listOf("${LocalDate.ofEpochDay(night.day)}", night.rate, night.startGlucose, night.endGlucose) },
         if (moves) it.lows.map { low -> listOf("${low.t}", low.bg) } else emptyList(), it.lowsRecur,
     )

@@ -7,7 +7,7 @@ It leaves the database as it is, and writes these files to the folder:
 
     store.sqlite  the copy the answers are of: with a cut-off, the store as it was when that day ended. It has the
                   changes Python found in it and recorded, as the app's own store has once Insights has read it
-    answers.json  {"moment": ..., "answers": {"overview": ..., "basal 14": ..., "day 2026-12-20": ..., ...}}
+    answers.json  {"moment": ..., "answers": {"overview": ..., "day 2026-12-20": ..., ...}}
     rows.json     and one for each other piece: what `<piece>_answers.py`, beside Kotlin's tests, makes of the store
 
 ``days``: how many days it answers, back from the newest (7), or the dates themselves, with commas between.
@@ -35,7 +35,7 @@ from ciq_autotune import store as engine_store
 from ciq_autotune.store import Store
 
 import before_kotlin
-from harmonic_data import answers, server
+from harmonic_data import server
 
 # What each table of the store holds the time of its rows in, by the clock on the wall.
 _TIMES = (("cgm_readings", "t"), ("bolus_events", "t"), ("basal_events", "t"), ("pump_events", "t"), ("iob_events", "t"),
@@ -99,11 +99,7 @@ def every(store_path: str, days) -> dict:
     elif any(not first <= date.fromisoformat(day).isoformat() <= last for day in days):
         raise SystemExit("a day asked for is not in the store at this cut-off")
 
-    def of(text):
-        return json.loads(text)["answer"]
-
     found = {"overview": before_kotlin.overview(store_path), "status": before_kotlin.status(store_path)}
-    found.update({f"basal {window}": of(answers.basal(store_path, window)) for window in answers.WINDOWS})
     found.update({f"day {day}": before_kotlin.day(store_path, day) for day in days})
     found.update({f"navigator {month}": before_kotlin.navigator(store_path, month) for month in sorted({day[:7] for day in days})})
     # Last: its read records the changes it finds in the store.

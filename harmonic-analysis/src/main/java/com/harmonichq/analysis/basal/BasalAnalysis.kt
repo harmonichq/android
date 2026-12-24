@@ -43,7 +43,10 @@ data class BasalHalfHour(
     val lows: List<CausedLow>,
     /** Whether they and those of other nights ask for a lower rate. */
     val lowsRecur: Boolean,
-)
+) {
+    /** Which way the rate should move, where it should. */
+    val direction: String? get() = if (step.verdict.moves) (if (step.rate!! > set!!) "raise" else "lower") else null
+}
 
 private const val HALF_HOURS = 48
 private const val HALF_HOUR = 30

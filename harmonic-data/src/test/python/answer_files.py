@@ -11,7 +11,7 @@ import shutil
 import sys
 
 import before_kotlin
-from harmonic_data import answers, kept, server
+from harmonic_data import kept, server
 
 
 def main():
@@ -28,7 +28,6 @@ def main():
         "overview.json": before_kotlin.overview(store_path),
         "day.json": before_kotlin.day(store_path, latest),
         "navigator.json": before_kotlin.navigator(store_path, latest[:7]),
-        **{f"basal-{w}.json": json.loads(answers.basal(store_path, w))["answer"] for w in answers.WINDOWS},
     }
     files = {name: json.dumps(answer) for name, answer in files.items()}
     files["status.json"] = json.dumps(frame)
