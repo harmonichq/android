@@ -3,6 +3,10 @@ package com.harmonichq.analysis.compare
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.harmonichq.analysis.meals.mealSize
+import com.harmonichq.analysis.python.json
+import com.harmonichq.analysis.rows.Database
+import com.harmonichq.analysis.rows.Rows
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
@@ -19,7 +23,13 @@ class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: Loca
 }
 
 /** What Kotlin works out so far. Each piece of the plan adds its answers. */
-val KOTLIN: List<KotlinAnswer> = emptyList()
+val KOTLIN: List<KotlinAnswer> = listOf(
+    kotlin("overview.*.meal_size") { store, _ -> mealSize(store).mapValues { mapOf("meal_size" to it.value) } },
+)
+
+private fun kotlin(vararg parts: String, work: (Rows, of: String?) -> Map<String, Any?>) = KotlinAnswer(parts.toList()) { store, _, of ->
+    JsonParser.parseString(json(Database(store).use { work(it, of) }, compact = true))
+}
 
 /** Python's answers, what its pieces give, and the store they are of, in [folder] as `engine_answers.py` writes them. */
 class PythonAnswers(private val folder: File) {

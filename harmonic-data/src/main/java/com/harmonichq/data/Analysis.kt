@@ -1,0 +1,83 @@
+package com.harmonichq.data
+
+import com.harmonichq.analysis.meals.mealSize
+import com.harmonichq.analysis.python.json
+import com.harmonichq.analysis.rows.History
+import org.json.JSONObject
+import timber.log.Timber
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.IOException
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import com.harmonichq.analysis.rows.Rows as StoredRows
+
+/**
+ * The answers that Kotlin works out (`harmonic-analysis`) of the store that [open] opens ([StoreReads]), which take over
+ * from the Python engine's one by one (`docs/design/native-engine.md`). The last of each is in [kept].
+ */
+internal class Analysis(private val open: () -> OpenStore, private val kept: KeptAnswers) {
+    /** An answer as JSON, and whether it is for the store as it is now. */
+    class Reply(val text: String, val current: Boolean)
+
+    /** Overview's Meal size, by the days of each window. */
+    fun mealSize(saved: Boolean): Reply = untilAWrite("meal-size", MEAL_SIZE, saved) { json(mealSize(it), compact = true) }
+
+    /**
+     * An answer that every write makes older. With [saved] the last one will do. It is worked out where that does not
+     * hold, or there is none: after the app is updated, or Android has cleared its cache.
+     */
+    private fun untilAWrite(name: String, form: String, saved: Boolean, compute: (StoredRows) -> String): Reply = open().use { store ->
+        val rows = StoredRows(store::rows)
+        val now = "$form ${History(rows).revision()}"
+        val last = kept.read(name)
+        if (last != null && (saved || last.of == now)) return Reply(last.text, last.of == now)
+        val text = compute(rows)
+        try {
+            kept.write(name, now, text)
+        } catch (e: IOException) {
+            Timber.w(e, "Harmonic engine: an answer could not be kept") // a full disk: it is worked out again
+        }
+        Reply(text, true)
+    }
+
+    companion object {
+        /** Changes when the answer to the same history does, so that one kept from an earlier version of the app is worked out again. */
+        private const val MEAL_SIZE = "1"
+
+        /** Python's reply for Overview with [meals] in each window it has. */
+        fun withMealSize(overview: String, meals: Reply): String {
+            val reply = JSONObject(overview)
+            val windows = reply.getJSONObject("answer")
+            val sizes = JSONObject(meals.text)
+            for (days in windows.keys()) windows.optJSONObject(days)?.put("meal_size", sizes.getJSONObject(days))
+            return reply.put("current", reply.getBoolean("current") && meals.current).toString()
+        }
+    }
+}
+
+/**
+ * Kotlin's last answers, a file for each in [folder], so that a screen opens on them. Any can go at any time: it is worked out again.
+ */
+internal class KeptAnswers(private val folder: File) {
+    /** An answer, and what it is [of]: it holds while that stays the same. */
+    class Kept(val of: String, val text: String)
+
+    fun read(name: String): Kept? = try {
+        DataInputStream(GZIPInputStream(File(folder, name).inputStream())).use { Kept(it.readUTF(), it.readBytes().decodeToString()) }
+    } catch (e: IOException) {
+        null
+    }
+
+    fun write(name: String, of: String, text: String) {
+        folder.mkdirs()
+        // Written beside and then put in its place, so that a stop halfway leaves the one before.
+        val new = File(folder, "$name.new")
+        DataOutputStream(GZIPOutputStream(new.outputStream())).use {
+            it.writeUTF(of)
+            it.write(text.encodeToByteArray())
+        }
+        if (!new.renameTo(File(folder, name))) throw IOException("an answer could not be kept")
+    }
+}

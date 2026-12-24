@@ -1,6 +1,6 @@
 # Moving the analysis from Python to Kotlin
 
-Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 4, 11 to 13, 16 and 17 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). The table in section 5 says which pieces are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
 
 The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 23 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
 
@@ -90,7 +90,7 @@ The loop is far busier than the app is. Nothing shows that any of this has happe
 **How the history carries over:**
 
 1. The file, its tables, its columns and its version number (393) do not change. Kotlin takes over the same file.
-2. Until the writer switch, Kotlin never opens the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite. They wait a little while an analysis runs: on an emulator, with ten months of made-up history, a suggestion's read took 8 ms alone, and 88 ms (at most 263 ms) beside an analysis. Readings are five minutes apart, so this does not matter. A suggestion's read that takes over ten seconds counts as failed. The new analysis reads a private copy that Python makes, which stays out of backups and phone transfers. Copying a file of about 20 MB took 0.02 s on the Mac.
+2. Until the writer switch, Kotlin never opens the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite. They wait a little while an analysis runs: on an emulator, with ten months of made-up history, a suggestion's read took 8 ms alone, and 88 ms (at most 263 ms) beside an analysis. Readings are five minutes apart, so this does not matter. A suggestion's read that takes over ten seconds counts as failed. The new analysis reads the same way, and only the days that an answer is about. A piece that needs the whole history measures that read first.
 3. Kotlin keeps its calculated answers in a new file. The previous build does not see it.
 4. At the writer switch, the app copies the store once before Kotlin's first write, checks the copy, and keeps it.
 5. The switch passes only if the previous build's Python opens a store that Kotlin has written to, gives the same answers, and goes on writing to it.
@@ -118,7 +118,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Built. Nothing yet | `analysis/estimates` | 4a |
 | 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
 | 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
-| 7 | Finding meals; Meal size | M, 870 | One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
+| 7 | Finding meals; Meal size | M, 870 | Built. One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
 | 8 | The other detectors | M, 750 | Built. Nothing yet | `analysis/detectors` | 4a |
 | 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
 | 10 | Day's findings and questions, and filling past days | M, 680 | All of Day, and the badge | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |

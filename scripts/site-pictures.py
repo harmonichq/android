@@ -428,7 +428,11 @@ def main():
     if moved_by.days % 7:
         sys.exit("DAY has to be a Sunday, as SUNDAY is")
     store = cut("overview", when(db, OVERVIEW))
-    write_overview(answer(answers.overview(store))["30"], answer(answers.basal(store, 30)))
+    from ciq_autotune.meal_size import build_meal_size_windows
+    from ciq_autotune.store import Store
+    with Store.open(store) as rows:  # in the app this part is Kotlin's
+        meals = build_meal_size_windows(rows)["30"]
+    write_overview({**answer(answers.overview(store))["30"], "meal_size": meals}, answer(answers.basal(store, 30)))
     asked = answer(answers.status(cut("low", when(db, LOW_ASKED))))["prompts"]
     write_day(day, answer(answers.day(cut("day", day + timedelta(days=2)), str(day.date()))), asked[-1])
     cases = []
