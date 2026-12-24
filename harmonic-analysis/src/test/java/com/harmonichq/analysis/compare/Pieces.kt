@@ -8,26 +8,31 @@ import com.google.gson.JsonPrimitive
 import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.rowsAnswers
+import com.harmonichq.analysis.rules.rulesAnswers
 import java.io.File
 import java.sql.DriverManager
 
 /**
  * What a part of the analysis makes of a history: a part that no answer the app reads shows by itself. Python's half is
- * `<name>_answers.py`. All that it gives is compared, and must be identical.
+ * `<name>_answers.py`. All that it gives is compared, and must be identical, or [near]: its numbers can then differ in their last digits, as the
+ * maths libraries of the two do.
  */
-class Piece(val name: String, val work: (History) -> Map<String, Any?>)
+class Piece(val name: String, val near: Boolean = false, val work: (Rows) -> Map<String, Any?>)
 
 /** The same as `PIECES` in `engine_answers.py`. */
-val PIECES: List<Piece> = listOf(Piece("rows", ::rowsAnswers))
+val PIECES: List<Piece> = listOf(
+    Piece("rows") { rowsAnswers(History(it)) },
+    Piece("rules", near = true) { rulesAnswers(History(it)) },
+)
 
 /** Compares each piece's answers with Python's, and [say]s where they differ: the place, never a value. */
 fun comparePieces(python: PythonAnswers, pieces: List<Piece> = PIECES, say: (String) -> Unit): Outcome {
     var different = false
     for (piece in pieces) {
-        val compared = PieceComparison()
+        val compared = PieceComparison(piece.near)
         try {
             DriverManager.getConnection("jdbc:sqlite:${python.store.path}").use { db ->
-                compared.walk(piece.name, python.piece(piece.name), piece.work(History(db.rows())))
+                compared.walk(piece.name, python.piece(piece.name), piece.work(db.rows()))
             }
         } catch (e: Exception) {
             different = true
@@ -51,7 +56,7 @@ private fun java.sql.Connection.rows() = Rows { sql, args ->
     }
 }
 
-private class PieceComparison {
+private class PieceComparison(private val near: Boolean) {
     val differences = sortedMapOf<String, Int>()
     var values = 0
         private set
@@ -78,7 +83,7 @@ private class PieceComparison {
     private fun same(python: JsonElement?, kotlin: Any?): Boolean = when {
         kotlin == null -> python != null && python.isJsonNull
         python !is JsonPrimitive -> false
-        kotlin is Number -> python.isNumber && python.asDouble == kotlin.toDouble()
+        kotlin is Number -> python.isNumber && same(python.asDouble, kotlin.toDouble(), near)
         kotlin is Boolean -> python.isBoolean && python.asBoolean == kotlin
         else -> python.isString && python.asString == kotlin
     }
