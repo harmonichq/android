@@ -72,7 +72,7 @@ private fun lowered(set: Double, measured: Estimate): Double? {
 private fun Double.asRate() = max(LOWEST_RATE, min(HIGHEST_RATE, this))
 
 /** Fewer nights than this never point either way. */
-const val FEWEST_NIGHTS = 8
+private const val FEWEST_NIGHTS = 8
 
 /** How often the times of day that are found to point one way may be wrong. */
 private const val FALSE_FINDINGS = 0.05

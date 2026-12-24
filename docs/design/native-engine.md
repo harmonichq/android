@@ -1,6 +1,6 @@
 # Moving the analysis from Python to Kotlin
 
-Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 4 and 12 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 4, 11 and 12 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
 
 The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 23 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
 
@@ -117,7 +117,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 8 | The other detectors | M, 750 | Nothing yet | `analysis/detectors` | 4a |
 | 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
 | 10 | Day's findings and questions, and filling past days | M, 680 | All of Day, and the badge | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
-| 11 | Basal analysis | L, 1,370 | Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
+| 11 | Basal analysis | L, 1,370 | Built, and not in the app yet. Then Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
 | 12 | Carb ratio: which meals count | L, 1,840 | Built. Nothing yet | `analysis/carbratio` | 4b |
 | 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Nothing yet | `analysis/carbratio` | 12 |
 | 14 | Patterns, and the order of suggestions | L, 1,550 | Nothing yet | `analysis/insights` | 9, 11, 13 |
