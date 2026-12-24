@@ -1,38 +1,66 @@
 package com.harmonichq.data
 
 import android.content.Context
-import android.database.Cursor
-import android.database.DatabaseErrorHandler
-import android.database.sqlite.SQLiteDatabase
-import timber.log.Timber
+import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Rows of one SQL query, each a list of its columns' values: Long, Double, String or null. [args] are bound as text. */
 fun interface Rows {
     fun rows(sql: String, args: List<String>): List<List<Any?>>
 }
 
-/** The app's own reads of the engine's live store ([HarmonicData.storeFile]). Every one goes through [read]. */
+/** The store, open to read. */
+interface OpenStore : Rows, AutoCloseable
+
+/**
+ * The app's own reads of the engine's live store ([HarmonicData.storeFile]). Every one goes through [read], and
+ * so through the SQLite that Python writes the store with. Never open it with Android's: the two do not see each
+ * other's locks, so a read beside a write can find a sound store damaged, and Android then deletes it (#230).
+ */
 object StoreReads {
-    /** Android's own handler deletes a file it finds damaged, even one opened only to read. The store has carbs that are nowhere else. */
-    private val neverDelete = DatabaseErrorHandler { Timber.e("StoreReads: the store read as damaged; it is left as it is") }
+    /** A read that took this long answers what was asked for too long ago. It takes milliseconds, and well under a second beside an analysis. */
+    private const val LATE_MS = 10_000L
 
-    /** Runs [read] on the store. Throws when it cannot be read, or is not there. Call it off the main thread. */
-    fun <T> read(context: Context, read: (Rows) -> T): T =
-        SQLiteDatabase.openDatabase(HarmonicData.storeFile(context).path, null, SQLiteDatabase.OPEN_READONLY, neverDelete).use { db ->
-            read { sql, args -> rows(db, sql, args) }
+    /** Opens the store. A JVM test cannot load Python and puts its own here. */
+    @VisibleForTesting @Volatile var open: (Context) -> OpenStore = ::throughPython
+
+    /**
+     * Runs [read] on the store as it is at one moment. Throws when the store cannot be read, is not there, or
+     * took too long to answer. Call it off the main thread.
+     */
+    fun <T> read(context: Context, read: (Rows) -> T): T {
+        val asked = SystemClock.elapsedRealtime()
+        val answer = open(context).use(read)
+        val took = SystemClock.elapsedRealtime() - asked
+        check(took < LATE_MS) { "the store took $took ms to read" }
+        return answer
+    }
+
+    private fun throughPython(context: Context): OpenStore {
+        val store = HarmonicData.python(context).getModule("harmonic_data.rows").callAttr("Rows", HarmonicData.storeFile(context).path)
+        return object : OpenStore {
+            override fun rows(sql: String, args: List<String>) = decode(store.callAttr("rows", sql, encode(args)).toString())
+            override fun close() { store.callAttr("close") }
         }
+    }
 
-    private fun rows(db: SQLiteDatabase, sql: String, args: List<String>): List<List<Any?>> =
-        db.rawQuery(sql, args.toTypedArray()).use { c ->
-            buildList {
-                while (c.moveToNext()) add((0 until c.columnCount).map { i ->
-                    when (c.getType(i)) {
-                        Cursor.FIELD_TYPE_NULL -> null
-                        Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
-                        Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
-                        else -> c.getString(i)
-                    }
-                })
+    /** [args] as `rows.py` takes them. */
+    @VisibleForTesting fun encode(args: List<String>): String = JSONArray(args).toString()
+
+    /** `rows.py`'s answer. */
+    @VisibleForTesting fun decode(rows: String): List<List<Any?>> = JSONArray(rows).let { all ->
+        List(all.length()) { i ->
+            val row = all.getJSONArray(i)
+            List(row.length()) { column ->
+                when (val value = row.get(column)) {
+                    JSONObject.NULL -> null
+                    is Int, is Long -> (value as Number).toLong()
+                    is Number -> value.toDouble()
+                    else -> value as String
+                }
             }
         }
+    }
 }

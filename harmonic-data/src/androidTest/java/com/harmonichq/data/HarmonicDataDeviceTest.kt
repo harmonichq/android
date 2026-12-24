@@ -1,7 +1,6 @@
 package com.harmonichq.data
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -76,11 +75,8 @@ class HarmonicDataDeviceTest {
         // The watch's, from three days ago: each once, on the phone's wall clock then, and not again once taken out.
         val eaten = System.currentTimeMillis() / 1000 * 1000 - 3 * 86_400_000L
         val watch = listOf(HarmonicData.WatchCarbs("w1", eaten, 20), HarmonicData.WatchCarbs("w2", eaten + 60_000, 5))
-        fun logged() = SQLiteDatabase.openDatabase(store.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            db.rawQuery("select t, grams, id from carb_entries where id > $id order by id", null).use { c ->
-                buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getDouble(1), c.getLong(2))) }
-            }
-        }
+        fun logged() = StoreReads.read(context) { it.rows("select t, grams, id from carb_entries where id > $id order by id", emptyList()) }
+            .map { (t, grams, entry) -> Triple(t as String, grams as Double, entry as Long) }
         fun wall(ms: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
         assertEquals(emptySet<String>(), HarmonicData.watchCarbsTaken(context))
         HarmonicData.logWatchCarbs(context, watch)

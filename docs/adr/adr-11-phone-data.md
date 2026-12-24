@@ -89,3 +89,12 @@ Accepted:
 - The mark starts over only when it is higher than every number the phone's database gave out. If that database starts again and holds more readings than that before the next pass that works, the ones numbered up to the mark are not handed over. A pass runs as the service starts and every five minutes. A restore no longer causes this (#187).
 - The one-time step of #57 now removes only rows of the phone's kind. Dexcom's readings stored as the pump's kind before #57 stay, on an install that has not run that step yet.
 - A reading handed over by the first pass that was taken in another time zone goes in at this zone's time, where the pump has none.
+
+## Amendment 2026-12-23 (issue #230): the app reads the store through Python's SQLite too
+
+Python carries its own copy of SQLite, and Android has another. Two copies in one process do not see each other's locks. On an emulator, reads through Android's beside Python's writes crashed the app; on the Mac, such a read found a sound file damaged, and Android's default is to delete a file it finds damaged. The evidence is in `docs/design/native-engine.md`, section 4.
+
+- Every read of the live store by the app's Kotlin goes through `StoreReads`, which asks `harmonic_data.rows`. Nothing opens the live store with Android's `SQLiteDatabase`.
+- One read sees the store at one moment. Before, each of its queries saw the store as it was at that query.
+- A read that fails, or takes over ten seconds, throws. Its callers treat it as they did a store that could not be read: no suggestion.
+- Turned down: keeping Android's SQLite with a handler that does not delete, which saves the file and not the app from the crash; and one lock around both, which would hold a suggestion for as long as an analysis runs.

@@ -1,6 +1,6 @@
 # Moving the analysis from Python to Kotlin
 
-Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Nothing here is built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Piece 1 is built, in the pull request that brings this plan; nothing else is. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
 
 The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 22 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
 
@@ -77,19 +77,20 @@ No screen loses anything.
 
 ## 4. The history database
 
-**Today.** The engine's `Store` creates `harmonic.sqlite`, changes its schema and writes every row, all from Python. The app's Python adds seven small tables beside the engine's. Kotlin only reads. Calculated answers sit in separate files and can be thrown away. There is no cloud backup ([ADR 187](../adr/adr-187-backup.md)), so carbs, answers and decisions entered on the phone exist nowhere else.
+**Today.** The engine's `Store` creates `harmonic.sqlite`, changes its schema and writes every row, all from Python. The app's Python adds seven small tables beside the engine's. Kotlin only reads, and through Python (`StoreReads`). Calculated answers sit in separate files and can be thrown away. There is no cloud backup ([ADR 187](../adr/adr-187-backup.md)), so carbs, answers and decisions entered on the phone exist nowhere else.
 
-**A problem to fix first.** Python carries its own SQLite, and Kotlin uses Android's. Tests on the Mac put two separate copies of SQLite in one process, on one file:
+**The problem piece 1 fixed.** Python carries its own SQLite, and Android has another. The app read the live store through Android's in six places while Python wrote it. Two copies of SQLite in one app do not see each other's locks:
 
-* Both copies got the write lock at once, and one saved row was lost.
-* A read by one copy, while the other saved and tidied the file, ended with "database disk image is malformed". The same read through a single copy was correct.
+* On the Mac, both copies got the write lock at once, and one saved row was lost.
+* On the Mac, a read by one copy, while the other saved and tidied the file, ended with "database disk image is malformed". Android's default response to that error is to delete the database, even when it was opened only for reading.
+* On an emulator, reading through Android's SQLite while Python wrote, over and over, crashed the whole app inside Python's SQLite within two seconds (a bus error). The same loop with both sides in Python's SQLite ran for 45 seconds, 48,000 reads and 2,500 writes, with no error.
 
-Android's default response to that error is to delete the database, even when it was opened only for reading. The app opens the store that way in six places. This has not been tried on a phone, and nothing shows it has happened there. Piece 1 removes the risk.
+The loop is far busier than the app is. Nothing shows that any of this has happened on Connor's phone.
 
 **How the history carries over:**
 
 1. The file, its tables, its columns and its version number (393) do not change. Kotlin takes over the same file.
-2. Until the writer switch, Kotlin never opens the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite, and piece 1 measures whether they now wait while an analysis runs. The new analysis reads a private copy that Python makes, which stays out of backups and phone transfers. Copying a file of about 20 MB took 0.02 s on the Mac.
+2. Until the writer switch, Kotlin never opens the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite. They wait a little while an analysis runs: on an emulator, with ten months of made-up history, a suggestion's read took 8 ms alone, and 88 ms (at most 263 ms) beside an analysis. Readings are five minutes apart, so this does not matter. A read that takes over ten seconds counts as failed. The new analysis reads a private copy that Python makes, which stays out of backups and phone transfers. Copying a file of about 20 MB took 0.02 s on the Mac.
 3. Kotlin keeps its calculated answers in a new file. The previous build does not see it.
 4. At the writer switch, the app copies the store once before Kotlin's first write, checks the copy, and keeps it.
 5. The switch passes only if the previous build's Python opens a store that Kotlin has written to, gives the same answers, and goes on writing to it.
@@ -105,7 +106,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 
 | # | Piece | Size | What changes in the app | Main files | Needs |
 | --- | --- | --- | --- | --- | --- |
-| 1 | One SQLite on the live history | S | Nothing visible; the risk in section 4 goes | `AdvisorHistory`, `TuningRounds`, `HarmonicData`, `feed.py` | – |
+| 1 | One SQLite on the live history | S | Built. Nothing visible; the risk in section 4 goes | `StoreReads`, `rows.py`, `AdvisorHistory`, `TuningRounds`, `HarmonicData` | – |
 | 2 | Python's arithmetic in Kotlin, and the comparison tool | S, 300 | Nothing yet | new module, `settings.gradle`, test files | – |
 | 3 | Rows, settings and their history | M, 930 | Nothing yet | `analysis/rows` | 1, 2 |
 | 4 | Shared rules: insulin, meals, false lows, treated lows | M, 940 | Nothing yet | `analysis/rules` | 3 |
@@ -125,12 +126,12 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 18 | Insights reads Kotlin's answers | S, 250 | Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
 | 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Nothing yet | new `StoreWriter`, `PumpHistorySync` | 3 |
 | 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Nothing yet | `StoreWriter`, `analysis/changes` | 17, 19 |
-| 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `AdvisorHistory`, `TuningRounds` | 10, 11, 18, 20 |
+| 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
 | 22 | Remove Python | M, mostly deletion | A smaller app | build files, docs, tests | 21, and time in use |
 
 **What can run together.** At most two at once, because of the Mac's memory.
 
-* Now: 1 with 2.
+* Now: 2.
 * After 4: 5, 6, 7 and 11 are independent, and 19 needs only 3.
 * After 9: 16 can run beside 11, 12 and 13.
 
@@ -220,7 +221,7 @@ It waits until piece 21 has been in daily use for two weeks, with no difference 
 ## 9. Risks, most serious first
 
 1. **A wrong row changes a suggestion.** A lost or doubled bolus, a wrong carb entry or a wrong profile changes insulin on board. *Guard:* pieces 19 and 20 are compared row by row while turned off, and suggestions from both must be identical. `SuggestionHistory` keeps checking rows against the pump's own log and refuses on a mismatch. Carbs have no such second record, so they get the most tests. Connor still sends every bolus.
-2. **The history is damaged or deleted.** This risk exists today (section 4). *Guard:* piece 1 comes first, there is never more than one kind of writer, and the store is copied before the switch.
+2. **The history is damaged or deleted.** Until piece 1 this risk was there every day (section 4). *Guard:* piece 1, there is never more than one kind of writer, and the store is copied before the switch.
 3. **A wrong analysis answer leads Connor to program a wrong setting.** *Guard:* decisions and rounded numbers must be identical on both histories before a screen changes over.
 4. **Going back fails after the switch.** *Guard:* the previous build is tested on a store that Kotlin has written to, before piece 21 merges.
 5. **The analysis changes during the port.** Five fixes to it landed in the week of this plan. Each one after piece 3 has to be written twice. *Guard:* the decision below.

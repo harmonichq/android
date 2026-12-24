@@ -116,6 +116,7 @@ class HarmonicShellInAppTest {
             override fun latest() = reading
             override fun since(sinceMs: Long) = listOf(reading)
         }
+        StoreOnAndroid.use()
         SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(context), null).use {
             it.execSQL("create table carb_entries (id integer primary key, t text not null, grams real, certainty text not null, source text not null, note text, created_at text not null)")
         }

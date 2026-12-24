@@ -112,6 +112,7 @@ class HistoryUnavailableTest {
 
     @Before
     fun setUp() {
+        StoreOnAndroid.use()
         newProcess()
         dataStore = DataStore()
         MessageBusFactory.setInstanceForTesting(bus)

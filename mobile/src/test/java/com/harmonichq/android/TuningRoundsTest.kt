@@ -87,6 +87,7 @@ class TuningRoundsTest {
     @Before
     fun setUp() {
         mockk<Runnable>() // before the first database: the tests after this could not attach mockk to this JVM
+        StoreOnAndroid.use()
         BadHistory.newProcess()
         itemLruCache.evictAll() // read records, kept by number from one test to the next
         field(HarmonicData::class.java, "pumpClock").set(HarmonicData, null)

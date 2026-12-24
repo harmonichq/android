@@ -63,6 +63,7 @@ class AdvisorHistoryTest {
 
     @Before
     fun start() {
+        StoreOnAndroid.use()
         BadHistory.newProcess()
         forgetReadings()
         TimeZone.setDefault(TimeZone.getTimeZone(pacific))
