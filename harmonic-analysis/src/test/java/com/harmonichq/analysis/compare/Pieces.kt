@@ -27,7 +27,7 @@ val PIECES: List<Piece> = listOf(
     Piece("rows") { rowsAnswers(History(it)) },
     Piece("rules", near = { true }) { rulesAnswers(History(it)) },
     Piece("estimates", near = { it == "estimates.lows[][]" }) { estimatesAnswers(History(it)) },
-    Piece("carbratio") { carbratioAnswers(History(it)) },
+    Piece("carbratio", near = { it == "carbratio.from_glucose[]" }) { carbratioAnswers(History(it)) },
     Piece("basal") { basalAnswers(History(it)) },
 )
 

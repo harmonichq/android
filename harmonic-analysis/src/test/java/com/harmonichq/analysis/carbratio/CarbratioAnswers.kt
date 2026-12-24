@@ -31,6 +31,7 @@ fun carbratioAnswers(history: History): Map<String, Any?> {
     }
     val bare = MealRuns(boluses, emptyList(), emptyList(), history.carbEntries(), lows, CorrectionFactors(40.0), boluses[boluses.size / 2].t).all()
     val last = readings.last().t
+    val blocks = carbRatioAnalysis(history)
     return mapOf(
         "runs" to runs.map { of -> of.map(::run) },
         "bare" to bare.map(::run),
@@ -42,12 +43,40 @@ fun carbratioAnswers(history: History): Map<String, Any?> {
             }
         },
         "all_counted" to runs.map { counted(it, listOf(Programmed(0, 7.0), Programmed(420, 9.0), Programmed(900, 7.0)), snapshots) },
+        "blocks" to blocks.map(::block),
+        "from_glucose" to blocks.map { it.fromGlucose },
+        "fits" to fits(),
+    )
+}
+
+private fun fits(): List<List<List<Double?>>> =
+    listOf<Pair<Int, (Int) -> Double>>(14 to { i -> listOf(1.0, 0.0, (i % 5 + 1) / 6.0)[i % 3] }, 3 to { i -> listOf(1.0, 0.0, 0.4)[i] }, 2 to { i -> listOf(1.0, 0.0)[i] }, 5 to { 0.5 })
+        .map { (n, share) ->
+            RatioFit(List(n) { i ->
+                val carbs = 20.0 + i * 37 % 61
+                val a = share(i)
+                val run = MealRun(emptyList(), emptyList(), carbs, carbs * (0.1 * a + 0.15 * (1 - a) + (i * 13 % 7 - 3) * 0.008), 0.0, null, null, null, overshot = false, apart = true)
+                CountedRun(run, mapOf(0 to a, 720 to 1 - a).filterValues { it > 0 })
+            }, ratioBlocks(listOf(Programmed(0, 10.0), Programmed(720, 8.0)))).estimates.values.map { listOf(it.value, it.lo, it.hi) }
+        }
+
+private fun block(of: BlockRatio): List<Any?> {
+    val estimate = of.measured.takeIf { it.value != null }
+    fun iso(t: WallTime) = "$t".replace(' ', 'T')
+    return listOf(
+        of.block.start, of.block.end, of.block.segments, of.block.ratio, estimate?.let { listOf(it.value, it.lo, it.hi) },
+        of.suggested, of.moves, of.enough, of.disagrees,
+        of.runs.map { (run, shares) -> listOf(iso(run.t), run.ratio, shares.getValue(of.block.start), run.carbs, run.startGlucose, run.endGlucose) },
+        of.lowDays, RATIO_DAYS, of.lowsRecur, of.carbs, of.headedOff.map { listOf(iso(it.entry.t), iso(it.bolus!!.t), it.entry.grams) }, of.treatedWith,
     )
 }
 
 private fun counted(runs: List<MealRun>, schedule: List<Programmed>, snapshots: List<Snapshot>) =
-    countedRuns(runs, ratioBlocks(schedule), snapshots).map { of ->
-        listOf(text(of.run.t), of.shares.toSortedMap().map { (block, share) -> listOf(block, share, of.whole(block)) })
+    ratioBlocks(schedule).let { it to countedRuns(runs, it, snapshots) }.let { (blocks, counted) ->
+        listOf(
+            counted.map { of -> listOf(text(of.run.t), of.shares.toSortedMap().map { (block, share) -> listOf(block, share, of.whole(block)) }) },
+            RatioFit(counted, blocks).estimates.toSortedMap().map { (block, estimate) -> listOf(block, estimate.value, estimate.lo, estimate.hi, estimate.n) },
+        )
     }
 
 private fun run(of: MealRun) = listOf(

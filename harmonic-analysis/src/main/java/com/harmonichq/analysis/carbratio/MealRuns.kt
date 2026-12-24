@@ -16,6 +16,7 @@ import com.harmonichq.analysis.rules.Dose
 import com.harmonichq.analysis.rules.GlucoseSeries
 import com.harmonichq.analysis.rules.InsulinActivity
 import com.harmonichq.analysis.rules.InsulinCurve
+import com.harmonichq.analysis.rules.TreatedLow
 import com.harmonichq.analysis.rules.between
 import com.harmonichq.analysis.rules.treatedLows
 import com.harmonichq.analysis.rules.wallMinutes
@@ -86,7 +87,10 @@ class MealRuns(
     private val insulinSince: WallTime,
 ) {
     private val lows = lows.filter { it.cause == Cause.CARB_RATIO }
-    private val treated = treatedLows(entries, boluses, readings).filter { it.fromMeal }
+
+    /** The lows that carbs headed off after a meal, by the time of the carbs. */
+    val headedOff: List<TreatedLow> = treatedLows(entries, boluses, readings).filter { it.fromMeal }
+
     private val glucose = GlucoseSeries(readings, 10.minutes)
     private val onBoard = BolusOnBoard(boluses, InsulinCurve.ACCOUNTING)
     private val corrections = boluses.filter { it.units != null && it.units > 0 && (it.carbs == null || it.carbs == 0.0) }
@@ -178,7 +182,7 @@ class MealRuns(
         val claimed = HashSet<CarbEntry>()
         fun CarbEntry.after(meal: BolusEvent) = t > meal.t && t <= meal.t + MEAL_LASTS && this !in claimed
         val before = meals.map { meal ->
-            treated.filter { it.bolus!!.t == meal.t && it.entry.after(meal) }.map { it.entry }.also { claimed += it }
+            headedOff.filter { it.bolus!!.t == meal.t && it.entry.after(meal) }.map { it.entry }.also { claimed += it }
         }
         return meals.mapIndexed { i, meal ->
             val shown = lows.filter { it.bolus!!.t == meal.t && it.t > meal.t && it.t <= meal.t + MEAL_LASTS }
