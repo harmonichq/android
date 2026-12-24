@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.database.sqlite.SQLiteFullException
 import android.os.Handler
 import android.os.Looper
+import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.Answer
@@ -699,6 +700,7 @@ class HarmonicSuggestionsTest {
         reading()
         val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { null }, clockMs = { now.toEpochMilli() },
             carbLog = { timeMs, grams -> eaten = eaten + Carbs(Instant.ofEpochMilli(timeMs), grams.toDouble()) })
+        phone.refresh()
         assertNotNull(phone.state.carbsNeeded)
         assertEquals(Outcome.LOGGED, asked { phone.logCarbs(15) }.outcome)
         assertNull(phone.state.carbsNeeded)
