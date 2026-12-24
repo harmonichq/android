@@ -14,7 +14,7 @@ data class RatioBlock(
     /** Where each of the profile's segments in it starts. */
     val segments: List<Int>,
 ) {
-    operator fun contains(minute: Int): Boolean = if (end > start) minute in start until end else minute >= start || minute < end
+    operator fun contains(minute: Int): Boolean = minute in DayPart(start, end)
 
     fun overlaps(from: Int, to: Int): Boolean =
         arcs(start, end).any { a -> arcs(from, to).any { b -> maxOf(a.first, b.first) <= minOf(a.last, b.last) } }
