@@ -16,8 +16,11 @@ internal object ProcessorTime {
     /** [work] writes to the store. */
     fun <T> feeding(work: () -> T): T = counted(feed, { 0 }, {}, work)
 
-    /** [work] reads the engine's answers, or works one out. [spent] is told what it took, in milliseconds. */
-    fun <T> analysing(spent: (Long) -> Unit = {}, work: () -> T): T = counted(analysis, ::calculated, spent, work)
+    /** [work] reads answers the engine kept. It can run beside a calculation, whose time is not its own. */
+    fun <T> readingKept(work: () -> T): T = counted(analysis, { 0 }, {}, work)
+
+    /** [work] is one of the engine's calculations, of which one runs at a time. [spent] is told what it took, in milliseconds. */
+    fun <T> calculating(spent: (Long) -> Unit, work: () -> T): T = counted(analysis, ::calculated, spent, work)
 
     private fun <T> counted(to: AtomicLong, elsewhere: () -> Long, spent: (Long) -> Unit, work: () -> T): T {
         val before = SystemClock.currentThreadTimeMillis() + elsewhere()

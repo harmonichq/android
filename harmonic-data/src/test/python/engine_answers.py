@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import sqlite3
 import sys
 import traceback
@@ -37,16 +38,18 @@ from harmonic_data import answers, server
 _TIMES = (("cgm_readings", "t"), ("bolus_events", "t"), ("basal_events", "t"), ("pump_events", "t"), ("iob_events", "t"),
           ("carb_entries", "t"), ("carb_entries", "created_at"), ("prompt_responses", "answered_at"), ("profile_settings", "captured_at"),
           ("guidance_preferences", "decided_at"), ("focus", "pinned_at"), ("plan_history", "applied_at"), ("plan_draft", "updated_at"), ("lived_times", "t"))
-# The engine's record of the changes it watches. It is made again from the captures, as of the cut-off.
+# The engine's record of the changes it watches. It is made again from the captures, as of the cut-off, but not what
+# was decided about them: a trial ended by hand is open again, and a Done is forgotten.
 _FOLLOW_UP = ("follow_up_records", "follow_up_frontier", "follow_up_requests")
 # The app's own, whose rows go by a bolus's or a carb entry's number.
 _BY_NUMBER = (("filled_settings", "seq_num", "bolus_events", "seq_num"), ("app_parts", "seq_num", "bolus_events", "seq_num"))
 
 
 def copy(database: str, out: str) -> None:
-    """A copy of the store, whole even while something writes to it."""
-    with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as source, closing(sqlite3.connect(out)) as target:
-        source.backup(target)
+    """A copy of the store and of the writes still beside it. It is not opened where it is: SQLite would leave files there."""
+    for beside in ("", "-wal"):
+        if os.path.exists(database + beside):
+            shutil.copyfile(database + beside, out + beside)
 
 
 def cut(store_path: str, day: str) -> None:
@@ -87,14 +90,16 @@ def every(store_path: str, days) -> dict:
     if isinstance(days, int):
         newest = date.fromisoformat(last)
         days = [d.isoformat() for d in (newest - timedelta(days=n) for n in range(days)) if d.isoformat() >= first]
+    elif any(not first <= date.fromisoformat(day).isoformat() <= last for day in days):
+        raise SystemExit("a day asked for is not in the store at this cut-off")
 
     def of(text):
         return json.loads(text)["answer"]
 
     found = {"overview": of(answers.overview(store_path)), "status": of(answers.status(store_path))}
     found.update({f"basal {window}": of(answers.basal(store_path, window)) for window in answers.WINDOWS})
-    found.update({f"day {day}": of(answers.day(store_path, day)) for day in days if first <= day <= last})
-    found.update({f"navigator {month}": of(answers.navigator(store_path, month)) for month in sorted({day[:7] for day in days if first <= day <= last})})
+    found.update({f"day {day}": of(answers.day(store_path, day)) for day in days})
+    found.update({f"navigator {month}": of(answers.navigator(store_path, month)) for month in sorted({day[:7] for day in days})})
     # Last: its read records the changes it finds in the store.
     found["insights"] = json.loads(server.read(store_path))
     del found["insights"]["analysis_generation"]  # drawn at random by each start of the server

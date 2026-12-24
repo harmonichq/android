@@ -98,7 +98,7 @@ internal class Engine(context: Context) : OverviewEngine {
 
     private suspend fun <A : Any, T : Any> read(piece: Turns.Piece, saved: Boolean, read: (A) -> T?, call: (Kwarg) -> PyObject): Answer<T>? {
         val json = if (saved) {
-            withContext(Dispatchers.IO) { forgetOtherEngines(app); ProcessorTime.analysing { call(Kwarg("saved", true)) }.toString() }
+            withContext(Dispatchers.IO) { forgetOtherEngines(app); ProcessorTime.readingKept { call(Kwarg("saved", true)) }.toString() }
         } else {
             Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); onScreen { call(Kwarg("saved", false)) }.toString() } } ?: return null
         }
@@ -112,7 +112,7 @@ internal class Engine(context: Context) : OverviewEngine {
         fun onScreenOrNull(compute: () -> PyObject?): PyObject? {
             if (!Turns.shown) throw EngineStopped()
             try {
-                return ProcessorTime.analysing(Turns::spent, compute)
+                return ProcessorTime.calculating(Turns::spent, compute)
             } catch (e: PyException) {
                 // harmonic_data/stopping.py's Stopped, which HarmonicData.onScreen raises in it.
                 if (e.message.orEmpty().startsWith("Stopped")) throw EngineStopped()
@@ -167,8 +167,8 @@ internal class EngineStopped : Exception("Harmonic is off screen")
  * holds up the open tab or the Overview's light pieces.
  *
  * Each piece logs when it starts, how long it waited, how long it took, its processor time and, for a piece of the
- * tab on screen, how long after the tap on that tab it ended; never its values. So does each tab, the first time an
- * answer of its own is on screen after the tap ([landed]).
+ * tab on screen, how long after the tap on that tab it ended; never its values. So does each answer that comes on
+ * screen after the tap ([landed]); one that was there at the tap does not.
  */
 internal object Turns {
     /** One kind of piece: its name in the log, the tab it is for, and its turn. */

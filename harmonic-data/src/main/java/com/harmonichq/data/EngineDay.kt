@@ -228,6 +228,7 @@ class EngineDay internal constructor(
 
     private fun showFrame(answer: Engine.Answer<EngineJson.Frame>) {
         val frame = answer.value ?: return
+        if (answer.current || state.latest == null) Turns.landed(Turns.DAY_FRAME, answer.current)
         state = state.copy(
             today = today(), first = frame.first, latest = frame.latest, targetRange = frame.targetRange,
             prompts = frame.prompts ?: state.prompts,
@@ -249,6 +250,8 @@ class EngineDay internal constructor(
             return
         }
         answer.value?.let {
+            // Not the days beside it, which are readied for a swipe.
+            if (date == (opened ?: state.latest)) Turns.landed(Turns.DAY, answer.current)
             state = state.copy(days = state.days + (date to it))
             dayCurrent[date] = answer.current
         }
@@ -256,6 +259,7 @@ class EngineDay internal constructor(
 
     private fun showMonth(month: YearMonth, answer: Engine.Answer<DayNavigator>) {
         answer.value?.let {
+            if (answer.current || month !in state.navigator) Turns.landed(Turns.MONTH, answer.current)
             state = state.copy(navigator = state.navigator + (month to it))
             monthCurrent[month] = answer.current
         }

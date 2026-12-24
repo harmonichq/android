@@ -54,7 +54,7 @@ DAYS = {
 ZONES = [(datetime(2026, 10, 30, 7), -7), (datetime(2026, 11, 1, 9), -8), (datetime(2026, 11, 25, 22), -5), (datetime(2026, 11, 29, 19), -8)]
 #: The days lived by the moment, which the base history, on one wall clock, does not have.
 LIVED = ("2026-11-01", "2026-11-25", "2026-11-29")
-#: From here on his boluses are sent from the app.
+#: From here on boluses are sent from the app.
 APP_BOLUSES = "2026-12-04 00:00:00"
 
 #: Stretches with no reading, and with no delivery.
@@ -72,7 +72,7 @@ DRAWN = (
     ("2026-12-19 16:00:00", "2026-12-19 20:00:00", (200, 150, 116, 104)),
     ("2026-12-19 20:00:00", "2026-12-19 22:00:00", (101, 132, 167, 203, 236, 262, 271, 240)),
 )
-#: With no bolus of his: around the rises of ``DRAWN``.
+#: With no bolus from the pump or the app: around the rises of ``DRAWN``.
 NO_BOLUS = (("2026-12-17 11:00:00", "2026-12-17 19:00:00"), ("2026-12-19 10:00:00", "2026-12-20 00:00:00"))
 
 
@@ -238,7 +238,7 @@ def _app_boluses(store: str, boluses: list) -> None:
 
 
 def _pump_events() -> list:
-    """Sleep every night, exercise now and then, a site change every third day, a suspend of his own."""
+    """Sleep every night, exercise now and then, a site change every third day, a suspend by hand."""
     rows, seq = [], 22_000_000
     for n in range(LENGTH - 4):
         day = datetime(2026, 11, 2) + timedelta(days=n)

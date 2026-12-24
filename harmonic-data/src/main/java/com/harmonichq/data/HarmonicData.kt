@@ -286,7 +286,7 @@ object HarmonicData {
     internal suspend fun savedInsights(context: Context): Engine.Answer<InsightsJson.Read> {
         val json = withContext(Dispatchers.IO) {
             Engine.forgetOtherEngines(context)
-            ProcessorTime.analysing { server(context).callAttr("saved", storeFile(context).path) }.toString()
+            ProcessorTime.readingKept { server(context).callAttr("saved", storeFile(context).path) }.toString()
         }
         // One that cannot be read is as none kept.
         return Engine.Answer.of(json) { o: JSONObject -> runCatching { InsightsJson.read(o) }.getOrNull() }

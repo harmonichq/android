@@ -153,8 +153,8 @@ One tool runs Python and Kotlin on the same database, at the same moment, and co
 ./gradlew :harmonic-analysis:compareEngines -Pdatabase=<file> -PcutOff=-,2026-12-05 -Pdays=7
 ```
 
-* `cutOff` lists days. The store is compared as it was when each one ended; `-` is the store as it is. A row changed since the cut-off keeps what it holds now.
-* `days` is how many days of Day to compare, back from the newest, or the dates themselves.
+* `cutOff` lists days. The store is compared as it was when each one ended; `-` is the store as it is. A row changed since the cut-off keeps what it holds now. Trials ended by hand are open again and a Done is forgotten, so compare those with `-`.
+* `days` is how many days of Day to compare, back from the newest, or the dates themselves. A date the store does not have is refused.
 * It names each field that differs and how often, never a value. It ends with an error when a field differs, when Kotlin fails, and when there was nothing to compare.
 * It reads the database only, and works on a copy that it deletes. Give it a copy of the phone's history, not the live file.
 * It needs Python 3.14 on this Mac, the version in the app.
@@ -180,7 +180,7 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 
 **Not in the made-up history yet.** Each is added by the piece that first needs it:
 
-* a card that he snoozed or marked Done, and a trial that he ended, with its verdicts (pieces 14 and 17)
+* a card snoozed or marked Done, and a trial ended by hand, with its verdicts (pieces 14 and 17)
 * a carb ratio that is suggested to change (piece 13)
 * the findings for stacked corrections and for too much insulin at a meal (piece 9)
 * repeated and out-of-order events for the writers (pieces 19 and 20)
@@ -215,7 +215,7 @@ These are not phone times. They show where the time goes: 5.3 of the 5.7 s in on
 
 **Before and after, on the phone:**
 
-* **Opening Insights.** The app shows kept answers at once and then refreshes them. The two times to compare are from the tap to the first cards, and from the tap to fresh answers. The app's log has a line when each calculation ends, with its working time, its processor time and how long after the tap on its tab that was: `Harmonic engine: Insights ended after 9100 ms, 8700 ms of processor time, 9400 ms after the tap on Insights`. It also has a line for the first answer on screen after a tap, and for the first current one: `Harmonic engine: Insights on screen, older, 310 ms after the tap on Insights`. With no `older` line, the answers were there at the tap, or the first ones were already current.
+* **Opening Insights.** The app shows kept answers at once and then refreshes them. The two times to compare are from the tap to the first cards, and from the tap to fresh answers. The app's log has a line when each calculation ends, with its working time, its processor time and how long after the tap on its tab that was: `Harmonic engine: Insights ended after 9100 ms, 8700 ms of processor time, 9400 ms after the tap on Insights`. It also has a line for the first answer on screen after a tap, and for the first current one: `Harmonic engine: Insights on screen, older, 310 ms after the tap on Insights`. With no `older` line, the first answer to come was already current, or older ones were there at the tap. With neither line, current ones were there at the tap.
 * **Same conditions.** Use the same phone, a release build compiled as `AGENTS.md` says, the same history, and kept answers cleared. Take the middle of five runs. A test phone or emulator with the made-up history gives the repeatable figure.
 * **Battery.** Android's battery percentage for one app is too coarse to credit to this change. Measure the app's processor seconds per day, split into feed, analysis and the rest, over three ordinary days before and three after. After each five-minute sync the log has all three, counted since the app started: `HarmonicData: processor time since the app started: feed 5200 ms, analysis 81000 ms, the whole app 140000 ms`. The counts begin again when the app restarts, so add the last line of each run. Android's battery page is a cross-check only.
 

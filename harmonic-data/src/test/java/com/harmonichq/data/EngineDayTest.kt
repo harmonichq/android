@@ -119,6 +119,18 @@ class EngineDayTest {
         }
     }
 
+    @Test fun whatDayShowsAfterTheTapIsLoggedOnceButNotTheDaysBesideIt() {
+        val engine = Fake(keptCurrent = false)
+        engine.computing.complete(Unit)
+        HarmonicData.onScreen(true)
+        val lines = logged {
+            HarmonicData.open(Tab.Day)
+            EngineDay(engine, { latest }, scope).open(latest)
+        }.filter { "on screen" in it }.map { it.removePrefix("Harmonic engine: ").substringBeforeLast(", ") }
+        val pieces = listOf("Day's frame", "Day's open day", "Day's picker month")
+        assertEquals(pieces.flatMap { listOf("$it on screen, older", "$it on screen, current") }.sorted(), lines.sorted())
+    }
+
     @Test fun aDayOpenedMeanwhileIsWorkedOutBeforeTheDaysBesideIt() {
         val engine = Fake(keptCurrent = false, nothingKept = true)
         HarmonicData.onScreen(true)

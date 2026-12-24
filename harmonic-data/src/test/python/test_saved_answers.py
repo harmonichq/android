@@ -66,6 +66,8 @@ class SavedAnswers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as at:
             asked = os.path.join(at, "asked.sqlite")
             saved_answers.unzip(SAVED, "2026-11-04", asked)
+            with closing(sqlite3.connect(asked)) as conn:
+                conn.execute("PRAGMA journal_mode = WAL")  # as the app's own is
             with open(asked, "rb") as f:
                 before = f.read()
             engine_answers.main(asked, os.path.join(at, "out"), "2026-11-03", "1")
@@ -74,6 +76,13 @@ class SavedAnswers(unittest.TestCase):
             self.assertEqual(["asked.sqlite", "out"], sorted(os.listdir(at)))
             with open(os.path.join(at, "out", "answers.json")) as f:
                 self.assertIn("day 2026-11-03", json.load(f)["answers"])
+
+    def test_a_day_the_store_does_not_have_is_refused(self):
+        with tempfile.TemporaryDirectory() as at:
+            asked = os.path.join(at, "asked.sqlite")
+            saved_answers.unzip(SAVED, "2026-11-04", asked)
+            with self.assertRaises(SystemExit):
+                engine_answers.main(asked, os.path.join(at, "out"), "2026-11-03", "2026-11-03,2026-11-04")
 
 
 if __name__ == "__main__":

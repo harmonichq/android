@@ -159,17 +159,6 @@ class TurnsTest {
         assertEquals(listOf("insights part 1", "insights part 2", "insights part 3"), ran)
     }
 
-    /** What Harmonic's log says while [run] runs. */
-    private suspend fun logged(run: suspend () -> Unit): List<String> {
-        val lines = mutableListOf<String>()
-        val tree = object : Timber.Tree() {
-            override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { lines += message }
-        }
-        Timber.plant(tree)
-        try { run() } finally { Timber.uproot(tree) }
-        return lines
-    }
-
     @Test
     fun aPieceLogsItsProcessorTimeAndHowLongAfterTheTapOnItsTabItEnded() = runTest {
         Turns.open = Tab.Insights
@@ -203,4 +192,15 @@ class TurnsTest {
         val current = "Harmonic engine: Insights on screen, current, N ms after the tap on Insights"
         assertEquals(listOf(current.replace("current", "older"), current, current), lines)
     }
+}
+
+/** What Harmonic's log says while [run] runs. */
+internal inline fun logged(run: () -> Unit): List<String> {
+    val lines = mutableListOf<String>()
+    val tree = object : Timber.Tree() {
+        override fun log(priority: Int, tag: String?, message: String, t: Throwable?) { lines += message }
+    }
+    Timber.plant(tree)
+    try { run() } finally { Timber.uproot(tree) }
+    return lines
 }
