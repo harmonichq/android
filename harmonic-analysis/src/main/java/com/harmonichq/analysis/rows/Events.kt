@@ -94,3 +94,6 @@ data class PromptResponse(
     val carbEntryId: Long?,
     val answeredAt: WallTime,
 )
+
+/** A suggestion that was snoozed: when, by which [version] of the rules, and the [state] that it had then, as JSON. */
+data class Snooze(val subject: String, val decidedAt: String, val version: String, val state: String)

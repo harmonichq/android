@@ -10,6 +10,7 @@ import com.harmonichq.analysis.carbratio.carbratioAnswers
 import com.harmonichq.analysis.causes.causesAnswers
 import com.harmonichq.analysis.detectors.detectorsAnswers
 import com.harmonichq.analysis.estimates.estimatesAnswers
+import com.harmonichq.analysis.insights.insightsAnswers
 import com.harmonichq.analysis.meals.mealsAnswers
 import com.harmonichq.analysis.rows.Database
 import com.harmonichq.analysis.rows.History
@@ -34,6 +35,7 @@ val PIECES: List<Piece> = listOf(
     Piece("detectors", near = { true }) { detectorsAnswers(History(it)) },
     Piece("meals", near = { true }, ::mealsAnswers),
     Piece("causes", near = { true }) { causesAnswers(History(it)) },
+    Piece("insights", work = ::insightsAnswers),
 )
 
 /** Compares each piece's answers with Python's, and [say]s where they differ: the place, never a value. */

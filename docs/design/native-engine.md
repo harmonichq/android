@@ -125,7 +125,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 11 | Basal analysis | L, 1,370 | Built, and not in the app yet. Then Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
 | 12 | Carb ratio: which meals count | L, 1,840 | Built. Nothing yet | `analysis/carbratio` | 4b |
 | 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Built. Nothing yet | `analysis/carbratio` | 12 |
-| 14 | Patterns, and the order of suggestions | L, 1,550 | Nothing yet | `analysis/insights` | 9, 11, 13 |
+| 14 | Patterns, and the order of suggestions | L, 1,550 | Built, but for Done, which waits for 17. Nothing yet | `analysis/insights` | 9, 11, 13 |
 | 15 | Evidence behind each pattern | M, 920 | Nothing yet | `analysis/evidence` | 9, 14 |
 | 16 | Before-and-after comparisons | L, 1,130 | Nothing yet | `analysis/changes` | 9, 11, 13 |
 | 17 | Watched and past changes | L, 1,250 | Nothing yet | `analysis/changes` | 14, 16 |
@@ -196,7 +196,7 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 
 **Not in the made-up history yet.** Each is added by the piece that first needs it:
 
-* a card snoozed or marked Done, and a trial ended by hand, with its verdicts (pieces 14 and 17)
+* a card marked Done, and a trial ended by hand, with its verdicts (piece 17). Piece 14's comparison snoozes every card itself, and reads the history with glucose and settings changed too, so that more is suggested
 * a carb ratio that is suggested to change (piece 13)
 * the findings for stacked corrections and for too much insulin at a meal (piece 9 compared them on random histories and has unit tests, but the saved history has none)
 
@@ -227,6 +227,9 @@ Before and after an answer to one of Day's questions, Python also looks at the w
 * Of several stacked corrections close together, Day and Insights judge only the last two, and do not put a low after an earlier pair down to it. The evidence behind a pattern judges every pair.
 * Where stacked corrections are what brought on a low, they count from the first correction of that stretch, even one that is not of the pair. So they win over any cause that comes after it. The engine's own description says that they count from the second of the pair.
 * A low's rebound is cut into an episode of its own without stopping at the next meal, but whether the low was over-treated is judged with that stop.
+* A snoozed carb ratio comes straight back where the block that is to change runs past midnight.
+* A pattern with both a habit and a new carb ratio behind it asks for the one with the higher priority. The engine's own description says that the carb ratio wins where the two are too close to tell apart, but it is never given the ranges to tell that by.
+* A suggested carb ratio is rounded to 0.1 g, also from 10 g up, where the pump takes whole grams.
 * Times are kept as wall-clock times, so in the hour that repeats in autumn a later event can replace an earlier one. The phone corrects this for Day only.
 
 A new oddity found on the way gets an issue and a line here.
