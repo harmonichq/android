@@ -5,7 +5,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.harmonichq.analysis.day.dayChart
 import com.harmonichq.analysis.day.dayPicker
-import com.harmonichq.analysis.meals.mealSize
+import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.Database
 import com.harmonichq.analysis.rows.Rows
@@ -27,7 +27,7 @@ class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: Loca
 
 /** What Kotlin works out so far. Each piece of the plan adds its answers. */
 val KOTLIN: List<KotlinAnswer> = listOf(
-    kotlin("overview.*.meal_size") { store, _ -> mealSize(store).mapValues { mapOf("meal_size" to it.value) } },
+    kotlin("overview.*.time_of_day", "overview.*.meal_size", "overview.*.insulin") { store, _ -> overviewCards(store) },
     kotlin("day.timeline", "day.carb_entries", "day.profile_rate_before") { store, day -> dayChart(store, LocalDate.parse(day).toEpochDay()) },
     kotlin("navigator") { store, month -> dayPicker(store, YearMonth.parse(month)) },
 )

@@ -1,6 +1,6 @@
 # ADR 11 — Day, Overview and Insights answered by the engine on the phone
 
-Status: accepted, 2026-12-17. Builds on `adr-11-phone-data.md` (the store on the phone) and `docs/phone-engine.md` (the engine runs on Android unchanged). Points 3, 4, 6 and 8 are amended by `adr-152-engine-runs-once.md`: what is calculated again after a write, and when. Kotlin takes over the answers one by one (`docs/design/native-engine.md`): Overview's Meal size is worked out in `:harmonic-analysis` and kept in the app's cache (`Analysis.kt`), and where there is none kept it is worked out at once. Day's chart and its date picker are read from the store whenever they are shown, and are not kept. Python answers Day's findings, frame and prompts.
+Status: accepted, 2026-12-17. Builds on `adr-11-phone-data.md` (the store on the phone) and `docs/phone-engine.md` (the engine runs on Android unchanged). Points 3, 4, 6 and 8 are amended by `adr-152-engine-runs-once.md`: what is calculated again after a write, and when. Kotlin takes over the answers one by one (`docs/design/native-engine.md`): Overview's cards but Outcomes are worked out in `:harmonic-analysis` and kept in the app's cache (`Analysis.kt`), in the turn of the Python half. Day's chart and its date picker are read from the store whenever they are shown, and are not kept. Python answers Day's findings, frame and prompts.
 
 ## Decision
 

@@ -8,6 +8,7 @@ import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.WallTime
 import com.harmonichq.analysis.rules.Meal
 import com.harmonichq.analysis.rules.Silence
+import com.harmonichq.analysis.rules.Windows
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import kotlin.time.Duration.Companion.days
@@ -101,7 +102,7 @@ class MealsTest {
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun sizes(history: Rows, days: Int = 14) = (mealSize(history).getValue("$days") as Map<String, Any?>)["sizes"] as List<Map<String, Any?>>
+    private fun sizes(history: Rows, days: Int = 14) = mealSize(Windows(history)).getValue(days)["sizes"] as List<Map<String, Any?>>
     private fun counts(history: Rows, days: Int = 14) = sizes(history, days).map { it["count"] }
     private fun line(count: Int?, median: Double?, p25: Double?, p75: Double?) =
         mapOf("median" to median, "p25" to p25, "p75" to p75) + if (count == null) emptyMap() else mapOf("count" to count)
@@ -136,7 +137,7 @@ class MealsTest {
     @Test
     fun aWindowIsItsWholeDaysUpToTheLastReadings() {
         val history = history(Eaten(30.0, 50.0), Eaten(30.0, 50.0, 13), Eaten(30.0, 50.0, 14), Eaten(30.0, 50.0, 89), Eaten(30.0, 50.0, 90))
-        assertEquals(listOf(2, 3, 4), WINDOWS.map { counts(history, it)[1] })
+        assertEquals(listOf(2, 3, 4), Windows.DAYS.map { counts(history, it)[1] })
         assertEquals(listOf(0, 0, 0, 0), counts(Database()))
     }
 

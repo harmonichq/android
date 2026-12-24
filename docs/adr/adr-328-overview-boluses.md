@@ -11,7 +11,7 @@ The pump marks every bolus sent to it over Bluetooth as one whose calculated siz
 * A bolus sent over Bluetooth is split into Food and Correction as Day splits it, by the engine's own rule.
 * It counts as Standard under Delivery method. The app sends no other kind.
 * Override keeps the boluses whose calculated size was changed on the pump.
-* `harmonic_data/app_boluses.py` changes the engine's two rules as it loads, as `lows.py` does. The engine is pinned and is not edited here.
+* Kotlin's insulin summary has both rules of its own (`Insulin.kt` in `harmonic-analysis`). Until #230 `app_boluses.py` changed the engine's two rules as it loaded. It still does so in the tests that hold Kotlin to Python.
 
 Suggested boluses have no row of their own on Overview, though Day has one (#99). That is a question for the screen's design.
 

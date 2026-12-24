@@ -305,7 +305,7 @@ object HarmonicData {
      * that every website row is on the phone and none is doubled.
      */
     suspend fun moveHistory(context: Context, export: File): Report = withContext(writer) {
-        val move = python(context).getModule("harmonic_data.move")
+        val move = engine(context, "move")
         // The website's boluses can need theirs ([fillBoluses]). First: were the app to stop in the move, they still get them.
         prefs(context).edit().remove(BOLUSES_FILLED).commit()
         report(move.callAttr("move_history", storeFile(context).path, export.path)).also { report ->
@@ -323,7 +323,7 @@ object HarmonicData {
             val sid = prefs(context).getInt("pumpSid", -1)
             val items = if (sid < 0) emptyList()
             else historyLogRepo.getItemsForTypesSince(sid, PumpEvents.TYPE_IDS, 0).first()
-            report(python(context).getModule("harmonic_data.move").callAttr(
+            report(engine(context, "move").callAttr(
                 // The website's history is on the pump's own clock, so the phone's is compared as the pump gave it.
                 "compare_with_website", export.path, pumpZone(), records(items, PumpClock.unmeasured(ZoneId.of(pumpZone()))),
                 storeFile(context).parentFile!!.path))
@@ -476,9 +476,17 @@ object HarmonicData {
         Report(result.callAttr("text").toString(), result["ok"]!!.toBoolean())
 
     /** One of the engine's writes to the store (`harmonic_data/feed.py`). */
-    private fun <T> feed(context: Context, write: (PyObject) -> T): T = ProcessorTime.feeding { write(python(context).getModule("harmonic_data.feed")) }
+    private fun <T> feed(context: Context, write: (PyObject) -> T): T = ProcessorTime.feeding { write(engine(context, "feed")) }
 
-    private fun server(context: Context) = python(context).getModule("harmonic_data.server")
+    private fun server(context: Context) = engine(context, "server")
+
+    /**
+     * A module of `harmonic_data` that loads the engine's with it. One loads at a time: the engine's import each other,
+     * and when two threads loaded them from two ends, each held what the other waited for and one failed.
+     */
+    internal fun engine(context: Context, module: String): PyObject = synchronized(loading) { python(context).getModule("harmonic_data.$module") }
+
+    private val loading = Any()
 
     /**
      * The engine's Python. When it cannot load (its native libraries are missing, as in a JVM

@@ -42,7 +42,7 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class Engine(context: Context) : OverviewEngine {
     private val app = context.applicationContext
-    private val answers by lazy { HarmonicData.python(app).getModule("harmonic_data.answers") }
+    private val answers by lazy { HarmonicData.engine(app, "answers") }
     private val analysis = Analysis({ StoreReads.open(app) }, KeptAnswers(File(app.cacheDir, "harmonic-answers")))
     private val store: String get() = HarmonicData.storeFile(app).path
 
@@ -72,7 +72,7 @@ internal class Engine(context: Context) : OverviewEngine {
 
     override suspend fun overview(saved: Boolean) =
         read(Turns.OVERVIEW, saved, { o: JSONObject -> EngineJson.overview(o).ifEmpty { null } }) {
-            Analysis.withMealSize(answers.callAttr("overview", store, saved(it)).toString(), analysis.mealSize(it))
+            Analysis.withCards(answers.callAttr("overview", store, saved(it)).toString(), analysis.overview(it))
         }!!
     override suspend fun basal(days: Int, saved: Boolean) =
         read(Turns.basal(days), saved, EngineJson::basal) { answers.callAttr("basal", store, days, saved(it)).toString() }
@@ -147,7 +147,7 @@ internal class Engine(context: Context) : OverviewEngine {
             }
             val saved = File(HarmonicData.storeFile(app).path + ".derived.sqlite")
             listOf("", "-wal", "-shm").forEach { File(saved.path + it).delete() }
-            HarmonicData.python(app).getModule("harmonic_data.answers").callAttr("new_engine", HarmonicData.storeFile(app).path)
+            HarmonicData.engine(app, "answers").callAttr("new_engine", HarmonicData.storeFile(app).path)
             prefs.edit().putString("engineRef", ANSWERS).apply()
             checked = true // only now: had it failed, the other engine's answers would be served as this one's
         }
