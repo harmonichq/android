@@ -66,7 +66,8 @@ for:
   (`gh pr merge <n> --squash --match-head-commit <sha>`).
 - Before merging, read the pull request: an independent review with nothing blocking, what was tested
   and on which commit, and no question left for Connor.
-- GitHub's test result does not hold up a merge when the same commit passes locally.
+- GitHub runs no tests on a merge. If a change merged without the full suite, run it on `main` before
+  an install.
 - Before an install, compare what is on the phone with what you would install, so nothing he already
   has is taken off.
 - Run `scripts/check-records.py` before an install, and again after. It copies the phone's data, checks
