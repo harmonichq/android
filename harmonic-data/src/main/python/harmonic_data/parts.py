@@ -17,8 +17,8 @@ from harmonic_data.filled import SENT
 _CREATE = ("CREATE TABLE IF NOT EXISTS app_parts "
            "(seq_num INTEGER PRIMARY KEY, worked REAL, for_carbs REAL, taken REAL)")
 
-# One the pump recorded a correction on has its parts.
-_NO_PARTS = f"bolus_options = {SENT} AND food_insulin IS NOT NULL AND correction_insulin = 0"
+# As the app sends one: all food, or neither part. Any other has its parts from the pump.
+_NO_PARTS = f"bolus_options = {SENT} AND correction_insulin = 0 AND (food_insulin = 0 OR food_insulin = requested_insulin)"
 
 #: The app writes a bolus down within this many seconds of when the pump has it asked for.
 _SAME_BOLUS = 180
@@ -48,10 +48,12 @@ def fill(store, asked: dict, sent: list, others: bool = False) -> int:
         for seq, at in asked.items():
             row = store.conn.execute(
                 f"SELECT requested_insulin, ifnull(carbs, 0) FROM bolus_events LEFT JOIN app_parts USING (seq_num) "
-                f"WHERE seq_num = ? AND coalesce(worked, for_carbs, taken) IS NULL AND (app_parts.seq_num IS NOT NULL OR {_NO_PARTS})", (seq,)).fetchone()
+                f"WHERE seq_num = ? AND (app_parts.seq_num IS NOT NULL OR {_NO_PARTS})", (seq,)).fetchone()
             if row:
                 wrote = _written_down(sent, at, *row)
-                store.conn.execute("INSERT OR REPLACE INTO app_parts VALUES (?, ?, ?, ?)",
+                # What was found before stays, and what was written down since is added.
+                store.conn.execute("INSERT INTO app_parts VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET worked = ifnull(worked, excluded.worked), "
+                                   "for_carbs = ifnull(for_carbs, excluded.for_carbs), taken = ifnull(taken, excluded.taken)",
                                    (seq, *(None if wrote.get(k) is None else wrote[k] / 100 for k in ("worked", "forCarbs", "taken"))))
         if others:
             store.conn.execute(f"INSERT OR IGNORE INTO app_parts (seq_num) SELECT seq_num FROM bolus_events WHERE {_NO_PARTS}")

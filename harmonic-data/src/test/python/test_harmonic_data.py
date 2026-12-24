@@ -1485,6 +1485,27 @@ class FoodAndCorrection(Folder):
                   [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300), self.wrote("2026-12-01 10:00:00", 400, 30, 400, 300)])
         self.assertEqual(rows(store, self.PARTS), [(604, 2.5, 1.5), (614, 4.0, 0.0)])
 
+    def test_one_whose_food_part_is_not_the_whole_dose_is_not_the_apps(self):
+        store = self.path("phone.sqlite")
+        raised = self.bolus(601, "2026-12-01 09:00:00", 3.0, 30)
+        raised[2]["totalBolusSize"] = raised[3]["insulinRequested"] = raised[3]["insulinDelivered"] = 4.0
+        self.sync(store, [raised], [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 3.0, 0.0)])
+
+    def test_what_is_written_down_after_it_is_stored_is_added(self):
+        store = self.path("phone.sqlite")
+        start = self.bolus(601, "2026-12-01 09:00:00", 1.5)
+        self.sync(store, [start], [self.wrote("2026-12-01 09:00:00", 150, 0, 150, 0)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 0.0, 1.5)])
+        self.sync(store, [start], [self.wrote("2026-12-01 09:00:00", 150, 0, 150, 0, -50)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 0.5, 1.0)])
+
+    def test_one_from_before_the_phone_changed_zone_is_found_by_its_moment(self):
+        store = self.path("phone.sqlite")
+        meal = [dict(r, moment=r["epochSec"], epochSec=r["epochSec"] + 3 * HOUR) for r in self.bolus(601, "2026-12-01 09:00:00", 4.0, 30)]
+        self.sync(store, [meal], [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 3.0, 1.0)])
+
     def test_past_boluses_get_theirs_and_the_websites_too_until_their_records_come(self):
         store = self.path("phone.sqlite")
         known, websites = self.bolus(601, "2026-12-01 09:00:00", 4.0, 30), self.bolus(501, "2026-11-30 09:00:00", 1.5)

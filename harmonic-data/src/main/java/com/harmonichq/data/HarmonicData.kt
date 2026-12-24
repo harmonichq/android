@@ -376,7 +376,7 @@ object HarmonicData {
             Timber.i("HarmonicData: %s, %s boluses", done, changed)
             if (changed > 0) wrote()
         }
-        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window -> count(change(records(window, pumpClock(context)))) }.pass(0)
+        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window -> count(change(records(window, pumpClock(context), withMoments = true))) }.pass(0)
         // Still so: the log could have been lost while it was read.
         if (!pumpHistoryReady) return
         count(last())
@@ -446,7 +446,7 @@ object HarmonicData {
         prefs(context).edit().putBoolean(DEXCOM_APART, true).apply()
     }
 
-    /** [items] as the engine reads them. [withMoments], each also has when it was, for Day (`lived.py`, #181). */
+    /** [items] as the engine reads them. [withMoments], each also has when it was, for Day (`lived.py`, #181) and to know a bolus the phone sent (#330). */
     private fun records(items: List<HistoryLogItem>, clock: PumpClock, withMoments: Boolean = false): String {
         val logs = items.map { it.parse() }
         val moments = if (withMoments) PumpEvents.moments(logs, clock, Instant.now()) else emptyMap()

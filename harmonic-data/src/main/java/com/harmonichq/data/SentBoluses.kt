@@ -7,7 +7,7 @@ import kotlin.math.abs
 
 /**
  * What the phone wrote down of each bolus as it was sent, for its food and correction parts, which the
- * pump's record lacks (#330): the panel's quote and a suggestion's size from [SuggestionRecord], and what
+ * pump's record lacks (#330): the panel's or the watch's quote and a suggestion's size from [SuggestionRecord], and what
  * [PreBolusRecord] took off the food for a pre-bolus. The engine's side of it is `parts.py`.
  */
 internal object SentBoluses {
@@ -21,12 +21,14 @@ internal object SentBoluses {
     /** Every bolus written down, as `parts.py` reads them. */
     fun json(context: Context): String {
         val file = SuggestionRecord.file(context)
-        val sent = of(if (file.exists()) file.readLines() else emptyList(), PreBolusRecord.read(context))
-        return JSONArray(sent.map {
+        return json(of(if (file.exists()) file.readLines() else emptyList(), PreBolusRecord.read(context)))
+    }
+
+    fun json(sent: List<Sent>) =
+        JSONArray(sent.map {
             JSONObject().put("t", it.t).put("hundredths", it.hundredths).put("carbs", it.carbs)
                 .put("worked", it.worked ?: JSONObject.NULL).put("forCarbs", it.forCarbs ?: JSONObject.NULL).put("taken", it.taken ?: JSONObject.NULL)
         }).toString()
-    }
 
     /** From the suggestions' record's [lines] and the pre-boluses' [preBoluses]. */
     fun of(lines: List<String>, preBoluses: List<PreBolusRecord.Line>): List<Sent> {

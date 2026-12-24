@@ -151,8 +151,8 @@ def _asked(records: list) -> dict:
 
 
 def _asked_at(records: list, asked: dict) -> dict:
-    """When each of ``asked`` was asked for, in Unix seconds."""
-    return {r["seqNum"]: r["epochSec"] - asked[r["seqNum"]].seconds for r in records if r["seqNum"] in asked}
+    """When each of ``asked`` was asked for, in Unix seconds: by its ``moment``, which holds after the phone changes zone."""
+    return {r["seqNum"]: r.get("moment", r["epochSec"]) - asked[r["seqNum"]].seconds for r in records if r["seqNum"] in asked}
 
 
 # The phone's readings (Dexcom's, or the pump's own as they arrived) are stored as this kind;

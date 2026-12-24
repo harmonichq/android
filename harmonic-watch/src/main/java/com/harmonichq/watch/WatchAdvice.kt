@@ -2,6 +2,7 @@ package com.harmonichq.watch
 
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.LoggedCarbs
+import com.harmonichq.bolus.Quote
 
 /**
  * What Harmonic works out for him, as the watch shows it (#316): its forecast, carbs on board, a
@@ -27,6 +28,9 @@ interface WatchAdvice {
     suspend fun dismissSuggestion(id: String, run: String?)
     suspend fun dismissCarbs(id: String, run: String?)
 
+    /** A bolus was sent from the watch's own panel: it is written down as the phone's panel does one. */
+    fun sent(bolus: WatchBolus)
+
     /** Carbs were logged on the watch: they go where the phone's own go. */
     suspend fun logged(carbs: LoggedCarbs)
 
@@ -36,6 +40,15 @@ interface WatchAdvice {
     /** The watch app has posted its notification for [run]. */
     fun posted(run: String)
 }
+
+/** What a bolus sent from the watch's panel is. */
+enum class WatchBolusKind { BOLUS, PRE_BOLUS, FINISH }
+
+/**
+ * A bolus of [hundredths] sent from the watch, and the pump's first [answer] to it. The watch was [offered] so many
+ * hundredths, worked out from [quote], with its [correction] or for its carbs alone.
+ */
+data class WatchBolus(val kind: WatchBolusKind, val hundredths: Int, val offered: Int, val correction: Boolean, val quote: Quote, val answer: Answer)
 
 /** Harmonic's forecast from the reading at [readingMs]: [line], mg/dL, 5 minutes apart from 5 minutes after it, and its [lowest] point at [lowestMs]. */
 data class WatchForecast(val readingMs: Long, val line: List<Int>, val lowest: Int, val lowestMs: Long)
