@@ -502,7 +502,8 @@ class Suggestions(
 
     /**
      * These inputs with the pump's last bolus, unless the history already has it: one within [SAME_BOLUS] of it.
-     * Two with different pump numbers are two boluses, however close (#326).
+     * Two with different pump numbers are two boluses, however close (#326). One number over [SAME_BOLUS] apart counts twice:
+     * it can be the later part of an extended bolus (#324), and too much insulin counted is the safe way to be wrong.
      */
     private fun SuggestionInputs.counting(last: LastBolus): SuggestionInputs {
         val b = (last as? LastBolus.Delivered)?.bolus?.takeIf { it.time <= now } ?: return this

@@ -158,6 +158,20 @@ class InputsNowTest {
         assertEquals("no profile is known for the first", "Could not read the pump's history", pump.inputs(winter).why())
     }
 
+    /** The pump three hours ahead of the phone, or behind: a change of the profile an hour after the record is still none of it. */
+    @Test
+    fun aProfileChangedAfterTheRecordIsNotItsWhereThePumpsClockIsAnothers() {
+        run("update profile_settings set segments_json = '[[0, 1.0, 40, 8.0, 110]]'")
+        for (hours in listOf(3, -3)) {
+            run("delete from basal_events"); run("delete from profile_settings where captured_at > '2026-12-01'")
+            val pump = Pump(ZoneOffset.ofHours(-8 + hours), pacific).ask(winter.min(-780)).ask(winter)
+            pump.basal(winter.min(-120), rate = 0.0)
+            pump.basal(winter.min(-30), rate = 0.0)
+            run("insert into profile_settings values ('2026-12-21 14:00:00', 1, 1, 300, '[[0, 3.0, 40, 8.0, 110]]')")
+            assertEquals("$hours h", listOf(1.0, 3.0), pump.inputs(winter).getOrThrow().basal.map { it.profileUnitsPerHour })
+        }
+    }
+
     @Test
     fun aRowWhoseRecordIsMissingGivesNoInputs() {
         val pump = pump(winter)

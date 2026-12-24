@@ -156,7 +156,7 @@ class SuggestionHistory private constructor(
             val inWindow = placed.filter { it.record.kind == PumpRecord.Kind.BASAL && it.at.inWindow() }
             val basal = inWindow.mapIndexed { i, b ->
                 val untilNext = inWindow.getOrNull(i + 1)?.let { Duration.between(b.at, it.at).seconds / 60.0 } ?: BASAL_EVERY
-                val programmed = b.record.profileUnitsPerHour ?: scheduledRate(store, b.record.pumpTimeSec) ?: return cannot(NOT_READ)
+                val programmed = b.record.profileUnitsPerHour ?: scheduledRate(store, b.record.pumpTimeSec, LocalDateTime.ofInstant(b.at, clock.zone)) ?: return cannot(NOT_READ)
                 BasalDelivery(b.at, minOf(untilNext, BASAL_AT_MOST), b.record.amount, programmed)
             }.filter { it.minutes > 0 }
 
@@ -201,13 +201,11 @@ class SuggestionHistory private constructor(
             store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { CapturedProfile(profile(it[0]), it[1] as String) }
 
         /**
-         * The basal rate scheduled at [pumpTimeSec] on the pump's clock, by the active profile as last captured by then, for a basal record
-         * with none of its own (#327); null when there is no such capture. A change shows once it is captured: within the hour, as a rule.
+         * The basal rate scheduled at [pumpTimeSec] on the pump's clock, for a basal record with none of its own (#327): by the
+         * active profile as last captured by then, [phoneWall] on the phone's clock, which stamps the captures. Null when there is no such capture. A change shows once it is captured: within the hour, as a rule.
          */
-        fun scheduledRate(store: Store, pumpTimeSec: Long): Double? {
-            val wall = LocalDateTime.of(2008, 1, 1, 0, 0).plusSeconds(pumpTimeSec)
-            return store.rows(PROFILE_BY, listOf(wall.format(STORE_TIME))).firstOrNull()?.let { profile(it[0]).basalRateAt(wall.hour * 60 + wall.minute) }
-        }
+        fun scheduledRate(store: Store, pumpTimeSec: Long, phoneWall: LocalDateTime): Double? =
+            store.rows(PROFILE_BY, listOf(phoneWall.format(STORE_TIME))).firstOrNull()?.let { profile(it[0]).basalRateAt((pumpTimeSec / 60).toInt()) }
 
         // Every bolus that delivered insulin, Control-IQ's automatic ones included; `insulin` is
         // what was delivered, so a stopped bolus counts what it gave. A cancelled bolus's carbs
