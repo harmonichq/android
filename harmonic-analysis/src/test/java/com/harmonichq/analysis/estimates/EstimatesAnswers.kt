@@ -68,7 +68,6 @@ private fun steady(history: History, entries: List<CarbEntry>, start: WallTime, 
     fun minutes(from: WallTime? = null, until: WallTime? = null) = time.minutes(from, until).map { listOf(text(it.t), it.rate, it.programmed) }
     return mapOf(
         "all" to minutes(), "some" to minutes(start + 7.minutes + 18.seconds, end - 1.days), "from" to minutes(end - 1.days), "until" to minutes(until = start + 1.days),
-        "why" to (-2 until (end - start).inWholeDays.toInt() + 2).flatMap { n -> List(48) { time.whyNone((start + n.days).day, it).key } },
     )
 }
 

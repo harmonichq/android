@@ -185,14 +185,12 @@ class EstimatesTest {
     }
 
     @Test
-    fun aHalfHourWithNoneSaysWhy() {
-        val day = midnight.day
-        assertEquals(Unsteady.OTHER, steady(basal = emptyList()).whyNone(day, 5))
-        assertEquals(Unsteady.HIGH, steady(readings = level.map { it.copy(bg = 200.0) }).whyNone(day, 5))
-        assertEquals(Unsteady.LOW_OR_STOPPED, steady(readings = level.map { it.copy(bg = if (it.t == at(150)) 69.0 else 200.0) }).whyNone(day, 5))
-        assertEquals(Unsteady.INSULIN, steady(boluses = listOf(BolusEvent(at(140), units = 5.0)), entries = listOf(carbs(140, 30.0))).whyNone(day, 5))
-        assertEquals(Unsteady.CARBS, steady(entries = listOf(carbs(140, 30.0))).whyNone(day, 5))
-        assertEquals("a day with nothing", Unsteady.OTHER, steady().whyNone(day + 3, 5))
+    fun noMinuteIsSteadyWithGlucoseOutOfRangeOrABolusActing() {
+        fun count(bg: Double) = steady(readings = level.map { it.copy(bg = bg) }).minutes().size
+        assertEquals(listOf(0, true, true, 0), listOf(count(69.9), count(70.0) > 0, count(180.0) > 0, count(180.1)))
+        val acting = steady(boluses = listOf(BolusEvent(at(140), units = 5.0))).gaps().last()
+        assertEquals(140, acting.first)
+        assertTrue("$acting", acting.last in 260 until 320)
     }
 
     @Test

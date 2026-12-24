@@ -22,15 +22,6 @@ import kotlin.time.Duration.Companion.minutes
 /** One minute at which basal alone held glucose level: what it gave, and what the profile had set. Rates are in units an hour. */
 data class SteadyMinute(val t: WallTime, val rate: Double, val programmed: Double?)
 
-/** Why a minute does not show what basal does, the first of these that holds. [key] is the engine's name for it. */
-enum class Unsteady(val key: String) {
-    LOW_OR_STOPPED("below_range_or_suspended"),
-    HIGH("above_range"),
-    INSULIN("insulin_acting"),
-    CARBS("carb_log"),
-    OTHER("other"),
-}
-
 /** When basal alone held glucose level: from 70 to 180 and flat, with insulin going in, no bolus acting, no carbs and no pump event near. */
 class SteadyTime(
     basal: List<BasalEvent>,
@@ -57,28 +48,14 @@ class SteadyTime(
         val skipped = if (from == null || from <= known.start) 0 else -Math.floorDiv(known.start.micros - from.micros, MINUTE)
         val end = if (until == null) known.end else minOf(known.end, until - 1.microseconds)
         return generateSequence(known.start + skipped.toInt().minutes) { it + 1.minutes }.takeWhile { it <= end }
-            .filter { why(it) == null }.map { t -> basalAt(t)!!.let { SteadyMinute(t, it.delivered, it.programmed) } }.toList()
+            .filter(::steady).map { t -> basalAt(t)!!.let { SteadyMinute(t, it.delivered, it.programmed) } }.toList()
     }
 
-    /** What kept a half hour of [day] from having a steady minute: of the reasons that any minute in it had, the first in [Unsteady]. */
-    fun whyNone(day: Long, halfHour: Int): Unsteady {
-        val start = WallTime(0) + day.toInt().days + (halfHour * 30).minutes
-        return (0 until 30).map { start + it.minutes }.filter { known != null && it >= known.start && it <= known.end }.mapNotNull(::why).minOrNull()
-            ?: Unsteady.OTHER
-    }
-
-    private fun why(t: WallTime): Unsteady? {
-        val rate = basalAt(t)?.delivered
-        val bg = glucose.nearest(t)
-        return when {
-            rate != null && rate <= 0 || bg != null && bg < 70.0 -> Unsteady.LOW_OR_STOPPED
-            bg != null && bg > 180.0 -> Unsteady.HIGH
-            onBoard.at(t) > 0.1 -> Unsteady.INSULIN
-            fed.hold(t) -> Unsteady.CARBS
-            rate == null || bg == null || eventful.hold(t) -> Unsteady.OTHER
-            abs(glucose.slope(t, 30.minutes) ?: return Unsteady.OTHER) > 0.5 -> Unsteady.OTHER
-            else -> null
-        }
+    private fun steady(t: WallTime): Boolean {
+        val rate = basalAt(t)?.delivered ?: return false
+        val bg = glucose.nearest(t) ?: return false
+        return rate > 0 && bg in 70.0..180.0 && onBoard.at(t) <= 0.1 && !fed.hold(t) && !eventful.hold(t) &&
+            abs(glucose.slope(t, 30.minutes) ?: return false) <= 0.5
     }
 
     private fun basalAt(t: WallTime): BasalEvent? = basal.getOrNull(basal.firstIndex { it.t > t } - 1)?.takeIf { t < it.t + wallMinutes(it.minutes ?: 0.0) }

@@ -1,6 +1,6 @@
 # Moving the analysis from Python to Kotlin
 
-Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 3 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 4 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
 
 The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 23 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
 

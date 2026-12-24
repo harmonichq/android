@@ -41,7 +41,6 @@ def _window(basal, cgm, boluses, events, entries, start, end) -> dict:
     samples = lambda *of: [[_t(s.t), s.rate, s.programmed_rate] for s in window.samples(*of)]
     return {
         "all": samples(), "some": samples(start + timedelta(minutes=7, seconds=18), end - _DAY), "from": samples(end - _DAY), "until": samples(None, start + _DAY),
-        "why": [window.night_failure((start + n * _DAY).date(), slot) if near(basal + cgm) else "other" for n in range(-2, (end - start).days + 2) for slot in range(48)],
     }
 
 
