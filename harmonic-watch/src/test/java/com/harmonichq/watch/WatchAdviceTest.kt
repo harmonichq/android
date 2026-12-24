@@ -133,6 +133,15 @@ class WatchAdviceTest {
         val start = last("quote")
         handle("bolus", "p1", "units" to start["units"]!!, "carbs" to 0, "kind" to "preBolus", "target" to start["target"]!!, "belowTarget" to start["belowTarget"]!!)
         assertEquals(WatchBolusKind.PRE_BOLUS to start["units"], advice.boluses.last().let { it.kind to it.offered })
+        pump.finish()
+        handle("check", "cp1", "bolusId" to "p1")
+
+        // Its Finish, with Correction off.
+        waiting = WaitingPreBolus("p1", nowMs, start["units"] as Int, 80, start["belowTarget"] as Int)
+        handle("quote", "q3", "carbs" to 24)
+        val finish = last("quote")["off"] as Map<*, *>
+        handle("bolus", "f1", "units" to finish["units"]!!, "carbs" to 24, "kind" to "finish", "preBolusId" to "p1", "preBolus" to finish["preBolus"]!!)
+        assertEquals(listOf<Any?>(WatchBolusKind.FINISH, finish["units"], false), advice.boluses.last().run { listOf(kind, offered, correction) })
     }
 
     @Test fun `Deliver sends the suggestion once, however often it is asked`() {

@@ -658,6 +658,9 @@ class HarmonicSuggestionsTest {
         assertEquals(400L, bolusesSent.single().totalVolume)
         until("withdrawn") { dose == null }
         assertEquals("Day calls the bolus Suggested by the dose he set", listOf(40), SuggestionRecord.delivered(app).map { it.second })
+        lines().single { it.optString("kind") == "delivered" }.let {
+            assertEquals("with what was suggested, so the change shows", listOf<Any>(30, 40, "watch", "w1"), listOf("hundredths", "asked", "from", "bolusId").map(it::get))
+        }
         assertNull(onWatch.suggestion); assertNull("paused while it runs", onWatch.forecast)
     }
 
