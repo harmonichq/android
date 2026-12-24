@@ -180,6 +180,47 @@ class InsightsScreensTest {
     }
 
     @Test
+    fun snoozesThatFailAfterAWhileEachSaySoAndNoneComesBackSwiped() {
+        val link = FakeInsights(Made.withLists).also { it.saves = false; it.slow = true }
+        open(link)
+        val names = listOf("Highs after treating lows", "Lows after correcting highs")
+        to(names.last())
+        val was = names.map { rule.onNodeWithText(it).getBoundsInRoot() }
+        for (name in names) {
+            rule.onNodeWithText(name).performTouchInput { swipeLeft() }
+            rule.waitForIdle()
+            rule.onNodeWithText(name).assertDoesNotExist()
+        }
+        rule.runOnIdle { link.settle() }
+        rule.onAllNodesWithText("Couldn't save").assertCountEquals(2)
+        rule.runOnIdle { link.refresh() }
+        rule.onNodeWithText("Couldn't save").assertDoesNotExist()
+        rule.waitForIdle()
+        assertEquals("none is swiped", was, names.map { rule.onNodeWithText(it).getBoundsInRoot() })
+    }
+
+    @Test
+    fun anUndoThatTakesLongToFailSaysSoInTheBar() {
+        val link = FakeInsights(Made.withLists)
+        open(link)
+        to("Highs after treating lows")
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Highs after treating lows").performTouchInput { swipeLeft() }
+        rule.mainClock.advanceTimeBy(1_000)
+        link.saves = false
+        link.slow = true
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(20_000)
+        rule.runOnUiThread { link.settle() }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Couldn't save").assertExists()
+        rule.mainClock.advanceTimeBy(7_000)
+        rule.onNodeWithText("Undo").assertDoesNotExist()
+    }
+
+    @Test
     fun aRestoreOrAnEndThatCouldNotBeSavedSaysSoWhereItWasTapped() {
         val link = FakeInsights(Made.withLists)
         open(link)

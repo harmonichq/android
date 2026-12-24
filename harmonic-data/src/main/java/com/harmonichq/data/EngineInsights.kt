@@ -95,7 +95,7 @@ class EngineInsights internal constructor(
 
     override val answers: InsightsAnswers? by derivedStateOf { read.value?.let { saving.fold(it.answers) { answers, change -> change.shown(answers) } } }
 
-    override var unsaved: InsightsLink.Unsaved? by mutableStateOf(null)
+    override var unsaved by mutableStateOf(emptyMap<String, InsightsLink.Unsaved>())
         private set
 
     override val isSaving: Boolean get() = saving.isNotEmpty()
@@ -103,7 +103,7 @@ class EngineInsights internal constructor(
     override val updating: Boolean get() = !read.current
 
     override fun refresh() {
-        unsaved = null
+        unsaved = emptyMap()
         asks.ask()
     }
 
@@ -134,7 +134,7 @@ class EngineInsights internal constructor(
 
     private fun send(decision: Decision, change: Change) {
         writesMade++
-        unsaved = null
+        unsaved = unsaved - change.subject
         saving = saving + change
         scope.launch {
             try {
@@ -143,7 +143,7 @@ class EngineInsights internal constructor(
             } catch (e: Exception) {
                 // Its card changed since it was drawn, or the history could not be written.
                 Timber.w(e, "Harmonic engine: %s was not recorded", decision::class.java.simpleName)
-                unsaved = InsightsLink.Unsaved(change.subject)
+                unsaved = unsaved + (change.subject to InsightsLink.Unsaved())
             }
             saving = saving - change
             asks.ask()

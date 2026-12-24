@@ -14,7 +14,7 @@ package com.harmonichq.ui.insights
  * [endTrial] ends the watched Trial. An implementation
  * shows each write in [answers] the moment it is made, as the engine will leave them (a snooze
  * sets the candidate aside, unqueued, decided now), then draws what the engine serves next.
- * A write that failed is out of [answers] again, and [unsaved] names it.
+ * A write that failed is out of [answers] again, and [unsaved] has it.
  */
 interface InsightsLink {
     val answers: InsightsAnswers?
@@ -25,8 +25,8 @@ interface InsightsLink {
      */
     val updating: Boolean get() = false
 
-    /** The suggestion or the change whose last write could not be saved, until the next write or until Insights is opened again. */
-    val unsaved: Unsaved? get() = null
+    /** The suggestions and the changes, by subject, whose last write could not be saved, until Insights is opened again. */
+    val unsaved: Map<String, Unsaved> get() = emptyMap()
 
     /** A write shown in [answers] is not saved yet. */
     val isSaving: Boolean get() = false
@@ -39,8 +39,8 @@ interface InsightsLink {
     fun done(subject: String)
     fun endTrial(trialId: String)
 
-    /** A write to [subject], a suggestion or a change, that could not be saved. Each is its own. */
-    class Unsaved(val subject: String)
+    /** A write that could not be saved. Each is its own. */
+    class Unsaved
 
     /** No engine: no answers, and every write goes nowhere. */
     object None : InsightsLink {

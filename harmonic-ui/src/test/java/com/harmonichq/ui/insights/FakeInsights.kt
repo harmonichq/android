@@ -17,34 +17,41 @@ class FakeInsights(answers: InsightsAnswers? = Made.patternFirst) : InsightsLink
 
     /** Whether the history can be written. */
     var saves = true
-    override var unsaved by mutableStateOf<InsightsLink.Unsaved?>(null)
+    override var unsaved by mutableStateOf(emptyMap<String, InsightsLink.Unsaved>())
 
-    override fun refresh() { refreshes++; unsaved = null }
+    /** A write takes a while: it shows in [answers] until [settle] ends it, as in the app. */
+    var slow = false
+    override var isSaving by mutableStateOf(false)
+    private val saving = mutableListOf<() -> Unit>()
+
+    fun settle() {
+        saving.reversed().forEach { it() }
+        saving.clear()
+        isSaving = false
+    }
+
+    override fun refresh() { refreshes++; unsaved = emptyMap() }
     /** The engine's clock, for the decision time a snooze records. */
     var now = "2026-12-17 09:00:00"
 
-    override fun snooze(subject: String) {
-        write("snooze", subject) || return
-        set(subject) { it.copy(setAside = true, queued = false, decidedAt = now) }
-    }
+    override fun snooze(subject: String) = write("snooze", subject) { it.copy(setAside = true, queued = false, decidedAt = now) }
+    override fun restore(subject: String) = write("restore", subject) { it.copy(setAside = false, queued = true, decidedAt = null) }
+    override fun done(subject: String) = write("done", subject) { it }
+    override fun endTrial(trialId: String) = write("end", trialId) { it }
 
-    override fun restore(subject: String) {
-        write("restore", subject) || return
-        set(subject) { it.copy(setAside = false, queued = true, decidedAt = null) }
-    }
-
-    /** Shows a write at once, as the engine will leave its candidate. */
-    private fun set(subject: String, change: (Candidate) -> Candidate) {
-        val a = answers ?: return
-        answers = a.copy(guidance = Guidance(a.guidance.candidates.map { if (it.subject == subject) change(it) else it }))
-    }
-    override fun done(subject: String) { write("done", subject) }
-    override fun endTrial(trialId: String) { write("end", trialId) }
-
-    private fun write(what: String, subject: String): Boolean {
+    /** Shows a write at once, as the engine will leave its candidate; one that is not saved is taken back. */
+    private fun write(what: String, subject: String, change: (Candidate) -> Candidate) {
         writes += "$what $subject"
-        unsaved = if (saves) null else InsightsLink.Unsaved(subject)
-        return saves
+        unsaved = unsaved - subject
+        val was = answers
+        if (saves || slow) answers = was?.copy(guidance = Guidance(was.guidance.candidates.map { if (it.subject == subject) change(it) else it }))
+        saving += {
+            if (!saves) {
+                answers = was
+                unsaved = unsaved + (subject to InsightsLink.Unsaved())
+            }
+        }
+        if (slow) isSaving = true else settle()
     }
 }
 

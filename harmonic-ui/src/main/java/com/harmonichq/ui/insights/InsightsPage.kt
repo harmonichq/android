@@ -24,10 +24,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import com.harmonichq.ui.components.BackTopBar
@@ -152,7 +154,7 @@ fun InsightsPage(
                         items(patterns, key = { it.subject }) { p ->
                             Column {
                                 // One whose snooze was not saved is not swiped any more.
-                                key(link.unsaved?.takeIf { it.subject == p.subject }) {
+                                key(link.unsaved[p.subject]) {
                                     SnoozeSwipe(onSnooze = { snooze(p) }) {
                                         if (p.subject == open) PatternCard(p) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
                                     }
@@ -178,8 +180,9 @@ fun InsightsPage(
 @Composable
 internal fun WithUndo(link: InsightsLink, tuning: TuningLink, snoozed: List<SnoozedSuggestion>, content: @Composable ((Suggestion) -> Unit) -> Unit) {
     var just by remember { mutableStateOf<Just?>(null) }
-    LaunchedEffect(just) {
-        if (just != null) {
+    // An Undo can take longer to fail than the bar stays, and the bar is then what says so.
+    LaunchedEffect(just, link.isSaving) {
+        if (just != null && !link.isSaving) {
             delay(BAR_MS)
             just = null
         }
@@ -192,7 +195,7 @@ internal fun WithUndo(link: InsightsLink, tuning: TuningLink, snoozed: List<Snoo
         snoozed.firstOrNull { it.suggestion.subject == just?.subject }?.let {
             val s = it.suggestion
             SnoozedBar(
-                it.until, failed = link.unsaved?.subject == s.subject,
+                it.until, failed = s.subject in link.unsaved,
                 // A pattern snoozed is not on the page, so an Undo that was not saved is told of in the bar itself.
                 onUndo = { restore(s, link, tuning); just = if (s is PatternSuggestion) Just(s.subject) else null }, Modifier.align(Alignment.BottomCenter),
             )
@@ -206,7 +209,7 @@ private class Just(val subject: String)
 /** Under [s], when what he decided about it could not be saved. */
 @Composable
 internal fun NotSaved(link: InsightsLink, s: Suggestion, modifier: Modifier = Modifier) {
-    if (link.unsaved != null && link.unsaved?.subject == s.engineSubject) Failed(NOT_SAVED, modifier)
+    if (s.engineSubject in link.unsaved) Failed(NOT_SAVED, modifier)
 }
 
 /** What the engine knows a suggestion by, when an answer to it is the engine's to keep. */
@@ -224,10 +227,15 @@ private const val BAR_MS = 6_000L
 /** The amber reveal a suggestion slides left over; a screen reader offers Snooze as an action. */
 @Composable
 private fun SnoozeSwipe(onSnooze: () -> Unit, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
-        if (value == SwipeToDismissBoxValue.EndToStart) onSnooze()
-        value == SwipeToDismissBoxValue.EndToStart
-    })
+    // Not saved as the list does it: a suggestion that comes back would be swiped still.
+    val positional = SwipeToDismissBoxDefaults.positionalThreshold
+    val density = LocalDensity.current
+    val state = remember {
+        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, density, { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) onSnooze()
+            value == SwipeToDismissBoxValue.EndToStart
+        }, positional)
+    }
     SwipeToDismissBox(
         state,
         enableDismissFromStartToEnd = false,
@@ -438,7 +446,7 @@ fun ChangePage(trialId: String, link: InsightsLink, onBack: () -> Unit, onEnd: (
             }
             HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
             if (w.canEnd) HarmonicButton("End Trial", { onEnd(w.trialId) }, Modifier.fillMaxWidth().padding(top = 20.dp), kind = ButtonKind.Tinted)
-            if (w.canEnd && link.unsaved?.subject == w.trialId) Failed(NOT_SAVED)
+            if (w.canEnd && w.trialId in link.unsaved) Failed(NOT_SAVED)
         }
     }
 }

@@ -10,7 +10,6 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -66,9 +65,9 @@ class EngineInsightsTest {
         engine.writing.complete(Unit)
         assertEquals(1, engine.reads)
         assertTrue(insights.queued())
-        assertEquals(basal, insights.unsaved?.subject)
+        assertEquals(setOf(basal), insights.unsaved.keys)
         insights.refresh()
-        assertNull(insights.unsaved)
+        assertTrue(insights.unsaved.isEmpty())
     }
 
     @Test fun oneThatIsNotSavedLeavesTheOthersAsHeDecidedThem() {
@@ -87,12 +86,12 @@ class EngineInsightsTest {
         assertTrue(insights.isSaving)
         saves[1].completeExceptionally(IllegalStateException("disk full"))
         assertFalse("the snooze is still being saved", insights.queued())
-        assertEquals(basal, insights.unsaved?.subject)
+        assertEquals(setOf(basal), insights.unsaved.keys)
         saves[0].complete(Unit)
         assertFalse("and is kept", insights.queued())
         assertFalse(insights.isSaving)
         insights.restore(basal)
-        assertNull(insights.unsaved)
+        assertTrue(insights.unsaved.isEmpty())
         saves[2].complete(Unit)
         assertTrue(insights.queued())
     }

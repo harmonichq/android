@@ -137,10 +137,13 @@ adb shell run-as com.harmonichq.android cp files/harmonic/before-kotlin.sqlite f
 ```bash
 adb shell "run-as com.harmonichq.android sh -c 'rm -rf cache/harmonic-answers shared_prefs/harmonic-glucose-mark.xml && sed -i -e /pumpAddedThroughMs/d -e /settingsCapturedAtMs/d -e /settingsChangeSeq/d shared_prefs/harmonic-data.xml'"
 ```
-6. Open the app, with the pump connected.
+6. Clear the log, then open the app, with the pump connected.
+```bash
+adb logcat -c
+```
 7. Do not act on a suggestion until this prints a line: the copy can have older pump settings than the pump.
 ```bash
-adb logcat -d | grep "HarmonicData: pump settings"
+adb logcat -d | grep "HarmonicData: pump settings,"
 ```
 
 - Turned down: a hand-over as the app starts, which would hold up its first screen for as long as Python takes; and reading through Python for good, which would keep Python in the app.
