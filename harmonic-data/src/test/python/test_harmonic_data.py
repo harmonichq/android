@@ -1420,16 +1420,17 @@ class AppBolusesOnOverview(Folder):
 class FoodAndCorrection(Folder):
     """The food and correction parts of a bolus sent from the app, which the pump records as all food or neither (#330)."""
 
-    PARTS = "SELECT seq_num, food_insulin, correction_insulin FROM bolus_events ORDER BY seq_num"
+    PARTS = "SELECT seq_num, round(food_insulin, 4), correction_insulin FROM bolus_events ORDER BY seq_num"
     capture, revision = FilledSettings.capture, FilledSettings.revision
 
     def bolus(self, seq, asked, units, carbs=0, options=4, correction=0.0):
+        """A bolus's records. The pump's food part is the dose to its 32-bit rounding, not to the last digit."""
         fields = dict(bolusId=seq)
         return [
             event("LidBolusRequestedMsg1", seq, asked, carbAmount=carbs, bg=0, iob=0.0, carbRatioRaw=0, **fields),
             event("LidBolusRequestedMsg2", seq + 1, asked, optionsRaw=options, standardPercent=100, duration=0,
                   isf=0, targetBg=0, userOverrideRaw=1, declinedCorrectionRaw=0, selectedIobRaw=0, **fields),
-            event("LidBolusRequestedMsg3", seq + 2, asked, foodBolusSize=units - correction if carbs else 0.0, correctionBolusSize=correction, totalBolusSize=units, **fields),
+            event("LidBolusRequestedMsg3", seq + 2, asked, foodBolusSize=units + 2e-7 - correction if carbs else 0.0, correctionBolusSize=correction, totalBolusSize=units, **fields),
             event("LidBolusCompleted", seq + 3, asked[:-2] + "40", completionStatusRaw=3, iob=units, insulinDelivered=units, insulinRequested=units, **fields)]
 
     def wrote(self, at, hundredths, carbs=0, worked=None, for_carbs=None, taken=None):
@@ -1454,7 +1455,7 @@ class FoodAndCorrection(Folder):
             at = f"2026-12-01 {9 + n:02d}:00:00"
             boluses.append(self.bolus(601 + 10 * n, at, hundredths / 100, carbs))
             sent.append(self.wrote(at, hundredths, carbs, worked, for_carbs, taken))
-        self.assertEqual(self.sync(store, boluses, sent)["filled"], 5)  # the second is as the pump has it
+        self.assertEqual(self.sync(store, boluses, sent)["filled"], 6)
         settled = [(604, 3.0, 1.0), (614, 2.5, 0.0), (624, 3.0, 1.0), (634, 0.0, 1.2), (644, 0.5, 1.0), (654, 2.5, 0.5)]
         self.assertEqual(rows(store, self.PARTS), settled)
         with Store.open_readonly(store) as opened:

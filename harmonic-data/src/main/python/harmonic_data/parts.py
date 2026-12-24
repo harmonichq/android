@@ -17,8 +17,8 @@ from harmonic_data.filled import SENT
 _CREATE = ("CREATE TABLE IF NOT EXISTS app_parts "
            "(seq_num INTEGER PRIMARY KEY, worked REAL, for_carbs REAL, taken REAL)")
 
-# As the app sends one: all food, or neither part. Any other has its parts from the pump.
-_NO_PARTS = f"bolus_options = {SENT} AND correction_insulin = 0 AND (food_insulin = 0 OR food_insulin = requested_insulin)"
+# As the app sends one: all food, to the pump's 32-bit rounding, or neither part. Any other has its parts from the pump.
+_NO_PARTS = f"bolus_options = {SENT} AND correction_insulin = 0 AND (food_insulin = 0 OR abs(food_insulin - requested_insulin) < 0.005)"
 
 #: The app writes a bolus down within this many seconds of when the pump has it asked for.
 _SAME_BOLUS = 180
