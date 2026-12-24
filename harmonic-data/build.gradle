@@ -98,11 +98,13 @@ tasks.register('madeUpHistory', Exec) {
 // The made-up history Kotlin's answers are compared with Python's on, and Python's answers, saved in
 // the repo beside Kotlin's tests. See docs/design/native-engine.md, section 6.
 def savedAnswers = rootProject.file('harmonic-analysis/src/test/resources/saved')
+// Python's half of each piece that no answer the app reads shows by itself (`<piece>_answers.py`).
+def pieces = rootProject.file('harmonic-analysis/src/test/python')
 tasks.register('saveAnswers', Exec) {
     description = "Writes the made-up history and Python's answers for it again. It needs Python 3.14."
     dependsOn 'fetchHarmonicEngine'
     workingDir file('src/test/python')
-    environment 'PYTHONPATH', [harmonicEngine.python.get().asFile.path, file('src/main/python').path]
+    environment 'PYTHONPATH', [harmonicEngine.python.get().asFile.path, file('src/main/python').path, pieces.path]
             .join(File.pathSeparator)
     commandLine providers.gradleProperty('harmonic.python314').getOrElse('python3.14'), '-m', 'saved_answers', savedAnswers.path
 }
@@ -115,12 +117,13 @@ def testPython = tasks.register('testPython', Exec) {
     dependsOn testStore
     def tests = file('src/test/python')
     inputs.dir(tests)
+    inputs.dir(pieces)
     inputs.dir('src/main/python')
     inputs.property('ref', harmonicEngine.ref)
     def marker = layout.buildDirectory.file('test-results/python/passed')
     outputs.file(marker)
     workingDir tests
-    environment 'PYTHONPATH', [harmonicEngine.python.get().asFile.path, file('src/main/python').path]
+    environment 'PYTHONPATH', [harmonicEngine.python.get().asFile.path, file('src/main/python').path, pieces.path]
             .join(File.pathSeparator)
     environment 'HARMONIC_SYNTHETIC_DB', harmonicEngine.assets.get().file('harmonic.sqlite').asFile.path
     environment 'HARMONIC_TEST_STORE', testStoreDir.get().file('harmonic.sqlite').asFile.path

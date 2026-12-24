@@ -1,8 +1,8 @@
 # Moving the analysis from Python to Kotlin
 
-Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 and 2 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 3 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
 
-The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 22 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
+The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 23 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
 
 Three rules shape the order:
 
@@ -108,34 +108,43 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | --- | --- | --- | --- | --- | --- |
 | 1 | One SQLite on the live history | S | Built. Nothing visible; the risk in section 4 goes | `StoreReads`, `rows.py`, `AdvisorHistory`, `TuningRounds`, `HarmonicData` | – |
 | 2 | Python's arithmetic in Kotlin, and the comparison tool | S, 300 | Built. Nothing visible; the log has the times of section 7 | `harmonic-analysis`, its tests, `saved_answers.py`, `Turns` | – |
-| 3 | Rows, settings and their history | M, 930 | Nothing yet | `analysis/rows` | 1, 2 |
-| 4 | Shared rules: insulin, meals, false lows, treated lows | M, 940 | Nothing yet | `analysis/rules` | 3 |
-| 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4 |
-| 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 4 |
-| 7 | Finding meals; Meal size | M, 870 | One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4 |
-| 8 | The other detectors; Day's questions | L, 1,050 | Questions and the badge | `analysis/detectors`, `EngineDay`, `answers.py` | 7 |
-| 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 8 |
-| 10 | Day's findings, and filling past days | S, 380 | All of Day | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
-| 11 | Basal analysis | L, 1,370 | Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4 |
-| 12 | Carb ratio: which meals count | L, 1,840 | Nothing yet | `analysis/carbratio` | 7, 11 |
+| 3 | Rows, settings and their history | M, 930 | Built. Nothing yet | `analysis/rows` | 1, 2 |
+| 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night, glucose at a time | M, 940 | Nothing yet | `analysis/rules` | 3 |
+| 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Nothing yet | `analysis/estimates` | 4a |
+| 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
+| 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
+| 7 | Finding meals; Meal size | M, 870 | One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
+| 8 | The other detectors | M, 750 | Nothing yet | `analysis/detectors` | 4a |
+| 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
+| 10 | Day's findings and questions, and filling past days | M, 680 | All of Day, and the badge | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
+| 11 | Basal analysis | L, 1,370 | Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
+| 12 | Carb ratio: which meals count | L, 1,840 | Nothing yet | `analysis/carbratio` | 4b. It brings the rule for lows treated before they show, which 9 uses too |
 | 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Nothing yet | `analysis/carbratio` | 12 |
-| 14 | Patterns, and the order of suggestions | L, 1,550 | Nothing yet | `analysis/insights` | 9, 13 |
-| 15 | Evidence behind each pattern | M, 920 | Nothing yet | `analysis/evidence` | 14 |
-| 16 | Before-and-after comparisons | L, 1,130 | Nothing yet | `analysis/changes` | 9 |
+| 14 | Patterns, and the order of suggestions | L, 1,550 | Nothing yet | `analysis/insights` | 9, 11, 13 |
+| 15 | Evidence behind each pattern | M, 920 | Nothing yet | `analysis/evidence` | 9, 14 |
+| 16 | Before-and-after comparisons | L, 1,130 | Nothing yet | `analysis/changes` | 9, 11, 13 |
 | 17 | Watched and past changes | L, 1,250 | Nothing yet | `analysis/changes` | 14, 16 |
 | 18 | Insights reads Kotlin's answers | S, 250 | Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
 | 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Nothing yet | new `StoreWriter`, `PumpHistorySync` | 3 |
-| 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Nothing yet | `StoreWriter`, `analysis/changes` | 17, 19 |
+| 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 17 for the decisions |
 | 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
 | 22 | Remove Python | M, mostly deletion | A smaller app | build files, docs, tests | 21, and time in use |
 
-**What can run together.** At most two at once, because of the Mac's memory.
+**What can run together.** The last column was checked on 2026-12-23 against what each part of the engine calls. Once 4a is there, three lines of work can go on side by side:
 
-* Now: 2.
-* After 4: 5, 6, 7 and 11 are independent, and 19 needs only 3.
-* After 9: 16 can run beside 11, 12 and 13.
+* **Causes:** 5, 7 and 8 in any order, 6 after 5, then 9 and 10.
+* **Settings:** 4b, then 11 and 12 side by side, then 13.
+* **Writers:** 19, then the carbs and answers of 20. This needs only 3, so it can start now.
 
-Pieces that share `answers.py`, `EngineOverview` or `EngineDay` can be built together but merge one at a time. The edits there are small.
+They meet at 14 and 16, which can run side by side, as can 15 and 17 after them. Then 18 and 21. Three things differ from the first version of this plan:
+
+* **Day's questions moved from 8 to 10.** The app does not ask about a high that a low explains, and piece 9 works that out.
+* **The carb ratio (12) needs neither finding meals (7) nor basal (11).** It groups meals by rules of its own. What it shares with basal is now 4a and 4b.
+* **Before-and-after comparisons (16) need 11 and 13 as well as 9.** They count nights as basal does, and meals as the carb ratio does.
+
+Piece 14 orders what 11 and 13 find. It can be built beside them on Python's answers and joined up when they land.
+
+At most two pieces run at once, because of the Mac's memory, and one full test run at a time. Pieces that share `answers.py`, `EngineOverview` or `EngineDay` can be built together but merge one at a time. The edits there are small.
 
 **The large pieces.** Pieces 9 and 12 are the largest. Each is one body of rules that cannot be shown to be right in halves. If the first week of either says otherwise, split it at its tests, not at the screen.
 
@@ -155,11 +164,13 @@ One tool runs Python and Kotlin on the same database, at the same moment, and co
 
 * `cutOff` lists days. The store is compared as it was when each one ended; `-` is the store as it is. A row changed since the cut-off keeps what it holds now. Trials ended by hand are open again and a Done is forgotten, so compare those with `-`.
 * `days` is how many days of Day to compare, back from the newest, or the dates themselves. A date the store does not have is refused.
-* It names each field that differs and how often, never a value. It ends with an error when a field differs, when Kotlin fails, and when there was nothing to compare.
+* It names each field that differs and how often, never a value. It ends with an error when a field differs, when Kotlin fails, and when none of the app's answers that are in Kotlin was compared.
 * It reads the database only, and works on a copy that it deletes. Give it a copy of the phone's history, not the live file.
 * It needs Python 3.14 on this Mac, the version in the app.
 
 **Adding a piece.** The piece adds its answers, or the parts of one that it has so far, to `KOTLIN` in `CompareEngines.kt`. The tool then compares them, and so does a test, with Python's saved answers. The fields are listed in `app-fields.txt`. A test fails when the app reads a field that is not in the list.
+
+A piece that no answer of the app shows by itself, such as the rows, is compared in all that it gives, and must be identical. It adds itself to `PIECES`, in `Pieces.kt` and in `engine_answers.py`, with Python's half in `harmonic-analysis/src/test/python/<piece>_answers.py`. Its answers for the whole made-up history are saved with the rest.
 
 **Tolerance**
 
@@ -195,6 +206,7 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 * Carbs and answers entered after the newest reading are ignored until the next reading.
 * An answered question can come back until the next write.
 * Snooze and Done are refused when today's readings have changed the card since it was drawn.
+* A site change that runs over midnight is an event on both days.
 * Times are kept as wall-clock times, so in the hour that repeats in autumn a later event can replace an earlier one. The phone corrects this for Day only.
 
 A new oddity found on the way gets an issue and a line here.
@@ -243,10 +255,10 @@ It waits until piece 21 has been in daily use for two weeks, with no difference 
 2. **The history is damaged or deleted.** Until piece 1 this risk was there every day (section 4). *Guard:* piece 1, there is never more than one kind of writer, and the store is copied before the switch.
 3. **A wrong analysis answer leads Connor to program a wrong setting.** *Guard:* decisions and rounded numbers must be identical on both histories before a screen changes over.
 4. **Going back fails after the switch.** *Guard:* the previous build is tested on a store that Kotlin has written to, before piece 21 merges.
-5. **The analysis changes during the port.** Five fixes to it landed in the week of this plan. Each one after piece 3 has to be written twice. *Guard:* the decision below.
+5. **The analysis changes during the port.** Five fixes to it landed in the week of this plan. Each one after piece 3 has to be written twice. *Guard:* the hold below.
 6. **The histories miss a case.** Two histories agreeing is not proof. *Guard:* earlier cut-off days, and made-up cases for each branch that neither history reaches.
 7. **The port stops halfway.** The app then carries both engines and is larger. *Guard:* every piece leaves a working app, so stopping costs size and not function.
 
-## Decision for Connor
+## Decision
 
-**Hold changes to the analysis from piece 3 until piece 21, except a fix that affects safety.** The two open problems above, #311 and #324, would wait. The alternative is to keep fixing, write each fix in both languages, and accept a longer port. Pieces 1 and 2 do not depend on this.
+**Changes to the analysis are on hold until piece 21, except a fix that affects safety.** The coordinator decided this on 2026-12-23. Connor was told, and can call it off. The two open problems above, #311 and #324, wait. The alternative was to keep fixing, write each fix in both languages, and accept a longer port.

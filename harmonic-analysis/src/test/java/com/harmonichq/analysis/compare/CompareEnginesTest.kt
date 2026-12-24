@@ -23,7 +23,7 @@ class CompareEnginesTest {
 
     private fun saved(moment: String): PythonAnswers {
         val out = folder.newFolder()
-        for (file in listOf("store.sqlite", "answers.json")) {
+        for (file in listOf("store.sqlite", "answers.json") + if (moment == "whole") PIECES.map { "${it.name}.json" } else emptyList()) {
             javaClass.getResourceAsStream("/saved/$moment/$file.gz")!!.use { packed -> File(out, file).outputStream().use { GZIPInputStream(packed).copyTo(it) } }
         }
         return PythonAnswers(out)
@@ -41,6 +41,32 @@ class CompareEnginesTest {
     fun kotlinGivesPythonsAnswersForTheMadeUpHistory() {
         assumeTrue("no answer is in Kotlin yet", KOTLIN.isNotEmpty())
         MOMENTS.forEach { assertEquals("$it: $said", Outcome.SAME, compareEngines(saved(it), say = said::add)) }
+    }
+
+    @Test
+    fun eachPieceIsTheSameAsPythons() {
+        assertEquals("$said", Outcome.SAME, comparePieces(saved("whole"), say = said::add))
+    }
+
+    @Test
+    fun aWrongValueInAPieceIsFoundAndNamedAndNoValueIsSaid() {
+        val python = saved("whole")
+        fun wrong(change: (MutableMap<String, Any?>) -> Unit): String {
+            said.clear()
+            val rows = PIECES.single { it.name == "rows" }
+            assertEquals(Outcome.DIFFERENT, comparePieces(python, listOf(Piece("rows") { rows.work(it).toMutableMap().also(change) }), said::add))
+            assertFalse("$said", said.any { WRONG in it })
+            return said.first()
+        }
+        assertEquals("  rows.revision: 1 differ", wrong { it["revision"] = WRONG })
+        assertEquals("  rows.revision: 1 differ", wrong { it["revision"] = null })
+        assertEquals("  rows.steps[][]: 1 differ", wrong { all ->
+            all["steps"] = (all["steps"] as List<*>).let { steps -> listOf((steps[0] as List<*>).let { listOf(Math.nextUp(it[0] as Double), it[1]) }) + steps.drop(1) }
+        })
+        assertEquals("  rows (which ones): 1 differ", wrong { it.remove("revision") })
+        assertEquals("  rows.readings (how many): 1 differ", wrong { it["readings"] = (it["readings"] as List<*>).drop(1) })
+        assertEquals("  rows.readings[][]: 2 differ", wrong { all -> all["readings"] = (all["readings"] as List<*>).let { listOf(listOf(WRONG, -1.0)) + it.drop(1) } })
+        assertTrue(wrong { error("the value was $WRONG") }.startsWith("  rows: IllegalStateException in Kotlin, at CompareEnginesTest.kt:"))
     }
 
     @Test

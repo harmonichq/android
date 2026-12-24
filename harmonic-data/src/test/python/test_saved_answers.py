@@ -40,9 +40,10 @@ class SavedAnswers(unittest.TestCase):
 
     def test_they_are_what_python_gives_now(self):
         for moment in saved_answers.MOMENTS:
-            with self.subTest(moment):
-                self.assertEqual([], sorted(set(differences(saved_answers.read(SAVED, moment), saved_answers.read(self.again, moment)))),
-                                 "run ./gradlew :harmonic-data:saveAnswers")
+            for file in saved_answers.FILES[moment]:
+                with self.subTest(moment, file=file):
+                    self.assertEqual([], sorted(set(differences(saved_answers.read(SAVED, moment, file), saved_answers.read(self.again, moment, file)))),
+                                     "run ./gradlew :harmonic-data:saveAnswers")
 
     def test_a_cut_store_is_the_store_of_that_day(self):
         with tempfile.TemporaryDirectory() as at:

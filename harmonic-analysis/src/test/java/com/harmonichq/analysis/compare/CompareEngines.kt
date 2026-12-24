@@ -21,12 +21,14 @@ class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: Loca
 /** What Kotlin works out so far. Each piece of the plan adds its answers. */
 val KOTLIN: List<KotlinAnswer> = emptyList()
 
-/** Python's answers and the store they are of, in [folder] as `engine_answers.py` writes them. */
+/** Python's answers, what its pieces give, and the store they are of, in [folder] as `engine_answers.py` writes them. */
 class PythonAnswers(private val folder: File) {
     val store = File(folder, "store.sqlite")
     private val read = JsonParser.parseString(File(folder, "answers.json").readText()).asJsonObject
     val moment: LocalDateTime = LocalDateTime.parse(read["moment"].asString.replace(' ', 'T'))
     val answers: JsonObject = read.getAsJsonObject("answers")
+
+    fun piece(name: String): JsonObject = File(folder, "$name.json").reader().use { JsonParser.parseReader(it).asJsonObject }
 }
 
 enum class Outcome { SAME, DIFFERENT, NOTHING_COMPARED }
@@ -51,8 +53,7 @@ fun compareEngines(python: PythonAnswers, kotlin: List<KotlinAnswer> = KOTLIN, s
                 }
             } catch (e: Exception) {
                 failed = true
-                // The message can hold a value, so only the kind of error and where it came from are said.
-                say("  ${one.name}: ${e.javaClass.simpleName} in Kotlin, at ${e.stackTrace.take(4).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }}")
+                say("  ${one.name}: ${whereItFailed(e)}")
                 continue
             }
             fields.compare(one.name, answer, worked, compared)
@@ -86,14 +87,14 @@ fun main(args: Array<String>) {
         asking?.destroyForcibly()?.waitFor()
         folder.deleteRecursively()
     })
-    val outcomes = moments.mapIndexed { n, moment ->
+    val outcomes = moments.flatMapIndexed { n, moment ->
         println(if (moment == "-") "At the newest reading" else "At the end of $moment")
         val out = File(folder, "$n")
         asking = ProcessBuilder(python, "-m", "engine_answers", database, out.path, moment, days).inheritIO().start()
         if (asking!!.waitFor() != 0) stop("Python has no answers to compare with")
-        compareEngines(PythonAnswers(out)) { println(it) }.also { out.deleteRecursively() }
+        PythonAnswers(out).let { found -> listOf(comparePieces(found) { println(it) }, compareEngines(found) { println(it) }) }.also { out.deleteRecursively() }
     }
-    if (Outcome.NOTHING_COMPARED in outcomes) stop("nothing was compared")
+    if (KOTLIN.isNotEmpty() && Outcome.NOTHING_COMPARED in outcomes) stop("no answer the app reads was compared")
     println(if (Outcome.DIFFERENT in outcomes) "The two engines differ." else "The two engines give the same answers.")
     exitProcess(if (Outcome.DIFFERENT in outcomes) 1 else 0)
 }
