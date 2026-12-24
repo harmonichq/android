@@ -102,7 +102,7 @@ def every(store_path: str, days) -> dict:
     def of(text):
         return json.loads(text)["answer"]
 
-    found = {"overview": before_kotlin.overview(store_path), "status": of(answers.status(store_path))}
+    found = {"overview": before_kotlin.overview(store_path), "status": before_kotlin.status(store_path)}
     found.update({f"basal {window}": of(answers.basal(store_path, window)) for window in answers.WINDOWS})
     found.update({f"day {day}": before_kotlin.day(store_path, day) for day in days})
     found.update({f"navigator {month}": before_kotlin.navigator(store_path, month) for month in sorted({day[:7] for day in days})})

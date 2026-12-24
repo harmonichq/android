@@ -26,17 +26,15 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * What Day reads from the engine and writes to the store ([engine] on the phone; a fake in tests).
- * [status] and [day] answer as [Engine]'s do: `saved` reads what is kept at once,
- * otherwise the engine computes in its turn. [navigator] is read from the store at once.
+ * What Day reads from the store and writes to it ([Engine]'s answers on the phone; a fake in tests). Each is of the store
+ * as it is now, in a fraction of a second.
  */
 internal interface DayEngine {
-    suspend fun status(saved: Boolean): Engine.Answer<EngineJson.Frame>
+    /** The first and latest days, and Day's questions. */
+    suspend fun frame(): EngineJson.Frame
     /** One day, with the phone's own marks: which boluses were suggestions and pre-boluses. */
-    suspend fun day(date: LocalDate, saved: Boolean): Engine.Answer<DayAnswer>
+    suspend fun day(date: LocalDate): DayAnswer
     suspend fun navigator(month: YearMonth): DayNavigator
-    /** Works out ahead the findings of every finished day that are not kept ([Engine.fill]). */
-    suspend fun fill()
     suspend fun answer(prompt: Prompt, answer: PromptAnswer)
     suspend fun changeCarbs(entry: CarbEntry, grams: Int)
     suspend fun removeCarbs(entry: CarbEntry)
@@ -45,10 +43,9 @@ internal interface DayEngine {
 /** The phone's [DayEngine]: [Engine] over the store, and the phone's own records. */
 internal class PhoneDayEngine(private val context: Context) : DayEngine {
     private val engine = Engine(context)
-    override suspend fun status(saved: Boolean) = engine.status(saved)
-    override suspend fun day(date: LocalDate, saved: Boolean) = engine.day(date, saved, ::mark)
+    override suspend fun frame() = engine.dayFrame()
+    override suspend fun day(date: LocalDate) = engine.day(date, ::mark)
     override suspend fun navigator(month: YearMonth) = engine.navigator(month)
-    override suspend fun fill() = engine.fill()
 
     private fun mark(day: DayAnswer): DayAnswer {
         val clock = runCatching { HarmonicData.pumpClock(context) }.getOrNull()
@@ -66,18 +63,13 @@ internal class PhoneDayEngine(private val context: Context) : DayEngine {
 }
 
 /**
- * Day from the engine on the phone. A day Day asks for shows what is kept for it at
- * once, whatever the engine is computing, and is computed in its turn ([Turns]) only when what
- * is kept is not for the store as it is now. A finished day is kept by the
- * rows near it, so a new reading leaves it current, and every one that is not kept is worked out
- * ahead, after everything else ([DayEngine.fill]). The days either side of the open one are
- * held too, so a swipe finds them ready. A month is read whenever the picker reaches it. Every answer stays on screen until its new
- * one lands.
+ * Day on the phone. A day, a month or the frame (the first and latest days, the questions) is worked out when Day asks for
+ * it, beside whatever the engine is computing, and stays on screen until its new one lands. The days either side of the open
+ * one are held too, so a swipe finds them ready.
  *
- * The frame (the first and latest days, the prompts) follows each write to the store while
- * Harmonic is on screen, since every tab shows whether Day has a question. The day Day last
- * opened, or before it opens any the latest day, follows each write only while Day is open, or
- * when nothing is held for it; any other is looked at again when Day next asks for it. [updating] says while the frame, the open
+ * The frame follows each write to the store while Harmonic is on screen, since every tab shows whether Day has a question.
+ * The day Day last opened, or before it opens any the latest day, follows each write only while Day is open, or when nothing
+ * is held for it; any other is looked at again when Day next asks for it. [updating] says while the frame, the open
  * day or the picker's month is older than the store. One per process ([of]).
  */
 class EngineDay internal constructor(
@@ -88,52 +80,28 @@ class EngineDay internal constructor(
     override var state by mutableStateOf(DayState(today = today()))
         private set
 
-    /** The store write each held answer was computed after; a later write makes it out of date. */
-    private var writes = -1L
-    private val dayAt = mutableMapOf<LocalDate, Long>()
+    /** The store's writes as Day last noticed them. An answer held from before the last of them is out of date. */
+    private var writes by mutableStateOf(-1L)
+    private var frameAt by mutableStateOf<Long?>(null)
+    private val dayAt = mutableStateMapOf<LocalDate, Long>()
+    private val monthAt = mutableStateMapOf<YearMonth, Long>()
     private var opened by mutableStateOf<LocalDate?>(null)
     private var month by mutableStateOf<YearMonth?>(null)
 
     /** The writes to the carb log that Day has made: an answer asked for before the last may hold the old entry. */
     private var carbWrites = 0
 
-    /** Whether each held answer is for the store as it is now. */
-    private var frameCurrent by mutableStateOf(false)
-    private val dayCurrent = mutableStateMapOf<LocalDate, Boolean>()
-    private val monthCurrent = mutableStateMapOf<YearMonth, Boolean>()
-
     private val asks = Asks(scope, Tab.Day) {
-        if (HarmonicData.writes.value != writes) {
-            writes = HarmonicData.writes.value
-            frameCurrent = false
-            dayCurrent.clear()
-            monthCurrent.clear()
-        }
-        val at = writes
-        showFrame(engine.status(saved = true))
+        writes = HarmonicData.writes.value
+        state = state.copy(today = today())
+        // First, as every tab shows whether Day has a question: a day that cannot be read does not hold it up.
+        if (frameAt != writes) readFrame()
         // Before Day opens a day, the latest day and its month are worked out ahead of it.
-        val day = (opened ?: state.latest)?.takeIf { dayAt[it] != at }
-        // What is kept first, at once; what is kept for the store as it is now is not computed again.
-        if (day != null && dayCurrent[day] != true) readDay(day, saved = true)
-        val unread = (month ?: state.latest?.let(YearMonth::from))?.takeIf { monthCurrent[it] != true }?.let {
-            try {
-                readMonth(it)
-                null
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                e // thrown below: the day and the frame do not wait for the picker
-            }
-        }
-        // What reads today is older after every reading, so it is computed only for Day to show.
-        if (day != null && (dayCurrent[day] == true || Turns.open == Tab.Day || day !in state.days)) {
-            if (dayCurrent[day] != true) readDay(day, saved = false)
-            dayAt[day] = at
-        }
-        if (!frameCurrent) showFrame(engine.status(saved = false))
-        // A day opened meanwhile goes first: it has asked, and its neighbours follow it.
-        if (Turns.open == Tab.Day) opened?.takeIf { dayAt[it] == at }?.let { neighbours(it) }
-        unread?.let { throw it }
+        (opened ?: state.latest)?.let { readDay(it) }
+        // A day opened meanwhile goes first.
+        if (Turns.open == Tab.Day) opened?.takeIf { dayAt[it] == writes }?.let { neighbours(it) }
+        // Last, so that a month that cannot be read holds up nothing.
+        (month ?: state.latest?.let(YearMonth::from))?.takeIf { monthAt[it] != writes }?.let { readMonth(it) }
     }
 
     /** The days either side of [date] that are not held yet. */
@@ -142,43 +110,26 @@ class EngineDay internal constructor(
         return listOf(date.minusDays(1), date.plusDays(1)).filter { it in span && it !in state.days }
     }
 
-    /** Readies the days either side of [date] for a swipe: what is kept, else worked out. */
+    /** Readies the days either side of [date] for a swipe. */
     private suspend fun neighbours(date: LocalDate) {
-        val missing = missingBeside(date)
-        missing.forEach { kept(it) }
-        for (day in missing) {
+        for (day in missingBeside(date)) {
             if (opened != date) return // Day has moved on, and asks for the day it shows
-            if (day !in state.days) readDay(day, saved = false)
+            readDay(day)
         }
     }
 
-    init {
-        Asks(scope) { engine.fill() }
-    }
-
     override val updating: Boolean by derivedStateOf {
-        !frameCurrent || opened?.let { dayCurrent[it] != true } == true || month?.let { monthCurrent[it] != true } == true
+        frameAt != writes || opened?.let { dayAt[it] != writes } == true || month?.let { monthAt[it] != writes } == true
     }
 
     override fun open(date: LocalDate) {
         opened = date
-        if (date !in state.days) scope.launch { kept(date) }
         if (dayAt[date] != writes || missingBeside(date).isNotEmpty()) asks.ask()
-    }
-
-    /** Shows what is kept for [date] at once, unless an answer lands first. */
-    private suspend fun kept(date: LocalDate) {
-        val at = writes
-        val before = carbWrites
-        val answer = runCatching { engine.day(date, saved = true) }.getOrNull() ?: return
-        if (date in state.days || before != carbWrites) return
-        showDay(date, answer)
-        if (at != writes) dayCurrent -= date // read before a write that has been noticed since
     }
 
     override fun month(month: YearMonth) {
         this.month = month
-        if (monthCurrent[month] != true) scope.launch {
+        if (monthAt[month] != writes) scope.launch {
             try {
                 readMonth(month)
             } catch (e: CancellationException) {
@@ -224,35 +175,20 @@ class EngineDay internal constructor(
         true
     }.await()
 
-    private fun showFrame(answer: Engine.Answer<EngineJson.Frame>) {
-        val frame = answer.value ?: return
-        if (answer.current || state.latest == null) Turns.landed(Turns.DAY_FRAME, answer.current)
-        state = state.copy(
-            today = today(), first = frame.first, latest = frame.latest, targetRange = frame.targetRange,
-            prompts = frame.prompts ?: state.prompts,
-        )
-        if (frame.prompts != null) frameCurrent = answer.current
+    private suspend fun readFrame() {
+        val frame = engine.frame()
+        state = state.copy(first = frame.first, latest = frame.latest, targetRange = frame.targetRange, prompts = frame.prompts)
+        frameAt = writes
     }
 
-    /** Reads [date] and shows it, unless the carb log was written meanwhile: the ask that follows a write reads it again. */
-    private suspend fun readDay(date: LocalDate, saved: Boolean) {
+    /** Reads [date] where it is out of date and Day shows it, or it is not held at all. */
+    private suspend fun readDay(date: LocalDate) {
+        if (dayAt[date] == writes || (date in state.days && Turns.open != Tab.Day)) return
         val before = carbWrites
-        val answer = engine.day(date, saved)
-        if (before == carbWrites) showDay(date, answer)
-    }
-
-    /** An older answer lands only where nothing is held yet: it would undo a change to the carbs. */
-    private fun showDay(date: LocalDate, answer: Engine.Answer<DayAnswer>) {
-        if (!answer.current && date in state.days) {
-            dayCurrent[date] = false
-            return
-        }
-        answer.value?.let {
-            // Not the days beside it, which are readied for a swipe.
-            if (date == (opened ?: state.latest)) Turns.landed(Turns.DAY, answer.current)
-            state = state.copy(days = state.days + (date to it))
-            dayCurrent[date] = answer.current
-        }
+        val day = engine.day(date)
+        if (before != carbWrites) return // the ask that follows the write to the carb log reads it again
+        state = state.copy(days = state.days + (date to day))
+        dayAt[date] = writes
     }
 
     private suspend fun readMonth(month: YearMonth) {
@@ -261,7 +197,7 @@ class EngineDay internal constructor(
         // Of one read before a write that has been noticed since, only a month not held yet is shown.
         if (at != writes && month in state.navigator) return
         state = state.copy(navigator = state.navigator + (month to read))
-        if (at == writes) monthCurrent[month] = true
+        monthAt[month] = at
     }
 
     companion object {

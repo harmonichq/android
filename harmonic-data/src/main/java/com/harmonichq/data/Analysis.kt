@@ -1,17 +1,19 @@
 package com.harmonichq.data
 
-import com.harmonichq.analysis.day.dayChart
+import com.harmonichq.analysis.day.dayFrame
 import com.harmonichq.analysis.day.dayPicker
+import com.harmonichq.analysis.day.dayShown
 import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.History
-import org.json.JSONObject
+import com.harmonichq.analysis.rows.WallTime
 import timber.log.Timber
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -31,13 +33,16 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
     /** Overview's cards, by the days of each window. */
     fun overview(saved: Boolean): Reply = untilAWrite("overview", OVERVIEW, saved) { json(overviewCards(it), compact = true) }
 
-    /** What Day draws of [date], but its findings. */
-    fun dayChart(date: LocalDate): String = asItIsNow { dayChart(it, date.toEpochDay()) }
+    /** The first and last days that Day has, the target range, and its questions at [now] by the phone's clock. */
+    fun dayFrame(now: LocalDateTime): String = asItIsNow { dayFrame(it, WallTime.of(now)) }
+
+    /** What Day shows of [date]. */
+    fun day(date: LocalDate): String = asItIsNow { dayShown(it, date.toEpochDay()) }
 
     /** The date picker's days for [month]. */
     fun dayPicker(month: YearMonth): String = asItIsNow { dayPicker(it, month) }
 
-    /** An answer about a few days, which is read in milliseconds: it is not kept. */
+    /** An answer about a month at most, which takes a fraction of a second: it is not kept. */
     private fun asItIsNow(compute: (StoredRows) -> Map<String, Any?>): String = open().use { json(compute(StoredRows(it::rows)), compact = true) }
 
     /**
@@ -61,13 +66,6 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
     companion object {
         /** Changes when the answer to the same history does, so that one kept from an earlier version of the app is worked out again. */
         private const val OVERVIEW = "2"
-
-        /** Python's reply for a day's findings with [chart] beside them: a day has no answer until it has findings. */
-        fun withChart(findings: String, chart: () -> String): String {
-            val reply = JSONObject(findings)
-            val answer = reply.optJSONObject("answer") ?: return findings
-            return reply.put("answer", JSONObject(chart()).put("findings", answer.getJSONArray("findings"))).toString()
-        }
     }
 }
 

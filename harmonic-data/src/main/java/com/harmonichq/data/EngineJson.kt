@@ -44,7 +44,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 /**
- * The engine's answers (`harmonic_data/answers.py`) as the screens' types. Each field is the
+ * The engine's answers (`harmonic_data/answers.py`, and Kotlin's own in [Analysis]) as the screens' types. Each field is the
  * engine's, renamed; a field the engine serves as null is null, except a time-of-day percentile
  * of a bin without enough days, which the Overview never draws (NaN).
  */
@@ -57,9 +57,9 @@ internal object EngineJson {
 
     // --- Overview ----------------------------------------------------------------------------
 
-    /** `answers.overview`: each window answered, without its basal estimate ([basal]), which is null here. */
+    /** `overviewCards` in `harmonic-analysis`: each window answered, without its basal estimate ([basal]), which is null here. */
     fun overview(o: JSONObject): Map<Window, OverviewAnswer> =
-        Window.entries.mapNotNull { w -> o.optJSONObject(w.days.toString())?.let { w to overviewAnswer(it) } }.toMap()
+        Window.entries.associateWith { overviewAnswer(o.getJSONObject("${it.days}")) }
 
     private fun overviewAnswer(o: JSONObject) = OverviewAnswer(
         outcomes = outcomes(o.getJSONObject("outcomes")),
@@ -150,8 +150,8 @@ internal object EngineJson {
 
     // --- Day ---------------------------------------------------------------------------------
 
-    /** `answers.status`: Day's frame, and its prompts (null when none are saved yet). */
-    class Frame(val first: YearMonth?, val latest: LocalDate?, val targetRange: TargetRange, val prompts: List<Prompt>?)
+    /** `dayFrame` in `harmonic-analysis`. */
+    class Frame(val first: YearMonth?, val latest: LocalDate?, val targetRange: TargetRange, val prompts: List<Prompt>)
 
     fun frame(o: JSONObject): Frame {
         val range = o.getJSONObject("target_range")
@@ -159,11 +159,11 @@ internal object EngineJson {
             first = o.str("earliest_data_day")?.let { YearMonth.from(LocalDate.parse(it)) },
             latest = o.str("latest_data_day")?.let(LocalDate::parse),
             targetRange = TargetRange(range.getInt("low"), range.getInt("high")),
-            prompts = o.optJSONArray("prompts")?.objects()?.map(::prompt),
+            prompts = o.getJSONArray("prompts").objects().map(::prompt),
         )
     }
 
-    /** `dayChart` in `harmonic-analysis`, with `answers.findings`. */
+    /** `dayShown` in `harmonic-analysis`. */
     fun day(date: LocalDate, o: JSONObject): DayAnswer {
         val t = o.getJSONObject("timeline")
         return DayAnswer(

@@ -8,8 +8,8 @@ each pump record and logged carb, and when the phone's offset from UTC changed.
 
 They are for drawing only, but that ``filled.py`` leaves a setting empty near a time that came round
 twice. The engine reads none of them, no dose is worked out from them, and a
-day with no clock change is served exactly as the engine gives it. Kotlin draws the day (``DayChart.kt``);
-only its findings are placed here. What was stored before these
+day with no clock change is served exactly as the engine gives it. Kotlin reads them for Day
+(``analysis/day/Lived.kt``). What was stored before these
 tables has no moment here, and keeps the time it was stored under.
 
 Moments are seconds since 1970. Python on Android has no time zone data, so the app sends the
@@ -18,8 +18,8 @@ offsets it had (``PumpClock.phoneZones``).
 
 from __future__ import annotations
 
-from collections import defaultdict, namedtuple
-from datetime import date, datetime, timedelta, timezone
+from collections import namedtuple
+from datetime import datetime, timedelta
 
 
 _CREATE = (
@@ -40,16 +40,9 @@ PUMP, CARB = "pump", "carb"
 # One reading or record dated twice, by a clock measured again meanwhile, differs by less than this.
 _SAME_MOMENT = 60
 
-_FIRST, _LAST = -(10 ** 12), 10 ** 12
-
 #: A reading as the app hands it over, ``t`` its time in the engine's table: ``seq_num`` and
 #: ``pump_time`` are None for the phone's own.
 Reading = namedtuple("Reading", "moment t bg seq_num pump_time")
-
-#: A stretch of one day through which the phone's clock ran on. ``zone`` is its number in the
-#: phone's zones, ``start`` and ``end`` its wall-clock times in seconds since 1970, and ``before`` and
-#: ``after`` the minutes the clock moved at either end, None where it did not.
-Stretch = namedtuple("Stretch", "zone offset start end before after")
 
 
 # --- Writing ----------------------------------------------------------------------------
@@ -177,97 +170,3 @@ def _zone_at(zones, moment) -> int:
 
 def _wall(seconds: int) -> str:
     return (datetime(1970, 1, 1) + timedelta(seconds=seconds)).strftime("%Y-%m-%d %H:%M:%S")
-
-
-def _seconds(wall: str) -> int:
-    return int(datetime.fromisoformat(wall).replace(tzinfo=timezone.utc).timestamp())
-
-
-def stretches(conn, d: date) -> list:
-    """The stretches of day ``d``, in the order lived; empty for a day the clock did not change on."""
-    zones = _zones(conn)
-    midnight = _seconds(f"{d} 00:00:00")
-    next_midnight = midnight + 86400
-    found = []
-    for i, (since, offset) in enumerate(zones):
-        start = since + offset if i else _FIRST
-        end = zones[i + 1][0] + offset if i + 1 < len(zones) else _LAST
-        if max(start, midnight) < min(end, next_midnight):
-            found.append(Stretch(
-                i, offset, max(start, midnight), min(end, next_midnight),
-                (offset - zones[i - 1][1]) // 60 if start > midnight else None,
-                (zones[i + 1][1] - offset) // 60 if end < next_midnight else None))
-    return found if any(s.before is not None or s.after is not None for s in found) else []
-
-
-def digest(conn, d: date) -> tuple:
-    """What Day reads from here for ``d``: nothing for a day the clock did not change on."""
-    of_day = stretches(conn, d)
-    times = conn.execute("SELECT t FROM lived_times WHERE t >= ? AND t < ? ORDER BY t", _day(d)).fetchall() if of_day else ()
-    return tuple(tuple(row) for row in times) + tuple(
-        (tuple(s), *([tuple(row) for row in conn.execute(f"SELECT * FROM {table} WHERE moment >= ? AND moment < ? ORDER BY moment", _span(s))]
-                     for table in ("lived_readings", "lived_records")))
-        for s in of_day)
-
-
-def _day(d: date) -> tuple:
-    return f"{d} 00:00:00", f"{d + timedelta(days=1)} 00:00:00"
-
-
-def _span(s: Stretch) -> tuple:
-    return s.start - s.offset, s.end - s.offset
-
-
-class Lived:
-    """Places one day's rows in its stretches."""
-
-    def __init__(self, conn, d: date, of_day: list):
-        self._conn, self._stretches = conn, of_day
-        self._day = _day(d)
-
-    def at(self, moment: int) -> tuple | None:
-        """The wall-clock time and stretch of ``moment``, or None where it is not of this day."""
-        for i, s in enumerate(self._stretches):
-            lo, hi = _span(s)
-            if lo <= moment < hi:
-                return _wall(moment + s.offset), i
-        return None
-
-    def by_time(self, t: str, last: bool = False) -> tuple:
-        """Where a time with no moment goes: the first stretch that has it, or the last."""
-        wall = _seconds(t)
-        order = range(len(self._stretches))
-        away = lambda i: max(self._stretches[i].start - wall, wall - self._stretches[i].end, 0)
-        return t, min(reversed(order) if last else order, key=away)
-
-    def place(self, t: str, moment) -> tuple:
-        """The time a row stored under ``t`` was lived at, and its stretch."""
-        return (self.at(moment) if moment is not None else None) or self.by_time(t)
-
-    def moments(self, table: str) -> dict:
-        """The moments of a table's rows of the day, by the time each is stored under."""
-        found = defaultdict(list)
-        for t, moment in self._conn.execute(
-                f"SELECT r.t, l.moment FROM {table} r LEFT JOIN lived_records l ON l.kind = '{PUMP}' AND l.id = r.seq_num "
-                "WHERE r.t >= ? AND r.t < ? ORDER BY r.t, r.rowid", self._day):
-            found[t].append(moment)
-        return found
-
-
-def findings(conn, d: date, boluses, found: list) -> list:
-    """``found``, the engine's findings of day ``d``, each with its stretch and the time it was lived at, when the
-    clock changed that day; as they are when it did not. ``boluses``: when each bolus given that day is stored."""
-    of_day = stretches(conn, d)
-    if not of_day:
-        return found
-    lived = Lived(conn, d, of_day)
-    placed, moments = {}, lived.moments("bolus_events")  # where the bolus the engine has at each minute went, for the finding it was counted for
-    for stored in boluses:
-        held = moments.get(stored)
-        placed[stored[:16]] = lived.place(stored, held.pop(0) if held else None)
-    out = []
-    for item in found:
-        # The engine's table keeps the later of two readings at one time.
-        t, i = placed.get(item["t"][:16]) or lived.by_time(item["t"], last=True)
-        out.append({**item, "t": t, "stretch": i})  # a copy: days worked out together share the engine's
-    return out

@@ -1,6 +1,6 @@
 # ADR 152 — The engine calculates once, and only on screen
 
-Status: accepted, 2026-12-21. Since #230 a day's record holds its findings only: Kotlin reads its chart and the date picker from the store in milliseconds. Amends `adr-11-engine-answers.md` points 3, 4, 6 and 8, and replaces `adr-104-day-kept-by-rows.md` points 2, 3 and 5.
+Status: accepted, 2026-12-21. Since #230 Kotlin works out all of Day from the store whenever it is shown, in a fraction of a second. So point 3 and "What a finished day's record says" no longer apply: no day is kept, and there is no fill. Day's reads take no turn. They are asked for while Harmonic is on screen, and one that has started ends off screen. The basal analyses and Insights are kept as before. Amends `adr-11-engine-answers.md` points 3, 4, 6 and 8, and replaces `adr-104-day-kept-by-rows.md` points 2, 3 and 5.
 
 ## Decision
 

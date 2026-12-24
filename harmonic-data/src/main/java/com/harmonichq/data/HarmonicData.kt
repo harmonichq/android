@@ -286,7 +286,7 @@ object HarmonicData {
     internal suspend fun savedInsights(context: Context): Engine.Answer<InsightsJson.Read> {
         val json = withContext(Dispatchers.IO) {
             Engine.forgetOtherEngines(context)
-            ProcessorTime.readingKept { server(context).callAttr("saved", storeFile(context).path) }.toString()
+            ProcessorTime.beside { server(context).callAttr("saved", storeFile(context).path) }.toString()
         }
         // One that cannot be read is as none kept.
         return Engine.Answer.of(json) { o: JSONObject -> runCatching { InsightsJson.read(o) }.getOrNull() }
@@ -456,7 +456,7 @@ object HarmonicData {
     private fun zones(context: Context): String =
         JSONArray(pumpClock(context).phoneZones(Instant.now()).map { (since, offset) -> JSONArray(listOf(since.epochSecond, offset.totalSeconds)) }).toString()
 
-    private fun wrote() = written.update { it + 1 }
+    internal fun wrote() = written.update { it + 1 }
 
     private fun wroteCarbs() {
         wrote()

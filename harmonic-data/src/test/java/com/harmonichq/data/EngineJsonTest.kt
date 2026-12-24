@@ -11,7 +11,6 @@ import com.harmonichq.ui.overview.Window
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -95,12 +94,6 @@ class EngineJsonTest {
         assertEquals(287, day.timeline.cgm.size)
         assertTrue(day.timeline.cgm.none { it.t == LocalDateTime.of(2024, 6, 30, 8, 0) })
         assertEquals(LocalDateTime.of(2024, 6, 30, 8, 5), day.timeline.cgm.first { it.t.hour == 8 }.t)
-    }
-
-    @Test
-    fun anAnswerNotYetSavedIsNothing() {
-        assertTrue(EngineJson.overview(JSONObject("""{"14": null, "30": null, "90": null}""")).isEmpty())
-        assertNull(EngineJson.frame(JSONObject("""{"earliest_data_day": null, "latest_data_day": null, "target_range": {"low": 70, "high": 180}, "prompts": null}""")).prompts)
     }
 
     /** A day the phone's clock changed has its stretches, and each item the one it was in (#181); any other has none. */

@@ -20,10 +20,10 @@ Every call goes through `harmonic-data`. The analysis runs only while the app is
 | --- | --- | --- |
 | `overview` | Outcomes for 14, 30 and 90 days; until pieces 6 and 7 Time of day, Meal size and Insulin too | Overview |
 | `basal` | 48 half hours: programmed rate, estimate, whether and which way to move | Overview's basal chart |
-| `status` | First and latest day, target range, open questions | Day's frame, and the question badge on every tab |
-| `day`; since piece 5 `findings` | One day's chart, carb entries, findings, and the basal rate it began with; since piece 5 its findings alone | Day |
+| `status`, until piece 10 | First and latest day, target range, open questions | Day's frame, and the question badge on every tab |
+| `day`; from piece 5 to piece 10 `findings` | One day's chart, carb entries, findings, and the basal rate it began with; from piece 5 its findings alone | Day |
 | `navigator`, until piece 5 | One month of days | Day's date picker |
-| `Fill` | Nothing; works out finished days ahead of time, and until piece 5 months | Day |
+| `Fill`, until piece 10 | Nothing; works out finished days ahead of time, and until piece 5 months | Day |
 | `new_engine` | Nothing; forgets kept answers after an engine change | Overview, Day, Insights |
 
 **Insights** (`EngineInsights.kt`, `HarmonicData.kt` → `harmonic_data/server.py`)
@@ -121,7 +121,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 7 | Finding meals; Meal size | M, 870 | Built. One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
 | 8 | The other detectors | M, 750 | Built. Nothing yet | `analysis/detectors` | 4a |
 | 9 | What caused each high and low; Outcomes | L, 1,980 | Built. One Overview card | `analysis/causes`, `analysis/overview`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
-| 10 | Day's findings and questions, and filling past days | M, 680 | All of Day, and the badge | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
+| 10 | Day's findings and questions, and filling past days | M, 680 | Built. All of Day, and the badge. Past days are not filled: a day is worked out when it is shown | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
 | 11 | Basal analysis | L, 1,370 | Built, and not in the app yet. Then Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
 | 12 | Carb ratio: which meals count | L, 1,840 | Built. Nothing yet | `analysis/carbratio` | 4b |
 | 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Built. Nothing yet | `analysis/carbratio` | 12 |
@@ -198,7 +198,7 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 
 * a card snoozed or marked Done, and a trial ended by hand, with its verdicts (pieces 14 and 17)
 * a carb ratio that is suggested to change (piece 13)
-* the findings for stacked corrections and for too much insulin at a meal (piece 9)
+* the findings for stacked corrections and for too much insulin at a meal (piece 9 compared them on random histories and has unit tests, but the saved history has none)
 
 **Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical. The check for pieces 19 and 20 is `StoreWriterTest`: `feed_stories.py` writes down every table after each write that Python makes, and Kotlin repeats the writes.
 
@@ -210,11 +210,14 @@ Kotlin's writer differs from Python's in three ways, all on purpose:
 
 Before and after an answer to one of Day's questions, Python also looks at the watched changes again. Kotlin's writer does not: that is the part of piece 20 that waits for 17.
 
+**A difference in Day's findings, on purpose**
+
+* Python gave only part of the findings of the day that the last 30 days start in, and all of them the day after. The app kept that day's findings from the day before, so it showed them whole ([ADR 152](../adr/adr-152-engine-runs-once.md)). Kotlin keeps nothing, so it works them out whole.
+
 **Known problems, copied as they are**
 
 * A carb ratio change never gets Better or Worse ([#311](https://github.com/harmonichq/android/issues/311)).
 * An extended bolus counts only its immediate part ([#324](https://github.com/harmonichq/android/issues/324)).
-* Day's findings are cut short on the day the 30-day window starts in ([ADR 152](../adr/adr-152-engine-runs-once.md)).
 * Carbs and answers entered after the newest reading are ignored until the next reading.
 * An answered question can come back until the next write.
 * Snooze and Done are refused when today's readings have changed the card since it was drawn.
@@ -238,13 +241,13 @@ Times on this Mac, for a real history of many months:
 | Basal, each window | 5.9 to 6.6 s |
 | One day | 0.4 s |
 | Insights, full read | 9.9 s |
-| Filling all past days | 7.7 s |
+| Filling all past days, which Kotlin does not need | 7.7 s |
 
 These are not phone times. They show where the time goes: 5.3 of the 5.7 s in one 30-day basal run is the carb ratio estimate, which Overview does not show. Piece 11 leaves it out.
 
 **Before and after, on the phone:**
 
-* **Opening Insights.** The app shows kept answers at once and then refreshes them. The two times to compare are from the tap to the first cards, and from the tap to fresh answers. The app's log has a line when each calculation ends, with its working time, its processor time and how long after the tap on its tab that was: `Harmonic engine: Insights ended after 9100 ms, 8700 ms of processor time, 9400 ms after the tap on Insights`. It also has a line for the first answer on screen after a tap, and for the first current one: `Harmonic engine: Insights on screen, older, 310 ms after the tap on Insights`. With no `older` line, the first answer to come was already current, or older ones were there at the tap. With neither line, current ones were there at the tap.
+* **Opening Insights.** The app shows kept answers at once and then refreshes them. The two times to compare are from the tap to the first cards, and from the tap to fresh answers. The app's log has a line when each calculation ends, with its working time, its processor time and how long after the tap on its tab that was: `Harmonic engine: Insights ended after 9100 ms, 8700 ms of processor time, 9400 ms after the tap on Insights`. It also has a line for the first answer on screen after a tap, and for the first current one: `Harmonic engine: Insights on screen, older, 310 ms after the tap on Insights`. With no `older` line, the first answer to come was already current, or older ones were there at the tap. With neither line, current ones were there at the tap. Since piece 10 Day has none of these lines, as its answers take no turn.
 * **Same conditions.** Use the same phone, a release build compiled as `AGENTS.md` says, the same history, and kept answers cleared. Take the middle of five runs. A test phone or emulator with the made-up history gives the repeatable figure.
 * **Battery.** Android's battery percentage for one app is too coarse to credit to this change. Measure the app's processor seconds per day, split into feed, analysis and the rest, over three ordinary days before and three after. After each five-minute sync the log has all three, counted since the app started: `HarmonicData: processor time since the app started: feed 5200 ms, analysis 81000 ms, the whole app 140000 ms`. The counts begin again when the app restarts, so add the last line of each run. Android's battery page is a cross-check only.
 

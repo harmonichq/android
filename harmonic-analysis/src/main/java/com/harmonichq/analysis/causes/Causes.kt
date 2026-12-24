@@ -22,15 +22,15 @@ import com.harmonichq.analysis.rules.between
 import com.harmonichq.analysis.rules.minutesSince
 import kotlin.time.Duration.Companion.minutes
 
-/** What can bring on a high or a low. [key] is the engine's name for it. */
-enum class Cause(val key: String) {
-    CARB_UNDERCOUNT("carb_undercount"),
-    LATE_BOLUS("late_bolus"),
-    MEAL_OVER_DELIVERY("meal_over_delivery"),
-    OVER_TREATED_LOW("over_treated_low"),
-    STACKED_CORRECTIONS("correction_stacking"),
-    CORRECTION_ON_BOARD("correction_on_iob"),
-    MISSED_MEAL("missed_meal"),
+/** What can bring on a high or a low. [key] is the engine's name for it, and [title] what the app calls it. */
+enum class Cause(val key: String, val title: String) {
+    CARB_UNDERCOUNT("carb_undercount", "Carb undercount"),
+    LATE_BOLUS("late_bolus", "Late bolus"),
+    MEAL_OVER_DELIVERY("meal_over_delivery", "Meal over-delivery"),
+    OVER_TREATED_LOW("over_treated_low", "Over-treated low"),
+    STACKED_CORRECTIONS("correction_stacking", "Correction stacking"),
+    CORRECTION_ON_BOARD("correction_on_iob", "Correction on active insulin"),
+    MISSED_MEAL("missed_meal", "Missed / unannounced meal"),
 }
 
 /**
