@@ -246,17 +246,20 @@ class ControlX2Now(
     override fun endPreBolus(preBolus: PreBolus) = keep { preBoluses.end(preBolus.id) }
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
     override suspend fun cancel(bolusId: String) = send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.cancel(id, at, bolusId) }
-    /** Logs [grams] eaten now in Harmonic's carb log; nothing is logged for none. */
+    /** Logs [grams] eaten now in Harmonic's carb log, which answers a Carbs needed that is up; nothing is logged for none. */
     override suspend fun logCarbs(grams: Int): Answer {
         val id = UUID.randomUUID().toString()
         if (grams <= 0) return Answer(id, Outcome.NOT_LOGGED)
-        return try {
-            carbLog(clockMs(), grams)
-            Answer(id, Outcome.LOGGED)
+        val at = clockMs()
+        try {
+            carbLog(at, grams)
         } catch (e: Exception) {
             Timber.e(e, "Harmonic: the carbs were not logged")
-            Answer(id, Outcome.NOT_LOGGED)
+            return Answer(id, Outcome.NOT_LOGGED)
         }
+        HarmonicSuggestions.carbsAnswered(context, Instant.ofEpochMilli(at), grams, stored = true)
+        refresh()
+        return Answer(id, Outcome.LOGGED)
     }
 
     /** Deliver on Now's card: [HarmonicSuggestions] sends it only while it is still the live amount. */

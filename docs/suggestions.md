@@ -187,7 +187,9 @@ runs them while CommService runs.
   pauses. It asks when the forecast goes under the low threshold within 45 minutes, for the grams that lift its Lowest
   back to it at the correction factor and carb ratio. Low in is when the forecast goes under the low threshold.
   One still up after a bolus is worked out again with the row and the chart, or goes when they ask for none, without alerting. One he
-  dismissed comes back, alerting, when a reading asks for 5 g more than he dismissed. Its lines in
+  dismissed comes back, alerting, when a reading asks for 5 g more than he dismissed. Carbs he logs while it is up, on the
+  phone or the watch, dismiss it too, until that entry is taken out or lowered on Day: then it comes back, alerting, at the next reading that
+  still asks for carbs (#317). Its lines in
   `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `lowest`, `bloodSugar`,
   `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.
 - The Bolus panel's compare step (#123, #190, #243) shows Harmonic's own figure beside the pump's, worked out afresh with

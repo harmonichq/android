@@ -1007,7 +1007,7 @@ class NowPageTest {
         rule.onNodeWithText("Carbs needed").assertDoesNotExist()
     }
 
-    /** Log opens Log carbs with its grams in; once they are logged, Carbs needed is dismissed. */
+    /** Log opens Log carbs with its grams in; the link takes Carbs needed away once they are logged. */
     @Test
     fun logOnCarbsNeededFillsInItsGrams() {
         val link = open(inRange().copy(carbsNeeded = carbsNeeded()))
@@ -1016,7 +1016,7 @@ class NowPageTest {
         field("Carbs").assert(hasText("15", substring = true))
         rule.onAllNodesWithText("Log").onLast().performClick()
         rule.waitForIdle()
-        assertEquals(listOf("log 15 c1", "dismiss carbs n1"), link.sent)
+        assertEquals(listOf("log 15 c1"), link.sent)
         rule.onNodeWithText("Carbs needed").assertDoesNotExist()
     }
 

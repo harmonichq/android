@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.database.sqlite.SQLiteFullException
 import android.os.Handler
 import android.os.Looper
+import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.Answer
@@ -692,6 +693,31 @@ class HarmonicSuggestionsTest {
         asked { SuggestionsOnWatch(app) { logged += it }.logged(LoggedCarbs("k1", now.epochSecond, 15)) }
         assertEquals(listOf(15), logged.map { it.grams })
         assertNull(carbs); assertNull(onWatch.carbsNeeded)
+        comesBackOnceTakenOut()
+    }
+
+    @Test fun `carbs logged on the phone answer Carbs needed until they are taken out on Day`() {
+        reading()
+        val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { null }, clockMs = { now.toEpochMilli() },
+            carbLog = { timeMs, grams -> eaten = eaten + Carbs(Instant.ofEpochMilli(timeMs), grams.toDouble()) })
+        phone.refresh()
+        assertNotNull(phone.state.carbsNeeded)
+        assertEquals(Outcome.LOGGED, asked { phone.logCarbs(15) }.outcome)
+        assertNull(phone.state.carbsNeeded)
+        assertNull(carbs); assertNull(HarmonicSuggestions.shownCarbs)
+        comesBackOnceTakenOut()
+    }
+
+    /** Carbs needed was answered by 15 g logged now, which are in the carb log at the next reading, and not at the one after. */
+    private fun comesBackOnceTakenOut() {
+        eaten = listOf(Carbs(Instant.ofEpochSecond(now.epochSecond), 15.0))
+        later(5); reading()
+        assertNull("still in the log", carbs)
+        eaten = emptyList()
+        carbWrites.value++
+        later(5); reading()
+        assertTrue(alerts(carbs!!))
+        assertNotNull(HarmonicSuggestions.shownCarbs); assertNotNull(onWatch.carbsNeeded)
     }
 
     /** As the watch's carbs from before #316 are, all at once. */

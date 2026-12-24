@@ -2,6 +2,7 @@ package com.harmonichq.suggestions
 
 import java.time.Duration
 import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -160,7 +161,8 @@ sealed interface Change {
  * a suggestion is quiet: shown on Now with no notification.
  *
  * Carbs needed ([carbs], [read]) is a run while readings ask for carbs, with the same pauses,
- * dismissed the same way. A bolus starting does not withdraw it.
+ * dismissed the same way. A bolus starting does not withdraw it. Carbs logged while it is up dismiss it too ([carbsAnswered]),
+ * until that entry is taken out of the carb log or lowered (#317).
  *
  * What was worked out stands in [standing] until the next one, a bolus, or [expire]: [goodFor] after
  * the reading it used, or once the pump is not connected, it and both runs end, when
@@ -205,8 +207,14 @@ class Suggestions(
     /** Dismissed, and no reading since has had nothing to suggest. It outlasts the run. */
     private var dismissed = false
 
-    /** The grams of the Carbs needed he dismissed, the same way; null with none. */
-    private var dismissedGrams: Int? = null
+    /** The Carbs needed he dismissed, the same way; null with none. */
+    private var dismissedCarbs: DismissedCarbs? = null
+
+    /** Carbs needed of [grams] was dismissed: by hand, or [by] the carbs he logged. */
+    private class DismissedCarbs(val grams: Int, val by: Entry?)
+
+    /** An entry of the carb log, as last [seen] there; null while it has yet to get there. */
+    private class Entry(val at: Instant, val grams: Int, var seen: Instant?)
 
     /** The suggestion Deliver took, until a reading, a bolus or [expire] settles that it is no longer current. */
     private var taken: Taken? = null
@@ -242,7 +250,7 @@ class Suggestions(
             reading = answered?.reading
             Reading(
                 settle(answered?.forecast, moment.boluses, quiet = moment.sleep != false, goesOn?.bolusRun),
-                settleCarbs(answered?.carbs, moment.carbs, goesOn?.carbsRun),
+                settleCarbs(answered?.carbs, moment.carbs, goesOn?.carbsRun, takenBack = moment.inputs?.let(::takenBack) == true),
                 answered?.forecast,
             )
         }
@@ -298,10 +306,25 @@ class Suggestions(
         return runCatching { CarbsOnBoard.of(inputs) }.getOrNull()?.let { CarbsLeft(it, newest) }
     }
 
-    /** The carb log changed between readings: works [carbsLeft] out again from [inputs], and nothing else. */
+    /** The carb log changed between readings: works [carbsLeft] out again from [inputs], and nothing else. Carbs needed waits for the next reading. */
     fun carbsLogged(inputs: SuggestionInputs, lastBolus: LastBolus) {
-        val left = carbsLeft(inputs, lastBolus) ?: return
-        synchronized(this) { carbsLeft = left }
+        val left = carbsLeft(inputs, lastBolus)
+        synchronized(this) {
+            carbsLeft = left ?: carbsLeft
+            takenBack(inputs)
+        }
+    }
+
+    /** Whether the carbs that dismissed Carbs needed were in the carb log, and by [inputs] no longer are, or are fewer. */
+    private fun takenBack(inputs: SuggestionInputs): Boolean {
+        val entry = dismissedCarbs?.by ?: return false
+        val seen = entry.seen
+        if (inputs.carbs.any { it.source == CarbSource.LOGGED && it.time == entry.at && it.grams >= entry.grams }) {
+            if (seen == null || inputs.now > seen) entry.seen = inputs.now
+            return false
+        }
+        // What was read before it was last seen does not count, and one from long ago is no longer read.
+        return seen != null && inputs.now > seen && Duration.between(entry.at, inputs.now) < SuggestionHistory.LOOKBACK
     }
 
     /** Carbs needed and the bolus from [inputs], with the pump's last bolus counted; null with no reading in the last [goodFor]. */
@@ -392,15 +415,16 @@ class Suggestions(
         return Comparison.Answer(forCarbs + correction, correction, uncovered, carbRatio, carbsOnBoard, figures)
     }
 
-    /** Carbs are needed while Carbs is [on], and none needed clears a dismissal. No [answer], or one that could not be worked out, keeps it. */
-    private fun settleCarbs(answer: CarbsAnswer?, on: Boolean, run: String? = null): CarbsChange {
+    /** Carbs are needed while Carbs is [on], and none needed clears a dismissal. No [answer], or one that could not be worked out, keeps it. So do the carbs that dismissed it, until they are [takenBack]. */
+    private fun settleCarbs(answer: CarbsAnswer?, on: Boolean, run: String? = null, takenBack: Boolean = false): CarbsChange {
         val asks = answer as? CarbsAnswer.Needed
         // Asking for well over what he dismissed starts a new one, which alerts (Connor, 2026-12-21).
-        val risen = asks != null && dismissedGrams?.let { asks.grams >= it + DISMISSED_RISE_GRAMS } == true
-        if (answer is CarbsAnswer.None || risen) dismissedGrams = null
+        val risen = asks != null && dismissedCarbs?.let { asks.grams >= it.grams + DISMISSED_RISE_GRAMS } == true
+        val again = risen || takenBack
+        if (answer is CarbsAnswer.None || again) dismissedCarbs = null
         val req = asks.takeIf { on }
         val was = carbs
-        val goesOn = run.takeIf { !risen }
+        val goesOn = run.takeIf { !again }
         if (req == null) {
             carbs = null
             return if (was != null) CarbsChange.Ended(was) else CarbsChange.Nothing
@@ -409,7 +433,7 @@ class Suggestions(
             runId = goesOn ?: newId(),
             id = newId(),
             needed = req,
-            dismissed = dismissedGrams != null,
+            dismissed = dismissedCarbs != null,
         )
         carbs = next
         return if (goesOn == null) CarbsChange.Started(next) else CarbsChange.Updated(next)
@@ -419,9 +443,19 @@ class Suggestions(
      * Dismiss on Carbs needed: hides it until a reading asks for none, or for
      * [DISMISSED_RISE_GRAMS] more than the grams dismissed. False when neither [id] nor [run] is the live one's.
      */
-    fun dismissCarbs(id: String, run: String? = null): Boolean = synchronized(this) {
+    fun dismissCarbs(id: String, run: String? = null): Boolean = dismissCarbs(id, run, by = null)
+
+    /**
+     * He logged [grams] eaten [at] that second while Carbs needed was up: dismisses the one of [id], or of its [run], until a
+     * reading finds them taken out of the carb log or lowered, too. [stored] is a time at which they were in the carb log, null while they have
+     * yet to get there. False as with [dismissCarbs].
+     */
+    fun carbsAnswered(id: String, run: String, at: Instant, grams: Int, stored: Instant?): Boolean =
+        dismissCarbs(id, run, Entry(at.truncatedTo(ChronoUnit.SECONDS), grams, stored))
+
+    private fun dismissCarbs(id: String, run: String?, by: Entry?): Boolean = synchronized(this) {
         val c = carbs?.takeIf { it.id == id || it.runId == run } ?: return false
-        dismissedGrams = c.grams
+        dismissedCarbs = DismissedCarbs(c.grams, by)
         carbs = c.copy(dismissed = true)
         true
     }

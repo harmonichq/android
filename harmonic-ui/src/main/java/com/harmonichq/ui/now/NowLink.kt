@@ -32,6 +32,8 @@ interface NowLink : BolusQuotes {
     suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared): Answer
     suspend fun check(bolusId: String): Answer
     suspend fun cancel(bolusId: String): Answer
+
+    /** Logs carbs eaten now. A Carbs needed that is up is answered by them: it goes until a reading asks for none, or he takes them out or lowers them on Day. */
     suspend fun logCarbs(grams: Int): Answer
 
     /**
