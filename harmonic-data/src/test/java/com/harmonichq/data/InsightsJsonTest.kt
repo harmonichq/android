@@ -5,15 +5,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * The engine's Insights for the synthetic database, as Insights draws them. The answers are read
- * by `harmonic_data/server.py` on this machine's Python (Gradle's `engineAnswers`), the same
- * code the phone runs.
+ * Insights for the synthetic database, as it is drawn. The answers are the Python engine's (Gradle's
+ * `engineAnswers`), which Kotlin's are the same as (`KotlinAnswersTest`).
  */
 class InsightsJsonTest {
     private val dir = File(System.getProperty("harmonic.engineAnswers") ?: error("run through Gradle"))
@@ -56,21 +54,6 @@ class InsightsJsonTest {
         assertEquals(180 to 240, basal.startMin to basal.endMin)
         assertEquals(0.6 to 0.48, basal.current to basal.suggested)
         assertEquals(1 to listOf(58.0), basal.lows!!.let { it.count to it.readings.map { r -> r.value } }) // two half hours, one night
-    }
-
-    @Test
-    fun anAnswerKeptBeforeReadingsWereServedIsStillRead() {
-        val kept = JSONObject(File(dir, "insights.json").readText())
-        val analyze = kept.getJSONObject("analyze")
-        fun each(of: JSONArray, change: (JSONObject) -> Unit) = (0 until of.length()).map(of::getJSONObject).forEach(change)
-        each(analyze.getJSONArray("basal")) { s -> s.remove("lows"); each(s.getJSONArray("night_roster")) { it.remove("glucose_entry"); it.remove("glucose_exit") } }
-        each(analyze.getJSONArray("ic_blocks")) { b -> each(b.getJSONArray("counted_runs")) { r -> listOf("t", "carbs", "start_bg", "outcome_bg", "share").forEach(r::remove) }; listOf("by_factor", "low_days", "window_days").forEach(b::remove) }
-        val old = InsightsModel.of(InsightsJson.read(kept).answers)
-        assertEquals(model.carbRatio.parts.single().readings.map { it.value }, old.carbRatio.parts.single().readings.map { it.value })
-        assertNull(old.carbRatio.parts.single().readings.first().made)
-        val block = InsightsJson.read(kept).answers.analyze.icBlocks.first()
-        assertEquals(listOf(null, null, null), listOf(block.byFactor, block.lowDays, block.windowDays))
-        assertTrue(block.countedRuns.all { it.share == 1.0 })
     }
 
     @Test

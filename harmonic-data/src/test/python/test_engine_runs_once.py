@@ -11,7 +11,6 @@ import sys
 import tempfile
 import threading
 import time
-import types
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
@@ -21,8 +20,8 @@ from ciq_autotune.store import Store
 
 import before_kotlin
 import made_up_history
-from engine_alone import insights
-from harmonic_data import feed, kept, server, stopping
+from before_kotlin import insights
+from harmonic_data import feed, server, stopping
 from test_harmonic_data import TZ, basal, settings_details
 
 END = datetime(2025, 3, 20, 14, 0)
@@ -56,9 +55,14 @@ class MadeUp(unittest.TestCase):
         with Store.open(self.path) as store:
             return store.input_data_revision()
 
+    def calculate(self) -> None:
+        """What the app has Python do as it works out Insights."""
+        server.follow(self.path)
+        self.state = server.state(self.path)
+
     def is_current(self) -> bool:
-        """Whether what is kept of Insights is for the store as it is now."""
-        return load(server.saved(self.path))["current"]
+        """Whether an Insights worked out then is for the store as it is now."""
+        return server.state(self.path) == self.state
 
     def reading(self, wall: str, mgdl=120) -> int:
         return feed.record_glucose(self.path, TZ, json.dumps([{"t": wall, "mgdl": mgdl}]))
@@ -101,18 +105,19 @@ class SameAnswers(MadeUp):
                 store.upsert_carb_entry(CarbEntry(t=datetime.fromisoformat(f"{day(back)} 03:00:00"), grams=40.0,
                                                certainty="estimate", source="manual", created_at=given))
         before = insights(self.path)
+        self.calculate()
         self.assertTrue(self.is_current())
         self.reading("2025-03-20 14:05:00")
         self.assertFalse(self.is_current())
         after, engine = insights(self.path), self.engine_alone(self.path)
         self.assert_same(engine, after)
-        self.assertNotEqual({**before, "input_revision": 0}, {**after, "input_revision": 0})
+        self.assertNotEqual(before, after)
 
     def test_carbs_logged_today_count_once_a_reading_passes_them(self):
         with Store.open(self.path) as store:
             store.upsert_carb_entry(CarbEntry(t=END + timedelta(minutes=2), grams=40.0, certainty="exact", source="manual",
                                               created_at=END + timedelta(minutes=2)))
-        server.read(self.path)
+        self.calculate()
         self.assertTrue(self.is_current())
         self.reading("2025-03-20 14:05:00")
         self.assertFalse(self.is_current())
@@ -135,20 +140,20 @@ class Once(MadeUp):
         self.assertNotEqual(before, self.revision())
 
     def test_a_reading_today_leaves_insights_as_it_is(self):
-        server.read(self.path)
+        self.calculate()
         self.reading("2025-03-20 14:05:00")
         self.assertTrue(self.is_current())
 
     def test_the_hourly_capture_of_unchanged_settings_calculates_nothing_again(self):
         feed.record_settings(self.path, TZ, settings_details(2, 45))
-        server.read(self.path)
+        self.calculate()
         feed.record_settings(self.path, TZ, settings_details(2, 45))
         self.assertTrue(self.is_current())
         feed.record_settings(self.path, TZ, settings_details(2, 40))
         self.assertFalse(self.is_current())
 
     def test_the_next_day_makes_insights_older(self):
-        server.read(self.path)
+        self.calculate()
         self.reading("2025-03-21 00:05:00")
         self.assertFalse(self.is_current())
 
@@ -161,7 +166,7 @@ class Once(MadeUp):
                 stored = store.conn.execute("SELECT t FROM cgm_readings WHERE t LIKE ?", (f"{day(10)} 12:%",)).fetchone()[0]
                 # Only the phone's own readings are ever deleted.
                 store.upsert_cgm([{"EventDateTime": stored, "Readings (CGM / BGM)": 120, "Description": feed.DEXCOM}])
-            server.read(self.path)
+            self.calculate()
             self.assertEqual(1, feed.forget_glucose(self.path, json.dumps([stored])))
 
         def one_the_phone_did_not_note():
@@ -170,29 +175,16 @@ class Once(MadeUp):
                 store.upsert_cgm([{"EventDateTime": f"{day(10)} 12:01:00", "Readings (CGM / BGM)": 250.0, "Description": "EGV"}])
 
         for change in (lambda: feed.log_carbs(self.path, TZ, f"{day(10)} 15:00:00", 30.0), the_watchs, a_deleted_reading, one_the_phone_did_not_note):
-            server.read(self.path)
+            self.calculate()
             self.assertTrue(self.is_current())
             change()
             self.assertFalse(self.is_current())
 
     def test_a_follow_up_write_makes_insights_older(self):
-        server.read(self.path)
+        self.calculate()
         with Store.open(self.path) as store:
             store.pin_focus("basal", "2025-03-20 08:00:00")
         self.assertFalse(self.is_current())
-
-    def test_a_refused_snooze_makes_insights_older_so_it_draws_what_the_engine_suggests_now(self):
-        server.read(self.path)
-        self.assertRaises(server.Refused, server.snooze, self.path, "setting:basal_rate", "of another suggestion")
-        self.assertFalse(load(server.saved(self.path))["current"])
-        self.assertIsNotNone(load(server.saved(self.path))["answer"])
-
-    def test_another_engine_calculates_everything_again_and_insights_shows_its_last_answer(self):
-        read = load(server.read(self.path))
-        kept.write(self.path, "another", "kept by an earlier version", 1)
-        kept.forget(self.path)
-        self.assertIsNone(kept.read(self.path, "another"))
-        self.assertEqual({"answer": read, "current": False}, load(server.saved(self.path)))
 
 
 class Stopping(MadeUp):
@@ -202,29 +194,23 @@ class Stopping(MadeUp):
         super().setUp()
         self.addCleanup(stopping.allow, True)
 
-    def test_nothing_starts_off_screen_and_what_is_kept_is_still_read(self):
-        read = load(server.read(self.path))
+    def test_nothing_starts_off_screen_and_whether_insights_is_older_is_still_said(self):
+        self.calculate()
         self.reading("2025-03-21 00:05:00")
         stopping.allow(False)
-        self.assertRaises(stopping.Stopped, server.read, self.path)
-        self.assertEqual({"answer": read, "current": False}, load(server.saved(self.path)))
+        self.assertRaises(stopping.Stopped, server.follow, self.path)
+        self.assertFalse(self.is_current())
         stopping.allow(True)
-        server.read(self.path)
+        self.calculate()
         self.assertTrue(self.is_current())
 
-    def test_leaving_while_the_engine_loads_does_not_fail(self):
-        loading = types.ModuleType("harmonic_data.shared_reads")  # as Python lists it before its functions are there
-        with mock.patch.dict(sys.modules, {loading.__name__: loading}):
-            stopping.allow(False)
-
-    def test_a_running_calculation_stops_within_a_second_and_saves_nothing(self):
+    def test_a_running_calculation_stops_within_a_second(self):
         stopped = []
 
         def calculate():
             try:
                 while True:
-                    kept.outdate(self.path, "insights")
-                    server.read(self.path)
+                    server.follow(self.path)
             except stopping.Stopped:
                 stopped.append(time.monotonic())
 
@@ -235,7 +221,6 @@ class Stopping(MadeUp):
         stopping.allow(False)
         running.join(20)
         self.assertLess(stopped[0] - left, 1.0)
-        self.assertFalse(self.is_current())
 
     def test_leaving_just_as_a_calculation_starts_stops_it(self):
         starting, left, calculated = threading.Event(), threading.Event(), []
@@ -293,37 +278,6 @@ class Stopping(MadeUp):
         stopping.stoppable(work)
         stopping.stoppable(time.sleep, 0.05)
         self.assertTrue(50 <= stopping.spent_ms() - before < 90)
-
-    def test_a_stopped_read_goes_on_from_the_part_it_was_in(self):
-        parts = []
-        call = server._call
-
-        def noted(route, *args, **query):
-            parts.append(route.__name__)
-            return call(route, *args, **query)
-
-        whole = load(server.read(self.path))
-        os.remove(self.path + kept.SUFFIX)
-        with mock.patch.object(server, "_call", noted):
-            read = server.Read(self.path)
-            try:
-                read.open()
-                self.assertIsNone(read.step())
-                self.assertIsNone(read.step())
-                first = list(parts)
-                stopping.allow(False)
-                self.assertRaises(stopping.Stopped, read.step)
-                stopping.allow(True)
-                read.open()
-                while (answer := read.step()) is None:
-                    pass
-            finally:
-                read.close()
-        self.assertEqual(1, parts.count(first[0]))
-        answer = load(answer)
-        del whole["analysis_generation"], answer["analysis_generation"]
-        self.assertEqual(whole, answer)
-        self.assertTrue(load(server.saved(self.path))["current"])
 
 
 if __name__ == "__main__":

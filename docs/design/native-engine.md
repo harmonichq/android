@@ -24,13 +24,14 @@ Every call goes through `harmonic-data`. The analysis runs only while the app is
 | `day`; from piece 5 to piece 10 `findings` | One day's chart, carb entries, findings, and the basal rate it began with; from piece 5 its findings alone | Day |
 | `navigator`, until piece 5 | One month of days | Day's date picker |
 | `Fill`, until piece 10 | Nothing; works out finished days ahead of time, and until piece 5 months | Day |
-| `new_engine`, from piece 11 `kept.forget` | Nothing; forgets kept answers after an engine change | Insights |
+| `new_engine`, from piece 11 to piece 18 `kept.forget` | Nothing; forgets kept answers after an engine change | Insights |
 
 **Insights** (`EngineInsights.kt`, `HarmonicData.kt` → `harmonic_data/server.py`)
 
 | Call | Returns or writes | Used by |
 | --- | --- | --- |
-| `Read`, `saved` | Suggestions, basal slots, carb ratio blocks, evidence for each pattern, watched and past changes | Insights, with its Tuning tab |
+| `Read`, `saved`, until piece 18 | Suggestions, basal slots, carb ratio blocks, evidence for each pattern, watched and past changes | Insights, with its Tuning tab |
+| `follow`, `state`, from piece 18 | Writes the watched changes; says whether Insights must be worked out again | Insights |
 | `snooze`, `restore`, `done`, `end_trial` | Writes the decision | Insights |
 | `answer_prompt` | Writes the answer, and its carbs | Day |
 
@@ -129,7 +130,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 15 | Evidence behind each pattern | M, 920 | Built. Nothing yet | `analysis/evidence` | 9, 14 |
 | 16 | Before-and-after comparisons | L, 1,130 | Built. Nothing yet | `analysis/changes` | 12 |
 | 17 | Watched and past changes, and the part of the day of an old basal change | L, 1,250 | Built. Nothing yet | `analysis/changes` | 16 |
-| 18 | Insights reads Kotlin's answers | S, 250 | Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
+| 18 | Insights reads Kotlin's answers | S, 250 | Built. Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
 | 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Built. Nothing yet | new `data/store/StoreWriter` | 3 |
 | 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Carbs and answers built. Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 17 for the decisions |
 | 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
@@ -216,7 +217,7 @@ Before and after an answer to one of Day's questions, Python also looks at the w
 
 **Known problems, copied as they are**
 
-* A carb ratio change never gets Better or Worse ([#311](https://github.com/harmonichq/android/issues/311)).
+* A carb ratio change never gets Better or Worse ([#311](https://github.com/harmonichq/android/issues/311)). The figure it is judged by is in no comparison.
 * An extended bolus counts only its immediate part ([#324](https://github.com/harmonichq/android/issues/324)).
 * Carbs and answers entered after the newest reading are ignored until the next reading.
 * An answered question can come back until the next write.

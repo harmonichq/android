@@ -12,7 +12,6 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -257,40 +256,15 @@ object HarmonicData {
     }
 
     /**
-     * Everything Insights draws, as the server's routes serve it (`harmonic_data/server.py`).
-     * Opening the read reconciles follow-up state and starts the server, which write, so that
-     * runs on the writer; its reads run off it, so a write waits for the reconcile alone.
-     * [between] runs before the opening and between its reads. When Harmonic leaves the screen
-     * the part being read is stopped; after [between], the read goes on from that part.
+     * Brings the watched changes of settings up to date, before Insights is worked out (`harmonic_data/server.py`). It
+     * writes, so it runs on the writer.
      */
-    internal suspend fun insights(context: Context, between: suspend () -> Unit): String {
-        val read = withContext(Dispatchers.IO) { server(context).callAttr("Read", storeFile(context).path) }
-        var open = false
-        try {
-            while (true) {
-                between()
-                try {
-                    if (!open) withContext(writer) { Engine.onScreenOrNull { read.callAttr("open") } }
-                    open = true
-                    withContext(Dispatchers.IO) { Engine.onScreenOrNull { read.callAttr("step") } }?.let { return it.toString() }
-                } catch (e: EngineStopped) {
-                    open = false
-                }
-            }
-        } finally {
-            withContext(NonCancellable + Dispatchers.IO) { read.callAttr("close") }
-        }
+    internal suspend fun followChanges(context: Context) {
+        withContext(writer) { Engine.onScreenOrNull { server(context).callAttr("follow", storeFile(context).path) } }
     }
 
-    /** The last whole [insights] read, and whether it is for the finished days and follow-up state as they are now. */
-    internal suspend fun savedInsights(context: Context): Engine.Answer<InsightsJson.Read> {
-        val json = withContext(Dispatchers.IO) {
-            Engine.forgetOtherEngines(context)
-            ProcessorTime.beside { server(context).callAttr("saved", storeFile(context).path) }.toString()
-        }
-        // One that cannot be read is as none kept.
-        return Engine.Answer.of(json) { o: JSONObject -> runCatching { InsightsJson.read(o) }.getOrNull() }
-    }
+    /** What Insights is worked out from: the finished days, and what was decided about its suggestions. */
+    internal fun insightsState(context: Context): String = server(context).callAttr("state", storeFile(context).path).toString()
 
     /** One of Insights' writes ([write]: snooze, restore, done, end_trial) through the server's own route. */
     internal suspend fun followUp(context: Context, write: String, vararg args: String) {
@@ -478,7 +452,11 @@ object HarmonicData {
     /** One of the engine's writes to the store (`harmonic_data/feed.py`). */
     private fun <T> feed(context: Context, write: (PyObject) -> T): T = ProcessorTime.feeding { write(engine(context, "feed")) }
 
-    private fun server(context: Context) = engine(context, "server")
+    /** Its answers saved by another version of the engine are gone before it is asked anything. */
+    private fun server(context: Context): PyObject {
+        Engine.forgetOtherEngines(context)
+        return engine(context, "server")
+    }
 
     /**
      * A module of `harmonic_data` that loads the engine's with it. One loads at a time: the engine's import each other,

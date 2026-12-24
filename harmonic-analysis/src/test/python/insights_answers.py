@@ -20,7 +20,7 @@ from ciq_autotune.store import Store
 from ciq_autotune.watched_change import setting_acknowledgments
 from ciq_autotune.window_membership import WindowQuery
 
-from harmonic_data import server
+import before_kotlin
 
 # What is added to glucose, and what the carb ratios and the basal rates on the pump are multiplied by.
 WAYS = ((0, 1.0, 1.0), (-45, 0.75, 1.5), (60, 1.5, 0.75), (-20, 1.5, 1.0))
@@ -45,10 +45,10 @@ def _projection(path: str):
 
 
 def _rows(found: dict, candidates: list) -> list:
-    """Those the app is given, as `_parts` of server.py chooses them."""
+    """Those the app is given, as before_kotlin.py's `_insights` chooses them."""
     shown = ({f"finding:{p['action'].split(':')[1]}" for p in found["outcome_patterns"] if p["collapse"] == "collapse_to_member" and p["action"]}
              | {f"finding:{c['lever']}" for c in candidates if c["kind"] == "habit" and c["admitted"]})
-    rows = [server._row(r) for r in found["rows"] if r["kind"] == "pattern" or r["claimed_by"] or r["id"] in shown or r["kind"] == "setting"]
+    rows = [before_kotlin._row(r) for r in found["rows"] if r["kind"] == "pattern" or r["claimed_by"] or r["id"] in shown or r["kind"] == "setting"]
     # The app makes its own sentence of each count.
     for counts in [r["count_sentences"] for r in rows] + [(r["served_as"] or {}).get("count_sentences") for r in rows]:
         for count in counts or []:
@@ -57,7 +57,7 @@ def _rows(found: dict, candidates: list) -> list:
 
 
 def _answered(candidate: dict) -> list:
-    c = server._candidate(candidate)
+    c = before_kotlin._candidate(candidate)
     return [c["subject"], c["queued"], c["set_aside"], c["decided_at"], (c["acknowledgment"] or {}).get("state") == "waiting"]
 
 

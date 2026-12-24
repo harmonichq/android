@@ -31,13 +31,14 @@ import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Overview's and Day's answers on the phone, which Kotlin works out ([Analysis]). Overview's last one is kept in the app's
- * cache, so the next start opens on it: it is read at once, beside any computation. A computation takes its turn ([Turns]),
+ * Overview's, Day's and Insights' answers on the phone, which Kotlin works out ([Analysis]). The last ones of Overview and
+ * Insights are kept in the app's cache, so the next start opens on them: they are read at once, beside any computation. A computation takes its turn ([Turns]),
  * apart from the store's writer so a write never waits for an answer. Day's take a fraction of a second, so they take
  * no turn and are not kept.
  *
- * A computation that takes a turn starts only while Harmonic is on screen. Overview's then goes on to its end. Insights' is
- * Python's: it is stopped when Harmonic leaves, its call ends in [EngineStopped], and its piece goes back to its turn.
+ * A computation that takes a turn starts only while Harmonic is on screen. It then goes on to its
+ * end, but for what Python does before Insights is worked out: that is stopped when Harmonic leaves, its call ends in
+ * [EngineStopped], and its piece goes back to its turn.
  */
 internal class Engine(context: Context) : OverviewEngine {
     private val app = context.applicationContext
@@ -71,6 +72,17 @@ internal class Engine(context: Context) : OverviewEngine {
         Answer.of(if (saved) lastOverview() else newOverview(), EngineJson::overview)
     private suspend fun lastOverview() = withContext(Dispatchers.IO) { ProcessorTime.beside { analysis.overview(saved = true).toString() } }
     private suspend fun newOverview() = Turns.take(Turns.OVERVIEW) { withContext(Dispatchers.IO) { onScreen { analysis.overview(saved = false).toString() } } }
+
+    /** Everything Insights shows. */
+    suspend fun insights(saved: Boolean) = Answer.of(if (saved) lastInsights() else newInsights(), InsightsJson::read)
+    private suspend fun lastInsights() = withContext(Dispatchers.IO) { ProcessorTime.beside { insightsNow(saved = true) } }
+    /** Python finds the changes to watch, and records them, before it is worked out. */
+    private suspend fun newInsights() = Turns.take(Turns.INSIGHTS) {
+        HarmonicData.followChanges(app)
+        withContext(Dispatchers.IO) { onScreen { insightsNow(saved = false) } }
+    }
+    private fun insightsNow(saved: Boolean) = analysis.insights(HarmonicData.insightsState(app), saved).toString()
+    suspend fun outdateInsights() = withContext(Dispatchers.IO) { analysis.outdateInsights() }
 
     suspend fun dayFrame() = atOnce(EngineJson::frame) { analysis.dayFrame(LocalDateTime.now()) }
     /** [mark] adds the phone's own marks to the day, in the background too. */
@@ -117,7 +129,6 @@ internal class Engine(context: Context) : OverviewEngine {
             }
             val saved = File(HarmonicData.storeFile(app).path + ".derived.sqlite")
             listOf("", "-wal", "-shm").forEach { File(saved.path + it).delete() }
-            HarmonicData.engine(app, "kept").callAttr("forget", HarmonicData.storeFile(app).path)
             prefs.edit().putString("engineRef", ANSWERS).apply()
             checked = true // only now: had it failed, the other engine's answers would be served as this one's
         }
@@ -133,9 +144,7 @@ internal class EngineStopped : Exception("Harmonic is off screen")
  * when Harmonic comes back. When one ends, the next is a waiting piece of the tab
  * on screen ([open]), if any, so the open tab goes first at the next piece boundary; among those
  * (or, with none, among all) the lowest turn goes first. The turns are by cost and need, measured
- * on Connor's S22 at 378 days: Overview, then Insights. A long piece ([handOver]) also
- * gives the engine to a piece that goes first at each boundary inside it, so Insights' read never
- * holds up the open tab or Overview.
+ * on Connor's S22 at 378 days: Overview, then Insights.
  *
  * Each piece logs when it starts, how long it waited, how long it took, its processor time and, for a piece of the
  * tab on screen, how long after the tap on that tab it ended; never its values. So does each answer that comes on
@@ -224,26 +233,6 @@ internal object Turns {
     }
 
     private fun Opening.ago() = "${System.currentTimeMillis() - at} ms after the tap on ${tab.name}"
-
-    /**
-     * Called by the running [piece] at a boundary inside it: when a waiting piece goes before it,
-     * the engine computes that one first and [piece] goes on in its turn. Off screen it waits here
-     * until Harmonic is back.
-     */
-    suspend fun handOver(piece: Piece) {
-        val again = CompletableDeferred<Unit>()
-        val to = synchronized(this) {
-            val self = running ?: return
-            val order = order()
-            val first = waiting.minWithOrNull(order)
-            if (shown && (first == null || order.compare(first, self) > 0)) return
-            waiting.add(Waiting(piece, self.order, self.since, again))
-            next()
-            running?.piece
-        }
-        Timber.i("Harmonic engine: %s %s", piece.name, to?.let { "handed the engine to ${it.name}" } ?: "waits until Harmonic is on screen")
-        again.await()
-    }
 
     /** The open tab's pieces first, then by turn, then by when they were asked. */
     private fun order(): Comparator<Waiting> {

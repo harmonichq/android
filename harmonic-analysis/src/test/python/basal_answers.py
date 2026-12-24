@@ -5,7 +5,7 @@ from __future__ import annotations
 from ciq_autotune import analyze as facade
 from ciq_autotune.store import Store
 
-from harmonic_data import server
+import before_kotlin
 
 # The basal rows alone: the carb ratio's part of the analysis is not compared here.
 _NOTHING = lambda *args, **kwargs: ([], 0)
@@ -14,7 +14,7 @@ _NOTHING = lambda *args, **kwargs: ([], 0)
 def _slots(rows) -> list:
     out = []
     for row in (row.to_dict() for row in rows):
-        served = server._slot(row)
+        served = before_kotlin._slot(row)
         out.append([
             row["slot"], row["current"], row["estimate"]["value"], row["estimate"]["lo"], row["estimate"]["hi"], row["estimate"]["n"], row["days"],
             row["recommended"], row["safety_status"], row["asserts_move"], row["direction"],

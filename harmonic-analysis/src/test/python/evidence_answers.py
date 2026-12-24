@@ -12,7 +12,7 @@ from ciq_autotune.explore_exposures import build_exposures
 from ciq_autotune.store import Store
 from ciq_autotune.window_membership import WindowQuery
 
-from harmonic_data import server
+import before_kotlin
 from insights_answers import WAYS, _changed
 
 _MISSED = "finding:missed_meal"
@@ -28,7 +28,7 @@ def _cases(path: str) -> dict:
     subjects = [p["subject"] for p in prepared.findings["outcome_patterns"]] + [_MISSED]
     cases = {subject: prepared.case(subject, "event", None) for subject in subjects}
     names = {subject: subject.replace("finding:", "habit:") for subject in subjects}
-    return {names[subject]: server._case(names[subject], case) for subject, case in cases.items() if case is not None}
+    return {names[subject]: before_kotlin._case(names[subject], case) for subject, case in cases.items() if case is not None}
 
 
 def answers(path: str) -> dict:

@@ -44,46 +44,6 @@ class TurnsTest {
         assertEquals(listOf("overview", "insights", "overview again"), ran)
     }
 
-    private suspend fun insightsInThreeParts(ran: MutableList<String>, part: CompletableDeferred<Unit>) =
-        Turns.take(Turns.INSIGHTS) {
-            ran += "insights part 1"; part.await()
-            Turns.handOver(Turns.INSIGHTS)
-            ran += "insights part 2"
-            Turns.handOver(Turns.INSIGHTS)
-            ran += "insights part 3"
-        }
-
-    @Test
-    fun insightsHandsTheEngineToThePiecesThatGoFirstBetweenItsParts() = runTest {
-        val ran = mutableListOf<String>()
-        val part = CompletableDeferred<Unit>()
-        Turns.open = Tab.Overview
-        // At start Insights asks first and takes the idle engine; Overview asks next.
-        val insights = launch { insightsInThreeParts(ran, part) }
-        runCurrent()
-        launch { Turns.take(Turns.OVERVIEW) { ran += "overview" } }
-        runCurrent()
-        part.complete(Unit)
-        insights.join()
-        // The open tab's piece runs at Insights' first boundary, then Insights goes on.
-        assertEquals(listOf("insights part 1", "overview", "insights part 2", "insights part 3"), ran)
-    }
-
-    @Test
-    fun insightsKeepsTheEngineWhileItIsTheOpenTab() = runTest {
-        val ran = mutableListOf<String>()
-        val part = CompletableDeferred<Unit>()
-        Turns.open = Tab.Insights
-        val insights = launch { insightsInThreeParts(ran, part) }
-        runCurrent()
-        launch { Turns.take(Turns.OVERVIEW) { ran += "overview" } }
-        runCurrent()
-        part.complete(Unit)
-        insights.join()
-        runCurrent()
-        assertEquals(listOf("insights part 1", "insights part 2", "insights part 3", "overview"), ran)
-    }
-
     @Test
     fun nothingStartsWhileHarmonicIsOffScreen() = runTest {
         val ran = mutableListOf<String>()
@@ -121,21 +81,6 @@ class TurnsTest {
         assertEquals("answer", overview.await())
         runCurrent()
         assertEquals(listOf("overview", "overview", "insights"), ran)
-    }
-
-    @Test
-    fun aLongPieceWaitsBetweenItsPartsWhileHarmonicIsOffScreen() = runTest {
-        val ran = mutableListOf<String>()
-        val part = CompletableDeferred<Unit>()
-        val insights = launch { insightsInThreeParts(ran, part) }
-        runCurrent()
-        Turns.shown = false
-        part.complete(Unit)
-        runCurrent()
-        assertEquals(listOf("insights part 1"), ran)
-        Turns.shown = true
-        insights.join()
-        assertEquals(listOf("insights part 1", "insights part 2", "insights part 3"), ran)
     }
 
     @Test

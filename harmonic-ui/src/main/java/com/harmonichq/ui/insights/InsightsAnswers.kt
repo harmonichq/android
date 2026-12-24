@@ -145,7 +145,7 @@ data class IcBlock(
     val windowDays: Int? = null,
 )
 
-/** One counted meal run, from [t]: its [carbs], glucose before and after, and the [share] of it that is this block's. Answers kept before these were served have the ratio alone. */
+/** One counted meal run, from [t]: its [carbs], glucose before and after, and the [share] of it that is this block's. */
 data class MealRun(val trueIc: Double, val t: String? = null, val carbs: Double? = null, val startBg: Double? = null, val outcomeBg: Double? = null, val share: Double = 1.0)
 
 // --- GET /api/diagnose/finding-case-file -------------------------------------

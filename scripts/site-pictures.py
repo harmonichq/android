@@ -411,7 +411,6 @@ def main():
     global moved_by
     source, folder = sys.argv[1:]
     import before_kotlin  # some of it is Kotlin's in the app, with the same answers
-    from harmonic_data import server
     os.makedirs(folder, exist_ok=True)
     db = sqlite3.connect(f"file:{source}?mode=ro&immutable=1", uri=True)
 
@@ -435,7 +434,7 @@ def main():
         case = sqlite3.connect(store)
         segments, = case.execute("select segments_json from profile_settings where idp = active_idp order by captured_at desc limit 1").fetchone()
         case.close()
-        cases.append((name, says, json.loads(server.read(store)), json.loads(segments)))
+        cases.append((name, says, before_kotlin.insights(store), json.loads(segments)))
     write_insights(cases)
     write_moments(db)
     db.close()

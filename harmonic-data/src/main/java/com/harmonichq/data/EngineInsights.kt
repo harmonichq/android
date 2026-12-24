@@ -9,8 +9,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import timber.log.Timber
 import java.time.LocalDateTime
 
@@ -25,23 +23,28 @@ internal interface InsightsEngine {
 }
 
 internal class PhoneInsightsEngine(private val context: Context) : InsightsEngine {
-    override suspend fun saved() = HarmonicData.savedInsights(context)
-    override suspend fun read() = Turns.take(Turns.INSIGHTS) {
-        HarmonicData.insights(context) { Turns.handOver(Turns.INSIGHTS) }
-    }.let { withContext(Dispatchers.Default) { InsightsJson.read(JSONObject(it)) } }
-    override suspend fun write(name: String, vararg args: String) = HarmonicData.followUp(context, name, *args)
+    private val engine = Engine(context)
+    override suspend fun saved() = engine.insights(saved = true)
+    override suspend fun read() = engine.insights(saved = false).value!!
+
+    override suspend fun write(name: String, vararg args: String) = try {
+        HarmonicData.followUp(context, name, *args)
+    } catch (e: Exception) {
+        // Insights is worked out once a day, so today's readings may have changed the card's suggestion since.
+        engine.outdateInsights()
+        throw e
+    }
 }
 
 /**
- * Insights from the harmonic server's own routes on the phone (`harmonic_data/server.py`). It
- * opens on the answers it last read, saved beside the store. It reads again in the background
+ * Insights as Kotlin works it out from the store ([Analysis]). It
+ * opens on the answers it last read, which are kept. It reads again in the background
  * once a day, when a past day changes and after a follow-up write: whether that is due is asked
  * when Insights asks ([refresh]) and after each write to the store while Harmonic is on screen.
- * Its read takes its turn after the Overview's and Day's, and hands the engine to any piece that
- * goes first between its parts ([Turns.handOver]); [updating] says while the
+ * Its read takes its turn after the Overview's; [updating] says while the
  * answers shown are older than the store.
  *
- * Each write goes through the server's own route, which keeps the follow-up rules: Snooze and
+ * Each write goes through the harmonic server's own route (`harmonic_data/server.py`), which keeps the follow-up rules: Snooze and
  * Restore are its guidance preferences, Done records a Plan, End Trial saves the Trial's verdicts.
  * The write shows in [answers] at once, as the engine will leave it, then Insights reads again.
  * A write the engine refuses (its card changed since it was drawn) records nothing, and the read

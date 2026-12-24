@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.analysis.day.dayFrame
 import com.harmonichq.analysis.day.dayPicker
 import com.harmonichq.analysis.day.dayShown
+import com.harmonichq.analysis.insights.insightsShown
 import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.Rows
@@ -23,7 +24,7 @@ import java.math.MathContext
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** What Kotlin works out, as Day and Overview receive it, beside what Python works out of the same store (`engineAnswers`). */
+/** What Kotlin works out, as each screen receives it, beside what Python works out of the same store (`engineAnswers`). */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = Application::class)
 class KotlinAnswersTest {
@@ -41,6 +42,13 @@ class KotlinAnswersTest {
     @Test
     fun overviewIsAsPythonsWas() = ofEachStore { store, python ->
         assertSame(EngineJson.overview(python("overview")), EngineJson.overview(kotlin(overviewCards(store))))
+    }
+
+    @Test
+    fun insightsIsAsPythonsWas() = ofEachStore { store, python ->
+        val (was, now) = listOf(python("insights"), kotlin(insightsShown(store))).map(InsightsJson::read)
+        assertSame(was.answers, now.answers)
+        assertEquals(was.tokens, now.tokens)
     }
 
     private fun kotlin(answer: Map<String, Any?>) = JSONObject(json(answer, compact = true))

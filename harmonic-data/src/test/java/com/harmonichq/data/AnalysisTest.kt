@@ -53,6 +53,24 @@ class AnalysisTest {
     }
 
     @Test
+    fun insightsIsWorkedOutOnceForEachDayAndDecisionAndStaysWhenOutdated() {
+        val store = Empty()
+        val analysis = Analysis({ store }, KeptAnswers(File(folder.root, "answers")))
+        fun ask(state: String, saved: Boolean) = store.asked.clear().let { analysis.insights(state, saved) }.let { Triple(it.text != null, it.current, store.asked.isNotEmpty()) }
+        assertEquals(Triple(false, false, false), ask("monday", saved = true))
+        assertEquals(Triple(true, true, true), ask("monday", saved = false))
+        // A reading comes in, and Monday is still not over.
+        store.revision++
+        assertEquals(Triple(true, true, false), ask("monday", saved = true))
+        assertEquals(Triple(true, true, false), ask("monday", saved = false))
+        assertEquals(Triple(true, false, false), ask("tuesday", saved = true))
+        assertEquals(Triple(true, true, true), ask("tuesday", saved = false))
+        analysis.outdateInsights()
+        assertEquals(Triple(true, false, false), ask("tuesday", saved = true))
+        assertEquals(Triple(true, true, true), ask("tuesday", saved = false))
+    }
+
+    @Test
     fun anAnswerThatCannotBeKeptIsStillGiven() {
         val analysis = Analysis({ Empty() }, KeptAnswers(folder.newFile("not a folder")))
         assertEquals(true, analysis.overview(false).current)
