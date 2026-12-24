@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
+import com.harmonichq.analysis.basal.basalAnswers
 import com.harmonichq.analysis.carbratio.carbratioAnswers
 import com.harmonichq.analysis.estimates.estimatesAnswers
 import com.harmonichq.analysis.rows.History
@@ -27,6 +28,7 @@ val PIECES: List<Piece> = listOf(
     Piece("rules", near = { true }) { rulesAnswers(History(it)) },
     Piece("estimates", near = { it == "estimates.lows[][]" }) { estimatesAnswers(History(it)) },
     Piece("carbratio") { carbratioAnswers(History(it)) },
+    Piece("basal") { basalAnswers(History(it)) },
 )
 
 /** Compares each piece's answers with Python's, and [say]s where they differ: the place, never a value. */
