@@ -1,6 +1,7 @@
 package com.harmonichq.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -16,7 +17,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * The whole path on Android's own Python, where there is no zone database: made-up
@@ -69,6 +73,24 @@ class HarmonicDataDeviceTest {
         val id = HarmonicData.logCarbs(context, System.currentTimeMillis(), 25.0)
         assertTrue(id > 0)
         assertEquals(carbWrites + 3, HarmonicData.carbWrites.value)
+        // The watch's, from three days ago: each once, on the phone's wall clock then, and not again once taken out.
+        val eaten = System.currentTimeMillis() / 1000 * 1000 - 3 * 86_400_000L
+        val watch = listOf(HarmonicData.WatchCarbs("w1", eaten, 20), HarmonicData.WatchCarbs("w2", eaten + 60_000, 5))
+        fun logged() = SQLiteDatabase.openDatabase(store.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            db.rawQuery("select t, grams, id from carb_entries where id > $id order by id", null).use { c ->
+                buildList { while (c.moveToNext()) add(Triple(c.getString(0), c.getDouble(1), c.getLong(2))) }
+            }
+        }
+        fun wall(ms: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+        assertEquals(emptySet<String>(), HarmonicData.watchCarbsTaken(context))
+        HarmonicData.logWatchCarbs(context, watch)
+        assertEquals(listOf(wall(eaten) to 20.0, wall(eaten + 60_000) to 5.0), logged().map { it.first to it.second })
+        assertEquals(setOf("w1", "w2"), HarmonicData.watchCarbsTaken(context))
+        assertEquals(carbWrites + 4, HarmonicData.carbWrites.value)
+        HarmonicData.takeOutCarbs(context, logged().first().third)
+        HarmonicData.logWatchCarbs(context, watch)
+        assertEquals(listOf(5.0), logged().map { it.second })
+        assertEquals("nothing new was logged", carbWrites + 5, HarmonicData.carbWrites.value)
         // Carbs logged on the phone that the website lacks: the move refuses and writes nothing.
         val moved = HarmonicData.moveHistory(context, export)
         assertFalse(moved.text, moved.ok)

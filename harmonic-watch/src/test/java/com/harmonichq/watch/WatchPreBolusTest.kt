@@ -100,7 +100,8 @@ class WatchPreBolusTest {
     @Test fun `a pre-bolus quote is the panel's dose, with the target and Below target`() {
         handle(request("quote", "q1", "carbs" to 0, "kind" to "preBolus"))
         assertEquals(
-            mapOf("v" to 2, "type" to "quote", "id" to "q1", "units" to 124, "carbs" to 0, "kind" to "preBolus", "target" to 80, "belowTarget" to 60),
+            mapOf("v" to 2, "type" to "quote", "id" to "q1", "units" to 124, "carbs" to 0, "kind" to "preBolus", "target" to 80, "belowTarget" to 60,
+                "forCarbs" to 0, "correction" to 64, "reading" to 142, "readingAt" to (reading.timeMs / 1000).toInt()),
             last("quote"),
         )
     }
@@ -118,7 +119,8 @@ class WatchPreBolusTest {
         // 40 g is 5.00 U and 142 adds 0.64 U: 5.64 U, less the 0.60 U below target.
         handle(request("quote", "q2", "carbs" to 40))
         assertEquals(
-            mapOf("v" to 2, "type" to "quote", "id" to "q2", "units" to 504, "carbs" to 40, "kind" to "finish", "preBolusId" to "p1", "preBolus" to 60),
+            mapOf("v" to 2, "type" to "quote", "id" to "q2", "units" to 504, "carbs" to 40, "kind" to "finish", "preBolusId" to "p1", "preBolus" to 60,
+                "forCarbs" to 500, "correction" to 64, "reading" to 142, "readingAt" to (reading.timeMs / 1000).toInt(), "off" to mapOf("units" to 440, "preBolus" to 60)),
             last("quote"),
         )
     }

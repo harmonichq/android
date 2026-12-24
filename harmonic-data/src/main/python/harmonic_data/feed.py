@@ -301,6 +301,30 @@ def log_carbs(store_path: str, tz: str, wall_time: str, grams: float, note: str 
         return logged
 
 
+def log_watch_carbs(store_path: str, tz: str, entries_json: str, zones_json: str = "[]") -> int:
+    """Log those of the watch's carbs that never were, all of them or none; returns how many.
+    Each is ``[request id, wall-clock time, grams, moment]``. The store keeps the ids it has taken,
+    so one he has since corrected or taken out on Day is not logged again."""
+    use_zone(tz)
+    with Store.open(store_path) as store, store.follow_up_transaction():
+        store.conn.execute("CREATE TABLE IF NOT EXISTS watch_carbs (request TEXT PRIMARY KEY) WITHOUT ROWID")
+        taken = {request for (request,) in store.conn.execute("SELECT request FROM watch_carbs")}
+        new = [entry for entry in json.loads(entries_json) if entry[0] not in taken]
+        if not new:
+            return 0
+        moments = {}
+        for request, wall_time, grams, moment in new:
+            store.conn.execute("INSERT INTO watch_carbs (request) VALUES (?)", (request,))
+            moments[store.upsert_carb_entry(CarbEntry(
+                t=datetime.fromisoformat(wall_time), grams=grams, certainty="exact", source="manual", note=None))] = moment
+
+        def record(writer):
+            for logged, moment in moments.items():
+                writer.record(lived.CARB, logged, moment)
+        lived.write(store, json.loads(zones_json), record)
+        return len(new)
+
+
 def change_carbs(store_path: str, entry: int, grams: float) -> int:
     """Correct the grams of one entry of the carb log; returns how many there were to correct (0 or 1).
     Its time and all else it says stay. An entry that is gone is not made again."""

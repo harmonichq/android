@@ -24,13 +24,13 @@ object SuggestionRecord {
         f.appendText(line.toString() + "\n")
     }
 
-    /** The suggestions the pump took: when each was sent (epoch ms) and its hundredths. */
+    /** The suggestions the pump took: when each was sent (epoch ms) and its hundredths: what he asked for, where he changed it on the watch. */
     fun delivered(context: Context): List<Pair<Long, Int>> {
         val f = file(context)
         if (!f.exists()) return emptyList()
         return f.readLines().mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
             .filter { it.optString("kind") == "delivered" && it.optString("outcome") == "sent" }
-            .map { it.getLong("t") to it.getInt("hundredths") }
+            .map { it.getLong("t") to it.optInt("asked", it.getInt("hundredths")) }
     }
 
     /**

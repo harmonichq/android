@@ -16,7 +16,6 @@ import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
-import com.harmonichq.suggestions.CarbsAnswer
 import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
@@ -149,62 +148,8 @@ class ControlX2Now(
     /** What was last worked out with Boluses on or off, and as Now shows it: turned into it once for each. */
     private var said: Triple<Standing, Boolean, ForecastNow>? = null
 
-    private fun forecastNow(s: Standing, boluses: Boolean): ForecastNow = said?.takeIf { it.first === s && it.second == boluses }?.third ?: when (s) {
-        Standing.None -> ForecastNow.Working
-        Standing.BolusRunning -> ForecastNow.Paused(ForecastNow.Cause.BolusRunning)
-        is Standing.Failed -> ForecastNow.NoAnswer(s.at.toEpochMilli(), s.at.toEpochMilli(), s.why)
-        is Standing.Answered -> answered(s, boluses)
-    }.also { said = Triple(s, boluses, it) }
-
-    private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
-        val f = s.forecast
-        val asks = s.carbs as? CarbsAnswer.Needed
-        // Carbs needed stands without a forecast: its card is up, and opens the page.
-        if (f is ForecastAnswer.NoAnswer && asks == null) return ForecastNow.NoAnswer(s.at.toEpochMilli(), s.reading.toEpochMilli(), why(f.cause))
-        val used = when (f) {
-            is ForecastAnswer.Amount -> f.figures
-            is ForecastAnswer.None -> f.figures
-            is ForecastAnswer.NoAnswer -> null
-        }
-        // Both answers come from one line and one profile: Carbs needed has them when the pump's On board, which only the bolus needs, is missing.
-        val line = used?.line ?: asks?.line
-        val lowest = used?.lowest ?: asks?.lowest
-        return ForecastNow.Answer(
-            ranMs = s.at.toEpochMilli(),
-            readingMs = s.reading.toEpochMilli(),
-            suggested = (f as? ForecastAnswer.Amount)?.hundredths ?: 0,
-            carbsNeeded = asks?.grams ?: 0,
-            lowInMinutes = asks?.lowInMinutes,
-            lowest = lowest?.roundToInt(),
-            // The line's first value is five minutes ahead.
-            lowestInMinutes = line?.let { (it.indexOf(lowest) + 1) * 5 },
-            stillNeeded = used?.stillNeeded?.let(::hundredths),
-            bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
-            bloodSugar = (used?.bloodSugar ?: asks?.bloodSugar)?.roundToInt(),
-            target = used?.target?.roundToInt(),
-            correctionFactor = (used?.correctionFactor ?: asks?.correctionFactor)?.roundToInt(),
-            carbsOnBoard = when (val c = s.carbs) {
-                is CarbsAnswer.Needed -> c.carbsOnBoard.roundToInt()
-                is CarbsAnswer.None -> c.carbsOnBoard.roundToInt()
-                is CarbsAnswer.NoAnswer -> null
-            },
-            maxOnBoardReached = used?.atMaxOnBoard == true,
-            bolusJustGiven = used?.bolusWait == true,
-            quiet = s.sleep && boluses,
-            line = line?.map { it.roundToInt() },
-            checked = !s.rejected && (f as? ForecastAnswer.None)?.stop !in UNUSABLE && s.carbs !is CarbsAnswer.NoAnswer,
-        )
-    }
-
-    /** Why the forecast gave no answer, as the page says it. */
-    private fun why(cause: ForecastAnswer.Cause) = when (cause) {
-        ForecastAnswer.Cause.FAILED -> "Could not work out the forecast"
-        ForecastAnswer.Cause.VALUE_MISSING -> "Could not read the pump's On board or profile"
-        ForecastAnswer.Cause.CORRECTION_FACTOR -> "The pump's correction factor is 0"
-        ForecastAnswer.Cause.NOT_WARMED_UP -> "Not enough blood sugar history yet"
-    }
-
-    private fun hundredths(units: Double) = (units * 100).roundToInt()
+    private fun forecastNow(s: Standing, boluses: Boolean): ForecastNow =
+        said?.takeIf { it.first === s && it.second == boluses }?.third ?: asNowShowsIt(s, boluses).also { said = Triple(s, boluses, it) }
 
     /** Harmonic's whole answers, by the id the compare step shows them under; the last few only. */
     private val answers = object : LinkedHashMap<String, Comparison.Answer>() {
@@ -380,8 +325,6 @@ class ControlX2Now(
         const val DAY_MS = 24 * 60 * 60_000L
         /** Harmonic's answers kept for the compare step: enough for the openings of one bolus. */
         private const val KEEP_ANSWERS = 8
-        /** The stops that say the reading itself could not be used: the rest are about a bolus. */
-        private val UNUSABLE = setOf(ForecastAnswer.Stop.SENSOR_ERROR, ForecastAnswer.Stop.READING_AGE, ForecastAnswer.Stop.GLUCOSE_UNCHANGED, ForecastAnswer.Stop.READING_REJECTED)
         /** What Now reads of the pump's history, and enough of it for a day's chart: basal every five minutes, and the boluses, automatic ones included. */
         val HISTORY = listOf(BolusDeliveryHistoryLog::class.java, BasalDeliveryHistoryLog::class.java)
         const val HISTORY_ITEMS = 400

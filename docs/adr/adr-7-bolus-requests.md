@@ -89,3 +89,11 @@ Connor: "insulin amounts are two decimal places, not 1". A bolus is asked for, s
 - The pump's smallest bolus is 0.05 U (`InitiateBolusRequest.MIN_BOLUS_MILLIUNITS`, which the message itself enforces, and ControlX2's Bolus window refuses less). A bolus under 0.05 U answers `notSent` before the pump is asked anything; `BolusRequests.MIN_HUNDREDTHS` is that floor, and the Bolus panel reads it.
 - The request log's lines are now version 3, with units in hundredths. A version 2 line, written in tenths, is read as ten times its units, so a phone updated with a bolus in its log keeps it exactly.
 - The watch messages carry hundredths under protocol version 2 (garmin `docs/system-spec.md`). The phone ignores a message of any other version, version 1 included. `delivered`, `iob` and the units in `boluses` stay in thousandths; the watch now rounds them to the nearest hundredth to show them, which amends "Settled by A6".
+
+## The largest bolus, 2026-12-23
+
+A bolus over 25 U, the pump's largest, answers `notSent` before the pump is asked anything (`BolusRequests.MAX_HUNDREDTHS`, #316: a dose can now be typed on the watch). The limit he has set on the pump may be lower; the pump itself refuses a bolus over it, as before.
+
+## Dexcom's LOW and HIGH on the watch, 2026-12-23
+
+The watch's quote works LOW out as 40 mg/dL and HIGH as 400, as the Bolus panel does (#316). Until then it left the reading out, so the same carbs gave one dose on the phone and another on the watch, and a pre-bolus on HIGH got no quote. An older watch app gets the new dose too.
