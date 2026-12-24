@@ -102,6 +102,7 @@ class BolusRequests internal constructor(
                     log.broken -> "the request log cannot be written"
                     hundredths <= 0 || carbs < 0 -> "nothing to send"
                     hundredths < MIN_HUNDREDTHS -> "under the pump's smallest bolus"
+                    hundredths > MAX_HUNDREDTHS -> "over the pump's largest bolus"
                     late(sentAt) -> "late"
                     !pump.connected -> "pump not connected"
                     !pump.bolusAllowed -> "insulin delivery actions are off"
@@ -120,6 +121,9 @@ class BolusRequests internal constructor(
             }
         }
     }
+
+    /** What the request [id] was answered, or null for one never acted on. It reads and sends nothing. */
+    fun answered(id: String): Answer? = synchronized(state) { log[id]?.let(::answer) }
 
     /** Reads the pump for the bolus [bolusId] names. It never sends a bolus. */
     suspend fun check(id: String, sentAt: Long, bolusId: String): Answer {
@@ -560,6 +564,8 @@ class BolusRequests internal constructor(
     companion object {
         /** The pump's smallest bolus, 0.05 U, in hundredths. */
         val MIN_HUNDREDTHS = (InitiateBolusRequest.MIN_BOLUS_MILLIUNITS / 10).toInt()
+        /** The pump's largest bolus, 25 U, in hundredths. His own limit on the pump may be lower, and the pump then refuses. */
+        const val MAX_HUNDREDTHS = 2_500
         const val LATE_AFTER_S = 60L
         const val AHEAD_UP_TO_S = 10L
         /** How far apart two idle reads must be, by the monotonic clock, before an unresolved bolus stops holding the pump. */

@@ -30,6 +30,11 @@ class MadeUpGlucose(scope: CoroutineScope) : GlucoseFeed {
         }
     }
 
+    /** One more reading, taken now, so that what is worked out from it need not wait for the next. */
+    fun now() {
+        _changes.value = at(System.currentTimeMillis())
+    }
+
     override fun latest(): GlucoseReading = at(System.currentTimeMillis() / EVERY_MS * EVERY_MS)
 
     override fun since(sinceMs: Long): List<GlucoseReading> {

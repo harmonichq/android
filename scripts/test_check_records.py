@@ -169,7 +169,7 @@ class CheckRecords(unittest.TestCase):
 
     def test_318_carbs_from_the_watch_that_are_not_in_the_carb_log(self):
         self.phone.store.execute("DELETE FROM carb_entries")
-        self.assertGap("carbs from the watch", 318)
+        self.assertGap("carbs from the watch")
 
     def app_meal_without_its_carb_ratio(self, at):
         seq = self.phone.bolus(3, at, 25, options=4)
@@ -184,11 +184,12 @@ class CheckRecords(unittest.TestCase):
     def test_an_app_meal_whose_settings_are_not_certain_is_no_gap(self):
         a_change = "UPDATE profile_settings SET segments_json = 'changed' WHERE captured_at = (SELECT max(captured_at) FROM profile_settings)"
         no_capture_before = "DELETE FROM profile_settings WHERE captured_at = (SELECT min(captured_at) FROM profile_settings)"
-        for at, spoil in ((START + 5100, None), (START + 3000, no_capture_before), (START + 3000, a_change)):
-            with self.subTest(at=at, spoil=spoil), tempfile.TemporaryDirectory() as folder:
+        captured_while_it_ran = f"INSERT INTO profile_settings VALUES ('{wall(START + 2990)}', 1, 1, 'changed')"
+        for at, *spoils in ((START + 5100,), (START + 3000, no_capture_before), (START + 3000, a_change), (START + 3000, a_change, captured_while_it_ran)):
+            with self.subTest(at=at, spoils=spoils), tempfile.TemporaryDirectory() as folder:
                 self.phone = Phone(folder)
                 self.app_meal_without_its_carb_ratio(at)
-                if spoil:
+                for spoil in spoils:
                     self.phone.store.execute(spoil)
                 self.phone.check()
                 self.assertNotIn("NEW GAP", self.phone.line("app boluses with their settings"))
@@ -346,11 +347,18 @@ class CheckRecords(unittest.TestCase):
         self.phone.request("watch-2", "CARBS", START + 5300, "LOGGED")
         self.phone.check()
         self.assertIn("+1", self.phone.line("boluses"))
-        self.assertIn("+1, 1 not reached; known, #318", self.phone.line("carbs from the watch"))
+        self.assertIn("+1, 1 not reached; NEW GAP: watch-2", self.phone.line("carbs from the watch"))
 
     def test_watch_carbs_removed_on_day_are_no_gap(self):
         self.phone.check(known={})
         self.phone.store.execute("DELETE FROM carb_entries")
+        self.assertEqual(self.phone.check(known={}), 0, self.phone.said)
+
+    def test_watch_carbs_removed_on_day_before_any_run_are_no_gap(self):
+        self.phone.store.execute("DELETE FROM carb_entries")
+        self.phone.store.execute("CREATE TABLE watch_carbs (request)")
+        self.assertGap("carbs from the watch")
+        self.phone.store.execute("INSERT INTO watch_carbs VALUES ('watch-1')")
         self.assertEqual(self.phone.check(known={}), 0, self.phone.said)
 
     def test_fewer_than_at_the_last_run_is_a_gap(self):
@@ -370,7 +378,7 @@ class CheckRecords(unittest.TestCase):
     def test_the_last_run_holds_no_dose_carbs_or_time(self):
         self.phone.store.execute("DELETE FROM carb_entries")
         self.phone.store.execute("UPDATE profile_settings SET active_idp = 2562, captured_at = '2015-05-05 10:00:00'")
-        self.phone.check(known={"carbs from the watch": 318, "settings that name a real profile": 329})
+        self.phone.check(known={"carbs from the watch": 1, "settings that name a real profile": 2})
         with open(self.phone.path("last.json")) as f:
             text = f.read()
         last = json.loads(text)

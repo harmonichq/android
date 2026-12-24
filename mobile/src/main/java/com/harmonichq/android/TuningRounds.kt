@@ -338,10 +338,16 @@ class TuningRounds internal constructor(
     /** Both carb logs keep whole seconds. */
     private fun during(since: Instant, now: Instant) = since.truncatedTo(ChronoUnit.SECONDS)..now
 
-    /** What the watch logged as eaten from [since] on. Its entries stay in the bolus request log. */
-    private fun watchCarbs(since: Instant, now: Instant): List<Ending> =
-        (HarmonicBolus.requests(context) ?: error("no request log")).loggedCarbs().map { Instant.ofEpochSecond(it.time) }
-            .filter { it in during(since, now) }.map { Ending(EndedBy.CARBS, maxOf(it, since)) }
+    /**
+     * What the watch logged as eaten from [since] on that the engine's carb log has yet to take. Read it before [carbs]: an entry
+     * taken between the two is then in both. Once taken, it counts as the carb log has it, corrected or taken out.
+     */
+    private fun watchCarbs(since: Instant, now: Instant): List<Ending> {
+        val logged = (HarmonicBolus.requests(context) ?: error("no request log")).loggedCarbs().filter { Instant.ofEpochSecond(it.time) in during(since, now) }
+        if (logged.isEmpty()) return emptyList()
+        val taken = HarmonicData.watchCarbsTaken(context)
+        return logged.filter { it.id !in taken }.map { Ending(EndedBy.CARBS, maxOf(Instant.ofEpochSecond(it.time), since)) }
+    }
 
     /** The entries of the engine's carb log that [roundId] asked for, whatever their times. */
     private fun ownEntries(roundId: String): Set<Long> = SQLiteDatabase.openDatabase(HarmonicData.storeFile(context).path, null, SQLiteDatabase.OPEN_READONLY).use { db ->

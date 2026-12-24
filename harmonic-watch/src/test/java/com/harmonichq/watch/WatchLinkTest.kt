@@ -90,7 +90,8 @@ class WatchLinkTest {
     @Test fun `a quote answers with the calculator's units for the carbs asked about, in hundredths`() {
         // 45 g at 1 U per 8 g, 5.625 U: 5.62 U.
         handle(request("quote", "q1", "carbs" to 45))
-        assertEquals(mapOf("v" to 2, "type" to "quote", "id" to "q1", "units" to 562, "carbs" to 45), last("quote"))
+        val made = mapOf("forCarbs" to 562, "correction" to 0, "reading" to 142, "readingAt" to (readings[2].timeMs / 1000).toInt(), "off" to mapOf("units" to 562))
+        assertEquals(mapOf("v" to 2, "type" to "quote", "id" to "q1", "units" to 562, "carbs" to 45) + made, last("quote"))
         assertEquals(listOf(45 to 142), asked)
     }
 

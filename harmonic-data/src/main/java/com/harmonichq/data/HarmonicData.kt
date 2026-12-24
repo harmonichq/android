@@ -1,6 +1,7 @@
 package com.harmonichq.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.ui.components.Tab
 import com.chaquo.python.PyObject
@@ -205,6 +206,28 @@ object HarmonicData {
             feed(context).callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note, timeMs / 1000, zones(context))
                 .toLong().also { wroteCarbs() }
         }
+
+    /** Carbs logged on the watch as the request [id]. */
+    class WatchCarbs(val id: String, val timeMs: Long, val grams: Int)
+
+    /** Logs those of [all] the watch's carbs that never were, each at its own time: all of them, or none if it throws. One corrected or taken out since is left as it is. */
+    suspend fun logWatchCarbs(context: Context, all: List<WatchCarbs>) {
+        withContext(writer) {
+            val entries = JSONArray(all.map { JSONArray(listOf(it.id, wallClock(it.timeMs), it.grams, it.timeMs / 1000)) })
+            val new = feed(context).callAttr("log_watch_carbs", storeFile(context).path, pumpZone(), entries.toString(), zones(context)).toInt()
+            if (new > 0) wroteCarbs()
+        }
+    }
+
+    /** The request ids of the watch's carbs that [logWatchCarbs] has logged, whatever became of them since. Throws when the store cannot be read. */
+    fun watchCarbsTaken(context: Context): Set<String> {
+        val store = storeFile(context)
+        if (!store.exists()) return emptySet()
+        return SQLiteDatabase.openDatabase(store.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            val known = db.rawQuery("select 1 from sqlite_master where name = 'watch_carbs'", null).use { it.moveToFirst() }
+            if (!known) emptySet() else db.rawQuery("select request from watch_carbs", null).use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+        }
+    }
 
     /** Corrects [entry] of the carb log to [grams]. Throws when it is not there. */
     suspend fun changeCarbs(context: Context, entry: Long, grams: Double) {

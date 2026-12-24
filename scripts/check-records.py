@@ -49,10 +49,8 @@ PRE_BOLUSES = "files/harmonic-prebolus/runs.jsonl"
 PREFS = "shared_prefs/harmonic-data.xml"
 GLUCOSE_MARK = "shared_prefs/harmonic-glucose-mark.xml"
 
-# The gaps that have an issue, by the kind's name below. Watch carbs that are removed on Day before this
-# script has seen them in the carb log look like #318 for good.
+# The gaps that have an issue, by the kind's name below.
 KNOWN = {
-    "carbs from the watch": 318,
     "extended boluses, whole": 324,
     "basal with a programmed rate": 327,
 }
@@ -198,7 +196,7 @@ def boluses(copy):
         if kind == 55:
             of["on_board"] = f32(cargo, 14)
         elif kind == 64:
-            of["carbs"] = u16(cargo, 14)
+            of["carbs"], of["asked"] = u16(cargo, 14), at
         elif kind == 65:
             of["options"] = cargo[12]
         else:
@@ -243,7 +241,7 @@ def checks(copy, reached_before):
     # 4 is a bolus sent over Bluetooth, the app's; the pump's own get a line apart, which has no known gap.
     # The app fills those in from the captures of the pump's settings, where they are certain.
     certain = settled(copy)
-    out.append(kind("app boluses with their settings", added(s for s in carbs if pump[s]["options"] == 4 and certain(stored[s]["t"])), settings))
+    out.append(kind("app boluses with their settings", added(s for s in carbs if pump[s]["options"] == 4 and certain(stored[s]["t"], pump[s]["at"] - pump[s]["asked"])), settings))
     out.append(kind("pump boluses with their settings", added(s for s in carbs if pump[s]["options"] != 4), settings))
 
     known = [s for s in whole if pump[s].get("on_board") is not None]
@@ -268,15 +266,19 @@ def checks(copy, reached_before):
     entries = {r["t"] for r in copy.rows("SELECT t FROM carb_entries")}
     watch = {id: f for id, f in copy.requests.items() if f[2] == "CARBS" and f[4] == "LOGGED"}
     in_log = lambda id: any((copy.phone_wall(int(watch[id][3])) + timedelta(seconds=s)).strftime("%Y-%m-%d %H:%M:%S") in entries for s in (-1, 0, 1))
-    out.append(kind("carbs from the watch", dict.fromkeys(watch), lambda id: in_log(id) or id in reached_before))
+    # The store keeps which it has put in the carb log, whatever Day has done with them since (#318). An app from before that has no such table.
+    copied = {r["request"] for r in copy.rows("SELECT request FROM watch_carbs")} if copy.rows("SELECT 1 FROM sqlite_master WHERE name = 'watch_carbs'") else set()
+    reached = {id for id in watch if in_log(id) or id in copied or id in reached_before}
+    out.append(kind("carbs from the watch", dict.fromkeys(watch), lambda id: id in reached))
 
     out += the_rest(copy, at_its_time, synced)
     out += [gaps, stuck(copy)]
-    return out, [id for id in watch if in_log(id) or id in reached_before]
+    return out, sorted(reached)
 
 
 def settled(copy):
-    """Whether the pump's settings at a time are certain: the capture before it and the one after say the same. A meal
+    """Whether the pump's settings are certain for a bolus that ended at a time, so many seconds after it was asked
+    for: the capture before it was and the one after it ended say the same. A meal
     from before the first capture never gets any, nor one with a change between the two or the phone's clock
     put back there, and one since the last capture gets them at the next. A capture that names no real
     profile (#65) says nothing."""
@@ -288,10 +290,11 @@ def settled(copy):
     back = [tuple(str(_1970 + timedelta(seconds=since + offset)) for offset in (after, before))
             for (_, _, before), (since, _, after) in zip(copy.offsets, copy.offsets[1:]) if after < before]
 
-    def certain(t):
-        n = bisect.bisect_right(times, t)
-        return (0 < n < len(times) and captures[n - 1][1] == captures[n][1]
-                and not any(start <= times[n] and end >= times[n - 1] for start, end in back))
+    def certain(ended, seconds):
+        before = bisect.bisect_right(times, str(datetime.fromisoformat(ended) - timedelta(seconds=seconds))) - 1
+        after = bisect.bisect_right(times, ended)
+        return (0 <= before and after < len(times) and captures[before][1] == captures[after][1]
+                and not any(start <= times[after] and end >= times[before] for start, end in back))
     return certain
 
 

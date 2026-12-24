@@ -121,7 +121,7 @@ class FakeNow(state: NowState) : NowLink {
 
     override suspend fun check(bolusId: String) = ask("check", bolusId)
     override suspend fun cancel(bolusId: String) = ask("cancel", bolusId)
-    override suspend fun logCarbs(grams: Int) = ask("log $grams", "c${++ids}")
+    override suspend fun logCarbs(grams: Int) = ask("log $grams", "c${++ids}").also { if (it.outcome == Outcome.LOGGED) state = state.copy(carbsNeeded = null) }
 
     /** A new reading came before Deliver: the suggestion is [changedTo], and nothing is sent. */
     var changedTo: Suggestion? = null
