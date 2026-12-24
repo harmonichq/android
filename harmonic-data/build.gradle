@@ -32,6 +32,20 @@ android {
         sourceCompatibility JavaVersion.VERSION_11
         targetCompatibility JavaVersion.VERSION_11
     }
+
+    testOptions {
+        unitTests {
+            includeAndroidResources = true
+            all {
+                // As in mobile/build.gradle: bcprov-jdk14 clashes with Robolectric's own BouncyCastle; bcprov-jdk18on stands in.
+                classpath = classpath.filter { !it.name.startsWith('bcprov-jdk14') }
+                if (System.getenv('CI') == 'true') {
+                    systemProperty 'robolectric.offline', 'true'
+                    systemProperty 'robolectric.dependency.dir', "${System.getProperty('user.home')}/.robolectric"
+                }
+            }
+        }
+    }
 }
 
 chaquopy {
@@ -161,8 +175,34 @@ def engineAnswers = tasks.register('engineAnswers') {
     }
 }
 
+// What the app's Python writes for made-up pump events, settings and readings, which Kotlin's
+// writer is held to (StoreWriterTest, #230).
+def feedStories = tasks.register('feedStories', Exec) {
+    description = 'Writes what the app\'s Python stores, call by call, for Kotlin\'s writer to match.'
+    dependsOn testStore
+    def tests = file('src/test/python')
+    inputs.dir(tests)
+    inputs.dir('src/main/python')
+    inputs.property('ref', harmonicEngine.ref)
+    def out = layout.buildDirectory.dir('feed-stories')
+    outputs.dir(out)
+    workingDir tests
+    environment 'PYTHONPATH', [harmonicEngine.python.get().asFile.path, file('src/main/python').path]
+            .join(File.pathSeparator)
+    environment 'HARMONIC_SYNTHETIC_DB', harmonicEngine.assets.get().file('harmonic.sqlite').asFile.path
+    environment 'HARMONIC_TEST_STORE', testStoreDir.get().file('harmonic.sqlite').asFile.path
+    commandLine providers.gradleProperty('harmonic.testPython').getOrElse('python3'),
+            '-m', 'feed_stories', out.get().asFile.path
+}
+
 tasks.matching { it.name == 'testDebugUnitTest' }.configureEach {
-    dependsOn testPython, engineAnswers
+    dependsOn testPython, engineAnswers, feedStories
+    // Without these Gradle would keep the last result after a change to Python alone.
+    inputs.files(feedStories, 'src/main/python', 'src/test/python')
+    systemProperty 'harmonic.feedStories', layout.buildDirectory.dir('feed-stories').get().asFile.path
+    systemProperty 'harmonic.testPython', providers.gradleProperty('harmonic.testPython').getOrElse('python3')
+    systemProperty 'harmonic.testPythonPath', [harmonicEngine.python.get().asFile.path, file('src/main/python').path, file('src/test/python').path]
+            .join(File.pathSeparator)
     systemProperty 'harmonic.engineAnswers', layout.buildDirectory.dir('engine-answers').get().asFile.path
     inputs.dir(savedAnswers.parentFile)
     systemProperty 'harmonic.savedAnswers', savedAnswers.path
@@ -173,11 +213,14 @@ dependencies {
     // The pump's clock against the phone's, through which every pump time is stored (#86).
     api project(path: ':harmonic-clock')
     implementation project(path: ':harmonic-glucose')
+    // The history's types and Python's arithmetic, for the writer that replaces the app's Python (#230).
+    implementation project(path: ':harmonic-analysis')
     // Day's and Overview's types, which the engine's answers are read into.
     implementation project(path: ':harmonic-ui')
     implementation platform(compose_bom)
     implementation 'androidx.compose.runtime:runtime'
     implementation 'androidx.core:core-ktx:1.15.0'
+    implementation 'com.google.code.gson:gson:2.11.0'
     implementation 'com.jakewharton.timber:timber:5.0.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3'
     if (project.use_local_pumpx2) {
@@ -190,6 +233,11 @@ dependencies {
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20231013'
+    // Suggested boluses, from a store Kotlin wrote and one Python wrote.
+    testImplementation project(path: ':harmonic-suggestions')
+    testImplementation 'org.robolectric:robolectric:4.16.1'
+    testImplementation 'org.bouncycastle:bcprov-jdk18on:1.77'
+    testImplementation 'androidx.test.ext:junit:1.2.1'
     testImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
