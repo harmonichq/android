@@ -3,6 +3,7 @@ package com.harmonichq.data.store
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
+import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Rows
 import timber.log.Timber
 import java.io.File
@@ -10,10 +11,15 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /**
- * The history's file, open to write with Android's SQLite. While Python writes the live file this must never be
- * opened on it: the two copies of SQLite do not see each other's locks (#230, docs/design/native-engine.md, section 4).
+ * The history's file, open to write with Android's SQLite. The live file is opened only by [LiveStore], once Python is done with it.
  */
-internal class StoreFile private constructor(private val db: SQLiteDatabase) : AutoCloseable {
+internal class StoreFile private constructor(private val db: SQLiteDatabase, private val written: (Change) -> Unit) : AutoCloseable {
+    /** One [write] that moved the recorded data's revision [from] one [to] another. [past]: it changed more than the newest day's readings, insulin and events. */
+    data class Change(val from: Long, val to: Long, val past: Boolean)
+
+    /** Set by a [write] that changes what counts from the moment it is entered, whatever its day: the settings, carbs and answers. */
+    var past = false
+
     /** The dates (`YYYY-MM-DD`) on which rows changed in this [write]. */
     private val dates = HashSet<String>()
 
@@ -21,19 +27,7 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase) : A
 
     fun rows(sql: String, vararg args: Any): List<List<Any?>> = read(sql, args.map(Any::toString))
 
-    private fun read(sql: String, args: List<String>): List<List<Any?>> = db.rawQuery(sql, args.toTypedArray()).use { c ->
-        List(c.count) {
-            c.moveToNext()
-            List(c.columnCount) { i ->
-                when (c.getType(i)) {
-                    Cursor.FIELD_TYPE_NULL -> null
-                    Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
-                    Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
-                    else -> c.getString(i)
-                }
-            }
-        }
-    }
+    private fun read(sql: String, args: List<String>): List<List<Any?>> = db.readRows(sql, args)
 
     /** Runs one statement that changes rows; returns how many it changed. */
     fun change(sql: String, vararg args: Any?): Int = run(sql, args) { it.executeUpdateDelete() }
@@ -99,14 +93,23 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase) : A
      */
     fun write(work: () -> Int): StoreWriter.Written {
         dates.clear()
+        past = false
+        val result: StoreWriter.Written
+        val change: Change
         db.beginTransactionNonExclusive()
         try {
-            val changed = work()
+            val history = History(rows)
+            val from = history.revision()
+            val newest = history.latestReadingOrBasal()?.toString().orEmpty()
+            result = StoreWriter.Written(work(), dates.toSet())
+            // Readings taken out can make an earlier day the newest one again.
+            change = Change(from, history.revision(), past || dates.any { it < newest.take(10) } || history.latestReadingOrBasal()?.toString().orEmpty().take(10) < newest.take(10))
             db.setTransactionSuccessful()
-            return StoreWriter.Written(changed, dates.toSet())
         } finally {
             db.endTransaction()
         }
+        if (change.to != change.from) written(change)
+        return result
     }
 
     override fun close() = db.close()
@@ -118,16 +121,17 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase) : A
         /**
          * Opens the history in [file], or makes an empty one. It leaves no table of Android's in it, and a
          * damaged file stays where it is: by default Android deletes one. A file of another version is refused.
+         * [written] is told of each write that changed the recorded data.
          */
-        fun open(file: File): StoreFile {
+        fun open(file: File, written: (Change) -> Unit = {}): StoreFile {
             val flags = SQLiteDatabase.CREATE_IF_NECESSARY or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             val db = SQLiteDatabase.openDatabase(file.path, null, flags) { Timber.e("The history file is damaged") }
             try {
                 db.setForeignKeyConstraintsEnabled(true)
                 db.execSQL("PRAGMA synchronous = FULL") // as Python has it: what was written outlives a dead battery
-                val store = StoreFile(db)
+                val store = StoreFile(db, written)
                 val tables = store.rows("SELECT name FROM sqlite_master WHERE type = 'table'").map { it[0] }
-                if (tables.isEmpty()) store.write { TABLES.split(";\n").forEach(db::execSQL); db.version = VERSION; 0 }
+                if (tables.isEmpty()) db.transaction { TABLES.split(";\n").forEach(db::execSQL); db.version = VERSION }
                 else check(db.version == VERSION && "recorded_data_revision" in tables) { "not a history this version of the app can write" }
                 return store
             } catch (e: Throwable) {
@@ -302,6 +306,31 @@ CREATE TABLE follow_up_requests (
     result_json TEXT NOT NULL
 )
         """.trim()
+    }
+}
+
+/** The rows of one query: Long, Double, String or null. [args] are bound as text. */
+internal fun SQLiteDatabase.readRows(sql: String, args: List<String>): List<List<Any?>> = rawQuery(sql, args.toTypedArray()).use { c ->
+    List(c.count) {
+        c.moveToNext()
+        List(c.columnCount) { i ->
+            when (c.getType(i)) {
+                Cursor.FIELD_TYPE_NULL -> null
+                Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
+                else -> c.getString(i)
+            }
+        }
+    }
+}
+
+private fun SQLiteDatabase.transaction(work: () -> Unit) {
+    beginTransactionNonExclusive()
+    try {
+        work()
+        setTransactionSuccessful()
+    } finally {
+        endTransaction()
     }
 }
 

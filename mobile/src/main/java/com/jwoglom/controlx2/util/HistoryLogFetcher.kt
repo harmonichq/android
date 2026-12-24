@@ -38,8 +38,6 @@ class HistoryLogFetcher(
     private val requestDelayMs: Long = 1000,
     private val pollIntervalMs: Long = 500,
     private val fetchGroupTimeoutMs: Long = FetchGroupTimeoutMs.toLong(),
-    /** The oldest record another reader of this log still lacks (Harmonic's store, #57), or null. */
-    private val fetchFrom: () -> Long? = { null },
     /** Harmonic's forecasts beside the pump's (#175), brought up to date after each fetch, or null. */
     private val forecastRecord: PumpForecastRecord? = null,
     /** Looks in what each fetch brought for Control-IQ running while the phone was away (#219), or null. */
@@ -60,7 +58,6 @@ class HistoryLogFetcher(
         pumpSession: PumpSession,
         autoFetchEnabled: () -> Boolean = { true },
         broadcastCallback: ((HistoryLogItem) -> Unit)? = null,
-        fetchFrom: () -> Long? = { null },
         forecastRecord: PumpForecastRecord? = null,
         controlIq: com.harmonichq.android.ControlIqWatch? = null,
     ) : this(
@@ -70,7 +67,6 @@ class HistoryLogFetcher(
         autoFetchEnabled = autoFetchEnabled,
         canRequest = { pumpSession.isActive },
         broadcastCallback = broadcastCallback,
-        fetchFrom = fetchFrom,
         forecastRecord = forecastRecord,
         controlIq = controlIq,
     )
@@ -178,12 +174,11 @@ class HistoryLogFetcher(
         val dbLatestId = dbLatest?.seqId
         val dbCount = historyLogRepo.getCount(pumpSid).firstOrNull() ?: 0
         
-        // Every record since the newest stored one, however long the pump was away; every hole in
+        // Every record since the newest stored one, however long the pump was away; and every hole in
         // the last InitialHistoryLogCount records, as an interrupted fetch leaves below the newest
-        // (it fetches newest first); and back to what another reader still lacks (#57).
+        // (it fetches newest first, #57).
         var startId = message.lastSequenceNum - InitialHistoryLogCount
         if (dbLatestId != null) startId = min(startId, dbLatestId)
-        fetchFrom()?.let { startId = min(startId, it) }
 
         // don't try and fetch earlier than the first available seq number on the pump
         // (this is not always 0; after a pump has been used for a long period old

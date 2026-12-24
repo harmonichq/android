@@ -18,8 +18,16 @@ internal interface InsightsEngine {
     suspend fun saved(): Engine.Answer<InsightsJson.Read>
     /** Everything Insights draws, in its turn. */
     suspend fun read(): InsightsJson.Read
-    /** One follow-up write; it throws when the engine refuses it. */
-    suspend fun write(name: String, vararg args: String)
+    /** One of his decisions; it throws when the history refuses it. */
+    suspend fun decide(decision: Decision)
+}
+
+/** What he decided about a card, by its subject and the token of the card as he saw it, or about the change that is watched. */
+internal sealed interface Decision {
+    data class Snooze(val subject: String, val token: String) : Decision
+    data class Restore(val subject: String) : Decision
+    data class Done(val subject: String, val token: String) : Decision
+    data class EndWatched(val id: String) : Decision
 }
 
 internal class PhoneInsightsEngine(private val context: Context) : InsightsEngine {
@@ -27,8 +35,15 @@ internal class PhoneInsightsEngine(private val context: Context) : InsightsEngin
     override suspend fun saved() = engine.insights(saved = true)
     override suspend fun read() = engine.insights(saved = false).value!!
 
-    override suspend fun write(name: String, vararg args: String) = try {
-        HarmonicData.followUp(context, name, *args)
+    override suspend fun decide(decision: Decision) = try {
+        HarmonicData.decide(context) { writer, now ->
+            when (decision) {
+                is Decision.Snooze -> writer.snooze(decision.subject, decision.token, now)
+                is Decision.Restore -> writer.restore(decision.subject)
+                is Decision.Done -> writer.done(decision.subject, decision.token, now)
+                is Decision.EndWatched -> writer.endWatched(decision.id, now)
+            }
+        }
     } catch (e: Exception) {
         // Insights is worked out once a day, so today's readings may have changed the card's suggestion since.
         engine.outdateInsights()
@@ -44,11 +59,10 @@ internal class PhoneInsightsEngine(private val context: Context) : InsightsEngin
  * Its read takes its turn after the Overview's; [updating] says while the
  * answers shown are older than the store.
  *
- * Each write goes through the harmonic server's own route (`harmonic_data/server.py`), which keeps the follow-up rules: Snooze and
- * Restore are its guidance preferences, Done records a Plan, End Trial saves the Trial's verdicts.
- * The write shows in [answers] at once, as the engine will leave it, then Insights reads again.
- * A write the engine refuses (its card changed since it was drawn) records nothing, and the read
- * after it draws what the engine serves. One per process ([of]).
+ * Each decision is saved in the history ([StoreWriter][com.harmonichq.data.store.StoreWriter]), which keeps the rules.
+ * It shows in [answers] at once, as the history will have it, then Insights reads again.
+ * A refused one (its card changed since it was drawn) saves nothing, and the read
+ * after it draws the card as it is. One per process ([of]).
  */
 class EngineInsights internal constructor(
     private val engine: InsightsEngine,
@@ -80,18 +94,18 @@ class EngineInsights internal constructor(
 
     override fun snooze(subject: String) {
         val token = read.value?.tokens?.get(subject) ?: return
-        write("snooze", subject, token) {
+        change(subject, Decision.Snooze(subject, token)) {
             it.copy(queued = false, setAside = true, decidedAt = EngineJson.time(LocalDateTime.now()))
         }
     }
 
-    override fun restore(subject: String) = write("restore", subject) {
+    override fun restore(subject: String) = change(subject, Decision.Restore(subject)) {
         it.copy(queued = it.admitted && it.acknowledgment?.state != "waiting", setAside = false, decidedAt = null)
     }
 
     override fun done(subject: String) {
         val token = read.value?.tokens?.get(subject) ?: return
-        write("done", subject, token) { it.copy(queued = false, acknowledgment = Acknowledgment("waiting")) }
+        change(subject, Decision.Done(subject, token)) { it.copy(queued = false, acknowledgment = Acknowledgment("waiting")) }
     }
 
     override fun endTrial(trialId: String) {
@@ -101,27 +115,27 @@ class EngineInsights internal constructor(
                 h.tokens,
             )
         }
-        send("end_trial", trialId)
+        send(Decision.EndWatched(trialId))
     }
 
-    /** Shows [change] on the [subject]'s candidate at once, then sends the write. */
-    private fun write(name: String, subject: String, vararg rest: String, change: (Candidate) -> Candidate) {
+    /** Shows [change] on the [subject]'s candidate at once, then sends the [decision]. */
+    private fun change(subject: String, decision: Decision, change: (Candidate) -> Candidate) {
         read.change { h ->
             val candidates = h.answers.guidance.candidates.map { if (it.subject == subject) change(it) else it }
             InsightsJson.Read(h.answers.copy(guidance = h.answers.guidance.copy(candidates = candidates)), h.tokens)
         }
-        send(name, subject, *rest)
+        send(decision)
     }
 
-    private fun send(name: String, vararg args: String) {
+    private fun send(decision: Decision) {
         writesMade++
         writesUnderWay++
         scope.launch {
             try {
-                engine.write(name, *args)
+                engine.decide(decision)
             } catch (e: Exception) {
-                // The engine refused it (its card changed since it was drawn), or could not load.
-                Timber.w(e, "Harmonic engine: %s was not recorded", name)
+                // Its card changed since it was drawn, or the history could not be written.
+                Timber.w(e, "Harmonic engine: %s was not recorded", decision::class.java.simpleName)
             }
             writesUnderWay--
             asks.ask()

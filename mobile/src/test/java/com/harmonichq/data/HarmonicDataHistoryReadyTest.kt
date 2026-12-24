@@ -1,10 +1,9 @@
 package com.harmonichq.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.chaquo.python.PyObject
-import com.chaquo.python.Python
 import com.harmonichq.history.BadHistory
 import com.harmonichq.history.BadHistory.Companion.SID
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -34,21 +33,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
-import org.robolectric.util.ReflectionHelpers
-import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.time.LocalDateTime
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * When the suggestions may be worked out from the pump's history ([HarmonicData.pumpHistoryReady], #179), over the
- * real history file, fetch and sync. The engine's Python cannot load here, so a stand-in takes the
- * records. Every value is made up.
+ * real history file, fetch, sync and store. Every value is made up.
  */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [35], instrumentedPackages = ["com.chaquo.python"], shadows = [HarmonicDataHistoryReadyTest.FakePython::class, HarmonicDataHistoryReadyTest.FakePyObject::class])
+@Config(sdk = [35])
 class HarmonicDataHistoryReadyTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val bad = BadHistory(context)
@@ -69,27 +61,31 @@ class HarmonicDataHistoryReadyTest {
     fun setUp() {
         mockk<Runnable>() // before the first database: mockk could not attach to this JVM after one
         BadHistory.newProcess()
-        fails = false
-        repairFails = false
-        repairs = 0
-        fills = emptyList()
-        fillFails = false
-        holding = null
+        HarmonicData.storeFile(context).parentFile!!.listFiles()!!.forEach { it.delete() }
         store(1..10)
         fetch(10)
     }
 
     @After
     fun tearDown() {
-        holding?.countDown()
         HarmonicData.stop()
         BadHistory.newProcess()
         context.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    private fun store(seqs: IntRange, type: Int = 279) = runBlocking {
-        seqs.forEach { repo.insert(HistoryLogItem(it.toLong(), SID, type, ByteArray(26).also { c -> c[0] = type.toByte(); c[1] = (type shr 8).toByte() }, timeOf(it.toLong()), LocalDateTime.now())) }
+    private fun store(seqs: IntRange) = runBlocking { seqs.forEach { repo.insert(record(it.toLong(), 279, timeOf(it.toLong()))) } }
+
+    /** A record as the pump sends it, with zeros for all it says. */
+    private fun record(seq: Long, type: Int, time: Long): HistoryLogItem {
+        val b = ByteArray(26)
+        fun put(at: Int, value: Long, n: Int) = repeat(n) { b[at + it] = (value shr (8 * it)).toByte() }
+        put(0, type.toLong(), 2); put(2, time, 4); put(6, seq, 4)
+        return HistoryLogItem(seq, SID, type, b, time, LocalDateTime.now())
     }
+
+    private fun <T> open(work: (SQLiteDatabase) -> T): T = SQLiteDatabase.openDatabase(HarmonicData.storeFile(context).path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING).use(work)
+    private fun sql(sql: String) = open { it.execSQL(sql) }
+    private fun one(sql: String): String? = open { db -> db.rawQuery(sql, null).use { c -> if (c.moveToNext()) c.getString(0) else null } }
 
     /** One pass of the sync, to the end of its pump history part. */
     private fun sync() {
@@ -215,112 +211,82 @@ class HarmonicDataHistoryReadyTest {
             assertTrue(HarmonicData.pumpHistoryReady)
 
             store(11..12)
-            fails = true
-            val held = CountDownLatch(1).also { holding = it }
-            fiveMinutes.complete(Unit)
-            assertTrue(reached.await(10, TimeUnit.SECONDS))
-            assertTrue("while the next sync runs", HarmonicData.pumpHistoryReady)
-            held.countDown()
-            val until = System.currentTimeMillis() + 5_000
-            while (HarmonicData.pumpHistoryReady && System.currentTimeMillis() < until) Thread.sleep(10)
-            assertFalse("once it failed", HarmonicData.pumpHistoryReady)
+            // Another holds the store, so the sync's write waits for it, and fails after some seconds.
+            open { db ->
+                db.beginTransactionNonExclusive()
+                fiveMinutes.complete(Unit)
+                Thread.sleep(500)
+                assertTrue("while the next sync runs", HarmonicData.pumpHistoryReady)
+                val until = System.currentTimeMillis() + 30_000
+                while (HarmonicData.pumpHistoryReady && System.currentTimeMillis() < until) Thread.sleep(10)
+                assertFalse("once it failed", HarmonicData.pumpHistoryReady)
+                db.endTransaction()
+            }
         } finally {
             unmockkStatic("kotlinx.coroutines.DelayKt")
         }
     }
 
+    /** A bolus and its three requests, as records 11 to 14, then the sync that stores it. */
+    private fun aBolus() {
+        runBlocking { listOf(64, 65, 66, 20).forEachIndexed { i, type -> repo.insert(record(11L + i, type, timeOf(11L + i))) } }
+        sync()
+        assertEquals("0", one("select food_insulin from bolus_events where seq_num = 14"))
+    }
+
+    /** As #170 left it. Nothing the pump sent since is about it, so only the repair can bring it back. */
+    private fun loseItsRequests() = sql("update bolus_events set food_insulin = null, pump_iob = null, bolus_options = null where seq_num = 14")
+    private fun hasItsRequests() = one("select food_insulin from bolus_events where seq_num = 14") != null
+    private fun changesFail(fail: Boolean) = sql(if (fail) "create trigger failing before update on bolus_events begin select raise(abort, 'made-up failure'); end" else "drop trigger failing")
+
     /** Issue #170: boluses that lost their carbs get them back once, when all of the pump's history could be read. */
     @Test
     fun bolusesAreRepairedOnceAndOnlyFromWholeHistory() {
-        runBlocking {
-            listOf(64, 65, 66, 20).forEachIndexed { i, type ->
-                val seq = 11L + i
-                repo.insert(HistoryLogItem(seq, SID, type, ByteArray(26).also { it[0] = type.toByte() }, timeOf(seq), LocalDateTime.now()))
-            }
-        }
         BadHistory.newProcess()
         java.io.File(bad.file.path + ".whole").delete()
+        aBolus()
+        loseItsRequests()
         sync()
-        assertEquals("history is not whole", 0, repairs)
+        assertFalse("history is not whole", hasItsRequests())
 
         fetch(14)
-        repairFails = true
+        changesFail(true)
         sync()
-        assertEquals(1, repairs)
-        repairFails = false
+        assertFalse(hasItsRequests())
+        changesFail(false)
         sync()
-        assertEquals("tried again after it failed", 2, repairs)
+        assertTrue("tried again after it failed", hasItsRequests())
+        loseItsRequests()
         sync()
-        assertEquals("done once", 2, repairs)
+        assertFalse("done once", hasItsRequests())
     }
 
-    /** Issue #323: boluses stored without settings get the profile's once: those of the pump's history, then the website's. */
+    /** Issue #323: boluses stored without settings get the profile's once, after the repair, those that came from the website too. */
     @Test
     fun pastBolusesGetTheirSettingsOnceAfterTheRepair() {
-        store(11..14, type = 20)
+        BadHistory.newProcess()
+        java.io.File(bad.file.path + ".whole").delete()
+        aBolus()
+        loseItsRequests()
+        // One of which the phone has no events, between two captures of the same profile.
+        sql("insert into bolus_events (seq_num, t, description, insulin, carbs, bolus_options) values (1, '2026-01-02 12:00:00', 'made up', 1.0, 10.0, 0)")
+        for (day in 1..3 step 2) sql("insert into profile_settings (captured_at, idp, active_idp, name, segments_json) values ('2026-01-0$day 12:00:00', 1, 1, 'made up', '[[0, 0.8, 50, 10.0, 110]]')")
+        fun settings() = one("select isf from bolus_events where seq_num = 1")
         fetch(14)
-        repairFails = true
+        changesFail(true)
         sync()
-        assertEquals("the repair is not done", emptyList<Boolean>(), fills)
-        repairFails = false
-        fillFails = true
+        assertEquals("the repair is not done", null, settings())
+        changesFail(false)
+        sql("create trigger unfilled before update of isf on bolus_events when new.seq_num = 1 begin select raise(abort, 'made-up failure'); end")
         sync()
-        assertEquals(listOf(false), fills)
-        fillFails = false
+        assertTrue(hasItsRequests())
+        assertEquals(null, settings())
+        sql("drop trigger unfilled")
         sync()
-        assertEquals("started over after it failed", listOf(false, false, true), fills)
+        assertEquals("started over after it failed", "50", settings()?.removeSuffix(".0"))
+        sql("delete from filled_settings")
+        sql("update bolus_events set isf = null, target_bg = null, carb_ratio = null where seq_num = 1")
         sync()
-        assertEquals("done once", listOf(false, false, true), fills)
-        runBlocking { HarmonicData.moveHistory(context, java.io.File("made-up")) }
-        sync()
-        assertEquals("again after the website's history is moved", listOf(false, false, true, false, true), fills)
-    }
-
-    @Implements(Python::class)
-    class FakePython {
-        @Implementation fun getModule(name: String): PyObject = pyObject()
-
-        companion object {
-            @JvmStatic @Implementation fun isStarted() = true
-            @JvmStatic @Implementation fun getInstance(): Python = ReflectionHelpers.callConstructor(Python::class.java)
-        }
-    }
-
-    /** Every module and every answer. */
-    @Implements(PyObject::class)
-    class FakePyObject {
-        @Implementation fun callAttr(name: String, vararg args: Any?): PyObject {
-            if (name == "record_pump_history") {
-                holding?.let { reached.countDown(); it.await() }
-                if (fails) error("made-up failure")
-            }
-            if (name == "repair_boluses") {
-                repairs++
-                if (repairFails) error("made-up failure")
-            }
-            if (name == "fill_boluses") {
-                fills += args[2] as Boolean
-                if (fillFails) error("made-up failure")
-            }
-            return pyObject()
-        }
-        @Implementation fun get(key: Any?): PyObject = pyObject()
-        @Implementation fun toBoolean() = true
-        @Implementation fun toInt() = 1
-        @Implementation override fun toString() = """{"cgm_readings": 1}"""
-    }
-
-    private companion object {
-        /** The engine's write of pump history waits for this, once [reached]. */
-        @Volatile var holding: CountDownLatch? = null
-        val reached = CountDownLatch(1)
-        @Volatile var fails = false
-        @Volatile var repairs = 0
-        @Volatile var repairFails = false
-        /** For each fill of past boluses, whether it was the website's. */
-        @Volatile var fills = emptyList<Boolean>()
-        @Volatile var fillFails = false
-
-        fun pyObject(): PyObject = ReflectionHelpers.callConstructor(PyObject::class.java, ClassParameter.from(Long::class.javaPrimitiveType, 1L))
+        assertEquals("done once", null, settings())
     }
 }

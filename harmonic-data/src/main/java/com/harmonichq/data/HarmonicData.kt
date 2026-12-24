@@ -3,10 +3,11 @@ package com.harmonichq.data
 import android.content.Context
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.ui.components.Tab
-import com.chaquo.python.PyObject
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.harmonichq.glucose.Glucose
+import com.harmonichq.data.store.LiveStore
+import com.harmonichq.data.store.StoreWriter
 import com.harmonichq.history.HistoryFile
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
@@ -26,8 +27,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 import java.time.Instant
@@ -37,20 +36,13 @@ import java.time.format.DateTimeFormatter
 
 /**
  * Harmonic's data on the phone: pump history and settings, Dexcom readings and logged carbs, in
- * the engine's own SQLite store ([storeFile]), written by the engine's own code.
+ * the SQLite store that the Python engine made ([storeFile]), which [StoreWriter] writes.
  *
- * The screens that compute with the engine read [storeFile] ([EngineDay], [EngineOverview], [EngineInsights]).
+ * The screens' answers are worked out from it ([EngineDay], [EngineOverview], [EngineInsights]).
  * Every write goes through one queue, so the store has one writer at a time, and each
  * write counts in [writes], which the screens follow to compute again.
  */
 object HarmonicData {
-    /** What one check printed, and whether it found nothing wrong. */
-    data class Report(val text: String, val ok: Boolean)
-
-    /** Where Connor puts the website's export for [moveHistory] and [compareWithWebsite]. */
-    fun exportFile(context: Context): File =
-        File(context.getExternalFilesDir(null), "harmonic-export.sqlite")
-
     /** The engine's store: Harmonic's `harmonic.sqlite`, in the app's private files. */
     fun storeFile(context: Context): File =
         File(context.applicationContext.filesDir, "harmonic/harmonic.sqlite").also { it.parentFile?.mkdirs() }
@@ -98,30 +90,12 @@ object HarmonicData {
     /** Whether Harmonic is on screen. The engine computes again after a write only while it is. */
     val onScreen: StateFlow<Boolean> = shown.asStateFlow()
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    private val gate = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-
-    /** Harmonic came on screen ([on] true) or left it, which stops the computation that is running. */
+    /** Harmonic came on screen ([on] true) or left it: no computation starts while it is away. */
     fun onScreen(on: Boolean) {
         shown.value = on
         Turns.open = tab.takeIf { on }
-        if (!on) admit()
-        // Python may be busy, so it is told off the main thread, and the next piece starts after.
-        gate.launch {
-            if (Python.isStarted()) allow(Python.getInstance())
-            admit()
-        }
+        Turns.shown = on
     }
-
-    /** The engine's pieces run while Harmonic is on screen, as it is at this moment. */
-    private fun admit() = synchronized(gate) { Turns.shown = shown.value }
-
-    /** One at a time, each with the value of its moment, so the last one says what is true. */
-    private fun allow(python: Python) = synchronized(allowing) {
-        python.getModule("harmonic_data.stopping").callAttr("allow", shown.value)
-    }
-
-    private val allowing = Any()
 
     private var tab: Tab? = null
 
@@ -202,8 +176,7 @@ object HarmonicData {
     /** Log carbs eaten without a bolus at [timeMs]; returns the entry's id in the carb log. */
     suspend fun logCarbs(context: Context, timeMs: Long, grams: Double, note: String? = null): Long =
         withContext(writer) {
-            feed(context) { it.callAttr("log_carbs", storeFile(context).path, pumpZone(), wallClock(timeMs), grams, note, timeMs / 1000, zones(context)) }
-                .toLong().also { wroteCarbs() }
+            write(context) { it.logCarbs(wallClock(timeMs), grams, note, timeMs / 1000, zones(context), now()) }.also { wroteCarbs() }
         }
 
     /** Carbs logged on the watch as the request [id]. */
@@ -212,8 +185,8 @@ object HarmonicData {
     /** Logs those of [all] the watch's carbs that never were, each at its own time: all of them, or none if it throws. One corrected or taken out since is left as it is. */
     suspend fun logWatchCarbs(context: Context, all: List<WatchCarbs>) {
         withContext(writer) {
-            val entries = JSONArray(all.map { JSONArray(listOf(it.id, wallClock(it.timeMs), it.grams, it.timeMs / 1000)) })
-            val new = feed(context) { it.callAttr("log_watch_carbs", storeFile(context).path, pumpZone(), entries.toString(), zones(context)) }.toInt()
+            val entries = all.map { StoreWriter.WatchCarbs(it.id, wallClock(it.timeMs), it.grams.toDouble(), it.timeMs / 1000) }
+            val new = write(context) { it.logWatchCarbs(entries, zones(context), now()) }
             if (new > 0) wroteCarbs()
         }
     }
@@ -230,7 +203,7 @@ object HarmonicData {
     /** Corrects [entry] of the carb log to [grams]. Throws when it is not there. */
     suspend fun changeCarbs(context: Context, entry: Long, grams: Double) {
         withContext(writer) {
-            check(feed(context) { it.callAttr("change_carbs", storeFile(context).path, entry, grams) }.toInt() == 1) { "no carb entry $entry" }
+            check(write(context) { it.changeCarbs(entry, grams) }) { "no carb entry $entry" }
             wroteCarbs()
         }
     }
@@ -238,92 +211,50 @@ object HarmonicData {
     /** Takes [entry] out of the carb log again. */
     suspend fun takeOutCarbs(context: Context, entry: Long) {
         withContext(writer) {
-            feed(context) { it.callAttr("take_out_carbs", storeFile(context).path, entry) }
+            write(context) { it.takeOutCarbs(entry) }
             wroteCarbs()
         }
     }
 
     /**
      * Records his [answer] (the engine's word: carbs, no, false-low, not-sure) to the
-     * [detector]'s prompt at [anchorT], the pump's wall clock ("YYYY-MM-DD HH:MM:SS"),
-     * through the server's own route; a carbs answer logs [grams] at that time.
+     * [detector]'s prompt at [anchorT], the pump's wall clock ("YYYY-MM-DD HH:MM:SS"); a carbs answer logs [grams] at that time.
      */
     suspend fun answerPrompt(context: Context, detector: String, anchorT: String, answer: String, grams: Int?) {
         withContext(writer) {
-            ProcessorTime.feeding { server(context).callAttr("answer_prompt", storeFile(context).path, detector, anchorT, answer, grams) }
+            write(context) { it.answer(detector, anchorT, answer, grams?.toDouble(), now()) }
             wroteCarbs()
         }
     }
 
-    /**
-     * Brings the watched changes of settings up to date, before Insights is worked out (`harmonic_data/server.py`). It
-     * writes, so it runs on the writer.
-     */
+    /** Brings the watched changes of settings up to date, before Insights is worked out. It writes, so it runs on the writer. */
     internal suspend fun followChanges(context: Context) {
-        withContext(writer) { Engine.onScreenOrNull { server(context).callAttr("follow", storeFile(context).path) } }
+        withContext(writer) { Engine.onScreen { write(context, timed = false) { it.lookAtChanges(now()) } } }
     }
 
-    /** What Insights is worked out from: the finished days, and what was decided about its suggestions. */
-    internal fun insightsState(context: Context): String = server(context).callAttr("state", storeFile(context).path).toString()
-
-    /** One of Insights' writes ([write]: snooze, restore, done, end_trial) through the server's own route. */
-    internal suspend fun followUp(context: Context, write: String, vararg args: String) {
+    /** One of his decisions on Insights, written by [decision] at the time it is given. It throws where the history refuses it. */
+    internal suspend fun decide(context: Context, decision: (StoreWriter, LocalDateTime) -> Unit) {
         withContext(writer) {
-            ProcessorTime.feeding { server(context).callAttr(write, storeFile(context).path, *args) }
+            write(context) { decision(it, now()) }
             wrote()
         }
     }
-
-    /**
-     * Copy the website's history from [export] into the store, then check per table
-     * that every website row is on the phone and none is doubled.
-     */
-    suspend fun moveHistory(context: Context, export: File): Report = withContext(writer) {
-        val move = engine(context, "move")
-        // The website's boluses can need theirs ([fillBoluses]). First: were the app to stop in the move, they still get them.
-        prefs(context).edit().remove(BOLUSES_FILLED).commit()
-        report(move.callAttr("move_history", storeFile(context).path, export.path)).also { report ->
-            wrote()
-            // ControlX2's fetcher reaches back to the export's newest record ([historyWantedFrom]).
-            move.callAttr("newest_seq", export.path)?.toLong()
-                ?.takeIf { report.ok && it > prefs(context).getLong(MOVED_THROUGH_SEQ, -1) }
-                ?.let { prefs(context).edit().putLong(MOVED_THROUGH_SEQ, it).apply() }
-        }
-    }
-
-    /** The phone's own pump history against the website's, key by key. Writes nothing. */
-    suspend fun compareWithWebsite(context: Context, export: File, historyLogRepo: HistoryLogRepo): Report =
-        withContext(writer) {
-            val sid = prefs(context).getInt("pumpSid", -1)
-            val items = if (sid < 0) emptyList()
-            else historyLogRepo.getItemsForTypesSince(sid, PumpEvents.TYPE_IDS, 0).first()
-            report(engine(context, "move").callAttr(
-                // The website's history is on the pump's own clock, so the phone's is compared as the pump gave it.
-                "compare_with_website", export.path, pumpZone(), records(items, PumpClock.unmeasured(ZoneId.of(pumpZone()))),
-                storeFile(context).parentFile!!.path))
-        }
 
     private suspend fun syncPumpHistory(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
         val prefs = prefs(context)
         val sync = PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.TYPE_IDS)) { window ->
-            val written = feed(context) { it.callAttr("record_pump_history", storeFile(context).path, pumpZone(), records(window, pumpClock(context), withMoments = true), zones(context), SentBoluses.json(context)) }
-            Timber.i("HarmonicData: pump history %s", written)
-            val rows = JSONObject(written.toString())
-            if (rows.keys().asSequence().sumOf { rows.getInt(it) } > 0) wrote()
+            val rows = write(context) { it.pumpHistory(records(window, pumpClock(context)), zones(context), SentBoluses.read(context)) }.rows
+            Timber.i("HarmonicData: pump history, %d rows", rows)
+            if (rows > 0) wrote()
         }
         val through = prefs.getLong(PUMP_ADDED_THROUGH, 0)
         prefs.edit().putLong(PUMP_ADDED_THROUGH, sync.pass(through)).apply()
-        // The gap since the website's export is filled once ControlX2 holds its first record.
-        val wanted = prefs.getLong(MOVED_THROUGH_SEQ, -1)
-        if (wanted >= 0 && (repo.getOldest(pumpSid).first()?.seqId ?: Long.MAX_VALUE) <= wanted + 1) {
-            prefs.edit().remove(MOVED_THROUGH_SEQ).apply()
-        }
     }
 
     /** Once: boluses that lost their carbs and settings (#170) get them back from ControlX2's history log. */
     private suspend fun repairBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) =
         onceOverBoluses(context, repo, pumpSid, BOLUSES_REPAIRED) { records ->
-            feed(context) { it.callAttr("repair_boluses", storeFile(context).path, pumpZone(), records) }.toInt()
+            write(context) { it.repairBoluses(records) }.rows
         }
 
     /**
@@ -333,8 +264,8 @@ object HarmonicData {
      */
     private suspend fun fillBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int) {
         if (!prefs(context).getBoolean(BOLUSES_REPAIRED, false)) return
-        fun fill(records: String, others: Boolean) = feed(context) { it.callAttr("fill_boluses", storeFile(context).path, records, others, SentBoluses.json(context)) }.toInt()
-        onceOverBoluses(context, repo, pumpSid, BOLUSES_FILLED, last = { fill("[]", others = true) }) { fill(it, others = false) }
+        fun fill(records: List<Map<String, Any?>>, others: Boolean) = write(context) { it.fillBoluses(records, SentBoluses.read(context), others) }.rows
+        onceOverBoluses(context, repo, pumpSid, BOLUSES_FILLED, last = { fill(emptyList(), others = true) }) { fill(it, others = false) }
     }
 
     /**
@@ -342,14 +273,14 @@ object HarmonicData {
      * how many stored boluses they changed. It waits for [pumpHistoryReady], so a log that could not be opened does
      * not count as done. Stopped halfway, it starts over.
      */
-    private suspend fun onceOverBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int, done: String, last: () -> Int = { 0 }, change: (String) -> Int) {
+    private suspend fun onceOverBoluses(context: Context, repo: HistoryLogRepo, pumpSid: Int, done: String, last: () -> Int = { 0 }, change: (List<Map<String, Any?>>) -> Int) {
         val prefs = prefs(context)
         if (prefs.getBoolean(done, false) || !pumpHistoryReady) return
         fun count(changed: Int) {
             Timber.i("HarmonicData: %s, %s boluses", done, changed)
             if (changed > 0) wrote()
         }
-        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window -> count(change(records(window, pumpClock(context), withMoments = true))) }.pass(0)
+        PumpHistorySync(historyLog(repo, pumpSid, PumpEvents.BOLUS_TYPE_IDS)) { window -> count(change(records(window, pumpClock(context)))) }.pass(0)
         // Still so: the log could have been lost while it was read.
         if (!pumpHistoryReady) return
         count(last())
@@ -374,8 +305,8 @@ object HarmonicData {
             newestChange = { repo.getLatestForTypesBefore(pumpSid, SettingsCapture.CHANGE_TYPE_IDS, Long.MAX_VALUE).first()?.seqId },
             read = readSettings,
             write = { details ->
-                val rows = feed(context) { it.callAttr("record_settings", storeFile(context).path, pumpZone(), details) }
-                Timber.i("HarmonicData: pump settings, %s profiles", rows)
+                val rows = write(context) { it.settings(details, now()) }.rows
+                Timber.i("HarmonicData: pump settings, %d rows", rows)
                 wrote()
             },
         )
@@ -385,21 +316,14 @@ object HarmonicData {
         }
     }
 
-    /**
-     * The oldest pump record Harmonic's store lacks that ControlX2's history fetcher should fetch, or
-     * null when it needs none: the first after the website's export, until ControlX2 holds it.
-     */
-    fun historyWantedFrom(context: Context): Long? =
-        prefs(context).getLong(MOVED_THROUGH_SEQ, -1).takeIf { it >= 0 }?.plus(1)
-
     private fun syncGlucose(context: Context) {
         val prefs = prefs(context)
         if (!prefs.getBoolean(DEXCOM_APART, false)) forgetDexcomReadings(context)
         val markPrefs = markPrefs(context)
         val (readings, nextMark) = Glucose.after(context, markPrefs.getLong(GLUCOSE_MARK, 0))
         if (readings.isNotEmpty()) {
-            val json = JSONArray(readings.map { JSONObject().put("t", wallClock(it.timeMs)).put("mgdl", it.mgdl ?: JSONObject.NULL).put("moment", it.timeMs / 1000) })
-            if (feed(context) { it.callAttr("record_glucose", storeFile(context).path, pumpZone(), json.toString(), zones(context)) }.toInt() > 0) wrote()
+            val given = readings.map { StoreWriter.PhoneReading(wallClock(it.timeMs), it.mgdl, it.timeMs / 1000) }
+            if (write(context) { it.glucose(given, zones(context)) }.rows > 0) wrote()
         }
         // Also with nothing to hand over: a mark past every reading starts over while the phone's store is still empty.
         markPrefs.edit().putLong(GLUCOSE_MARK, nextMark).apply()
@@ -411,24 +335,23 @@ object HarmonicData {
      * one is left out where the pump has the same reading. The pump's own are never taken out (#194).
      */
     private fun forgetDexcomReadings(context: Context) {
-        val times = JSONArray(Glucose.feed(context).since(0).map { wallClock(it.timeMs) })
-        val forgotten = feed(context) { it.callAttr("forget_glucose", storeFile(context).path, times.toString()) }
-        Timber.i("HarmonicData: forgot %s Dexcom readings stored beside the pump's", forgotten)
-        if (forgotten.toInt() > 0) wrote()
+        val times = Glucose.feed(context).since(0).map { wallClock(it.timeMs) }
+        val forgotten = write(context) { it.forgetGlucose(times) }.rows
+        Timber.i("HarmonicData: forgot %d Dexcom readings stored beside the pump's", forgotten)
+        if (forgotten > 0) wrote()
         markPrefs(context).edit().remove(GLUCOSE_MARK).apply() // first: were the app to stop between the two, this runs again
         prefs(context).edit().putBoolean(DEXCOM_APART, true).apply()
     }
 
-    /** [items] as the engine reads them. [withMoments], each also has when it was, for Day (`lived.py`, #181) and to know a bolus the phone sent (#330). */
-    private fun records(items: List<HistoryLogItem>, clock: PumpClock, withMoments: Boolean = false): String {
+    /** [items] as the writer reads them, each with when it was, for Day (#181) and to know a bolus the phone sent (#330). */
+    private fun records(items: List<HistoryLogItem>, clock: PumpClock): List<Map<String, Any?>> {
         val logs = items.map { it.parse() }
-        val moments = if (withMoments) PumpEvents.moments(logs, clock, Instant.now()) else emptyMap()
-        return JSONArray(logs.mapNotNull { log -> PumpEvents.record(log, clock)?.let { JSONObject(it + moments[log].orEmpty()) } }).toString()
+        val moments = PumpEvents.moments(logs, clock, Instant.now())
+        return logs.mapNotNull { log -> PumpEvents.record(log, clock)?.let { it + moments[log].orEmpty() } }
     }
 
-    /** The phone's offsets from UTC (`[[since, seconds], ...]`, the last as of now), which Python cannot look up. */
-    private fun zones(context: Context): String =
-        JSONArray(pumpClock(context).phoneZones(Instant.now()).map { (since, offset) -> JSONArray(listOf(since.epochSecond, offset.totalSeconds)) }).toString()
+    /** The phone's offsets from UTC, each with since when, the last as of now. */
+    private fun zones(context: Context) = pumpClock(context).phoneZones(Instant.now())
 
     internal fun wrote() = written.update { it + 1 }
 
@@ -437,58 +360,50 @@ object HarmonicData {
         carbsWritten.update { it + 1 }
     }
 
-    /**
-     * A phone time as the store keeps times: the wall clock in [pumpZone]. Python on Android has
-     * no zone data, so the engine is only ever handed wall-clock times.
-     */
+    /** A phone time as the store keeps times: the wall clock in [pumpZone]. */
     private fun wallClock(epochMs: Long): String =
         LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.of(pumpZone())).format(WALL_CLOCK)
 
     private val WALL_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
-    private fun report(result: PyObject) =
-        Report(result.callAttr("text").toString(), result["ok"]!!.toBoolean())
+    /** The wall clock in [pumpZone] now. */
+    private fun now(): LocalDateTime = LocalDateTime.now(ZoneId.of(pumpZone()))
 
-    /** One of the engine's writes to the store (`harmonic_data/feed.py`). */
-    private fun <T> feed(context: Context, write: (PyObject) -> T): T = ProcessorTime.feeding { write(engine(context, "feed")) }
-
-    /** Its answers saved by another version of the engine are gone before it is asked anything. */
-    private fun server(context: Context): PyObject {
-        Engine.forgetOtherEngines(context)
-        return engine(context, "server")
+    /** One write to the store, on the writer. [timed]: its processor time counts as the feed's. */
+    private fun <T> write(context: Context, timed: Boolean = true, work: (StoreWriter) -> T): T {
+        fun write() = LiveStore.write(context, finishedDays(context)::wrote, work)
+        return if (timed) ProcessorTime.feeding(::write) else write()
     }
 
-    /**
-     * A module of `harmonic_data` that loads the engine's with it. One loads at a time: the engine's import each other,
-     * and when two threads loaded them from two ends, each held what the other waited for and one failed.
-     */
-    internal fun engine(context: Context, module: String): PyObject = synchronized(loading) { python(context).getModule("harmonic_data.$module") }
+    @Volatile private var finishedDays: FinishedDays? = null
 
-    private val loading = Any()
+    /** One for the process: the writer tells it what it changed, and Insights asks it. */
+    @Synchronized
+    internal fun finishedDays(context: Context): FinishedDays = finishedDays ?: FinishedDays(keptAnswers(context)).also { finishedDays = it }
+
+    /** The last answers, in the app's cache. */
+    internal fun keptAnswers(context: Context) = KeptAnswers(File(context.applicationContext.cacheDir, "harmonic-answers"))
 
     /**
-     * The engine's Python. When it cannot load (its native libraries are missing, as in a JVM
+     * The engine's Python, which only hands the store over ([LiveStore]). When it cannot load (its native libraries are missing, as in a JVM
      * test), this throws an ordinary [IllegalStateException], which every caller already logs
-     * and survives, so Harmonic runs on without the engine's answers instead of crashing.
+     * and survives, so Harmonic runs on without the store instead of crashing.
      */
     @Synchronized
     internal fun python(context: Context): Python {
-        // Synchronized: the screens' answers, the writer and the sync each reach here on their
-        // own threads, and two that both found Python not started both started it (S22).
+        // Synchronized: the screens' reads and the writer each reach here on their own threads, and two that both found Python not started both started it (S22).
         if (!Python.isStarted()) {
             try {
                 Python.start(AndroidPlatform(context.applicationContext))
             } catch (e: LinkageError) {
                 throw IllegalStateException("Harmonic's engine could not load", e)
             }
-            allow(Python.getInstance())
         }
         return Python.getInstance()
     }
 
     /** ControlX2's history log is written to the store through the time this record was stored (epoch ms). */
     private const val PUMP_ADDED_THROUGH = "pumpAddedThroughMs"
-    private const val MOVED_THROUGH_SEQ = "movedThroughSeq"
     private const val DEXCOM_APART = "dexcomApart"
     private const val BOLUSES_REPAIRED = "bolusesRepaired"
     private const val BOLUSES_FILLED = "bolusesFilledWithParts" // "bolusesFilled" was without them (#330)
@@ -497,7 +412,7 @@ object HarmonicData {
     private const val GLUCOSE_MARK = "glucoseMark"
     private const val PUMP_CLOCK = "pumpClock"
 
-    private fun prefs(context: Context) =
+    internal fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE)
 
     /**

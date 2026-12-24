@@ -35,7 +35,7 @@ class HistoryLogFetcherGapTest {
     private fun stored(range: LongRange) = repo.getAllIds(sid, range.first, range.last).toSet()
 
     /** The pump holds [first]..[last]; returns when the fetcher is done. */
-    private fun connect(first: Long, last: Long, fetchFrom: Long? = null) = runBlocking {
+    private fun connect(first: Long, last: Long) = runBlocking {
         lateinit var fetcher: HistoryLogFetcher
         fetcher = HistoryLogFetcher(
             historyLogRepo = repo,
@@ -49,7 +49,6 @@ class HistoryLogFetcherGapTest {
             requestDelayMs = 0,
             pollIntervalMs = 1,
             fetchGroupTimeoutMs = 1000,
-            fetchFrom = { fetchFrom },
         )
         val scope = CoroutineScope(Dispatchers.Default + Job())
         fetcher.onStatusResponse(HistoryLogStatusResponse(last - first + 1, first, last), scope)
@@ -72,13 +71,5 @@ class HistoryLogFetcherGapTest {
         store(9201L..10000L)
         connect(first = 1, last = 10000)
         assertEquals((1L..10000L).toSet(), stored(1L..10000L))
-    }
-
-    @Test
-    fun recordsAnotherReaderLacksAreFetchedBackToItsOldest() {
-        // A fresh install holds the last 5,000; Harmonic's store ends at 2,000, the website's export.
-        store(5001L..10000L)
-        connect(first = 1, last = 10000, fetchFrom = 2001)
-        assertEquals((2001L..10000L).toSet(), stored(1L..10000L))
     }
 }

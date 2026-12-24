@@ -1,14 +1,13 @@
 package com.harmonichq.data
 
 import android.content.Context
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
 
 /**
  * What the phone wrote down of each bolus as it was sent, for its food and correction parts, which the
  * pump's record lacks (#330): the panel's or the watch's quote and a suggestion's size from [SuggestionRecord], and what
- * [PreBolusRecord] took off the food for a pre-bolus. The engine's side of it is `parts.py`.
+ * [PreBolusRecord] took off the food for a pre-bolus. The history's side of it is [BolusParts][com.harmonichq.data.store.BolusParts].
  */
 internal object SentBoluses {
     /**
@@ -18,17 +17,11 @@ internal object SentBoluses {
      */
     data class Sent(val t: Long, val hundredths: Int, val carbs: Int, val worked: Int? = null, val forCarbs: Int? = null, val taken: Int? = null)
 
-    /** Every bolus written down, as `parts.py` reads them. */
-    fun json(context: Context): String {
+    /** Every bolus written down. */
+    fun read(context: Context): List<Sent> {
         val file = SuggestionRecord.file(context)
-        return json(of(if (file.exists()) file.readLines() else emptyList(), PreBolusRecord.read(context)))
+        return of(if (file.exists()) file.readLines() else emptyList(), PreBolusRecord.read(context))
     }
-
-    fun json(sent: List<Sent>) =
-        JSONArray(sent.map {
-            JSONObject().put("t", it.t).put("hundredths", it.hundredths).put("carbs", it.carbs)
-                .put("worked", it.worked ?: JSONObject.NULL).put("forCarbs", it.forCarbs ?: JSONObject.NULL).put("taken", it.taken ?: JSONObject.NULL)
-        }).toString()
 
     /** From the suggestions' record's [lines] and the pre-boluses' [preBoluses]. */
     fun of(lines: List<String>, preBoluses: List<PreBolusRecord.Line>): List<Sent> {

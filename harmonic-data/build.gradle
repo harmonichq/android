@@ -1,5 +1,5 @@
-// Harmonic's data on the phone (issue #11): the engine's own SQLite store,
-// written by the engine's own Python through Chaquopy. See docs/adr/adr-11-phone-data.md.
+// Harmonic's data on the phone (issue #11): the SQLite store that the engine's Python made and, through
+// Chaquopy, hands over once (#230). Kotlin writes it. See docs/adr/adr-11-phone-data.md.
 plugins {
     id 'com.android.library'
     id 'com.chaquo.python'
@@ -15,17 +15,11 @@ android {
         minSdk 26
         targetSdk 35
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-        // Saved answers from another engine version are set aside (Engine.kt).
-        buildConfigField 'String', 'HARMONIC_ENGINE_REF', "\"${harmonicEngine.ref}\""
         ndk {
             // 64-bit ARM is the S22; x86_64 is an Intel emulator. Python 3.12 and
             // later ship for 64-bit ABIs only.
             abiFilters 'arm64-v8a', 'x86_64'
         }
-    }
-
-    buildFeatures {
-        buildConfig true
     }
 
     compileOptions {
@@ -34,6 +28,16 @@ android {
     }
 
     testOptions {
+        // The headless emulator of mobile's smoke test (docs/smoke-test.md), for the writer's test on Android itself.
+        managedDevices {
+            localDevices {
+                create('phone') {
+                    device = 'Pixel 6'
+                    apiLevel = 34
+                    systemImageSource = 'google-atd'
+                }
+            }
+        }
         unitTests {
             includeAndroidResources = true
             all {
@@ -83,13 +87,17 @@ def testStore = tasks.register('testStore', Exec) {
 
 // The device tests run the engine on a copy of the test store.
 android.sourceSets.androidTest.assets.srcDir(testStoreDir.get().asFile)
+// Kotlin's writer beside what Python wrote, on this Mac and on Android itself.
+android.sourceSets.androidTest.assets.srcDir(layout.buildDirectory.dir('feed-stories').get().asFile)
+android.sourceSets.test.kotlin.srcDir('src/stories/java')
+android.sourceSets.androidTest.kotlin.srcDir('src/stories/java')
 
 tasks.configureEach { task ->
     if ((task.name.contains('Python') || task.name.contains('AndroidTestAssets'))
             && task.name != 'fetchHarmonicEngine' && task.name != 'testPython') {
         task.dependsOn 'fetchHarmonicEngine'
     }
-    if (task.name.contains('AndroidTestAssets')) task.dependsOn 'testStore'
+    if (task.name.contains('AndroidTestAssets')) task.dependsOn 'testStore', 'feedStories'
 }
 
 // Twelve days of made-up history at a real one's volume, for mobile's tests of the store's reads.
@@ -144,7 +152,7 @@ def testPython = tasks.register('testPython', Exec) {
     inputs.dir(savedAnswers)
     environment 'HARMONIC_SAVED_ANSWERS', savedAnswers.path
     commandLine providers.gradleProperty('harmonic.testPython').getOrElse('python3'),
-            '-m', 'unittest', '-v', 'test_harmonic_data', 'test_engine_runs_once', 'test_saved_answers'
+            '-m', 'unittest', '-v', 'test_harmonic_data', 'test_handover', 'test_engine_runs_once', 'test_saved_answers'
     doLast { marker.get().asFile.text = 'ok\n' }
 }
 

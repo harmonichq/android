@@ -21,13 +21,11 @@ import java.util.zip.GZIPOutputStream
 import com.harmonichq.analysis.rows.Rows as StoredRows
 
 /**
- * The answers that Kotlin works out (`harmonic-analysis`) of the store that [open] opens ([StoreReads]), which take over
- * from the Python engine's one by one (`docs/design/native-engine.md`). The last of each is in [kept].
+ * The answers that Kotlin works out (`harmonic-analysis`) of the store that [open] opens ([StoreReads]). The last of each is in [kept].
  */
-internal class Analysis(private val open: () -> OpenStore, private val kept: KeptAnswers) {
+internal class Analysis(private val open: () -> OpenStore, private val kept: KeptAnswers, private val finished: FinishedDays) {
     /** An answer as JSON, null where there is none, and whether it is for the store as it is now. */
     class Reply(val text: String?, val current: Boolean) {
-        /** As `harmonic_data` replies. */
         override fun toString() = """{"answer": $text, "current": $current}"""
     }
 
@@ -47,10 +45,13 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
     private fun asItIsNow(compute: (StoredRows) -> Map<String, Any?>): String = open().use { json(compute(StoredRows(it::rows)), compact = true) }
 
     /**
-     * Everything Insights shows. [state] is the finished days and what was decided about its cards, and the answer
-     * holds while that stays the same. With [saved] it is the last one, if any, and nothing is worked out.
+     * Everything Insights shows. The answer holds while the finished days ([FinishedDays]) and what was decided about its cards
+     * stay the same. With [saved] it is the last one, if any, and nothing is worked out.
      */
-    fun insights(state: String, saved: Boolean): Reply = open().use { store -> whileTheSame("insights", "$INSIGHTS $state", saved) { json(insightsShown(StoredRows(store::rows)), compact = true) } }
+    fun insights(saved: Boolean): Reply = open().use { store ->
+        val rows = StoredRows(store::rows)
+        whileTheSame("insights", "$INSIGHTS ${finished.state(rows)}", saved) { json(insightsShown(rows), compact = true) }
+    }
 
     /** The last answer for Insights stays to be shown, as older, until it is worked out again. */
     fun outdateInsights() {

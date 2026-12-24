@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogTable
+import com.jwoglom.controlx2.db.historylog.itemLruCache
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.io.File
 import java.io.RandomAccessFile
@@ -86,6 +87,7 @@ class BadHistory(context: Context) {
             (HistoryFile::class.java.getDeclaredField("current").apply { isAccessible = true }.get(HistoryFile) as MutableStateFlow<HistoryFile.State>)
                 .value = HistoryFile.State.NotOpened
             HistoryFile::class.java.getDeclaredField("inVain").apply { isAccessible = true }.setInt(HistoryFile, 0)
+            itemLruCache.evictAll()
         }
     }
 }

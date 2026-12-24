@@ -16,6 +16,7 @@ internal class CapturedSettings(private val store: StoreFile) {
     /** Stores the settings in [details], the shape `PumpSettingsDetails` gives, at [now] or just after the last ones; returns how many rows. */
     fun write(details: String, now: LocalDateTime): Int {
         val settings = JSONObject(details)
+        val last = last()
         val at = store.stamp(now)
         val profiles = settings.getJSONObject("profiles")
         val sleep = json(sleep(settings.getJSONObject("controlIqSettings")), compact = false)
@@ -35,8 +36,13 @@ internal class CapturedSettings(private val store: StoreFile) {
             ))
         }
         if (all.length() > 0) store.advanceRevision()
+        if (last() != last) store.past = true
         return all.length()
     }
+
+    /** The last capture without its time: they are taken every hour, nearly always unchanged. */
+    private fun last() = store.rows("SELECT idp, active_idp, name, dia_min, carb_entry, max_bolus, segments_json, control_iq_json " +
+        "FROM profile_settings WHERE captured_at = (SELECT max(captured_at) FROM profile_settings) ORDER BY idp")
 
     private fun segments(profile: JSONObject): List<List<Any>> = profile.getJSONArray("timeDependentSegments").let { all -> List(all.length(), all::getJSONObject) }
         // The pump fills up a profile with empty ones.
@@ -63,6 +69,7 @@ internal class CapturedSettings(private val store: StoreFile) {
         val after = changes()
         forget(before.keys.filterTo(HashSet()) { before[it] != after[it] })
         store.advanceRevision()
+        store.past = true
         return changed
     }
 

@@ -45,7 +45,7 @@ Every call goes through `harmonic-data`. The analysis runs only while the app is
 | `log_watch_carbs` | Carbs from the watch, once each | Watch |
 | `repair_boluses`, `fill_boluses`, `forget_glucose` | One-time repairs of older rows | Nothing on screen |
 
-**Other calls.** `stopping.allow` lets the app stop a long calculation. `move.py` copies in the website's history, for one tool that is started over adb (`MoveHistoryActivity`). `harmonic-engine-bench` is a separate test app.
+**Other calls.** `stopping.allow` lets the app stop a long calculation. `move.py` copied in the website's history, for one tool that was started over adb (`MoveHistoryActivity`). `harmonic-engine-bench` is a separate test app.
 
 **What reaches a dose or a suggestion.** Suggested boluses, Carbs needed, carbs on board and the watch never read an analysis answer. They do read rows that Python wrote: boluses, basal, carbs and profiles, through `AdvisorHistory` and `SuggestionHistory`. Tuning rounds read carb entries and the profile the same way. The feed is therefore the part of this port that can reach a suggestion. Insights' own suggestions reach the pump only when Connor programs them by hand.
 
@@ -58,7 +58,7 @@ These were found by tracing which lines run for every call above, on made-up his
 * **Research tools:** backtest, replay, pattern sweep, admission.
 * **Unused answers:** the scenarios list, the outcomes trend page, single-event evidence, the consolidated profile, and the wording the phone replaces with its own. Of a before-and-after comparison, only its figures, verdicts and curves are read; its reasons, its lists of meals and nights, and the second curve by the clock are not worked out.
 * **Python-only machinery:** the FastAPI stand-in, the derived-answers file, `shared_reads.py`, `fast_scans.py` and `stopping.py`. Kotlin reads the rows once and stops with its coroutine.
-* **The website import** (`move.py`, `MoveHistoryActivity`). It is not on any screen. After it goes, a website export can no longer be loaded into the app.
+* **The website import** (`move.py`, `MoveHistoryActivity`). It was not on any screen, and its Kotlin went with piece 21. A website export can no longer be loaded into the app.
 
 No screen loses anything.
 
@@ -78,7 +78,7 @@ No screen loses anything.
 
 ## 4. The history database
 
-**Today.** The engine's `Store` creates `harmonic.sqlite`, changes its schema and writes every row, all from Python. The app's Python adds seven small tables beside the engine's. Kotlin only reads, and through Python (`StoreReads`). Calculated answers sit in separate files and can be thrown away. There is no cloud backup ([ADR 187](../adr/adr-187-backup.md)), so carbs, answers and decisions entered on the phone exist nowhere else.
+**Before the switch.** The engine's `Store` created `harmonic.sqlite`, changed its schema and wrote every row, all from Python. The app's Python added seven small tables beside the engine's. Kotlin only read, and through Python (`StoreReads`). Calculated answers sit in separate files and can be thrown away. There is no cloud backup ([ADR 187](../adr/adr-187-backup.md)), so carbs, answers and decisions entered on the phone exist nowhere else.
 
 **The problem piece 1 fixed.** Python carries its own SQLite, and Android has another. The app read the live store through Android's in six places while Python wrote it. Two copies of SQLite in one app do not see each other's locks:
 
@@ -91,16 +91,17 @@ The loop is far busier than the app is. Nothing shows that any of this has happe
 **How the history carries over:**
 
 1. The file, its tables, its columns and its version number (393) do not change. Kotlin takes over the same file.
-2. Until the writer switch, Kotlin never opens the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite. They wait a little while an analysis runs: on an emulator, with ten months of made-up history, a suggestion's read took 8 ms alone, and 88 ms (at most 263 ms) beside an analysis. Readings are five minutes apart, so this does not matter. A suggestion's read that takes over ten seconds counts as failed. The new analysis reads the same way, and only the days that an answer is about. A piece that needs the whole history measures that read first.
+2. Until the writer switch, Kotlin never opened the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite. They waited a little while an analysis runs: on an emulator, with ten months of made-up history, a suggestion's read took 8 ms alone, and 88 ms (at most 263 ms) beside an analysis. Readings are five minutes apart, so this did not matter. A suggestion's read that takes over ten seconds counts as failed.
 3. Kotlin keeps its calculated answers in a new file. The previous build does not see it.
-4. At the writer switch, the app copies the store once before Kotlin's first write, checks the copy, and keeps it.
-5. The switch passes only if the previous build's Python opens a store that Kotlin has written to, gives the same answers, and goes on writing to it.
+4. The app copies the store once before Kotlin's first write, checks the copy, and keeps it.
+5. The previous build's Python opens a store that Kotlin has written to, gives the same answers, and goes on writing to it.
 6. Kotlin opens the store with write-ahead logging on, without Android's extra table, and with an error handler that never deletes. Room is not used, because it checks for a schema of its own.
 
-**Two things are left for the switch (piece 21).**
+**How the switch works (piece 21).** `LiveStore` is the only place that opens the live history. At the first write after the update, Python brings the history up to date, copies it and checks the copy (`handover.py`). Then the file is Android's for good, and Python does nothing more. Until that has worked, Kotlin writes nothing and the app reads through Python as before. The next write tries again. The details are in [ADR 11](../adr/adr-11-phone-data.md), under 2026-12-24.
 
-* **A run on Android itself.** The tests of Kotlin's writers use Android's own database code with SQLite from the Mac. Before the switch, run every write and the reopening by Python on an Android 14 emulator. Android 8, the oldest version the app installs on, is not tested: the app is only for Connor, whose phone runs a recent Android.
-* **A history from an older version.** Kotlin's writer refuses one. It can come from a backup or a phone transfer, or from an app that skipped updates. Python can still bring it up to date until piece 22, so the switch has Python open the history once before it is copied. After piece 22, such a history must first be opened by the last build that carries Python, and the app must say so instead of showing an empty history.
+* **Run on Android itself.** The other tests of Kotlin's writers use Android's own database code with SQLite from the Mac. `StoreWriterDeviceTest` runs every write on an Android 14 emulator, has the app's Python open what Kotlin wrote and go on, and hands an older history over: `./gradlew :harmonic-data:phoneDebugAndroidTest`. Android 8, the oldest version the app installs on, is not tested: the app is only for Connor, whose phone runs a recent Android.
+* **A history from an older version** can come from a phone transfer, or from an app that skipped updates. Until piece 22 the hand-over brings it up to date. After that it must first be opened by the last build that carries Python, and the app must say so instead of showing an empty history.
+* **What Insights is kept by.** Python kept a digest of every day beside the store. Kotlin's writer says instead whether a write changed a finished day, a setting, carbs or an answer (`FinishedDays`), and Insights is worked out again then. After every write in the tests that changed Python's digest it says so too. It also did after 33 of the 2,111 writes that did not, and Insights is then worked out once more than needed.
 
 Going back is then always the same step: install the previous build over the new one, without uninstalling. The saved copy is only for a damaged file, because restoring it loses what was entered since.
 
@@ -133,7 +134,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 18 | Insights reads Kotlin's answers | S, 250 | Built. Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
 | 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Built. Nothing yet | new `data/store/StoreWriter` | 3 |
 | 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Built. Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 14 and 17 for the decisions |
-| 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
+| 21 | **The writer switch** | S | Built. Kotlin writes everything; Python only hands the history over, once | `HarmonicData`, `LiveStore`, `FinishedDays` | 10, 11, 18, 20 |
 | 22 | Remove Python | M, mostly deletion | A smaller app | build files, docs, tests | 21, and time in use |
 
 **What can run together.** The last column was checked on 2026-12-23 against what each part of the engine calls. Once 4a is there, three lines of work can go on side by side:
@@ -206,10 +207,10 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 Kotlin's writer differs from Python's in five ways, all on purpose:
 
 * **Each write is one transaction.** Python takes a few, so a stop could leave the first of them. A stop now leaves the history as it was, and the next sync brings the same events again.
-* **It opens only a history the app's Python has brought up to date.** It refuses an older one, and leaves its rows as they are. Section 4 says what piece 21 does with an older one.
+* **It opens only a history the app's Python has brought up to date.** It refuses an older one, and leaves its rows as they are. Section 4 says what happens to an older one.
 * **It refuses a figure that is not a number.** Python stores none in its place.
 * **It does not save what the app never reads.** Of a change that ended, it saves how, when and the verdicts, and not the figures or the reasons. Of a suggestion marked as done, it saves the change, and not the rest of the card or the profile. It does not link a change to the suggestion it came from, or keep the answers to repeated requests. A Focus, which only the website could start, stays as it is. The previous build refuses a record without some of these parts, so those say `not_recorded`. In the check, Python goes on from such records after every write.
-* **It looks at the watched changes only when asked.** Python also looks around each answer to one of Day's questions, after some snoozes, and each time Insights opens. The app must call `lookAtChanges` before it shows the changes, as it does for what a sync brought.
+* **It looks at the watched changes only when asked.** Python also looks around each answer to one of Day's questions, after some snoozes, and each time Insights opens. The app calls `lookAtChanges` each time before Insights is worked out.
 
 **What a decision saves.** `StoreWriter` has `snooze`, `restore`, `done`, `endWatched` and `lookAtChanges`. The last one finds new changes to watch, ends those that are over and settles what is marked as done. `done` and `snooze` are given the fingerprint of the card that was on screen. They work out the suggestions again in the same write, and refuse where the card has changed since. The time kept with what a comparison goes by is when it was saved, where Python has the time of the last record. Nothing reads it.
 

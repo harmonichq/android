@@ -193,7 +193,7 @@ class Recorder:
             given["records_json"] = [story["records"].setdefault(json.dumps(r), len(story["records"])) for r in given["records_json"]]
         rows = sum(json.loads(result).values()) if name == "record_pump_history" else None if name in SERVED or name in DECISIONS else result
         story["steps"].append({"call": name, "given": given, "rows": rows, "dates": sorted(set(dates)),
-                               "left": self.changes(was, left)})
+                               "left": self.changes(was, left), "state": server.state(path)})
         return result
 
     @staticmethod

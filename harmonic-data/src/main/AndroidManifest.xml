@@ -1,12 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
-        <!-- Connor opens it once, over adb, to move the website's history: see
-             docs/adr/adr-11-phone-data.md. It reads only the app's own export file
-             and writes nothing until he taps Move. -->
-        <activity
-            android:name="com.harmonichq.data.MoveHistoryActivity"
-            android:exported="true"
-            android:label="Move website history" />
-    </application>
-</manifest>
+<manifest />

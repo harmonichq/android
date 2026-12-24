@@ -28,7 +28,7 @@ class EngineInsightsTest {
         var reads = 0
         override suspend fun saved() = Engine.Answer(kept, current)
         override suspend fun read(): InsightsJson.Read { reads++; current = true; return kept }
-        override suspend fun write(name: String, vararg args: String) {
+        override suspend fun decide(decision: Decision) {
             writing.await()
             current = false
             if (refuses) error("412: superseded_suggestion")

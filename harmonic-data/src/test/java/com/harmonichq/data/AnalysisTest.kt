@@ -1,5 +1,6 @@
 package com.harmonichq.data
 
+import com.harmonichq.data.store.StoreFile
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -18,10 +19,12 @@ class AnalysisTest {
     /** A store with nothing in it, whose [revision] a write moves on. */
     private class Empty : OpenStore {
         var revision = 7L
+        var decisions = 0L
         val asked = mutableListOf<String>()
         override fun rows(sql: String, args: List<String>): List<List<Any?>> {
             asked += sql
             return when {
+                "input_data_revision" in sql -> listOf(listOf(decisions))
                 "revision" in sql -> listOf(listOf(revision))
                 "max(" in sql -> listOf(listOf(null, null))
                 else -> emptyList()
@@ -30,11 +33,13 @@ class AnalysisTest {
         override fun close() = Unit
     }
 
+    private fun analysis(store: OpenStore, kept: KeptAnswers) = Analysis({ store }, kept, FinishedDays(kept))
+
     @Test
     fun overviewIsWorkedOutOnceForEachWriteAndSavedIsTheLast() {
         val store = Empty()
         val kept = File(folder.root, "answers")
-        val analysis = Analysis({ store }, KeptAnswers(kept))
+        val analysis = analysis(store, KeptAnswers(kept))
         fun ask(saved: Boolean) = store.asked.clear().let { analysis.overview(saved) }.let { it.current to (store.asked.size > 1) }
         // The first start after an update has none, and what is worked out waits its turn.
         assertEquals(false to false, ask(saved = true))
@@ -55,24 +60,26 @@ class AnalysisTest {
     @Test
     fun insightsIsWorkedOutOnceForEachDayAndDecisionAndStaysWhenOutdated() {
         val store = Empty()
-        val analysis = Analysis({ store }, KeptAnswers(File(folder.root, "answers")))
-        fun ask(state: String, saved: Boolean) = store.asked.clear().let { analysis.insights(state, saved) }.let { Triple(it.text != null, it.current, store.asked.isNotEmpty()) }
-        assertEquals(Triple(false, false, false), ask("monday", saved = true))
-        assertEquals(Triple(true, true, true), ask("monday", saved = false))
-        // A reading comes in, and Monday is still not over.
-        store.revision++
-        assertEquals(Triple(true, true, false), ask("monday", saved = true))
-        assertEquals(Triple(true, true, false), ask("monday", saved = false))
-        assertEquals(Triple(true, false, false), ask("tuesday", saved = true))
-        assertEquals(Triple(true, true, true), ask("tuesday", saved = false))
+        val kept = KeptAnswers(File(folder.root, "answers"))
+        val analysis = analysis(store, kept)
+        fun ask(saved: Boolean) = store.asked.clear().let { analysis.insights(saved) }.let { Triple(it.text != null, it.current, store.asked.any { sql -> "profile_settings" in sql }) }
+        assertEquals(Triple(false, false, false), ask(saved = true))
+        assertEquals(Triple(true, true, true), ask(saved = false))
+        // A reading comes in, and the day is still not over.
+        FinishedDays(kept).wrote(StoreFile.Change(store.revision, ++store.revision, past = false))
+        assertEquals(Triple(true, true, false), ask(saved = true))
+        assertEquals(Triple(true, true, false), ask(saved = false))
+        store.decisions++
+        assertEquals(Triple(true, false, false), ask(saved = true))
+        assertEquals(Triple(true, true, true), ask(saved = false))
         analysis.outdateInsights()
-        assertEquals(Triple(true, false, false), ask("tuesday", saved = true))
-        assertEquals(Triple(true, true, true), ask("tuesday", saved = false))
+        assertEquals(Triple(true, false, false), ask(saved = true))
+        assertEquals(Triple(true, true, true), ask(saved = false))
     }
 
     @Test
     fun anAnswerThatCannotBeKeptIsStillGiven() {
-        val analysis = Analysis({ Empty() }, KeptAnswers(folder.newFile("not a folder")))
+        val analysis = analysis(Empty(), KeptAnswers(folder.newFile("not a folder")))
         assertEquals(true, analysis.overview(false).current)
     }
 

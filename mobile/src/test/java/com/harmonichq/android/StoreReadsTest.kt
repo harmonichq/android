@@ -35,7 +35,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-/** The app's reads of the engine's live store (#230), by the Python the app reads it with. Every history is made up. */
+/** The app's reads of the live store through Android's SQLite (#230), beside Python's, which wrote it. Every history is made up. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = Application::class)
 class StoreReadsTest {
@@ -56,10 +56,10 @@ class StoreReadsTest {
     private fun <T> SQLiteDatabase.each(sql: String, row: (android.database.Cursor) -> T): List<T> =
         rawQuery(sql, null).use { c -> buildList { while (c.moveToNext()) add(row(c)) } }
 
-    /** Both reads of the store, before #230 and now: each query gives the same rows, or this fails. */
+    /** Python's read of the store and the app's: each query gives the same rows, or this fails. */
     private inner class Both : OpenStore {
-        val before = StoreOnAndroid.open(app)
-        val now = StoreInPython(app)
+        val before = StoreInPython(app)
+        val now = StoreReads.onAndroid(app)
         var rows = 0
         override fun rows(sql: String, args: List<String>) = now.rows(sql, args).also {
             assertEquals(sql, before.rows(sql, args), it)
@@ -113,7 +113,7 @@ class StoreReadsTest {
         val worked = (0L..60L).mapNotNull { back ->
             val now = end - Duration.ofHours(4 * back)
             write { it.execSQL("delete from bolus_events where t > '${LocalDateTime.ofInstant(now, ZoneOffset.UTC).format(STORE_TIME)}'"); it.execSQL("delete from basal_events where t > '${LocalDateTime.ofInstant(now, ZoneOffset.UTC).format(STORE_TIME)}'") }
-            val before = inputs(StoreOnAndroid.open(app), now)
+            val before = inputs(StoreInPython(app), now)
             val both = Both()
             assertEquals("$now", before.toString(), inputs(both, now).toString())
             before.getOrNull()
@@ -128,7 +128,7 @@ class StoreReadsTest {
             history.copyTo(store, overwrite = true)
             write { it.execSQL("create table if not exists watch_carbs (request text primary key, entry integer)"); it.execSQL("insert into watch_carbs values ('w-é-1', 1), ('w\"2', 2)") }
             fun answers() = listOf(AdvisorHistory.profile(app), AdvisorHistory.scheduledRate(app, 598_000_000L), HarmonicData.watchCarbsTaken(app))
-            StoreOnAndroid.use()
+            StoreReads.open = ::StoreInPython
             val before = answers()
             StoreReads.open = { Both() }
             assertEquals(before, answers())
@@ -142,7 +142,7 @@ class StoreReadsTest {
         write { it.execSQL("pragma user_version = 1") }
         SQLiteDatabase.openDatabase(store.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING).use { db ->
             db.execSQL("create table carbs (grams real)")
-            StoreReads.open = ::StoreInPython
+            StoreOnAndroid.use()
             StoreReads.read(app) { read ->
                 assertEquals(listOf(listOf(0L)), read.rows("select count(*) from carbs", emptyList()))
                 db.execSQL("insert into carbs values (15.0)")
@@ -168,8 +168,9 @@ class StoreReadsTest {
         assertLeftAsItIs()
     }
 
+    /** By default Android deletes a file it finds damaged. */
     private fun assertLeftAsItIs() {
-        StoreReads.open = ::StoreInPython
+        StoreOnAndroid.use()
         val before = store.readBytes()
         assertThrows(Exception::class.java) { HarmonicData.watchCarbsTaken(app) }
         assertNull(AdvisorHistory.profile(app))
@@ -180,7 +181,7 @@ class StoreReadsTest {
     @Test
     fun `a store that is not there is not made`() {
         store.delete()
-        StoreReads.open = ::StoreInPython
+        StoreOnAndroid.use()
         assertThrows(Exception::class.java) { StoreReads.read(app) { it.rows("select 1", emptyList()) } }
         assertFalse(store.exists())
     }
