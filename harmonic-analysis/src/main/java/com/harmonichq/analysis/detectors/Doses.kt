@@ -4,6 +4,7 @@ import com.harmonichq.analysis.rows.BasalEvent
 import com.harmonichq.analysis.rows.BolusEvent
 import com.harmonichq.analysis.rows.CgmReading
 import com.harmonichq.analysis.rows.CorrectionFactors
+import com.harmonichq.analysis.rows.WallTime
 import com.harmonichq.analysis.rules.GlucoseSeries
 import com.harmonichq.analysis.rules.Low
 import com.harmonichq.analysis.rules.Meal
@@ -66,17 +67,27 @@ data class OverTreatedLow(val silence: Silence?, val rebound: Rebound?)
  */
 fun overTreatedLow(low: Low, readings: List<CgmReading>, boluses: List<BolusEvent>): OverTreatedLow {
     val nadir = low.nadir.t
-    val meals = boluses.filter { it.carbs != null && it.carbs >= 20.0 }
-    val rebound = reboundAfter(nadir, readings, meals.firstOrNull { it.t > nadir }?.t)
+    val rebound = reboundAfter(nadir, readings, mealAfter(nadir, boluses))
     val peak = rebound?.peak?.bg
     return OverTreatedLow(
         when {
             peak == null -> Silence.TOO_FEW_READINGS
-            meals.any { it.t >= nadir - 10.minutes && it.t <= nadir } -> Silence.MEAL_AT_THE_LOW
-            peak >= 160.0 -> null
+            mealAt(nadir, boluses) -> Silence.MEAL_AT_THE_LOW
+            peak >= REBOUNDED -> null
             peak >= 140.0 -> Silence.NOT_BY_ENOUGH
             else -> Silence.DID_NOT_HAPPEN
         },
         rebound,
     )
 }
+
+/** From this glucose up, a low rebounded. */
+internal const val REBOUNDED = 160.0
+
+/** When the first bolus after a low with enough carbs for a meal came: what follows it is the meal's. */
+internal fun mealAfter(nadir: WallTime, boluses: List<BolusEvent>): WallTime? = boluses.firstOrNull { it.t > nadir && it.isMeal }?.t
+
+/** Whether such a bolus came in the ten minutes before a low, or with it. */
+internal fun mealAt(nadir: WallTime, boluses: List<BolusEvent>): Boolean = boluses.any { it.t >= nadir - 10.minutes && it.t <= nadir && it.isMeal }
+
+private val BolusEvent.isMeal: Boolean get() = carbs != null && carbs >= 20.0

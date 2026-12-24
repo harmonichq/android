@@ -48,7 +48,7 @@ _FOLLOW_UP = ("follow_up_records", "follow_up_frontier", "follow_up_requests")
 _BY_NUMBER = (("filled_settings", "seq_num", "bolus_events", "seq_num"), ("app_parts", "seq_num", "bolus_events", "seq_num"))
 
 # The parts of the analysis that no answer the app reads shows by itself. The same as `PIECES` in Pieces.kt.
-PIECES = ("rows", "rules", "estimates", "carbratio", "basal", "changes", "detectors", "meals")
+PIECES = ("rows", "rules", "estimates", "carbratio", "basal", "changes", "detectors", "meals", "causes")
 
 
 def copy(database: str, out: str) -> None:

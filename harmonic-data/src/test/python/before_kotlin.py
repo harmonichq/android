@@ -14,6 +14,7 @@ from ciq_autotune.events import format_t
 from ciq_autotune.explore_time_of_day import build_time_of_day_windows
 from ciq_autotune.insulin_summary import build_insulin_windows
 from ciq_autotune.meal_size import build_meal_size_windows
+from ciq_autotune.outcomes import summarize_outcomes
 from ciq_autotune.store import Store
 from ciq_autotune.timeline import timeline
 
@@ -26,11 +27,11 @@ def _json(value):
 
 
 def overview(store_path: str) -> dict:
-    """Overview's light pieces: outcomes, and those that Kotlin works out."""
-    windows = json.loads(answers.overview(store_path))["answer"]
+    """Overview's cards, by the days of each window."""
     with Store.open(store_path) as store:
-        cards = {"time_of_day": build_time_of_day_windows(store), "meal_size": build_meal_size_windows(store), "insulin": build_insulin_windows(store)}
-    return {days: {**window, **{name: _json(card[days]) for name, card in cards.items()}} for days, window in windows.items()}
+        cards = {"outcomes": {str(days): summarize_outcomes(store, window_days=days).to_dict() for days in answers.WINDOWS},
+                 "time_of_day": build_time_of_day_windows(store), "meal_size": build_meal_size_windows(store), "insulin": build_insulin_windows(store)}
+    return {str(days): {name: _json(card[str(days)]) for name, card in cards.items()} for days in answers.WINDOWS}
 
 
 def navigator(store_path: str, month: str) -> dict:

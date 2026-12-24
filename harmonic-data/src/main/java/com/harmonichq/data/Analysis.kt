@@ -23,9 +23,12 @@ import com.harmonichq.analysis.rows.Rows as StoredRows
  */
 internal class Analysis(private val open: () -> OpenStore, private val kept: KeptAnswers) {
     /** An answer as JSON, null where there is none, and whether it is for the store as it is now. */
-    class Reply(val text: String?, val current: Boolean)
+    class Reply(val text: String?, val current: Boolean) {
+        /** As `harmonic_data` replies. */
+        override fun toString() = """{"answer": $text, "current": $current}"""
+    }
 
-    /** Overview's cards but Outcomes, by the days of each window. */
+    /** Overview's cards, by the days of each window. */
     fun overview(saved: Boolean): Reply = untilAWrite("overview", OVERVIEW, saved) { json(overviewCards(it), compact = true) }
 
     /** What Day draws of [date], but its findings. */
@@ -57,16 +60,7 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
 
     companion object {
         /** Changes when the answer to the same history does, so that one kept from an earlier version of the app is worked out again. */
-        private const val OVERVIEW = "1"
-
-        /** Python's reply for Overview with [cards] in each window it has. A window has no answer until it has both. */
-        fun withCards(overview: String, cards: Reply): String {
-            val reply = JSONObject(overview)
-            val windows = reply.getJSONObject("answer")
-            val ours = cards.text?.let(::JSONObject) ?: return reply.put("answer", JSONObject()).put("current", false).toString()
-            for (days in windows.keys()) windows.optJSONObject(days)?.let { window -> ours.getJSONObject(days).run { keys().forEach { window.put(it, get(it)) } } }
-            return reply.put("current", reply.getBoolean("current") && cards.current).toString()
-        }
+        private const val OVERVIEW = "2"
 
         /** Python's reply for a day's findings with [chart] beside them: a day has no answer until it has findings. */
         fun withChart(findings: String, chart: () -> String): String {

@@ -1211,31 +1211,25 @@ class Answers(Folder):
 
     def test_nothing_is_saved_before_the_first_computation(self):
         path = self.store()
-        self.assertEqual({"answer": {"14": None, "30": None, "90": None}, "current": False},
-                         json.loads(answers.overview(path, saved=True)))
         self.assertEqual({"answer": None, "current": False}, json.loads(answers.basal(path, 30, saved=True)))
         self.assertEqual({"answer": None, "current": False}, json.loads(answers.findings(path, "2024-06-30", saved=True)))
         self.assertIsNone(json.loads(answers.status(path, saved=True))["answer"]["prompts"])
 
     def test_answers_are_the_engines_and_a_restart_opens_on_them(self):
         from ciq_autotune.analyze import analyze
-        from ciq_autotune.outcomes import summarize_outcomes
         from ciq_autotune.analyzers.scenario import build_model_view
         path = self.store()
         computed = {
-            "overview": answers.overview(path), "frame": answers.status(path),
-            "findings": answers.findings(path, "2024-06-30"),
+            "frame": answers.status(path), "findings": answers.findings(path, "2024-06-30"),
             **{f"basal {w}": answers.basal(path, w) for w in (14, 30, 90)},
         }
         self.assertTrue(all(json.loads(a)["current"] for a in computed.values()))
         got = {k: json.loads(a)["answer"] for k, a in computed.items()}
         with Store.open(path) as store:
-            outcomes = {w: summarize_outcomes(store, window_days=w).to_dict() for w in (14, 30, 90)}
             slots = analyze(store, window_days=90, carb_entries=store.carb_entries(),
                             prompt_responses=store.prompt_responses()).to_dict()["basal"]
             today = build_model_view(store, date(2024, 6, 30))["findings"]
         for w in (14, 30, 90):
-            self.assertEqual(outcomes[w], got["overview"][str(w)]["outcomes"])
             self.assertEqual(48, len(got[f"basal {w}"]))
         self.assertEqual([s["estimate"] for s in slots], [s["estimate"] for s in got["basal 90"]])
         self.assertEqual({"findings": json.loads(json.dumps(today))}, got["findings"])
@@ -1243,18 +1237,15 @@ class Answers(Folder):
                          (got["frame"]["earliest_data_day"], got["frame"]["latest_data_day"]))
         self.assertEqual({"low": 70, "high": 180}, got["frame"]["target_range"])
         # A restart reads them back without computing, as current.
-        self.assertEqual(json.loads(computed["overview"]), json.loads(answers.overview(path, saved=True)))
         self.assertEqual(json.loads(computed["basal 90"]), json.loads(answers.basal(path, 90, saved=True)))
         self.assertEqual(json.loads(computed["findings"]), json.loads(answers.findings(path, "2024-06-30", saved=True)))
 
     def test_after_a_write_the_last_answers_stay_marked_older_until_computed_again(self):
         path = self.store()
         before = json.loads(answers.findings(path, "2024-06-30"))["answer"]
-        overview = json.loads(answers.overview(path))["answer"]
         feed.log_carbs(path, TZ, "2024-06-30 15:00:00", 30.0)
         # Saved answers are now from before the write: still served, as the server does, and not current.
         self.assertEqual({"answer": before, "current": False}, json.loads(answers.findings(path, "2024-06-30", saved=True)))
-        self.assertEqual({"answer": overview, "current": False}, json.loads(answers.overview(path, saved=True)))
         after = json.loads(answers.findings(path, "2024-06-30"))
         self.assertTrue(after["current"])
         self.assertEqual(after, json.loads(answers.findings(path, "2024-06-30", saved=True)))

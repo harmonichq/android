@@ -83,7 +83,6 @@ class StoreReadsDeviceTest {
         val analysis = thread {
             python.getModule("harmonic_data.server").callAttr("read", store.path)
             for (days in listOf(14, 30, 90)) python.getModule("harmonic_data.answers").callAttr("basal", store.path, days)
-            python.getModule("harmonic_data.answers").callAttr("overview", store.path)
         }
         val from = SystemClock.elapsedRealtime()
         while (analysis.isAlive) {

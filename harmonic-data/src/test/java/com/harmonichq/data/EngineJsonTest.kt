@@ -34,15 +34,6 @@ class EngineJsonTest {
         assertEquals(Window.entries.toSet(), answers.keys)
         val thirty = answers.getValue(Window.Days30)
 
-        val o = thirty.outcomes
-        assertEquals(30, o.windowDays)
-        assertEquals(LocalDateTime.of(2024, 6, 1, 0, 0), o.spanStart)
-        assertEquals(99.4, o.metrics.tir!!, 0.0)
-        assertEquals(8640, o.metrics.nReadings)
-        assertEquals(8.2, o.metrics.cv!!, 0.0)
-        // The 30 days before hold the history's first 12 days.
-        assertEquals(1440, o.previous.metrics.nReadings)
-
         val pooled = thirty.timeOfDay.pooled!!
         assertEquals(70 to 180, thirty.timeOfDay.targetLow to thirty.timeOfDay.targetHigh)
         assertEquals(15, pooled.binMinutes)

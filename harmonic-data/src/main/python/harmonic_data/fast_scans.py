@@ -19,7 +19,7 @@ from itertools import islice
 from operator import attrgetter, le
 
 from ciq_autotune import (analyze, explore_exposures, false_low, finding_case_file,
-                          follow_up_comparison, harm, low_events, outcomes, outcomes_trend,
+                          follow_up_comparison, harm, low_events, outcomes_trend,
                           rest_window, timeline, trial_evidence)
 from ciq_autotune.analyzers import ic
 from ciq_autotune.analyzers.scenario import engine, evaluation, model_view
@@ -161,7 +161,7 @@ def _drop_readings(cgm, spans):
 
 false_low.excursion_span = _excursion_span
 for _module in (false_low, analyze, engine, explore_exposures, finding_case_file,
-                follow_up_comparison, low_events, outcomes, outcomes_trend):
+                follow_up_comparison, low_events, outcomes_trend):
     _module.drop_readings = _drop_readings
 for _module in (false_low, engine, explore_exposures, finding_case_file, timeline):
     _module.false_low_span_records = _span_records
