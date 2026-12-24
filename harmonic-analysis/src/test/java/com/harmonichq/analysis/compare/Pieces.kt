@@ -8,6 +8,7 @@ import com.google.gson.JsonPrimitive
 import com.harmonichq.analysis.basal.basalAnswers
 import com.harmonichq.analysis.carbratio.carbratioAnswers
 import com.harmonichq.analysis.changes.changesAnswers
+import com.harmonichq.analysis.detectors.detectorsAnswers
 import com.harmonichq.analysis.estimates.estimatesAnswers
 import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Rows
@@ -31,6 +32,7 @@ val PIECES: List<Piece> = listOf(
     Piece("carbratio", near = { it == "carbratio.from_glucose[]" }) { carbratioAnswers(History(it)) },
     Piece("basal") { basalAnswers(History(it)) },
     Piece("changes", near = { it.endsWith(".from") || it.endsWith(".to") }) { changesAnswers(it) },
+    Piece("detectors", near = { true }) { detectorsAnswers(History(it)) },
 )
 
 /** Compares each piece's answers with Python's, and [say]s where they differ: the place, never a value. */

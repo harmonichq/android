@@ -1,0 +1,82 @@
+package com.harmonichq.analysis.detectors
+
+import com.harmonichq.analysis.rows.BasalEvent
+import com.harmonichq.analysis.rows.BolusEvent
+import com.harmonichq.analysis.rows.CgmReading
+import com.harmonichq.analysis.rows.CorrectionFactors
+import com.harmonichq.analysis.rules.GlucoseSeries
+import com.harmonichq.analysis.rules.Low
+import com.harmonichq.analysis.rules.Meal
+import com.harmonichq.analysis.rules.Rebound
+import com.harmonichq.analysis.rules.STALE
+import com.harmonichq.analysis.rules.Silence
+import com.harmonichq.analysis.rules.Span
+import com.harmonichq.analysis.rules.between
+import com.harmonichq.analysis.rules.explained
+import com.harmonichq.analysis.rules.firstIndex
+import com.harmonichq.analysis.rules.meals
+import com.harmonichq.analysis.rules.nextAfter
+import com.harmonichq.analysis.rules.reboundAfter
+import com.harmonichq.analysis.rules.suspends
+import kotlin.time.Duration.Companion.minutes
+
+/**
+ * Why [meal] was not one with far more carbs than were counted, or null where it was. Its high, in the five hours up to
+ * the next meal, is turned into the carbs that would explain it, by the settings of its first bolus.
+ */
+fun carbUndercount(meal: Meal, readings: List<CgmReading>, basal: List<BasalEvent>, boluses: List<BolusEvent>, factors: CorrectionFactors): Silence? {
+    val factor = factors.at(meal.first) ?: return Silence.TOO_FEW_READINGS
+    val ratio = meal.first.carbRatio?.takeIf { it > 0 } ?: return Silence.TOO_FEW_READINGS
+    val units = meal.units?.takeIf { it > 0 } ?: return Silence.TOO_FEW_READINGS
+    val start = GlucoseSeries(readings, STALE).nearest(meal.t) ?: return Silence.TOO_FEW_READINGS
+    val end = listOfNotNull(meal.t + 300.minutes, meals(boluses).nextAfter(meal.t)?.t).min()
+    val peak = readings.between(meal.t, end).filter { it.t > meal.t }.mapNotNull { it.bg }.maxOrNull() ?: return Silence.TOO_FEW_READINGS
+    if (peak < 200.0) return Silence.DID_NOT_HAPPEN
+    if (explained(meal.t, readings, basal)) return Silence.EXPLAINED
+    val implied = (units + (peak - start) / factor) * ratio
+    return if (implied / meal.carbs >= 1.5 || implied - meal.carbs >= 30.0) null else Silence.NOT_BY_ENOUGH
+}
+
+/**
+ * Why [meal] did not get too much insulin, or null where it did: Control-IQ suspended basal for more than ten minutes,
+ * and glucose came to 75 or under by 45 minutes after. A suspend belongs to the last meal in the two hours before it
+ * starts. Of more than one, the first that finds this counts, and else the first.
+ */
+fun mealSuspend(meal: Meal, readings: List<CgmReading>, basal: List<BasalEvent>, boluses: List<BolusEvent>): Silence? {
+    val meals = meals(boluses).filter { it.completed }
+    val judged = suspends(basal).filter { suspend ->
+        val last = meals.getOrNull(meals.firstIndex { it.t > suspend.start } - 1)
+        last != null && last.t >= suspend.start - 120.minutes && last.t == meal.t
+    }.map { nearLow(it, readings) }
+    return if (judged.isEmpty()) Silence.TOO_FEW_READINGS else if (null in judged) null else judged[0]
+}
+
+private fun nearLow(suspend: Span, readings: List<CgmReading>): Silence? = when {
+    suspend.end - suspend.start <= 10.minutes -> Silence.DID_NOT_HAPPEN
+    readings.between(suspend.start, suspend.end + 45.minutes).any { it.bg != null && it.bg <= 75.0 } -> null
+    else -> Silence.NO_LOW_FOLLOWED
+}
+
+/** Whether [low] was treated with too many carbs: [silence] is why not. [rebound] is what came after it, up to the next meal. */
+data class OverTreatedLow(val silence: Silence?, val rebound: Rebound?)
+
+/**
+ * Judges a low by its rebound alone: one to 160 or more was treated with too much. A bolus with 20 g or more ends the
+ * rebound where it comes after the low, and explains it where it comes in the ten minutes before.
+ */
+fun overTreatedLow(low: Low, readings: List<CgmReading>, boluses: List<BolusEvent>): OverTreatedLow {
+    val nadir = low.nadir.t
+    val meals = boluses.filter { it.carbs != null && it.carbs >= 20.0 }
+    val rebound = reboundAfter(nadir, readings, meals.firstOrNull { it.t > nadir }?.t)
+    val peak = rebound?.peak?.bg
+    return OverTreatedLow(
+        when {
+            peak == null -> Silence.TOO_FEW_READINGS
+            meals.any { it.t >= nadir - 10.minutes && it.t <= nadir } -> Silence.MEAL_AT_THE_LOW
+            peak >= 160.0 -> null
+            peak >= 140.0 -> Silence.NOT_BY_ENOUGH
+            else -> Silence.DID_NOT_HAPPEN
+        },
+        rebound,
+    )
+}

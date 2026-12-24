@@ -119,7 +119,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
 | 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
 | 7 | Finding meals; Meal size | M, 870 | One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
-| 8 | The other detectors | M, 750 | Nothing yet | `analysis/detectors` | 4a |
+| 8 | The other detectors | M, 750 | Built. Nothing yet | `analysis/detectors` | 4a |
 | 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
 | 10 | Day's findings and questions, and filling past days | M, 680 | All of Day, and the badge | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
 | 11 | Basal analysis | L, 1,370 | Built, and not in the app yet. Then Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
@@ -220,6 +220,8 @@ Before and after an answer to one of Day's questions, Python also looks at the w
 * Snooze and Done are refused when today's readings have changed the card since it was drawn.
 * A site change that runs over midnight is an event on both days.
 * A rise in glucose in the first hour of a night's rest stays in the rest, though the engine's own description says that it is cut off. A reading with no value counts as a reading there.
+* Stacked corrections are judged by insulin on board, and it is counted in two ways. Day and Insights count only the boluses that are corrections, or partly so, and leave out those for food alone. The evidence behind a pattern counts every bolus. Both count the second correction itself, so nearly every pair passes.
+* Of several stacked corrections close together, Day and Insights judge only the last two, and do not put a low after an earlier pair down to it. The evidence behind a pattern judges every pair.
 * Times are kept as wall-clock times, so in the hour that repeats in autumn a later event can replace an earlier one. The phone corrects this for Day only.
 
 A new oddity found on the way gets an issue and a line here.
