@@ -70,6 +70,19 @@ class CompareEnginesTest {
     }
 
     @Test
+    fun onlyNumbersAtAPlaceItNamesMayDifferInTheirLastDigits() {
+        val python = saved("whole")
+        fun off(by: Double, near: String) = comparePieces(python, listOf(Piece("rows", near = { it == near }) { store ->
+            PIECES.first().work(store).toMutableMap().also { all ->
+                all["steps"] = (all["steps"] as List<*>).map { step -> (step as List<*>).map { it as Double * (1 + by) } }
+            }
+        }), said::add)
+        assertEquals(Outcome.SAME, off(1e-10, "rows.steps[][]"))
+        assertEquals("another place", Outcome.DIFFERENT, off(1e-10, "rows.readings[][]"))
+        assertEquals("too much", Outcome.DIFFERENT, off(2e-9, "rows.steps[][]"))
+    }
+
+    @Test
     fun theSameAnswersAreTheSame() {
         for (moment in MOMENTS) {
             val python = saved(moment)
