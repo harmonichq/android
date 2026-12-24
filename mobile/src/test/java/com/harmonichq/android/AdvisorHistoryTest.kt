@@ -196,7 +196,7 @@ class AdvisorHistoryTest {
         store { it.execSQL("update basal_events set seq_num = 612") }
         HistoryLogDatabase.getDatabase(app).openHelper.writableDatabase.execSQL("delete from $HistoryLogTable")
         keep(basal(7, 612, min(-9), 0, programmed = 65535))
-        assertEquals(listOf(BasalDelivery(min(-9), 5.0, 0.0, null)), inputs().getOrThrow().basal)
+        assertEquals(listOf(BasalDelivery(min(-9), 5.0, 0.0, 1.0)), inputs().getOrThrow().basal)
         assertEquals(recorded, answer())
     }
 

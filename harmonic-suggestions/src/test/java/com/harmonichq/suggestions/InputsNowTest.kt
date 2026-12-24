@@ -112,7 +112,7 @@ class InputsNowTest {
         run("update bolus_events set t = '2026-12-21 09:00:00'") // The store's own time dates nothing.
         val inputs = pump.inputs(winter).getOrThrow()
         assertEquals(listOf(Bolus(winter.min(-4), 4.0)), inputs.boluses)
-        assertEquals(listOf(BasalDelivery(winter.min(-10), 5.0, 1.6)), inputs.basal)
+        assertEquals(listOf(BasalDelivery(winter.min(-10), 5.0, 1.6, 1.5)), inputs.basal)
         assertEquals(listOf(Carbs(winter.min(-4), 30.0, CarbSource.WITH_BOLUS)), inputs.carbs)
     }
 
@@ -144,6 +144,18 @@ class InputsNowTest {
         val inputs = pump.inputs(winter).getOrThrow()
         assertEquals(listOf(BasalDelivery(winter.min(-10), 5.0, 1.6, 1.1)), inputs.basal)
         assertEquals(listOf(Carbs(winter.min(-8), 30.0, CarbSource.WITH_BOLUS, 0.25), Carbs(winter.min(-6), 15.0, CarbSource.LOGGED)), inputs.carbs)
+    }
+
+    /** A basal record with no programmed rate (#327) takes the one of the profile the pump had then, not of one it was given since. */
+    @Test
+    fun aBasalRecordWithNoProgrammedRateTakesTheProfilesOfItsTime() {
+        val pump = pump(winter)
+        pump.basal(winter.min(-120), rate = 0.0)
+        pump.basal(winter.min(-10), rate = 0.0)
+        run("insert into profile_settings values ('2026-12-21 14:00:00', 1, 1, 300, '[[0, 3.0, 40, 8.0, 110]]')")
+        assertEquals(listOf(1.5, 3.0), pump.inputs(winter).getOrThrow().basal.map { it.profileUnitsPerHour })
+        run("delete from profile_settings where captured_at < '2026-12-01'")
+        assertEquals("no profile is known for the first", "Could not read the pump's history", pump.inputs(winter).why())
     }
 
     @Test

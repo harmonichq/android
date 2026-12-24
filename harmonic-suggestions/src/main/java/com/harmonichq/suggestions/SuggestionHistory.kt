@@ -156,7 +156,8 @@ class SuggestionHistory private constructor(
             val inWindow = placed.filter { it.record.kind == PumpRecord.Kind.BASAL && it.at.inWindow() }
             val basal = inWindow.mapIndexed { i, b ->
                 val untilNext = inWindow.getOrNull(i + 1)?.let { Duration.between(b.at, it.at).seconds / 60.0 } ?: BASAL_EVERY
-                BasalDelivery(b.at, minOf(untilNext, BASAL_AT_MOST), b.record.amount, b.record.profileUnitsPerHour)
+                val programmed = b.record.profileUnitsPerHour ?: scheduledRate(store, b.record.pumpTimeSec) ?: return cannot(NOT_READ)
+                BasalDelivery(b.at, minOf(untilNext, BASAL_AT_MOST), b.record.amount, programmed)
             }.filter { it.minutes > 0 }
 
             // Carbs logged on the phone have only the phone's wall clock, which can have read one time twice.
@@ -199,6 +200,15 @@ class SuggestionHistory private constructor(
             // The engine stamps each capture after the one before it, so the last one is the newest whatever the zone did.
             store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { CapturedProfile(profile(it[0]), it[1] as String) }
 
+        /**
+         * The basal rate scheduled at [pumpTimeSec] on the pump's clock, by the active profile as last captured by then, for a basal record
+         * with none of its own (#327); null when there is no such capture. A change shows once it is captured: within the hour, as a rule.
+         */
+        fun scheduledRate(store: Store, pumpTimeSec: Long): Double? {
+            val wall = LocalDateTime.of(2008, 1, 1, 0, 0).plusSeconds(pumpTimeSec)
+            return store.rows(PROFILE_BY, listOf(wall.format(STORE_TIME))).firstOrNull()?.let { profile(it[0]).basalRateAt(wall.hour * 60 + wall.minute) }
+        }
+
         // Every bolus that delivered insulin, Control-IQ's automatic ones included; `insulin` is
         // what was delivered, so a stopped bolus counts what it gave. A cancelled bolus's carbs
         // are entered again with the next one, so they go uncounted.
@@ -214,6 +224,8 @@ class SuggestionHistory private constructor(
 
         // Carbs logged on the watch or phone.
         private const val LOGGED_CARBS = "select t, grams from carb_entries where t >= ? and t <= ? and grams > 0 order by t"
+
+        private const val PROFILE_BY = "select segments_json from profile_settings where idp = active_idp and captured_at <= ? order by captured_at desc limit 1"
 
         private const val LATEST_PROFILE = "select segments_json, captured_at from profile_settings where idp = active_idp order by captured_at desc limit 1"
 

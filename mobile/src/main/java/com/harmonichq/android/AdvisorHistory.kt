@@ -77,8 +77,12 @@ object AdvisorHistory {
      */
     fun programmedRate(milliunits: Int): Double? = if (milliunits == NO_VALUE) null else milliunits / 1000.0
 
-    /** The rate the pump's active profile, as last captured, has at [pumpTimeSec] on the pump's own clock; null when that is not known. It reads a database: call it off the main thread. */
-    fun scheduledRate(app: Context, pumpTimeSec: Long): Double? = profile(app)?.profile?.basalRateAt((pumpTimeSec / 60).toInt())
+    /** The rate the pump's profile had at [pumpTimeSec] on the pump's own clock ([SuggestionHistory.scheduledRate]); null when that is not known. It reads a database: call it off the main thread. */
+    fun scheduledRate(app: Context, pumpTimeSec: Long): Double? = HarmonicData.storeFile(app).takeIf { it.exists() }?.let { file ->
+        runCatching {
+            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY).use { db -> SuggestionHistory.scheduledRate({ sql, args -> rows(db, sql, args) }, pumpTimeSec) }
+        }.onFailure { Timber.w(it, "AdvisorHistory: the scheduled rate could not be read") }.getOrNull()
+    }
 
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */
     fun wasRejected(app: Context, reading: Instant, clock: PumpClock, now: Instant): Boolean =
