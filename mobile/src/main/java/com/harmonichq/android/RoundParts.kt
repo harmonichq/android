@@ -73,9 +73,11 @@ internal class RoundSources(
             val items = runBlocking { records(app, from) }
             val all = items.zip(HarmonicData.pumpClock(app).inSequence(items.map { it.pumpTimeSec }, Instant.now())).mapNotNull { (item, dated) ->
                 val log = item.parse() as? BasalDeliveryHistoryLog ?: return@mapNotNull null
+                val at = dated?.at ?: return@mapNotNull null
+                val programmed = AdvisorHistory.programmedRate(log.profileBasalRate) ?: AdvisorHistory.scheduledRate(app, item.pumpTimeSec) ?: error("no basal rate is known for a record of the pump's")
                 OvernightBasal.Basal(
-                    dated?.at ?: return@mapNotNull null, log.profileBasalRate / 1000.0,
-                    temporary = log.commandedRateSource in TEMPORARY, stopped = log.commandedRateSource == SUSPENDED || log.commandedRate == 0 && log.profileBasalRate > 0,
+                    at, programmed,
+                    temporary = log.commandedRateSource in TEMPORARY, stopped = log.commandedRateSource == SUSPENDED || log.commandedRate == 0 && programmed > 0,
                     suspended = log.commandedRateSource == SUSPENDED, given = if (log.commandedRateSource == SUSPENDED) 0.0 else log.commandedRate / 1000.0,
                 )
             }

@@ -234,7 +234,7 @@ object ForecastSuggestion {
         inputs.carbs.filter { it.source == CarbSource.WITH_BOLUS && it.time > from && it.time <= to }
             .sumOf { it.grams * it.deliveredShare }
 
-    /** The rate scheduled at [time], for a basal row an older store holds with no profile rate. */
+    /** The rate scheduled at [time], for a basal row with no profile rate recorded. It throws when the profile has none for then, so that there is no answer. */
     private fun scheduledRate(profile: PumpProfile, time: Instant): Double =
         profile.basalRateAt(time.atZone(ZoneId.systemDefault()).let { it.hour * 60 + it.minute })!!
 

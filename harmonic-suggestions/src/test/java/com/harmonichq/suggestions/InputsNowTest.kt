@@ -112,7 +112,7 @@ class InputsNowTest {
         run("update bolus_events set t = '2026-12-21 09:00:00'") // The store's own time dates nothing.
         val inputs = pump.inputs(winter).getOrThrow()
         assertEquals(listOf(Bolus(winter.min(-4), 4.0)), inputs.boluses)
-        assertEquals(listOf(BasalDelivery(winter.min(-10), 5.0, 1.6)), inputs.basal)
+        assertEquals(listOf(BasalDelivery(winter.min(-10), 5.0, 1.6, 1.5)), inputs.basal)
         assertEquals(listOf(Carbs(winter.min(-4), 30.0, CarbSource.WITH_BOLUS)), inputs.carbs)
     }
 
@@ -144,6 +144,32 @@ class InputsNowTest {
         val inputs = pump.inputs(winter).getOrThrow()
         assertEquals(listOf(BasalDelivery(winter.min(-10), 5.0, 1.6, 1.1)), inputs.basal)
         assertEquals(listOf(Carbs(winter.min(-8), 30.0, CarbSource.WITH_BOLUS, 0.25), Carbs(winter.min(-6), 15.0, CarbSource.LOGGED)), inputs.carbs)
+    }
+
+    /** A basal record with no programmed rate (#327) takes the one of the profile the pump had then, not of one it was given since. */
+    @Test
+    fun aBasalRecordWithNoProgrammedRateTakesTheProfilesOfItsTime() {
+        val pump = pump(winter)
+        pump.basal(winter.min(-120), rate = 0.0)
+        pump.basal(winter.min(-10), rate = 0.0)
+        run("insert into profile_settings values ('2026-12-21 14:00:00', 1, 1, 300, '[[0, 3.0, 40, 8.0, 110]]')")
+        assertEquals(listOf(1.5, 3.0), pump.inputs(winter).getOrThrow().basal.map { it.profileUnitsPerHour })
+        run("delete from profile_settings where captured_at < '2026-12-01'")
+        assertEquals("no profile is known for the first", "Could not read the pump's history", pump.inputs(winter).why())
+    }
+
+    /** The pump three hours ahead of the phone, or behind: a change of the profile an hour after the record is still none of it. */
+    @Test
+    fun aProfileChangedAfterTheRecordIsNotItsWhereThePumpsClockIsAnothers() {
+        run("update profile_settings set segments_json = '[[0, 1.0, 40, 8.0, 110]]'")
+        for (hours in listOf(3, -3)) {
+            run("delete from basal_events"); run("delete from profile_settings where captured_at > '2026-12-01'")
+            val pump = Pump(ZoneOffset.ofHours(-8 + hours), pacific).ask(winter.min(-780)).ask(winter)
+            pump.basal(winter.min(-120), rate = 0.0)
+            pump.basal(winter.min(-30), rate = 0.0)
+            run("insert into profile_settings values ('2026-12-21 14:00:00', 1, 1, 300, '[[0, 3.0, 40, 8.0, 110]]')")
+            assertEquals("$hours h", listOf(1.0, 3.0), pump.inputs(winter).getOrThrow().basal.map { it.profileUnitsPerHour })
+        }
     }
 
     @Test
@@ -616,6 +642,17 @@ class InputsNowTest {
         assertEquals("a new phone", LastBolus.Unknown, last(winter.min(-4), Pump(pump.offset, pacific).ask(winter.min(-2)).clock))
         assertEquals("before the 12 hours a new phone has kept", LastBolus.None, last(winter.min(-60 * 14)))
         assertEquals("never measured", LastBolus.Unknown, last(winter.min(-4), PumpClock.unmeasured(pacific)))
+    }
+
+    /** Two boluses of one amount, 100 seconds apart, the second with no record yet: it is not dated as the first (#326). */
+    @Test
+    fun theSecondOfTwoEqualBolusesIsDatedAsItself() {
+        val pump = pump(winter).ask(winter)
+        val (first, second) = winter.minusSeconds(220) to winter.minusSeconds(120)
+        val log = mapOf(1L to PumpRecord(PumpRecord.Kind.BOLUS, pump.wall(first), 1.0, bolusId = 76))
+        fun last(id: Int?) = SuggestionHistory.lastBolus(pump.wall(second), 1.0, { log }, pump.clock, winter, id)
+        assertEquals(LastBolus.Delivered(Bolus(second, 1.0, 77)), last(77))
+        assertEquals("the number was not read", LastBolus.Delivered(Bolus(first, 1.0)), last(null))
     }
 
     @Test

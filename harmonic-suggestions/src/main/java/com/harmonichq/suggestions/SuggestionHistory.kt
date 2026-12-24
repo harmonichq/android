@@ -12,7 +12,7 @@ import kotlin.math.abs
 
 /**
  * The pump's own record of a bolus it finished or a basal rate it set: when, on its own clock, and how much.
- * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it. For a bolus, [requested] is the units asked
+ * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it, null when the pump gave none. For a bolus, [requested] is the units asked
  * for, [carbs] the grams entered with it and [bolusId] the number the pump gave it; null when not known.
  */
 data class PumpRecord(
@@ -106,7 +106,9 @@ class SuggestionHistory private constructor(
         fun lastBolus(pumpTimeSec: Long, units: Double, log: PumpLog, clock: PumpClock, now: Instant, pumpId: Int? = null): LastBolus {
             val from = now - LOOKBACK
             val records = records(log, now).values.toList()
-            val i = records.indexOfLast { it.kind == PumpRecord.Kind.BOLUS && abs(it.pumpTimeSec - pumpTimeSec) <= SAME_BOLUS_SEC && abs(it.amount - units) < SAME_AMOUNT }
+            // Another of the same amount can be as close: their numbers tell them apart (#326).
+            fun another(it: PumpRecord) = pumpId != null && it.bolusId != null && it.bolusId != pumpId
+            val i = records.indexOfLast { it.kind == PumpRecord.Kind.BOLUS && abs(it.pumpTimeSec - pumpTimeSec) <= SAME_BOLUS_SEC && abs(it.amount - units) < SAME_AMOUNT && !another(it) }
             val times = records.map { it.pumpTimeSec } + if (i < 0) listOf(pumpTimeSec) else emptyList()
             val dated = clock.inSequence(times, now)[if (i < 0) times.lastIndex else i]
             return when {
@@ -154,7 +156,8 @@ class SuggestionHistory private constructor(
             val inWindow = placed.filter { it.record.kind == PumpRecord.Kind.BASAL && it.at.inWindow() }
             val basal = inWindow.mapIndexed { i, b ->
                 val untilNext = inWindow.getOrNull(i + 1)?.let { Duration.between(b.at, it.at).seconds / 60.0 } ?: BASAL_EVERY
-                BasalDelivery(b.at, minOf(untilNext, BASAL_AT_MOST), b.record.amount, b.record.profileUnitsPerHour)
+                val programmed = b.record.profileUnitsPerHour ?: scheduledRate(store, b.record.pumpTimeSec, LocalDateTime.ofInstant(b.at, clock.zone)) ?: return cannot(NOT_READ)
+                BasalDelivery(b.at, minOf(untilNext, BASAL_AT_MOST), b.record.amount, programmed)
             }.filter { it.minutes > 0 }
 
             // Carbs logged on the phone have only the phone's wall clock, which can have read one time twice.
@@ -197,6 +200,13 @@ class SuggestionHistory private constructor(
             // The engine stamps each capture after the one before it, so the last one is the newest whatever the zone did.
             store.rows(LATEST_PROFILE, emptyList()).firstOrNull()?.let { CapturedProfile(profile(it[0]), it[1] as String) }
 
+        /**
+         * The basal rate scheduled at [pumpTimeSec] on the pump's clock, for a basal record with none of its own (#327): by the
+         * active profile as last captured by then, [phoneWall] on the phone's clock, which stamps the captures. Null when there is no such capture. A change shows once it is captured: within the hour, as a rule.
+         */
+        fun scheduledRate(store: Store, pumpTimeSec: Long, phoneWall: LocalDateTime): Double? =
+            store.rows(PROFILE_BY, listOf(phoneWall.format(STORE_TIME))).firstOrNull()?.let { profile(it[0]).basalRateAt((pumpTimeSec / 60).toInt()) }
+
         // Every bolus that delivered insulin, Control-IQ's automatic ones included; `insulin` is
         // what was delivered, so a stopped bolus counts what it gave. A cancelled bolus's carbs
         // are entered again with the next one, so they go uncounted.
@@ -212,6 +222,8 @@ class SuggestionHistory private constructor(
 
         // Carbs logged on the watch or phone.
         private const val LOGGED_CARBS = "select t, grams from carb_entries where t >= ? and t <= ? and grams > 0 order by t"
+
+        private const val PROFILE_BY = "select segments_json from profile_settings where idp = active_idp and captured_at <= ? order by captured_at desc limit 1"
 
         private const val LATEST_PROFILE = "select segments_json, captured_at from profile_settings where idp = active_idp order by captured_at desc limit 1"
 

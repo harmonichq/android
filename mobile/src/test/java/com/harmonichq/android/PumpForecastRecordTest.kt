@@ -78,7 +78,9 @@ class PumpForecastRecordTest {
     private fun reading(time: Long, mgdl: Int, sensorTime: Long, typeId: Int = 399) =
         row(typeId, time) { shorts(0, 0, 0, mgdl); putInt(sensorTime.toInt()) }
 
-    private fun basal(time: Long, milliunits: Int) = row(279, time) { shorts(0, 0, milliunits, 800) }
+    /** The cycles whose basal record has no programmed rate: 65535. */
+    private var noRateAt = emptySet<Long>()
+    private fun basal(time: Long, milliunits: Int) = row(279, time) { shorts(0, 0, milliunits, if (time in noRateAt) 65535 else 800) }
 
     private fun bolus(time: Long, id: Int, carbs: Int, delivered: Float, requested: Float) {
         row(64, time - 60) { shorts(id, 0, carbs) }
@@ -127,8 +129,10 @@ class PumpForecastRecordTest {
 
     // What the record makes of them
 
+    private var scheduled: (Long) -> Double? = { null }
+
     private fun record(stored: List<HistoryLogItem>, pumpSid: Int = sid) =
-        PumpForecastRecord(HistoryLogRepo(HistoryLogDummyDao(stored.toMutableList())), pumpSid, file)
+        PumpForecastRecord(HistoryLogRepo(HistoryLogDummyDao(stored.toMutableList())), pumpSid, file) { scheduled(it) }
 
     private fun PumpForecastRecord.updateNow(askedFrom: Long = rows.first().seqId) = runBlocking { update(askedFrom) }
 
@@ -162,6 +166,29 @@ class PumpForecastRecordTest {
             assertEquals("near a rejected reading, cycle $i", i in 108..111, line.getBoolean("nearRejected"))
         }
         assertEquals(emptyList<String>(), warnings)
+    }
+
+    /** #327: the rate scheduled at the record's own time stands for the one the pump did not give. */
+    @Test
+    fun aBasalRecordWithNoProgrammedRateTakesTheScheduledOne() {
+        noRateAt = setOf(timeOf(0) - 200, timeOf(94) + 60, timeOf(99) + 120)
+        scheduled = { 0.8.takeIf { _ -> it in noRateAt } }
+        storeCycles()
+        update()
+
+        assertExpected(lines())
+    }
+
+    /** Nor is a scheduled rate known: the record counts as missing, so the model starts again rather than guess. */
+    @Test
+    fun theModelStartsAgainAtABasalRecordWithNoRateKnown() {
+        noRateAt = setOf(timeOf(94) + 60)
+        storeCycles()
+        update()
+
+        val lines = lines()
+        assertEquals(cycleSeqs, lines.map { it.getLong("seq") })
+        assertEquals((90 until 95).toList(), lines.indices.filter { lines[it].getBoolean("warmedUp") })
     }
 
     @Test
@@ -285,7 +312,7 @@ class PumpForecastRecordTest {
      */
     private fun fetch(
         repo: HistoryLogRepo,
-        record: PumpForecastRecord = PumpForecastRecord(repo, sid, file),
+        record: PumpForecastRecord = PumpForecastRecord(repo, sid, file, scheduled),
         requests: Int = Int.MAX_VALUE,
         give: (Long) -> Boolean = { true },
     ) = runBlocking {
@@ -336,7 +363,7 @@ class PumpForecastRecordTest {
     fun fetchesCutOffDoNotCountAsAsking() {
         storeCycles()
         val repo = HistoryLogRepo(HistoryLogDummyDao(mutableListOf()))
-        val record = PumpForecastRecord(repo, sid, file)
+        val record = PumpForecastRecord(repo, sid, file, scheduled)
 
         fetch(repo, record, requests = 2)
         repeat(3) { fetch(repo, record, requests = 1) { false } }

@@ -390,7 +390,7 @@ class Suggestions(
         val inputs = moment.inputs
         if (inputs == null || moment.lastBolus == LastBolus.Unknown) return Comparison.Failed(NO_HISTORY)
         if (newest(moment, inputs) == null) return Comparison.Failed(NO_READING)
-        val counted = inputs.counting(moment.lastBolus, byNumber = true)
+        val counted = inputs.counting(moment.lastBolus)
         val carbs = carbsNeeded(counted)
         val figures = when (val f = workOut(counted, moment.onBoard, carbs is CarbsAnswer.Needed)) {
             is ForecastAnswer.Amount -> f.figures
@@ -535,12 +535,13 @@ class Suggestions(
     }
 
     /**
-     * These inputs with the pump's last bolus, unless the history already has it: one within [SAME_BOLUS] of it. [byNumber],
-     * two with different pump numbers are two boluses, however close, so a Finish never misses its pre-bolus.
+     * These inputs with the pump's last bolus, unless the history already has it: one within [SAME_BOLUS] of it.
+     * Two with different pump numbers are two boluses, however close (#326). One number over [SAME_BOLUS] apart counts twice:
+     * it can be the later part of an extended bolus (#324), and too much insulin counted is the safe way to be wrong.
      */
-    private fun SuggestionInputs.counting(last: LastBolus, byNumber: Boolean = false): SuggestionInputs {
+    private fun SuggestionInputs.counting(last: LastBolus): SuggestionInputs {
         val b = (last as? LastBolus.Delivered)?.bolus?.takeIf { it.time <= now } ?: return this
-        fun another(it: Bolus) = byNumber && it.pumpId != null && b.pumpId != null && it.pumpId != b.pumpId
+        fun another(it: Bolus) = it.pumpId != null && b.pumpId != null && it.pumpId != b.pumpId
         if (boluses.any { Duration.between(it.time, b.time).abs() <= SAME_BOLUS && !another(it) }) return this
         return copy(boluses = (boluses + b).sortedBy { it.time })
     }
@@ -561,7 +562,7 @@ class Suggestions(
         /** How long after one [look] the next is wanted. */
         private val LOOK_EVERY: Duration = Duration.ofSeconds(30)
 
-        /** The pump's last bolus and a history row this close together are the same bolus. */
+        /** The pump's last bolus and a history row this close together are the same bolus, unless their pump numbers differ. */
         private val SAME_BOLUS: Duration = Duration.ofSeconds(120)
     }
 }

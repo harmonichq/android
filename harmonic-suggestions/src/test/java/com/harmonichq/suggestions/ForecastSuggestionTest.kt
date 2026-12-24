@@ -286,6 +286,15 @@ class ForecastSuggestionTest {
         assertLine(line(insulin = mapOf(40 to 1.2 / 12, 20 to 0.8 / 12)), inputs(basal = rows).copy(profile = profile))
     }
 
+    /** Nor does the profile have a rate for then: it is not guessed, and nothing is suggested. */
+    @Test
+    fun basalWithNoRateKnownForItsTimeGivesNoAnswer() {
+        val fromNoon = PumpProfile(listOf(ProfileSegment(720, 1.2, 40.0, 9.0, 80.0)))
+        val inputs = inputs(basal = listOf(BasalDelivery(ago(205), 5.0, 0.0))).copy(profile = fromNoon)
+        assertTrue(at(inputs) is ForecastAnswer.NoAnswer)
+        assertTrue(CarbsRequired.at(inputs) is CarbsAnswer.NoAnswer)
+    }
+
     /** 60 g with a bolus, then two hours with no reading: the bolus and its carbs act on through the gap. */
     @Test
     fun aGapIsACycleWithNoReadingForEachFiveMinutes() {

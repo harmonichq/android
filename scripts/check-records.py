@@ -11,7 +11,7 @@ nothing to the phone or to a record. With more than one phone connected, set AND
 
 Exit status: 0, only gaps that have an issue (KNOWN); 1, a new gap; 2, the check could not be made.
 When an issue is fixed, take its line out of KNOWN in the same pull request: from then on that gap fails.
-If the fix leaves the records as they are, or only mends new ones (327, 328 and 330 can be), change or
+If the fix leaves the records as they are, or only mends new ones (328 and 330 can be), change or
 take out the comparison too.
 
 What it does not see: carbs entered on the phone that were never saved, since the carb log is their
@@ -52,7 +52,6 @@ GLUCOSE_MARK = "shared_prefs/harmonic-glucose-mark.xml"
 # The gaps that have an issue, by the kind's name below.
 KNOWN = {
     "extended boluses, whole": 324,
-    "basal with a programmed rate": 327,
     "boluses Overview can file": 328,
     "app corrections marked as one": 330,
     "settings that name a real profile": 329,
@@ -322,8 +321,10 @@ def the_rest(copy, at_its_time, synced):
     rows = {r["seq_num"]: r for r in copy.rows("SELECT * FROM basal_events")}
     times = lambda records: {seq: r[-1] for seq, r in records.items()}
     out.append(kind("basal", times(basal), lambda s: at_its_time(rows.get(s), basal[s][1]) and close(rows[s]["basal_rate"], u16(basal[s][0], 14) / 1000), synced))
-    # The engine stores the pump's "no value" as none. The forecast, which reads the history itself, takes it as a rate.
-    out.append(kind("basal with a programmed rate", dict.fromkeys(rows), lambda s: rows[s]["profile_basal_rate"] is not None))
+    # 65535 is the pump's "no value", which the store keeps as none; the forecast then takes the scheduled rate.
+    programmed = lambda s: None if u16(basal[s][0], 16) == 0xFFFF else u16(basal[s][0], 16) / 1000
+    out.append(kind("programmed basal rates", times({s: r for s, r in basal.items() if s in rows}),
+                    lambda s: rows[s]["profile_basal_rate"] is None if programmed(s) is None else close(rows[s]["profile_basal_rate"], programmed(s))))
 
     # Site changes, suspends, and sleep and exercise as they start. Their ends (12, 229 to normal) have no reader.
     events = {seq: (at, added) for seq, type_, cargo, at, added in copy.records(11, 33, 61, 63, 229) if type_ != 229 or cargo[10] in (1, 2)}

@@ -206,7 +206,7 @@ class CheckRecords(unittest.TestCase):
             ("boluses", None, "UPDATE bolus_events SET t = datetime(t, '+1 hour') WHERE carbs = 40"),
             ("extended boluses, whole", 324, "UPDATE bolus_events SET standard_percent = 50, insulin = insulin, food_insulin = 6 WHERE carbs = 40"),
             ("boluses with their on board", None, "UPDATE bolus_events SET pump_iob = 0 WHERE carbs = 40"),
-            ("basal with a programmed rate", 327, "UPDATE basal_events SET profile_basal_rate = NULL WHERE seq_num = 1001"),
+            ("programmed basal rates", None, "UPDATE basal_events SET profile_basal_rate = NULL WHERE seq_num = 1001"),
             ("settings that name a real profile", 329, "UPDATE profile_settings SET active_idp = 2562"),
             ("basal", None, "DELETE FROM basal_events WHERE seq_num = 1001"),
             ("site changes, suspends, modes", None, "DELETE FROM pump_events"),
@@ -217,6 +217,14 @@ class CheckRecords(unittest.TestCase):
                 self.phone = Phone(folder)
                 self.phone.store.execute(spoil)
                 self.assertGap(kind, issue)
+
+    def test_a_basal_record_with_no_programmed_rate_is_stored_with_none(self):
+        at = START + 3010
+        seq = self.phone.record(279, at, h14=0, h16=0xFFFF)
+        self.phone.store.execute("INSERT INTO basal_events VALUES (?,?,0,NULL)", (seq, wall(at)))
+        self.assertEqual(self.phone.check(known={}), 0, self.phone.said)
+        self.phone.store.execute("UPDATE basal_events SET profile_basal_rate = 65.535 WHERE seq_num = ?", (seq,))
+        self.assertGap("programmed basal rates")
 
     def test_app_boluses_overview_cannot_file(self):
         self.phone.bolus(3, START + 3000, 25, options=4)
