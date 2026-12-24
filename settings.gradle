@@ -48,3 +48,5 @@ include ':harmonic-clock'
 include ':harmonic-g7'
 // Harmonic: a fitted model of the pump's own glucose forecast (#175), which suggested boluses read (#177).
 include ':harmonic-forecast'
+// Harmonic: the engine's analysis in Kotlin, which replaces the Python one piece by piece (#230).
+include ':harmonic-analysis'

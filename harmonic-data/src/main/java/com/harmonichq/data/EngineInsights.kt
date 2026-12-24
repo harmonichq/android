@@ -51,7 +51,7 @@ class EngineInsights internal constructor(
     private val engine: InsightsEngine,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : InsightsLink {
-    private val read = Held<InsightsJson.Read>()
+    private val read = Held<InsightsJson.Read>(Turns.INSIGHTS)
     private var writesMade = 0
     private var writesUnderWay = 0
 

@@ -29,6 +29,13 @@ class Stopped(BaseException):
 _lock = threading.Lock()
 _allowed = True
 _running: threading.Thread | None = None  # the running calculation
+_spent = 0.0  # seconds of processor time, of all the calculations there have been
+
+
+def spent_ms() -> int:
+    """The processor time of every calculation since Python started, in milliseconds. Each runs on a thread of
+    its own, so the thread that asks for one does not spend it."""
+    return round(_spent * 1000)
 
 
 def allow(on: bool) -> None:
@@ -49,6 +56,7 @@ class _Calculation(threading.Thread):
         self._may_stop = []  # holds one item while a stop may be raised; whoever takes it decides
         self._stop_raised = False
         self.answer, self.failure = None, Stopped()  # until it ends some other way
+        self.spent = 0.0
 
     def stop(self) -> None:
         try:
@@ -79,12 +87,14 @@ class _Calculation(threading.Thread):
             self.answer, self.failure = answer, failure
         except Stopped:
             pass
+        finally:
+            self.spent = time.thread_time()
 
 
 def stoppable(calculate, *args):
     """``calculate(*args)``, or ``Stopped`` when Harmonic is off screen or leaves it meanwhile.
     The app runs one calculation at a time (``Turns``)."""
-    global _running
+    global _running, _spent
     calculation = _Calculation(calculate, args)
     with _lock:
         if not _allowed:
@@ -94,6 +104,7 @@ def stoppable(calculate, *args):
     calculation.join()
     with _lock:
         _running = None
+        _spent += calculation.spent
     if calculation.failure is not None:
         raise calculation.failure
     return calculation.answer
