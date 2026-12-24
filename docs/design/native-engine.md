@@ -109,7 +109,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 1 | One SQLite on the live history | S | Built. Nothing visible; the risk in section 4 goes | `StoreReads`, `rows.py`, `AdvisorHistory`, `TuningRounds`, `HarmonicData` | – |
 | 2 | Python's arithmetic in Kotlin, and the comparison tool | S, 300 | Built. Nothing visible; the log has the times of section 7 | `harmonic-analysis`, its tests, `saved_answers.py`, `Turns` | – |
 | 3 | Rows, settings and their history | M, 930 | Built. Nothing yet | `analysis/rows` | 1, 2 |
-| 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night, glucose at a time | M, 940 | Nothing yet | `analysis/rules` | 3 |
+| 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night, glucose at a time | M, 940 | Built. Nothing yet | `analysis/rules` | 3 |
 | 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Nothing yet | `analysis/estimates` | 4a |
 | 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
 | 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
@@ -118,7 +118,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
 | 10 | Day's findings and questions, and filling past days | M, 680 | All of Day, and the badge | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
 | 11 | Basal analysis | L, 1,370 | Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
-| 12 | Carb ratio: which meals count | L, 1,840 | Nothing yet | `analysis/carbratio` | 4b. It brings the rule for lows treated before they show, which 9 uses too |
+| 12 | Carb ratio: which meals count | L, 1,840 | Nothing yet | `analysis/carbratio` | 4b |
 | 13 | Carb ratio: the estimate and the suggestion | L, 1,080 | Nothing yet | `analysis/carbratio` | 12 |
 | 14 | Patterns, and the order of suggestions | L, 1,550 | Nothing yet | `analysis/insights` | 9, 11, 13 |
 | 15 | Evidence behind each pattern | M, 920 | Nothing yet | `analysis/evidence` | 9, 14 |
@@ -212,6 +212,7 @@ Kotlin's writer differs from Python's in three ways, all on purpose:
 * An answered question can come back until the next write.
 * Snooze and Done are refused when today's readings have changed the card since it was drawn.
 * A site change that runs over midnight is an event on both days.
+* A rise in glucose in the first hour of a night's rest stays in the rest, though the engine's own description says that it is cut off. A reading with no value counts as a reading there.
 * Times are kept as wall-clock times, so in the hour that repeats in autumn a later event can replace an earlier one. The phone corrects this for Day only.
 
 A new oddity found on the way gets an issue and a line here.
