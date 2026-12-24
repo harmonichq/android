@@ -10,14 +10,13 @@ import com.harmonichq.analysis.rows.Programmed
 import com.harmonichq.analysis.rows.Snapshot
 import org.json.JSONObject
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
 
 /** The pump's settings as rows, one for each profile each time they are read from it (`feed.record_settings`, `harmonic_data/captures.py`). */
 internal class CapturedSettings(private val store: StoreFile) {
     /** Stores the settings in [details], the shape `PumpSettingsDetails` gives, at [now] or just after the last ones; returns how many rows. */
     fun write(details: String, now: LocalDateTime): Int {
         val settings = JSONObject(details)
-        val at = stamp(now)
+        val at = store.stamp(now)
         val profiles = settings.getJSONObject("profiles")
         val sleep = json(sleep(settings.getJSONObject("controlIqSettings")), compact = false)
         val all = profiles.getJSONArray("profile")
@@ -37,14 +36,6 @@ internal class CapturedSettings(private val store: StoreFile) {
         }
         if (all.length() > 0) store.advanceRevision()
         return all.length()
-    }
-
-    /** [now], or a second after the last capture, plan or Focus where that is not earlier: the engine reads the settings' history in the order of these times. */
-    private fun stamp(now: LocalDateTime): String {
-        val last = store.rows("SELECT max(t) FROM (SELECT max(captured_at) AS t FROM profile_settings UNION ALL SELECT max(applied_at) FROM plan_history " +
-            "UNION ALL SELECT max(pinned_at) FROM focus)").single()[0] as String?
-        val floor = last?.let { LocalDateTime.parse(it.replace(' ', 'T')) }
-        return (if (floor != null && now.withNano(0) <= floor) floor.plusSeconds(1) else now).format(TIME)
     }
 
     private fun segments(profile: JSONObject): List<List<Any>> = profile.getJSONArray("timeDependentSegments").let { all -> List(all.length(), all::getJSONObject) }
@@ -119,7 +110,6 @@ internal class CapturedSettings(private val store: StoreFile) {
     }
 
     private companion object {
-        val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         val SEGMENT = listOf("startTime", "basalRate", "isf", "carbRatio", "targetBg")
         val DAYS = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
         val ENDED_FOR_ANOTHER = setOf("superseded", "reverted")

@@ -183,6 +183,7 @@ def feedStories = tasks.register('feedStories', Exec) {
     dependsOn testStore
     def tests = file('src/test/python')
     inputs.dir(tests)
+    inputs.dir(savedAnswers)
     inputs.dir('src/main/python')
     inputs.property('ref', harmonicEngine.ref)
     def out = layout.buildDirectory.dir('feed-stories')

@@ -1,4 +1,4 @@
-"""What the app's Python writes for the pump's events, its settings, the phone's glucose, carbs and answers to Day's questions, for
+"""What the app's Python writes for the pump's events, its settings, the phone's glucose, carbs, answers to Day's questions, decisions and watched changes, for
 Kotlin's writer to be held to (``StoreWriterTest.kt``, docs/design/native-engine.md, pieces 19 and 20).
 
     python3 -m feed_stories <out dir>
@@ -7,7 +7,11 @@ Kotlin's writer to be held to (``StoreWriterTest.kt``, docs/design/native-engine
 A story is a store as it was, then calls of ``harmonic_data.feed`` on it, each with the rows it took away and added. A
 record of the pump is written once, in the story's ``records``, and each call has the numbers of those it was given.
 They come from the feed's own tests, and from made-up days with a clock change in them, handed over with repeats, gaps, late
-events and events out of order. ``stories.jsonl.gz`` has one a line. Two stories have their stores beside it too: ``new``, which begins with none, and ``long``, which begins with weeks of history.
+events and events out of order. ``stories.jsonl.gz`` has one a line. Three stories have their stores beside it too: ``new``, which begins with none, ``long``, which
+begins with weeks of history, and ``decided``, which begins with the same weeks and has every decision.
+
+Kotlin does not save what the app never reads of a decision or a watched change. ``Records`` takes that out of what Python saved after each
+call, so Python itself goes on from records as Kotlin saves them, as the previous build of the app would.
 
 The second form is for a store that Kotlin's writer left at the end of such a story: Python opens it, gives the same answers
 as from its own and goes on writing to both, and every table stays the same.
@@ -31,12 +35,15 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 
+import before_kotlin
 import test_harmonic_data as tests
 from ciq_autotune import store as engine_store, watched_change
 from harmonic_data import feed, server
 
 WRITES = ("record_pump_history", "repair_boluses", "fill_boluses", "record_glucose", "record_settings", "forget_glucose",
-          "log_carbs", "log_watch_carbs", "change_carbs", "take_out_carbs", "answer_prompt")
+          "log_carbs", "log_watch_carbs", "change_carbs", "take_out_carbs", "answer_prompt", "look", "done", "snooze", "restore", "end_trial")
+DECISIONS = ("look", "done", "snooze", "restore", "end_trial")
+SERVED = ("answer_prompt", "done", "snooze", "restore", "end_trial")
 TESTS = (tests.DaysAsLived, tests.PumpHistory, tests.PumpSettings, tests.FilledSettings, tests.FoodAndCorrection, tests.WrongProfileNumbers)
 
 
@@ -63,12 +70,74 @@ class Clock(datetime):
         return cls.at.astimezone(tz)
 
 
+def look(path, tz=None):
+    """The engine's look at the watched changes, which the app runs where something was written since the last one."""
+    with engine_store.Store.open(path) as store:
+        if not watched_change.frontier_current(store):
+            watched_change.reconcile_ingested_follow_up(store)
+
+
+def without(reason):
+    return {"version": "386:1", "state": "unavailable", "reason": reason}
+
+
+class Records:
+    """What Kotlin saves of the records that a call saved."""
+
+    def __init__(self, was):
+        self.records = {(kind, id): json.loads(text) for kind, id, text in was.get("follow_up_records", {"rows": []})["rows"]}
+
+    def keep(self, path):
+        with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+            (revision,) = conn.execute("SELECT revision FROM input_data_revision").fetchone()
+            for kind, id, text in conn.execute("SELECT kind, id, record_json FROM follow_up_records").fetchall():
+                was, now = self.records.get((kind, id)), json.loads(text)
+                if was == now:
+                    continue
+                kept = (self.trial if kind == "trial" else self.plan)(was, now, revision)
+                if kept is None:
+                    conn.execute("DELETE FROM follow_up_records WHERE kind = ? AND id = ?", (kind, id))
+                else:
+                    conn.execute("UPDATE follow_up_records SET record_json = ? WHERE kind = ? AND id = ?", (json.dumps(kept), kind, id))
+            conn.execute("DELETE FROM follow_up_requests")
+
+    @staticmethod
+    def trial(was, now, revision):
+        kept = dict(was) if was else {
+            **{k: now[k] for k in ("kind", "id", "version", "parameter", "slot", "block", "members", "changed_at", "before", "after", "first_observed_at")},
+            "observed_context": without("not_recorded"), "comparison_context": Records.basis(now["comparison_context"], now["first_observed_at"], revision)}
+        ending = now["ending"]
+        if "kind" in ending and ending != (was or {}).get("ending"):
+            made = ending["assessment"]
+            kept["ending"] = {**{k: ending[k] for k in ("version", "state", "kind", "effective_at", "recorded_at")}, "assessment": {
+                "version": "386:1", "state": "available", "periods": {"before": without("not_recorded"), "after": without("not_recorded")},
+                "outcomes": [{"key": o["key"], "assessment": {"state": o["assessment"]["state"]}, "availability": without("not_recorded")} for o in made["outcomes"]],
+                "comparison_context": without("not_recorded"), "assessment": "not_recorded", "limitations": [], "data_cutoff": made["data_cutoff"], "input_revision": revision}}
+        return kept
+
+    @staticmethod
+    def basis(context, at, revision):
+        if context["state"] != "available":
+            return without(context["reason"])
+        return {**{k: context[k] for k in ("version", "state", "policy", "isf_source")}, "captured_at": at, "input_revision": revision, "configuration": "not_recorded",
+                "source_snapshot": {"captured_at": context["source_snapshot"]["captured_at"]}}
+
+    @staticmethod
+    def plan(was, now, _):
+        receipt = now["reconciliation"]
+        if receipt["state"] != "available":
+            return was
+        return {**(was or {k: now[k] for k in ("kind", "id", "version")}), "reconciliation": {
+            **{k: receipt[k] for k in ("version", "state", "applied_at", "established_at", "on_pump")}, "observed_snapshot": {"captured_at": receipt["observed_snapshot"]["captured_at"]}}}
+
+
 class Recorder:
     """Stands in for ``feed``'s writes, and writes down each call and what it left."""
 
     def __init__(self, out):
         self.out, self.open = out, {}
-        self.homes = {name: server if name == "answer_prompt" else feed for name in WRITES}
+        self.untouched = set()  # stores that keep all that Python saves
+        self.homes = {name: server if name in SERVED else sys.modules[__name__] if name == "look" else feed for name in WRITES}
         self.real = {name: getattr(home, name) for name, home in self.homes.items()}
         self.whole = self.parts()
 
@@ -83,6 +152,9 @@ class Recorder:
 
     def call(self, name, path, args, named):
         real = self.real[name]
+        if path in self.untouched:
+            with mock.patch.object(engine_store, "datetime", Clock):
+                return real(path, *args, **named)
         stamped = feed.wall_clock_now
         if self.parts() != self.whole:
             self.end(path)
@@ -103,11 +175,14 @@ class Recorder:
         else:
             given["now"] = Clock.at.astimezone(engine_store.ZoneInfo(Days.tz)).replace(tzinfo=None).isoformat()
         dates = []
-        # The looks at the watched changes before and after an answer are writes of their own (piece 17).
-        with mock.patch.object(engine_store, "datetime", Clock), mock.patch.object(watched_change, "reconcile_ingested_follow_up"), \
+        # The looks at the watched changes before and after a call are writes of their own. Kotlin does not link a change to the suggestion it came from.
+        looks = contextlib.nullcontext() if name == "look" else mock.patch.object(watched_change, "reconcile_ingested_follow_up")
+        with mock.patch.object(engine_store, "datetime", Clock), looks, mock.patch.object(watched_change, "_reconcile_plan"), mock.patch.object(watched_change, "_link_from_read"), \
                 mock.patch.object(feed.kept, "changed", side_effect=lambda path, before, after, touched, _real=feed.kept.changed: (
                     dates.extend(touched), _real(path, before, after, touched))):
             result = real(path, *args, **named)
+        if name in DECISIONS:
+            Records(was).keep(path)
         left = read(path)
         story = self.open.get(path)
         if story is None or story["left"] != was:
@@ -116,7 +191,7 @@ class Recorder:
         story["left"] = left
         if "records_json" in given:
             given["records_json"] = [story["records"].setdefault(json.dumps(r), len(story["records"])) for r in given["records_json"]]
-        rows = sum(json.loads(result).values()) if name == "record_pump_history" else None if name == "answer_prompt" else result
+        rows = sum(json.loads(result).values()) if name == "record_pump_history" else None if name in SERVED or name in DECISIONS else result
         story["steps"].append({"call": name, "given": given, "rows": rows, "dates": sorted(set(dates)),
                                "left": self.changes(was, left)})
         return result
@@ -278,6 +353,8 @@ class Days:
             Clock.at = datetime.fromtimestamp(now, timezone.utc) + timedelta(milliseconds=rng.randrange(1000))
             if now > self.start + 4 * HOUR and rng.random() < 0.5:
                 self.eat(path, now)
+            if now % (7 * FIVE) == 0 and os.path.exists(path):
+                look(path)
             zones, sent = dumps(self.told(now)), [s for s in self.sent if s["t"] <= now * 1000]
             what = rng.random()
             if what < 0.5:
@@ -334,15 +411,25 @@ def main(out):
         with tempfile.TemporaryDirectory() as folder:
             for seed in range(24):
                 Days(random.Random(seed)).live(os.path.join(folder, f"{seed}.sqlite"))
-            new, long = (os.path.join(folder, f"{name}.sqlite") for name in ("new", "long"))
+            new, long, decided = (os.path.join(folder, f"{name}.sqlite") for name in ("new", "long", "decided"))
             Days(random.Random(1001)).live(new)
-            shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], long)
-            shutil.copyfile(long, os.path.join(out, "long-before.sqlite"))
+            for path in (long, decided):
+                shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], path)
+                shutil.copyfile(path, os.path.join(out, os.path.basename(path).replace(".", "-before.")))
             Days(random.Random(1002), LAST_DAY, 1_000_000).live(long)
+            shown = decisions(decided)
+            # What Kotlin does not save changes nothing that the app shows.
+            whole = os.path.join(folder, "whole", "store.sqlite")
+            os.makedirs(os.path.dirname(whole))
+            shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], whole)
+            recorder.untouched.add(whole)
+            assert shown == decisions(whole)
             carbs_and_answers(os.path.join(folder, "carbs.sqlite"))
             after_plan_and_focus(os.path.join(folder, "stamps.sqlite"))
+            for saved in (True, False):
+                every_change(os.path.join(folder, f"changes-{saved}.sqlite"), saved)
             recorder.finish()
-            for path in (new, long):
+            for path in (new, long, decided):
                 shutil.copyfile(path, os.path.join(out, os.path.basename(path)))
 
 
@@ -388,6 +475,112 @@ def after_plan_and_focus(path):
         feed.record_settings(path, Days.tz, details)
 
 
+def insights(path):
+    """All that Insights shows, read from a copy: a read looks at the watched changes, which is a write."""
+    with tempfile.TemporaryDirectory() as folder:
+        copy = os.path.join(folder, "store.sqlite")
+        with contextlib.closing(sqlite3.connect(path)) as source, contextlib.closing(sqlite3.connect(copy)) as target:
+            source.backup(target)
+        return before_kotlin.insights(copy)
+
+
+def card(path, subject):
+    return next(c for c in insights(path)["guidance"]["candidates"] if c["subject"] == subject)["state_token"]
+
+
+def decisions(path):
+    """Everything he can decide about a suggestion and a watched change, on a store with both, and what then becomes of them. Returns what Insights
+    showed while one waited for the pump, while a change was watched, and in the end."""
+    shown = []
+
+    def later(hours):
+        Clock.at += timedelta(hours=hours)
+
+    def settings(*which):
+        feed.record_settings(path, Days.tz, tests.settings_details(*which))
+
+    def reading():
+        t = Clock.at.astimezone(engine_store.ZoneInfo(Days.tz)).strftime("%Y-%m-%d %H:%M:%S")
+        feed.record_glucose(path, Days.tz, json.dumps([{"t": t, "mgdl": 120, "moment": int(Clock.at.timestamp())}]), json.dumps([[int(Clock.at.timestamp()), -6 * HOUR]]))
+
+    def the(sql):
+        with contextlib.closing(sqlite3.connect(path)) as conn:
+            return conn.execute(sql).fetchall()
+
+    basal = "setting:basal_rate"
+    Clock.at = LAST_DAY + timedelta(hours=25)
+    reading()
+    server.snooze(path, basal, card(path, basal))  # nothing has looked since the last sync
+    look(path)
+    later(1)
+    server.snooze(path, basal, card(path, basal))  # and now it has
+    server.restore(path, basal)
+    server.restore(path, basal)
+    reading()
+    server.done(path, basal, card(path, basal))
+    try:
+        server.done(path, basal, card(path, basal))
+        raise AssertionError("two of one setting wait")
+    except server.Refused:
+        pass
+    shown.append(insights(path))
+    settings(2, 45)
+    later(2)
+    look(path)
+    settings(4, 45)
+    look(path)
+    later(24 * 3)
+    settings(2, 45)  # as it was
+    reading()
+    look(path)
+    for days in range(20):
+        later(24)
+        reading()
+        if days == 2:
+            settings(2, 40)
+        if days % 6 == 5:
+            look(path)
+    ((watched,),) = the("SELECT trial_id FROM follow_up_frontier")
+    shown.append(insights(path))
+    server.end_trial(path, watched)
+    settings(4, 40)
+    look(path)
+    later(24 * 29)
+    reading()
+    look(path)
+    ended = {json.loads(text)["ending"].get("kind") for (text,) in the("SELECT record_json FROM follow_up_records WHERE kind = 'trial'") if "ending" in json.loads(text)}
+    assert ended >= {"user_finished", "reverted", "expired_unreviewed"}, ended
+    return [*shown, insights(path)]
+
+
+def every_change(path, saved):
+    """The whole made-up history: every change found in one look, or ended anew where it is ``saved``. A suggestion was marked as done before each reading of the
+    settings that shows a change, with what an older version of the app wrote beside it, or with nothing."""
+    with gzip.open(WHOLE) as source, open(path, "wb") as target:
+        shutil.copyfileobj(source, target)
+    with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute("DELETE FROM follow_up_frontier")
+        conn.execute("DELETE FROM plan_history")
+        conn.execute("DELETE FROM follow_up_records WHERE kind = 'plan' OR ?", (not saved,))
+        for id, text in conn.execute("SELECT id, record_json FROM follow_up_records").fetchall():
+            conn.execute("UPDATE follow_up_records SET record_json = ? WHERE id = ?", (json.dumps({**json.loads(text), "ending": without("not_recorded")}), id))
+        read_at = [t for (t,) in conn.execute("SELECT DISTINCT captured_at FROM profile_settings ORDER BY 1")]
+        for i, at in enumerate(read_at[1::max(1, len(read_at) // 12)]):
+            done = str(datetime.fromisoformat(at) - timedelta(minutes=1))
+            items = [{"type": ("basal", "isf", "ic", "target")[i % 4], "start_min": i * 200 % 1440, "value": 1.0}]
+            conn.execute("INSERT INTO plan_history VALUES (?, ?)", (done, json.dumps(items)))
+            if i % 3:
+                conn.execute("INSERT INTO follow_up_records VALUES ('plan', ?, ?)", (done, json.dumps({
+                    "kind": "plan", "id": done, "version": "386:1", "applied_at": done, "items": items, "deliverable": without("not_recorded"),
+                    **({"withdrawal": {"version": "386:1", "state": "available", "withdrawn_at": done, "reason": None}} if i % 3 == 2 else {})})))
+        (newest,) = conn.execute("SELECT max(t) FROM cgm_readings").fetchone()
+    Clock.at = datetime.fromisoformat(newest).replace(tzinfo=timezone.utc) + timedelta(hours=8)
+    look(path)
+
+
+#: The made-up history that the engines are compared on (``made_up_cases.py``).
+WHOLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../../harmonic-analysis/src/test/resources/saved/whole/store.sqlite.gz")
+
 #: The last of the made-up weeks (``made_up_history.py``).
 LAST_DAY = datetime(2024, 6, 30, 6, tzinfo=timezone.utc)
 
@@ -416,8 +609,8 @@ def go_on(kotlins, pythons):
 
 
 def plain(row):
-    """A row without the order of the fields of a watched change, which the engine writes in none fixed."""
-    return [json.loads(value) if isinstance(value, str) and value.startswith("{") else value for value in row]
+    """A row without the spacing and the order of the fields of its JSON."""
+    return [json.loads(value) if isinstance(value, str) and value[:1] in ("{", "[") else value for value in row]
 
 
 if __name__ == "__main__":

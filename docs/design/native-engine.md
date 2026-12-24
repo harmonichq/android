@@ -99,7 +99,7 @@ The loop is far busier than the app is. Nothing shows that any of this has happe
 
 **Two things are left for the switch (piece 21).**
 
-* **A run on an old Android.** The tests of Kotlin's writers use Android's own database code with a new SQLite. Android 8, the oldest the app runs on, has SQLite 3.18. Before the switch, run every write and the reopening by Python on an Android 8 emulator.
+* **A run on Android itself.** The tests of Kotlin's writers use Android's own database code with SQLite from the Mac. Before the switch, run every write and the reopening by Python on an Android 14 emulator. Android 8, the oldest version the app installs on, is not tested: the app is only for Connor, whose phone runs a recent Android.
 * **A history from an older version.** Kotlin's writer refuses one. It can come from a backup or a phone transfer, or from an app that skipped updates. Python can still bring it up to date until piece 22, so the switch has Python open the history once before it is copied. After piece 22, such a history must first be opened by the last build that carries Python, and the app must say so instead of showing an empty history.
 
 Going back is then always the same step: install the previous build over the new one, without uninstalling. The saved copy is only for a damaged file, because restoring it loses what was entered since.
@@ -132,7 +132,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 17 | Watched and past changes, and the part of the day of an old basal change | L, 1,250 | Built. Nothing yet | `analysis/changes` | 16 |
 | 18 | Insights reads Kotlin's answers | S, 250 | Built. Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
 | 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Built. Nothing yet | new `data/store/StoreWriter` | 3 |
-| 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Carbs and answers built. Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 17 for the decisions |
+| 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Built. Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 14 and 17 for the decisions |
 | 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
 | 22 | Remove Python | M, mostly deletion | A smaller app | build files, docs, tests | 21, and time in use |
 
@@ -203,13 +203,15 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 
 **Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical. The check for pieces 19 and 20 is `StoreWriterTest`: `feed_stories.py` writes down every table after each write that Python makes, and Kotlin repeats the writes.
 
-Kotlin's writer differs from Python's in three ways, all on purpose:
+Kotlin's writer differs from Python's in five ways, all on purpose:
 
 * **Each write is one transaction.** Python takes a few, so a stop could leave the first of them. A stop now leaves the history as it was, and the next sync brings the same events again.
 * **It opens only a history the app's Python has brought up to date.** It refuses an older one, and leaves its rows as they are. Section 4 says what piece 21 does with an older one.
 * **It refuses a figure that is not a number.** Python stores none in its place.
+* **It does not save what the app never reads.** Of a change that ended, it saves how, when and the verdicts, and not the figures or the reasons. Of a suggestion marked as done, it saves the change, and not the rest of the card or the profile. It does not link a change to the suggestion it came from, or keep the answers to repeated requests. A Focus, which only the website could start, stays as it is. The previous build refuses a record without some of these parts, so those say `not_recorded`. In the check, Python goes on from such records after every write.
+* **It looks at the watched changes only when asked.** Python also looks around each answer to one of Day's questions, after some snoozes, and each time Insights opens. The app must call `lookAtChanges` before it shows the changes, as it does for what a sync brought.
 
-Before and after an answer to one of Day's questions, Python also looks at the watched changes again. Kotlin's writer does not: that is the part of piece 20 that saves what 17 finds (`reconciled`).
+**What a decision saves.** `StoreWriter` has `snooze`, `restore`, `done`, `endWatched` and `lookAtChanges`. The last one finds new changes to watch, ends those that are over and settles what is marked as done. `done` and `snooze` are given the fingerprint of the card that was on screen. They work out the suggestions again in the same write, and refuse where the card has changed since. The time kept with what a comparison goes by is when it was saved, where Python has the time of the last record. Nothing reads it.
 
 **A difference in Day's findings, on purpose**
 

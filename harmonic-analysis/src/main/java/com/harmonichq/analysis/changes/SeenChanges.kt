@@ -33,7 +33,7 @@ internal data class SeenChange(
 
     /** Its name in the history. */
     val id: String get() {
-        val slot = slot?.let { "${it / 60}".padStart(2, '0') + "-" + "${it % 60}".padStart(2, '0') } ?: "all"
+        val slot = slot?.let { clock(it).replace(':', '-') } ?: "all"
         val end = block?.takeIf { parameter == Parameter.CARB_RATIO }?.let { "-${it.end}" }.orEmpty()
         return "${parameter?.key ?: WHOLE_PROFILE}-$slot-${"$at".filter(Char::isDigit)}$end"
     }
@@ -126,3 +126,6 @@ private fun savedAs(given: List<SeenChange>, saved: List<Trial>, snapshots: List
         }?.let { put(one, shown.getValue(it.id)) }
     }
 }
+
+/** A [minute] of the day as it is saved: "06:30". */
+internal fun clock(minute: Int): String = "${minute / 60}".padStart(2, '0') + ":" + "${minute % 60}".padStart(2, '0')

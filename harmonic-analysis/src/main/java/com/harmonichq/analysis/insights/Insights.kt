@@ -1,13 +1,18 @@
 package com.harmonichq.analysis.insights
 
 import com.harmonichq.analysis.basal.BasalHalfHour
+import com.harmonichq.analysis.basal.basalAnalysis
 import com.harmonichq.analysis.carbratio.BlockRatio
+import com.harmonichq.analysis.carbratio.carbRatioAnalysis
 import com.harmonichq.analysis.causes.Episode
 import com.harmonichq.analysis.causes.answersKnown
 import com.harmonichq.analysis.causes.episodes
+import com.harmonichq.analysis.changes.doneSuggestions
+import com.harmonichq.analysis.changes.waiting
 import com.harmonichq.analysis.rows.CorrectionFactors
 import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Parameter
+import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.Snooze
 import com.harmonichq.analysis.rules.falseLows
 import com.harmonichq.analysis.rules.without
@@ -19,6 +24,12 @@ class Insights(val suggestions: List<Suggestion>, val patterns: List<Pattern>, v
 
 /** The days that patterns are looked for in, and that the basal rates are measured over. */
 const val INSIGHTS_DAYS = 30
+
+/** What Insights is made of, from the [store] as it is now. */
+fun insights(store: Rows): Insights {
+    val history = History(store)
+    return insights(history, basalAnalysis(history, INSIGHTS_DAYS, joinAgreeing = true), carbRatioAnalysis(history), doneSuggestions(store).waiting())
+}
 
 /**
  * The patterns of the last [INSIGHTS_DAYS] days, and what to suggest, in order. [day] is what the same days say of the
