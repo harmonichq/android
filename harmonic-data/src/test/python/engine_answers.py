@@ -35,7 +35,6 @@ from ciq_autotune import store as engine_store
 from ciq_autotune.store import Store
 
 import before_kotlin
-from harmonic_data import server
 
 # What each table of the store holds the time of its rows in, by the clock on the wall.
 _TIMES = (("cgm_readings", "t"), ("bolus_events", "t"), ("basal_events", "t"), ("pump_events", "t"), ("iob_events", "t"),
@@ -103,8 +102,7 @@ def every(store_path: str, days) -> dict:
     found.update({f"day {day}": before_kotlin.day(store_path, day) for day in days})
     found.update({f"navigator {month}": before_kotlin.navigator(store_path, month) for month in sorted({day[:7] for day in days})})
     # Last: its read records the changes it finds in the store.
-    found["insights"] = json.loads(server.read(store_path))
-    del found["insights"]["analysis_generation"]  # drawn at random by each start of the server
+    found["insights"] = before_kotlin.insights(store_path)
     return {"moment": str(moment), "answers": found}
 
 

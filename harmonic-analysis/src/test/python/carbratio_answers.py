@@ -11,7 +11,7 @@ from ciq_autotune.events import CarbEntry
 from ciq_autotune.ic_history import RunIdentity
 from ciq_autotune.store import Store
 
-from harmonic_data import server
+import before_kotlin
 
 _MINUTE = timedelta(minutes=1)
 _DAY = timedelta(days=1)
@@ -57,10 +57,10 @@ def _fits() -> list:
 def _blocks(rows) -> dict:
     """What the app is served of each block, and what the patterns and the order of suggestions take from it."""
     blocks = [row.to_dict() for row in rows]
-    by_factor = server._by_factor(blocks)
+    by_factor = before_kotlin._by_factor(blocks)
     out, from_glucose = [], []
     for row, block in zip(rows, blocks):
-        served, evidence = server._block(block, by_factor), block["evidence"]
+        served, evidence = before_kotlin._block(block, by_factor), block["evidence"]
         estimate, gate, value = served["estimate"], evidence["preempted_low_gate"], (block["current_values"] or [None])[0]
         from_glucose.append(served["by_factor"] if estimate else None)
         out.append([

@@ -6,6 +6,7 @@ import com.google.gson.JsonParser
 import com.harmonichq.analysis.day.dayFrame
 import com.harmonichq.analysis.day.dayPicker
 import com.harmonichq.analysis.day.dayShown
+import com.harmonichq.analysis.insights.insightsShown
 import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.Database
@@ -33,6 +34,7 @@ val KOTLIN: List<KotlinAnswer> = listOf(
     kotlin("status") { store, moment, _ -> dayFrame(store, WallTime.of(moment)) },
     kotlin("day") { store, _, day -> dayShown(store, LocalDate.parse(day).toEpochDay()) },
     kotlin("navigator") { store, _, month -> dayPicker(store, YearMonth.parse(month)) },
+    kotlin("insights") { store, _, _ -> insightsShown(store) },
 )
 
 private fun kotlin(vararg parts: String, work: (Rows, moment: LocalDateTime, of: String?) -> Map<String, Any?>) = KotlinAnswer(parts.toList()) { store, moment, of ->

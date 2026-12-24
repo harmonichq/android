@@ -11,7 +11,7 @@ import shutil
 import sys
 
 import before_kotlin
-from harmonic_data import kept, server
+from harmonic_data import kept
 
 
 def main():
@@ -32,7 +32,7 @@ def main():
     files = {name: json.dumps(answer) for name, answer in files.items()}
     files["status.json"] = json.dumps(frame)
     # Insights last: its read records the follow-up reconcile in the copy.
-    files["insights.json"] = server.read(store_path)
+    files["insights.json"] = json.dumps(before_kotlin.insights(store_path))
     for name, text in files.items():
         with open(os.path.join(folder, name), "w") as f:
             f.write(text)

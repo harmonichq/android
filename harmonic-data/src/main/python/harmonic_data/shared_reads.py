@@ -105,13 +105,6 @@ for _name in _original:
 Store.latest_profile_basal_rate_before = _latest_profile_basal_rate_before
 
 
-def let_go() -> None:
-    """Forgets the rows held by an open pass, which reads them again when it next needs them."""
-    with _lock:
-        _kept.clear()
-        fast_scans.forget()
-
-
 @contextmanager
 def one_read():
     """Whole-history reads made until this closes share one read per revision."""

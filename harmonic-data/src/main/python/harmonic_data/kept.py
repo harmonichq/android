@@ -1,8 +1,7 @@
-"""The phone's own file of finished answers, beside the store (``<store>.kept.sqlite``).
+"""What Insights is kept by, in a file beside the store (``<store>.kept.sqlite``).
 
-A record is kept by a digest of what it was worked out from, and stays current while
-that digest is unchanged, so a new reading today leaves Insights
-alone (ADR 152). A day is *finished* once the store holds data for a later one.
+Insights' answer is Kotlin's and kept in the app's cache, by a digest from here of what it was worked out from. A
+new reading today leaves that alone (ADR 152). A day is *finished* once the store holds data for a later one.
 
 Working out a digest from the rows themselves would read the whole history at every
 question, so the file also keeps one digest per finished date. ``changed`` drops the
@@ -14,9 +13,7 @@ this file, the revisions differ and every date is read again.
 from __future__ import annotations
 
 import hashlib
-import json
 import sqlite3
-import zlib
 from contextlib import closing, contextmanager
 from datetime import date, timedelta
 from functools import cached_property
@@ -38,43 +35,11 @@ def _file(store_path: str):
     """The kept file in one transaction that has the file to itself."""
     with closing(sqlite3.connect(store_path + SUFFIX, timeout=30.0, isolation_level=None)) as conn:
         conn.execute("BEGIN IMMEDIATE")
-        if conn.execute("SELECT count(*) FROM sqlite_master WHERE name IN ('records', 'dates', 'dates_for')").fetchone()[0] < 3:
-            conn.execute("DROP TABLE IF EXISTS kept")  # as the file was before ADR 152
-            conn.execute("CREATE TABLE IF NOT EXISTS records (key TEXT PRIMARY KEY, digest TEXT NOT NULL, payload BLOB NOT NULL)")
-            conn.execute("CREATE TABLE IF NOT EXISTS dates (date TEXT PRIMARY KEY, digest TEXT)")
-            conn.execute("CREATE TABLE IF NOT EXISTS dates_for (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER)")
+        conn.execute("DROP TABLE IF EXISTS records")  # the answers, while they were kept here
+        conn.execute("CREATE TABLE IF NOT EXISTS dates (date TEXT PRIMARY KEY, digest TEXT)")
+        conn.execute("CREATE TABLE IF NOT EXISTS dates_for (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER)")
         yield conn
         conn.execute("COMMIT")
-
-
-def read(store_path: str, key: str):
-    """The record kept for ``key`` as ``(digest, value)``, or None."""
-    with _file(store_path) as conn:
-        row = conn.execute("SELECT digest, payload FROM records WHERE key = ?", (key,)).fetchone()
-    return row and (row[0], json.loads(zlib.decompress(row[1])))
-
-
-def write(store_path: str, key: str, digest: str, value):
-    """Keeps ``value`` and returns it as a later read will."""
-    text = json.dumps(value)
-    with _file(store_path) as conn:
-        conn.execute("INSERT OR REPLACE INTO records (key, digest, payload) VALUES (?, ?, ?)",
-                     (key, digest, zlib.compress(text.encode())))
-    return json.loads(text)
-
-
-def forget(store_path: str) -> None:
-    """Another engine version: its answers may differ. Insights' last one stays to be shown, as
-    older, until the new engine's lands."""
-    with _file(store_path) as conn:
-        conn.execute("DELETE FROM records WHERE key != 'insights'")
-        conn.execute("UPDATE records SET digest = ''")
-
-
-def outdate(store_path: str, key: str) -> None:
-    """The record for ``key`` stays to be shown, as older, until it is worked out again."""
-    with _file(store_path) as conn:
-        conn.execute("UPDATE records SET digest = '' WHERE key = ?", (key,))
 
 
 def changed(store_path: str, before: int, after: int, dates) -> None:
@@ -135,7 +100,7 @@ def _bounds(iso: str) -> tuple:
 
 
 class Finished:
-    """The finished days of one snapshot, and the digest of what each record reads."""
+    """The finished days of one snapshot, and the digest of what Insights reads of them."""
 
     def __init__(self, store_path: str, store):
         self.store, self.conn = store, store.conn

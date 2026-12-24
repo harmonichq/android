@@ -9,9 +9,13 @@ import json
 import sqlite3
 from collections import defaultdict, namedtuple
 from datetime import date, datetime, timedelta, timezone
+from typing import Optional
 from unittest import mock
 
+from fastapi import Request
+
 from ciq_autotune.analyze import analyze
+from ciq_autotune.analyzers.ic_regression import _solve_coefficients
 from ciq_autotune.analyzers.scenario import build_model_view, model_view
 from ciq_autotune.day_navigator import build_day_navigator
 from ciq_autotune.events import format_t
@@ -24,7 +28,9 @@ from ciq_autotune.store import Store
 from ciq_autotune.timeline import timeline
 
 import app_boluses  # noqa: F401  (changes the engine as it loads)
-from harmonic_data import lived, lows  # noqa: F401  (lows changes the engine as it loads)
+from harmonic_data import lived, lows, server  # noqa: F401  (lows changes the engine as it loads)
+from harmonic_data.server import _call
+from harmonic_data.shared_reads import one_read
 
 # Overview's windows, in days.
 WINDOWS = (14, 30, 90)
@@ -245,3 +251,224 @@ def _placed(conn, d: date, boluses, found: list) -> list:
         t, i = placed.get(item["t"][:16]) or places.by_time(item["t"], last=True)
         out.append({**item, "t": t, "stretch": i})  # a copy: days worked out together share the engine's
     return out
+
+
+# --- Insights -----------------------------------------------------------------------------
+
+
+def insights(store_path: str) -> dict:
+    """Everything Insights draws. It records the changes of settings that it finds in the store."""
+    with one_read():
+        server.follow(store_path)
+        return _json(_insights(server._routes(store_path)))
+
+
+def _insights(routes) -> dict:
+    """The server's reads composed as the website's Queue and Changes do (``frontend/ui/app/live.js``:
+    ``composeQueue``, ``landQueue``, ``changesRead``), with only the fields the screen prints."""
+    def part(route, **query):
+        return _call(routes[("GET", route)], **query)
+
+    guided = part("/api/guidance")
+    found = part("/api/diagnose/findings")
+    analysis = part("/api/analyze", window=30, ignore_changes=False, pool=True)
+    roster = part("/api/verify/trials", selected=None, kind="trial", assessment="original")
+
+    habits = [c["subject"] for c in guided["candidates"] if c["kind"] == "habit" and c["admitted"]]
+    ranked = [c["subject"] for c in guided["candidates"]
+              if c["kind"] == "pattern" and c["admitted"] and not c["preference"]["set_aside"]]
+    habit_rows = ({f"finding:{p['action'].split(':')[1]}" for p in found["outcome_patterns"]
+                   if p.get("collapse") == "collapse_to_member" and p.get("action")}
+                  | {f"finding:{s.split(':')[1]}" for s in habits})
+    rows = [r for r in found["rows"] if r["kind"] == "pattern" or r.get("claimed_by") or r["id"] in habit_rows
+            or (r["kind"] == "setting" and r.get("members"))]
+
+    admission = roster["admission"]
+    comparison = None
+    if admission.get("active_kind") == "trial":
+        selected = part("/api/verify/trials", selected=admission["active_id"],
+                        kind="trial", assessment="retained")["selected"]
+        reassessment = (selected.get("reassessment") or {}).get("comparison") or {}
+        # As the website does: a comparison is drawn only when the engine has one. An
+        # unavailable one (no comparison context, data not yet arrived, ...) serves no
+        # before or after view.
+        if (reassessment.get("availability") or {}).get("state") == "available":
+            comparison = _comparison(reassessment)
+
+    cases = _cases(routes, ranked + habits)
+    by_factor = _by_factor(analysis["ic_blocks"])
+    return {
+        "guidance": {"candidates": [_candidate(c) for c in guided["candidates"] if not c.get("absent")]},
+        "findings": {"rows": [_row(r) for r in rows],
+                     "outcome_patterns": [{"key": p["key"], "title": p["title"], "collapse": p.get("collapse"),
+                                           "action": p.get("action"), "wide": bool(p.get("wide"))}
+                                          for p in found["outcome_patterns"]]},
+        # A part with neither an estimate nor a move says nothing; one with no programmed value has nothing to hold it to.
+        "analyze": {"basal": [s for s in map(_slot, analysis["basal"])
+                              if s["current"] is not None and (s["asserts_move"] or s["estimate"])],
+                    # A carb ratio's move always has its estimate (``ic_asserts_move``).
+                    "ic_blocks": [b for b in (_block(b, by_factor) for b in analysis["ic_blocks"]) if b["current_values"] and b["estimate"]]},
+        "cases": cases,
+        "changes": {
+            "active_id": admission.get("active_id"), "active_kind": admission.get("active_kind"),
+            "can_finish_trial": bool(admission.get("can_finish_trial")),
+            "trials": [_trial(t, comparison if t["id"] == admission.get("active_id") else None)
+                       for t in roster["trials"]],
+        },
+    }
+
+
+def _candidate(c: dict) -> dict:
+    """A guidance candidate as the Queue reads it: its preference and decision
+    flattened, and the website's Queue order rule (``frontend/ui/queue-order.js``):
+    queued when admitted, not snoozed and no Done on it waits for the pump. The engine also
+    tells of a Done that the pump never got, which the app does not show."""
+    set_aside = bool(c["preference"]["set_aside"])
+    waiting = (c.get("acknowledgment") or {}).get("state") == "waiting"
+    return {
+        "subject": c["subject"], "kind": c["kind"], "title": c["title"], "units": c.get("units"),
+        "priority": c.get("priority"), "admitted": bool(c["admitted"]),
+        "queued": bool(c["admitted"]) and not set_aside and not waiting,
+        "set_aside": set_aside, "decided_at": (c.get("decision") or {}).get("decided_at"),
+        "acknowledgment": {"state": "waiting"} if waiting else None,
+        "state_token": c.get("state_token"),
+    }
+
+
+def _row(r: dict) -> dict:
+    return {
+        "id": r["id"], "kind": r["kind"], "title": r["title"], "chips": r.get("chips") or [],
+        "count_sentences": r.get("count_sentences"), "parameter": r.get("parameter"),
+        "span": r.get("span") and {"start_min": r["span"]["start_min"], "end_min": r["span"]["end_min"]},
+        "members": r.get("members") and [{"start_min": m["start_min"]} for m in r["members"]],
+        "served_as": r.get("served_as") and {"count_sentences": r["served_as"].get("count_sentences")},
+    }
+
+
+# The nights or meal runs an estimate needs: the engine prints no carb ratio from fewer
+# (``IcConfig.min_runs``), and the range of one or two is no measure of how well it is known.
+# From here up the engine's ``wide`` says only that a range is broad, as its own width does.
+_MIN_SAMPLES = 3
+
+
+def _estimate(b: dict, samples: int) -> Optional[dict]:
+    """The engine's estimate for this slot or block, from its ``samples``; none from too few."""
+    e = {k: b["estimate"][k] for k in ("value", "lo", "hi")}
+    return e if samples >= _MIN_SAMPLES and None not in e.values() else None
+
+
+def _slot(b: dict) -> dict:
+    """A basal slot, with its estimate if it has one, its nights, and whether it stages a move, then
+    with the lows in its half hour. Recurring lows stage one with no estimate: one step down where
+    there are no clean nights."""
+    estimate = _estimate(b, b["days"])
+    lows = (b["evidence"].get("harm") or {}).get("lows") if b["asserts_move"] else None
+    return {
+        "slot": b["slot"], "current": b["current"], "recommended": b["recommended"], "days": b["days"],
+        "asserts_move": b["asserts_move"], "estimate": estimate,
+        "night_roster": [{k: n[k] for k in ("date", "delivered_rate", "glucose_entry", "glucose_exit")}
+                         for n in b["evidence"]["night_roster"]],
+        "lows": [{"t": low["t"], "bg": low["bg"]} for low in lows or []],
+    }
+
+
+# A step small enough that the fit stays possible; the fit is linear in it, so its size changes nothing else.
+_STEP = 1e-3
+
+
+def _by_factor(blocks: list) -> dict:
+    """How much of each block's 1 / carb ratio, in units per gram, comes from the change of glucose over
+    its meals, by block. The engine divides that change by the correction factor, so with a factor ``k`` times as high the
+    estimate is ``1 / (1 / value + by_factor * (1 / k - 1))``. It is the engine's own fit, with that part grown by a step."""
+    ids = [b["block_id"] for b in blocks]
+    counted, shares = {}, {}
+    for b in blocks:
+        own = {run["t"]: run for run in b["evidence"]["runs"]}
+        for t in (run["t"] for run in b["evidence"]["counted_runs"]):
+            counted[t] = own[t]
+            shares[t, b["block_id"]] = own[t]["ownership"]
+    seen = [i for i in ids if any(shares.get((t, i)) for t in counted)]
+    if not seen:
+        return {}
+
+    def fit(step):
+        return _solve_coefficients([
+            (run["carbs"], (run["effective_insulin"] + step * (run["bg_outcome_u"] or 0)) / run["carbs"],
+             [shares.get((t, i)) or 0.0 for i in seen]) for t, run in counted.items()])
+    try:
+        return {i: (grown - now) / _STEP for i, now, grown in zip(seen, fit(0), fit(_STEP))}
+    except ZeroDivisionError:  # the engine has no estimate then either
+        return {}
+
+
+def _block(b: dict, by_factor: dict) -> dict:
+    """A carb-ratio block, with its estimate if it has one, its runs with the ``share`` of each that is
+    its own, whether it stages a move, and the days with a low after its meals. Which runs count is
+    ``counted_runs``' to say; ``runs`` has what each was made of."""
+    runs = {run["t"]: run for run in b["evidence"]["runs"]}
+    channels = b["evidence"]["recurrence_channels"]
+    return {
+        "block_id": b["block_id"], "start_min": b["start_min"], "end_min": b["end_min"],
+        "current_values": b["current_values"], "recommended": b["recommended"],
+        "asserts_move": b["asserts_move"], "estimate": _estimate(b, b["n_runs"]),
+        "by_factor": by_factor.get(b["block_id"]), "low_days": channels["low_days"], "window_days": channels["window_days"],
+        "counted_runs": [{"t": run["t"], "true_ic": run["true_ic"], "share": runs[run["t"]]["ownership"], **{k: runs[run["t"]][k] for k in ("carbs", "start_bg", "outcome_bg")}}
+                         for run in b["evidence"]["counted_runs"]],
+    }
+
+
+def _bins(points: list) -> list:
+    return [{"minute": p["minute"], "median": p["median"], "p25": p["p25"], "p75": p["p75"]} for p in points]
+
+
+def _case(subject: str, case: dict) -> dict:
+    """``caseFile``: the trace chart, and a standalone habit's own count."""
+    traces = case["traces"]
+    out = {"traces": {"anchor": traces["anchor"], "window_min": traces["window_min"],
+                      "pattern": _bins(traces["pattern"]["points"]),
+                      "typical": _bins(traces["typical"]["points"])}}
+    if subject.startswith("habit:"):
+        summary = case["summary"]
+        out["summary"] = {k: summary[k] for k in ("claimed", "denominator", "noun")}
+    return out
+
+
+def _cases(routes, subjects: list) -> dict:
+    """Each subject's case file by its key; a subject with no inspectable member has none."""
+    files = {}
+    if subjects:
+        preparation = _call(routes[("GET", "/api/diagnose/finding-case-file-preparation")], Request())
+    for subject in subjects:
+        kind, key = subject.split(":", 1)
+        finding = f"finding:{key}" if kind == "habit" else subject
+        answer = routes[("GET", "/api/diagnose/finding-case-file")](Request({
+            "projection_id": preparation["projection_id"], "finding_id": finding, "alignment": "event"}))
+        if getattr(answer, "status_code", 200) != 404:
+            files[key] = _case(subject, getattr(answer, "content", answer))
+    return files
+
+
+def _trial(t: dict, comparison=None) -> dict:
+    ending = t.get("ending") or {}
+    assessed = (ending.get("assessment") or {}).get("outcomes")
+    return {
+        "id": t["id"], "parameter": t["parameter"], "before": t.get("before"), "after": t.get("after"),
+        "block": t.get("block"), "changed_at": t["changed_at"], "state": t["state"],
+        "maturing": {"days_elapsed": t["maturing"]["days_elapsed"], "days_required": t["maturing"]["days_required"]},
+        "target_metrics": t.get("target_metrics") or [],
+        "ending": assessed and {"outcomes": [
+            {"key": o["key"], "state": (o.get("assessment") or {}).get("state")} for o in assessed]} or None,
+        "reassessment": comparison,
+    }
+
+
+def _comparison(c: dict) -> dict:
+    """``trimmed``: the active Trial's metrics before and after, and each arm's trace."""
+    def arm(name):
+        trace = c["views"][name]["trace"]
+        return {"episodes": trace["episodes"],
+                "bins": [{"t": b["t"], "median": b["median"], "p25": b["p25"], "p75": b["p75"]}
+                         for b in trace["bins"]]}
+    return {"outcomes": [{"key": o["key"], "unit": o["unit"], "before": o.get("before"), "after": o.get("after")}
+                         for o in c["outcomes"]],
+            "before": arm("before"), "after": arm("after")}

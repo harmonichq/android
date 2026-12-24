@@ -3,6 +3,7 @@ package com.harmonichq.data
 import com.harmonichq.analysis.day.dayFrame
 import com.harmonichq.analysis.day.dayPicker
 import com.harmonichq.analysis.day.dayShown
+import com.harmonichq.analysis.insights.insightsShown
 import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.History
@@ -46,26 +47,43 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
     private fun asItIsNow(compute: (StoredRows) -> Map<String, Any?>): String = open().use { json(compute(StoredRows(it::rows)), compact = true) }
 
     /**
+     * Everything Insights shows. [state] is the finished days and what was decided about its cards, and the answer
+     * holds while that stays the same. With [saved] it is the last one, if any, and nothing is worked out.
+     */
+    fun insights(state: String, saved: Boolean): Reply = open().use { store -> whileTheSame("insights", "$INSIGHTS $state", saved) { json(insightsShown(StoredRows(store::rows)), compact = true) } }
+
+    /** The last answer for Insights stays to be shown, as older, until it is worked out again. */
+    fun outdateInsights() {
+        kept.read("insights")?.let { keep("insights", "", it.text) }
+    }
+
+    /**
      * An answer that every write makes older. With [saved] it is the last one, if any, and nothing is worked out: that
      * waits its turn, or it would run beside another calculation and hold up both.
      */
     private fun untilAWrite(name: String, form: String, saved: Boolean, compute: (StoredRows) -> String): Reply = open().use { store ->
         val rows = StoredRows(store::rows)
-        val now = "$form ${History(rows).revision()}"
+        whileTheSame(name, "$form ${History(rows).revision()}", saved) { compute(rows) }
+    }
+
+    private fun whileTheSame(name: String, now: String, saved: Boolean, compute: () -> String): Reply {
         val last = kept.read(name)
         if (saved || last?.of == now) return Reply(last?.text, last?.of == now)
-        val text = compute(rows)
+        return Reply(compute().also { keep(name, now, it) }, true)
+    }
+
+    private fun keep(name: String, of: String, text: String) {
         try {
-            kept.write(name, now, text)
+            kept.write(name, of, text)
         } catch (e: IOException) {
             Timber.w(e, "Harmonic engine: an answer could not be kept") // a full disk: it is worked out again
         }
-        Reply(text, true)
     }
 
     companion object {
         /** Changes when the answer to the same history does, so that one kept from an earlier version of the app is worked out again. */
         private const val OVERVIEW = "3"
+        private const val INSIGHTS = "1"
     }
 }
 

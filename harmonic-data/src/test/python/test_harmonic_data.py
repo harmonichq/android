@@ -812,7 +812,7 @@ class PumpSettings(Folder):
         store = self.path("phone.sqlite")
         feed.record_settings(store, TZ, settings_details(2, 45))
         feed.record_settings(store, TZ, settings_details(2, 40))
-        trials = json.loads(server.read(store))["changes"]["trials"]
+        trials = before_kotlin.insights(store)["changes"]["trials"]
         self.assertEqual([(t["parameter"], t["before"], t["after"]) for t in trials][:1], [("isf", 45.0, 40.0)])
 
 
@@ -1043,12 +1043,10 @@ class FilledSettings(Folder):
     def test_insights_and_tuning_are_worked_out_again(self):
         store, known = self.past()
         self.sync(store, [basal(701, "2026-12-03 08:00:00", 800)])
-        server.read(store)
-        revision = self.revision(store)
-        self.assertTrue(json.loads(server.saved(store))["current"])
+        server.follow(store)
+        state = server.state(store)
         feed.fill_boluses(store, known)
-        self.assertFalse(json.loads(server.saved(store))["current"])
-        self.assertNotEqual(self.revision(store), revision)  # what Insights and Tuning are kept by
+        self.assertNotEqual(state, server.state(store))  # what Insights and Tuning are kept by
 
 
 class EveryTableTheWebsiteFilled(Folder):
@@ -1208,16 +1206,12 @@ class Answers(Folder):
         shutil.copyfile(os.environ["HARMONIC_SYNTHETIC_DB"], path)
         return path
 
-    def test_nothing_is_saved_before_the_first_computation(self):
-        self.assertEqual({"answer": None, "current": False}, json.loads(server.saved(self.store())))
-
     def everything(self, path, on):
         """All that is worked out from the carb log here, but for its entries' ids: Day, Overview, the date picker and Insights with Tuning."""
         day = before_kotlin.day(path, on)
         for entry in day["carb_entries"]:
             del entry["id"], entry["created_at"]
-        insights = json.loads(server.read(path))
-        del insights["analysis_generation"], insights["input_revision"]  # which server start, and which write, not what was found
+        insights = before_kotlin.insights(path)
         return {"day": day, "month": before_kotlin.navigator(path, "2024-06"), "overview": before_kotlin.overview(path),
                 "insights": insights}
 
@@ -1448,7 +1442,7 @@ class WrongProfileNumbers(Folder):
 
     def changes(self, path):
         """Each change Insights watches, by when: which setting, from what to what, and how it ended."""
-        json.loads(server.read(path))
+        server.follow(path)
         with Store.open_readonly(path) as store:
             return {(r["changed_at"], r["parameter"], r["before"], r["after"], r["ending"].get("kind"), r["ending"].get("effective_at"))
                     for r in store.follow_up_records("trial")}, store.follow_up_frontier()["trial_id"]
@@ -1494,7 +1488,7 @@ class Server(Folder):
         return next(c for c in insights["guidance"]["candidates"] if c["subject"] == subject)
 
     def test_insights_reads_the_engines_queue_and_watched_change(self):
-        insights = json.loads(server.read(self.store()))
+        insights = before_kotlin.insights(self.store())
         basal = self.candidate(insights, "setting:basal_rate")
         self.assertEqual((True, True, False, 54), (basal["admitted"], basal["queued"], basal["set_aside"],
                                                    basal["priority"]))
@@ -1515,7 +1509,7 @@ class Server(Folder):
                                                      for k in ("key", "before", "after")))
 
     def test_insights_serves_the_estimates_that_ask_for_no_move_too(self):
-        analyze = json.loads(server.read(self.store()))["analyze"]
+        analyze = before_kotlin.insights(self.store())["analyze"]
         slots = {s["slot"]: s for s in analyze["basal"]}
         self.assertEqual((False, 0.6, 30), (slots[0]["asserts_move"], slots[0]["estimate"]["value"], len(slots[0]["night_roster"])))
         self.assertNotIn(9, slots)  # the engine has no nights for it, and so no estimate
@@ -1525,7 +1519,7 @@ class Server(Folder):
         self.assertLess(block["estimate"]["hi"], 10.0)
 
     def test_insights_serves_what_each_night_and_meal_was_made_of(self):
-        analyze = json.loads(server.read(self.store()))["analyze"]
+        analyze = before_kotlin.insights(self.store())["analyze"]
         night = analyze["basal"][0]["night_roster"][0]
         self.assertEqual({"date", "delivered_rate", "glucose_entry", "glucose_exit"}, set(night))
         meal = analyze["ic_blocks"][0]["counted_runs"][0]
@@ -1540,7 +1534,7 @@ class Server(Folder):
                 conn.execute("UPDATE basal_events SET basal_rate = 0.72 WHERE basal_rate = 0.48 AND time(t) BETWEEN '03:00' AND '03:59'")
                 for night in ("2024-06-20", "2024-06-22")[:nights]:
                     conn.execute("UPDATE cgm_readings SET bg = 58 WHERE t BETWEEN ? AND ?", (night + " 03:00:00", night + " 03:25:00"))
-            analyze = json.loads(server.read(path))["analyze"]
+            analyze = before_kotlin.insights(path)["analyze"]
             slot = next(s for s in analyze["basal"] if s["slot"] == 6)
             block = analyze["ic_blocks"][0]
             return slot["asserts_move"], slot["recommended"], len(slot["lows"]), block["recommended"], block["low_days"]
@@ -1550,7 +1544,7 @@ class Server(Folder):
 
     def test_insights_serves_how_far_the_correction_factor_moves_a_carb_ratio(self):
         def block():
-            return json.loads(server.read(self.store()))["analyze"]["ic_blocks"][0]
+            return before_kotlin.insights(self.store())["analyze"]["ic_blocks"][0]
         served, factor = block(), settings.IsfSource.at
         for times in (0.66, 1.34):
             with mock.patch.object(settings.IsfSource, "at", lambda source, *t, **k: factor(source, *t, **k) * times):
@@ -1560,7 +1554,7 @@ class Server(Folder):
 
     def analyzed(self, change):
         """What Insights is served of the engine's analysis once ``change`` has edited it."""
-        call = server._call
+        call = before_kotlin._call
 
         def edited(route, *args, **kwargs):
             answer = call(route, *args, **kwargs)
@@ -1569,8 +1563,8 @@ class Server(Folder):
                 change(answer)
             return answer
 
-        with mock.patch.object(server, "_call", edited):
-            return json.loads(server.read(self.store()))["analyze"]
+        with mock.patch.object(before_kotlin, "_call", edited):
+            return before_kotlin.insights(self.store())["analyze"]
 
     def test_a_slot_that_asks_for_a_move_is_served_with_no_estimate_when_it_has_too_few_nights(self):
         # Lows recur at 4 AM: the engine takes one full step down with no clean nights there, and
@@ -1616,14 +1610,13 @@ class Server(Folder):
         # unless it is available; Insights is served none.
         path = self.path("harmonic.sqlite")
         shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], path)
-        trial = json.loads(server.read(path))["changes"]["trials"][0]
+        trial = before_kotlin.insights(path)["changes"]["trials"][0]
         self.assertEqual(("carb_ratio-all-20240616080000", 12.0, 10.0, None),
                          (trial["id"], trial["before"], trial["after"], trial["reassessment"]))
 
-    def test_a_read_reconciles_once_and_reads_the_history_once(self):
-        # The server's start reconciles a recorded frontier (engine ADR 667), so the read does
-        # not run it again; the reconcile, the guidance, the Trials and the case files share
-        # one read of the whole glucose and basal history (shared_reads).
+    def test_following_the_changes_reconciles_once_and_reads_the_history_once(self):
+        # The server's start reconciles a recorded frontier (engine ADR 667), so it is not run
+        # again; it shares one read of the whole glucose and basal history (shared_reads).
         path = self.path("harmonic.sqlite")
         shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], path)
         reconciles, whole = [], collections.Counter()
@@ -1641,38 +1634,22 @@ class Server(Folder):
         with mock.patch.object(watched_change, "reconcile_ingested_follow_up", counted_reconcile), \
                 mock.patch.object(server, "reconcile_ingested_follow_up", counted_reconcile), \
                 mock.patch.object(Store, "_select", counted_select):
-            server.read(path)
+            server.follow(path)
         self.assertEqual((1, 1, 1), (len(reconciles), whole["cgm_readings"], whole["basal_events"]))
-
-    def test_a_write_lands_between_the_parts_of_a_read(self):
-        # The app runs a read's parts off the store's writer: between them a write
-        # goes through, and the next read counts it.
-        path = self.store()
-        insights = server.Read(path)
-        insights.open()
-        try:
-            self.assertIsNone(insights.step())
-            feed.log_carbs(path, TZ, "2024-06-30 15:00:00", 30.0)
-            while insights.step() is None:
-                pass
-        finally:
-            insights.close()
-        with Store.open(path) as store:
-            self.assertIn(30.0, [c.grams for c in store.carb_entries()])
 
     def candidate_row(self, insights, row_id):
         return next(r for r in insights["findings"]["rows"] if r["id"] == row_id)
 
     def test_snooze_and_restore_are_the_engines_preference_writes(self):
         path = self.store()
-        basal = self.candidate(json.loads(server.read(path)), "setting:basal_rate")
+        basal = self.candidate(before_kotlin.insights(path), "setting:basal_rate")
         server.snooze(path, basal["subject"], basal["state_token"])
-        snoozed = self.candidate(json.loads(server.read(path)), "setting:basal_rate")
+        snoozed = self.candidate(before_kotlin.insights(path), "setting:basal_rate")
         self.assertEqual((False, True), (snoozed["queued"], snoozed["set_aside"]))
         self.assertIsNotNone(snoozed["decided_at"])
         self.assertEqual([("setting:basal_rate",)], rows(path, "SELECT subject FROM guidance_preferences"))
         server.restore(path, "setting:basal_rate")
-        restored = self.candidate(json.loads(server.read(path)), "setting:basal_rate")
+        restored = self.candidate(before_kotlin.insights(path), "setting:basal_rate")
         self.assertEqual((True, False, None), (restored["queued"], restored["set_aside"], restored["decided_at"]))
 
     def test_a_card_the_engine_no_longer_serves_is_refused(self):
@@ -1681,18 +1658,18 @@ class Server(Folder):
             server.snooze(path, "setting:basal_rate", "a token from before")
         self.assertEqual(412, refused.exception.status)
         self.assertEqual("superseded_suggestion", refused.exception.detail["code"])
-        self.assertTrue(self.candidate(json.loads(server.read(path)), "setting:basal_rate")["queued"])
+        self.assertTrue(self.candidate(before_kotlin.insights(path), "setting:basal_rate")["queued"])
 
     def test_done_waits_for_the_pump_and_ending_the_trial_saves_its_verdicts(self):
         path = self.store()
-        basal = self.candidate(json.loads(server.read(path)), "setting:basal_rate")
+        basal = self.candidate(before_kotlin.insights(path), "setting:basal_rate")
         server.done(path, basal["subject"], basal["state_token"])
-        after = json.loads(server.read(path))
+        after = before_kotlin.insights(path)
         self.assertEqual((False, {"state": "waiting"}),
                          (self.candidate(after, "setting:basal_rate")["queued"],
                           self.candidate(after, "setting:basal_rate")["acknowledgment"]))
         server.end_trial(path, after["changes"]["active_id"])
-        ended = json.loads(server.read(path))["changes"]
+        ended = before_kotlin.insights(path)["changes"]
         self.assertEqual((None, False), (ended["active_id"], ended["can_finish_trial"]))
         self.assertEqual(("tir", "unclear"), tuple(ended["trials"][0]["ending"]["outcomes"][0].values()))
 

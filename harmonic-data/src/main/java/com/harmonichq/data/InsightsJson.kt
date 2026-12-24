@@ -35,7 +35,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Insights' answers as `harmonic_data/server.py` writes them, into Insights' types. Each
+ * Insights' answers as Kotlin works them out (`insightsShown` in `harmonic-analysis`), into Insights' types. Each
  * candidate's state token comes back beside them: a Snooze or a Done names the card it was made
  * on, and the engine refuses one whose card it no longer serves.
  */
@@ -107,11 +107,11 @@ internal object InsightsJson {
         current = o.getDouble("current"),
         recommended = o.num("recommended"),
         days = o.getInt("days"),
-        assertsMove = assertsMove(o),
+        assertsMove = o.getBoolean("asserts_move"),
         estimate = o.optJSONObject("estimate")?.let(::estimate),
         nightRoster = o.getJSONArray("night_roster").objects()
             .map { Night(it.getString("date"), it.getDouble("delivered_rate"), it.num("glucose_entry"), it.num("glucose_exit")) },
-        lows = o.optJSONArray("lows")?.objects().orEmpty().map { Low(it.getString("t"), it.getDouble("bg")) },
+        lows = o.getJSONArray("lows").objects().map { Low(it.getString("t"), it.getDouble("bg")) },
     )
 
     private fun icBlock(o: JSONObject) = IcBlock(
@@ -120,17 +120,14 @@ internal object InsightsJson {
         endMin = o.getInt("end_min"),
         currentValues = o.getJSONArray("current_values").let { a -> (0 until a.length()).map(a::getDouble) },
         recommended = o.num("recommended"),
-        assertsMove = assertsMove(o),
+        assertsMove = o.getBoolean("asserts_move"),
         estimate = estimate(o.getJSONObject("estimate")),
         countedRuns = o.getJSONArray("counted_runs").objects()
-            .map { MealRun(it.getDouble("true_ic"), it.str("t"), it.num("carbs"), it.num("start_bg"), it.num("outcome_bg"), it.num("share") ?: 1.0) },
+            .map { MealRun(it.getDouble("true_ic"), it.getString("t"), it.getDouble("carbs"), it.num("start_bg"), it.num("outcome_bg"), it.getDouble("share")) },
         byFactor = o.num("by_factor"),
-        lowDays = o.int("low_days"),
-        windowDays = o.int("window_days"),
+        lowDays = o.getInt("low_days"),
+        windowDays = o.getInt("window_days"),
     )
-
-    // An answer kept before the app served something says nothing of it. Here: it holds only those that assert a move.
-    private fun assertsMove(o: JSONObject) = o.optBoolean("asserts_move", true)
 
     private fun estimate(o: JSONObject) = Estimate(o.getDouble("value"), o.getDouble("lo"), o.getDouble("hi"))
 
@@ -148,9 +145,7 @@ internal object InsightsJson {
         )
     }
 
-    // A bin with no reading is served with null figures: NaN, which a chart skips.
-    private fun traceBin(o: JSONObject) =
-        TraceBin(o.getInt("minute"), o.optDouble("median"), o.optDouble("p25"), o.optDouble("p75"))
+    private fun traceBin(o: JSONObject) = TraceBin(o.getInt("minute"), o.getDouble("median"), o.getDouble("p25"), o.getDouble("p75"))
 
     private fun changes(o: JSONObject) = Changes(
         activeId = o.str("active_id"),
@@ -185,7 +180,7 @@ internal object InsightsJson {
     private fun arm(o: JSONObject) = ArmTrace(
         o.getInt("episodes"),
         o.getJSONArray("bins").objects()
-            .map { ArmBin(it.getInt("t"), it.optDouble("median"), it.optDouble("p25"), it.optDouble("p75")) },
+            .map { ArmBin(it.getInt("t"), it.getDouble("median"), it.getDouble("p25"), it.getDouble("p75")) },
     )
 
     private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map(::getJSONObject)

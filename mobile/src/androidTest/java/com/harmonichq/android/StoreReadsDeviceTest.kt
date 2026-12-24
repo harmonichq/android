@@ -81,7 +81,7 @@ class StoreReadsDeviceTest {
         python.getModule("harmonic_data.stopping").callAttr("allow", true)
         val beside = ArrayList<Long>()
         val analysis = thread {
-            python.getModule("harmonic_data.server").callAttr("read", store.path)
+            repeat(5) { python.getModule("harmonic_data.server").callAttr("follow", store.path) }
         }
         val from = SystemClock.elapsedRealtime()
         while (analysis.isAlive) {

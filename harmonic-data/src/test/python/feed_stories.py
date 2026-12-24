@@ -403,8 +403,6 @@ def go_on(kotlins, pythons):
     for name in os.listdir(folders[1]):
         if name.endswith(".json") and ".sqlite" not in name:
             kotlin, python = (json.load(open(os.path.join(folder, name))) for folder in folders)
-            if name == "insights.json":
-                del kotlin["analysis_generation"], python["analysis_generation"]  # made up anew by each process
             assert kotlin == python, f"{name} differs"
     with contextlib.closing(sqlite3.connect(pythons)) as conn:
         (newest,), (seq,) = conn.execute("SELECT max(t) FROM cgm_readings").fetchone(), conn.execute("SELECT max(seq_num) FROM basal_events").fetchone()

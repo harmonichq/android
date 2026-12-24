@@ -17,6 +17,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,7 +31,7 @@ import java.time.ZoneId
  * Day, Overview and Insights from the engine on Android's own Python, on a copy of the
  * engine's synthetic database as the phone's store: the answers, a restart opening on the
  * saved ones, new answers after carbs are logged and a prompt is answered, Insights'
- * writes through the server's own routes, and carbs logged while Insights reads.
+ * writes through the server's own routes, and carbs logged while Insights is worked out.
  */
 @RunWith(AndroidJUnit4::class)
 class EngineAnswersDeviceTest {
@@ -148,13 +149,21 @@ class EngineAnswersDeviceTest {
     }
 
     @Test
-    fun carbsAreLoggedWhileInsightsReads() = runBlocking {
-        // Carbs logged between the parts of Insights' read land at once, and the read goes on.
-        var logged = 0
-        HarmonicData.insights(context) {
-            if (logged++ == 0) withTimeout(10_000) { HarmonicData.logCarbs(context, System.currentTimeMillis(), 30.0) }
-        }
-        assertTrue(logged > 0)
+    fun carbsAreLoggedWhileInsightsIsWorkedOut() = runBlocking {
+        val insights = async(Dispatchers.Default) { Engine(context).insights(saved = false) }
+        delay(200)
+        withTimeout(10_000) { HarmonicData.logCarbs(context, System.currentTimeMillis(), 30.0) }
+        assertTrue(insights.await().value!!.answers.guidance.candidates.isNotEmpty())
+    }
+
+    @Test
+    fun aRefusedSnoozeHasInsightsWorkedOutAgain() = runBlocking {
+        val engine = PhoneInsightsEngine(context)
+        engine.read()
+        assertTrue(engine.saved().current)
+        assertTrue(runCatching { engine.write("snooze", "setting:basal_rate", "of an older card") }.isFailure)
+        assertFalse(engine.saved().current)
+        assertNotNull(engine.saved().value)
     }
 
     @Test

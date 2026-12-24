@@ -22,7 +22,7 @@ class EngineInsightsTest {
 
     @After fun stop() = scope.cancel()
 
-    /** The engine; a write waits for [writing], and [refuses] leaves the kept read older, as server.py does. */
+    /** The engine; a write waits for [writing], and [refuses] leaves the kept read older, as the phone's does. */
     private inner class Fake(var current: Boolean, val refuses: Boolean = false) : InsightsEngine {
         val writing = CompletableDeferred<Unit>()
         var reads = 0
