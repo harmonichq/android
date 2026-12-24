@@ -12,6 +12,7 @@ import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -117,6 +118,9 @@ class HarmonicDataDeviceTest {
     fun pumpHistoryKeptWhileThePhoneWasFullGoesInWithoutAGap() = runBlocking {
         val store = HarmonicData.storeFile(context)
         store.parentFile!!.listFiles()!!.forEach { it.delete() }
+        // Insights of an earlier test can still have the file it was given. Its room comes back at the end of that, and must not while the phone is to be full.
+        fun held() = File("/proc/self/fd").listFiles()!!.mapNotNull { runCatching { Os.readlink(it.path) }.getOrNull() }.any { store.name in it }
+        withTimeout(60_000) { while (held()) delay(50) }
         context.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE).edit().clear().commit()
         InstrumentationRegistry.getInstrumentation().context.assets.open("harmonic.sqlite").use { from -> store.outputStream().use(from::copyTo) }
         fun seqs() = StoreReads.read(context) { it.rows("select seq_num from basal_events order by seq_num", emptyList()) }.map { it.single() as Long }
