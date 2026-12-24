@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The whole check of this commit: the release build, every module's tests, the engine's Python
-# tests and the picture check. Run it once, on the final commit of a risky change; a small one does
-# not need it (AGENTS.md, "Before a push"). GitHub runs this same script on main after a merge, and
-# not on a pull request.
+# tests, the picture check and the test of check-records.py. Run it once, on the final commit of a
+# risky change; a small one does not need it (AGENTS.md, "Before a push"). GitHub runs this same
+# script on main after a merge, and not on a pull request.
 # Extra arguments go to Gradle. The last line says PASSED or FAILED, the commit and the counts.
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -20,6 +20,7 @@ start=$SECONDS
 ./gradlew --continue --stacktrace \
   :mobile:assembleRelease testDebugUnitTest :harmonic-ui:verifyRoborazziDebug "$@"
 status=$?
+python3 -B scripts/test_check_records.py || status=1
 
 if [ "$(git rev-parse --short=8 HEAD)" != "$commit" ] || [ -n "$(git status --porcelain)" ]; then
   echo "FULL SUITE VOID: the files or the commit changed while $commit was being tested."
