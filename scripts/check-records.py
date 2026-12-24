@@ -48,10 +48,8 @@ PRE_BOLUSES = "files/harmonic-prebolus/runs.jsonl"
 PREFS = "shared_prefs/harmonic-data.xml"
 GLUCOSE_MARK = "shared_prefs/harmonic-glucose-mark.xml"
 
-# The gaps that have an issue, by the kind's name below. Watch carbs that are removed on Day before this
-# script has seen them in the carb log look like #318 for good.
+# The gaps that have an issue, by the kind's name below.
 KNOWN = {
-    "carbs from the watch": 318,
     "app boluses with their settings": 323,
     "extended boluses, whole": 324,
     "boluses with their on board": 325,
@@ -268,11 +266,14 @@ def checks(copy, reached_before):
     entries = {r["t"] for r in copy.rows("SELECT t FROM carb_entries")}
     watch = {id: f for id, f in copy.requests.items() if f[2] == "CARBS" and f[4] == "LOGGED"}
     in_log = lambda id: any((copy.phone_wall(int(watch[id][3])) + timedelta(seconds=s)).strftime("%Y-%m-%d %H:%M:%S") in entries for s in (-1, 0, 1))
-    out.append(kind("carbs from the watch", dict.fromkeys(watch), lambda id: in_log(id) or id in reached_before))
+    # The store keeps which it has put in the carb log, whatever Day has done with them since (#318). An app from before that has no such table.
+    copied = {r["request"] for r in copy.rows("SELECT request FROM watch_carbs")} if copy.rows("SELECT 1 FROM sqlite_master WHERE name = 'watch_carbs'") else set()
+    reached = {id for id in watch if in_log(id) or id in copied or id in reached_before}
+    out.append(kind("carbs from the watch", dict.fromkeys(watch), lambda id: id in reached))
 
     out += the_rest(copy, at_its_time, synced)
     out += [gaps, stuck(copy)]
-    return out, [id for id in watch if in_log(id) or id in reached_before]
+    return out, sorted(reached)
 
 
 def requests(copy, pump, fetching):

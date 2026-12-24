@@ -29,7 +29,7 @@ Four kinds of tuning round are to come (#226). [ADR 228](adr-228-measured-correc
 
 ## Limits
 
-* The watch's carbs are in the bolus request log and not in the engine's carb log, so both are read. The watch sends no signal when it logs some: they are noticed at the pump's next answer about Control-IQ, within about five minutes, and dated right.
+* The watch's carbs go in the bolus request log first and in the engine's carb log a moment later (#316), so both are read. Once the carb log has taken an entry, only the carb log says what became of it. The watch sends no signal when it logs some: they are noticed at the pump's next answer about Control-IQ, within about five minutes, and dated right.
 * Carbs that are logged after a round is settled do not reopen it. A kind can mark its reading as not counted.
 * A bolus still being delivered when a round starts ends it. A carb-ratio round, which has a bolus of its own, has to start once that is in.
 * The pump's records are those of the pump connected now. A pump replaced during a round leaves its boluses out.

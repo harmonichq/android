@@ -76,11 +76,13 @@ class ConnectIqWatchTest {
         Quote.of(carbs, bloodSugar, total = carbs / 10.0, fromCarbs = carbs / 10.0, fromBloodSugar = 0.0, carbRatio = 10_000, target = 110, correctionFactor = 50)
     }
 
+    private val advice = FakeAdvice { error("no bolus here") }
+
     private fun TestScope.watch(): ConnectIqWatch {
         val requests = BolusRequests.open(tmp.newFolder(), pump)
         pump.phone = requests
         val startMs = System.currentTimeMillis()
-        return ConnectIqWatch(garmin, { requests }, quotes, feed, pump, context = StandardTestDispatcher(testScheduler)) { startMs + testScheduler.currentTime }
+        return ConnectIqWatch(garmin, { requests }, quotes, feed, pump, context = StandardTestDispatcher(testScheduler), clockMs = { startMs + testScheduler.currentTime }, advice = advice)
     }
 
     private fun request(type: String, id: String, vararg fields: Pair<String, Any>) =
@@ -170,6 +172,22 @@ class ConnectIqWatchTest {
             pump.connected = true
             advanceTimeBy(ConnectIqWatch.CHANGES_EVERY_MS + 1)
             assertEquals(true, states().last()["pump"])
+        }
+    }
+
+    // The watch app's own notification is posted from it, so it goes to a closed watch app too (#316).
+    @Test fun `a suggested bolus and Carbs needed are sent as they come and go, to a watch app that has not spoken`() = runTest {
+        running {
+            readied()
+            val sentNow = { advanceTimeBy(ConnectIqWatch.CHANGES_EVERY_MS + 1); states().also { garmin.sent.clear() } }
+            advice.suggestion = WatchSuggestion("s1", "run1", 30, 64, 142, 110, System.currentTimeMillis(), quiet = false)
+            assertTrue(sentNow().single().containsKey("suggestion"))
+            advice.suggestion = null
+            advice.carbsNeeded = WatchCarbsNeeded("n1", "run2", 5, 20, 58, System.currentTimeMillis())
+            assertTrue(sentNow().single().run { containsKey("carbsNeeded") && !containsKey("suggestion") })
+            advice.carbsNeeded = null
+            assertTrue(!sentNow().single().containsKey("carbsNeeded"))
+            assertEquals(0, sentNow().size)
         }
     }
 

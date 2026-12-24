@@ -3,6 +3,7 @@ package com.harmonichq.watch
 import android.content.Context
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.android.HarmonicPreBolus
+import com.harmonichq.android.SuggestionsOnWatch
 import com.harmonichq.android.pumpCommands
 import com.harmonichq.bolus.ControlX2PumpLink
 import com.harmonichq.bolus.ControlX2Quotes
@@ -22,6 +23,9 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser.LOG_MESSAGE_CLASS_TO_ID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import timber.log.Timber
 import java.time.Instant
@@ -50,11 +54,18 @@ object HarmonicWatch {
         pump.clock = { HarmonicData.pumpClock(app) }
         pump.sendPumpCommands = pumpCommands(app)
         val quotes = quotes ?: ControlX2Quotes(pump.ds, pump.sendPumpCommands).also { quotes = it }
-        watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app))
+        watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app) { carbLog(app).copy() })
             .also { it.start() }
+        carbLog(app).copy()
     } catch (e: Exception) {
         Timber.e(e, "HarmonicWatch: not started")
     }
+
+    private var carbLog: WatchCarbLog? = null
+
+    private fun carbLog(app: Context) = carbLog ?: WatchCarbLog(CoroutineScope(SupervisorJob() + Dispatchers.IO), { HarmonicBolus.requests(app)?.loggedCarbs().orEmpty() }) { all ->
+        HarmonicData.logWatchCarbs(app, all.map { HarmonicData.WatchCarbs(it.id, it.time * 1000, it.grams) })
+    }.also { carbLog = it }
 
     /** Every pump message, on the pump thread. */
     fun onPumpMessage(message: Message) {
