@@ -121,19 +121,31 @@ class EngineAnswersDeviceTest {
     }
 
     @Test
-    fun aComputationStopsWhenHarmonicLeavesAndGoesOnWhenItIsBack() = runBlocking {
+    fun insightsWaitsWhileHarmonicIsAwayAndGoesOnWhenItIsBack() = runBlocking {
         val engine = PhoneInsightsEngine(context)
-        engine.saved() // the engine is loaded
-        val insights = async(Dispatchers.Default) { engine.read() }
-        delay(200)
         HarmonicData.onScreen(false)
-        // No calculation is running within a second: none can be kept while Harmonic is away.
+        val insights = async(Dispatchers.Default) { engine.read() }
         delay(6_000)
         assertFalse(insights.isCompleted)
         assertFalse(engine.saved().current)
         HarmonicData.onScreen(true)
         withTimeout(120_000) { insights.await() }
         assertTrue(engine.saved().current)
+    }
+
+    @Test
+    fun whatPythonDoesForInsightsStopsWhenHarmonicLeaves() = runBlocking {
+        HarmonicData.followChanges(context) // the engine is loaded
+        var followed = 0
+        val following = async(Dispatchers.Default) { runCatching { while (true) { HarmonicData.followChanges(context); followed++ } }.exceptionOrNull() }
+        delay(1_000)
+        assertFalse(following.isCompleted)
+        HarmonicData.onScreen(false)
+        assertTrue(withTimeout(5_000) { following.await() } is EngineStopped)
+        assertTrue(followed > 0)
+        // It goes on once Harmonic is back.
+        HarmonicData.onScreen(true)
+        HarmonicData.followChanges(context)
     }
 
     @Test
