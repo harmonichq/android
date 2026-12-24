@@ -8,8 +8,11 @@ import com.harmonichq.analysis.rules.Span
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
-/** What Day draws of [day] (in days since 1970), but its findings, named as the app reads it. On a day the phone's clock changed, in the order lived. */
-fun dayChart(store: Rows, day: Long): Map<String, Any?> {
+/** One [day] (in days since 1970) as Day shows it: what it draws, and what was found in it ([dayFindings]). Named as the app reads it. */
+fun dayShown(store: Rows, day: Long): Map<String, Any?> = dayChart(store, day) + ("findings" to dayFindings(store, day))
+
+/** What Day draws of [day]. On a day the phone's clock changed, in the order lived. */
+internal fun dayChart(store: Rows, day: Long): Map<String, Any?> {
     val span = Span(midnight(day), midnight(day + 1))
     val history = History(store, span.start - LONGEST_BASAL, span.end)
     val readings = history.readings(span.start, span.end)

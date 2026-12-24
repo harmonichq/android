@@ -16,7 +16,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
 from ciq_autotune import settings, watched_change
@@ -215,7 +215,7 @@ class DaysAsLived(Folder):
             start = datetime.fromisoformat(iso)
             with Store.open(store) as s:
                 self.assertEqual(engines_own(day["timeline"]), json.loads(json.dumps(
-                    before_kotlin.timeline(s, start, start + answers.timedelta(days=1)))))
+                    before_kotlin.timeline(s, start, start + timedelta(days=1)))))
 
     def test_boluses_and_basal_of_a_repeated_hour_stay_in_their_own_pass(self):
         zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
@@ -383,7 +383,7 @@ class ProfileBasal(Folder):
     def records(self, start, end, rate=800, profile=600):
         first, last = datetime.fromisoformat(start), datetime.fromisoformat(end)
         times = range(0, int((last - first).total_seconds()), 300)
-        return [((first + answers.timedelta(seconds=s)).isoformat(" "), rate, profile) for s in times]
+        return [((first + timedelta(seconds=s)).isoformat(" "), rate, profile) for s in times]
 
     def check(self, found, delivered, programmed):
         self.assertAlmostEqual(found[0], delivered)
@@ -1040,15 +1040,14 @@ class FilledSettings(Folder):
         self.assertEqual(rows(store, "SELECT count(*) FROM filled_settings"), [(0,)])
         self.assertEqual(feed.fill_boluses(store, known), 2)
 
-    def test_finished_days_and_tuning_are_worked_out_again(self):
+    def test_the_basal_analysis_and_tuning_are_worked_out_again(self):
         store, known = self.past()
-        day = "2026-12-01"
         self.sync(store, [basal(701, "2026-12-03 08:00:00", 800)])
-        answers.findings(store, day)
+        answers.basal(store, 30)
         revision = self.revision(store)
-        self.assertTrue(json.loads(answers.findings(store, day, saved=True))["current"])
+        self.assertTrue(json.loads(answers.basal(store, 30, saved=True))["current"])
         feed.fill_boluses(store, known)
-        self.assertFalse(json.loads(answers.findings(store, day, saved=True))["current"])
+        self.assertFalse(json.loads(answers.basal(store, 30, saved=True))["current"])
         self.assertNotEqual(self.revision(store), revision)  # what Insights and Tuning are kept by
 
 
@@ -1210,54 +1209,29 @@ class Answers(Folder):
         return path
 
     def test_nothing_is_saved_before_the_first_computation(self):
-        path = self.store()
-        self.assertEqual({"answer": {"14": None, "30": None, "90": None}, "current": False},
-                         json.loads(answers.overview(path, saved=True)))
-        self.assertEqual({"answer": None, "current": False}, json.loads(answers.basal(path, 30, saved=True)))
-        self.assertEqual({"answer": None, "current": False}, json.loads(answers.findings(path, "2024-06-30", saved=True)))
-        self.assertIsNone(json.loads(answers.status(path, saved=True))["answer"]["prompts"])
+        self.assertEqual({"answer": None, "current": False}, json.loads(answers.basal(self.store(), 30, saved=True)))
 
-    def test_answers_are_the_engines_and_a_restart_opens_on_them(self):
+    def test_the_basal_analysis_is_the_engines_and_a_restart_opens_on_it(self):
         from ciq_autotune.analyze import analyze
-        from ciq_autotune.outcomes import summarize_outcomes
-        from ciq_autotune.analyzers.scenario import build_model_view
         path = self.store()
-        computed = {
-            "overview": answers.overview(path), "frame": answers.status(path),
-            "findings": answers.findings(path, "2024-06-30"),
-            **{f"basal {w}": answers.basal(path, w) for w in (14, 30, 90)},
-        }
-        self.assertTrue(all(json.loads(a)["current"] for a in computed.values()))
-        got = {k: json.loads(a)["answer"] for k, a in computed.items()}
+        computed = {w: json.loads(answers.basal(path, w)) for w in (14, 30, 90)}
+        self.assertTrue(all(a["current"] and len(a["answer"]) == 48 for a in computed.values()))
         with Store.open(path) as store:
-            outcomes = {w: summarize_outcomes(store, window_days=w).to_dict() for w in (14, 30, 90)}
             slots = analyze(store, window_days=90, carb_entries=store.carb_entries(),
                             prompt_responses=store.prompt_responses()).to_dict()["basal"]
-            today = build_model_view(store, date(2024, 6, 30))["findings"]
-        for w in (14, 30, 90):
-            self.assertEqual(outcomes[w], got["overview"][str(w)]["outcomes"])
-            self.assertEqual(48, len(got[f"basal {w}"]))
-        self.assertEqual([s["estimate"] for s in slots], [s["estimate"] for s in got["basal 90"]])
-        self.assertEqual({"findings": json.loads(json.dumps(today))}, got["findings"])
-        self.assertEqual(("2024-05-20", "2024-06-30"),
-                         (got["frame"]["earliest_data_day"], got["frame"]["latest_data_day"]))
-        self.assertEqual({"low": 70, "high": 180}, got["frame"]["target_range"])
-        # A restart reads them back without computing, as current.
-        self.assertEqual(json.loads(computed["overview"]), json.loads(answers.overview(path, saved=True)))
-        self.assertEqual(json.loads(computed["basal 90"]), json.loads(answers.basal(path, 90, saved=True)))
-        self.assertEqual(json.loads(computed["findings"]), json.loads(answers.findings(path, "2024-06-30", saved=True)))
+        self.assertEqual([s["estimate"] for s in slots], [s["estimate"] for s in computed[90]["answer"]])
+        # A restart reads it back without computing, as current.
+        self.assertEqual(computed[90], json.loads(answers.basal(path, 90, saved=True)))
 
-    def test_after_a_write_the_last_answers_stay_marked_older_until_computed_again(self):
+    def test_after_a_write_the_last_answer_stays_marked_older_until_computed_again(self):
         path = self.store()
-        before = json.loads(answers.findings(path, "2024-06-30"))["answer"]
-        overview = json.loads(answers.overview(path))["answer"]
+        before = json.loads(answers.basal(path, 30))["answer"]
         feed.log_carbs(path, TZ, "2024-06-30 15:00:00", 30.0)
-        # Saved answers are now from before the write: still served, as the server does, and not current.
-        self.assertEqual({"answer": before, "current": False}, json.loads(answers.findings(path, "2024-06-30", saved=True)))
-        self.assertEqual({"answer": overview, "current": False}, json.loads(answers.overview(path, saved=True)))
-        after = json.loads(answers.findings(path, "2024-06-30"))
+        # The saved answer is now from before the write: still served, as the server does, and not current.
+        self.assertEqual({"answer": before, "current": False}, json.loads(answers.basal(path, 30, saved=True)))
+        after = json.loads(answers.basal(path, 30))
         self.assertTrue(after["current"])
-        self.assertEqual(after, json.loads(answers.findings(path, "2024-06-30", saved=True)))
+        self.assertEqual(after, json.loads(answers.basal(path, 30, saved=True)))
 
     def everything(self, path, on):
         """All that is worked out from the carb log here, but for its entries' ids: Day, Overview, the date picker and Insights with Tuning."""
@@ -1304,33 +1278,6 @@ class Answers(Folder):
         drawn = before_kotlin.chart(path, day)["timeline"]
         self.assertEqual({t for t in automatic if t[:10] == day}, {b["t"] for b in drawn["boluses"] if b["control_iq"]})
         self.assertAlmostEqual(drawn["insulin_totals"]["control_iq_bolus"], sum(b["insulin"] for b in drawn["boluses"] if b["control_iq"]))
-
-    def new_reading(self, path, wall="2024-07-01 00:05:00"):
-        """One Dexcom reading past the pump's newest, as the app writes every five minutes."""
-        self.assertEqual(1, feed.record_glucose(path, TZ, json.dumps([{"t": wall, "mgdl": 120}])))
-
-    def test_a_new_reading_leaves_an_older_day_current_without_computing_it(self):
-        path = self.store()
-        before = json.loads(answers.findings(path, "2024-05-25"))
-        self.new_reading(path)
-        # The day's own readings, doses and carbs, and everything else it reads, are unchanged.
-        self.assertEqual(before, json.loads(answers.findings(path, "2024-05-25", saved=True)))
-        with mock.patch.object(answers, "build_model_view", side_effect=AssertionError("computed")):
-            self.assertEqual(before, json.loads(answers.findings(path, "2024-05-25")))
-
-    def test_a_write_inside_a_day_makes_it_older_until_computed_again(self):
-        path = self.store()
-        before = json.loads(answers.findings(path, "2024-05-25"))["answer"]
-        feed.log_carbs(path, TZ, "2024-05-25 15:00:00", 30.0)
-        self.assertEqual({"answer": before, "current": False}, json.loads(answers.findings(path, "2024-05-25", saved=True)))
-        after = json.loads(answers.findings(path, "2024-05-25"))
-        self.assertTrue(after["current"])
-
-    def test_a_finished_day_in_the_engines_last_30_days_stays_current_after_a_new_reading(self):
-        path = self.store()
-        before = json.loads(answers.findings(path, "2024-06-20"))
-        self.new_reading(path)
-        self.assertEqual(before, json.loads(answers.findings(path, "2024-06-20", saved=True)))
 
     def test_one_read_is_shared_only_while_the_store_is_unchanged(self):
         from harmonic_data.shared_reads import one_read

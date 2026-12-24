@@ -15,37 +15,17 @@ internal fun wholeOverview() = JSONObject(File(System.getProperty("harmonic.engi
 class AnalysisTest {
     @get:Rule val folder = TemporaryFolder()
 
-    @Test
-    fun overviewHasBothInEachWindowAndIsCurrentOnlyWithBoth() {
-        fun both(python: Boolean, kotlin: Boolean, cards: String? = """{"14": {"insulin": 4}, "30": {"insulin": 5}, "90": {"insulin": 6}}""") = JSONObject(Analysis.withCards(
-            """{"answer": {"14": {"outcomes": 1}, "30": null, "90": {"outcomes": 3}}, "current": $python}""",
-            Analysis.Reply(cards, kotlin),
-        ))
-        assertEquals(listOf(true, false, false), listOf(both(true, true), both(true, false), both(false, true)).map { it.getBoolean("current") })
-        val windows = both(true, true).getJSONObject("answer")
-        assertEquals(listOf(1 to 4, null, 3 to 6), listOf("14", "30", "90").map { days -> windows.optJSONObject(days)?.run { getInt("outcomes") to getInt("insulin") } })
-        val none = both(true, false, cards = null)
-        assertEquals(false to 0, none.getBoolean("current") to EngineJson.overview(none.getJSONObject("answer")).size)
-    }
-
-    @Test
-    fun aDayHasNoAnswerUntilItHasFindings() {
-        val none = """{"answer": null, "current": false}"""
-        assertEquals(none, Analysis.withChart(none) { error("read") })
-        // Findings kept by an earlier version have its own chart beside them, which is not used.
-        val kept = """{"answer": {"timeline": "old", "findings": [1]}, "current": false}"""
-        val day = JSONObject(Analysis.withChart(kept) { """{"timeline": "new"}""" })
-        assertEquals("new" to 1, day.getJSONObject("answer").run { getString("timeline") to getJSONArray("findings").length() })
-        assertEquals(false, day.getBoolean("current"))
-    }
-
-    /** A store with no reading, whose [revision] a write moves on. */
+    /** A store with nothing in it, whose [revision] a write moves on. */
     private class Empty : OpenStore {
         var revision = 7L
         val asked = mutableListOf<String>()
         override fun rows(sql: String, args: List<String>): List<List<Any?>> {
             asked += sql
-            return if ("revision" in sql) listOf(listOf(revision)) else listOf(listOf(null, null))
+            return when {
+                "revision" in sql -> listOf(listOf(revision))
+                "max(" in sql -> listOf(listOf(null, null))
+                else -> emptyList()
+            }
         }
         override fun close() = Unit
     }

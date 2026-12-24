@@ -48,7 +48,7 @@ _FOLLOW_UP = ("follow_up_records", "follow_up_frontier", "follow_up_requests")
 _BY_NUMBER = (("filled_settings", "seq_num", "bolus_events", "seq_num"), ("app_parts", "seq_num", "bolus_events", "seq_num"))
 
 # The parts of the analysis that no answer the app reads shows by itself. The same as `PIECES` in Pieces.kt.
-PIECES = ("rows", "rules", "estimates", "carbratio", "basal", "changes", "detectors", "meals")
+PIECES = ("rows", "rules", "estimates", "carbratio", "basal", "changes", "detectors", "meals", "causes")
 
 
 def copy(database: str, out: str) -> None:
@@ -102,7 +102,7 @@ def every(store_path: str, days) -> dict:
     def of(text):
         return json.loads(text)["answer"]
 
-    found = {"overview": before_kotlin.overview(store_path), "status": of(answers.status(store_path))}
+    found = {"overview": before_kotlin.overview(store_path), "status": before_kotlin.status(store_path)}
     found.update({f"basal {window}": of(answers.basal(store_path, window)) for window in answers.WINDOWS})
     found.update({f"day {day}": before_kotlin.day(store_path, day) for day in days})
     found.update({f"navigator {month}": before_kotlin.navigator(store_path, month) for month in sorted({day[:7] for day in days})})

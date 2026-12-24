@@ -117,6 +117,9 @@ class History(private val store: Rows, private val since: WallTime?, private val
     /** The time of the last reading or basal record, which is what the analysis takes as now. */
     fun latestReadingOrBasal(): WallTime? = latest("SELECT max(t) AS t FROM cgm_readings UNION ALL SELECT max(t) FROM basal_events")
 
+    /** The time of the last basal record or bolus. */
+    fun latestBasalOrBolus(): WallTime? = latest("SELECT max(t) AS t FROM basal_events UNION ALL SELECT max(t) FROM bolus_events")
+
     /** The time of the last thing recorded: a reading, basal, a bolus or the pump's settings. */
     fun latestRecord(): WallTime? = latest(
         "SELECT max(t) AS t FROM basal_events UNION ALL SELECT max(t) FROM cgm_readings UNION ALL SELECT max(t) FROM bolus_events " +

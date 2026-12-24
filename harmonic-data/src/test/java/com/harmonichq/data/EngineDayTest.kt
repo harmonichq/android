@@ -2,7 +2,6 @@ package com.harmonichq.data
 
 import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.day.CarbEntry
-import com.harmonichq.ui.day.DayNavigator
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
 import kotlinx.coroutines.CompletableDeferred
@@ -23,8 +22,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Day on the phone shows what the engine keeps at once, and computes only what is not kept for
- * the store as it is now. The answers are the engine's for the synthetic database (`engineAnswers`).
+ * What Day on the phone reads, and when: each answer once for each write, and today's only while Day is open.
+ * The answers are the engine's for the synthetic database (`engineAnswers`).
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class EngineDayTest {
@@ -39,29 +38,28 @@ class EngineDayTest {
         HarmonicData.onScreen(false)
     }
 
-    /** The engine, busy until [computing] lets its computations finish; what it keeps is read at once. */
-    private inner class Fake(val keptCurrent: Boolean, val nothingKept: Boolean = false) : DayEngine {
+    /** Its reads end once [reading] does. */
+    private inner class Fake(busy: Boolean = false) : DayEngine {
         val logged = listOf(CarbEntry(1, latest.atTime(9, 0), 50.0, "exact", "manual", null), CarbEntry(2, latest.atTime(15, 0), 20.0, "exact", "manual", null))
-        val computing = CompletableDeferred<Unit>()
-        val computed = mutableListOf<String>()
-        override suspend fun status(saved: Boolean) = answer(saved, "status", EngineJson.frame(read("status.json")), keptCurrent)
-        override suspend fun day(date: LocalDate, saved: Boolean) = answer(saved, "day $date", EngineJson.day(date, read("day.json")).copy(carbEntries = logged), keptCurrent)
-        val months = mutableListOf<YearMonth>()
+        var reading = CompletableDeferred<Unit>().apply { if (!busy) complete(Unit) }
+        /** Ends the read that is running, and not the next. */
+        fun finishOne() = reading.also { reading = CompletableDeferred() }.complete(Unit)
+        val read = mutableListOf<String>()
+        /** This day cannot be read. */
+        var unreadable: LocalDate? = null
         /** The date picker cannot be read, this many times. */
         var failing = 0
-        override suspend fun navigator(month: YearMonth): DayNavigator {
-            months += month
+        override suspend fun frame() = answer("frame") { EngineJson.frame(read("status.json")) }
+        override suspend fun day(date: LocalDate) = answer("$date") { check(date != unreadable); EngineJson.day(date, read("day.json")).copy(carbEntries = logged) }
+        override suspend fun navigator(month: YearMonth) = answer("$month") {
             check(failing-- <= 0)
-            return EngineJson.navigator(read("navigator.json"))
+            EngineJson.navigator(read("navigator.json"))
         }
-        private suspend fun <T : Any> answer(saved: Boolean, name: String, value: T, current: Boolean): Engine.Answer<T> {
-            if (saved) return Engine.Answer(value.takeUnless { nothingKept && name != "status" }, current)
-            computing.await()
-            computed += name
-            return Engine.Answer(value, true)
+        private suspend fun <T> answer(name: String, value: () -> T): T {
+            read += name
+            reading.await()
+            return value()
         }
-        override suspend fun fill() { filled++ }
-        var filled = 0
         override suspend fun answer(prompt: Prompt, answer: PromptAnswer) {}
         val wrote = mutableListOf<String>()
         /** Lets a write to the carb log finish; completed exceptionally, it fails. */
@@ -70,122 +68,97 @@ class EngineDayTest {
         override suspend fun removeCarbs(entry: CarbEntry) { writing.await(); wrote += "remove ${entry.id}" }
     }
 
-    @Test fun aDayOpenedWhileTheEngineIsBusyShowsWhatIsKeptAtOnce() {
-        val engine = Fake(keptCurrent = false)
-        val day = EngineDay(engine, { latest }, scope)
-        day.open(latest.minusDays(1))
-        assertTrue(latest.minusDays(1) in day.state.days)
-        assertTrue(day.updating)
-        assertEquals(emptyList<String>(), engine.computed)
-    }
+    private fun day(engine: Fake) = EngineDay(engine, { latest }, scope)
 
-    @Test fun beforeDayOpensTheLatestDayIsWorkedOutAndItsMonthReadWhenNothingIsKept() {
-        val engine = Fake(keptCurrent = false, nothingKept = true)
-        val day = EngineDay(engine, { latest }, scope)
-        engine.computing.complete(Unit)
-        assertTrue(latest in day.state.days)
-        assertTrue(YearMonth.of(2024, 6) in day.state.navigator)
-        assertTrue("day 2024-06-30" in engine.computed)
-    }
-
-    @Test fun whatIsKeptForTheStoreAsItIsIsNotComputedAgain() {
-        val engine = Fake(keptCurrent = true)
-        val day = EngineDay(engine, { latest }, scope)
+    @Test fun beforeDayOpensTheLatestDayAndItsMonthAreRead() {
+        val engine = Fake()
+        val day = day(engine)
+        assertEquals(listOf("frame", "2024-06-30", "2024-06"), engine.read)
+        assertEquals(setOf(latest), day.state.days.keys)
+        assertEquals(setOf(YearMonth.of(2024, 6)), day.state.navigator.keys)
+        assertFalse(day.updating)
+        // Nothing is read again before a write.
+        day.open(latest.minusDays(40))
         day.open(latest)
         day.month(YearMonth.of(2024, 6))
-        engine.computing.complete(Unit)
-        assertEquals(emptyList<String>(), engine.computed)
+        assertEquals(listOf("2024-05-21"), engine.read.drop(3))
+    }
+
+    @Test fun aMonthIsReadBesideWhatIsBeingRead() {
+        val engine = Fake(busy = true)
+        val day = day(engine)
+        val may = YearMonth.of(2024, 5)
+        day.month(may)
+        assertTrue(day.updating)
+        assertEquals(listOf("frame", "2024-05"), engine.read)
+        engine.reading.complete(Unit)
+        assertEquals(setOf(may), day.state.navigator.keys)
         assertFalse(day.updating)
     }
 
-    @Test fun aMonthIsReadAtOnceWhileTheEngineIsBusyAndOnceForEachWrite() {
-        val engine = Fake(keptCurrent = false)
-        val day = EngineDay(engine, { latest }, scope)
-        val (may, june) = YearMonth.of(2024, 5) to YearMonth.of(2024, 6)
-        day.month(may)
-        day.month(may)
-        assertEquals(setOf(may, june), day.state.navigator.keys)
-        assertEquals(listOf(june, may), engine.months)
-    }
-
     @Test fun aMonthThatCouldNotBeReadIsReadAgain() {
-        val engine = Fake(keptCurrent = true)
-        val day = EngineDay(engine, { latest }, scope)
+        val engine = Fake()
+        val day = day(engine)
         engine.failing = 1
         day.month(YearMonth.of(2024, 5))
         assertTrue(YearMonth.of(2024, 5) in day.state.navigator)
         assertFalse(day.updating)
     }
 
-    @Test fun aDayIsWorkedOutThoughThePickerCannotBeRead() {
-        val engine = Fake(keptCurrent = false, nothingKept = true).apply { failing = Int.MAX_VALUE }
-        engine.computing.complete(Unit)
-        val day = EngineDay(engine, { latest }, scope)
+    @Test fun aPickerThatCannotBeReadHoldsUpNothing() {
+        val day = day(Fake().apply { failing = Int.MAX_VALUE })
         assertTrue(latest in day.state.days)
-        assertEquals(setOf("status", "day 2024-06-30"), engine.computed.toSet())
+        assertEquals(latest, day.state.latest)
     }
 
-    @Test fun whatReadsTodayIsWorkedOutAgainOnlyOnceDayIsOpen() {
-        val engine = Fake(keptCurrent = false)
-        engine.computing.complete(Unit)
-        val day = EngineDay(engine, { latest }, scope)
-        // Another tab is open: only the frame, whose questions every tab shows, follows the store.
+    @Test fun aDayThatCannotBeReadDoesNotHoldUpTheQuestions() {
+        val engine = Fake().apply { unreadable = latest.minusDays(4) }
         HarmonicData.onScreen(true)
-        assertEquals(listOf("status"), engine.computed.distinct())
+        val day = day(engine)
+        day.open(latest.minusDays(4))
+        engine.read.clear()
+        HarmonicData.wrote()
+        assertEquals("frame", engine.read.first())
+        assertTrue(day.updating)
+    }
+
+    @Test fun afterAWriteTheDayIsReadAgainOnlyOnceDayIsOpen() {
+        val engine = Fake()
+        val day = day(engine)
+        engine.read.clear()
+        // Another tab is open: only the frame, whose questions every tab shows, and the picker follow the store.
+        HarmonicData.onScreen(true)
+        HarmonicData.wrote()
+        assertEquals(listOf("frame", "2024-06"), engine.read)
         HarmonicData.open(Tab.Day)
-        assertEquals(setOf("status", "day 2024-06-30"), engine.computed.toSet())
+        assertEquals(listOf("2024-06-30"), engine.read.drop(2))
         assertFalse(day.updating)
     }
 
     @Test fun theDaysEitherSideOfTheOpenOneAreReadyBeforeASwipe() {
-        // Kept ones are read; ones not kept are worked out once the open day has landed.
-        for (nothingKept in listOf(false, true)) {
-            val engine = Fake(keptCurrent = !nothingKept, nothingKept = nothingKept)
-            engine.computing.complete(Unit)
-            HarmonicData.onScreen(true)
-            HarmonicData.open(Tab.Day)
-            val day = EngineDay(engine, { latest }, scope)
-            val open = latest.minusDays(4)
-            day.open(open)
-            assertTrue(day.state.days.keys.containsAll(listOf(open, open.minusDays(1), open.plusDays(1))))
-            val days = engine.computed.filter { it.startsWith("day") }
-            assertEquals(if (nothingKept) listOf("day 2024-06-26", "day 2024-06-25", "day 2024-06-27") else emptyList<String>(), days.takeLast(3))
-        }
-    }
-
-    @Test fun whatDayShowsAfterTheTapIsLoggedOnceButNotTheDaysBesideIt() {
-        val engine = Fake(keptCurrent = false)
-        engine.computing.complete(Unit)
-        HarmonicData.onScreen(true)
-        val lines = logged {
-            HarmonicData.open(Tab.Day)
-            EngineDay(engine, { latest }, scope).open(latest)
-        }.filter { "on screen" in it }.map { it.removePrefix("Harmonic engine: ").substringBeforeLast(", ") }
-        val pieces = listOf("Day's frame", "Day's open day")
-        assertEquals(pieces.flatMap { listOf("$it on screen, older", "$it on screen, current") }.sorted(), lines.sorted())
-    }
-
-    @Test fun aDayOpenedMeanwhileIsWorkedOutBeforeTheDaysBesideIt() {
-        val engine = Fake(keptCurrent = false, nothingKept = true)
+        val engine = Fake()
         HarmonicData.onScreen(true)
         HarmonicData.open(Tab.Day)
-        val day = EngineDay(engine, { latest }, scope)
+        val day = day(engine)
+        day.open(latest.minusDays(4))
+        assertEquals(listOf("2024-06-26", "2024-06-25", "2024-06-27"), engine.read.takeLast(3))
+        assertEquals(setOf(latest, latest.minusDays(5), latest.minusDays(4), latest.minusDays(3)), day.state.days.keys)
+    }
+
+    @Test fun aDayOpenedMeanwhileIsReadBeforeTheDaysBesideIt() {
+        val engine = Fake(busy = true)
+        HarmonicData.onScreen(true)
+        HarmonicData.open(Tab.Day)
+        val day = day(engine)
         day.open(latest.minusDays(4))
         day.open(latest.minusDays(10))
-        engine.computing.complete(Unit)
-        val days = engine.computed.filter { it.startsWith("day") }
-        assertEquals(listOf("day 2024-06-20", "day 2024-06-19", "day 2024-06-21"), days.takeLast(3))
+        engine.reading.complete(Unit)
+        assertEquals(listOf("2024-06-20", "2024-06-19", "2024-06-21"), engine.read.filter { it.length == 10 }.takeLast(3))
     }
 
-    @Test fun theFinishedDaysAreWorkedOutAhead() {
-        val engine = Fake(keptCurrent = true)
-        EngineDay(engine, { latest }, scope)
-        assertEquals(1, engine.filled)
-    }
-
-    @Test fun carbsChangedOrRemovedShowAtOnceWhileTheEngineIsStillBusy() = runTest(UnconfinedTestDispatcher()) {
-        val engine = Fake(keptCurrent = false).apply { writing.complete(Unit) }
-        val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)
+    @Test fun carbsChangedOrRemovedShowAtOnce() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Fake().apply { writing.complete(Unit) }
+        val day = day(engine)
         day.open(latest)
         val (entry, other) = engine.logged
         assertTrue(day.changeCarbs(entry, 5))
@@ -193,28 +166,30 @@ class EngineDayTest {
         assertTrue(day.removeCarbs(entry))
         assertEquals(listOf(other), day.state.days.getValue(latest).carbEntries)
         assertEquals(listOf("change ${entry.id} 5", "remove ${entry.id}"), engine.wrote)
-        assertTrue(day.updating)
-        // The ask after it reads what was kept before the change, which does not bring the entry back.
-        engine.computing.complete(Unit)
-        assertEquals(listOf(other), day.state.days.getValue(latest).carbEntries)
-        assertTrue(day.updating)
     }
 
-    @Test fun aDayBeingWorkedOutWhenItsCarbsChangeDoesNotBringTheOldOnesBack() = runTest(UnconfinedTestDispatcher()) {
-        val engine = Fake(keptCurrent = false).apply { writing.complete(Unit) }
+    @Test fun aDayBeingReadWhenItsCarbsChangeDoesNotBringTheOldOnesBack() = runTest(UnconfinedTestDispatcher()) {
+        val engine = Fake().apply { writing.complete(Unit) }
         HarmonicData.onScreen(true)
         HarmonicData.open(Tab.Day)
-        val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)
+        val day = day(engine)
         day.open(latest)
+        engine.reading = CompletableDeferred()
+        HarmonicData.wrote()
+        engine.finishOne() // the frame
+        assertEquals("$latest", engine.read.last())
         assertTrue(day.changeCarbs(engine.logged.first(), 5))
-        engine.computing.complete(Unit)
-        assertTrue("day $latest" in engine.computed)
+        engine.finishOne()
         assertEquals(5.0, day.state.days.getValue(latest).carbEntries.first().grams!!, 0.0)
+        // It is read again.
+        assertTrue(day.updating)
+        engine.reading.complete(Unit)
+        assertFalse(day.updating)
     }
 
     @Test fun carbsThatCouldNotBeWrittenStayAsTheyWere() = runTest(UnconfinedTestDispatcher()) {
-        val engine = Fake(keptCurrent = true).apply { writing.completeExceptionally(IllegalStateException("no carb entry")) }
-        val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)
+        val engine = Fake().apply { writing.completeExceptionally(IllegalStateException("no carb entry")) }
+        val day = day(engine)
         day.open(latest)
         val before = day.state
         val entry = engine.logged.first()
@@ -225,8 +200,8 @@ class EngineDayTest {
 
     /** They tap Change and close the panel before the store is free. */
     @Test fun aChangeIsFinishedAfterItsPanelCloses() = runTest(UnconfinedTestDispatcher()) {
-        val engine = Fake(keptCurrent = true)
-        val day = EngineDay(engine, { latest }, this@EngineDayTest.scope)
+        val engine = Fake()
+        val day = day(engine)
         day.open(latest)
         val entry = engine.logged.first()
         val panel = launch { day.changeCarbs(entry, 5) }

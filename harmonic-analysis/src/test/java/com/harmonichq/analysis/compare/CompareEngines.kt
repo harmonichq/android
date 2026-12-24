@@ -3,12 +3,14 @@ package com.harmonichq.analysis.compare
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.harmonichq.analysis.day.dayChart
+import com.harmonichq.analysis.day.dayFrame
 import com.harmonichq.analysis.day.dayPicker
+import com.harmonichq.analysis.day.dayShown
 import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.Database
 import com.harmonichq.analysis.rows.Rows
+import com.harmonichq.analysis.rows.WallTime
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
@@ -27,13 +29,14 @@ class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: Loca
 
 /** What Kotlin works out so far. Each piece of the plan adds its answers. */
 val KOTLIN: List<KotlinAnswer> = listOf(
-    kotlin("overview.*.time_of_day", "overview.*.meal_size", "overview.*.insulin") { store, _ -> overviewCards(store) },
-    kotlin("day.timeline", "day.carb_entries", "day.profile_rate_before") { store, day -> dayChart(store, LocalDate.parse(day).toEpochDay()) },
-    kotlin("navigator") { store, month -> dayPicker(store, YearMonth.parse(month)) },
+    kotlin("overview.*.outcomes", "overview.*.time_of_day", "overview.*.meal_size", "overview.*.insulin") { store, _, _ -> overviewCards(store) },
+    kotlin("status") { store, moment, _ -> dayFrame(store, WallTime.of(moment)) },
+    kotlin("day") { store, _, day -> dayShown(store, LocalDate.parse(day).toEpochDay()) },
+    kotlin("navigator") { store, _, month -> dayPicker(store, YearMonth.parse(month)) },
 )
 
-private fun kotlin(vararg parts: String, work: (Rows, of: String?) -> Map<String, Any?>) = KotlinAnswer(parts.toList()) { store, _, of ->
-    JsonParser.parseString(json(Database(store).use { work(it, of) }, compact = true))
+private fun kotlin(vararg parts: String, work: (Rows, moment: LocalDateTime, of: String?) -> Map<String, Any?>) = KotlinAnswer(parts.toList()) { store, moment, of ->
+    JsonParser.parseString(json(Database(store).use { work(it, moment, of) }, compact = true))
 }
 
 /** Python's answers, what its pieces give, and the store they are of, in [folder] as `engine_answers.py` writes them. */

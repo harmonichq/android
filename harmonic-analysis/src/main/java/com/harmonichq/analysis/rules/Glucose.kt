@@ -10,29 +10,33 @@ import kotlin.time.Duration.Companion.minutes
 internal const val LOW = 70.0
 internal const val HIGH = 180.0
 
-/** Readings of 70 or under further apart than this are two lows. */
+/** Readings of a low, or of a high, further apart than this are of two. */
 internal val LOW_GAP = 30.minutes
 
 /** One low: its lowest reading, the first of them where there are more, and its first and last. */
 data class Low(val nadir: CgmReading, val start: WallTime, val end: WallTime)
 
+/** One high, of 250 or more: its highest reading, the first of them where there are more, and its first and last. */
+data class High(val peak: CgmReading, val start: WallTime, val end: WallTime)
+
 /** The lows in [readings]: each run of readings at 70 or under, ended by one above it or by more than 30 minutes with none. */
-fun lows(readings: List<CgmReading>): List<Low> = buildList {
-    val run = ArrayList<CgmReading>()
-    fun end() {
-        if (run.isNotEmpty()) add(Low(run.minBy { it.bg!! }, run.first().t, run.last().t))
-        run.clear()
-    }
+fun lows(readings: List<CgmReading>): List<Low> = runs(readings) { it <= LOW }.map { run -> Low(run.minBy { it.bg!! }, run.first().t, run.last().t) }
+
+/** The highs in [readings] that a cause is looked for: each run of readings at 250 or over, ended as a low is. */
+fun highs(readings: List<CgmReading>): List<High> = runs(readings) { it >= 250.0 }.map { run -> High(run.maxBy { it.bg!! }, run.first().t, run.last().t) }
+
+private inline fun runs(readings: List<CgmReading>, isPast: (Double) -> Boolean): List<List<CgmReading>> {
+    val runs = ArrayList<MutableList<CgmReading>>()
+    var open = false
     for (reading in readings) {
         if (reading.bg == null) continue
-        if (reading.bg > LOW) {
-            end()
-            continue
+        val past = isPast(reading.bg)
+        if (past) {
+            if (open && reading.t - runs.last().last().t <= LOW_GAP) runs.last() += reading else runs += mutableListOf(reading)
         }
-        if (run.isNotEmpty() && reading.t - run.last().t > LOW_GAP) end()
-        run += reading
+        open = past
     }
-    end()
+    return runs
 }
 
 /** Glucose at any moment, from [readings], where one is no more than [stale] from it. */

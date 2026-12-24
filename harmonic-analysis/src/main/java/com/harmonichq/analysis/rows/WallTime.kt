@@ -33,6 +33,9 @@ value class WallTime(val micros: Long) : Comparable<WallTime> {
 
         private fun two(n: Long) = n.toString().padStart(2, '0')
 
+        /** [at] to the second, as the history stores a time. */
+        fun of(at: LocalDateTime) = WallTime(at.toEpochSecond(ZoneOffset.UTC) * 1_000_000)
+
         /** Reads a stored time, and refuses text of any other form. */
         fun parse(text: String): WallTime {
             require(text.length == 19 && text[4] == '-' && text[7] == '-' && text[10] == ' ' && text[13] == ':' && text[16] == ':') {
@@ -46,8 +49,7 @@ value class WallTime(val micros: Long) : Comparable<WallTime> {
                 }
                 return n
             }
-            val at = LocalDateTime.of(number(0, 4), number(5, 7), number(8, 10), number(11, 13), number(14, 16), number(17, 19))
-            return WallTime(at.toEpochSecond(ZoneOffset.UTC) * 1_000_000)
+            return of(LocalDateTime.of(number(0, 4), number(5, 7), number(8, 10), number(11, 13), number(14, 16), number(17, 19)))
         }
     }
 }

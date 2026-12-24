@@ -28,18 +28,31 @@ internal class LivedDay private constructor(private val store: Rows, private val
     private fun at(moment: Long): Place? = stretches.indexOfFirst { moment >= it.from() && moment < it.until() }.takeIf { it >= 0 }
         ?.let { Place(wall(moment + stretches[it].offset), it) }
 
-    /** Where a time with no moment goes: the first stretch that has it, or that is nearest to it. */
-    private fun at(t: WallTime) = Place(t, stretches.indices.minBy { i -> maxOf(stretches[i].span.start - t, t - stretches[i].span.end, 0.seconds) })
+    /** Where a time with no moment goes: the first stretch that has it, or that is nearest to it. With [last], the last one. */
+    private fun at(t: WallTime, last: Boolean = false) = Place(
+        t, stretches.indices.let { if (last) it.reversed() else it }.minBy { i -> maxOf(stretches[i].span.start - t, t - stretches[i].span.end, 0.seconds) }
+    )
 
     /** Where each of [items] goes, which are of [table] in the order of their times. Of rows with one time the first goes to the first of the items. */
-    fun <T> places(table: String, items: List<T>, time: (T) -> WallTime): List<Pair<T, Place>> {
+    fun <T> places(table: String, items: List<T>, time: (T) -> WallTime): List<Pair<T, Place>> =
+        items.zip(places(table, items.map(time))).sortedWith(compareBy({ it.second.stretch }, { it.second.t }))
+
+    private fun places(table: String, times: List<WallTime>): List<Place> {
         val moments = HashMap<String, ArrayDeque<Long?>>()
         store.rows(
             "SELECT r.t, l.moment FROM $table r LEFT JOIN lived_records l ON l.kind = 'pump' AND l.id = r.seq_num " +
                 "WHERE r.t >= ? AND r.t < ? ORDER BY r.t, r.rowid", listOf("${day.start}", "${day.end}")
         ).forEach { (t, moment) -> moments.getOrPut(t as String, ::ArrayDeque) += moment as Long? }
-        return items.map { it to (moments["${time(it)}"]?.removeFirstOrNull()?.let { moment -> at(moment) } ?: at(time(it))) }
-            .sortedWith(compareBy({ it.second.stretch }, { it.second.t }))
+        return times.map { moments["$it"]?.removeFirstOrNull()?.let { moment -> at(moment) } ?: at(it) }
+    }
+
+    /**
+     * Where what was found at each of [times] goes: with the bolus of its minute, of those given at [boluses], or else to
+     * the last stretch that has the time, since of two readings at one time the history keeps the later.
+     */
+    fun foundPlaces(times: List<WallTime>, boluses: List<WallTime>): List<Place> {
+        val given = boluses.map { it.minute }.zip(places("bolus_events", boluses)).toMap()
+        return times.map { given[it.minute] ?: at(it, last = true) }
     }
 
     /** Where each entry of the carb log goes, by its number, in the order given. */
@@ -85,5 +98,6 @@ internal class LivedDay private constructor(private val store: Rows, private val
 
         private fun wall(seconds: Long) = WallTime(seconds * 1_000_000)
         private val WallTime.seconds: Long get() = micros / 1_000_000
+        private val WallTime.minute: Long get() = seconds / 60
     }
 }

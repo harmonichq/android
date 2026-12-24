@@ -123,7 +123,7 @@ class EngineAnswersDeviceTest {
     @Test
     fun aComputationStopsWhenHarmonicLeavesAndGoesOnWhenItIsBack() = runBlocking {
         val engine = Engine(context)
-        engine.status(saved = false) // the engine is loaded
+        engine.basal(14, saved = true) // the engine is loaded
         val basal = async(Dispatchers.Default) { engine.basal(30, saved = false)!! }
         delay(200)
         HarmonicData.onScreen(false)
@@ -137,11 +137,15 @@ class EngineAnswersDeviceTest {
     }
 
     @Test
-    fun aFilledDayIsReadWithNothingComputedAndAMonthAtOnce() = runBlocking {
+    fun aDayAndAMonthAreReadAtOnceBesideAnAnalysis() = runBlocking {
+        val basal = async(Dispatchers.Default) { Engine(context).basal(30, saved = false) }
+        delay(200)
         val engine = PhoneDayEngine(context)
-        engine.fill()
-        assertTrue(engine.day(LocalDate.of(2024, 6, 10), saved = true).current)
+        assertTrue(engine.day(LocalDate.of(2024, 6, 10)).timeline.cgm.isNotEmpty())
         assertTrue(engine.navigator(YearMonth.of(2024, 5)).days.any { it.hasData })
+        assertFalse(basal.isCompleted)
+        basal.await()
+        Unit
     }
 
     @Test

@@ -1,4 +1,4 @@
-"""Every answer the app reads for a store, worked out by the engine on its own: without the
+"""The answers of the engine's that the app still reads for a store, worked out by the engine on its own: without the
 phone's shared reads and faster scans, and with nothing kept. That a low holds nothing back
 (``lows``) is no shortcut but the app's rule, so it stays.
 
@@ -11,7 +11,6 @@ import contextlib
 import json
 import sys
 import types
-from datetime import date, timedelta
 
 WINDOWS = (14, 30, 90)
 
@@ -22,12 +21,7 @@ def every_answer(store_path: str) -> dict:
     def of(text):
         return json.loads(text)["answer"]
 
-    out = {"status": of(answers.status(store_path))}
-    first, last = (date.fromisoformat(out["status"][k]) for k in ("earliest_data_day", "latest_data_day"))
-    days = [(first + timedelta(days=i)).isoformat() for i in range((last - first).days + 1)]
-    out.update({f"day {d}": of(answers.findings(store_path, d)) for d in days})
-    out["overview"] = of(answers.overview(store_path))
-    out.update({f"basal {w}": of(answers.basal(store_path, w)) for w in WINDOWS})
+    out = {f"basal {w}": of(answers.basal(store_path, w)) for w in WINDOWS}
     out["insights"] = json.loads(server.read(store_path))
     del out["insights"]["analysis_generation"]  # drawn at random by each server start
     return out

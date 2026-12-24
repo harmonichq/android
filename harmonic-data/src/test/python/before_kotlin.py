@@ -7,13 +7,18 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import date, datetime, timedelta
+from collections import defaultdict, namedtuple
+from datetime import date, datetime, timedelta, timezone
+from unittest import mock
 
+from ciq_autotune.analyzers.scenario import build_model_view, model_view
 from ciq_autotune.day_navigator import build_day_navigator
 from ciq_autotune.events import format_t
-from ciq_autotune.explore_time_of_day import build_time_of_day_windows
+from ciq_autotune.explore_time_of_day import _TARGET_RANGE, build_time_of_day_windows
 from ciq_autotune.insulin_summary import build_insulin_windows
 from ciq_autotune.meal_size import build_meal_size_windows
+from ciq_autotune.outcomes import summarize_outcomes
+from ciq_autotune.pending_prompts import build_pending_prompts
 from ciq_autotune.store import Store
 from ciq_autotune.timeline import timeline
 
@@ -26,11 +31,11 @@ def _json(value):
 
 
 def overview(store_path: str) -> dict:
-    """Overview's light pieces: outcomes, and those that Kotlin works out."""
-    windows = json.loads(answers.overview(store_path))["answer"]
+    """Overview's cards, by the days of each window."""
     with Store.open(store_path) as store:
-        cards = {"time_of_day": build_time_of_day_windows(store), "meal_size": build_meal_size_windows(store), "insulin": build_insulin_windows(store)}
-    return {days: {**window, **{name: _json(card[days]) for name, card in cards.items()}} for days, window in windows.items()}
+        cards = {"outcomes": {str(days): summarize_outcomes(store, window_days=days).to_dict() for days in answers.WINDOWS},
+                 "time_of_day": build_time_of_day_windows(store), "meal_size": build_meal_size_windows(store), "insulin": build_insulin_windows(store)}
+    return {str(days): {name: _json(card[str(days)]) for name, card in cards.items()} for days in answers.WINDOWS}
 
 
 def navigator(store_path: str, month: str) -> dict:
@@ -39,9 +44,34 @@ def navigator(store_path: str, month: str) -> dict:
         return _json(build_day_navigator(store, month))
 
 
+def status(store_path: str) -> dict:
+    """Day's frame: the first and latest days with readings, the target range, and the questions."""
+    with Store.open(store_path) as store:
+        earliest, latest = store.cgm_day_bounds()
+        return _json({"earliest_data_day": earliest, "latest_data_day": latest, "target_range": _TARGET_RANGE,
+                      "prompts": [x.to_dict() for x in build_pending_prompts(store)]})
+
+
 def day(store_path: str, iso: str) -> dict:
     """One day with its findings."""
-    return {**chart(store_path, iso), **json.loads(answers.findings(store_path, iso))["answer"]}
+    return {**chart(store_path, iso), "findings": findings(store_path, iso)}
+
+
+def findings(store_path: str, iso: str) -> list:
+    """What happened on one day that the engine found a cause for. When the phone's clock changed that day, each where it was lived."""
+    d = date.fromisoformat(iso)
+    evaluate = model_view.evaluate
+
+    def whole_days(*rows, window_start=None, **how):
+        """The engine's last 30 days start inside one day, and would hold part of its findings. The app had kept that
+        day's from the day before, with all of them, so there the engine looks at the days around it, as it does for one before."""
+        if window_start is not None and window_start.date() == d:
+            return None
+        return evaluate(*rows, window_start=window_start, **how)
+
+    with Store.open(store_path) as store, mock.patch.object(model_view, "evaluate", whole_days):
+        given = [format_t(b.t) for b in store.bolus_events(f"{d} 00:00:00", f"{d + timedelta(days=1)} 00:00:00") if b.insulin]
+        return _json(_placed(store.conn, d, given, build_model_view(store, d)["findings"]))
 
 
 def chart(store_path: str, iso: str) -> dict:
@@ -64,10 +94,10 @@ def chart(store_path: str, iso: str) -> dict:
 
 
 def _as_lived(conn, d: date, answer: dict) -> dict:
-    of_day = lived.stretches(conn, d)
+    of_day = stretches(conn, d)
     if not of_day:
         return answer
-    places, timeline = lived.Lived(conn, d, of_day), answer["timeline"]
+    places, timeline = Lived(conn, d, of_day), answer["timeline"]
     timeline["stretches"] = [{"start": lived._wall(s.start), "end": lived._wall(s.end), "before": s.before, "after": s.after} for s in of_day]
     timeline["cgm"] = _readings(conn, d, of_day, places)
     for key, table in (("boluses", "bolus_events"), ("basal", "basal_events"), ("pump_events", "pump_events")):
@@ -87,10 +117,10 @@ def _readings(conn, d: date, of_day: list, places) -> list:
     engine's table has from before that."""
     rows = {}
     for s in of_day:
-        rows.update(conn.execute("SELECT moment, bg FROM lived_readings WHERE moment >= ? AND moment < ?", lived._span(s)))
-    for t, bg in conn.execute("SELECT t, bg FROM cgm_readings WHERE t >= ? AND t < ? AND t NOT IN (SELECT t FROM lived_times)", lived._day(d)):
+        rows.update(conn.execute("SELECT moment, bg FROM lived_readings WHERE moment >= ? AND moment < ?", _span(s)))
+    for t, bg in conn.execute("SELECT t, bg FROM cgm_readings WHERE t >= ? AND t < ? AND t NOT IN (SELECT t FROM lived_times)", _day(d)):
         _, i = places.by_time(t)
-        rows.setdefault(lived._seconds(t) - of_day[i].offset, bg)
+        rows.setdefault(_seconds(t) - of_day[i].offset, bg)
     found = []
     for t, bg in _one_per_slot(rows):
         wall, i = places.at(t) or (None, None)
@@ -107,5 +137,100 @@ def _one_per_slot(rows: dict) -> list:
         store.upsert_cgm({"EventDateTime": lived._wall(moment), "Readings (CGM / BGM)": bg, "Description": None}
                          for moment, bg in rows.items())
         # A range, though it holds them all: a whole read can be answered from another store's (shared_reads.py).
-        return [(lived._seconds(r.t.strftime("%Y-%m-%d %H:%M:%S")), r.bg)
+        return [(_seconds(r.t.strftime("%Y-%m-%d %H:%M:%S")), r.bg)
                 for r in store.cgm_readings("1970-01-01 00:00:00", "9999-12-31 00:00:00")]
+
+
+# --- A day the phone's clock changed on ---------------------------------------------------
+
+
+#: A stretch of one day through which the phone's clock ran on. ``zone`` is its number in the
+#: phone's zones, ``start`` and ``end`` its wall-clock times in seconds since 1970, and ``before`` and
+#: ``after`` the minutes the clock moved at either end, None where it did not.
+Stretch = namedtuple("Stretch", "zone offset start end before after")
+
+_FIRST, _LAST = -(10 ** 12), 10 ** 12
+
+
+def _seconds(wall: str) -> int:
+    return int(datetime.fromisoformat(wall).replace(tzinfo=timezone.utc).timestamp())
+
+
+def stretches(conn, d: date) -> list:
+    """The stretches of day ``d``, in the order lived; empty for a day the clock did not change on."""
+    zones = lived._zones(conn)
+    midnight = _seconds(f"{d} 00:00:00")
+    next_midnight = midnight + 86400
+    found = []
+    for i, (since, offset) in enumerate(zones):
+        start = since + offset if i else _FIRST
+        end = zones[i + 1][0] + offset if i + 1 < len(zones) else _LAST
+        if max(start, midnight) < min(end, next_midnight):
+            found.append(Stretch(
+                i, offset, max(start, midnight), min(end, next_midnight),
+                (offset - zones[i - 1][1]) // 60 if start > midnight else None,
+                (zones[i + 1][1] - offset) // 60 if end < next_midnight else None))
+    return found if any(s.before is not None or s.after is not None for s in found) else []
+
+
+def _day(d: date) -> tuple:
+    return f"{d} 00:00:00", f"{d + timedelta(days=1)} 00:00:00"
+
+
+def _span(s: Stretch) -> tuple:
+    return s.start - s.offset, s.end - s.offset
+
+
+class Lived:
+    """Places one day's rows in its stretches."""
+
+    def __init__(self, conn, d: date, of_day: list):
+        self._conn, self._stretches = conn, of_day
+        self._day = _day(d)
+
+    def at(self, moment: int) -> tuple | None:
+        """The wall-clock time and stretch of ``moment``, or None where it is not of this day."""
+        for i, s in enumerate(self._stretches):
+            lo, hi = _span(s)
+            if lo <= moment < hi:
+                return lived._wall(moment + s.offset), i
+        return None
+
+    def by_time(self, t: str, last: bool = False) -> tuple:
+        """Where a time with no moment goes: the first stretch that has it, or the last."""
+        wall = _seconds(t)
+        order = range(len(self._stretches))
+        away = lambda i: max(self._stretches[i].start - wall, wall - self._stretches[i].end, 0)
+        return t, min(reversed(order) if last else order, key=away)
+
+    def place(self, t: str, moment) -> tuple:
+        """The time a row stored under ``t`` was lived at, and its stretch."""
+        return (self.at(moment) if moment is not None else None) or self.by_time(t)
+
+    def moments(self, table: str) -> dict:
+        """The moments of a table's rows of the day, by the time each is stored under."""
+        found = defaultdict(list)
+        for t, moment in self._conn.execute(
+                f"SELECT r.t, l.moment FROM {table} r LEFT JOIN lived_records l ON l.kind = '{lived.PUMP}' AND l.id = r.seq_num "
+                "WHERE r.t >= ? AND r.t < ? ORDER BY r.t, r.rowid", self._day):
+            found[t].append(moment)
+        return found
+
+
+def _placed(conn, d: date, boluses, found: list) -> list:
+    """``found``, the engine's findings of day ``d``, each with its stretch and the time it was lived at, when the
+    clock changed that day; as they are when it did not. ``boluses``: when each bolus given that day is stored."""
+    of_day = stretches(conn, d)
+    if not of_day:
+        return found
+    places = Lived(conn, d, of_day)
+    placed, moments = {}, places.moments("bolus_events")  # where the bolus the engine has at each minute went, for the finding it was counted for
+    for stored in boluses:
+        held = moments.get(stored)
+        placed[stored[:16]] = places.place(stored, held.pop(0) if held else None)
+    out = []
+    for item in found:
+        # The engine's table keeps the later of two readings at one time.
+        t, i = placed.get(item["t"][:16]) or places.by_time(item["t"], last=True)
+        out.append({**item, "t": t, "stretch": i})  # a copy: days worked out together share the engine's
+    return out
