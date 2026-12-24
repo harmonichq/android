@@ -94,6 +94,11 @@ class FindingsTest {
         fun causes(units: Double) = Database().glucose(-100 to 200.0, 60 to 60.0, 80 to 120.0)
             .add("bolus_events", "seq_num" to 1, "t" to at(-42), "insulin" to units, "bolus_options" to 0).correction(-40).findings().flatMap { it.causes() }
         assertEquals(listOf(true, false), listOf(2.0, 0.0).map { "correction_stacking" in causes(it) })
+        // With food's insulin still at work, the low is put down to the one that was given.
+        val afterFood = Database().glucose(-100 to 200.0, 60 to 60.0, 80 to 120.0)
+            .add("bolus_events", "seq_num" to 1, "t" to at(-90), "completion" to "Completed", "insulin" to 4.0, "carbs" to 40.0, "bolus_options" to 0)
+            .add("bolus_events", "seq_num" to 2, "t" to at(-42), "insulin" to 0.0, "bolus_options" to 0).correction(-40).findings()
+        assertEquals(listOf("correction_on_iob"), afterFood.single { it["kind"] == "low" }.causes())
     }
 
     @Test

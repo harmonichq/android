@@ -38,6 +38,9 @@ val BolusEvent.isCorrection: Boolean
         else -> automatic == false || units >= 1.0
     }
 
+/** The corrections among [this] that gave any insulin. One cancelled before it did is stacked with none. */
+private fun List<BolusEvent>.givenCorrections() = filter { it.isCorrection && it.units!! > 0 }
+
 /**
  * Whether corrections were stacked and a low followed. [first] and [second] are the pair judged, null where no two
  * were stacked, and [start] is the first of the run that they are in: corrections each up to an hour after the one
@@ -57,7 +60,7 @@ data class StackedCorrections(
 fun stackedCorrections(corrections: List<BolusEvent>, readings: List<CgmReading>, basal: List<BasalEvent>, boluses: List<BolusEvent>): StackedCorrections {
     val glucose = GlucoseSeries(readings, STALE)
     var start: BolusEvent? = null
-    val judged = corrections.filter { it.isCorrection }.zipWithNext().mapNotNull { (first, second) ->
+    val judged = corrections.givenCorrections().zipWithNext().mapNotNull { (first, second) ->
         if (second.t - first.t > STACKED) return@mapNotNull null.also { start = null }
         val run = start ?: first.also { start = it }
         val nadir = readings.between(second.t, second.t + 240.minutes).filter { it.t > second.t && it.bg != null && it.bg <= LOW }.minByOrNull { it.bg!! }
@@ -97,7 +100,7 @@ data class CorrectionOnBoard(val silence: Silence?, val correction: BolusEvent? 
  * stacked, and not judged here. Unlike with those, a rise from any glucose excuses it.
  */
 fun correctionOnBoard(low: Low, readings: List<CgmReading>, basal: List<BasalEvent>, boluses: List<BolusEvent>): CorrectionOnBoard {
-    val corrections = boluses.filter { it.isCorrection }
+    val corrections = boluses.givenCorrections()
     val last = corrections.firstIndex { it.t > low.nadir.t } - 1
     val correction = corrections.getOrNull(last)?.takeIf { it.t >= low.nadir.t - wallMinutes(InsulinCurve.ACCOUNTING.minutes) } ?: return CorrectionOnBoard(Silence.DID_NOT_HAPPEN)
     val slope = GlucoseSeries(readings, STALE).slopeBefore(correction.t)

@@ -221,7 +221,7 @@ Kotlin's writer differs from Python's in five ways, all on purpose:
 * Python gave only part of the findings of the day that the last 30 days start in, and all of them the day after. The app kept that day's findings from the day before, so it showed them whole ([ADR 152](../adr/adr-152-engine-runs-once.md)). Kotlin keeps nothing, so it works them out whole.
 * Stacked corrections and over-treated lows are judged by one rule each, where Python had several ([ADR 347](../adr/adr-347-stacked-corrections.md)):
   * Insulin still at work is that of every bolus before the second correction, for food too, and not its own.
-  * Every stacked pair in an episode is judged, and the last that brought on a low counts.
+  * Every stacked pair in an episode is judged, and the last that brought on a low counts. A cancelled bolus that gave no insulin is in no pair.
   * Stacking counts from the first correction of its run, and not from one hours before.
   * A low starts an episode of its own only where it is judged to have been treated with too much, with the stop at the next meal.
   * Day tells a low that stacked corrections brought on, whatever cause their episode was given.
@@ -237,7 +237,8 @@ Kotlin's writer differs from Python's in five ways, all on purpose:
 * Snooze and Done are refused when today's readings have changed the card since it was drawn.
 * A site change that runs over midnight is an event on both days.
 * A rise in glucose in the first hour of a night's rest stays in the rest, though the engine's own description says that it is cut off. A reading with no value counts as a reading there.
-* Two corrections up to an hour apart with a meal between them can be in two episodes. They are then judged neither as stacked nor each alone.
+* Two corrections up to an hour apart with a meal, or the start of a high, between them can be in two episodes. They are then judged neither as stacked nor each alone.
+* Of two lows in one episode that stacked corrections each brought on, Day tells only the last.
 * A snoozed carb ratio comes straight back where the block that is to change runs past midnight.
 * A pattern with both a habit and a new carb ratio behind it asks for the one with the higher priority. The engine's own description says that the carb ratio wins where the two are too close to tell apart, but it is never given the ranges to tell that by.
 * A suggested carb ratio is rounded to 0.1 g, also from 10 g up, where the pump takes whole grams.

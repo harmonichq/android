@@ -115,6 +115,11 @@ class DetectorsTest {
         assertEquals(listOf(null, Silence.DID_NOT_HAPPEN), listOf(2.0, 0.1).map { judged(correction(-30, it), correction(0, 5.0)).silence })
         // A bolus that was cancelled, and given again two minutes later.
         assertEquals(Silence.DID_NOT_HAPPEN, judged(correction(-2, 0.0), correction(0, 5.0)).silence)
+        // Nor is it one of a pair where there is other insulin. The one given is judged alone.
+        val again = listOf(food(-90), correction(-2, 0.0), correction(0, 5.0))
+        assertNull(judged(*again.toTypedArray()).first)
+        val low = Low(CgmReading(at(100), 60.0), at(100), at(100))
+        assertEquals(CorrectionOnBoard(null, again[2]), correctionOnBoard(low, glucose(100 to 60.0), emptyList(), again))
         // That of food does, but not when it came with the second or after.
         assertEquals(listOf(null, Silence.DID_NOT_HAPPEN, Silence.DID_NOT_HAPPEN), listOf(-90, 0, 10).map { judged(food(it), correction(-30, 0.1), correction(0, 5.0)).silence })
     }

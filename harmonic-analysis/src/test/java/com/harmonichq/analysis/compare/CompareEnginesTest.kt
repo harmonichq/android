@@ -56,7 +56,7 @@ class CompareEnginesTest {
         val none = differ(OnPurpose(emptyList(), emptyList()))
         assertEquals("$none", 7, none.size)
         // A low that both have at the start of an episode.
-        val wrong = differ(OnPurpose(joined = listOf(listOf("0 given") to LOW_OF_ITS_OWN)))
+        val wrong = differ(OnPurpose(joined = listOf(OnPurpose.Joined(listOf("0 given"), LOW_OF_ITS_OWN, "", 0.0))))
         assertTrue("$wrong", wrong.any { it.startsWith("  causes: IllegalStateException in Kotlin, at OnPurpose.kt:") })
     }
 
