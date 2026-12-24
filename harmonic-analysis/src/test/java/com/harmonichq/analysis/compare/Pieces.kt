@@ -8,13 +8,14 @@ import com.google.gson.JsonPrimitive
 import com.harmonichq.analysis.basal.basalAnswers
 import com.harmonichq.analysis.carbratio.carbratioAnswers
 import com.harmonichq.analysis.changes.changesAnswers
+import com.harmonichq.analysis.detectors.detectorsAnswers
 import com.harmonichq.analysis.estimates.estimatesAnswers
+import com.harmonichq.analysis.meals.mealsAnswers
+import com.harmonichq.analysis.rows.Database
 import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.rowsAnswers
 import com.harmonichq.analysis.rules.rulesAnswers
-import java.io.File
-import java.sql.DriverManager
 
 /**
  * What a part of the analysis makes of a history: a part that no answer the app reads shows by itself. Python's half is
@@ -31,6 +32,8 @@ val PIECES: List<Piece> = listOf(
     Piece("carbratio", near = { it == "carbratio.from_glucose[]" }) { carbratioAnswers(History(it)) },
     Piece("basal") { basalAnswers(History(it)) },
     Piece("changes", near = { it.endsWith(".from") || it.endsWith(".to") }) { changesAnswers(it) },
+    Piece("detectors", near = { true }) { detectorsAnswers(History(it)) },
+    Piece("meals", near = { true }, ::mealsAnswers),
 )
 
 /** Compares each piece's answers with Python's, and [say]s where they differ: the place, never a value. */
@@ -39,9 +42,7 @@ fun comparePieces(python: PythonAnswers, pieces: List<Piece> = PIECES, say: (Str
     for (piece in pieces) {
         val compared = PieceComparison(piece.near)
         try {
-            DriverManager.getConnection("jdbc:sqlite:${python.store.path}").use { db ->
-                compared.walk(piece.name, python.piece(piece.name), piece.work(db.rows()))
-            }
+            Database(python.store).use { compared.walk(piece.name, python.piece(piece.name), piece.work(it)) }
         } catch (e: Exception) {
             different = true
             say("  ${piece.name}: ${whereItFailed(e)}")
@@ -52,16 +53,6 @@ fun comparePieces(python: PythonAnswers, pieces: List<Piece> = PIECES, say: (Str
         different = different || compared.differences.isNotEmpty()
     }
     return if (different) Outcome.DIFFERENT else Outcome.SAME
-}
-
-private fun java.sql.Connection.rows() = Rows { sql, args ->
-    prepareStatement(sql).use { statement ->
-        args.forEachIndexed { i, arg -> statement.setString(i + 1, arg) }
-        statement.executeQuery().use { found ->
-            val columns = found.metaData.columnCount
-            buildList { while (found.next()) add((1..columns).map { n -> found.getObject(n).let { if (it is Int) it.toLong() else it } }) }
-        }
-    }
 }
 
 private class PieceComparison(private val near: (place: String) -> Boolean) {

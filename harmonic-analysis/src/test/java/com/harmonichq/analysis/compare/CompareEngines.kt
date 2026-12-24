@@ -3,10 +3,17 @@ package com.harmonichq.analysis.compare
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.harmonichq.analysis.day.dayChart
+import com.harmonichq.analysis.day.dayPicker
+import com.harmonichq.analysis.overview.overviewCards
+import com.harmonichq.analysis.python.json
+import com.harmonichq.analysis.rows.Database
+import com.harmonichq.analysis.rows.Rows
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import kotlin.system.exitProcess
 
 /**
@@ -19,7 +26,15 @@ class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: Loca
 }
 
 /** What Kotlin works out so far. Each piece of the plan adds its answers. */
-val KOTLIN: List<KotlinAnswer> = emptyList()
+val KOTLIN: List<KotlinAnswer> = listOf(
+    kotlin("overview.*.time_of_day", "overview.*.meal_size", "overview.*.insulin") { store, _ -> overviewCards(store) },
+    kotlin("day.timeline", "day.carb_entries", "day.profile_rate_before") { store, day -> dayChart(store, LocalDate.parse(day).toEpochDay()) },
+    kotlin("navigator") { store, month -> dayPicker(store, YearMonth.parse(month)) },
+)
+
+private fun kotlin(vararg parts: String, work: (Rows, of: String?) -> Map<String, Any?>) = KotlinAnswer(parts.toList()) { store, _, of ->
+    JsonParser.parseString(json(Database(store).use { work(it, of) }, compact = true))
+}
 
 /** Python's answers, what its pieces give, and the store they are of, in [folder] as `engine_answers.py` writes them. */
 class PythonAnswers(private val folder: File) {

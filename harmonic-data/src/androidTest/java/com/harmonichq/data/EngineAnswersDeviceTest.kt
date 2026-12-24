@@ -137,11 +137,11 @@ class EngineAnswersDeviceTest {
     }
 
     @Test
-    fun aFilledDayAndMonthAreReadWithNothingComputed() = runBlocking {
+    fun aFilledDayIsReadWithNothingComputedAndAMonthAtOnce() = runBlocking {
         val engine = PhoneDayEngine(context)
         engine.fill()
         assertTrue(engine.day(LocalDate.of(2024, 6, 10), saved = true).current)
-        assertTrue(engine.navigator(YearMonth.of(2024, 5), saved = true).current)
+        assertTrue(engine.navigator(YearMonth.of(2024, 5)).days.any { it.hasData })
     }
 
     @Test

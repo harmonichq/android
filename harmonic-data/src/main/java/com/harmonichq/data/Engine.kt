@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.chaquo.python.Kwarg
 import com.chaquo.python.PyException
-import com.chaquo.python.PyObject
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,10 +31,10 @@ import java.time.YearMonth
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * The engine's answers on the phone (`harmonic_data/answers.py`). A saved answer is read at once,
+ * The engine's answers on the phone (`harmonic_data/answers.py`, and Kotlin's own in [Analysis]). A saved answer is read at once,
  * beside any computation. Computations take [Turns], one at a time, lightest and most needed
  * first, apart from the store's writer so a write never waits for an answer. Every answer is
- * kept beside the store, so the next start opens on it, and one about finished days alone
+ * kept beside the store, or Kotlin's in the app's cache, so the next start opens on it, and one about finished days alone
  * stays current through the day's new readings (`harmonic_data/kept.py`).
  *
  * A computation runs only while Harmonic is on screen. One that is running when Harmonic leaves
@@ -43,7 +42,8 @@ import java.util.concurrent.ConcurrentHashMap
  */
 internal class Engine(context: Context) : OverviewEngine {
     private val app = context.applicationContext
-    private val answers by lazy { HarmonicData.python(app).getModule("harmonic_data.answers") }
+    private val answers by lazy { HarmonicData.engine(app, "answers") }
+    private val analysis = Analysis({ StoreReads.open(app) }, KeptAnswers(File(app.cacheDir, "harmonic-answers")))
     private val store: String get() = HarmonicData.storeFile(app).path
 
     /** One answer as a screen's own type, null when it holds none, and whether it is for the store as it is now. */
@@ -71,18 +71,22 @@ internal class Engine(context: Context) : OverviewEngine {
     }
 
     override suspend fun overview(saved: Boolean) =
-        read(Turns.OVERVIEW, saved, { o: JSONObject -> EngineJson.overview(o).ifEmpty { null } }) { answers.callAttr("overview", store, it) }!!
+        read(Turns.OVERVIEW, saved, { o: JSONObject -> EngineJson.overview(o).ifEmpty { null } }) {
+            Analysis.withCards(answers.callAttr("overview", store, saved(it)).toString(), analysis.overview(it))
+        }!!
     override suspend fun basal(days: Int, saved: Boolean) =
-        read(Turns.basal(days), saved, EngineJson::basal) { answers.callAttr("basal", store, days, it) }
-    suspend fun status(saved: Boolean) = read(Turns.DAY_FRAME, saved, EngineJson::frame) { answers.callAttr("status", store, it) }!!
+        read(Turns.basal(days), saved, EngineJson::basal) { answers.callAttr("basal", store, days, saved(it)).toString() }
+    suspend fun status(saved: Boolean) = read(Turns.DAY_FRAME, saved, EngineJson::frame) { answers.callAttr("status", store, saved(it)).toString() }!!
     /** [mark] adds the phone's own marks to the day, in the background too. */
     suspend fun day(date: LocalDate, saved: Boolean, mark: (DayAnswer) -> DayAnswer) =
-        read(Turns.DAY, saved, { o: JSONObject -> mark(EngineJson.day(date, o)) }) { answers.callAttr("day", store, date.toString(), it) }!!
-    suspend fun navigator(month: YearMonth, saved: Boolean) =
-        read(Turns.MONTH, saved, EngineJson::navigator) { answers.callAttr("navigator", store, month.toString(), it) }!!
+        read(Turns.DAY, saved, { o: JSONObject -> mark(EngineJson.day(date, o)) }) {
+            Analysis.withChart(answers.callAttr("findings", store, date.toString(), saved(it)).toString()) { analysis.dayChart(date) }
+        }!!
+    /** Read from the store as it is now, in milliseconds, so it takes no turn and nothing of it is kept. */
+    suspend fun navigator(month: YearMonth) = withContext(Dispatchers.IO) { EngineJson.navigator(JSONObject(ProcessorTime.readingKept { analysis.dayPicker(month) })) }
 
     /**
-     * Works out every finished day and past month that is not kept yet, the newest first, so Day
+     * Works out the findings of every finished day that are not kept yet, the newest first, so Day
      * opens any of them at once. It hands the engine to any other piece every few days.
      */
     suspend fun fill() {
@@ -96,20 +100,22 @@ internal class Engine(context: Context) : OverviewEngine {
         }
     }
 
-    private suspend fun <A : Any, T : Any> read(piece: Turns.Piece, saved: Boolean, read: (A) -> T?, call: (Kwarg) -> PyObject): Answer<T>? {
+    private fun saved(saved: Boolean) = Kwarg("saved", saved)
+
+    private suspend fun <A : Any, T : Any> read(piece: Turns.Piece, saved: Boolean, read: (A) -> T?, call: (Boolean) -> String): Answer<T>? {
         val json = if (saved) {
-            withContext(Dispatchers.IO) { forgetOtherEngines(app); ProcessorTime.readingKept { call(Kwarg("saved", true)) }.toString() }
+            withContext(Dispatchers.IO) { forgetOtherEngines(app); ProcessorTime.readingKept { call(true) } }
         } else {
-            Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); onScreen { call(Kwarg("saved", false)) }.toString() } } ?: return null
+            Turns.take(piece) { withContext(Dispatchers.IO) { forgetOtherEngines(app); onScreen { call(false) } } } ?: return null
         }
         return Answer.of(json, read)
     }
 
     companion object {
         /** One of the engine's computations. [EngineStopped] when Harmonic is off screen, or leaves it before this ends. */
-        fun onScreen(compute: () -> PyObject?): PyObject = onScreenOrNull(compute)!!
+        fun <T : Any> onScreen(compute: () -> T?): T = onScreenOrNull(compute)!!
 
-        fun onScreenOrNull(compute: () -> PyObject?): PyObject? {
+        fun <T : Any> onScreenOrNull(compute: () -> T?): T? {
             if (!Turns.shown) throw EngineStopped()
             try {
                 return ProcessorTime.calculating(Turns::spent, compute)
@@ -141,7 +147,7 @@ internal class Engine(context: Context) : OverviewEngine {
             }
             val saved = File(HarmonicData.storeFile(app).path + ".derived.sqlite")
             listOf("", "-wal", "-shm").forEach { File(saved.path + it).delete() }
-            HarmonicData.python(app).getModule("harmonic_data.answers").callAttr("new_engine", HarmonicData.storeFile(app).path)
+            HarmonicData.engine(app, "answers").callAttr("new_engine", HarmonicData.storeFile(app).path)
             prefs.edit().putString("engineRef", ANSWERS).apply()
             checked = true // only now: had it failed, the other engine's answers would be served as this one's
         }
@@ -158,7 +164,7 @@ internal class EngineStopped : Exception("Harmonic is off screen")
  * on screen ([open]), if any, so the open tab goes first at the next piece boundary; among those
  * (or, with none, among all) the lowest turn goes first. The turns are by cost and need, measured
  * on Connor's S22 at 378 days: the Overview's light pieces (about 20 s together before sharing
- * their read), Day's frame, the day open on Day (8 s) and its picker, the 14- and 30-day basal
+ * their read), Day's frame, the day open on Day (8 s), the 14- and 30-day basal
  * analyses, Insights, then the 90-day basal analysis (up to 16 s, far longer on a memory-tight
  * phone). That last one runs only while Overview is open, so it never holds up another tab's
  * piece: its turn is skipped when Overview has closed by then. Working out the days that are not
@@ -177,12 +183,11 @@ internal object Turns {
     val OVERVIEW = Piece("Overview's light pieces", Tab.Overview, 0)
     val DAY_FRAME = Piece("Day's frame", Tab.Day, 1)
     val DAY = Piece("Day's open day", Tab.Day, 2)
-    val MONTH = Piece("Day's picker month", Tab.Day, 3)
-    private val BASAL_14 = Piece("Overview's 14-day basal", Tab.Overview, 4)
-    private val BASAL_30 = Piece("Overview's 30-day basal", Tab.Overview, 5)
-    val INSIGHTS = Piece("Insights", Tab.Insights, 6)
-    private val BASAL_90 = Piece("Overview's 90-day basal", Tab.Overview, 7, onlyWhileOpen = true)
-    val FILL = Piece("Day's finished days", Tab.Day, 8)
+    private val BASAL_14 = Piece("Overview's 14-day basal", Tab.Overview, 3)
+    private val BASAL_30 = Piece("Overview's 30-day basal", Tab.Overview, 4)
+    val INSIGHTS = Piece("Insights", Tab.Insights, 5)
+    private val BASAL_90 = Piece("Overview's 90-day basal", Tab.Overview, 6, onlyWhileOpen = true)
+    val FILL = Piece("Day's finished days", Tab.Day, 7)
     fun basal(days: Int) = when (days) { 14 -> BASAL_14; 30 -> BASAL_30; else -> BASAL_90 }
 
     private class Waiting(val piece: Piece, val order: Long, val since: Long, val go: CompletableDeferred<Boolean>)

@@ -8,7 +8,6 @@ import com.google.gson.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -39,7 +38,6 @@ class CompareEnginesTest {
 
     @Test
     fun kotlinGivesPythonsAnswersForTheMadeUpHistory() {
-        assumeTrue("no answer is in Kotlin yet", KOTLIN.isNotEmpty())
         MOMENTS.forEach { assertEquals("$it: $said", Outcome.SAME, compareEngines(saved(it), say = said::add)) }
     }
 

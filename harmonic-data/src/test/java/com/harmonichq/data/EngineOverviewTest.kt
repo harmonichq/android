@@ -9,7 +9,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -36,7 +35,7 @@ class EngineOverviewTest {
     private inner class Fake(vararg kept: String, val nothingKept: Boolean = false, val ninetyDays: CompletableDeferred<List<BasalSlot>>? = null) : OverviewEngine {
         val current = kept.toMutableSet()
         val computed = mutableListOf<String>()
-        override suspend fun overview(saved: Boolean) = answer("light", EngineJson.overview(JSONObject(read("overview.json"))), saved)
+        override suspend fun overview(saved: Boolean) = answer("light", EngineJson.overview(wholeOverview()), saved)
         override suspend fun basal(days: Int, saved: Boolean) = answer("basal $days", ninetyDays?.takeIf { days == 90 && !saved }?.await() ?: EngineJson.basal(JSONArray(read("basal-$days.json"))), saved)
         private fun <T : Any> answer(name: String, value: T, saved: Boolean): Engine.Answer<T> {
             if (!saved) { computed += name; current += name }

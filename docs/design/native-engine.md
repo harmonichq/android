@@ -1,6 +1,6 @@
 # Moving the analysis from Python to Kotlin
 
-Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 4, 11 to 13, 16 and 17 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). The table in section 5 says which pieces are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
 
 The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 23 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
 
@@ -18,12 +18,12 @@ Every call goes through `harmonic-data`. The analysis runs only while the app is
 
 | Call | Returns | Used by |
 | --- | --- | --- |
-| `overview` | Outcomes, Time of day, Meal size and Insulin for 14, 30 and 90 days | Overview |
+| `overview` | Outcomes for 14, 30 and 90 days; until pieces 6 and 7 Time of day, Meal size and Insulin too | Overview |
 | `basal` | 48 half hours: programmed rate, estimate, whether and which way to move | Overview's basal chart |
 | `status` | First and latest day, target range, open questions | Day's frame, and the question badge on every tab |
-| `day` | One day's chart, carb entries, findings, and the basal rate it began with | Day |
-| `navigator` | One month of days | Day's date picker |
-| `Fill` | Nothing; works out finished days and months ahead of time | Day |
+| `day`; since piece 5 `findings` | One day's chart, carb entries, findings, and the basal rate it began with; since piece 5 its findings alone | Day |
+| `navigator`, until piece 5 | One month of days | Day's date picker |
+| `Fill` | Nothing; works out finished days ahead of time, and until piece 5 months | Day |
 | `new_engine` | Nothing; forgets kept answers after an engine change | Overview, Day, Insights |
 
 **Insights** (`EngineInsights.kt`, `HarmonicData.kt` → `harmonic_data/server.py`)
@@ -90,7 +90,7 @@ The loop is far busier than the app is. Nothing shows that any of this has happe
 **How the history carries over:**
 
 1. The file, its tables, its columns and its version number (393) do not change. Kotlin takes over the same file.
-2. Until the writer switch, Kotlin never opens the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite. They wait a little while an analysis runs: on an emulator, with ten months of made-up history, a suggestion's read took 8 ms alone, and 88 ms (at most 263 ms) beside an analysis. Readings are five minutes apart, so this does not matter. A suggestion's read that takes over ten seconds counts as failed. The new analysis reads a private copy that Python makes, which stays out of backups and phone transfers. Copying a file of about 20 MB took 0.02 s on the Mac.
+2. Until the writer switch, Kotlin never opens the live file with Android's SQLite. Suggestions and rounds read it through Python's SQLite. They wait a little while an analysis runs: on an emulator, with ten months of made-up history, a suggestion's read took 8 ms alone, and 88 ms (at most 263 ms) beside an analysis. Readings are five minutes apart, so this does not matter. A suggestion's read that takes over ten seconds counts as failed. The new analysis reads the same way, and only the days that an answer is about. A piece that needs the whole history measures that read first.
 3. Kotlin keeps its calculated answers in a new file. The previous build does not see it.
 4. At the writer switch, the app copies the store once before Kotlin's first write, checks the copy, and keeps it.
 5. The switch passes only if the previous build's Python opens a store that Kotlin has written to, gives the same answers, and goes on writing to it.
@@ -116,10 +116,10 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 3 | Rows, settings and their history | M, 930 | Built. Nothing yet | `analysis/rows` | 1, 2 |
 | 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night, glucose at a time | M, 940 | Built. Nothing yet | `analysis/rules` | 3 |
 | 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Built. Nothing yet | `analysis/estimates` | 4a |
-| 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
-| 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
-| 7 | Finding meals; Meal size | M, 870 | One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
-| 8 | The other detectors | M, 750 | Nothing yet | `analysis/detectors` | 4a |
+| 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Built. Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
+| 6 | Time of day and Insulin | S, 270 | Built. Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
+| 7 | Finding meals; Meal size | M, 870 | Built. One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
+| 8 | The other detectors | M, 750 | Built. Nothing yet | `analysis/detectors` | 4a |
 | 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |
 | 10 | Day's findings and questions, and filling past days | M, 680 | All of Day, and the badge | `analysis/day`, `EngineDay`, `answers.py` | 5, 9 |
 | 11 | Basal analysis | L, 1,370 | Built, and not in the app yet. Then Overview's basal chart | `analysis/basal`, `EngineOverview`, `answers.py` | 4b |
@@ -220,6 +220,8 @@ Before and after an answer to one of Day's questions, Python also looks at the w
 * Snooze and Done are refused when today's readings have changed the card since it was drawn.
 * A site change that runs over midnight is an event on both days.
 * A rise in glucose in the first hour of a night's rest stays in the rest, though the engine's own description says that it is cut off. A reading with no value counts as a reading there.
+* Stacked corrections are judged by insulin on board, and it is counted in two ways. Day and Insights count only the boluses that are corrections, or partly so, and leave out those for food alone. The evidence behind a pattern counts every bolus. Both count the second correction itself, so nearly every pair passes.
+* Of several stacked corrections close together, Day and Insights judge only the last two, and do not put a low after an earlier pair down to it. The evidence behind a pattern judges every pair.
 * Times are kept as wall-clock times, so in the hour that repeats in autumn a later event can replace an earlier one. The phone corrects this for Day only.
 
 A new oddity found on the way gets an issue and a line here.

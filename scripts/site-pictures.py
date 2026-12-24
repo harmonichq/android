@@ -22,7 +22,7 @@ import sys
 from datetime import datetime, timedelta
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path[:0] = [f"{ROOT}/harmonic-data/build/harmonic-engine/python", f"{ROOT}/harmonic-data/src/main/python"]
+sys.path[:0] = [f"{ROOT}/harmonic-data/build/harmonic-engine/python", f"{ROOT}/harmonic-data/src/main/python", f"{ROOT}/harmonic-data/src/test/python"]
 TESTS = f"{ROOT}/harmonic-ui/src/test/java/com/harmonichq/ui"
 
 # The ledger: each case by the number the pump gave a record then, a `seq_num` of basal_events. The
@@ -410,6 +410,7 @@ def when(db, record):
 def main():
     global moved_by
     source, folder = sys.argv[1:]
+    import before_kotlin  # some of it is Kotlin's in the app, with the same answers
     from harmonic_data import answers, server
     os.makedirs(folder, exist_ok=True)
     db = sqlite3.connect(f"file:{source}?mode=ro&immutable=1", uri=True)
@@ -428,9 +429,9 @@ def main():
     if moved_by.days % 7:
         sys.exit("DAY has to be a Sunday, as SUNDAY is")
     store = cut("overview", when(db, OVERVIEW))
-    write_overview(answer(answers.overview(store))["30"], answer(answers.basal(store, 30)))
+    write_overview(before_kotlin.overview(store)["30"], answer(answers.basal(store, 30)))
     asked = answer(answers.status(cut("low", when(db, LOW_ASKED))))["prompts"]
-    write_day(day, answer(answers.day(cut("day", day + timedelta(days=2)), str(day.date()))), asked[-1])
+    write_day(day, before_kotlin.day(cut("day", day + timedelta(days=2)), str(day.date())), asked[-1])
     cases = []
     for name, record, says in INSIGHTS:
         store = cut(name, midnight(record))

@@ -1,6 +1,6 @@
 // Harmonic: the analysis in Kotlin, which replaces the Python engine piece by piece (issue #230).
-// See docs/design/native-engine.md. A plain Kotlin/JVM module that depends on no other. Nothing in
-// the app uses it yet.
+// See docs/design/native-engine.md. A plain Kotlin/JVM module that depends on no other. `harmonic-data`
+// asks it for the answers that are here.
 plugins {
     id 'java-library'
     id 'org.jetbrains.kotlin.jvm'
