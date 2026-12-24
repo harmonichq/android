@@ -65,8 +65,7 @@ class Fields private constructor(private val root: Field) {
 
     private fun same(python: JsonElement?, kotlin: JsonElement?, near: Boolean): Boolean {
         if (python !is JsonPrimitive || kotlin !is JsonPrimitive || !python.isNumber || !kotlin.isNumber) return python == kotlin
-        val (p, k) = python.asDouble to kotlin.asDouble
-        return p == k || near && abs(p - k) <= ALLOWANCE * maxOf(abs(p), abs(k))
+        return same(python.asDouble, kotlin.asDouble, near)
     }
 
     /** The list's lines again. */
@@ -77,8 +76,6 @@ class Fields private constructor(private val root: Field) {
     private fun String.isIn(part: String) = removeSuffix(" ~").let { it == part || it.startsWith("$part.") || it.startsWith("$part[]") }
 
     companion object {
-        private const val ALLOWANCE = 1e-9
-
         /** Every field the app reads. */
         val ALL: Fields by lazy {
             of(Fields::class.java.getResource("/app-fields.txt")!!.readText().lines().filter { it.isNotBlank() && !it.startsWith("#") })
@@ -94,3 +91,8 @@ class Fields private constructor(private val root: Field) {
         }
     }
 }
+
+private const val ALLOWANCE = 1e-9
+
+internal fun same(python: Double, kotlin: Double, near: Boolean) =
+    python == kotlin || near && abs(python - kotlin) <= ALLOWANCE * maxOf(abs(python), abs(kotlin))

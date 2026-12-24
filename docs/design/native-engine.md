@@ -170,7 +170,7 @@ One tool runs Python and Kotlin on the same database, at the same moment, and co
 
 **Adding a piece.** The piece adds its answers, or the parts of one that it has so far, to `KOTLIN` in `CompareEngines.kt`. The tool then compares them, and so does a test, with Python's saved answers. The fields are listed in `app-fields.txt`. A test fails when the app reads a field that is not in the list.
 
-A piece that no answer of the app shows by itself, such as the rows, is compared in all that it gives, and must be identical. It adds itself to `PIECES`, in `Pieces.kt` and in `engine_answers.py`, with Python's half in `harmonic-analysis/src/test/python/<piece>_answers.py`. Its answers for the whole made-up history are saved with the rest.
+A piece that no answer of the app shows by itself, such as the rows, is compared in all that it gives, and must be identical, or for the rules within the allowance below. It adds itself to `PIECES`, in `Pieces.kt` and in `engine_answers.py`, with Python's half in `harmonic-analysis/src/test/python/<piece>_answers.py`. Its answers for the whole made-up history are saved with the rest.
 
 **Tolerance**
 

@@ -65,6 +65,7 @@ def answers(path: str) -> dict:
     with Store.open_queryonly(path) as store:
         cgm, basal, boluses, entries, responses = (store.cgm_readings(), store.basal_events(), store.bolus_events(), store.carb_entries(),
                                                    store.prompt_responses())
+    given, read = [b.t for b in boluses], [r.t for r in cgm]
     lows = _lows(cgm)
     nadirs = [a.t for a in collect_anchors((), cgm) if a.kind is AnchorKind.LOW]
     found = meals.group_meals(boluses)
@@ -86,9 +87,9 @@ def answers(path: str) -> dict:
         "basal_doses": [[_t(t), units] for t, units in insulin.basal_microdoses(basal)],
         "acted": [[a.acted(t, t + minutes * _MINUTE) for t in moments] for a in acted for minutes in (5, 300, 480)],
         "meals": [[_t(m.t), [b.seq_num for b in m.members], m.completed, m.carbs, m.insulin] for m in found],
-        "next": [_t(meals.next_meal_t(t, boluses[bisect.bisect_left(boluses, t - timedelta(days=1), key=lambda b: b.t):][:400])) for t in moments[::23]],
+        "next": [_t(meals.next_meal_t(t, boluses[bisect.bisect_left(given, t - timedelta(days=1)):][:400])) for t in moments[::23]],
         "peaks": [[p and _t(p[0]), p and p[1]] for m, following in zip(found, starts[1:] + [None])
-                  for p in [meals.meal_peak(m.t, following, cgm[bisect.bisect_left(cgm, m.t, key=lambda r: r.t):][:200])]],
+                  for p in [meals.meal_peak(m.t, following, cgm[bisect.bisect_left(read, m.t):][:200])]],
         "lows": lows,
         "false_lows": _false_lows(cgm, responses),
         "all_false": _false_lows(cgm, [{"detector": "low", "answer": "false-low", "anchor_t": t} for t in asked]),
