@@ -38,7 +38,7 @@ def pump_time(wall: str) -> int:
 def event(name, seq, wall, **fields):
     """A pump record as the app sends it; the instant is Phoenix's, UTC-7."""
     return {"name": name, "seqNum": seq, "pumpTimeSec": pump_time(wall),
-            "epochSec": pump_time(wall) + EPOCH_2008 + 7 * 3600, **fields}
+            "epochSec": pump_time(wall) + EPOCH_2008 + 7 * 3600, "ownTimeSec": pump_time(wall), **fields}
 
 
 def basal(seq, wall, rate_mu, profile_mu=600, source=3):
@@ -223,7 +223,7 @@ class DaysAsLived(Folder):
         # One at 1 PM before the move and one at 12:30 PM after it: by the clock alone they would swap.
         doses = [(900001, self.instant("2026-12-03T18:00"), 1.0), (900002, self.instant("2026-12-03T20:30"), 2.0)]
         feed.record_pump_history(store, TZ, json.dumps(
-            [{**event("LidBolusCompleted", seq, self.wall(m, self.offset(zones, m)), bolusId=seq, completionStatusRaw=3,
+            [{**event("LidBolusCompleted", seq, self.wall(m, self.offset(zones, m)), bolusId=seq, completionStatusRaw=3, iob=0.0,
                       insulinDelivered=units, insulinRequested=units), "epochSec": m, "moment": m} for seq, m, units in doses]),
             self.told(zones, zones[-1][0] + 20 * HOUR))
         eaten = self.instant("2026-12-03T21:15")
@@ -429,7 +429,7 @@ class PumpHistory(Folder):
                   currentGlucoseDisplayValue=142, egvTimeStamp=pump_time("2026-12-01 08:04:58")),
             event("LidBolusRequestedMsg1", 504, "2026-12-01 08:07:00", bolusId=77, carbAmount=45,
                   bg=142, iob=0.5, carbRatioRaw=9000),
-            event("LidBolusCompleted", 505, "2026-12-01 08:09:00", bolusId=77, completionStatusRaw=3,
+            event("LidBolusCompleted", 505, "2026-12-01 08:09:00", bolusId=77, completionStatusRaw=3, iob=0.0,
                   insulinDelivered=5.0, insulinRequested=5.0),
             event("LidAaUserModeChange", 506, "2026-12-01 09:00:00", currentUserModeRaw=2,
                   exerciseTime=60),
@@ -458,7 +458,7 @@ class PumpHistory(Folder):
         store = self.path("phone.sqlite")
         request = event("LidBolusRequestedMsg1", 504, "2026-12-01 08:07:00", bolusId=77, carbAmount=45,
                         bg=142, iob=0.5, carbRatioRaw=9000)
-        completed = event("LidBolusCompleted", 505, "2026-12-01 08:14:00", bolusId=77, completionStatusRaw=3,
+        completed = event("LidBolusCompleted", 505, "2026-12-01 08:14:00", bolusId=77, completionStatusRaw=3, iob=0.0,
                           insulinDelivered=5.0, insulinRequested=5.0)
         feed.record_pump_history(store, TZ, json.dumps([request, completed]))
         written = json.loads(feed.record_pump_history(store, TZ, json.dumps([request])))
@@ -474,7 +474,7 @@ class PumpHistory(Folder):
                   duration=0, isf=40, targetBg=110, userOverrideRaw=0, declinedCorrectionRaw=0, selectedIobRaw=1),
             event("LidBolusRequestedMsg3", seq + 2, wall, bolusId=bolus_id, foodBolusSize=5.0,
                   correctionBolusSize=0.0, totalBolusSize=5.0),
-            event("LidBolusCompleted", seq + 3, wall, bolusId=bolus_id, completionStatusRaw=3,
+            event("LidBolusCompleted", seq + 3, wall, bolusId=bolus_id, completionStatusRaw=3, iob=0.0,
                   insulinDelivered=5.0, insulinRequested=5.0),
         ]
 
@@ -815,6 +815,226 @@ class PumpSettings(Folder):
         self.assertEqual([(t["parameter"], t["before"], t["after"]) for t in trials][:1], [("isf", 45.0, 40.0)])
 
 
+class FilledSettings(Folder):
+    """The settings of a bolus sent from the app, which the pump records none on (#323). The made-up profile
+    has a carb ratio of 9, and from 08:30 to 10:00 of 6."""
+
+    SETTINGS = "SELECT seq_num, isf, target_bg, carb_ratio FROM bolus_events ORDER BY seq_num"
+    FILLED = "SELECT seq_num, isf, target_bg, carb_ratio FROM filled_settings WHERE isf IS NOT NULL OR carb_ratio IS NOT NULL ORDER BY seq_num"
+
+    def bolus(self, seq, asked, ended, carbs=30, ratio=0, isf=0, target=0, options=4, own_hours=0):
+        """A bolus's records, as the app sends one from the app itself. ``own_hours``: how far the pump's clock is ahead."""
+        parts = [
+            event("LidBolusRequestedMsg1", seq, asked, bolusId=seq, carbAmount=carbs, bg=0, iob=0.0, carbRatioRaw=ratio),
+            event("LidBolusRequestedMsg2", seq + 1, asked, bolusId=seq, optionsRaw=options, standardPercent=100, duration=0,
+                  isf=isf, targetBg=target, userOverrideRaw=1, declinedCorrectionRaw=0, selectedIobRaw=0),
+            event("LidBolusRequestedMsg3", seq + 2, asked, bolusId=seq, foodBolusSize=4.0, correctionBolusSize=0.0, totalBolusSize=4.0),
+            event("LidBolusCompleted", seq + 3, ended, bolusId=seq, completionStatusRaw=3, iob=4.0, insulinDelivered=4.0, insulinRequested=4.0)]
+        return [dict(r, ownTimeSec=r["ownTimeSec"] + own_hours * HOUR) for r in parts]
+
+    def capture(self, store, at, isf_at_0830=45, active=2):
+        with mock.patch.object(feed, "wall_clock_now", return_value=datetime.fromisoformat(at)):
+            feed.record_settings(store, TZ, settings_details(active, isf_at_0830))
+
+    def sync(self, store, *boluses):
+        return json.loads(feed.record_pump_history(store, TZ, json.dumps(sum(boluses, []))))
+
+    def revision(self, store):
+        return rows(store, "SELECT revision FROM recorded_data_revision")
+
+    def test_it_gets_the_profiles_once_a_later_capture_says_the_same(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:00:00")
+        meal, correction = self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"), self.bolus(611, "2026-12-01 09:10:00", "2026-12-01 09:11:00", carbs=0)
+        self.sync(store, meal, correction)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, None, None, None), (614, None, None, None)])
+        self.capture(store, "2026-12-01 09:30:00")
+        # A bolus with no carbs has no carb ratio, as the engine has it for the pump's own.
+        settled = [(604, 45.0, 110.0, 6.0), (614, 45.0, 110.0, None)]
+        self.assertEqual(rows(store, self.SETTINGS), settled)
+        self.assertEqual(rows(store, self.FILLED), settled)
+        # Every sync hands the last day over again.
+        before = self.revision(store)
+        self.assertEqual(set(self.sync(store, meal, correction).values()), {0})
+        self.capture(store, "2026-12-01 10:30:00")
+        self.assertEqual(self.sync(store, meal, correction).get("filled"), None)
+        self.assertEqual(rows(store, self.SETTINGS), settled)
+        self.assertEqual(self.revision(store)[0][0], before[0][0] + 1)  # the capture's own
+
+    def test_one_that_reaches_the_phone_after_both_captures_gets_them_at_once(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:00:00")
+        self.capture(store, "2026-12-01 09:30:00")
+        self.assertEqual(self.sync(store, self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"))["filled"], 1)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
+
+    IOB = "SELECT seq_num, round(pump_iob, 2) FROM bolus_events ORDER BY seq_num"
+
+    def with_iob(self, bolus, end, start=None):
+        """The bolus with what its end, and its start if it has one, say was on board (#325)."""
+        request, completed = bolus[0], dict(bolus[-1], iob=end)
+        begun = [] if start is None else [dict(request, name="LidBolusActivated", seqNum=request["seqNum"] + 5, iob=start)]
+        return bolus[:-1] + begun + [completed]
+
+    def test_the_insulin_on_board_is_the_pumps_from_its_start_or_else_its_end(self):
+        store = self.path("phone.sqlite")
+        boluses = [self.with_iob(self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"), end=7.4, start=3.6),
+                   self.with_iob(self.bolus(611, "2026-12-01 09:10:00", "2026-12-01 09:13:00"), end=6.5),
+                   self.with_iob(self.bolus(621, "2026-12-01 09:20:00", "2026-12-01 09:23:00"), end=4.0, start=0.0),
+                   self.with_iob(self.bolus(631, "2026-12-01 09:30:00", "2026-12-01 09:33:00"), end=3.97),
+                   # The pump's own keeps what its request says.
+                   self.with_iob(self.bolus(641, "2026-12-01 09:40:00", "2026-12-01 09:43:00", ratio=6000, isf=45, target=110, options=0), end=9.0, start=5.0)]
+        boluses.append(self.with_iob(self.bolus(651, "2026-12-01 09:50:00", "2026-12-01 09:53:00"), end=0.0))  # not written
+        self.sync(store, *boluses)
+        settled = [(604, 3.6), (614, 2.5), (624, 0.0), (634, 0.0), (644, 0.0), (654, None)]
+        self.assertEqual(rows(store, self.IOB), settled)
+        self.capture(store, "2026-12-01 08:00:00")
+        self.capture(store, "2026-12-01 10:00:00")
+        before = self.revision(store)
+        self.assertEqual(set(self.sync(store, *boluses).values()), {0})
+        self.assertEqual((rows(store, self.IOB), self.revision(store)), (settled, before))
+
+    def test_past_boluses_get_their_insulin_on_board_and_the_websites_none(self):
+        store = self.path("phone.sqlite")
+        known = self.with_iob(self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"), end=7.4, start=3.6)
+        others = self.bolus(501, "2026-11-30 09:00:00", "2026-11-30 09:03:00") + self.bolus(511, "2026-11-30 10:00:00", "2026-11-30 10:03:00", options=0)
+        others[4]["iob"] = 0.0
+        websites = [dict(r, iob=1.5) if r["seqNum"] == 521 else r for r in self.bolus(521, "2026-11-30 11:00:00", "2026-11-30 11:03:00")]
+        with mock.patch.object(feed.filled, "fill", return_value=0), mock.patch.object(feed.filled, "restore"):
+            self.sync(store, others, websites, known)
+        self.assertEqual(rows(store, self.IOB), [(504, 0.0), (514, 0.0), (524, 1.5), (604, 0.0)])
+        self.assertEqual(feed.fill_boluses(store, json.dumps(known)), 1)
+        self.assertEqual(feed.fill_boluses(store, "[]", True), 1)
+        settled = [(504, None), (514, 0.0), (524, 1.5), (604, 3.6)]
+        self.assertEqual(rows(store, self.IOB), settled)
+        self.assertEqual(feed.fill_boluses(store, json.dumps(known)) + feed.fill_boluses(store, "[]", True), 0)
+        self.assertEqual(rows(store, self.IOB), settled)
+
+    def test_records_that_come_after_a_bolus_was_taken_for_the_websites_settle_it(self):
+        store = self.path("phone.sqlite")
+        late = self.with_iob(self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"), end=4.0, start=0.0)
+        with mock.patch.object(feed.filled, "fill", return_value=0):
+            self.sync(store, late)
+        feed.fill_boluses(store, "[]", True)
+        self.assertEqual(rows(store, self.IOB), [(604, None)])
+        self.sync(store, late)
+        feed.fill_boluses(store, "[]", True)
+        self.assertEqual(rows(store, self.IOB), [(604, 0.0)])
+
+    def test_what_the_pump_recorded_stays_and_is_not_marked(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:00:00")
+        self.sync(store, self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00", ratio=7000, isf=48, target=110, options=0),
+                  self.bolus(611, "2026-12-01 09:10:00", "2026-12-01 09:11:00", carbs=0, isf=48, target=110, options=3))
+        self.capture(store, "2026-12-01 09:30:00")
+        self.assertEqual(rows(store, self.SETTINGS), [(604, 48.0, 110.0, 7.0), (614, 48.0, 110.0, None)])
+        self.assertEqual(rows(store, self.FILLED), [])
+
+    def test_the_ratio_is_the_one_of_when_it_was_asked_for_by_the_pumps_own_clock(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:00:00")
+        self.sync(store, self.bolus(601, "2026-12-01 09:58:00", "2026-12-01 10:02:00"),
+                  self.bolus(611, "2026-12-01 10:20:00", "2026-12-01 10:22:00", own_hours=-1),
+                  self.bolus(621, "2026-12-01 10:30:00", "2026-12-01 10:32:00"))
+        self.capture(store, "2026-12-01 11:00:00")
+        self.assertEqual(rows(store, "SELECT seq_num, carb_ratio FROM bolus_events ORDER BY seq_num"), [(604, 6.0), (614, 6.0), (624, 9.0)])
+
+    def test_a_setting_that_changed_between_the_captures_around_it_stays_empty(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:00:00", 45)
+        self.sync(store, self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"))
+        self.capture(store, "2026-12-01 09:30:00", 40)
+        self.sync(store, self.bolus(611, "2026-12-01 09:40:00", "2026-12-01 09:41:00"))
+        self.capture(store, "2026-12-01 09:50:00", active=4)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, None, 110.0, 6.0), (614, 40.0, 110.0, None)])
+
+    def test_one_right_after_a_changed_ratio_was_captured_gets_the_new_one(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:05:00", active=4)
+        self.capture(store, "2026-12-01 09:03:00")
+        self.sync(store, self.bolus(601, "2026-12-01 09:06:00", "2026-12-01 09:08:00"))
+        self.capture(store, "2026-12-01 10:03:00")
+        self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
+
+    def test_near_a_clock_that_went_back_it_stays_empty(self):
+        # Landed at 11:10 in the east, 08:10 here: captures from before are stamped later than now.
+        store = self.path("phone.sqlite")
+        for hour in ("08", "09", "10", "11"):
+            self.capture(store, f"2026-12-01 {hour}:00:00")
+        moved = pump_time("2026-12-01 08:10:00") + EPOCH_2008 + 7 * HOUR
+        zones = json.dumps([[moved - 9 * HOUR, -4 * HOUR], [moved, -7 * HOUR], [moved + HOUR, -7 * HOUR]])
+        self.capture(store, "2026-12-01 11:00:01", active=4)  # changed at 08:20 here
+        sent = self.bolus(601, "2026-12-01 08:30:00", "2026-12-01 08:32:00") + self.bolus(611, "2026-12-01 12:30:00", "2026-12-01 12:32:00")
+        feed.record_pump_history(store, TZ, json.dumps(sent), zones)
+        self.capture(store, "2026-12-01 12:00:00", active=4)
+        self.capture(store, "2026-12-01 13:00:00", active=4)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, None, None, None), (614, 40.0, 110.0, 7.0)])
+
+    def test_a_capture_that_names_no_profile_the_pump_has_is_passed_over(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:00:00")
+        self.capture(store, "2026-12-01 08:55:00", active=2562)  # as the app's first captures did (#65)
+        self.sync(store, self.bolus(601, "2026-12-01 09:10:00", "2026-12-01 09:11:00"))
+        self.capture(store, "2026-12-01 09:20:00", active=2562)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, None, None, None)])
+        self.capture(store, "2026-12-01 09:30:00")
+        self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
+
+    def test_one_from_before_the_first_capture_stays_empty(self):
+        store = self.path("phone.sqlite")
+        self.sync(store, self.bolus(601, "2026-12-01 07:00:00", "2026-12-01 07:03:00"))
+        self.capture(store, "2026-12-01 08:00:00")
+        self.capture(store, "2026-12-01 09:00:00")
+        self.assertEqual(feed.fill_boluses(store, "[]", True), 0)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, None, None, None)])
+
+    def past(self):
+        """A store from before the app filled any in: two boluses the phone has records of, two of the website's."""
+        store = self.path("phone.sqlite")
+        known = [self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"),
+                 self.bolus(611, "2026-12-01 10:20:00", "2026-12-01 10:22:00", own_hours=-1)]
+        others = [self.bolus(501, "2026-11-30 09:00:00", "2026-11-30 09:03:00"), self.bolus(511, "2026-11-30 10:00:00", "2026-11-30 10:03:00")]
+        with mock.patch.object(feed.filled, "fill", return_value=0):
+            for at in ("2026-11-30 08:00:00", "2026-11-30 12:00:00", "2026-12-01 08:00:00", "2026-12-01 12:00:00"):
+                self.capture(store, at)
+            self.sync(store, *others, *known)
+        return store, json.dumps(sum(known, []))
+
+    def test_past_boluses_get_theirs_and_the_websites_only_where_the_time_leaves_no_doubt(self):
+        store, known = self.past()
+        self.capture(store, "2026-12-01 13:00:00")
+        self.assertEqual(rows(store, self.FILLED), [])  # not before their records say when, by the pump's clock
+        self.assertEqual(feed.fill_boluses(store, known), 2)
+        self.assertEqual(feed.fill_boluses(store, "[]", True), 2)
+        # The website has when a bolus ended: at 10:03, it was asked for before or after the ratio changed at 10:00.
+        settled = [(504, 45.0, 110.0, 6.0), (514, None, 110.0, None), (604, 45.0, 110.0, 6.0), (614, 45.0, 110.0, 6.0)]
+        self.assertEqual(rows(store, self.SETTINGS), settled)
+        self.assertEqual(rows(store, self.FILLED), [r for r in settled if r[0] != 514])
+        before = self.revision(store)
+        self.assertEqual(feed.fill_boluses(store, known) + feed.fill_boluses(store, "[]", True), 0)
+        self.assertEqual((rows(store, self.SETTINGS), self.revision(store)), (settled, before))
+
+    def test_stopped_halfway_nothing_is_half_filled_and_the_next_run_finishes(self):
+        store, known = self.past()
+        before = rows(store, self.SETTINGS), self.revision(store)
+        with mock.patch.object(Store, "_advance_revision", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            feed.fill_boluses(store, known)
+        self.assertEqual((rows(store, self.SETTINGS), self.revision(store)), before)
+        self.assertEqual(rows(store, "SELECT count(*) FROM filled_settings"), [(0,)])
+        self.assertEqual(feed.fill_boluses(store, known), 2)
+
+    def test_finished_days_and_tuning_are_worked_out_again(self):
+        store, known = self.past()
+        day = "2026-12-01"
+        self.sync(store, [basal(701, "2026-12-03 08:00:00", 800)])
+        answers.day(store, day)
+        revision = self.revision(store)
+        self.assertTrue(json.loads(answers.day(store, day, saved=True))["current"])
+        feed.fill_boluses(store, known)
+        self.assertFalse(json.loads(answers.day(store, day, saved=True))["current"])
+        self.assertNotEqual(self.revision(store), revision)  # what Insights and Tuning are kept by
+
+
 class EveryTableTheWebsiteFilled(Folder):
     """Every table the website's fetch from Tandem Source wrote, the phone writes from the pump."""
 
@@ -829,7 +1049,7 @@ class EveryTableTheWebsiteFilled(Folder):
             event("LidBgReadingTaken", 703, "2026-12-01 08:07:00", bg=142, iob=1.25, isf=50, targetBg=110),
             event("LidBolusRequestedMsg1", 704, "2026-12-01 08:07:30", bolusId=78, carbAmount=30,
                   bg=142, iob=1.25, carbRatioRaw=9000),
-            event("LidBolusCompleted", 705, "2026-12-01 08:09:00", bolusId=78, completionStatusRaw=3,
+            event("LidBolusCompleted", 705, "2026-12-01 08:09:00", bolusId=78, completionStatusRaw=3, iob=0.0,
                   insulinDelivered=3.0, insulinRequested=3.0),
             event("LidAaUserModeChange", 706, "2026-12-01 09:00:00", currentUserModeRaw=2, exerciseTime=60),
         ]))

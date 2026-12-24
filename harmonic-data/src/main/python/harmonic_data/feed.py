@@ -28,7 +28,7 @@ from ciq_autotune.settings import parse_pump_settings
 from ciq_autotune.store import Store, format_t, parse_t, wall_clock_now
 from ciq_autotune.tandemsource_map import events_to_rows
 
-from harmonic_data import kept, lived
+from harmonic_data import filled, kept, lived
 
 # Seconds from 1970 to the pump's 2008-01-01 epoch.
 _TANDEM_EPOCH = 1199145600
@@ -111,14 +111,15 @@ def _event_class(name: str) -> type:
 
 
 # What a record says of when it was, which is not a field of the event.
-_TIMES = ("name", "pumpTimeSec", "epochSec", "moment", "readingMoment", "readingPumpTime")
+_TIMES = ("name", "pumpTimeSec", "epochSec", "moment", "readingMoment", "readingPumpTime", "ownTimeSec")
 
 
 def pump_events(records: list) -> list:
     """Records from the app as objects ``events_to_rows`` reads.
 
     ``pumpTimeSec`` is the pump's time moved onto the phone's clock: seconds since
-    2008 on the local wall clock. ``epochSec`` is the same moment as an instant.
+    2008 on the local wall clock. ``epochSec`` is the same moment as an instant, and
+    ``ownTimeSec`` is the time as the pump's own clock had it.
     """
     events = []
     for record in records:
@@ -135,6 +136,18 @@ def pump_rows(records: list, tz: str) -> dict:
     """The store rows the engine makes of these pump records, by table."""
     use_zone(tz)
     return events_to_rows(pump_events(records))
+
+
+def _asked(records: list) -> dict:
+    """What these records say of each bolus's request (``filled.Asked``), by the sequence number it is stored under."""
+    # Its end has what is on board with this bolus in it, so a zero there after a delivery was not written.
+    on_board = {r["bolusId"]: max(0.0, r["iob"] - r["insulinDelivered"]) for r in records
+                if r["name"] == "LidBolusCompleted" and (r["iob"] or not r["insulinDelivered"])}
+    on_board.update({r["bolusId"]: r["iob"] for r in records if r["name"] == "LidBolusActivated"})
+    requests = {r["bolusId"]: r["ownTimeSec"] for r in records if r["name"] == "LidBolusRequestedMsg1"}
+    return {r["seqNum"]: filled.Asked(_PumpTime(requests[r["bolusId"]], 0).format(), r["ownTimeSec"] - requests[r["bolusId"]],
+                                      on_board.get(r["bolusId"]))
+            for r in records if r["name"] == "LidBolusCompleted" and r["bolusId"] in requests}
 
 
 # The phone's readings (Dexcom's, or the pump's own as they arrived) are stored as this kind;
@@ -191,9 +204,13 @@ def record_pump_history(store_path: str, tz: str, records_json: str, zones_json:
     pump readings too, and a sync can stop before this delete (#194).
 
     A record's ``moment`` and its reading's are kept beside them (``lived.py``, #181), with the
-    phone's offsets from UTC, ``[[since, seconds], ...]`` up to now. Rows changed there count as "lived"."""
+    phone's offsets from UTC, ``[[since, seconds], ...]`` up to now. Rows changed there count as "lived".
+
+    A bolus the pump recorded no settings on gets its profile's (``filled.py``, #323), counted as "filled",
+    and the insulin on board from the pump's other records of it (#325)."""
     records = json.loads(records_json)
     rows = pump_rows(records, tz)
+    asked = _asked(records)
     stored = {row["seq_num"] for table in ("basal", "bolus", "pump") for row in rows[table]}
 
     def keep(moments):
@@ -204,11 +221,15 @@ def record_pump_history(store_path: str, tz: str, records_json: str, zones_json:
                 moments.record(lived.PUMP, r["seqNum"], r.get("moment"))
 
     with _feeding(store_path) as store:
+        filled.restore(store, rows["bolus"], asked)
         written = {table: getattr(store, upsert)(rows[table]) for table, upsert in _UPSERTS}
         written["cgm"] += _delete_dexcom(store, _pumps_own("cgm_readings.t"))
         changed = lived.write(store, json.loads(zones_json), keep)
         if changed:
             written["lived"] = changed
+        settled = filled.fill(store, asked)
+        if settled:
+            written["filled"] = settled
     return json.dumps(written)
 
 
@@ -226,6 +247,13 @@ def repair_boluses(store_path: str, tz: str, records_json: str) -> int:
         lost = {seq for (seq,) in store.conn.execute(
             "SELECT seq_num FROM bolus_events WHERE pump_iob IS NULL OR bolus_options IS NULL OR food_insulin IS NULL")}
         return store.upsert_bolus(r for r in boluses if r["seq_num"] in whole & lost)
+
+
+def fill_boluses(store_path: str, records_json: str, others: bool = False) -> int:
+    """Fill in the settings and insulin on board of boluses stored without, given their pump records;
+    returns how many changed. ``others``: also those the phone has no records of, which came from the website (``filled.py``)."""
+    with _feeding(store_path) as store:
+        return filled.fill(store, _asked(json.loads(records_json)), others)
 
 
 def record_glucose(store_path: str, tz: str, readings_json: str, zones_json: str = "[]") -> int:
@@ -274,12 +302,15 @@ def record_settings(store_path: str, tz: str, settings_json: str) -> int:
     its ``timeDependentSegments``) and ``controlIqSettings`` (the sleep schedules), in the
     pump's own units. It goes through the engine's own parser and capture write, exactly as
     a website fetch does, stamped now on the pump's wall clock after every earlier capture.
+    It can settle what the boluses since the capture before it were given under (``filled.py``).
     """
     use_zone(tz)
     settings = parse_pump_settings(json.loads(settings_json))
     with _feeding(store_path) as store:
         captured_at = wall_clock_now(after=store.latest_server_stamp())
-        return store.upsert_settings_snapshot(captured_at.strftime("%Y-%m-%d %H:%M:%S"), settings)
+        rows = store.upsert_settings_snapshot(captured_at.strftime("%Y-%m-%d %H:%M:%S"), settings)
+        filled.fill(store, {})
+        return rows
 
 
 def forget_glucose(store_path: str, times_json: str) -> int:

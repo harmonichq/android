@@ -61,7 +61,7 @@ class Phone:
             CREATE TABLE pump_events (seq_num, t);
             CREATE TABLE cgm_readings (t, bg);
             CREATE TABLE carb_entries (t, grams);
-            CREATE TABLE profile_settings (captured_at, idp, active_idp);
+            CREATE TABLE profile_settings (captured_at, idp, active_idp, segments_json);
         """)
         self.glucose = sqlite3.connect(self.path(check_records.GLUCOSE))
         self.glucose.execute("CREATE TABLE readings (number INTEGER PRIMARY KEY, time_ms, arrived_ms, source)")
@@ -78,7 +78,8 @@ class Phone:
         self.store.execute("INSERT INTO pump_events VALUES (?,?)", (self.record(61, START + 1100), wall(START + 1100)))
         self.record(12, START + 1200)
         change = self.record(68, START + 1300)
-        self.store.execute("INSERT INTO profile_settings VALUES ('made up', 1, 1)")
+        for at in (START - 600, START + 5000):
+            self.store.execute("INSERT INTO profile_settings VALUES (?, 1, 1, 'as before')", (wall(at),))
         self.request("sent-1", "BOLUS", START + 390, "SENT", "1")
         self.watch_carbs = START + 2000
         self.request("watch-1", "CARBS", self.watch_carbs, "LOGGED")
@@ -170,16 +171,30 @@ class CheckRecords(unittest.TestCase):
         self.phone.store.execute("DELETE FROM carb_entries")
         self.assertGap("carbs from the watch")
 
-    def test_323_an_app_meal_without_its_carb_ratio(self):
-        seq = self.phone.bolus(3, START + 3000, 25, options=4)
+    def app_meal_without_its_carb_ratio(self, at):
+        seq = self.phone.bolus(3, at, 25, options=4)
         self.phone.store.execute("UPDATE bolus_events SET carb_ratio = NULL WHERE seq_num = ?", (seq,))
-        self.phone.check(known={})
+
+    def test_323_an_app_meal_without_its_carb_ratio(self):
+        self.app_meal_without_its_carb_ratio(START + 3000)
+        self.assertEqual(self.phone.check(), 1, self.phone.said)
         self.assertIn("NEW GAP", self.phone.line("app boluses with their settings"))
         self.assertNotIn("NEW GAP", self.phone.line("pump boluses with their settings"))
-        self.assertEqual(self.phone.check(), 0, self.phone.said)
-        self.assertIn("known, #323", self.phone.line("app boluses with their settings"))
 
-    # The same gap where it is not known fails.
+    def test_an_app_meal_whose_settings_are_not_certain_is_no_gap(self):
+        a_change = "UPDATE profile_settings SET segments_json = 'changed' WHERE captured_at = (SELECT max(captured_at) FROM profile_settings)"
+        no_capture_before = "DELETE FROM profile_settings WHERE captured_at = (SELECT min(captured_at) FROM profile_settings)"
+        captured_while_it_ran = f"INSERT INTO profile_settings VALUES ('{wall(START + 2990)}', 1, 1, 'changed')"
+        for at, *spoils in ((START + 5100,), (START + 3000, no_capture_before), (START + 3000, a_change), (START + 3000, a_change, captured_while_it_ran)):
+            with self.subTest(at=at, spoils=spoils), tempfile.TemporaryDirectory() as folder:
+                self.phone = Phone(folder)
+                self.app_meal_without_its_carb_ratio(at)
+                for spoil in spoils:
+                    self.phone.store.execute(spoil)
+                self.phone.check()
+                self.assertNotIn("NEW GAP", self.phone.line("app boluses with their settings"))
+
+    # The pump records its own, so none of that holds for them.
     def test_a_pump_meal_without_its_carb_ratio_is_a_new_gap(self):
         self.phone.store.execute("UPDATE bolus_events SET carb_ratio = NULL WHERE carbs = 40")
         self.assertEqual(self.phone.check(), 1, self.phone.said)
@@ -190,7 +205,7 @@ class CheckRecords(unittest.TestCase):
             ("boluses", None, "UPDATE bolus_events SET insulin = 2 WHERE carbs = 40"),
             ("boluses", None, "UPDATE bolus_events SET t = datetime(t, '+1 hour') WHERE carbs = 40"),
             ("extended boluses, whole", 324, "UPDATE bolus_events SET standard_percent = 50, insulin = insulin, food_insulin = 6 WHERE carbs = 40"),
-            ("boluses with their on board", 325, "UPDATE bolus_events SET pump_iob = 0 WHERE carbs = 40"),
+            ("boluses with their on board", None, "UPDATE bolus_events SET pump_iob = 0 WHERE carbs = 40"),
             ("programmed basal rates", None, "UPDATE basal_events SET profile_basal_rate = NULL WHERE seq_num = 1001"),
             ("settings that name a real profile", 329, "UPDATE profile_settings SET active_idp = 2562"),
             ("basal", None, "DELETE FROM basal_events WHERE seq_num = 1001"),

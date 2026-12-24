@@ -6,7 +6,8 @@ goes back the same times come round again, and the later readings write over the
 tables, in the store beside the engine's, keep each reading by its moment instead, the moment of
 each pump record and logged carb, and when the phone's offset from UTC changed.
 
-They are for drawing only. The engine reads none of them, no dose is worked out from them, and a
+They are for drawing only, but that ``filled.py`` leaves a setting empty near a time that came round
+twice. The engine reads none of them, no dose is worked out from them, and a
 day with no clock change is served exactly as the engine gives it. What was stored before these
 tables has no moment here, and keeps the time it was stored under.
 
@@ -159,7 +160,16 @@ def write(store, zones, fill) -> int:
 
 
 def _zones(conn) -> list:
+    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lived_zones'").fetchone() is None:
+        return []
     return [tuple(row) for row in conn.execute("SELECT since, offset FROM lived_zones ORDER BY since")]
+
+
+def repeated(conn) -> list:
+    """The wall-clock times that came round twice, as (from, until), one pair for each time the phone's clock went back."""
+    zones = _zones(conn)
+    return [(_wall(since + offset), _wall(since + before))
+            for (_, before), (since, offset) in zip(zones, zones[1:]) if offset < before]
 
 
 def _zone_at(zones, moment) -> int:
@@ -176,8 +186,6 @@ def _seconds(wall: str) -> int:
 
 def stretches(conn, d: date) -> list:
     """The stretches of day ``d``, in the order lived; empty for a day the clock did not change on."""
-    if conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'lived_zones'").fetchone() is None:
-        return []
     zones = _zones(conn)
     midnight = _seconds(f"{d} 00:00:00")
     next_midnight = midnight + 86400

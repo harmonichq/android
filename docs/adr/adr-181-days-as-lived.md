@@ -13,7 +13,7 @@ The engine's store keys a glucose reading by the phone's wall clock. After a mov
 3. **Only a day the clock changed on is served from the new tables.** Every other day is the engine's answer, untouched, and is not worked out again after the update.
 4. **The day is served as stretches**, each a run of the wall clock, and each item names its stretch. The chart lays them end to end (`DayAxis`). Where a move crossed midnight, a day has only the hours lived on it, and the line breaks where the other day came between.
 5. **No zone is guessed.** A reading or record from before the phone kept its offsets gets no moment. On a day the clock changed it is drawn at its stored time, in the first stretch that has it.
-6. **For drawing only.** `PumpClock.moments` never refuses a time, so nothing that counts insulin may read these tables.
+6. **For drawing only.** `PumpClock.moments` never refuses a time, so nothing that counts insulin may read these tables. One exception (#323): when the phone's offset changed is also read to leave a bolus's settings empty near a clock that went back, never to work a value out (`adr-323-filled-settings.md`).
 
 ## Not chosen
 
