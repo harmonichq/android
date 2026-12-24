@@ -9,7 +9,6 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 import timber.log.Timber
 
@@ -31,18 +30,18 @@ class TurnsTest {
         val ran = mutableListOf<String>()
         val running = CompletableDeferred<Unit>()
         Turns.open = Tab.Overview
-        // Overview's light pieces are running when Insights opens and asks.
+        // Overview is running when Insights opens and asks.
         val first = launch { Turns.take(Turns.OVERVIEW) { ran += "overview"; running.await() } }
         runCurrent()
-        launch { Turns.take(Turns.basal(14)) { ran += "basal 14" } }
+        launch { Turns.take(Turns.OVERVIEW) { ran += "overview again" } }
         launch { Turns.take(Turns.INSIGHTS) { ran += "insights" } }
         runCurrent()
         Turns.open = Tab.Insights
         running.complete(Unit)
         first.join()
         runCurrent()
-        // Insights jumps ahead of the basal analysis.
-        assertEquals(listOf("overview", "insights", "basal 14"), ran)
+        // Insights jumps ahead of Overview.
+        assertEquals(listOf("overview", "insights", "overview again"), ran)
     }
 
     private suspend fun insightsInThreeParts(ran: MutableList<String>, part: CompletableDeferred<Unit>) =
@@ -59,16 +58,15 @@ class TurnsTest {
         val ran = mutableListOf<String>()
         val part = CompletableDeferred<Unit>()
         Turns.open = Tab.Overview
-        // At start Insights asks first and takes the idle engine; Overview's pieces ask next.
+        // At start Insights asks first and takes the idle engine; Overview asks next.
         val insights = launch { insightsInThreeParts(ran, part) }
         runCurrent()
         launch { Turns.take(Turns.OVERVIEW) { ran += "overview" } }
-        launch { Turns.take(Turns.basal(90)) { ran += "basal 90" } }
         runCurrent()
         part.complete(Unit)
         insights.join()
-        // The open tab's pieces run at Insights' first boundary, then Insights goes on.
-        assertEquals(listOf("insights part 1", "overview", "basal 90", "insights part 2", "insights part 3"), ran)
+        // The open tab's piece runs at Insights' first boundary, then Insights goes on.
+        assertEquals(listOf("insights part 1", "overview", "insights part 2", "insights part 3"), ran)
     }
 
     @Test
@@ -87,35 +85,17 @@ class TurnsTest {
     }
 
     @Test
-    fun theNinetyDayAnalysisRunsOnlyWhileOverviewIsOpen() = runTest {
-        val ran = mutableListOf<String>()
-        val running = CompletableDeferred<Unit>()
-        Turns.open = Tab.Overview
-        val first = launch { Turns.take(Turns.OVERVIEW) { ran += "overview"; running.await() } }
-        runCurrent()
-        val ninety = async { Turns.take(Turns.basal(90)) { ran += "basal 90" } }
-        runCurrent()
-        // Overview closes before the 90-day analysis's turn: it is skipped, and nothing is held up.
-        Turns.open = Tab.Day
-        running.complete(Unit)
-        first.join()
-        assertNull(ninety.await())
-        Turns.take(Turns.INSIGHTS) { ran += "insights" }
-        assertEquals(listOf("overview", "insights"), ran)
-    }
-
-    @Test
     fun nothingStartsWhileHarmonicIsOffScreen() = runTest {
         val ran = mutableListOf<String>()
         Turns.shown = false
-        launch { Turns.take(Turns.basal(14)) { ran += "basal 14" } }
+        launch { Turns.take(Turns.INSIGHTS) { ran += "insights" } }
         launch { Turns.take(Turns.OVERVIEW) { ran += "overview" } }
         runCurrent()
         assertEquals(emptyList<String>(), ran)
         // Back on screen, they run in their turns.
         Turns.shown = true
         runCurrent()
-        assertEquals(listOf("overview", "basal 14"), ran)
+        assertEquals(listOf("overview", "insights"), ran)
     }
 
     @Test
@@ -123,9 +103,9 @@ class TurnsTest {
         val ran = mutableListOf<String>()
         val left = CompletableDeferred<Unit>()
         var runs = 0
-        val basal = async {
-            Turns.take(Turns.basal(30)) {
-                ran += "basal 30"
+        val overview = async {
+            Turns.take(Turns.OVERVIEW) {
+                ran += "overview"
                 if (runs++ == 0) { left.await(); throw EngineStopped() }
                 "answer"
             }
@@ -135,12 +115,12 @@ class TurnsTest {
         Turns.shown = false
         left.complete(Unit)
         runCurrent()
-        assertEquals(listOf("basal 30"), ran)
+        assertEquals(listOf("overview"), ran)
         Turns.shown = true
         // The caller sees only a later answer.
-        assertEquals("answer", basal.await())
+        assertEquals("answer", overview.await())
         runCurrent()
-        assertEquals(listOf("basal 30", "basal 30", "insights"), ran)
+        assertEquals(listOf("overview", "overview", "insights"), ran)
     }
 
     @Test
@@ -164,15 +144,15 @@ class TurnsTest {
         val lines = logged {
             Turns.take(Turns.INSIGHTS) {
                 Turns.spent(40)
-                launch { Turns.take(Turns.basal(14)) { Turns.spent(7) } }
+                launch { Turns.take(Turns.OVERVIEW) { Turns.spent(7) } }
                 Turns.spent(2)
             }
             runCurrent()
         }
         val ends = lines.filter { " ended " in it }.map { it.replace(Regex("ended after \\d+"), "ended after N").replace(Regex(", \\d+ ms after the tap"), ", N ms after the tap") }
-        // The basal analysis is Overview's, which was not tapped.
+        // Overview was not tapped.
         assertEquals(listOf("Harmonic engine: Insights ended after N ms, 42 ms of processor time, N ms after the tap on Insights",
-            "Harmonic engine: Overview's 14-day basal ended after N ms, 7 ms of processor time"), ends)
+            "Harmonic engine: Overview ended after N ms, 7 ms of processor time"), ends)
     }
 
     @Test

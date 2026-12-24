@@ -44,9 +44,10 @@ def allow(on: bool) -> None:
         _allowed = on
         if not on and _running is not None:
             _running.stop()
-    reads = sys.modules.get("harmonic_data.shared_reads")  # with it comes the engine, slow to load
-    if not on and reads is not None:
-        reads.let_go()  # a read waiting between its parts does not hold the history in memory
+    # With it comes the engine, slow to load. While it loads it is there without its functions, and holds nothing.
+    let_go = getattr(sys.modules.get("harmonic_data.shared_reads"), "let_go", None)
+    if not on and let_go is not None:
+        let_go()  # a read waiting between its parts does not hold the history in memory
 
 
 class _Calculation(threading.Thread):

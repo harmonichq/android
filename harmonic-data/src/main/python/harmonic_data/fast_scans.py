@@ -2,7 +2,7 @@
 
 The engine picks the readings, boluses or deliveries of one night, meal or episode by
 testing every row of the list it was given, once per night, meal or episode. At a year
-of history those tests were most of what Insights and the 90-day basal analysis cost
+of history those tests were most of what Insights cost
 (#152). Every list it does this to is in time order, so ``between`` finds the two ends
 and returns the same rows in the same order; a list that is not in order is tested row
 by row, as the engine does.

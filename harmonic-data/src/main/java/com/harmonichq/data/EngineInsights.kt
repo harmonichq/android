@@ -19,7 +19,7 @@ internal interface InsightsEngine {
     /** The last whole read, and whether it is for the finished days and follow-up state as they are now. */
     suspend fun saved(): Engine.Answer<InsightsJson.Read>
     /** Everything Insights draws, in its turn. */
-    suspend fun read(): InsightsJson.Read?
+    suspend fun read(): InsightsJson.Read
     /** One follow-up write; it throws when the engine refuses it. */
     suspend fun write(name: String, vararg args: String)
 }
@@ -28,7 +28,7 @@ internal class PhoneInsightsEngine(private val context: Context) : InsightsEngin
     override suspend fun saved() = HarmonicData.savedInsights(context)
     override suspend fun read() = Turns.take(Turns.INSIGHTS) {
         HarmonicData.insights(context) { Turns.handOver(Turns.INSIGHTS) }
-    }?.let { withContext(Dispatchers.Default) { InsightsJson.read(JSONObject(it)) } }
+    }.let { withContext(Dispatchers.Default) { InsightsJson.read(JSONObject(it)) } }
     override suspend fun write(name: String, vararg args: String) = HarmonicData.followUp(context, name, *args)
 }
 
@@ -64,7 +64,7 @@ class EngineInsights internal constructor(
         if (writesMade != made) return@Asks
         read.land(saved, since)
         if (read.current) return@Asks
-        val answer = engine.read() ?: return@Asks
+        val answer = engine.read()
         if (writesMade != made) return@Asks
         read.land(Engine.Answer(answer, current = true), since)
     }

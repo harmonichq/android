@@ -44,7 +44,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 
 /**
- * The engine's answers (`harmonic_data/answers.py`, and Kotlin's own in [Analysis]) as the screens' types. Each field is the
+ * The engine's answers ([Analysis]) as the screens' types. Each field is the
  * engine's, renamed; a field the engine serves as null is null, except a time-of-day percentile
  * of a bin without enough days, which the Overview never draws (NaN).
  */
@@ -57,20 +57,20 @@ internal object EngineJson {
 
     // --- Overview ----------------------------------------------------------------------------
 
-    /** `overviewCards` in `harmonic-analysis`: each window answered, without its basal estimate ([basal]), which is null here. */
+    /** `overviewCards` in `harmonic-analysis`: each window answered. */
     fun overview(o: JSONObject): Map<Window, OverviewAnswer> =
         Window.entries.associateWith { overviewAnswer(o.getJSONObject("${it.days}")) }
 
     private fun overviewAnswer(o: JSONObject) = OverviewAnswer(
         outcomes = outcomes(o.getJSONObject("outcomes")),
         timeOfDay = timeOfDay(o.getJSONObject("time_of_day")),
-        basal = null,
+        basal = basal(o.getJSONArray("basal")),
         mealSize = mealSize(o.getJSONObject("meal_size")),
         insulin = insulin(o.getJSONObject("insulin")),
     )
 
-    /** `answers.basal`: one window's 48 basal slots. */
-    fun basal(slots: JSONArray): List<BasalSlot> = slots.objects().map(::basalSlot)
+    /** The half hours that have a rate set. Where the pump's settings were never read, only those with a basal record do. */
+    private fun basal(slots: JSONArray): List<BasalSlot> = slots.objects().filter { !it.isNull("current") }.map(::basalSlot)
 
     private fun outcomes(o: JSONObject): Outcomes {
         val p = o.getJSONObject("previous")

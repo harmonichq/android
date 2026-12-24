@@ -26,7 +26,7 @@ class EngineAnswerTest {
     }
 
     @Test fun aReplyWithNoAnswerIsNothing() = runBlocking {
-        val answer = Engine.Answer.of("""{"answer": null, "current": false}""", EngineJson::basal)
+        val answer = Engine.Answer.of("""{"answer": null, "current": false}""", EngineJson::overview)
         assertNull(answer.value)
         assertFalse(answer.current)
     }

@@ -11,6 +11,7 @@ from collections import defaultdict, namedtuple
 from datetime import date, datetime, timedelta, timezone
 from unittest import mock
 
+from ciq_autotune.analyze import analyze
 from ciq_autotune.analyzers.scenario import build_model_view, model_view
 from ciq_autotune.day_navigator import build_day_navigator
 from ciq_autotune.events import format_t
@@ -23,7 +24,10 @@ from ciq_autotune.store import Store
 from ciq_autotune.timeline import timeline
 
 import app_boluses  # noqa: F401  (changes the engine as it loads)
-from harmonic_data import answers, lived
+from harmonic_data import lived, lows  # noqa: F401  (lows changes the engine as it loads)
+
+# Overview's windows, in days.
+WINDOWS = (14, 30, 90)
 
 
 def _json(value):
@@ -33,9 +37,16 @@ def _json(value):
 def overview(store_path: str) -> dict:
     """Overview's cards, by the days of each window."""
     with Store.open(store_path) as store:
-        cards = {"outcomes": {str(days): summarize_outcomes(store, window_days=days).to_dict() for days in answers.WINDOWS},
-                 "time_of_day": build_time_of_day_windows(store), "meal_size": build_meal_size_windows(store), "insulin": build_insulin_windows(store)}
-    return {str(days): {name: _json(card[str(days)]) for name, card in cards.items()} for days in answers.WINDOWS}
+        cards = {"outcomes": {str(days): summarize_outcomes(store, window_days=days).to_dict() for days in WINDOWS},
+                 "time_of_day": build_time_of_day_windows(store), "meal_size": build_meal_size_windows(store), "insulin": build_insulin_windows(store),
+                 "basal": {str(days): _basal(store, days) for days in WINDOWS}}
+    return {str(days): {name: _json(card[str(days)]) for name, card in cards.items()} for days in WINDOWS}
+
+
+def _basal(store, window: int) -> list:
+    """``/api/analyze?window=``'s ``basal``, without the evidence of each half hour."""
+    result = analyze(store, window_days=window, carb_entries=store.carb_entries(), prompt_responses=store.prompt_responses())
+    return [{name: slot[name] for name in ("slot", "current", "estimate", "asserts_move", "direction")} for slot in result.to_dict()["basal"]]
 
 
 def navigator(store_path: str, month: str) -> dict:

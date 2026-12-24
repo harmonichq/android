@@ -1,7 +1,7 @@
 """The phone's own file of finished answers, beside the store (``<store>.kept.sqlite``).
 
 A record is kept by a digest of what it was worked out from, and stays current while
-that digest is unchanged, so a new reading today leaves the basal analyses and Insights
+that digest is unchanged, so a new reading today leaves Insights
 alone (ADR 152). A day is *finished* once the store holds data for a later one.
 
 Working out a digest from the rows themselves would read the whole history at every
@@ -186,7 +186,7 @@ class Finished:
 
     def all(self) -> str:
         """Every finished day, the settings' changes, the prompts' answers and today's logged carbs:
-        what an answer over many days is kept by, so it is worked out once a day. Several answers ask it of the
+        what an answer over many days is kept by, so it is worked out once a day. It is asked again of the
         same store, so the last one is remembered."""
         global _last_all
         asked, (last, digest) = (self._store_path, self.revision), _last_all

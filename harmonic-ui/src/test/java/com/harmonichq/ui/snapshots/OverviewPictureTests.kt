@@ -49,11 +49,10 @@ class OverviewPictureTests {
     /** Scrolled to Basal estimate and Climb by meal size, as o5-lower.png draws it on the left. */
     @Test fun overview_basalAndMeals() = overview(scrollTo = "Basal estimate")
 
-    /** The same, before the window's first basal estimate: the ring and its words in the chart's place (#158). */
-    @Test fun overview_basalWaiting() = overview(
-        scrollTo = "Basal estimate",
-        overview = FakeOverview(mapOf(Window.Days14 to MadeOverview.answer(Window.Days14).copy(basal = null))).apply { updating = true },
-    )
+    /** Half hours with no rate set: Current breaks there. */
+    @Test fun overview_basalPartly() = MadeOverview.answer(Window.Days14).let { all ->
+        overview(scrollTo = "Basal estimate", overview = FakeOverview(mapOf(Window.Days14 to all.copy(basal = all.basal.filter { it.slot in 16 until 24 || it.slot in 40 until 44 }))))
+    }
 
     /** Scrolled on to Insulin summary and Bolus review, as o5-lower.png draws it on the right. */
     @Test fun overview_insulin() = overview(scrollTo = "Insulin summary")

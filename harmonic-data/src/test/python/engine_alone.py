@@ -1,4 +1,4 @@
-"""The answers of the engine's that the app still reads for a store, worked out by the engine on its own: without the
+"""Insights for a store, the engine's answer that the app still reads, worked out by the engine on its own: without the
 phone's shared reads and faster scans, and with nothing kept. That a low holds nothing back
 (``lows``) is no shortcut but the app's rule, so it stays.
 
@@ -12,19 +12,13 @@ import json
 import sys
 import types
 
-WINDOWS = (14, 30, 90)
 
+def insights(store_path: str) -> dict:
+    from harmonic_data import server
 
-def every_answer(store_path: str) -> dict:
-    from harmonic_data import answers, server
-
-    def of(text):
-        return json.loads(text)["answer"]
-
-    out = {f"basal {w}": of(answers.basal(store_path, w)) for w in WINDOWS}
-    out["insights"] = json.loads(server.read(store_path))
-    del out["insights"]["analysis_generation"]  # drawn at random by each server start
-    return out
+    insights = json.loads(server.read(store_path))
+    del insights["analysis_generation"]  # drawn at random by each server start
+    return insights
 
 
 if __name__ == "__main__":
@@ -32,7 +26,7 @@ if __name__ == "__main__":
     plain.one_read, plain.let_go = contextlib.nullcontext, lambda: None
     sys.modules["harmonic_data.shared_reads"] = plain
     from harmonic_data import lows  # noqa: F401  (it changes the engine as it loads)
-    result = every_answer(sys.argv[1])
+    result = insights(sys.argv[1])
     assert "harmonic_data.fast_scans" not in sys.modules
     with open(sys.argv[2], "w") as f:
         json.dump(result, f)

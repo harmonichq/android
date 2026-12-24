@@ -1,12 +1,13 @@
 package com.harmonichq.analysis.overview
 
 import com.harmonichq.analysis.rows.Database
+import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rules.Windows
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Overview's Time of day and Insulin, rule by rule. That they agree with Python is the comparison's to show. */
+/** Overview's Time of day, Insulin and basal, rule by rule. That they agree with Python is the comparison's to show. */
 class OverviewTest {
     /** The last day with a reading is the 31st, so 14 days start on the 18th, 30 on the 2nd and 90 on 3 October. */
     private fun store() = Database().reading("2026-12-31 12:00:00", 100.0)
@@ -142,5 +143,43 @@ class OverviewTest {
         for (t in listOf("2026-12-18 00:00:00", "2026-12-17 23:59:59", "2026-12-01 23:59:59", "2026-10-03 00:00:00", "2026-10-02 23:59:59", "2027-01-01 00:00:00")) store.bolus(t, 1.0)
         assertEquals(listOf(1.0, 2.0, 4.0), Windows.DAYS.map { store.insulin(it).at("bolus.units") })
         assertEquals(setOf("14", "30", "90"), overviewCards(store).keys)
+    }
+
+    // --- Basal ---
+
+    /** Level glucose from 01:00 to 02:00 on the first twelve nights of December, at [rate] with 0.8 in the profile. */
+    private fun nights(rate: Double) = Database().apply {
+        for (night in 1..12) for (minute in 0..55 step 5) {
+            val t = "2026-12-%02d 01:%02d:00".format(night, minute)
+            reading(t, 110.0)
+            add("basal_events", "delivery_type" to "algorithmDelivery", "t" to t, "duration_mins" to 5.0, "basal_rate" to rate, "profile_basal_rate" to 0.8)
+        }
+    }
+
+    private fun Database.basal(days: Int = 30) = basalChart(History(this)).getValue(days)
+
+    @Test
+    fun aHalfHourHasItsRateWhatTheNightsMeasuredAndWhichWayToMove() {
+        fun slot(estimate: Double?, moves: Boolean, direction: String?, at: Int = 2) =
+            mapOf("slot" to at, "current" to 0.8, "estimate" to mapOf("value" to estimate, "lo" to estimate, "hi" to estimate), "asserts_move" to moves, "direction" to direction)
+        assertEquals(slot(0.9, true, "raise"), nights(0.9).basal()[2])
+        assertEquals(slot(0.7, true, "lower"), nights(0.7).basal()[2])
+        assertEquals(slot(0.8, false, null), nights(0.8).basal()[2])
+        assertEquals(List(48) { it }, nights(0.9).basal().map { it["slot"] })
+    }
+
+    @Test
+    fun aHalfHourWithNothingRecordedHasNeitherARateNorAnEstimate() {
+        val none = mapOf("slot" to 30, "current" to null, "estimate" to mapOf("value" to null, "lo" to null, "hi" to null), "asserts_move" to false, "direction" to null)
+        assertEquals(none, nights(0.9).basal()[30])
+        assertEquals(setOf(null), Database().basal().map { it["current"] }.toSet())
+    }
+
+    @Test
+    fun basalCountsBackFromTheLastRecordAndNotFromMidnight() {
+        fun moves(last: String, days: Int = 14) = nights(0.9).basal(last, 5.0, 0.8).basal(days)[2]["asserts_move"]
+        // 14 days before them the night of the 3rd was still to come, which makes ten, or was over, and nine are too few.
+        assertEquals(listOf(true, false), listOf("2026-12-17 00:30:00", "2026-12-17 02:00:00").map { moves(it) })
+        assertEquals(true, moves("2026-12-17 02:00:00", 30))
     }
 }

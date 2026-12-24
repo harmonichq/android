@@ -51,7 +51,6 @@ import com.harmonichq.ui.components.HarmonicCard
 import com.harmonichq.ui.components.TabSwitch
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.components.Working
-import com.harmonichq.ui.components.WorkingMark
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 
@@ -66,8 +65,7 @@ import com.harmonichq.ui.theme.HarmonicType
  * ([OverviewLink.updating]), and over three empty cards otherwise; over older answers the title bar
  * shows [UpdatingMark]. A figure the
  * engine does not serve prints "–", with no ▲ or ▼; a card with nothing in it says "No data"
- * under its title, and Basal estimate shows [WorkingMark] in its
- * chart's place until its first answer. The first three are the website's, carried over.
+ * under its title. The first three are the website's, carried over.
  *
  * Switching windows shows that window's last answer at once; [OverviewLink.refresh] runs when the
  * page opens and each time the app returns to it, and each window's numbers change only when its
@@ -292,11 +290,10 @@ private fun Key(vararg entries: Pair<String, KeySwatch>) {
 }
 
 @Composable
-private fun BasalCard(slots: List<BasalSlot>?) {
+private fun BasalCard(slots: List<BasalSlot>) {
     LowerCard("Basal", " estimate", unit = "U/h") {
-        if (slots?.none { it.estimate != null } == true) return@LowerCard NoData()
-        val chart = Modifier.padding(top = 4.dp).fillMaxWidth().height(146.dp)
-        if (slots != null) BasalChart(slots, chart) else Box(chart, contentAlignment = Alignment.Center) { WorkingMark() }
+        if (slots.none { it.estimate != null }) return@LowerCard NoData()
+        BasalChart(slots, Modifier.padding(top = 4.dp).fillMaxWidth().height(146.dp))
         Key("Current" to KeySwatch.Current, "Estimate" to KeySwatch.Estimate, "Range" to KeySwatch.Range, "Suggested" to KeySwatch.Suggested)
     }
 }

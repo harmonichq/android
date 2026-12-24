@@ -1,11 +1,7 @@
 package com.harmonichq.data
 
 import android.content.Context
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import com.harmonichq.ui.components.Tab
-import com.harmonichq.ui.overview.BasalSlot
 import com.harmonichq.ui.overview.OverviewAnswer
 import com.harmonichq.ui.overview.OverviewLink
 import com.harmonichq.ui.overview.Window
@@ -14,10 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
 /** What Overview reads from the engine ([Engine] on the phone; a fake in tests): `saved` reads what is kept at once. */
-internal interface OverviewEngine {
+internal fun interface OverviewEngine {
     suspend fun overview(saved: Boolean): Engine.Answer<Map<Window, OverviewAnswer>>
-    /** A window's basal analysis; null when its turn came after Overview closed ([Turns.Piece.onlyWhileOpen]). */
-    suspend fun basal(days: Int, saved: Boolean): Engine.Answer<List<BasalSlot>>?
 }
 
 /**
@@ -25,40 +19,25 @@ internal interface OverviewEngine {
  * read at once, and computes in the background those that are older than the store: when Overview
  * asks ([refresh]), and after each write to the store while Harmonic is on screen.
  *
- * The light pieces of all three windows (outcomes, glucose profile, Meal size, insulin) read
- * today, so every reading makes them older: they are computed only while Overview is open, or
- * when none are held. Each window's basal analysis, the costliest piece, is made once a day and
- * when a past day changes, after the light pieces; the 90-day one only while Overview is
- * open. Each piece keeps its last answer until its new one lands, and [updating] says while any
- * is older than the store. One per process ([of]).
+ * Its cards, of all three windows together, read today, so every reading makes them older: they are computed only
+ * while Overview is open, or when none are held. The last answer stays until the new one lands, and [updating] says
+ * while it is older than the store. One per process ([of]).
  */
 class EngineOverview internal constructor(
     private val engine: OverviewEngine,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : OverviewLink {
-    private val light = Held<Map<Window, OverviewAnswer>>(Turns.OVERVIEW)
-    private val basal = Window.entries.associateWith { Held<List<BasalSlot>>(Turns.basal(it.days)) }
+    private val held = Held<Map<Window, OverviewAnswer>>(Turns.OVERVIEW)
 
     private val asks = Asks(scope, Tab.Overview) {
         val since = HarmonicData.writes.value
-        readLight(since, saved = true)
-        basal.keys.forEach { readBasal(it, since, saved = true) }
-        if (!light.current && (Turns.open == Tab.Overview || light.value == null)) readLight(since, saved = false)
-        // The 90-day analysis computes only while Overview is open (Turns); skipped, it stays older.
-        basal.filterValues { !it.current }.keys.forEach { readBasal(it, since, saved = false) }
+        held.land(engine.overview(saved = true), since)
+        if (!held.current && (Turns.open == Tab.Overview || held.value == null)) held.land(engine.overview(saved = false), since)
     }
 
-    private suspend fun readLight(since: Long, saved: Boolean) = light.land(engine.overview(saved), since)
+    override fun answer(window: Window): OverviewAnswer? = held.value?.get(window)
 
-    private suspend fun readBasal(window: Window, since: Long, saved: Boolean) {
-        val answer = engine.basal(window.days, saved) ?: return
-        basal.getValue(window).land(answer, since)
-    }
-
-    override fun answer(window: Window): OverviewAnswer? =
-        light.value?.get(window)?.let { it.copy(basal = basal.getValue(window).value) }
-
-    override val updating: Boolean by derivedStateOf { !light.current || basal.values.any { !it.current } }
+    override val updating: Boolean get() = !held.current
 
     override fun refresh() = asks.ask()
 

@@ -33,7 +33,6 @@ class AppFieldsTest {
         val noted = noted(kind, answer)
         when (kind) {
             "overview" -> EngineJson.overview(noted as JSONObject)
-            "basal" -> EngineJson.basal(noted as JSONArray)
             "status" -> EngineJson.frame(noted as JSONObject)
             "day" -> EngineJson.day(LocalDate.parse(name.substringAfter(' ')), noted as JSONObject)
             "navigator" -> EngineJson.navigator(noted as JSONObject)

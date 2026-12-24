@@ -3,13 +3,6 @@
 # * each one of what is held by name: a window of Overview's, a pattern's case file. Two fields are the same when
 # they are identical, except those with ~, which Python does not round: they may differ by one part in a billion.
 # AppFieldsTest in harmonic-data holds this list to what the app reads.
-basal[].asserts_move
-basal[].current
-basal[].direction
-basal[].estimate.hi
-basal[].estimate.lo
-basal[].estimate.value
-basal[].slot
 day.carb_entries[].certainty
 day.carb_entries[].grams
 day.carb_entries[].id
@@ -168,6 +161,13 @@ navigator.days[].iso
 navigator.days[].lows
 navigator.days[].tir
 navigator.month
+overview.*.basal[].asserts_move
+overview.*.basal[].current
+overview.*.basal[].direction
+overview.*.basal[].estimate.hi
+overview.*.basal[].estimate.lo
+overview.*.basal[].estimate.value
+overview.*.basal[].slot
 overview.*.insulin.basal.share ~
 overview.*.insulin.basal.units ~
 overview.*.insulin.bolus.share ~

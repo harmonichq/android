@@ -27,7 +27,7 @@ class Fields private constructor(private val root: Field) {
         }
     }
 
-    /** The answers there are: `overview`, `basal` and so on. */
+    /** The answers there are: `overview`, `day` and so on. */
     val answers: Set<String> get() = root.inside.keys
 
     /** Only the fields that are one of [parts] or inside one, such as `overview.*.outcomes`. */

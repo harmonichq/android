@@ -36,13 +36,13 @@ interface OverviewLink {
 /**
  * One window's answers, each exactly as the engine serves it, field for field:
  * [outcomes] from `/api/outcomes?window=`, [timeOfDay] from `/api/explore/time-of-day?days=`,
- * [basal] from `/api/analyze?window=`'s `basal`, null until it is first worked out, [mealSize] from `/api/explore/meal-size?days=`
+ * [basal] from `/api/analyze?window=`'s `basal`, [mealSize] from `/api/explore/meal-size?days=`
  * and [insulin] from `/api/explore/insulin?days=`.
  */
 data class OverviewAnswer(
     val outcomes: Outcomes,
     val timeOfDay: TimeOfDay,
-    val basal: List<BasalSlot>?,
+    val basal: List<BasalSlot>,
     val mealSize: MealSize,
     val insulin: Insulin,
 )
