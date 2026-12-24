@@ -67,6 +67,25 @@ class HandOver(Folder):
         handover.hand_over(self.store, self.copy)
         self.assertEqual(everything(self.copy), everything(self.store))
 
+    def test_after_a_failure_nothing_has_the_store_open(self):
+        def held():
+            there = os.stat(self.store)
+            found = 0
+            for fd in map(int, os.listdir("/dev/fd")):
+                with contextlib.suppress(OSError):
+                    found += os.path.samestat(os.fstat(fd), there)
+            return found
+
+        with open(self.store, "wb") as file:
+            file.write(b"X" * 100_000)
+        kept = None  # as Java keeps it
+        try:
+            handover.hand_over(self.store, self.copy)
+        except sqlite3.DatabaseError as failure:
+            kept = failure
+        self.assertIsNotNone(kept)
+        self.assertEqual(held(), 0)
+
     def test_the_first_copy_stays(self):
         handover.hand_over(self.store, self.copy)
         before = everything(self.copy)

@@ -7,8 +7,10 @@ The app calls it once, at its first write after the update (``LiveStore`` in Kot
 
 from __future__ import annotations
 
+import gc
 import os
 import sqlite3
+import traceback
 from contextlib import closing
 
 from ciq_autotune.store import Store
@@ -22,6 +24,19 @@ def hand_over(store_path: str, copy_path: str) -> None:
     The app calls it on the store's one writer, with nothing between it and Kotlin's first write."""
     if os.path.exists(copy_path):
         return
+    try:
+        _hand_over(store_path, copy_path)
+    except BaseException as failure:
+        # The engine leaves its connection to the failure's frames, and Java can keep those for long. Closed after
+        # Android has the store open, it would take Android's locks on the file away.
+        while failure is not None:
+            traceback.clear_frames(failure.__traceback__)
+            failure = failure.__context__
+        gc.collect()  # a connection of Python's keeps itself: only this closes it
+        raise
+
+
+def _hand_over(store_path: str, copy_path: str) -> None:
     server._routes(store_path)  # the server's start: it also rewrites what an older engine called its patterns
     part = copy_path + ".part"  # until it is whole and checked
     try:
