@@ -36,8 +36,8 @@ import java.util.concurrent.ConcurrentHashMap
  * apart from the store's writer so a write never waits for an answer. Day's take a fraction of a second, so they take
  * no turn and are not kept.
  *
- * A computation that takes a turn runs only while Harmonic is on screen. One that is running when Harmonic leaves
- * is stopped, its call here ends in [EngineStopped], and its piece goes back to its turn.
+ * A computation that takes a turn starts only while Harmonic is on screen. Overview's then goes on to its end. Insights' is
+ * Python's: it is stopped when Harmonic leaves, its call ends in [EngineStopped], and its piece goes back to its turn.
  */
 internal class Engine(context: Context) : OverviewEngine {
     private val app = context.applicationContext
@@ -82,7 +82,7 @@ internal class Engine(context: Context) : OverviewEngine {
         withContext(Dispatchers.IO) { read(JSONObject(ProcessorTime.beside(work))) }
 
     companion object {
-        /** One of the engine's computations. [EngineStopped] when Harmonic is off screen, or leaves it before this ends. */
+        /** One of the engine's computations. [EngineStopped] when Harmonic is off screen, or leaves it before one of Python's ends. */
         fun <T : Any> onScreen(compute: () -> T?): T = onScreenOrNull(compute)!!
 
         fun <T : Any> onScreenOrNull(compute: () -> T?): T? {
