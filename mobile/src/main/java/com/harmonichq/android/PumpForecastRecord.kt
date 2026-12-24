@@ -31,7 +31,10 @@ import kotlin.math.round
  * a restart is no different from any other time. The rules for a cycle's inputs are those of
  * docs/research/control-iq-forecast-model.
  */
-class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: Int, private val file: File) {
+class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: Int, private val file: File,
+    /** The basal rate the pump's profile has at a time on the pump's clock, U/h; null when that is not known. */
+    private val scheduled: (Long) -> Double?,
+) {
     private var lastWritten: Long? = null
     private var lastSkipped = -1L
 
@@ -54,8 +57,11 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
             val after = written ?: -1
             val from = (written ?: newest) - LOOKBACK
             val rows = settled(repo.getRange(pumpSid, from, Long.MAX_VALUE).first(), max(from, askedFrom), after, askedFrom)
-            val runs = unbroken(rows)
-            val lines = runs.flatMap { lines(it, ended = it !== runs.last(), after = after) }
+            val programmed = rows.filter { it.typeId == BASAL && it.readable() }
+                .associate { it.seqId to (AdvisorHistory.programmedRate(it.short(6)) ?: scheduled(it.pumpTimeSec)) }
+            // A basal record with no rate known to set it against counts as missing.
+            val runs = unbroken(rows.filterNot { it.seqId in programmed && programmed[it.seqId] == null })
+            val lines = runs.flatMap { lines(it, programmed, ended = it !== runs.last(), after = after) }
             if (lines.isEmpty()) return@withLock
             file.parentFile?.mkdirs()
             lastWritten = null // should the write fail partway, the file says how far it got
@@ -127,10 +133,10 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
     private class Basal(val time: Long, val aboveProfile: Double)
 
     /**
-     * The lines for the cycles in one unbroken run of records whose sequence number is above [after].
-     * Unless the run has [ended], a cycle waits until every record written with it must be stored.
+     * The lines for the cycles in one unbroken run of records whose sequence number is above [after],
+     * with the profile's rate for each basal record. Unless the run has [ended], a cycle waits until every record written with it must be stored.
      */
-    private fun lines(rows: List<HistoryLogItem>, ended: Boolean, after: Long): List<JSONObject> {
+    private fun lines(rows: List<HistoryLogItem>, programmed: Map<Long, Double?>, ended: Boolean, after: Long): List<JSONObject> {
         val cycles = mutableListOf<Cycle>()
         val sensed = mutableListOf<Sensed>()
         val boluses = mutableListOf<Bolus>()
@@ -165,7 +171,7 @@ class PumpForecastRecord(private val repo: HistoryLogRepo, private val pumpSid: 
                 }
                 ACCEPTED, REJECTED ->
                     sensed += Sensed(row.seqId, row.int(SENSOR_TIME), row.short(6).toDouble(), row.typeId == ACCEPTED)
-                BASAL -> basals += Basal(time, (row.short(4) - row.short(6)) / 1000.0)
+                BASAL -> basals += Basal(time, row.short(4) / 1000.0 - programmed.getValue(row.seqId)!!)
                 BOLUS_REQUEST -> carbsAsked[row.short(0)] = row.short(4)
                 BOLUS_COMPLETED -> {
                     val delivered = row.float(8).toDouble()

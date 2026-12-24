@@ -12,7 +12,7 @@ import kotlin.math.abs
 
 /**
  * The pump's own record of a bolus it finished or a basal rate it set: when, on its own clock, and how much.
- * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it. For a bolus, [requested] is the units asked
+ * [profileUnitsPerHour] is, for a basal rate, the profile's rate recorded with it, null when the pump gave none. For a bolus, [requested] is the units asked
  * for, [carbs] the grams entered with it and [bolusId] the number the pump gave it; null when not known.
  */
 data class PumpRecord(
@@ -106,7 +106,9 @@ class SuggestionHistory private constructor(
         fun lastBolus(pumpTimeSec: Long, units: Double, log: PumpLog, clock: PumpClock, now: Instant, pumpId: Int? = null): LastBolus {
             val from = now - LOOKBACK
             val records = records(log, now).values.toList()
-            val i = records.indexOfLast { it.kind == PumpRecord.Kind.BOLUS && abs(it.pumpTimeSec - pumpTimeSec) <= SAME_BOLUS_SEC && abs(it.amount - units) < SAME_AMOUNT }
+            // Another of the same amount can be as close: their numbers tell them apart (#326).
+            fun another(it: PumpRecord) = pumpId != null && it.bolusId != null && it.bolusId != pumpId
+            val i = records.indexOfLast { it.kind == PumpRecord.Kind.BOLUS && abs(it.pumpTimeSec - pumpTimeSec) <= SAME_BOLUS_SEC && abs(it.amount - units) < SAME_AMOUNT && !another(it) }
             val times = records.map { it.pumpTimeSec } + if (i < 0) listOf(pumpTimeSec) else emptyList()
             val dated = clock.inSequence(times, now)[if (i < 0) times.lastIndex else i]
             return when {

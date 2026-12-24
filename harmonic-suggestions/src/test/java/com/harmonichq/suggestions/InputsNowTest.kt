@@ -618,6 +618,17 @@ class InputsNowTest {
         assertEquals("never measured", LastBolus.Unknown, last(winter.min(-4), PumpClock.unmeasured(pacific)))
     }
 
+    /** Two boluses of one amount, 100 seconds apart, the second with no record yet: it is not dated as the first (#326). */
+    @Test
+    fun theSecondOfTwoEqualBolusesIsDatedAsItself() {
+        val pump = pump(winter).ask(winter)
+        val (first, second) = winter.minusSeconds(220) to winter.minusSeconds(120)
+        val log = mapOf(1L to PumpRecord(PumpRecord.Kind.BOLUS, pump.wall(first), 1.0, bolusId = 76))
+        fun last(id: Int?) = SuggestionHistory.lastBolus(pump.wall(second), 1.0, { log }, pump.clock, winter, id)
+        assertEquals(LastBolus.Delivered(Bolus(second, 1.0, 77)), last(77))
+        assertEquals("the number was not read", LastBolus.Delivered(Bolus(first, 1.0)), last(null))
+    }
+
     @Test
     fun aBasalRateCountsUntilThePumpsNextRecordWhateverLengthTheStoreGaveIt() {
         val pump = pump(winter)

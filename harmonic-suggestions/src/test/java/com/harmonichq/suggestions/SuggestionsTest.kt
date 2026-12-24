@@ -450,6 +450,40 @@ class SuggestionsTest {
         assertEquals(listOf(inHistory), readWith!!.boluses)
     }
 
+    /** Two boluses 90 seconds apart, the second not in the history yet (#326): both count in the suggestion, in Carbs needed and in carbs on board. */
+    @Test fun theSecondOfTwoBolusesCloseTogetherIsCounted() {
+        val first = Bolus(now.minusSeconds(990), 0.3, pumpId = 76)
+        val second = Bolus(now.minusSeconds(900), 6.0, pumpId = 77)
+        val eaten = priced.copy(glucose = (11 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) }, carbs = listOf(Carbs(now.minusSeconds(3600), 60.0)))
+        val behind = eaten.copy(boluses = listOf(first))
+        val onBoard = CarbsOnBoard.of(eaten.copy(boluses = listOf(first, second)))!!
+        assertTrue("the second bolus changes them", CarbsOnBoard.of(behind)!! - onBoard > 1)
+        val m = moment(lastBolus = LastBolus.Delivered(second), inputs = behind)
+        fun assertBothCounted() {
+            assertEquals(listOf(first, second), readWith!!.boluses)
+            assertEquals(listOf(first, second), workedOut.last().first.boluses)
+            assertEquals(onBoard, s.carbsLeft!!.grams, 1e-9)
+        }
+        read(m)
+        assertBothCounted()
+        s.end()
+        s.look(m)
+        assertBothCounted()
+        s.read(moment(inputs = behind))
+        s.carbsLogged(behind, LastBolus.Delivered(second))
+        assertEquals(onBoard, s.carbsLeft!!.grams, 1e-9)
+    }
+
+    /** Once the history has the second too it is counted once, whether or not the pump's number for it was read on both sides. */
+    @Test fun aBolusCloseToAnotherIsCountedOnceInTheHistory() {
+        val two = listOf(Bolus(now.minusSeconds(990), 0.3, pumpId = 76), Bolus(now.minusSeconds(900), 2.0, pumpId = 77))
+        val unnumbered = two.map { it.copy(pumpId = null) }
+        for (history in listOf(two, unnumbered)) for (last in listOf(two[1], unnumbered[1])) {
+            at(moment(lastBolus = LastBolus.Delivered(last), inputs = inputs.copy(boluses = history)))
+            assertEquals(history, readWith!!.boluses)
+        }
+    }
+
     /** Once the bolus is counted, suggestions resume. */
     @Test fun suggestionsResumeOnceTheBolusIsCounted() {
         at(moment(busy = true))
@@ -733,15 +767,14 @@ class SuggestionsTest {
         assertColumn(1.16, -3.34, 3.34, finished(other = 1.5, onBoard = null))
     }
 
-    /** The pump's last bolus is the pre-bolus, 90 seconds after another that the history has: both count here, and a suggestion's rule is as it was. */
+    /** The pump's last bolus is the pre-bolus, 90 seconds after another that the history has: both count. */
     @Test fun aPreBolusRightAfterAnotherBolusIsStillTakenOff() {
         val history = priced.copy(boluses = listOf(Bolus(now.minusSeconds(990), 0.3, pumpId = 76)))
         forecast = { ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures.copy(bolusInsulinActing = 2.1)) }
         carbs = CarbsAnswer.None(500.0)
         val m = moment(lastBolus = LastBolus.Delivered(Bolus(now.minusSeconds(900), 2.0, pumpId = 77)), inputs = history)
         assertEquals(1.84, (s.compare(m, 45, preBolus = 77) as Comparison.Answer).uncovered, 0.02)
-        at(m)
-        assertEquals(listOf(listOf(76, 77), listOf(76)), workedOut.map { (inputs) -> inputs.boluses.map { it.pumpId } })
+        assertEquals(listOf(76, 77), workedOut.single().first.boluses.map { it.pumpId })
     }
 
     /** With the rules themselves, and the pump's last bolus the pre-bolus: the part taken off is what the bolus rule says is acting. */

@@ -71,6 +71,15 @@ object AdvisorHistory {
             onPhoneClock(ahead).segmentAt(time.hour * 60 + time.minute)?.carbRatio
         }
 
+    /**
+     * The profile's rate in the pump's basal record, U/h: [milliunits] as recorded; null for the pump's "no value", which it can give while
+     * Control-IQ has stopped the basal (#327). The engine reads it the same way (`tandemsource_map._basal_rows`).
+     */
+    fun programmedRate(milliunits: Int): Double? = if (milliunits == NO_VALUE) null else milliunits / 1000.0
+
+    /** The rate the pump's active profile, as last captured, has at [pumpTimeSec] on the pump's own clock; null when that is not known. It reads a database: call it off the main thread. */
+    fun scheduledRate(app: Context, pumpTimeSec: Long): Double? = profile(app)?.profile?.basalRateAt((pumpTimeSec / 60).toInt())
+
     /** Whether the pump rejected the reading taken at [reading], by its history as fetched so far (issue #177). It reads a database: call it off the main thread. */
     fun wasRejected(app: Context, reading: Instant, clock: PumpClock, now: Instant): Boolean =
         rejected(app, reading, clock, now).any { it.isOf(reading, Feed.feed(app).since(reading.toEpochMilli()).firstOrNull()?.takeIf { r -> r.timeMs == reading.toEpochMilli() }?.value()) }
@@ -105,7 +114,7 @@ object AdvisorHistory {
             when (val log = item.parse()) {
                 is BolusRequestedMsg1HistoryLog -> null.also { grams[log.bolusId] = log.carbAmount.toDouble() }
                 is BolusCompletedHistoryLog -> PumpRecord(PumpRecord.Kind.BOLUS, item.pumpTimeSec, log.insulinDelivered.toDouble(), requested = log.insulinRequested.toDouble(), carbs = grams[log.bolusId], bolusId = log.bolusId)
-                is BasalDeliveryHistoryLog -> PumpRecord(PumpRecord.Kind.BASAL, item.pumpTimeSec, log.commandedRate / 1000.0, log.profileBasalRate / 1000.0)
+                is BasalDeliveryHistoryLog -> PumpRecord(PumpRecord.Kind.BASAL, item.pumpTimeSec, log.commandedRate / 1000.0, programmedRate(log.profileBasalRate))
                 else -> null
             }?.let { item.seqId to it }
         }.toMap()
@@ -124,6 +133,9 @@ object AdvisorHistory {
                 })
             }
         }
+
+    /** What the pump writes for a rate it does not give. */
+    private const val NO_VALUE = 0xFFFF
 
     /** pumpX2's and the pump's type ids. */
     private const val BOLUS = 20

@@ -80,6 +80,7 @@ class AdvisorHistoryTest {
 
     @After
     fun end() {
+        HarmonicData::class.java.getDeclaredField("pumpClock").apply { isAccessible = true }.set(HarmonicData, null)
         TimeZone.setDefault(phoneZone)
         synced(false)
         BadHistory.newProcess()
@@ -108,9 +109,9 @@ class AdvisorHistoryTest {
         item(sid, seq, 20, at, BolusCompletedHistoryLog(wall(at), seq, 3, 77, units, units, units).cargo)
 
     /** The pump's bytes: little-endian type, time and sequence number, then the rate it ran at 14 and the profile's at 16. */
-    private fun basal(sid: Int, seq: Long, at: Instant, milliunits: Int) = ByteArray(26).let { b ->
+    private fun basal(sid: Int, seq: Long, at: Instant, milliunits: Int, programmed: Int = 1000, source: Int = 0) = ByteArray(26).let { b ->
         fun put(i: Int, v: Long, n: Int) = repeat(n) { b[i + it] = (v shr (8 * it)).toByte() }
-        put(0, 279, 2); put(2, wall(at), 4); put(6, seq, 4); put(14, milliunits.toLong(), 2); put(16, 1000, 2)
+        put(0, 279, 2); put(2, wall(at), 4); put(6, seq, 4); put(10, source.toLong(), 2); put(14, milliunits.toLong(), 2); put(16, programmed.toLong(), 2)
         item(sid, seq, 279, at, b)
     }
 
@@ -178,6 +179,41 @@ class AdvisorHistoryTest {
             ),
             AdvisorHistory.log(app).since(LocalDateTime.ofInstant(min(-60), pumpOffset)),
         )
+    }
+
+    /** 65535 is the pump's "no value" (#327): the forecast takes the rate scheduled then, as if the pump had recorded it. */
+    @Test
+    fun aBasalRecordWithNoProgrammedRateTakesTheScheduledOne() {
+        store {
+            it.execSQL("delete from bolus_events")
+            it.execSQL("update basal_events set basal_rate = 0, seq_num = 611")
+            it.execSQL("update profile_settings set segments_json = '[[0, 1.0, 40, 9.0, 80]]'")
+        }
+        Glucose.fromPump(app, (99 downTo 0).map { GlucoseReading(min(-5L * it).toEpochMilli(), (170 + 15 * sin(it / 7.0)).roundToInt(), null) })
+        fun answer() = ForecastSuggestion.at(inputs().getOrThrow(), 0.0, false) as ForecastAnswer.Amount
+        keep(basal(7, 611, min(-9), 0)) // Numbers no other test here has, as in aBolusIsReadFromThePumpsOwnBytes.
+        val recorded = answer()
+        store { it.execSQL("update basal_events set seq_num = 612") }
+        HistoryLogDatabase.getDatabase(app).openHelper.writableDatabase.execSQL("delete from $HistoryLogTable")
+        keep(basal(7, 612, min(-9), 0, programmed = 65535))
+        assertEquals(listOf(BasalDelivery(min(-9), 5.0, 0.0, null)), inputs().getOrThrow().basal)
+        assertEquals(recorded, answer())
+    }
+
+    /** What the overnight and carb ratio rounds go by (#327): the rate scheduled at the pump's time of day, and none made up. */
+    @Test
+    fun aRoundTakesTheScheduledRateWhereThePumpRecordedNone() {
+        for (at in listOf(min(-60), now)) HarmonicData.pumpClockRead(app, wall(at), at)
+        val minute = Math.floorMod(wall(min(-9)) / 60, 1440L).toInt()
+        fun scheduled(segments: String) = store { it.execSQL("update profile_settings set segments_json = '$segments'") }
+        scheduled("[[0, 9.0, 40, 8.0, 110], [$minute, 0.7, 40, 8.0, 110]]")
+        keep(basal(7, 613, min(-9), 0, programmed = 65535, source = 3))
+        fun basal() = RoundSources.basal(app, min(-5), now)
+        val b = basal().single()
+        assertEquals(listOf(0.7, 0.0), listOf(b.programmed, b.given))
+        assertEquals(true, b.stopped)
+        store { it.execSQL("delete from profile_settings") }
+        assertEquals(true, runCatching { basal() }.isFailure)
     }
 
     @Test
