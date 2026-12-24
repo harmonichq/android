@@ -830,6 +830,22 @@ class FilledSettings(Folder):
         self.assertEqual(self.sync(store, self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00"))["filled"], 1)
         self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
 
+    def test_one_missing_gets_filled_in_once_a_capture_put_right_makes_it_certain(self):
+        store = self.path("phone.sqlite")
+        meal = self.bolus(601, "2026-12-01 09:00:00", "2026-12-01 09:03:00")
+        self.capture(store, "2026-12-01 08:00:00")
+        with mock.patch.object(feed.captures, "repair"):
+            self.capture(store, "2026-12-01 09:15:00")
+            with contextlib.closing(sqlite3.connect(store)) as conn, conn:  # as the app's first day has it (#329)
+                conn.execute("UPDATE profile_settings SET active_idp = 2562 WHERE captured_at = '2026-12-01 09:15:00'")
+            self.capture(store, "2026-12-01 09:30:00", isf_at_0830=40)
+            self.sync(store, meal)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, None, 110.0, 6.0)])
+        self.capture(store, "2026-12-01 09:45:00", isf_at_0830=40)
+        self.assertEqual(rows(store, self.SETTINGS), [(604, 45.0, 110.0, 6.0)])
+        self.assertEqual(set(self.sync(store, meal).values()), {0})
+        self.assertEqual(rows(store, self.FILLED), [(604, 45.0, 110.0, 6.0)])
+
     IOB = "SELECT seq_num, round(pump_iob, 2) FROM bolus_events ORDER BY seq_num"
 
     def with_iob(self, bolus, end, start=None):

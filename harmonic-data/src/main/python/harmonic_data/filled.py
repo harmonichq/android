@@ -92,13 +92,15 @@ def fill(store, asked: dict, others: bool = False) -> int:
             elif iob == 0 and asked_t is None and options == SENT:
                 # With no other record to ask, a zero may only mean that it was not written.
                 put(seq, t, {"pump_iob": None})
-        for seq, asked_t, seconds, t, carbs in store.conn.execute(
-                f"SELECT seq_num, asked_t, seconds, t, carbs FROM filled_settings JOIN (SELECT seq_num, t, carbs FROM bolus_events WHERE {_NONE_RECORDED}) "
-                "USING (seq_num)").fetchall():
+        # One with some of them too: a capture put right since (``captures.py``) can make the others certain.
+        for seq, asked_t, seconds, t, carbs, *held in store.conn.execute(
+                f"SELECT seq_num, asked_t, seconds, t, carbs, {', '.join(f'b.{s}' for s in _SETTINGS)} FROM filled_settings JOIN bolus_events b USING (seq_num) "
+                "WHERE b.isf IS NULL OR b.target_bg IS NULL OR b.carb_ratio IS NULL AND b.carbs > 0").fetchall():
             values = _in_force(store, parse_t(t), parse_t(asked_t) if asked_t else None, seconds)
             if not carbs:
                 values["carb_ratio"] = None  # as the engine has it for the pump's own
-            if any(values.values()):
+            values = {s: values[s] if had is None else had for s, had in zip(_SETTINGS, held)}
+            if list(values.values()) != held:
                 store.conn.execute("UPDATE filled_settings SET isf = :isf, target_bg = :target_bg, carb_ratio = :carb_ratio WHERE seq_num = :seq",
                                    {**values, "seq": seq})
                 put(seq, t, values)

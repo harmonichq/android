@@ -17,6 +17,6 @@ Suggested boluses have no row of their own on Overview, though Day has one (#99)
 
 ## Consequences
 
-* A size changed in the app before the bolus is sent does not show as an Override. The pump keeps no record of the app's own calculation.
+* A size changed in the app before the bolus is sent does not show as an Override here. Insights sees it (ADR 330).
 * Boluses sent from Tandem's phone app carry the same mark, and are counted the same way.
 * The answer is kept under a new name, so one saved before is not shown as current.
