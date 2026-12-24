@@ -111,6 +111,7 @@ class CarbRiseTestTest {
     @Before
     fun setUp() {
         mockk<Runnable>() // before the first database: the tests after this could not attach mockk to this JVM
+        StoreOnAndroid.use()
         BadHistory.newProcess()
         itemLruCache.evictAll()
         field(HarmonicData::class.java, "pumpClock").set(HarmonicData, null)

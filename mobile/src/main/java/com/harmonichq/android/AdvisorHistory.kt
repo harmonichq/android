@@ -1,6 +1,7 @@
 package com.harmonichq.android
 
 import android.content.Context
+import android.os.SystemClock
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.StoreReads
@@ -44,9 +45,10 @@ object AdvisorHistory {
         val readings = Feed.feed(app).since(now.toEpochMilli() - SuggestionHistory.LOOKBACK.toMillis())
         // Dexcom's LOW is under 40 and has no value: it is passed as 40, as Now's chart draws it, so that the low check stops a bolus.
         val glucose = readings.mapNotNull { r -> r.value()?.let { Glucose(Instant.ofEpochMilli(r.timeMs), it.toDouble()) } }
+        val asked = SystemClock.elapsedRealtime()
         StoreReads.read(app) { store ->
             SuggestionHistory.inputsNow(store::rows, log(app), clock, now, glucose, SuggestionLimits(s.maxOnBoardHundredths / 100.0, s.largestMinutes))
-        }.map { inputs ->
+        }.also { check(SystemClock.elapsedRealtime() - asked < LATE_MS) { "the store took too long to read" } }.map { inputs ->
             val rejected = rejected(app, now, clock, now)
             inputs.copy(glucose = inputs.glucose.map { g -> g.copy(accepted = rejected.none { it.isOf(g.time, g.mgdl.roundToInt()) }) }, newestHasNoValue = readings.maxByOrNull { it.timeMs }?.let { it.mgdl == null && it.bound != Bound.BELOW } ?: false)
         }.onFailure { Timber.w("AdvisorHistory: %s", it.message) }
@@ -123,6 +125,9 @@ object AdvisorHistory {
             }?.let { item.seqId to it }
         }.toMap()
     }
+
+    /** Inputs that took this long to read are of a moment too long ago to suggest from. */
+    private const val LATE_MS = 10_000L
 
     /** What the pump writes for a rate it does not give. */
     private const val NO_VALUE = 0xFFFF

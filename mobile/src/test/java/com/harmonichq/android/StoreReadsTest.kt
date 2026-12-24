@@ -3,7 +3,6 @@ package com.harmonichq.android
 import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
-import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.clock.PumpClock
@@ -184,21 +183,6 @@ class StoreReadsTest {
         StoreReads.open = ::StoreInPython
         assertThrows(Exception::class.java) { StoreReads.read(app) { it.rows("select 1", emptyList()) } }
         assertFalse(store.exists())
-    }
-
-    @Test
-    fun `an answer that comes too late is no answer`() {
-        madeUp.first().copyTo(store, overwrite = true)
-        var late = 9_000L
-        StoreReads.open = { context ->
-            val open = StoreOnAndroid.open(context)
-            object : OpenStore by open {
-                override fun rows(sql: String, args: List<String>) = open.rows(sql, args).also { SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + late) }
-            }
-        }
-        assertNotNull(AdvisorHistory.profile(app))
-        late = 11_000L
-        assertNull(AdvisorHistory.profile(app))
     }
 
     private companion object {

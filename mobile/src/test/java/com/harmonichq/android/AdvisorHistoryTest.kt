@@ -3,9 +3,12 @@ package com.harmonichq.android
 import android.app.Application
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
+import com.harmonichq.data.OpenStore
+import com.harmonichq.data.StoreReads
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.history.BadHistory
@@ -141,6 +144,27 @@ class AdvisorHistoryTest {
             TimeZone.setDefault(TimeZone.getTimeZone(zone))
             assertDated()
         }
+    }
+
+    /** A suggestion is worked out from these or not at all (#230). */
+    @Test
+    fun aReadOfTheStoreThatFailsOrComesLateGivesNoInputs() {
+        keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
+        fun reads(then: () -> Unit) {
+            StoreReads.open = { context ->
+                val open = StoreOnAndroid.open(context)
+                object : OpenStore by open {
+                    override fun close() = open.close().also { then() }
+                }
+            }
+        }
+        fun later(ms: Long) { SystemClock.setCurrentTimeMillis(SystemClock.uptimeMillis() + ms) }
+        reads { later(9_000) }
+        assertDated()
+        reads { later(11_000) }
+        assertEquals(true, inputs().isFailure)
+        reads { error("the store cannot be read") }
+        assertEquals(true, inputs().isFailure)
     }
 
     /** The pump's own record of a bolus the store does not have yet gives the grams entered with it (#295). */

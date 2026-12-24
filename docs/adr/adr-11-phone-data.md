@@ -96,5 +96,5 @@ Python carries its own copy of SQLite, and Android has another. Two copies in on
 
 - Every read of the live store by the app's Kotlin goes through `StoreReads`, which asks `harmonic_data.rows`. Nothing opens the live store with Android's `SQLiteDatabase`.
 - One read sees the store at one moment. Before, each of its queries saw the store as it was at that query.
-- A read that fails, or takes over ten seconds, throws. Its callers treat it as they did a store that could not be read: no suggestion.
+- A read that fails throws, and its callers treat it as they did a store that could not be read. A suggestion's read that takes over ten seconds counts as failed too: no suggestion.
 - Turned down: keeping Android's SQLite with a handler that does not delete, which saves the file and not the app from the crash; and one lock around both, which would hold a suggestion for as long as an analysis runs.

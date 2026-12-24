@@ -1,7 +1,6 @@
 package com.harmonichq.data
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,23 +19,14 @@ interface OpenStore : Rows, AutoCloseable
  * other's locks, so a read beside a write can find a sound store damaged, and Android then deletes it (#230).
  */
 object StoreReads {
-    /** A read that took this long answers what was asked for too long ago. It takes milliseconds, and well under a second beside an analysis. */
-    private const val LATE_MS = 10_000L
-
     /** Opens the store. A JVM test cannot load Python and puts its own here. */
     @VisibleForTesting @Volatile var open: (Context) -> OpenStore = ::throughPython
 
     /**
-     * Runs [read] on the store as it is at one moment. Throws when the store cannot be read, is not there, or
-     * took too long to answer. Call it off the main thread.
+     * Runs [read] on the store as it is at one moment. Throws when the store cannot be read or is not
+     * there. It takes milliseconds, and a fraction of a second beside an analysis. Call it off the main thread.
      */
-    fun <T> read(context: Context, read: (Rows) -> T): T {
-        val asked = SystemClock.elapsedRealtime()
-        val answer = open(context).use(read)
-        val took = SystemClock.elapsedRealtime() - asked
-        check(took < LATE_MS) { "the store took $took ms to read" }
-        return answer
-    }
+    fun <T> read(context: Context, read: (Rows) -> T): T = open(context).use(read)
 
     private fun throughPython(context: Context): OpenStore {
         val store = HarmonicData.python(context).getModule("harmonic_data.rows").callAttr("Rows", HarmonicData.storeFile(context).path)
