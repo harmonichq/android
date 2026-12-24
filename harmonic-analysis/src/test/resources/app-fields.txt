@@ -1,0 +1,258 @@
+# Every field the app reads of the engine's answers, which are the ones Kotlin's are compared with Python's in
+# (docs/design/native-engine.md, section 6). A field starts with the answer it is in. [] is each one of a list,
+# * each one of what is held by name: a window of Overview's, a pattern's case file. Two fields are the same when
+# they are identical, except those with ~, which Python does not round: they may differ by one part in a billion.
+# AppFieldsTest in harmonic-data holds this list to what the app reads.
+basal[].asserts_move
+basal[].current
+basal[].direction
+basal[].estimate.hi
+basal[].estimate.lo
+basal[].estimate.value
+basal[].slot
+day.carb_entries[].certainty
+day.carb_entries[].grams
+day.carb_entries[].id
+day.carb_entries[].note
+day.carb_entries[].source
+day.carb_entries[].stretch
+day.carb_entries[].t
+day.findings[].bg
+day.findings[].kind
+day.findings[].levers[].lever
+day.findings[].levers[].title
+day.findings[].stretch
+day.findings[].t
+day.profile_rate_before
+day.timeline.basal[].basal_rate
+day.timeline.basal[].delivery_type
+day.timeline.basal[].duration_mins
+day.timeline.basal[].profile_basal_rate
+day.timeline.basal[].stretch
+day.timeline.basal[].t
+day.timeline.boluses[].bg
+day.timeline.boluses[].carbs
+day.timeline.boluses[].control_iq
+day.timeline.boluses[].extended
+day.timeline.boluses[].insulin
+day.timeline.boluses[].stretch
+day.timeline.boluses[].t
+day.timeline.cgm[].bg
+day.timeline.cgm[].stretch
+day.timeline.cgm[].t
+day.timeline.insulin_totals.basal ~
+day.timeline.insulin_totals.basal_programmed ~
+day.timeline.insulin_totals.control_iq_bolus ~
+day.timeline.insulin_totals.correction ~
+day.timeline.insulin_totals.meal ~
+day.timeline.insulin_totals.total ~
+day.timeline.pump_events[].duration_mins
+day.timeline.pump_events[].event_type
+day.timeline.pump_events[].stretch
+day.timeline.pump_events[].t
+day.timeline.sleep_windows[].end
+day.timeline.sleep_windows[].start
+day.timeline.stretches[].after
+day.timeline.stretches[].before
+day.timeline.stretches[].end
+day.timeline.stretches[].start
+insights.analyze.basal[].asserts_move
+insights.analyze.basal[].current
+insights.analyze.basal[].days
+insights.analyze.basal[].estimate.hi
+insights.analyze.basal[].estimate.lo
+insights.analyze.basal[].estimate.value
+insights.analyze.basal[].lows[].bg
+insights.analyze.basal[].lows[].t
+insights.analyze.basal[].night_roster[].date
+insights.analyze.basal[].night_roster[].delivered_rate ~
+insights.analyze.basal[].night_roster[].glucose_entry
+insights.analyze.basal[].night_roster[].glucose_exit
+insights.analyze.basal[].recommended
+insights.analyze.basal[].slot
+insights.analyze.ic_blocks[].asserts_move
+insights.analyze.ic_blocks[].block_id
+insights.analyze.ic_blocks[].by_factor ~
+insights.analyze.ic_blocks[].counted_runs[].carbs
+insights.analyze.ic_blocks[].counted_runs[].outcome_bg
+insights.analyze.ic_blocks[].counted_runs[].share ~
+insights.analyze.ic_blocks[].counted_runs[].start_bg
+insights.analyze.ic_blocks[].counted_runs[].t
+insights.analyze.ic_blocks[].counted_runs[].true_ic
+insights.analyze.ic_blocks[].current_values[]
+insights.analyze.ic_blocks[].end_min
+insights.analyze.ic_blocks[].estimate.hi
+insights.analyze.ic_blocks[].estimate.lo
+insights.analyze.ic_blocks[].estimate.value
+insights.analyze.ic_blocks[].low_days
+insights.analyze.ic_blocks[].recommended
+insights.analyze.ic_blocks[].start_min
+insights.analyze.ic_blocks[].window_days
+insights.cases.*.summary.claimed
+insights.cases.*.summary.denominator
+insights.cases.*.summary.noun
+insights.cases.*.traces.anchor
+insights.cases.*.traces.pattern[].median
+insights.cases.*.traces.pattern[].minute
+insights.cases.*.traces.pattern[].p25
+insights.cases.*.traces.pattern[].p75
+insights.cases.*.traces.typical[].median
+insights.cases.*.traces.typical[].minute
+insights.cases.*.traces.typical[].p25
+insights.cases.*.traces.typical[].p75
+insights.cases.*.traces.window_min[]
+insights.changes.active_id
+insights.changes.active_kind
+insights.changes.can_finish_trial
+insights.changes.trials[].after
+insights.changes.trials[].before
+insights.changes.trials[].block[]
+insights.changes.trials[].changed_at
+insights.changes.trials[].ending.outcomes[].key
+insights.changes.trials[].ending.outcomes[].state
+insights.changes.trials[].id
+insights.changes.trials[].maturing.days_elapsed
+insights.changes.trials[].maturing.days_required
+insights.changes.trials[].parameter
+insights.changes.trials[].reassessment.after.bins[].median
+insights.changes.trials[].reassessment.after.bins[].p25
+insights.changes.trials[].reassessment.after.bins[].p75
+insights.changes.trials[].reassessment.after.bins[].t
+insights.changes.trials[].reassessment.after.episodes
+insights.changes.trials[].reassessment.before.bins[].median
+insights.changes.trials[].reassessment.before.bins[].p25
+insights.changes.trials[].reassessment.before.bins[].p75
+insights.changes.trials[].reassessment.before.bins[].t
+insights.changes.trials[].reassessment.before.episodes
+insights.changes.trials[].reassessment.outcomes[].after
+insights.changes.trials[].reassessment.outcomes[].before
+insights.changes.trials[].reassessment.outcomes[].key
+insights.changes.trials[].reassessment.outcomes[].unit
+insights.changes.trials[].state
+insights.changes.trials[].target_metrics[]
+insights.findings.outcome_patterns[].action
+insights.findings.outcome_patterns[].collapse
+insights.findings.outcome_patterns[].key
+insights.findings.outcome_patterns[].title
+insights.findings.outcome_patterns[].wide
+insights.findings.rows[].chips[]
+insights.findings.rows[].count_sentences[].count
+insights.findings.rows[].count_sentences[].denominator
+insights.findings.rows[].count_sentences[].noun
+insights.findings.rows[].id
+insights.findings.rows[].kind
+insights.findings.rows[].members[].start_min
+insights.findings.rows[].parameter
+insights.findings.rows[].served_as.count_sentences[].count
+insights.findings.rows[].served_as.count_sentences[].denominator
+insights.findings.rows[].served_as.count_sentences[].noun
+insights.findings.rows[].span.end_min
+insights.findings.rows[].span.start_min
+insights.findings.rows[].title
+insights.guidance.candidates[].acknowledgment.state
+insights.guidance.candidates[].admitted
+insights.guidance.candidates[].decided_at
+insights.guidance.candidates[].kind
+insights.guidance.candidates[].priority
+insights.guidance.candidates[].queued
+insights.guidance.candidates[].set_aside
+insights.guidance.candidates[].state_token
+insights.guidance.candidates[].subject
+insights.guidance.candidates[].title
+insights.guidance.candidates[].units
+navigator.days[].curve[].bg
+navigator.days[].curve[].x
+navigator.days[].has_data
+navigator.days[].highs
+navigator.days[].iso
+navigator.days[].lows
+navigator.days[].tir
+navigator.month
+overview.*.insulin.basal.share ~
+overview.*.insulin.basal.units ~
+overview.*.insulin.bolus.share ~
+overview.*.insulin.bolus.units ~
+overview.*.insulin.boluses.control_iq.count ~
+overview.*.insulin.boluses.control_iq.share ~
+overview.*.insulin.boluses.count ~
+overview.*.insulin.boluses.manual.count ~
+overview.*.insulin.boluses.manual.share ~
+overview.*.insulin.by_method.control_iq.share ~
+overview.*.insulin.by_method.control_iq.units ~
+overview.*.insulin.by_method.extended.share ~
+overview.*.insulin.by_method.extended.units ~
+overview.*.insulin.by_method.quick.share ~
+overview.*.insulin.by_method.quick.units ~
+overview.*.insulin.by_method.standard.share ~
+overview.*.insulin.by_method.standard.units ~
+overview.*.insulin.by_type.control_iq.share ~
+overview.*.insulin.by_type.control_iq.units ~
+overview.*.insulin.by_type.correction.share ~
+overview.*.insulin.by_type.correction.units ~
+overview.*.insulin.by_type.food.share ~
+overview.*.insulin.by_type.food.units ~
+overview.*.insulin.by_type.override.share ~
+overview.*.insulin.by_type.override.units ~
+overview.*.insulin.carbs.grams ~
+overview.*.insulin.daily_dose.units ~
+overview.*.insulin.delivery_days
+overview.*.meal_size.horizon_hours
+overview.*.meal_size.sizes[].at_3h.count
+overview.*.meal_size.sizes[].at_3h.median
+overview.*.meal_size.sizes[].at_3h.p25
+overview.*.meal_size.sizes[].at_3h.p75
+overview.*.meal_size.sizes[].carbs_from
+overview.*.meal_size.sizes[].carbs_to
+overview.*.meal_size.sizes[].climb.median
+overview.*.meal_size.sizes[].climb.p25
+overview.*.meal_size.sizes[].climb.p75
+overview.*.meal_size.sizes[].count
+overview.*.outcomes.metrics.cv
+overview.*.outcomes.metrics.gmi
+overview.*.outcomes.metrics.mean_glucose
+overview.*.outcomes.metrics.n_readings
+overview.*.outcomes.metrics.tar_lvl1
+overview.*.outcomes.metrics.tar_lvl2
+overview.*.outcomes.metrics.tbr_lvl1
+overview.*.outcomes.metrics.tbr_lvl2
+overview.*.outcomes.metrics.tir
+overview.*.outcomes.previous.metrics.cv
+overview.*.outcomes.previous.metrics.gmi
+overview.*.outcomes.previous.metrics.mean_glucose
+overview.*.outcomes.previous.metrics.n_readings
+overview.*.outcomes.previous.metrics.tar_lvl1
+overview.*.outcomes.previous.metrics.tar_lvl2
+overview.*.outcomes.previous.metrics.tbr_lvl1
+overview.*.outcomes.previous.metrics.tbr_lvl2
+overview.*.outcomes.previous.metrics.tir
+overview.*.outcomes.previous.span_end
+overview.*.outcomes.previous.span_start
+overview.*.outcomes.previous.window_days
+overview.*.outcomes.span_end
+overview.*.outcomes.span_start
+overview.*.outcomes.window_days
+overview.*.time_of_day.pooled.bin_minutes
+overview.*.time_of_day.pooled.bins[].median
+overview.*.time_of_day.pooled.bins[].minute
+overview.*.time_of_day.pooled.bins[].p10
+overview.*.time_of_day.pooled.bins[].p25
+overview.*.time_of_day.pooled.bins[].p75
+overview.*.time_of_day.pooled.bins[].p90
+overview.*.time_of_day.pooled.bins[].supported
+overview.*.time_of_day.target_range.high
+overview.*.time_of_day.target_range.low
+status.earliest_data_day
+status.latest_data_day
+status.prompts[].age_days
+status.prompts[].anchor_t
+status.prompts[].answer
+status.prompts[].cgm[].bg
+status.prompts[].cgm[].stretch
+status.prompts[].cgm[].t
+status.prompts[].context
+status.prompts[].detector
+status.prompts[].key_bg
+status.prompts[].key_t
+status.prompts[].question
+status.target_range.high
+status.target_range.low

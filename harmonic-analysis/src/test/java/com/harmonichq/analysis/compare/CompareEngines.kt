@@ -1,0 +1,104 @@
+package com.harmonichq.analysis.compare
+
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import java.io.File
+import java.nio.file.Files
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlin.system.exitProcess
+
+/**
+ * One of the engine's answers as Kotlin works it out, or the [parts] of it that Kotlin has so far, named as in
+ * `app-fields.txt` (`overview.*.outcomes`). [work] is given a copy of the store, the moment that is now, and what
+ * the answer is of: the day, the month or the number of days, or nothing.
+ */
+class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: LocalDateTime, of: String?) -> JsonElement) {
+    val name = parts.map { it.substringBefore('.').substringBefore('[') }.distinct().single()
+}
+
+/** What Kotlin works out so far. Each piece of the plan adds its answers. */
+val KOTLIN: List<KotlinAnswer> = emptyList()
+
+/** Python's answers and the store they are of, in [folder] as `engine_answers.py` writes them. */
+class PythonAnswers(private val folder: File) {
+    val store = File(folder, "store.sqlite")
+    private val read = JsonParser.parseString(File(folder, "answers.json").readText()).asJsonObject
+    val moment: LocalDateTime = LocalDateTime.parse(read["moment"].asString.replace(' ', 'T'))
+    val answers: JsonObject = read.getAsJsonObject("answers")
+}
+
+enum class Outcome { SAME, DIFFERENT, NOTHING_COMPARED }
+
+/**
+ * Compares [kotlin]'s answers with [python]'s in every field the app reads, and [say]s which differ. No value is ever
+ * said, nor any name out of the data, so that it can be run on a real history.
+ */
+fun compareEngines(python: PythonAnswers, kotlin: List<KotlinAnswer> = KOTLIN, say: (String) -> Unit): Outcome {
+    val compared = Fields.Compared()
+    var failed = false
+    for (one in kotlin) {
+        val fields = Fields.ALL.only(one.parts)
+        val asked = python.answers.entrySet().filter { it.key.substringBefore(' ') == one.name }
+        for ((name, answer) in asked) {
+            val worked = try {
+                val copy = File.createTempFile("kotlin", ".sqlite", python.store.parentFile)
+                try {
+                    one.work(python.store.copyTo(copy, overwrite = true), python.moment, name.substringAfter(' ', "").ifEmpty { null })
+                } finally {
+                    copy.delete()
+                }
+            } catch (e: Exception) {
+                failed = true
+                // The message can hold a value, so only the kind of error and where it came from are said.
+                say("  ${one.name}: ${e.javaClass.simpleName} in Kotlin, at ${e.stackTrace.take(4).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }}")
+                continue
+            }
+            fields.compare(one.name, answer, worked, compared)
+        }
+    }
+    val differences = compared.differences
+    differences.forEach { say("  $it differ") }
+    val parts = kotlin.flatMap { it.parts }
+    val left = Fields.ALL.without(parts)
+    say("  ${compared.fields.size - differences.size} fields the same, ${differences.size} different")
+    if (left.answers.isNotEmpty()) say("  not in Kotlin yet: all or part of ${left.answers.joinToString()}")
+    return when {
+        failed || differences.isNotEmpty() -> Outcome.DIFFERENT
+        compared.fields.isEmpty() -> Outcome.NOTHING_COMPARED
+        else -> Outcome.SAME
+    }
+}
+
+/**
+ * `<python 3.14> <database> <cut-off days, or -> <days>`, as Gradle's `compareEngines` calls it. The database is only
+ * read. What is copied of it goes to a folder of this user's alone, and is deleted at the end.
+ */
+fun main(args: Array<String>) {
+    val (python, database, cutOffs, days) = args
+    if (!File(database).isFile) stop("there is no such database")
+    val moments = cutOffs.split(',')
+    if (moments.any { it != "-" && runCatching { LocalDate.parse(it) }.isFailure }) stop("a cut-off is a day such as 2026-12-05")
+    val folder = Files.createTempDirectory("compare-engines").toFile()
+    var asking: Process? = null
+    Runtime.getRuntime().addShutdownHook(Thread {
+        asking?.destroyForcibly()?.waitFor()
+        folder.deleteRecursively()
+    })
+    val outcomes = moments.mapIndexed { n, moment ->
+        println(if (moment == "-") "At the newest reading" else "At the end of $moment")
+        val out = File(folder, "$n")
+        asking = ProcessBuilder(python, "-m", "engine_answers", database, out.path, moment, days).inheritIO().start()
+        if (asking!!.waitFor() != 0) stop("Python has no answers to compare with")
+        compareEngines(PythonAnswers(out)) { println(it) }.also { out.deleteRecursively() }
+    }
+    if (Outcome.NOTHING_COMPARED in outcomes) stop("nothing was compared")
+    println(if (Outcome.DIFFERENT in outcomes) "The two engines differ." else "The two engines give the same answers.")
+    exitProcess(if (Outcome.DIFFERENT in outcomes) 1 else 0)
+}
+
+private fun stop(why: String): Nothing {
+    System.err.println(why)
+    exitProcess(2)
+}

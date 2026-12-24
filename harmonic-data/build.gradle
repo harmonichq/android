@@ -95,6 +95,18 @@ tasks.register('madeUpHistory', Exec) {
             '-m', 'made_up_history', out.path, '12', '2026-12-20 12:00'
 }
 
+// The made-up history Kotlin's answers are compared with Python's on, and Python's answers, saved in
+// the repo beside Kotlin's tests. See docs/design/native-engine.md, section 6.
+def savedAnswers = rootProject.file('harmonic-analysis/src/test/resources/saved')
+tasks.register('saveAnswers', Exec) {
+    description = "Writes the made-up history and Python's answers for it again. It needs Python 3.14."
+    dependsOn 'fetchHarmonicEngine'
+    workingDir file('src/test/python')
+    environment 'PYTHONPATH', [harmonicEngine.python.get().asFile.path, file('src/main/python').path]
+            .join(File.pathSeparator)
+    commandLine providers.gradleProperty('harmonic.python314').getOrElse('python3.14'), '-m', 'saved_answers', savedAnswers.path
+}
+
 // The Python half's tests, on this machine's Python against the same pinned
 // engine and the engine's synthetic database. -Pharmonic.testPython=<path>
 // picks the interpreter; the engine needs 3.9 or later.
@@ -112,8 +124,10 @@ def testPython = tasks.register('testPython', Exec) {
             .join(File.pathSeparator)
     environment 'HARMONIC_SYNTHETIC_DB', harmonicEngine.assets.get().file('harmonic.sqlite').asFile.path
     environment 'HARMONIC_TEST_STORE', testStoreDir.get().file('harmonic.sqlite').asFile.path
+    inputs.dir(savedAnswers)
+    environment 'HARMONIC_SAVED_ANSWERS', savedAnswers.path
     commandLine providers.gradleProperty('harmonic.testPython').getOrElse('python3'),
-            '-m', 'unittest', '-v', 'test_harmonic_data', 'test_engine_runs_once'
+            '-m', 'unittest', '-v', 'test_harmonic_data', 'test_engine_runs_once', 'test_saved_answers'
     doLast { marker.get().asFile.text = 'ok\n' }
 }
 
@@ -147,6 +161,8 @@ def engineAnswers = tasks.register('engineAnswers') {
 tasks.matching { it.name == 'testDebugUnitTest' }.configureEach {
     dependsOn testPython, engineAnswers
     systemProperty 'harmonic.engineAnswers', layout.buildDirectory.dir('engine-answers').get().asFile.path
+    inputs.dir(savedAnswers.parentFile)
+    systemProperty 'harmonic.savedAnswers', savedAnswers.path
 }
 
 dependencies {

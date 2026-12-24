@@ -29,5 +29,24 @@ tasks.named('test') {
     if (arithmetic.present) systemProperty 'harmonic.arithmetic', arithmetic.get()
 }
 
+// Compares the two engines on a database, which it only reads, and names the fields that differ, never a value:
+//   ./gradlew :harmonic-analysis:compareEngines -Pdatabase=<file> [-PcutOff=2026-12-05,2026-11-20] [-Pdays=7]
+// cutOff: the store as it was when each of those days ended (- is the store as it is). days: how many days of Day,
+// back from the newest, or the dates themselves. It needs Python 3.14, the version in the app (-Pharmonic.python314=<path>).
+def database = providers.gradleProperty('database')
+tasks.register('compareEngines', JavaExec) {
+    description = "Compares Kotlin's answers with Python's on a database."
+    dependsOn ':harmonic-data:fetchHarmonicEngine'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'com.harmonichq.analysis.compare.CompareEnginesKt'
+    def data = rootProject.file('harmonic-data')
+    environment 'PYTHONPATH', ['build/harmonic-engine/python', 'src/main/python', 'src/test/python'].collect { new File(data, it).path }.join(File.pathSeparator)
+    environment 'PYTHONDONTWRITEBYTECODE', '1'
+    args providers.gradleProperty('harmonic.python314').getOrElse('python3.14'),
+            database.present ? rootProject.file(database.get()).path : '',
+            providers.gradleProperty('cutOff').getOrElse('-'),
+            providers.gradleProperty('days').getOrElse('7')
+}
+
 // CI runs `testDebugUnitTest` across modules; a plain JVM module has only `test`.
 tasks.register('testDebugUnitTest') { dependsOn 'test' }
