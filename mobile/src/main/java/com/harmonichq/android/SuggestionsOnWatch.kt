@@ -9,6 +9,7 @@ import com.harmonichq.watch.WatchCarbsNeeded
 import com.harmonichq.watch.WatchCarbsOnBoard
 import com.harmonichq.watch.WatchForecast
 import com.harmonichq.watch.WatchSuggestion
+import java.time.Instant
 import kotlin.math.roundToInt
 
 /** [HarmonicSuggestions] as the watch link shows it and asks it to act (#316). [carbLog] takes what is logged on the watch. */
@@ -42,8 +43,8 @@ internal class SuggestionsOnWatch(private val app: Context, private val carbLog:
 
     /** As the phone's Log carbs: they go in the carb log, and answer a Carbs needed that is up. */
     override suspend fun logged(carbs: LoggedCarbs) {
+        HarmonicSuggestions.carbsAnswered(app, Instant.ofEpochSecond(carbs.time), carbs.grams, stored = false)
         carbLog(carbs)
-        HarmonicSuggestions.carbsNow()?.let { (live) -> dismissCarbs(live.id, live.runId) }
     }
 
     override fun posts(on: Boolean) = HarmonicSuggestions.watchPosts(app, on)
