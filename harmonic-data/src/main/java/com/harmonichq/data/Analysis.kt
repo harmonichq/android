@@ -2,7 +2,7 @@ package com.harmonichq.data
 
 import com.harmonichq.analysis.day.dayChart
 import com.harmonichq.analysis.day.dayPicker
-import com.harmonichq.analysis.meals.mealSize
+import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.History
 import org.json.JSONObject
@@ -22,11 +22,11 @@ import com.harmonichq.analysis.rows.Rows as StoredRows
  * from the Python engine's one by one (`docs/design/native-engine.md`). The last of each is in [kept].
  */
 internal class Analysis(private val open: () -> OpenStore, private val kept: KeptAnswers) {
-    /** An answer as JSON, and whether it is for the store as it is now. */
-    class Reply(val text: String, val current: Boolean)
+    /** An answer as JSON, null where there is none, and whether it is for the store as it is now. */
+    class Reply(val text: String?, val current: Boolean)
 
-    /** Overview's Meal size, by the days of each window. */
-    fun mealSize(saved: Boolean): Reply = untilAWrite("meal-size", MEAL_SIZE, saved) { json(mealSize(it), compact = true) }
+    /** Overview's cards but Outcomes, by the days of each window. */
+    fun overview(saved: Boolean): Reply = untilAWrite("overview", OVERVIEW, saved) { json(overviewCards(it), compact = true) }
 
     /** What Day draws of [date], but its findings. */
     fun dayChart(date: LocalDate): String = asItIsNow { dayChart(it, date.toEpochDay()) }
@@ -38,14 +38,14 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
     private fun asItIsNow(compute: (StoredRows) -> Map<String, Any?>): String = open().use { json(compute(StoredRows(it::rows)), compact = true) }
 
     /**
-     * An answer that every write makes older. With [saved] the last one will do. It is worked out where that does not
-     * hold, or there is none: after the app is updated, or Android has cleared its cache.
+     * An answer that every write makes older. With [saved] it is the last one, if any, and nothing is worked out: that
+     * waits its turn, or it would run beside another calculation and hold up both.
      */
     private fun untilAWrite(name: String, form: String, saved: Boolean, compute: (StoredRows) -> String): Reply = open().use { store ->
         val rows = StoredRows(store::rows)
         val now = "$form ${History(rows).revision()}"
         val last = kept.read(name)
-        if (last != null && (saved || last.of == now)) return Reply(last.text, last.of == now)
+        if (saved || last?.of == now) return Reply(last?.text, last?.of == now)
         val text = compute(rows)
         try {
             kept.write(name, now, text)
@@ -57,15 +57,15 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
 
     companion object {
         /** Changes when the answer to the same history does, so that one kept from an earlier version of the app is worked out again. */
-        private const val MEAL_SIZE = "1"
+        private const val OVERVIEW = "1"
 
-        /** Python's reply for Overview with [meals] in each window it has. */
-        fun withMealSize(overview: String, meals: Reply): String {
+        /** Python's reply for Overview with [cards] in each window it has. A window has no answer until it has both. */
+        fun withCards(overview: String, cards: Reply): String {
             val reply = JSONObject(overview)
             val windows = reply.getJSONObject("answer")
-            val sizes = JSONObject(meals.text)
-            for (days in windows.keys()) windows.optJSONObject(days)?.put("meal_size", sizes.getJSONObject(days))
-            return reply.put("current", reply.getBoolean("current") && meals.current).toString()
+            val ours = cards.text?.let(::JSONObject) ?: return reply.put("answer", JSONObject()).put("current", false).toString()
+            for (days in windows.keys()) windows.optJSONObject(days)?.let { window -> ours.getJSONObject(days).run { keys().forEach { window.put(it, get(it)) } } }
+            return reply.put("current", reply.getBoolean("current") && cards.current).toString()
         }
 
         /** Python's reply for a day's findings with [chart] beside them: a day has no answer until it has findings. */

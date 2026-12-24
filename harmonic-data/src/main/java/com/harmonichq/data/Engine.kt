@@ -72,7 +72,7 @@ internal class Engine(context: Context) : OverviewEngine {
 
     override suspend fun overview(saved: Boolean) =
         read(Turns.OVERVIEW, saved, { o: JSONObject -> EngineJson.overview(o).ifEmpty { null } }) {
-            Analysis.withMealSize(answers.callAttr("overview", store, saved(it)).toString(), analysis.mealSize(it))
+            Analysis.withCards(answers.callAttr("overview", store, saved(it)).toString(), analysis.overview(it))
         }!!
     override suspend fun basal(days: Int, saved: Boolean) =
         read(Turns.basal(days), saved, EngineJson::basal) { answers.callAttr("basal", store, days, saved(it)).toString() }

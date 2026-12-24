@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.analysis.day.dayChart
 import com.harmonichq.analysis.day.dayPicker
+import com.harmonichq.analysis.overview.overviewCards
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.data.store.StoreFile
@@ -20,7 +21,7 @@ import java.math.MathContext
 import java.time.LocalDate
 import java.time.YearMonth
 
-/** What Kotlin works out, as Day receives it, beside what Python works out of the same store (`engineAnswers`). */
+/** What Kotlin works out, as Day and Overview receive it, beside what Python works out of the same store (`engineAnswers`). */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], application = Application::class)
 class KotlinAnswersTest {
@@ -33,6 +34,14 @@ class KotlinAnswersTest {
         assertSame(EngineJson.day(day, read), EngineJson.day(day, kotlin(dayChart(store, day.toEpochDay())).put("findings", read.getJSONArray("findings"))))
         val month = YearMonth.from(day)
         assertSame(EngineJson.navigator(python("navigator")), EngineJson.navigator(kotlin(dayPicker(store, month))))
+    }
+
+    @Test
+    fun overviewIsAsPythonsWas() = ofEachStore { store, python ->
+        val read = python("overview")
+        val cards = kotlin(overviewCards(store))
+        for (days in cards.keys()) cards.getJSONObject(days).put("outcomes", read.getJSONObject(days).getJSONObject("outcomes"))
+        assertSame(EngineJson.overview(read), EngineJson.overview(cards))
     }
 
     private fun kotlin(answer: Map<String, Any?>) = JSONObject(json(answer, compact = true))

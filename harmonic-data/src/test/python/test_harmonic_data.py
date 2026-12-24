@@ -1376,7 +1376,7 @@ class AppBolusesOnOverview(Folder):
 
     def insulin(self, path):
         """Overview's units over its 14 days, as (food, correction, override), and Standard's."""
-        served = json.loads(answers.overview(path))["answer"]["14"]["insulin"]
+        served = before_kotlin.overview(path)["14"]["insulin"]
         days = served["delivery_days"]
         kinds = tuple(round(served["by_type"][k]["units"] * days, 6) for k in ("food", "correction", "override"))
         return kinds, round(served["by_method"]["standard"]["units"] * days, 6)

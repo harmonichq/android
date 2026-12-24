@@ -1,7 +1,7 @@
 """The engine's answers for Harmonic's Day and Overview, computed on the phone.
 
 Each answer is what the harmonic server's route returns for it, built by the same
-engine function the route calls: ``GET /api/outcomes``, ``/api/explore/...``,
+engine function the route calls: ``GET /api/outcomes``,
 ``/api/analyze``'s ``basal``, ``/api/model-view``'s ``findings``, ``/api/prompts`` and
 ``/api/status``'s data days. The rest are Kotlin's (``Analysis.kt``).
 
@@ -36,13 +36,12 @@ from ciq_autotune.analyze import analyze
 from ciq_autotune.analyzers.scenario import build_model_view, model_view
 from ciq_autotune.derived_artifacts import load_latest_prior, load_or_compute
 from ciq_autotune.events import format_t
-from ciq_autotune.explore_time_of_day import _TARGET_RANGE, build_time_of_day_windows
-from ciq_autotune.insulin_summary import build_insulin_windows
+from ciq_autotune.explore_time_of_day import _TARGET_RANGE
 from ciq_autotune.outcomes import summarize_outcomes
 from ciq_autotune.pending_prompts import build_pending_prompts
 from ciq_autotune.store import Store
 
-from harmonic_data import app_boluses, kept, lived  # noqa: F401  (app_boluses changes the engine as it loads)
+from harmonic_data import kept, lived
 from harmonic_data.shared_reads import one_read
 from harmonic_data.stopping import stoppable
 
@@ -124,21 +123,13 @@ def _basal(window: int):
 
 @_answering
 def overview(p: _Pass):
-    """The Overview's light pieces for every window, keyed "14", "30" and "90":
-    outcomes, glucose profile and insulin. Meal size is Kotlin's (``Analysis.kt``). A window is ``null`` when one
-    of them has no answer (only with ``saved``). Its basal estimate is ``basal``."""
-    time_of_day = p.fixed(("explore-time-of-day",), "time-of-day-v2", build_time_of_day_windows)
-    insulin = p.fixed(("insulin",), "phone-insulin-v1", build_insulin_windows)
+    """The Overview's outcomes for every window, keyed "14", "30" and "90". A window is ``null`` when it has none
+    (only with ``saved``). Its other light pieces are Kotlin's (``Analysis.kt``), and its basal estimate is ``basal``."""
     out = {}
     for w in WINDOWS:
         outcomes = p.fixed(("outcomes", w), "outcomes-v1",
                            lambda store, w=w: summarize_outcomes(store, window_days=w).to_dict())
-        parts = (time_of_day, insulin, outcomes)
-        out[str(w)] = None if any(part is None for part in parts) else {
-            "outcomes": outcomes,
-            "time_of_day": time_of_day[str(w)],
-            "insulin": insulin[str(w)],
-        }
+        out[str(w)] = None if outcomes is None else {"outcomes": outcomes}
     return out
 
 

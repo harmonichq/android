@@ -18,7 +18,7 @@ Every call goes through `harmonic-data`. The analysis runs only while the app is
 
 | Call | Returns | Used by |
 | --- | --- | --- |
-| `overview` | Outcomes, Time of day, Meal size and Insulin for 14, 30 and 90 days | Overview |
+| `overview` | Outcomes for 14, 30 and 90 days; until pieces 6 and 7 Time of day, Meal size and Insulin too | Overview |
 | `basal` | 48 half hours: programmed rate, estimate, whether and which way to move | Overview's basal chart |
 | `status` | First and latest day, target range, open questions | Day's frame, and the question badge on every tab |
 | `day`; since piece 5 `findings` | One day's chart, carb entries, findings, and the basal rate it began with; since piece 5 its findings alone | Day |
@@ -117,7 +117,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night, glucose at a time | M, 940 | Built. Nothing yet | `analysis/rules` | 3 |
 | 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Built. Nothing yet | `analysis/estimates` | 4a |
 | 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Built. Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
-| 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
+| 6 | Time of day and Insulin | S, 270 | Built. Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
 | 7 | Finding meals; Meal size | M, 870 | Built. One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
 | 8 | The other detectors | M, 750 | Built. Nothing yet | `analysis/detectors` | 4a |
 | 9 | What caused each high and low; Outcomes | L, 1,980 | The last light Overview card | `analysis/causes`, `EngineOverview`, `answers.py` | 7, for late boluses, and 8 |

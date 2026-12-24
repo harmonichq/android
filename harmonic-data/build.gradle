@@ -155,7 +155,7 @@ def engineAnswers = tasks.register('engineAnswers') {
     description = 'Computes the engine answers the JVM tests read.'
     dependsOn testStore
     inputs.dir('src/main/python')
-    inputs.files('src/test/python/answer_files.py', 'src/test/python/before_kotlin.py')
+    inputs.files('src/test/python/answer_files.py', 'src/test/python/before_kotlin.py', 'src/test/python/app_boluses.py')
     inputs.property('ref', harmonicEngine.ref)
     def out = layout.buildDirectory.dir('engine-answers')
     outputs.dir(out)
