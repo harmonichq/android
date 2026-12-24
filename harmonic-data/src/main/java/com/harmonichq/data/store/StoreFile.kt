@@ -2,6 +2,7 @@ package com.harmonichq.data.store
 
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteStatement
 import com.harmonichq.analysis.rows.Rows
 import timber.log.Timber
 import java.io.File
@@ -33,7 +34,12 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase) : A
     }
 
     /** Runs one statement that changes rows; returns how many it changed. */
-    fun change(sql: String, vararg args: Any?): Int = db.compileStatement(sql).use { statement ->
+    fun change(sql: String, vararg args: Any?): Int = run(sql, args) { it.executeUpdateDelete() }
+
+    /** Runs one statement that inserts a row; returns the number SQLite gave it. */
+    fun insert(sql: String, vararg args: Any?): Long = run(sql, args) { it.executeInsert() }
+
+    private fun <T> run(sql: String, args: Array<out Any?>, execute: (SQLiteStatement) -> T): T = db.compileStatement(sql).use { statement ->
         args.forEachIndexed { i, arg ->
             when (arg) {
                 null -> statement.bindNull(i + 1)
@@ -46,7 +52,7 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase) : A
                 else -> statement.bindString(i + 1, arg as String)
             }
         }
-        statement.executeUpdateDelete()
+        execute(statement)
     }
 
     fun create(sql: String) = db.execSQL(sql)

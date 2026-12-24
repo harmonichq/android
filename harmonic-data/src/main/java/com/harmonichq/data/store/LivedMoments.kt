@@ -111,6 +111,9 @@ internal class LivedMoments(private val store: StoreFile, zones: List<Pair<Insta
         /** The kind of record that a pump event is. */
         const val PUMP = "pump"
 
+        /** That of an entry of the carb log. */
+        const val CARB = "carb"
+
         /** One reading or record dated twice, by a clock measured again meanwhile, differs by less than this. */
         private const val SAME_MOMENT = 60
 

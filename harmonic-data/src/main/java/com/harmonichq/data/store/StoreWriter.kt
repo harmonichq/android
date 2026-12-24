@@ -8,8 +8,8 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /**
- * Writes the pump's events, its settings and the phone's glucose into the history, row for row as the app's Python
- * does (`harmonic_data/feed.py` over the engine's `Store`; docs/design/native-engine.md, piece 19).
+ * Writes the pump's events, its settings, the phone's glucose, logged carbs and his answers to Day's questions into the history, row for row as the
+ * app's Python does (`harmonic_data/feed.py` and `server.py` over the engine's `Store`; docs/design/native-engine.md, pieces 19 and 20).
  *
  * **Nothing in the app uses it yet.** Python writes the history until every writer moves in one switch. Until then, open
  * this only on a copy.
@@ -22,6 +22,9 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
 
     /** One of the phone's readings, by its wall-clock time and its moment in seconds since 1970. LOW and HIGH have no number. */
     data class PhoneReading(val t: String, val mgdl: Int?, val moment: Long?)
+
+    /** Carbs logged on the watch as [request], eaten at the wall-clock time [t], which was [moment] in seconds since 1970. */
+    data class WatchCarbs(val request: String, val t: String, val grams: Double, val moment: Long)
 
     /**
      * Writes pump [events], each a record of `PumpEvents` with its moments. The pump's readings replace the phone's copies
@@ -100,7 +103,62 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         settings.write(details, now) + settings.putRight() + FilledSettings(store).fill(emptyMap()) + BolusParts(store).fill(emptyMap(), emptyList())
     }
 
+    /** Logs [grams] eaten without a bolus at the wall-clock time [t], which was [moment] in seconds since 1970; returns the entry's id in the carb log. [now] is the wall clock as he logs it. */
+    fun logCarbs(t: String, grams: Double, note: String?, moment: Long?, zones: List<Pair<Instant, ZoneOffset>>, now: LocalDateTime): Long {
+        var entry = 0L
+        store.write {
+            entry = CarbLog(store).add(t, grams, text(now), note = note)
+            store.advanceRevision()
+            1 + moments(zones) { it.record(LivedMoments.CARB, entry, moment) }
+        }
+        return entry
+    }
+
+    /**
+     * Logs those of the watch's carbs that never were, all of them or none; returns how many. The history keeps the requests it has
+     * taken, so one he has since corrected or taken out is not logged again.
+     */
+    fun logWatchCarbs(all: List<WatchCarbs>, zones: List<Pair<Instant, ZoneOffset>>, now: LocalDateTime): Int = store.write {
+        val moments = LinkedHashMap<Long, Long>()
+        val new = CarbLog(store).addNew(all, text(now)) { entry, carbs -> moments[entry] = carbs.moment }
+        if (new > 0) {
+            val lived = LivedMoments(store, zones)
+            for ((entry, moment) in moments) lived.record(LivedMoments.CARB, entry, moment)
+            store.advanceRevision()
+        }
+        new
+    }.rows
+
+    /** Corrects the grams of an [entry] of the carb log; returns whether it was there. One that is gone is not made again. */
+    fun changeCarbs(entry: Long, grams: Double): Boolean = store.write { CarbLog(store).change(entry, grams).also(::counted) }.rows > 0
+
+    /** Takes an [entry] out of the carb log, and with it the answer that logged it, so Day asks again; returns whether it was there. */
+    fun takeOutCarbs(entry: Long): Boolean = store.write {
+        moments(emptyList()) { it.record(LivedMoments.CARB, entry, null) }
+        CarbLog(store).takeOut(entry).also(::counted)
+    }.rows > 0
+
+    /**
+     * Stores his [answer] (the engine's word) to the [detector]'s question at the wall-clock time [t], in place of any before it; [grams] with an answer of
+     * carbs, which logs them at that time. The watched changes are not looked at again here, as Python does before and after it (docs/design/native-engine.md, piece 17).
+     */
+    fun answer(detector: String, t: String, answer: String, grams: Double?, now: LocalDateTime) {
+        store.write {
+            val log = CarbLog(store)
+            val cleared = log.clear(detector, seconds(t)).also(::counted)
+            log.answer(detector, t, answer, grams, text(now))
+            store.advanceRevision()
+            cleared + 1
+        }
+    }
+
     override fun close() = store.close()
+
+    private fun text(now: LocalDateTime) = wall(now.toEpochSecond(ZoneOffset.UTC))
+
+    private fun counted(changed: Int) {
+        if (changed > 0) store.advanceRevision()
+    }
 
     private fun put(table: String, rows: List<Map<String, Any?>>, key: String = "seq_num"): Int =
         rows.count { store.put(table, listOf(key), it) }.also { if (it > 0) store.advanceRevision() }

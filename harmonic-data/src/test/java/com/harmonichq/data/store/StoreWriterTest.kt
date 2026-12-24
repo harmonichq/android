@@ -47,13 +47,14 @@ class StoreWriterTest {
                 val written = StoreWriter.open(file).use { it.call(step) }
                 assertSame("story $n, step $i, ${step.name}", expected, read(file))
                 // Python does not count what a capture of the settings let it fill in.
-                if (step.name == "record_settings") assertTrue("rows of story $n, step $i", written.rows >= step["rows"].asInt)
-                else assertEquals("rows of story $n, step $i, ${step.name}", step["rows"].asInt, written.rows)
+                if (step.name == "record_settings") assertTrue("rows of story $n, step $i", written.rows!! >= step["rows"].asInt)
+                else assertEquals("rows of story $n, step $i, ${step.name}", value(step["rows"]), written.rows?.toLong())
                 assertEquals("dates of story $n, step $i, ${step.name}", step["dates"].asJsonArray.map { it.asString }.toSet(), written.dates)
                 if (changed.isNotEmpty()) calls.merge(step.name, 1, Int::plus)
             }
         }
-        for (name in listOf("record_pump_history", "record_glucose", "record_settings", "fill_boluses", "repair_boluses", "forget_glucose")) assertTrue("$name wrote $calls", (calls[name] ?: 0) >= 5)
+        for (name in listOf("record_pump_history", "record_glucose", "record_settings", "fill_boluses", "repair_boluses", "forget_glucose",
+            "log_carbs", "log_watch_carbs", "change_carbs", "take_out_carbs", "answer_prompt")) assertTrue("$name wrote $calls", (calls[name] ?: 0) >= 5)
     }
 
     @Test
@@ -184,7 +185,10 @@ class StoreWriterTest {
         }
     }
 
-    private fun StoreWriter.call(step: JsonObject): StoreWriter.Written {
+    /** What a call answers in Python; the dates only of a write that says which it changed. */
+    private class Done(val rows: Int?, val dates: Set<String>)
+
+    private fun StoreWriter.call(step: JsonObject): Done {
         val given = step.getAsJsonObject("given")
         fun events() = given.getAsJsonArray("records_json").map { e -> e.asJsonObject.entrySet().associate { (k, v) -> k to value(v) } }
         fun zones() = given.getAsJsonArray("zones_json").map { it.asJsonArray }.map { Instant.ofEpochSecond(it[0].asLong) to ZoneOffset.ofTotalSeconds(it[1].asInt) }
@@ -192,15 +196,26 @@ class StoreWriterTest {
             fun whole(field: String) = (value(s[field]) as Long?)?.toInt()
             SentBoluses.Sent(s["t"].asLong, whole("hundredths")!!, whole("carbs")!!, whole("worked"), whole("forCarbs"), whole("taken"))
         }
+        fun text(field: String) = value(given[field]) as String?
+        fun now() = LocalDateTime.parse(given["now"].asString)
+        fun Any?.done() = Done((this as? Boolean)?.let { if (it) 1 else 0 } ?: (this as? Number)?.toInt(), emptySet())
+        fun StoreWriter.Written.done() = Done(rows, dates)
         return when (step.name) {
-            "record_pump_history" -> pumpHistory(events(), zones(), sent())
-            "repair_boluses" -> repairBoluses(events())
-            "fill_boluses" -> fillBoluses(events(), sent(), given["others"].asBoolean)
+            "record_pump_history" -> pumpHistory(events(), zones(), sent()).done()
+            "repair_boluses" -> repairBoluses(events()).done()
+            "fill_boluses" -> fillBoluses(events(), sent(), given["others"].asBoolean).done()
             "record_glucose" -> glucose(given.getAsJsonArray("readings_json").map { it.asJsonObject }.map { r ->
                 StoreWriter.PhoneReading(r["t"].asString, (value(r["mgdl"]) as Long?)?.toInt(), r["moment"]?.let(::value) as Long?)
-            }, zones())
-            "record_settings" -> settings(given["settings_json"].toString(), LocalDateTime.parse(given["now"].asString))
-            "forget_glucose" -> forgetGlucose(given.getAsJsonArray("times_json").map { it.asString })
+            }, zones()).done()
+            "record_settings" -> settings(given["settings_json"].toString(), now()).done()
+            "forget_glucose" -> forgetGlucose(given.getAsJsonArray("times_json").map { it.asString }).done()
+            "log_carbs" -> logCarbs(text("wall_time")!!, given["grams"].asDouble, text("note"), value(given["moment"]) as Long?, zones(), now()).done()
+            "log_watch_carbs" -> logWatchCarbs(given.getAsJsonArray("entries_json").map { it.asJsonArray.toList() }.map { (id, t, grams, moment) ->
+                StoreWriter.WatchCarbs(id.asString, t.asString, grams.asDouble, moment.asLong)
+            }, zones(), now()).done()
+            "change_carbs" -> changeCarbs(given["entry"].asLong, given["grams"].asDouble).done()
+            "take_out_carbs" -> takeOutCarbs(given["entry"].asLong).done()
+            "answer_prompt" -> answer(text("detector")!!, text("anchor_t")!!, text("answer")!!, (value(given["grams"]) as Number?)?.toDouble(), now()).run { Done(null, emptySet()) }
             else -> error(step.name)
         }
     }
