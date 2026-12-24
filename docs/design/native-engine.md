@@ -1,6 +1,6 @@
 # Moving the analysis from Python to Kotlin
 
-Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 4, 11 to 13 and 16 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
+Status: plan for [Retire the website and run Harmonic's analysis natively on Android (#230)](https://github.com/harmonichq/android/issues/230). Pieces 1 to 4, 11 to 13, 16 and 17 are built. Checked against `main` at `4b422e00` and the engine at its pin, `6d97b688`.
 
 The app keeps its screens and its answers. The Python engine (`ciq_autotune`) and the app's Python around it (`harmonic_data`) are replaced by Kotlin in 23 pieces, one pull request each. The work matches about 19,000 lines of Python at most.
 
@@ -128,7 +128,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 14 | Patterns, and the order of suggestions | L, 1,550 | Nothing yet | `analysis/insights` | 9, 11, 13 |
 | 15 | Evidence behind each pattern | M, 920 | Nothing yet | `analysis/evidence` | 9, 14 |
 | 16 | Before-and-after comparisons | L, 1,130 | Built. Nothing yet | `analysis/changes` | 12 |
-| 17 | Watched and past changes, and the part of the day of an old basal change | L, 1,250 | Nothing yet | `analysis/changes` | 14, 16 |
+| 17 | Watched and past changes, and the part of the day of an old basal change | L, 1,250 | Built. Nothing yet | `analysis/changes` | 16 |
 | 18 | Insights reads Kotlin's answers | S, 250 | Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
 | 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Built. Nothing yet | new `data/store/StoreWriter` | 3 |
 | 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Carbs and answers built. Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 17 for the decisions |
@@ -141,11 +141,11 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 * **Settings:** 4b, then 11 and 12 side by side, then 13.
 * **Writers:** 19, then the carbs and answers of 20. This needs only 3, so it can start now.
 
-They meet at 14. Then 15 and 17 can run side by side, and then 18 and 21. Three things differ from the first version of this plan:
+They meet at 14. Then 15, and then 18 and 21. Three things differ from the first version of this plan:
 
 * **Day's questions moved from 8 to 10.** The app does not ask about a high that a low explains, and piece 9 works that out.
 * **The carb ratio (12) needs neither finding meals (7) nor basal (11).** It groups meals by rules of its own. What it shares with basal is now 4a and 4b.
-* **Before-and-after comparisons (16) need only 12.** They count nights with 4b's steady time and meals with 12's runs. What caused each high and low (9) was for Focus, which is dropped. The carb ratio's estimate (13) is not used. An old basal change that was saved without its part of the day is compared over its half hour until 17 works out that part.
+* **Before-and-after comparisons (16) need only 12.** They count nights with 4b's steady time and meals with 12's runs. What caused each high and low (9) was for Focus, which is dropped. The carb ratio's estimate (13) is not used.
 
 Piece 14 orders what 11 and 13 find. It can be built beside them on Python's answers and joined up when they land.
 
@@ -196,7 +196,7 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 
 **Not in the made-up history yet.** Each is added by the piece that first needs it:
 
-* a card snoozed or marked Done, and a trial ended by hand, with its verdicts (pieces 14 and 17)
+* a card snoozed (piece 14)
 * a carb ratio that is suggested to change (piece 13)
 * the findings for stacked corrections and for too much insulin at a meal (piece 9)
 
@@ -208,7 +208,7 @@ Kotlin's writer differs from Python's in three ways, all on purpose:
 * **It opens only a history the app's Python has brought up to date.** It refuses an older one, and leaves its rows as they are. Section 4 says what piece 21 does with an older one.
 * **It refuses a figure that is not a number.** Python stores none in its place.
 
-Before and after an answer to one of Day's questions, Python also looks at the watched changes again. Kotlin's writer does not: that is the part of piece 20 that waits for 17.
+Before and after an answer to one of Day's questions, Python also looks at the watched changes again. Kotlin's writer does not: that is the part of piece 20 that saves what 17 finds (`reconciled`).
 
 **Known problems, copied as they are**
 

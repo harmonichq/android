@@ -4,8 +4,6 @@ import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Parameter
 import com.harmonichq.analysis.rows.Snapshot
 import com.harmonichq.analysis.rows.WallTime
-import com.harmonichq.analysis.rows.basalHeld
-import com.harmonichq.analysis.rows.heldByBoluses
 import com.harmonichq.analysis.rows.inForce
 import com.harmonichq.analysis.rules.Span
 import kotlin.time.Duration.Companion.days
@@ -81,16 +79,8 @@ private fun heldBySettings(trial: Trial, snapshots: List<Snapshot>): List<Pair<W
 /** What was changed as the basal records or the boluses have it, for a change that no reading of the settings is dated by. Null where they have no such change either. */
 private fun heldByDelivery(trial: Trial, history: History, until: WallTime): List<Pair<WallTime, Any?>>? {
     val end = until + 1.microseconds
-    val held = when {
-        trial.parameter == Parameter.BASAL_RATE -> basalHeld(history.basal(until = end), trial.slot ?: 0)
-        trial.block != null || trial.slot != null -> return null
-        trial.parameter == Parameter.CORRECTION_FACTOR -> heldByBoluses(history.boluses(until = end)) { it.correctionFactor }
-        trial.parameter == Parameter.CARB_RATIO -> heldByBoluses(history.boluses(until = end)) { it.carbRatio }
-        else -> return null
-    }
-    val i = (1..held.lastIndex).firstOrNull { i ->
-        held[i].start == trial.changedAt || held[i].firstThatDay == trial.changedAt &&
-            (trial.before == null || trial.before == held[i - 1].value) && (trial.after == null || trial.after == held[i].value)
-    } ?: return null
+    val parameter = trial.parameter?.takeIf { it == Parameter.BASAL_RATE || it != Parameter.TARGET && trial.block == null && trial.slot == null } ?: return null
+    val held = history.given(parameter, trial.slot ?: 0, end)
+    val i = (1..held.lastIndex).firstOrNull { trial.isTo(held[it], held[it - 1]) } ?: return null
     return held.mapIndexed { at, it -> (if (at == i) trial.changedAt else it.start) to it.value }
 }
