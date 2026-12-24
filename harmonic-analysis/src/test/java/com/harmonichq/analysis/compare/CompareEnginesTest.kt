@@ -42,8 +42,22 @@ class CompareEnginesTest {
     }
 
     @Test
-    fun eachPieceIsTheSameAsPythons() {
-        assertEquals("$said", Outcome.SAME, comparePieces(saved("whole"), say = said::add))
+    fun eachPieceIsTheSameAsPythonsButForWhatDiffersOnPurpose() {
+        val outcome = comparePieces(saved("whole"), OnPurpose())
+        assertEquals("$said", Outcome.SAME, outcome)
+    }
+
+    private fun comparePieces(python: PythonAnswers, onPurpose: OnPurpose) = comparePieces(python, PIECES.map { onPurpose.takenBack(it, python) }, said::add)
+
+    @Test
+    fun aDifferenceThatIsNotNamedIsFoundAndSoIsANameWithNoDifference() {
+        val python = saved("whole")
+        fun differ(onPurpose: OnPurpose) = said.clear().let { comparePieces(python, onPurpose) }.also { assertEquals(Outcome.DIFFERENT, it) }.let { said.filter { "compared" !in it } }
+        val none = differ(OnPurpose(emptyList(), emptyList()))
+        assertEquals("$none", 7, none.size)
+        // A low that both have at the start of an episode.
+        val wrong = differ(OnPurpose(joined = listOf(OnPurpose.Joined(listOf("0 given"), LOW_OF_ITS_OWN, "", 0.0))))
+        assertTrue("$wrong", wrong.any { it.startsWith("  causes: IllegalStateException in Kotlin, at OnPurpose.kt:") })
     }
 
     @Test
@@ -192,5 +206,6 @@ class CompareEnginesTest {
     private companion object {
         val MOMENTS = listOf("whole", "2026-11-29", "2026-11-04")
         const val WRONG = "wrong-847261"
+        const val LOW_OF_ITS_OWN = "2026-11-04 02:00"
     }
 }

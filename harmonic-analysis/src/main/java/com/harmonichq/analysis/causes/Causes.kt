@@ -138,7 +138,7 @@ private class Judge(
 ) {
     fun judge(group: Group, known: List<LowsRebound>): Judged {
         val corrections = group.all.filterIsInstance<CorrectionGiven>()
-        val stacked = if (corrections.size < 2) null else stackedCorrections(corrections.map { it.bolus }, readings, basal)
+        val stacked = if (corrections.size < 2) null else stackedCorrections(corrections.map { it.bolus }, readings, basal, boluses)
         val rebounds = ArrayList<LowsRebound>()
         val explained = ArrayList<Pair<WentHigh, LowsRebound>>()
         var driver: Driver? = null
@@ -175,9 +175,9 @@ private class Judge(
                 is Suspended -> emptyList()
             }
             if (driver == null) {
-                // Stacked corrections count from the first correction in the group, whichever two were stacked.
+                // Stacked corrections count from the start of their run, and not from a correction hours before.
                 driver = if (one is CorrectionGiven) {
-                    if (stacked == null || stacked.silence != null) null
+                    if (stacked == null || stacked.silence != null || one.bolus !== stacked.start) null
                     else Driver(Cause.STACKED_CORRECTIONS, CorrectionGiven(stacked.second!!), stacked.second.t, stacked.first!! to stacked.second)
                 } else {
                     found.firstOrNull { it.silence == null }?.let { Driver(it.cause, one, if (one is WentHigh) one.start else one.t) }

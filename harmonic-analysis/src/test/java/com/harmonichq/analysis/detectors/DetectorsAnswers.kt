@@ -37,7 +37,7 @@ private fun judged(readings: List<CgmReading>, basal: List<BasalEvent>, boluses:
     fun onBoard(low: Low) = around(low.nadir.t).run { correctionOnBoard(low, this.readings, this.basal, this.boluses) }.let { listOf(text(it.silence), text(it.correction?.t)) }
     fun overTreated(low: Low) = around(low.nadir.t).run { overTreatedLow(low, this.readings, this.boluses) }
         .let { listOf(text(it.silence), it.rebound?.peak?.bg, text(it.rebound?.peak?.t), if (it.rebound?.peak == null) null else text(it.rebound.end)) }
-    fun stacked(some: List<BolusEvent>) = around(some.first().t, some.last().t).run { stackedCorrections(some, this.readings, this.basal) }.let { listOf(text(it.silence), it.first?.number, it.second?.number, text(it.nadir?.t)) }
+    fun stacked(some: List<BolusEvent>) = around(some.first().t, some.last().t).run { stackedCorrections(some, this.readings, this.basal, this.boluses) }.let { listOf(text(it.silence), it.first?.number, it.second?.number, text(it.nadir?.t)) }
 
     val meals = meals(boluses)
     val lows = lows(readings)

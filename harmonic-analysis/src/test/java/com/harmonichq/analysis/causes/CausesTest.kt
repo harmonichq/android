@@ -70,10 +70,14 @@ class CausesTest {
         val before = suspended(-60)
         assertEquals(listOf(1, 2), listOf(159.9, 160.0).map { told(rebound(it), basal = before).size })
         assertEquals(listOf(null, Cause.OVER_TREATED_LOW), told(rebound(160.0), basal = before).causes())
-        // A meal at the low explains the rebound, and one after it ends the rebound for the judgement but not for the cut.
+        // A meal at the low explains the rebound, and one after it ends it: the low stays with what came before.
         assertEquals(listOf(listOf(-10, -10)), told(rebound(200.0), listOf(food(-10))).starts())
-        assertEquals(listOf(listOf(-60), listOf(-10), listOf(5)), told(rebound(200.0), listOf(food(5)), before).starts())
-        assertEquals(listOf(null, null, null), told(rebound(200.0), listOf(food(5)), before).causes())
+        assertEquals(listOf(listOf(-60, -10), listOf(5)), told(rebound(200.0), listOf(food(5)), before).starts())
+        assertEquals(listOf(null, null), told(rebound(200.0), listOf(food(5)), before).causes())
+        // One that comes once it was at 160 is too late to.
+        assertEquals(listOf(null, Cause.OVER_TREATED_LOW), told(rebound(200.0), listOf(food(18)), before).causes().take(2))
+        // Nor is one cut off that nothing was eaten for.
+        assertEquals(listOf(null), told(rebound(200.0), basal = before, answers = listOf(answer(0, "no"))).causes())
     }
 
     private val cause = listOf(food(-200), correction(-90))
@@ -111,10 +115,15 @@ class CausesTest {
         // A meal that ran high, and two corrections after it that brought on a low.
         val high = glucose(0 to 120.0, 60 to 260.0, 200 to 190.0, 280 to 60.0, 300 to 100.0)
         assertEquals(Cause.CARB_UNDERCOUNT, told(high, listOf(food(0), correction(130), correction(160))).causes()[0])
-        // Stacked corrections count from the first correction, though it is not one of the two.
+        // Stacked corrections count from the first of their run, though it is not one of the two.
         val low = glucose(0 to 120.0, 170 to 120.0, 200 to 60.0, 220 to 120.0)
-        val driver = told(low, listOf(correction(0), correction(70), correction(100))).first { it.driver != null }.driver!!
-        assertEquals(listOf(Cause.STACKED_CORRECTIONS, 100, 70L, 100L), listOf(driver.cause, driver.at.minutes(), driver.stacked!!.first.number, driver.stacked!!.second.number))
+        val run = told(low, listOf(correction(50), correction(70), correction(100))).first { it.driver != null }.driver!!
+        assertEquals(listOf(Cause.STACKED_CORRECTIONS, 100, 70L, 100L), listOf(run.cause, run.at.minutes(), run.stacked!!.first.number, run.stacked!!.second.number))
+        // One hours earlier is not in the run, so a meal that was missed since then comes first.
+        val missed = glucose(-60 to 120.0, -20 to 200.0, 60 to 200.0, 100 to 300.0, 140 to 300.0, 240 to 60.0, 260 to 100.0)
+        fun drivers(vararg corrections: Int) = told(missed, corrections.map(::correction)).mapNotNull { it.driver?.cause }
+        assertEquals(listOf(Cause.MISSED_MEAL), drivers(0, 120, 150))
+        assertEquals(listOf(Cause.STACKED_CORRECTIONS), drivers(0, 70, 120, 150))
     }
 
     @Test

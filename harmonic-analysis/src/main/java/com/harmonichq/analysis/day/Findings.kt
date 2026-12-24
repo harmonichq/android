@@ -66,11 +66,10 @@ private class Finding(val happening: Happening, val causes: List<Cause>)
 
 /** What happened on [day] in any of [all], with each cause that it drove its episode with or was judged to have. */
 private fun findings(all: List<Episode>, day: Long): List<Finding> {
-    // A low that stacked corrections brought on can be in a later episode than they are.
+    // A low that stacked corrections brought on can be in a later episode than they are. It is told whatever drove theirs.
     val lows = all.flatMap { it.happenings }.filterIsInstance<WentLow>()
     val fromStacked = all.mapNotNull { episode ->
-        if (episode.driver?.cause != Cause.STACKED_CORRECTIONS) return@mapNotNull null
-        val nadir = episode.judgements.flatten().firstNotNullOf { it.nadir }
+        val nadir = episode.judgements.flatten().firstNotNullOfOrNull { it.nadir } ?: return@mapNotNull null
         lows.firstOrNull { nadir.t in it.start..it.end }
     }
     return all.flatMap { episode ->

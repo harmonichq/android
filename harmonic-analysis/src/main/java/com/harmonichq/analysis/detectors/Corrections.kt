@@ -38,33 +38,54 @@ val BolusEvent.isCorrection: Boolean
         else -> automatic == false || units >= 1.0
     }
 
-/**
- * Whether corrections were stacked and a low followed. [first] and [second] are the pair judged, null where no two
- * were stacked. [nadir] is the low, only where [silence] is null.
- */
-data class StackedCorrections(val silence: Silence?, val first: BolusEvent? = null, val second: BolusEvent? = null, val nadir: CgmReading? = null)
+/** The corrections among [this] that gave any insulin. One cancelled before it did is stacked with none. */
+private fun List<BolusEvent>.givenCorrections() = filter { it.isCorrection && it.units!! > 0 }
 
 /**
- * Judges the last two of [corrections] that are stacked, by whether the second landed on insulin still at work and a
- * low came in the four hours after it. A second one that chases a high still rising is no mistake.
- *
- * Insulin on board is that of [corrections] alone, with the second itself in it, so only a very small or an extended
- * one falls short.
+ * Whether corrections were stacked and a low followed. [first] and [second] are the pair judged, null where no two
+ * were stacked, and [start] is the first of the run that they are in: corrections each up to an hour after the one
+ * before. [nadir] is the low, only where [silence] is null.
  */
-fun stackedCorrections(corrections: List<BolusEvent>, readings: List<CgmReading>, basal: List<BasalEvent>): StackedCorrections {
-    val (first, second) = corrections.filter { it.isCorrection }.zipWithNext().lastOrNull { (a, b) -> b.t - a.t <= STACKED }
-        ?: return StackedCorrections(Silence.DID_NOT_HAPPEN)
-    fun silent(why: Silence) = StackedCorrections(why, first, second)
+data class StackedCorrections(
+    val silence: Silence?, val first: BolusEvent? = null, val second: BolusEvent? = null, val nadir: CgmReading? = null, val start: BolusEvent? = null,
+)
+
+/**
+ * Judges every two of [corrections] that are stacked, by whether the second landed on insulin still at work and a low
+ * came in the four hours after it. A second one that chases a high still rising is no mistake. Of more than one pair
+ * that brought on a low the last counts, and of none that did the last is told.
+ *
+ * Insulin at work is that of all [boluses] before the second, for food too, as with one correction alone.
+ */
+fun stackedCorrections(corrections: List<BolusEvent>, readings: List<CgmReading>, basal: List<BasalEvent>, boluses: List<BolusEvent>): StackedCorrections {
     val glucose = GlucoseSeries(readings, STALE)
-    val bg = glucose.nearest(second.t)
-    val slope = glucose.slopeBefore(second.t)
-    if (bg != null && bg >= HIGH && slope != null && slope > CHASING) return silent(Silence.DID_NOT_HAPPEN)
-    if (explained(second.t, readings, basal)) return silent(Silence.EXPLAINED)
-    if (BolusOnBoard(corrections, InsulinCurve.ACCOUNTING).at(second.t) < AT_WORK) return silent(Silence.DID_NOT_HAPPEN)
-    val nadir = readings.between(second.t, second.t + 240.minutes).filter { it.t > second.t && it.bg != null && it.bg <= LOW }.minByOrNull { it.bg!! }
-        ?: return silent(Silence.NO_LOW_FOLLOWED)
-    return StackedCorrections(null, first, second, nadir)
+    var start: BolusEvent? = null
+    val judged = corrections.givenCorrections().zipWithNext().mapNotNull { (first, second) ->
+        if (second.t - first.t > STACKED) return@mapNotNull null.also { start = null }
+        val run = start ?: first.also { start = it }
+        val nadir = readings.between(second.t, second.t + 240.minutes).filter { it.t > second.t && it.bg != null && it.bg <= LOW }.minByOrNull { it.bg!! }
+        val silence = when {
+            chases(second, glucose) -> Silence.DID_NOT_HAPPEN
+            explained(second.t, readings, basal) -> Silence.EXPLAINED
+            atWorkBefore(second, boluses) < AT_WORK -> Silence.DID_NOT_HAPPEN
+            nadir == null -> Silence.NO_LOW_FOLLOWED
+            else -> null
+        }
+        StackedCorrections(silence, first, second, nadir.takeIf { silence == null }, run)
+    }
+    return judged.lastOrNull { it.silence == null } ?: judged.lastOrNull() ?: StackedCorrections(Silence.DID_NOT_HAPPEN)
 }
+
+/** Whether [correction] was given to a high that was still rising. */
+private fun chases(correction: BolusEvent, glucose: GlucoseSeries): Boolean {
+    val bg = glucose.nearest(correction.t)
+    val slope = glucose.slopeBefore(correction.t)
+    return bg != null && bg >= HIGH && slope != null && slope > CHASING
+}
+
+/** The insulin on board when [correction] landed, without its own or that of a bolus at the same time. */
+private fun atWorkBefore(correction: BolusEvent, boluses: List<BolusEvent>): Double =
+    BolusOnBoard(boluses.subList(0, boluses.firstIndex { it.t >= correction.t }), InsulinCurve.ACCOUNTING).at(correction.t)
 
 /** The corrections among [this], in time order, with no other within an hour, before or after. */
 internal fun List<BolusEvent>.notStacked(): List<BolusEvent> = filter { it.isCorrection }.let { all -> all.filterIndexed { i, _ -> !all.stackedAt(i) } }
@@ -79,15 +100,13 @@ data class CorrectionOnBoard(val silence: Silence?, val correction: BolusEvent? 
  * stacked, and not judged here. Unlike with those, a rise from any glucose excuses it.
  */
 fun correctionOnBoard(low: Low, readings: List<CgmReading>, basal: List<BasalEvent>, boluses: List<BolusEvent>): CorrectionOnBoard {
-    val curve = InsulinCurve.ACCOUNTING
-    val corrections = boluses.filter { it.isCorrection }
+    val corrections = boluses.givenCorrections()
     val last = corrections.firstIndex { it.t > low.nadir.t } - 1
-    val correction = corrections.getOrNull(last)?.takeIf { it.t >= low.nadir.t - wallMinutes(curve.minutes) } ?: return CorrectionOnBoard(Silence.DID_NOT_HAPPEN)
-    val before = boluses.subList(0, boluses.firstIndex { it.t >= correction.t })
+    val correction = corrections.getOrNull(last)?.takeIf { it.t >= low.nadir.t - wallMinutes(InsulinCurve.ACCOUNTING.minutes) } ?: return CorrectionOnBoard(Silence.DID_NOT_HAPPEN)
     val slope = GlucoseSeries(readings, STALE).slopeBefore(correction.t)
     return CorrectionOnBoard(
         when {
-            corrections.stackedAt(last) || BolusOnBoard(before, curve).at(correction.t) < AT_WORK || slope != null && slope > CHASING -> Silence.DID_NOT_HAPPEN
+            corrections.stackedAt(last) || atWorkBefore(correction, boluses) < AT_WORK || slope != null && slope > CHASING -> Silence.DID_NOT_HAPPEN
             explained(correction.t, readings, basal) -> Silence.EXPLAINED
             else -> null
         },
