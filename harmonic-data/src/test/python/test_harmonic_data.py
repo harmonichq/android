@@ -1363,6 +1363,91 @@ class AppBolusesOnOverview(Folder):
         self.assertEqual(((3.0, 0.0, 4.0), 7.0), self.insulin(path))
 
 
+class FoodAndCorrection(Folder):
+    """The food and correction parts of a bolus sent from the app, which the pump records as all food or neither (#330)."""
+
+    PARTS = "SELECT seq_num, food_insulin, correction_insulin FROM bolus_events ORDER BY seq_num"
+    capture, revision = FilledSettings.capture, FilledSettings.revision
+
+    def bolus(self, seq, asked, units, carbs=0, options=4, correction=0.0):
+        fields = dict(bolusId=seq)
+        return [
+            event("LidBolusRequestedMsg1", seq, asked, carbAmount=carbs, bg=0, iob=0.0, carbRatioRaw=0, **fields),
+            event("LidBolusRequestedMsg2", seq + 1, asked, optionsRaw=options, standardPercent=100, duration=0,
+                  isf=0, targetBg=0, userOverrideRaw=1, declinedCorrectionRaw=0, selectedIobRaw=0, **fields),
+            event("LidBolusRequestedMsg3", seq + 2, asked, foodBolusSize=units - correction if carbs else 0.0, correctionBolusSize=correction, totalBolusSize=units, **fields),
+            event("LidBolusCompleted", seq + 3, asked[:-2] + "40", completionStatusRaw=3, iob=units, insulinDelivered=units, insulinRequested=units, **fields)]
+
+    def wrote(self, at, hundredths, carbs=0, worked=None, for_carbs=None, taken=None):
+        """What the app wrote down of a bolus, two seconds after it was asked for."""
+        return {"t": (pump_time(at) + EPOCH_2008 + 7 * HOUR + 2) * 1000, "hundredths": hundredths, "carbs": carbs,
+                "worked": worked, "forCarbs": for_carbs, "taken": taken}
+
+    def sync(self, store, boluses, sent=()):
+        return json.loads(feed.record_pump_history(store, TZ, json.dumps(sum(boluses, [])), "[]", json.dumps(sent)))
+
+    def test_it_has_the_parts_the_app_worked_out(self):
+        store = self.path("phone.sqlite")
+        boluses, sent = [], []
+        for n, (hundredths, carbs, worked, for_carbs, taken) in enumerate((
+                (400, 30, 400, 300, None),   # partly a correction
+                (250, 30, 250, 300, None),   # insulin on board took off from the food
+                (450, 30, 400, 300, None),   # changed to more: the parts are still those worked out
+                (120, 0, 120, 0, None),
+                (150, 0, 150, 0, -50),       # a pre-bolus, 0.50 U of it below the pump's target
+                (300, 30, 300, 300, 50),     # its Finish, that taken off and 0.50 U of correction
+        )):
+            at = f"2026-12-01 {9 + n:02d}:00:00"
+            boluses.append(self.bolus(601 + 10 * n, at, hundredths / 100, carbs))
+            sent.append(self.wrote(at, hundredths, carbs, worked, for_carbs, taken))
+        self.assertEqual(self.sync(store, boluses, sent)["filled"], 5)  # the second is as the pump has it
+        settled = [(604, 3.0, 1.0), (614, 2.5, 0.0), (624, 3.0, 1.0), (634, 0.0, 1.2), (644, 0.5, 1.0), (654, 2.5, 0.5)]
+        self.assertEqual(rows(store, self.PARTS), settled)
+        with Store.open_readonly(store) as opened:
+            gaps = {b.seq_num: round(b.override_gap, 2) for b in opened.bolus_events() if b.override_gap}
+        self.assertEqual({k: v for k, v in gaps.items() if v}, {624: 0.5})
+        # Every sync hands the last day over again, and what the app wrote down stays known without it.
+        before = self.revision(store)
+        self.assertEqual(set(self.sync(store, boluses).values()), {0})
+        self.assertEqual((rows(store, self.PARTS), self.revision(store)), (settled, before))
+
+    def test_one_the_app_wrote_nothing_down_of_is_split_by_its_carb_ratio(self):
+        store = self.path("phone.sqlite")
+        self.capture(store, "2026-12-01 08:00:00")
+        meal, correction = self.bolus(601, "2026-12-01 09:00:00", 6.0, 30), self.bolus(611, "2026-12-01 09:10:00", 1.0)
+        another = self.wrote("2026-12-01 09:00:00", 500, 30, 500, 400)
+        self.sync(store, [meal, correction], [another])
+        # Without a carb ratio, what the meal needed is not known.
+        self.assertEqual(rows(store, self.PARTS), [(604, 6.0, 0.0), (614, 0.0, 1.0)])
+        self.capture(store, "2026-12-01 09:30:00")
+        settled = [(604, 5.0, 1.0), (614, 0.0, 1.0)]
+        self.assertEqual(rows(store, self.PARTS), settled)
+        self.assertEqual(set(self.sync(store, [meal, correction]).values()), {0})
+        self.assertEqual(rows(store, self.PARTS), settled)
+
+    def test_one_the_pump_recorded_the_parts_of_keeps_them(self):
+        store = self.path("phone.sqlite")
+        self.sync(store, [self.bolus(601, "2026-12-01 09:00:00", 4.0, 30, correction=1.5), self.bolus(611, "2026-12-01 10:00:00", 4.0, 30, options=0)],
+                  [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300), self.wrote("2026-12-01 10:00:00", 400, 30, 400, 300)])
+        self.assertEqual(rows(store, self.PARTS), [(604, 2.5, 1.5), (614, 4.0, 0.0)])
+
+    def test_past_boluses_get_theirs_and_the_websites_too_until_their_records_come(self):
+        store = self.path("phone.sqlite")
+        known, websites = self.bolus(601, "2026-12-01 09:00:00", 4.0, 30), self.bolus(501, "2026-11-30 09:00:00", 1.5)
+        sent = [self.wrote("2026-12-01 09:00:00", 400, 30, 400, 300), self.wrote("2026-11-30 09:00:00", 150, 0, 150, 0, -50)]
+        with mock.patch.object(feed.parts, "fill", return_value=0):
+            self.sync(store, [known, websites])
+        self.assertEqual(rows(store, self.PARTS), [(504, 0.0, 0.0), (604, 4.0, 0.0)])
+
+        def fill(records, others):
+            return feed.fill_boluses(store, json.dumps(records), others, json.dumps(sent))
+        self.assertEqual((fill(known, False), fill([], True)), (1, 1))
+        self.assertEqual(rows(store, self.PARTS), [(504, 0.0, 1.5), (604, 3.0, 1.0)])
+        self.assertEqual((fill(known, False), fill([], True)), (0, 0))
+        self.sync(store, [websites], sent)
+        self.assertEqual(rows(store, self.PARTS), [(504, 0.5, 1.0), (604, 3.0, 1.0)])
+
+
 class WrongProfileNumbers(Folder):
     """Captures whose active profile's number has the active segment's index in its high byte, as those of the
     app's first day do (#65), put right, with the changes they made up (#329)."""
