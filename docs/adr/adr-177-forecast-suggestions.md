@@ -327,7 +327,7 @@ The low threshold, correction factor and carb ratio are the profile's for the ti
 
 ### Carbs on board
 
-`CarbsOnBoard` uses the method issue #185 settled on. Each reading takes the rise in glucose that bolus insulin does not explain as carbs absorbed, at the correction factor over the carb ratio of that time of day, the oldest carbs first. Only bolus insulin counts, and there is no floor: carbs wait while glucose does not rise. They are gone six hours after they were eaten.
+`CarbsOnBoard` uses the method issue #185 settled on. Each reading takes the rise in glucose that bolus insulin does not explain as carbs absorbed, at the correction factor over the carb ratio of that time of day, the oldest carbs first. Only bolus insulin counts. Since 2026-12-24 a digestion curve also runs every entry down by the clock, whether or not glucose rises ([ADR 185](#adr-185--carbs-on-board-run-out-on-a-digestion-curve), below).
 
 None are counted when the readings of the last 45 minutes make fewer than four points five minutes apart, a gap between two filled in: with no reading in that time but the newest, for one. Nor are any when the newest is under 39. That is oref0's own guard against carbs nobody has seen absorb (`meal/total.js` lines 114 to 119, `determine-basal/cob.js` lines 43 to 122).
 
@@ -374,8 +374,49 @@ Two details of how oref0 counts carbs on board:
 ## Costs and limits
 
 * After a long gap in the readings the phone warns of no low for hours, where oref0 needed only a few readings. The pump's and the sensor's own low alarms do not depend on this.
-* **Carbs on board has no floor.** oref0 always takes carbs to absorb at 8 mg/dL or more every five minutes. Harmonic takes none to absorb while glucose falls, so the figure shown can linger. Since #214 it changes no grams.
+* **Carbs on board can read low for a large, slow meal**, which the digestion curve runs down faster than it digests (ADR 185, below). It changes no grams of Carbs needed (#214).
 * **More alerts (#214):** about 5.3 runs of Carbs needed a day against 3.2, and about seven in ten are not followed by a reading under 70 within two hours.
 * **A dismissed Carbs needed comes back at 5 g over what was dismissed (#214), Connor's choice.** It was 10 g while half the asks were over 11 g. Now half are 4 g or less and nine in ten are 9 g or less, so 10 g would almost never have been reached. How many more alerts 5 g brings was not measured.
 * The record's lines for Carbs needed changed names: `bloodSugar`, `carbsOnBoard` and what else it used, in place of oref0's `eventualBg`, `bg`, `iob`, `cob` and `reason`. #214 put `lowest` in place of `headingTo`, and dropped `onBoard`, `carbsEntered` and `basalRate`.
 * The line kept with a bolus sent from the Bolus panel carries Harmonic's figures under `harmonic`, in place of `oref0`.
+
+# ADR 185 — Carbs on board run out on a digestion curve
+
+2026-12-24. Issue #185.
+
+## Context
+
+Until now an entry shrank only when glucose rose above what the bolus insulin explains. When the carb count, the correction factor or the carb ratio is a little off, the difference had nowhere to go and stayed on board until the entry was six hours old. An evening of snacks against going low showed a large figure that was plainly wrong. Connor, 2026-12-23: "Carbs don't only digest if I rise more than the bolus called for."
+
+This replaces the decision of the same day to leave the figure alone until a retest on December 31.
+
+## Decision
+
+What is left of an entry is never more than a share of it that falls with the time since it was eaten: `(1 + t / 30) × e^(−t / 30)`, `t` in minutes. A rise above what insulin explains still uses an entry up sooner, the oldest first. Connor, shown the comparison below: "Build it".
+
+* **The shape** is Hovorka's gut model: two stages, stomach then intestine, with one time constant. It is a published model of how fast a meal's glucose appears.
+* **The time constant is 30 minutes.** The published value is 40. Half an entry is left at 50 minutes, 9% at two hours and 2% at three. On the last two days of Connor's history 25 to 30 missed by the least, on the insulin curve used here, which is a fast one.
+* **What the curve takes off is gone.** It is not counted as absorbed, so it comes off no other entry. A later rise is set against what the curve has left. The other way, where digested carbs could still soak up a later rise, read 15 g or more too high more often (12% against 7%).
+* **An entry is still dropped at six hours**, when the curve has left next to nothing.
+
+## What was compared
+
+On two days, December 22 and 23, 2026. At each reading the figure is set against the carbs that seemed to show in glucose over the next two hours, in grams at the carb ratio.
+
+| | Average miss | 15 g or more too high |
+|---|---|---|
+| Rises alone, as it was | 14 g | 22% |
+| oref0's method | 12 g | 11% |
+| Loop's method, 3 h | 14 g | 20% |
+| A straight line to zero in 3 h | 12 g | 23% |
+| The digestion curve alone | 10 g | 15% |
+| **The digestion curve, or sooner with a rise** | 10 g | 7% |
+
+* **Loop** gives each entry a least rate, so that it is gone after 1.5 times its set time. **oref0** gives one least rate to the person, not to each entry, so entries logged close together still pile up.
+* **The curve alone** was turned down: it is sometimes above the old figure, and would have made Harmonic's column on the Bolus panel larger at about one reading in five.
+
+## Costs and limits
+
+* **Never more than before.** The new figure is at or under the old one at every reading, so Harmonic's column, which takes off the acting insulin that carbs on board do not need, is the same or smaller. Suggested boluses and Carbs needed do not read it.
+* **It reads low for a large, slow meal.** In a tracer study of meals of 121 g, half the glucose had appeared after 100 minutes for a fast meal and 175 for a slow one (Elleri and others, Diabetologia 2013). The figure was at zero while glucose still rose above what insulin explains at about a quarter of such readings, against about one in seven before. On the Bolus panel that makes the column smaller, not larger.
+* **Two days is little.** They do not tell a constant of 25 from one of 30. Nothing separates a wrong carb count from insulin that works harder than the profile says.

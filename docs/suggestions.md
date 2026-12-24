@@ -45,7 +45,7 @@ Lines are oref0 v0.7.1's. `lib/` is left off its file names.
 | Bolus insulin still acting (`ForecastSuggestion`) | Harmonic's own, on a curve fitted to the pump's records | |
 | The amount: capped, halved, held to Largest, rounded down to 0.05 U (`ForecastSuggestion`) | lines 1058 to 1100 | The cap uses the pump's own On board. Carbs on board is not added. |
 | Carbs needed (`CarbsRequired`) | Harmonic's own (issue #214) | |
-| Carbs on board (`CarbsOnBoard`) | Harmonic's own (issue #185) | Only bolus insulin counts, with no floor on how fast carbs absorb and no 120 g cap. |
+| Carbs on board (`CarbsOnBoard`) | Harmonic's own (issue #185); the digestion curve is Hovorka's two-stage gut model | Only bolus insulin counts. In place of the least absorption of 8 mg/dL every five minutes, each entry runs out on the digestion curve. No 120 g cap. |
 | When no carbs count as on board (`CarbsOnBoard`) | `meal/total.js` lines 114 to 119, `determine-basal/cob.js` lines 43 to 122 | None. |
 | The compare step's figure | Harmonic's own | |
 

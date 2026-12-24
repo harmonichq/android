@@ -82,7 +82,17 @@ Between two readings, the bolus insulin that acted, times the correction factor,
 
 $$ \text{absorbed} = \frac{\max(0,\ \Delta\text{glucose} + \text{acted} \times \text{CF})}{\text{CF}} \times \text{carb ratio} $$
 
-The rise is averaged over the last 15 minutes. Absorbed grams come off the oldest entry first, and an entry is gone six hours after it was eaten. Carbs wait while glucose does not rise.
+The rise is averaged over the last 15 minutes. Absorbed grams come off the oldest entry first.
+
+Carbs digest whether or not glucose rises, so a digestion curve also runs every entry down by the clock. What is left of an entry $$t$$ minutes after it was eaten is never more than this share of it:
+
+$$ \left(1 + \frac{t}{30}\right) e^{-t/30} $$
+
+| Minutes since it was eaten | 0 | 30 | 50 | 60 | 90 | 120 | 180 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| The most that is left | 100% | 74% | 50% | 41% | 20% | 9% | 2% |
+
+A rise can use an entry up sooner. What the curve takes off is gone, and comes off no other entry. A large, slow meal can still be digesting when this reads zero.
 
 ## On the Bolus panel
 

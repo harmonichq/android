@@ -1073,14 +1073,15 @@ class HarmonicSuggestionsTest {
         assertEquals("Lowest ${bolus.figures!!.lowest.roundToInt()}", text(carbs!!).substringBefore(" ·"))
     }
 
-    /** 20 g eaten and glucose level since: all of it is still to absorb, at each reading, whatever waits for a bolus. */
+    /** 20 g eaten and glucose level since: what is still to digest is worked out at each reading, whatever waits for a bolus. */
     @Test fun `carbs on board are worked out while a bolus runs and while a pre-bolus is pending`() {
         history = straight(150.0, 150.0)
         eaten = listOf(Carbs(now.minusSeconds(60), 20.0))
         fun next() {
             later(5)
             feed.changes.value = GlucoseReading(now.toEpochMilli(), 150, Trend.FLAT)
-            until("carbs on board of this reading") { HarmonicSuggestions.carbsLeft == CarbsLeft(20.0, Instant.ofEpochMilli(now.toEpochMilli())) }
+            until("carbs on board of this reading") { HarmonicSuggestions.carbsLeft?.reading == Instant.ofEpochMilli(now.toEpochMilli()) }
+            assertTrue(HarmonicSuggestions.carbsLeft!!.grams in 1.0..20.0)
             drawn()
         }
         bolusStatus = CurrentBolusStatusResponse(1, 77, 1L, 4_000L, 1, 1)
