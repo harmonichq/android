@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteStatement
 import com.harmonichq.analysis.rows.Rows
 import timber.log.Timber
 import java.io.File
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 /**
  * The history's file, open to write with Android's SQLite. While Python writes the live file this must never be
@@ -301,4 +303,14 @@ CREATE TABLE follow_up_requests (
 )
         """.trim()
     }
+}
+
+private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
+
+/** [now] as it is stored, or a second after the last reading of the settings, suggestion marked as done or Focus where that is not earlier: these are read in the order of their times. */
+internal fun StoreFile.stamp(now: LocalDateTime): String {
+    val last = rows("SELECT max(t) FROM (SELECT max(captured_at) AS t FROM profile_settings UNION ALL SELECT max(applied_at) FROM plan_history " +
+        "UNION ALL SELECT max(pinned_at) FROM focus)").single()[0] as String?
+    val floor = last?.let { LocalDateTime.parse(it.replace(' ', 'T')) }
+    return (if (floor != null && now.withNano(0) <= floor) floor.plusSeconds(1) else now).format(TIME)
 }

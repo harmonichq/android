@@ -72,4 +72,5 @@ private fun asSuggested(value: Double, parameter: Parameter): Double = when (par
     Parameter.CORRECTION_FACTOR, Parameter.TARGET -> 1.0
 }.let { floor(value * it + 0.5) / it }
 
+/** What a suggested change of a setting is called where it is saved. */
 private val ITEMS = mapOf("basal" to Parameter.BASAL_RATE, "isf" to Parameter.CORRECTION_FACTOR, "ic" to Parameter.CARB_RATIO, "target" to Parameter.TARGET)

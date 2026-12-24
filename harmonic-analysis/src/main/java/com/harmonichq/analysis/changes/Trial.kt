@@ -87,13 +87,17 @@ private fun ending(saved: JsonObject) = Ending(
 
 /** Null for one that says it has none, and for one of a version that this app does not know. */
 private fun basis(saved: JsonObject): Basis? {
-    if (saved.text("state") != "available" || saved.text("version") != "386:1" || saved.text("policy") != "340:1/386:1/387:1") return null
+    if (saved.text("state") != "available" || saved.text("version") != VERSION || saved.text("policy") != POLICY) return null
     val factor = saved.one("programmed_isf")?.takeIf { it.text("unit") == "mg/dL/U" }?.held("value")?.asDouble
     if (saved.text("isf_source") != "dose_stamped" && factor == null) return null
     return Basis(saved.one("source_snapshot")?.time("captured_at") ?: return null, factor.takeIf { saved.text("isf_source") != "dose_stamped" })
 }
 
 internal const val WHOLE_PROFILE = "profile"
+
+/** The version of a saved record, and that of the rules a comparison goes by. */
+internal const val VERSION = "386:1"
+internal const val POLICY = "340:1/386:1/387:1"
 
 internal fun JsonObject.held(key: String): JsonElement? = this[key]?.takeUnless { it.isJsonNull }
 internal fun JsonObject.one(key: String): JsonObject? = held(key)?.asJsonObject

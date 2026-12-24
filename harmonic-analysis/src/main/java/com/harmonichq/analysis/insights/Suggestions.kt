@@ -23,7 +23,8 @@ class Suggestion internal constructor(
     /** What it stands for, which it is snoozed as: see [Snooze.state]. */
     val state: Map<String, Any?>,
     action: Any?,
-    items: List<Map<String, Any?>>,
+    /** What Done plans: each new value, and the minute of the day it holds from. */
+    val items: List<Map<String, Any?>>,
     /** Null where it was never snoozed, or not since that was undone. */
     snooze: Snooze?,
     /** Whether it was marked as done, and the pump's settings were not read since. */
@@ -48,7 +49,7 @@ class Suggestion internal constructor(
 }
 
 /** The rules a snooze is held to. A snooze by any others stays, whatever changes. */
-private const val SNOOZE_VERSION = "383:1"
+const val SNOOZE_VERSION = "383:1"
 
 /** One part of the day whose [parameter] is to change, to [value]. [starts] are the times it is set at now, for a carb ratio. */
 private class Change(val parameter: Parameter, val start: Int, val end: Int, val starts: List<Int>?, val raise: Boolean, val value: Double) {

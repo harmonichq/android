@@ -8,7 +8,7 @@ import java.time.LocalDateTime
 import java.time.ZoneOffset
 
 /**
- * Writes the pump's events, its settings, the phone's glucose, logged carbs and his answers to Day's questions into the history, row for row as the
+ * Writes the pump's events, its settings, the phone's glucose, logged carbs, his answers to Day's questions, his decisions and the watched changes into the history, row for row as the
  * app's Python does (`harmonic_data/feed.py` and `server.py` over the engine's `Store`; docs/design/native-engine.md, pieces 19 and 20).
  *
  * **Nothing in the app uses it yet.** Python writes the history until every writer moves in one switch. Until then, open
@@ -140,7 +140,7 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
 
     /**
      * Stores his [answer] (the engine's word) to the [detector]'s question at the wall-clock time [t], in place of any before it; [grams] with an answer of
-     * carbs, which logs them at that time. The watched changes are not looked at again here, as Python does before and after it (docs/design/native-engine.md, piece 17).
+     * carbs, which logs them at that time. The next [lookAtChanges] counts it, where Python looks before and after each answer.
      */
     fun answer(detector: String, t: String, answer: String, grams: Double?, now: LocalDateTime) {
         store.write {
@@ -152,7 +152,49 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         }
     }
 
+    /**
+     * Looks through the history for changes of the settings to watch, for what ended those that are watched, and for suggestions marked as done that the pump has taken, and saves
+     * what it finds; returns how many rows it changed. It does nothing where nothing was written since the last look. The app looks each time it is about to show the changes.
+     */
+    fun lookAtChanges(now: LocalDateTime): Int = store.write { Decisions(store).run { if (current) 0 else look(now).also { count() } } }.rows
+
+    /**
+     * Marks the suggested change of a setting as done: the [subject] and [token] of the card that was on screen. It waits until the pump's settings show it. It
+     * throws where the history now suggests something else, where the card is not up for an answer, and where the pump's settings are not known.
+     */
+    fun done(subject: String, token: String, now: LocalDateTime) = decide {
+        look(now)
+        done(subject, token, now)
+        count()
+    }
+
+    /** Ends the change that is watched, by its [id], and saves what its figures had become. It throws where another is watched, or it is too soon. */
+    fun endWatched(id: String, now: LocalDateTime) = decide {
+        look(now)
+        end(id, now)
+        count()
+    }
+
+    /** Sets the card aside that was on screen, by its [subject] and [token]. It comes back when what it says has changed. It throws where that has changed already. */
+    fun snooze(subject: String, token: String, now: LocalDateTime) = decide {
+        val current = current
+        snooze(subject, token, text(now))
+        count(current)
+    }
+
+    /** Brings the card of a [subject] back; returns whether it was set aside. */
+    fun restore(subject: String): Boolean = store.write {
+        Decisions(store).run {
+            val current = current
+            restore(subject).also { if (it > 0) count(current) }
+        }
+    }.rows > 0
+
     override fun close() = store.close()
+
+    private fun decide(work: Decisions.() -> Unit) {
+        store.write { Decisions(store).work(); 1 }
+    }
 
     private fun text(now: LocalDateTime) = wall(now.toEpochSecond(ZoneOffset.UTC))
 
