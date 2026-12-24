@@ -216,6 +216,9 @@ tasks.matching { it.name == 'testDebugUnitTest' }.configureEach {
     systemProperty 'harmonic.engineAnswers', layout.buildDirectory.dir('engine-answers').get().asFile.path
     inputs.dir(savedAnswers.parentFile)
     systemProperty 'harmonic.savedAnswers', savedAnswers.path
+    // A history to replay, and how (ReplayTest): -Pharmonic.replay="<file> [key=value ...]".
+    systemProperty 'harmonic.replay', providers.gradleProperty('harmonic.replay').getOrElse('')
+    if (providers.gradleProperty('harmonic.replay').present) outputs.upToDateWhen { false }
 }
 
 dependencies {
