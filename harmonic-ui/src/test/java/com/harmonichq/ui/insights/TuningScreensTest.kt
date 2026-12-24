@@ -158,6 +158,29 @@ class TuningScreensTest {
     }
 
     @Test
+    fun aSuggestionWhoseAnswerCouldNotBeSavedStaysAndSaysSo() {
+        val insights = FakeInsights(Made.settingFirst).also { it.saves = false }
+        open(insights, FakeTuning())
+        tap("Basal")
+        for (answer in listOf("Snooze", "Done")) {
+            tap(answer)
+            shows("Couldn't save")
+            hides("Undo")
+            rule.onNodeWithText(answer).assertExists()
+        }
+        insights.saves = true
+        tap("Snooze")
+        hides("Couldn't save")
+        insights.saves = false
+        for (answer in listOf("Undo", "Show")) {
+            rule.onNodeWithText(answer).performClick()
+            rule.onNodeWithText("Couldn't save").assertExists()
+            rule.onNodeWithText("Undo").assertDoesNotExist()
+            rule.onNodeWithText("Show").assertExists()
+        }
+    }
+
+    @Test
     fun theCorrectionFactorsGoToTheRoundsNotTheEngine() {
         val insights = FakeInsights(Made.patternFirst)
         val tuning = FakeTuning(Made.correctionAtNight)

@@ -24,10 +24,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import com.harmonichq.ui.components.BackTopBar
@@ -61,7 +63,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.ButtonKind
+import com.harmonichq.ui.components.Failed
 import com.harmonichq.ui.components.HarmonicButton
+import com.harmonichq.ui.components.NOT_SAVED
 import com.harmonichq.ui.components.TabSwitch
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.components.Working
@@ -148,8 +152,14 @@ fun InsightsPage(
                             Text(if (model == null) "No data" else "None", style = HarmonicType.Secondary, modifier = Modifier.padding(top = 16.dp))
                         }
                         items(patterns, key = { it.subject }) { p ->
-                            SnoozeSwipe(onSnooze = { snooze(p) }) {
-                                if (p.subject == open) PatternCard(p) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
+                            Column {
+                                // One whose snooze was not saved is not swiped any more.
+                                key(link.unsaved[p.subject]) {
+                                    SnoozeSwipe(onSnooze = { snooze(p) }) {
+                                        if (p.subject == open) PatternCard(p) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
+                                    }
+                                }
+                                NotSaved(link, p, Modifier.padding(bottom = 12.dp))
                             }
                         }
                     }
@@ -169,9 +179,10 @@ fun InsightsPage(
  */
 @Composable
 internal fun WithUndo(link: InsightsLink, tuning: TuningLink, snoozed: List<SnoozedSuggestion>, content: @Composable ((Suggestion) -> Unit) -> Unit) {
-    var just by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(just) {
-        if (just != null) {
+    var just by remember { mutableStateOf<Just?>(null) }
+    // An Undo can take longer to fail than the bar stays, and the bar is then what says so.
+    LaunchedEffect(just, link.isSaving) {
+        if (just != null && !link.isSaving) {
             delay(BAR_MS)
             just = null
         }
@@ -179,12 +190,26 @@ internal fun WithUndo(link: InsightsLink, tuning: TuningLink, snoozed: List<Snoo
     Box(Modifier.fillMaxSize()) {
         content { s ->
             s.engineSubject?.let(link::snooze) ?: tuning.snooze(s.subject)
-            just = s.subject
+            just = Just(s.subject)
         }
-        snoozed.firstOrNull { it.suggestion.subject == just }?.let {
-            SnoozedBar(it.until, onUndo = { restore(it.suggestion, link, tuning); just = null }, Modifier.align(Alignment.BottomCenter))
+        snoozed.firstOrNull { it.suggestion.subject == just?.subject }?.let {
+            val s = it.suggestion
+            SnoozedBar(
+                it.until, failed = s.subject in link.unsaved,
+                // A pattern snoozed is not on the page, so an Undo that was not saved is told of in the bar itself.
+                onUndo = { restore(s, link, tuning); just = if (s is PatternSuggestion) Just(s.subject) else null }, Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
+}
+
+/** What the bar is for. Each is its own, so the bar's time starts again with it. */
+private class Just(val subject: String)
+
+/** Under [s], when what he decided about it could not be saved. */
+@Composable
+internal fun NotSaved(link: InsightsLink, s: Suggestion, modifier: Modifier = Modifier) {
+    if (s.engineSubject in link.unsaved) Failed(NOT_SAVED, modifier)
 }
 
 /** What the engine knows a suggestion by, when an answer to it is the engine's to keep. */
@@ -202,10 +227,15 @@ private const val BAR_MS = 6_000L
 /** The amber reveal a suggestion slides left over; a screen reader offers Snooze as an action. */
 @Composable
 private fun SnoozeSwipe(onSnooze: () -> Unit, content: @Composable () -> Unit) {
-    val state = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
-        if (value == SwipeToDismissBoxValue.EndToStart) onSnooze()
-        value == SwipeToDismissBoxValue.EndToStart
-    })
+    // Not saved as the list does it: a suggestion that comes back would be swiped still.
+    val positional = SwipeToDismissBoxDefaults.positionalThreshold
+    val density = LocalDensity.current
+    val state = remember {
+        SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, density, { value ->
+            if (value == SwipeToDismissBoxValue.EndToStart) onSnooze()
+            value == SwipeToDismissBoxValue.EndToStart
+        }, positional)
+    }
     SwipeToDismissBox(
         state,
         enableDismissFromStartToEnd = false,
@@ -223,15 +253,15 @@ private fun SnoozeSwipe(onSnooze: () -> Unit, content: @Composable () -> Unit) {
     ) { Box(Modifier.background(HarmonicColors.Canvas)) { content() } }
 }
 
-/** "Snoozed until Dec 31" with Undo, above the tab bar. */
+/** "Snoozed until Dec 31" with Undo, above the tab bar; that Undo could not be saved, once it [failed]. */
 @Composable
-private fun SnoozedBar(until: LocalDate, onUndo: () -> Unit, modifier: Modifier = Modifier) {
+private fun SnoozedBar(until: LocalDate, failed: Boolean, onUndo: () -> Unit, modifier: Modifier = Modifier) {
     Row(
         modifier.padding(horizontal = 12.dp, vertical = 12.dp).fillMaxWidth().height(52.dp)
             .clip(RoundedCornerShape(12.dp)).background(BarColor).padding(start = 16.dp, end = 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Snoozed until ${day(until)}", style = HarmonicType.Secondary.copy(color = HarmonicColors.Ink), modifier = Modifier.weight(1f))
+        Text(if (failed) NOT_SAVED else "Snoozed until ${day(until)}", style = HarmonicType.Secondary.copy(color = if (failed) HarmonicColors.Amber else HarmonicColors.Ink), modifier = Modifier.weight(1f))
         TextButton(onClick = onUndo) { Text("Undo", style = HarmonicType.Secondary.copy(color = HarmonicColors.Primary, fontWeight = FontWeight.SemiBold)) }
     }
 }
@@ -416,6 +446,7 @@ fun ChangePage(trialId: String, link: InsightsLink, onBack: () -> Unit, onEnd: (
             }
             HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
             if (w.canEnd) HarmonicButton("End Trial", { onEnd(w.trialId) }, Modifier.fillMaxWidth().padding(top = 20.dp), kind = ButtonKind.Tinted)
+            if (w.canEnd && w.trialId in link.unsaved) Failed(NOT_SAVED)
         }
     }
 }
@@ -453,7 +484,7 @@ private fun MetricLine(row: MetricRow) {
 fun SnoozedPage(link: InsightsLink, tuning: TuningLink, onBack: () -> Unit) {
     val model = link.answers?.let(InsightsModel::of)
     val rows = snoozed(model, tuning.state).filter { it.suggestion is PatternSuggestion }
-    val none = model != null && rows.isEmpty()
+    val none = model != null && rows.isEmpty() && !link.isSaving
     LaunchedEffect(none) { if (none) onBack() }
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Snoozed", onBack)
@@ -469,6 +500,7 @@ fun SnoozedPage(link: InsightsLink, tuning: TuningLink, onBack: () -> Unit) {
                             Text("Restore", style = HarmonicType.Secondary.copy(color = HarmonicColors.Primary, fontWeight = FontWeight.SemiBold))
                         }
                     }
+                    NotSaved(link, s.suggestion, Modifier.padding(bottom = 12.dp))
                     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
                 }
             }

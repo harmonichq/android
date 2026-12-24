@@ -140,16 +140,18 @@ class EngineDay internal constructor(
         }
     }
 
-    override fun answer(prompt: Prompt, answer: PromptAnswer) {
-        scope.launch {
-            try {
-                engine.answer(prompt, answer)
-            } catch (e: Exception) {
-                Timber.e(e, "Harmonic engine: the prompt's answer was not recorded")
-            }
-            asks.ask()
-        }
-    }
+    /** Finished even if the panel that asked for it has closed. */
+    override suspend fun answer(prompt: Prompt, answer: PromptAnswer): Boolean = scope.async {
+        try {
+            engine.answer(prompt, answer)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.e(e, "Harmonic engine: the prompt's answer was not recorded")
+            false
+        }.also { asks.ask() }
+    }.await()
 
     override suspend fun changeCarbs(entry: CarbEntry, grams: Int) =
         logged({ engine.changeCarbs(entry, grams) }) { if (it.id == entry.id) it.copy(grams = grams.toDouble()) else it }

@@ -1,4 +1,6 @@
-"""The harmonic server's own code on the phone: every write that moves follow-up state.
+"""Since the app's Kotlin writes the store, only ``_routes`` runs in the app, for ``handover``.
+
+The harmonic server's own code on the phone: every write that moves follow-up state.
 
 The server's routes hold the follow-up rules: a snooze quotes the guidance it was
 drawn from and the card's state token, a Done records a Plan, ending a Trial

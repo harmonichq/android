@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.chaquo.python.PyException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -22,7 +21,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import timber.log.Timber
-import java.io.File
 import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.day.DayAnswer
 import java.time.LocalDate
@@ -37,18 +35,17 @@ import java.util.concurrent.ConcurrentHashMap
  * no turn and are not kept.
  *
  * A computation that takes a turn starts only while Harmonic is on screen. It then goes on to its
- * end, but for what Python does before Insights is worked out: that is stopped when Harmonic leaves, its call ends in
- * [EngineStopped], and its piece goes back to its turn.
+ * end. One that comes too late ends in [EngineStopped], and its piece goes back to its turn.
  */
 internal class Engine(context: Context) : OverviewEngine {
     private val app = context.applicationContext
-    private val analysis = Analysis({ StoreReads.open(app) }, KeptAnswers(File(app.cacheDir, "harmonic-answers")))
+    private val analysis = Analysis({ StoreReads.open(app) }, HarmonicData.keptAnswers(app), HarmonicData.finishedDays(app))
 
     /** One answer as a screen's own type, null when it holds none, and whether it is for the store as it is now. */
     class Answer<out T : Any>(val value: T?, val current: Boolean) {
         companion object {
             /**
-             * `harmonic_data`'s `{"answer": ..., "current": ...}`, its answer (an [A]) read by [read].
+             * [Analysis]'s `{"answer": ..., "current": ...}`, its answer (an [A]) read by [read].
              * It is unpacked once, in the background: the callers are on the screen's thread.
              * An older answer that cannot be read is none, so its caller goes on to work out a new one.
              */
@@ -75,13 +72,12 @@ internal class Engine(context: Context) : OverviewEngine {
 
     /** Everything Insights shows. */
     suspend fun insights(saved: Boolean) = Answer.of(if (saved) lastInsights() else newInsights(), InsightsJson::read)
-    private suspend fun lastInsights() = withContext(Dispatchers.IO) { ProcessorTime.beside { insightsNow(saved = true) } }
-    /** Python finds the changes to watch, and records them, before it is worked out. */
+    private suspend fun lastInsights() = withContext(Dispatchers.IO) { ProcessorTime.beside { analysis.insights(saved = true).toString() } }
+    /** The changes to watch are looked for, and saved, before it is worked out. */
     private suspend fun newInsights() = Turns.take(Turns.INSIGHTS) {
         HarmonicData.followChanges(app)
-        withContext(Dispatchers.IO) { onScreen { insightsNow(saved = false) } }
+        withContext(Dispatchers.IO) { onScreen { analysis.insights(saved = false).toString() } }
     }
-    private fun insightsNow(saved: Boolean) = analysis.insights(HarmonicData.insightsState(app), saved).toString()
     suspend fun outdateInsights() = withContext(Dispatchers.IO) { analysis.outdateInsights() }
 
     suspend fun dayFrame() = atOnce(EngineJson::frame) { analysis.dayFrame(LocalDateTime.now()) }
@@ -94,53 +90,20 @@ internal class Engine(context: Context) : OverviewEngine {
         withContext(Dispatchers.IO) { read(JSONObject(ProcessorTime.beside(work))) }
 
     companion object {
-        /** One of the engine's computations. [EngineStopped] when Harmonic is off screen, or leaves it before one of Python's ends. */
-        fun <T : Any> onScreen(compute: () -> T?): T = onScreenOrNull(compute)!!
-
-        fun <T : Any> onScreenOrNull(compute: () -> T?): T? {
+        /** One computation. [EngineStopped] when Harmonic is off screen. */
+        fun <T> onScreen(compute: () -> T): T {
             if (!Turns.shown) throw EngineStopped()
-            try {
-                return ProcessorTime.calculating(Turns::spent, compute)
-            } catch (e: PyException) {
-                // harmonic_data/stopping.py's Stopped, which HarmonicData.onScreen raises in it.
-                if (e.message.orEmpty().startsWith("Stopped")) throw EngineStopped()
-                throw e
-            }
-        }
-
-        private var checked = false
-
-        /** The engine, and how many times what the app changes in its answers (`harmonic_data/lows.py`), or keeps of them, has changed. */
-        private const val ANSWERS = "${BuildConfig.HARMONIC_ENGINE_REF} 2"
-
-        /**
-         * Answers saved by another engine version are deleted once per process, and again if that failed. The engine
-         * marks each saved answer with a hash of its own source files, but on the phone it
-         * reads them from the app's package, where it cannot hash them, so its mark does not
-         * change from one version to the next.
-         */
-        @Synchronized
-        fun forgetOtherEngines(app: Context) {
-            if (checked) return
-            val prefs = app.getSharedPreferences("harmonic-data", Context.MODE_PRIVATE)
-            if (prefs.getString("engineRef", null) == ANSWERS) {
-                checked = true
-                return
-            }
-            val saved = File(HarmonicData.storeFile(app).path + ".derived.sqlite")
-            listOf("", "-wal", "-shm").forEach { File(saved.path + it).delete() }
-            prefs.edit().putString("engineRef", ANSWERS).apply()
-            checked = true // only now: had it failed, the other engine's answers would be served as this one's
+            return ProcessorTime.calculating(Turns::spent, compute)
         }
     }
 }
 
-/** A computation did not run, or stopped partway, because Harmonic is off screen. */
+/** A computation did not run, because Harmonic is off screen. */
 internal class EngineStopped : Exception("Harmonic is off screen")
 
 /**
  * The engine computes one piece at a time, and only while Harmonic is on screen ([shown]): off
- * it nothing starts, a piece that was stopped waits for its turn again, and all of them go on
+ * it nothing starts, a piece that came too late waits for its turn again, and all of them go on
  * when Harmonic comes back. When one ends, the next is a waiting piece of the tab
  * on screen ([open]), if any, so the open tab goes first at the next piece boundary; among those
  * (or, with none, among all) the lowest turn goes first. The turns are by cost and need, measured
@@ -189,8 +152,8 @@ internal object Turns {
         }
 
     /**
-     * Runs [compute] as one [piece] in its turn. A piece stopped because
-     * Harmonic left the screen ([EngineStopped]) runs again in its turn once it is back.
+     * Runs [compute] as one [piece] in its turn. A piece that did not start because
+     * Harmonic left the screen ([EngineStopped]) runs in its turn once it is back.
      */
     suspend fun <T> take(piece: Piece, compute: suspend () -> T): T {
         val since = System.currentTimeMillis()

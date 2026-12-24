@@ -12,7 +12,6 @@ import java.io.InputStream
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
-import java.util.zip.GZIPInputStream
 
 /** One table or index: how it was made, and its rows. */
 internal class Table(val sql: String, val rows: MutableSet<List<Any?>>)
@@ -42,9 +41,9 @@ internal fun value(json: JsonElement): Any? = when {
     else -> json.asString
 }
 
-/** Each story of `feed_stories.py` in [file], with its number. */
-internal fun forEachStory(file: InputStream, run: (Int, JsonObject) -> Unit) {
-    GZIPInputStream(file).bufferedReader().useLines { lines ->
+/** Each story of `feed_stories.py` in its [lines], with its number. */
+internal fun forEachStory(lines: InputStream, run: (Int, JsonObject) -> Unit) {
+    lines.bufferedReader().useLines { lines ->
         lines.forEachIndexed { n, line ->
             val story = JsonParser.parseString(line).asJsonObject
             val records = story.getAsJsonArray("records")

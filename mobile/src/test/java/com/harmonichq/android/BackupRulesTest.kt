@@ -44,7 +44,7 @@ class BackupRulesTest {
     /** The history, with the records Day names boluses from, of Control-IQ's changes and of tuning rounds, the marks that say how far it was read, and the settings. */
     private val moves = with(HarmonicData.storeFile(context)) {
         listOf("", "-wal", "-shm", ".derived.sqlite", ".kept.sqlite", ".insights.json").map { File(path + it) }
-    } + listOf("", "-wal", "-shm", ".whole", ".damaged-1766000000000", ".damaged-1766000000000-wal").map { database(HistoryLogTable + it) } +
+    } + file("harmonic/before-kotlin.sqlite") + listOf("", "-wal", "-shm", ".whole", ".damaged-1766000000000", ".damaged-1766000000000-wal").map { database(HistoryLogTable + it) } +
         listOf(file("harmonic-bolus/requests.log"), SuggestionRecord.file(context), PreBolusRecord.file(context), ControlIqWatch.file(context), TuningRounds.file(context), CarbRiseTest.file(context), OvernightBasalRound.file(context), CarbRatioRound.file(context), OvernightCorrectionRound.file(context)) +
         listOf("harmonic-data", "harmonic-history", "harmonic-suggestions", "harmonic-prebolus", "harmonic-tuning", "WearX2", "PumpState").map(::preferences)
 

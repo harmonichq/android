@@ -13,7 +13,7 @@ Status: accepted, 2026-12-17. Amends `adr-11-engine-answers.md` points 2, 3 and 
 3. **The digest is taken before the computation**, so a write landing during it leaves the kept answer older, never newer.
 4. **Day shows what is kept the moment it asks** for a day or a month, beside whatever the engine is computing (`EngineDay.open`, `month`). Before this, the kept day was read only after the frame had been computed in its turn.
 5. **A kept answer that is current is not computed again.** Before Day opens a day, the latest day and its month are worked out at each ask (at start, and after each write while Harmonic is on screen), so the default view is current when Day opens.
-6. A new engine version deletes the kept file along with the derived-results file (`Engine.forgetOtherEngines`).
+6. A new engine version deletes the kept file along with the derived-results file (`Engine.forgetOtherEngines`). Since #230 Kotlin keeps the answers, each under a number that changes with the way it is worked out (`Analysis`).
 
 ## Why
 

@@ -34,5 +34,4 @@ The upload sends Tandem the pump's own records and the pump's own clock, unmoved
 ## Consequences
 
 - `pumpTimeSec` in a pump record now means the pump's time on the phone's clock, still as seconds since 2008 on the wall clock.
-- `compareWithWebsite` compares the phone's history unmoved, because the website's history is on the pump's own clock.
-- Moving the website's history into the store (`moveHistory`) writes it as Tandem Source gives it, on the pump's clock, like the rest of the store's history before this change.
+- The website's history was moved into the store as Tandem Source gives it, on the pump's clock, like the rest of the store's history before this change.

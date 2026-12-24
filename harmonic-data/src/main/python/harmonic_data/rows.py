@@ -2,7 +2,8 @@
 
 Python carries its own copy of SQLite, and Android has another. Two copies in one app do not see each
 other's locks, so a read through Android's while Python writes can find the file damaged, and a file one
-finds sound the other can lose rows from. The app therefore reads the live store through this copy alone.
+finds sound the other can lose rows from. The app therefore reads the live store through this copy alone
+until Python has handed the store over (``LiveStore.kt``), and through Android's from then on.
 This loads without the engine, so a read never waits for that.
 """
 

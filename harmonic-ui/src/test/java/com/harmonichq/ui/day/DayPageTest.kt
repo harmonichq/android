@@ -393,6 +393,29 @@ class DayPageTest {
         assertEquals(listOf(5.0, 15.0), link.logged())
     }
 
+    @Test fun aQuestionWhoseAnswerCouldNotBeSavedStaysAndSaysSo() {
+        val link = open(dayState(prompts = listOf(LOW_SAT, LOW_WED)))
+        link.writes = false
+        rule.onNodeWithText("Lows").performClick()
+        val no = rule.onNodeWithText("No").getBoundsInRoot()
+        for (answer in listOf("No", "False low", "Not sure")) {
+            rule.onNodeWithText(answer).performClick()
+            rule.onNodeWithText("Couldn't save").assertExists()
+            rule.onNodeWithText("1 of 2").assertExists()
+        }
+        assertEquals("nothing moves", no, rule.onNodeWithText("No").getBoundsInRoot())
+        rule.onNodeWithText("Yes").performClick()
+        rule.onNodeWithContentDescription("Carbs, grams").performTextInput("15")
+        rule.onNodeWithText("Next").performClick()
+        rule.onNodeWithText("Couldn't save").assertExists()
+        assertEquals(emptyList<Any>(), link.answers)
+        link.writes = true
+        rule.onNodeWithText("Next").performClick()
+        rule.onNodeWithText("2 of 2").assertExists()
+        rule.onNodeWithText("Couldn't save").assertDoesNotExist()
+        assertEquals(listOf(LOW_SAT to PromptAnswer.Carbs(15)), link.answers)
+    }
+
     @Test fun carbsOfABolusOrARoundDoNotOpen() {
         open(dayState(prompts = emptyList(), day = bunched()))
         for (row in listOf("13 g", CARB_RISE_TEST)) {

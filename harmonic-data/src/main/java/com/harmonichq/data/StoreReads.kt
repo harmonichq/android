@@ -2,6 +2,7 @@ package com.harmonichq.data
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import com.harmonichq.data.store.LiveStore
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,28 +14,19 @@ fun interface Rows {
 /** The store, open to read. */
 interface OpenStore : Rows, AutoCloseable
 
-/**
- * The app's own reads of the engine's live store ([HarmonicData.storeFile]). Every one goes through [read], and
- * so through the SQLite that Python writes the store with. Never open it with Android's: the two do not see each
- * other's locks, so a read beside a write can find a sound store damaged, and Android then deletes it (#230).
- */
+/** The app's own reads of the live history ([HarmonicData.storeFile]). Every one goes through [read], and so through [LiveStore], which knows which SQLite may open it. */
 object StoreReads {
-    /** Opens the store. A JVM test cannot load Python and puts its own here. */
-    @VisibleForTesting @Volatile var open: (Context) -> OpenStore = ::throughPython
+    /** Opens the store. A test that writes the store itself puts [onAndroid] here. */
+    @VisibleForTesting @Volatile var open: (Context) -> OpenStore = LiveStore::read
+
+    /** Opens the store with Android's SQLite, whether or not Python has handed it over. */
+    @VisibleForTesting fun onAndroid(context: Context): OpenStore = LiveStore.onAndroid(HarmonicData.storeFile(context))
 
     /**
      * Runs [read] on the store as it is at one moment. Throws when the store cannot be read or is not
-     * there. It takes milliseconds, and a fraction of a second beside an analysis. Call it off the main thread.
+     * there. It takes milliseconds. Call it off the main thread.
      */
     fun <T> read(context: Context, read: (Rows) -> T): T = open(context).use(read)
-
-    private fun throughPython(context: Context): OpenStore {
-        val store = HarmonicData.python(context).getModule("harmonic_data.rows").callAttr("Rows", HarmonicData.storeFile(context).path)
-        return object : OpenStore {
-            override fun rows(sql: String, args: List<String>) = decode(store.callAttr("rows", sql, encode(args)).toString())
-            override fun close() { store.callAttr("close") }
-        }
-    }
 
     /** [args] as `rows.py` takes them. */
     @VisibleForTesting fun encode(args: List<String>): String = JSONArray(args).toString()
@@ -53,4 +45,13 @@ object StoreReads {
             }
         }
     }
+}
+
+/** The store read through Python's SQLite (`harmonic_data/rows.py`), while the file is still Python's. */
+internal class PythonStore(context: Context, private val onClose: () -> Unit) : OpenStore {
+    private val store = HarmonicData.python(context).getModule("harmonic_data.rows").callAttr("Rows", HarmonicData.storeFile(context).path)
+
+    override fun rows(sql: String, args: List<String>) = StoreReads.decode(store.callAttr("rows", sql, StoreReads.encode(args)).toString())
+
+    override fun close() = try { store.callAttr("close"); Unit } finally { onClose() }
 }

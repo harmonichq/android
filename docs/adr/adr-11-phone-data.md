@@ -2,6 +2,8 @@
 
 2026-12-17. Issue #11 (A9). The engine already runs in the app through Chaquopy (issue #10, `docs/phone-engine.md`).
 
+Since the amendment of 2026-12-24, at the end, Kotlin writes the store, and the website's history can no longer be moved in.
+
 ## Decision
 
 The phone keeps Harmonic's data in the engine's own SQLite store, `files/harmonic/harmonic.sqlite`, and only the engine's own Python writes it: `Store.upsert_*` for pump history and Dexcom readings, `Store.upsert_carb_entry` for logged carbs. The module is `:harmonic-data` (`com.harmonichq.data.HarmonicData`). The screens that compute with the engine read `HarmonicData.storeFile`.
@@ -45,7 +47,6 @@ The phone reads the same values from the pump over Bluetooth (`PumpSettingsDetai
 
 - The app now carries Python and the engine: about 23 MB for arm64 (measured in `docs/phone-engine.md`). Python is packaged for arm64-v8a and x86_64 only, which covers the S22 and the Mac's emulators.
 - The build fetches the pinned engine from GitHub (`gradle/harmonic-engine.gradle`, shared with the engine test) and needs `git`.
-- `MoveHistoryActivity` is a one-time tool opened over adb, plain like the engine test's screen, not a designed Harmonic screen.
 
 ## Amendment 2026-12-17 (issue #57): one CGM line, and every record however late
 
@@ -98,3 +99,51 @@ Python carries its own copy of SQLite, and Android has another. Two copies in on
 - One read sees the store at one moment. Before, each of its queries saw the store as it was at that query.
 - A read that fails throws, and its callers treat it as they did a store that could not be read. A suggestion's read that takes over ten seconds counts as failed too: no suggestion.
 - Turned down: keeping Android's SQLite with a handler that does not delete, which saves the file and not the app from the crash; and one lock around both, which would hold a suggestion for as long as an analysis runs.
+
+## Amendment 2026-12-24 (issue #230): Kotlin writes the store
+
+The decision above had the engine's Python write the store, so that its rules had one copy. The analysis is Kotlin's now, and Python is on its way out (`docs/design/native-engine.md`), so the rules move with it. `StoreWriter` writes every row, checked row by row against Python (section 6 there). The file, its tables and its version stay as they are, so the previous build can still open it.
+
+- **One copy of SQLite at a time.** `LiveStore` is the only place that opens the live store. It is Python's until Python hands it over, and Android's from then on. Reads that are open through Python are waited for as it changes hands. This replaces the amendment above.
+- **The hand-over** happens at the first write after the update. Python brings the store up to date, copies it to `files/harmonic/before-kotlin.sqlite` and checks the copy. Until that has worked Kotlin writes nothing, the app reads through Python as before, and each write tries again. So a full disk holds up new readings, boluses and logged carbs, and loses none of what the pump and the phone keep.
+- **A mark** in the `harmonic-data` preferences says that it is done. The preferences go to a new phone with the store, so the two agree there. A phone with no history yet has no hand-over.
+- **If the hand-over keeps failing**, the log says so each time (`Python could not hand the history over`). It says when it worked too (`Python handed the history over`), with the size of the copy. Now, bolusing and the pump work as before. Suggested boluses stop, as they do whenever new pump history cannot be stored. Logging carbs says that it failed. An answer to Day's question, and Snooze, Restore, Done and End Trial in Insights, say "Couldn't save", and what was tapped stays as it was. Day, Overview and Insights stay at the last data stored. Once it works, everything the pump and the phone recorded meanwhile is stored. Only the hourly copies of the pump's settings from that time are missing.
+- **The copy is only for a damaged file.** Putting it back loses the carbs, answers and decisions entered since, and the copies of the pump's settings. The pump's history and the readings that the phone still holds are stored again. The app does not do it by itself. The steps are below.
+- **The website's history can no longer be moved in.** `MoveHistoryActivity`, `moveHistory` and `compareWithWebsite` are gone, and ControlX2's fetcher no longer reaches back to the export's newest record. An older build can still do it.
+
+**Putting the copy back.** Tried on 2026-12-24 on an Android 14 emulator, with a made-up history that Kotlin had written to. It needs a debug build on the phone and the phone on `adb`. Use `adb -s <serial>` where more than one device is there.
+
+**Never uninstall the app for this.** That deletes the history and the copy, and there is no backup. The debug build must be signed with the same key as the app on the phone, and goes over it with `adb install -r`. If Android refuses it (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), stop: the build has another key.
+
+Each step is one command:
+
+1. Stop the app, so that nothing has the file open. It stays stopped until it is opened again.
+```bash
+adb shell am force-stop com.harmonichq.android
+```
+2. Check that the copy is there.
+```bash
+adb shell run-as com.harmonichq.android ls -l files/harmonic
+```
+3. Keep the damaged history beside it. `-wal` holds its last writes, and may not be there.
+```bash
+adb shell "run-as com.harmonichq.android sh -c 'cd files/harmonic && for e in \"\" -wal -shm; do [ -e harmonic.sqlite\$e ] && mv harmonic.sqlite\$e damaged.sqlite\$e; done; ls'"
+```
+4. Put the copy in its place. The copy itself stays.
+```bash
+adb shell run-as com.harmonichq.android cp files/harmonic/before-kotlin.sqlite files/harmonic/harmonic.sqlite
+```
+5. Take out the marks of what was stored, so that the pump's history, the readings since and the pump's settings go in again, and the kept answers, which can be of the damaged history.
+```bash
+adb shell "run-as com.harmonichq.android sh -c 'rm -rf cache/harmonic-answers shared_prefs/harmonic-glucose-mark.xml && sed -i -e /pumpAddedThroughMs/d -e /settingsCapturedAtMs/d -e /settingsChangeSeq/d shared_prefs/harmonic-data.xml'"
+```
+6. Clear the log, then open the app, with the pump connected.
+```bash
+adb logcat -c
+```
+7. Do not act on a suggestion until this prints a line: the copy can have older pump settings than the pump.
+```bash
+adb logcat -d | grep "HarmonicData: pump settings,"
+```
+
+- Turned down: a hand-over as the app starts, which would hold up its first screen for as long as Python takes; and reading through Python for good, which would keep Python in the app.

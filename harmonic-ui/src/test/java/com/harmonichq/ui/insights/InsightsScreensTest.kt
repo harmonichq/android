@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollToNodeAction
@@ -140,6 +141,103 @@ class InsightsScreensTest {
         rule.onNodeWithContentDescription("Back").performClick()
         rule.onNodeWithText("Changes").performScrollTo().assertExists()
         rule.onNodeWithText("Better").assertExists()
+    }
+
+    @Test
+    fun aSnoozeThatCouldNotBeSavedIsNotShownAndItsCardIsWhereItWas() {
+        val link = FakeInsights(Made.withLists)
+        open(link)
+        to("Highs after treating lows")
+        val was = rule.onNodeWithText("Highs after treating lows").getBoundsInRoot()
+        link.saves = false
+        repeat(2) {
+            rule.onNodeWithText("Highs after treating lows").performTouchInput { swipeLeft() }
+            rule.waitForIdle()
+            rule.onNodeWithText("Couldn't save").assertExists()
+            rule.onNodeWithText("Snoozed until", substring = true).assertDoesNotExist()
+            assertEquals("it slides back", was, rule.onNodeWithText("Highs after treating lows").getBoundsInRoot())
+        }
+        link.saves = true
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Highs after treating lows").performTouchInput { swipeLeft() }
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Snoozed until", substring = true).assertExists()
+        rule.onNodeWithText("Couldn't save").assertDoesNotExist()
+        // The pattern is not on the page now: the bar says that its Undo was not saved, and has it still.
+        link.saves = false
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals("restore", link.writes.last().substringBefore(" "))
+        rule.onNodeWithText("Couldn't save").assertExists()
+        link.saves = true
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Undo").assertDoesNotExist()
+        rule.onNodeWithText("Couldn't save").assertDoesNotExist()
+        assertEquals(was, rule.onNodeWithText("Highs after treating lows").getBoundsInRoot())
+    }
+
+    @Test
+    fun snoozesThatFailAfterAWhileEachSaySoAndNoneComesBackSwiped() {
+        val link = FakeInsights(Made.withLists).also { it.saves = false; it.slow = true }
+        open(link)
+        val names = listOf("Highs after treating lows", "Lows after correcting highs")
+        to(names.last())
+        val was = names.map { rule.onNodeWithText(it).getBoundsInRoot() }
+        for (name in names) {
+            rule.onNodeWithText(name).performTouchInput { swipeLeft() }
+            rule.waitForIdle()
+            rule.onNodeWithText(name).assertDoesNotExist()
+        }
+        rule.runOnIdle { link.settle() }
+        rule.onAllNodesWithText("Couldn't save").assertCountEquals(2)
+        rule.runOnIdle { link.refresh() }
+        rule.onNodeWithText("Couldn't save").assertDoesNotExist()
+        rule.waitForIdle()
+        assertEquals("none is swiped", was, names.map { rule.onNodeWithText(it).getBoundsInRoot() })
+    }
+
+    @Test
+    fun anUndoThatTakesLongToFailSaysSoInTheBar() {
+        val link = FakeInsights(Made.withLists)
+        open(link)
+        to("Highs after treating lows")
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("Highs after treating lows").performTouchInput { swipeLeft() }
+        rule.mainClock.advanceTimeBy(1_000)
+        link.saves = false
+        link.slow = true
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(20_000)
+        rule.runOnUiThread { link.settle() }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNodeWithText("Couldn't save").assertExists()
+        rule.mainClock.advanceTimeBy(7_000)
+        rule.onNodeWithText("Undo").assertDoesNotExist()
+    }
+
+    @Test
+    fun aRestoreOrAnEndThatCouldNotBeSavedSaysSoWhereItWasTapped() {
+        val link = FakeInsights(Made.withLists)
+        open(link)
+        link.saves = false
+        to("Snoozed")
+        rule.onNodeWithText("Snoozed").performClick()
+        rule.onNodeWithText("Couldn't save").assertDoesNotExist()
+        rule.onAllNodesWithText("Restore")[0].performClick()
+        rule.onNodeWithText("Couldn't save").assertExists()
+        rule.onAllNodesWithText("Restore")[0].assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("Couldn't save").assertDoesNotExist()
+        link.answers = Made.matured
+        toChange()
+        rule.onNodeWithText("End Trial").performScrollTo().performClick()
+        rule.onNodeWithText("Couldn't save").assertExists()
+        rule.onNodeWithText("End Trial").assertExists()
     }
 
     @Test

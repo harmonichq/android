@@ -11,8 +11,7 @@ import java.time.ZoneOffset
  * Writes the pump's events, its settings, the phone's glucose, logged carbs, his answers to Day's questions, his decisions and the watched changes into the history, row for row as the
  * app's Python does (`harmonic_data/feed.py` and `server.py` over the engine's `Store`; docs/design/native-engine.md, pieces 19 and 20).
  *
- * **Nothing in the app uses it yet.** Python writes the history until every writer moves in one switch. Until then, open
- * this only on a copy.
+ * The app opens it on the live history only through [LiveStore].
  *
  * Each write is one transaction. It writes only rows that differ from the stored ones, so the same events again change nothing.
  */
@@ -108,7 +107,7 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         var entry = 0L
         store.write {
             entry = CarbLog(store).add(t, grams, text(now), note = note)
-            store.advanceRevision()
+            counted(1)
             1 + moments(zones) { it.record(LivedMoments.CARB, entry, moment) }
         }
         return entry
@@ -124,7 +123,7 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         if (new > 0) {
             val lived = LivedMoments(store, zones)
             for ((entry, moment) in moments) lived.record(LivedMoments.CARB, entry, moment)
-            store.advanceRevision()
+            counted(new)
         }
         new
     }.rows
@@ -147,7 +146,7 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
             val log = CarbLog(store)
             val cleared = log.clear(detector, seconds(t)).also(::counted)
             log.answer(detector, t, answer, grams, text(now))
-            store.advanceRevision()
+            counted(1)
             cleared + 1
         }
     }
@@ -198,8 +197,11 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
 
     private fun text(now: LocalDateTime) = wall(now.toEpochSecond(ZoneOffset.UTC))
 
+    /** Counts a write of carbs or answers, which count from when they are entered. */
     private fun counted(changed: Int) {
-        if (changed > 0) store.advanceRevision()
+        if (changed == 0) return
+        store.advanceRevision()
+        store.past = true
     }
 
     private fun put(table: String, rows: List<Map<String, Any?>>, key: String = "seq_num"): Int =
@@ -213,8 +215,11 @@ internal class StoreWriter private constructor(private val store: StoreFile) : A
         LivedMoments(store, zones).also(keep).changed.also { if (it > 0) store.advanceRevision() }
 
     companion object {
-        /** Opens the history in [file], or makes an empty one. It throws where it cannot write the file it finds, and leaves what is in it. */
-        fun open(file: File): StoreWriter = StoreWriter(StoreFile.open(file))
+        /**
+         * Opens the history in [file], or makes an empty one. It throws where it cannot write the file it finds, and leaves what is in it.
+         * [written] is told of each write that changed the recorded data, once it is in the file.
+         */
+        fun open(file: File, written: (StoreFile.Change) -> Unit = {}): StoreWriter = StoreWriter(StoreFile.open(file, written))
 
         /** The kind the phone's readings are stored as, Dexcom's or the pump's own as they arrived. Those of the pump's history are "EGV". */
         private const val PHONE = "Dexcom"

@@ -152,7 +152,7 @@ class AdvisorHistoryTest {
         keep(basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
         fun reads(then: () -> Unit) {
             StoreReads.open = { context ->
-                val open = StoreOnAndroid.open(context)
+                val open = StoreReads.onAndroid(context)
                 object : OpenStore by open {
                     override fun close() = open.close().also { then() }
                 }

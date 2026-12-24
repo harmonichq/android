@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
@@ -60,7 +61,7 @@ class EngineDayTest {
             reading.await()
             return value()
         }
-        override suspend fun answer(prompt: Prompt, answer: PromptAnswer) {}
+        override suspend fun answer(prompt: Prompt, answer: PromptAnswer) { writing.await(); wrote += answer.wire }
         val wrote = mutableListOf<String>()
         /** Lets a write to the carb log finish; completed exceptionally, it fails. */
         val writing = CompletableDeferred<Unit>()
@@ -69,6 +70,16 @@ class EngineDayTest {
     }
 
     private fun day(engine: Fake) = EngineDay(engine, { latest }, scope)
+
+    @Test fun anAnswerThatCouldNotBeSavedSaysSo() = runBlocking {
+        val prompt = Prompt(Prompt.LOW, latest.atTime(3, 0), 60.0, latest.atTime(3, 0), "", null, 0.0, emptyList(), null)
+        for (saves in listOf(true, false)) {
+            val engine = Fake()
+            if (saves) engine.writing.complete(Unit) else engine.writing.completeExceptionally(IllegalStateException("disk full"))
+            assertEquals(saves, day(engine).answer(prompt, PromptAnswer.No))
+            assertEquals(if (saves) listOf("no") else emptyList(), engine.wrote)
+        }
+    }
 
     @Test fun beforeDayOpensTheLatestDayAndItsMonthAreRead() {
         val engine = Fake()

@@ -143,6 +143,19 @@ class DayPictureTests {
         rule.onNodeWithText("Lows").performClick()
         rule.onNodeWithText("No").performClick()
     }
+    /** An answer that could not be saved: the question stays, with what he typed. */
+    @Test fun lows_notSaved() = day(dayState(prompts = listOf(LOW_SAT, LOW_WED))) {
+        it.writes = false
+        rule.onNodeWithText("Lows").performClick()
+        rule.onNodeWithText("No").performClick()
+    }
+    @Test fun lows_carbsNotSaved() = day(dayState(prompts = listOf(LOW_SAT, LOW_WED))) {
+        it.writes = false
+        rule.onNodeWithText("Lows").performClick()
+        rule.onNodeWithText("Yes").performClick()
+        rule.onNodeWithContentDescription("Carbs, grams").performTextInput("15")
+        rule.onNodeWithText("Next").performClick()
+    }
     /** A rise: no False low. */
     @Test fun rises_question() = day(dayState(prompts = listOf(LOW_SAT, RISE_THU))) { rule.onNodeWithText("Rises").performClick() }
 

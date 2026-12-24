@@ -137,6 +137,26 @@ class InsightsPictureTests {
         rule.mainClock.advanceTimeBy(1_000)
     }
 
+    /** What could not be saved: the card as it was, and the words under it. */
+    @Test fun insights_patternNotSaved() = insights(Made.withLists, saves = false) {
+        end()
+        rule.onNodeWithText("Highs after treating lows").performTouchInput { swipeLeft() }
+    }
+    @Test fun insights_undoNotSaved() = insights(Made.withLists) { link ->
+        end()
+        rule.onNodeWithText("Highs after treating lows").performTouchInput { swipeLeft() }
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(1_000)
+        link.saves = false
+        rule.onNodeWithText("Undo").performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(1_000)
+    }
+    @Test fun insights_restoreNotSaved() = insights(Made.withLists, saves = false) { end(); rule.onNodeWithText("Snoozed").performClick(); rule.onNodeWithText("Restore").performClick() }
+    @Test fun insights_doneNotSaved() = setting("Basal", Made.settingFirst, Made.rounds(), saves = false) { rule.onNodeWithText("Done").performScrollTo().performClick() }
+    @Test fun insights_showNotSaved() = setting("Carb ratio", Made.daySnoozed, Made.dayRounds, saves = false) { rule.onNodeWithText("Show").performScrollTo().performClick() }
+    @Test fun insights_endNotSaved() = insights(Made.matured, watched = true, saves = false) { rule.onNodeWithText("End Trial").performScrollTo().performClick() }
+
     /** To the list's end. */
     private fun end(last: String = "Snoozed") = rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(last))
 
@@ -145,10 +165,10 @@ class InsightsPictureTests {
     private fun tuning(answers: InsightsAnswers?, state: TuningState, then: () -> Unit = {}) = insights(answers, tuning = state) { toTuning(); then() }
 
     /** The app as it is wired, on [name]'s page. */
-    private fun setting(name: String, answers: InsightsAnswers?, state: TuningState, updating: Boolean = false, onNow: Boolean = false, then: () -> Unit = {}) {
+    private fun setting(name: String, answers: InsightsAnswers?, state: TuningState, updating: Boolean = false, onNow: Boolean = false, saves: Boolean = true, then: () -> Unit = {}) {
         rule.setContent {
             HarmonicApp(
-                insights = FakeInsights(answers).also { it.updating = updating }, tuning = FakeTuning(state.copy(lastTests = Made.lastTests + listOfNotNull(state.sources.firstOrNull { it.name == "Carb-rise tests" }?.readings?.last()?.let { Setting.CorrectionFactor to LastTest(it.at!!.toLocalDate(), it.value) }))), overnight = FakeOvernight(), askAtBedtime = true,
+                insights = FakeInsights(answers).also { it.updating = updating; it.saves = saves }, tuning = FakeTuning(state.copy(lastTests = Made.lastTests + listOfNotNull(state.sources.firstOrNull { it.name == "Carb-rise tests" }?.readings?.last()?.let { Setting.CorrectionFactor to LastTest(it.at!!.toLocalDate(), it.value) }))), overnight = FakeOvernight(), askAtBedtime = true,
                 carbRatio = FakeCarbRatio(if (onNow) CarbRatioState(round = ratioOn()) else CarbRatioState(check = StartCheck(0.0, null))), carbRiseTest = RoundStart(true) {}, startsCarbRatio = true, correction = FakeCorrection(),
             )
         }
@@ -160,16 +180,17 @@ class InsightsPictureTests {
     private fun choose(stretch: Int) = rule.onNodeWithContentDescription("Time of day").performSemanticsAction(SemanticsActions.SetProgress) { it(stretch.toFloat()) }
 
     private fun insights(
-        answers: InsightsAnswers?, watched: Boolean = false, updating: Boolean = false, tuning: TuningState = Made.rounds(), then: () -> Unit = {},
+        answers: InsightsAnswers?, watched: Boolean = false, updating: Boolean = false, tuning: TuningState = Made.rounds(), saves: Boolean = true, then: (FakeInsights) -> Unit = {},
     ) {
+        val link = FakeInsights(answers).also { it.updating = updating; it.saves = saves }
         rule.setContent {
-            HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), insights = FakeInsights(answers).also { it.updating = updating }, tuning = FakeTuning(tuning))
+            HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), insights = link, tuning = FakeTuning(tuning))
         }
         rule.onNodeWithContentDescription("Insights").performClick()
         if (watched) toTuning()
         if (watched) rule.onNodeWithText("Basal").performClick()
         if (watched) rule.onNodeWithContentDescription("Watched change").performScrollTo().performClick()
-        then()
+        then(link)
         take()
     }
 

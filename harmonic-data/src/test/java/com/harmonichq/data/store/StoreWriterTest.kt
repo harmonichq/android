@@ -4,11 +4,14 @@ import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.gson.JsonObject
 import com.harmonichq.analysis.insights.insights
+import com.harmonichq.data.FinishedDays
+import com.harmonichq.data.KeptAnswers
 import com.harmonichq.suggestions.CarbsRequired
 import com.harmonichq.suggestions.ForecastSuggestion
 import com.harmonichq.suggestions.SuggestionHistory
 import com.harmonichq.suggestions.SuggestionLimits
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -20,6 +23,7 @@ import java.io.File
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.util.zip.GZIPInputStream
 
 /**
  * Kotlin's writer beside the app's Python, by what Python wrote (`feed_stories.py`): after each call every table must be the same,
@@ -49,6 +53,30 @@ class StoreWriterTest {
         }
         for (name in listOf("record_pump_history", "record_glucose", "record_settings", "fill_boluses", "repair_boluses", "forget_glucose",
             "log_carbs", "log_watch_carbs", "change_carbs", "take_out_carbs", "answer_prompt", "look")) assertTrue("$name wrote $calls", (calls[name] ?: 0) >= 5)
+    }
+
+    @Test
+    fun `Insights is worked out again after the writes that Python worked it out again after`() {
+        var (same, moved) = 0 to 0
+        val more = ArrayList<String>()
+        forEachStory { n, story ->
+            val file = store(n, story)
+            val finished = FinishedDays(KeptAnswers(File(folder.root, "kept-$n")))
+            fun state() = StoreFile.open(file).use { finished.state(it.rows) }
+            var last: Pair<String, String>? = null
+            story.steps.forEachIndexed { i, step ->
+                StoreWriter.open(file, finished::wrote).use { it.call(step) }
+                val now = step["state"].asString to state()
+                last?.let {
+                    if (now.first != it.first) assertNotEquals("story $n, step $i, ${step.name}: ${now.second}", it.second, now.second)
+                    else if (now.second != it.second) more += "story $n, step $i, ${step.name}: ${it.second} to ${now.second}"
+                    if (now.first == it.first) same++ else moved++
+                }
+                last = now
+            }
+        }
+        // It may be worked out once too often, where a write of an earlier day changes nothing that counts, but not often.
+        assertTrue("$same the same, $moved moved, ${more.size} too often:\n${more.joinToString("\n")}", same > 1000 && moved > 1000 && more.size < 50)
     }
 
     @Test
@@ -173,7 +201,7 @@ class StoreWriterTest {
 
     private val stories = File(System.getProperty("harmonic.feedStories")!!)
 
-    private fun forEachStory(run: (Int, JsonObject) -> Unit) = forEachStory(File(stories, "stories.jsonl.gz").inputStream(), run)
+    private fun forEachStory(run: (Int, JsonObject) -> Unit) = forEachStory(GZIPInputStream(File(stories, "stories.jsonl.gz").inputStream()), run)
 
     private fun store(n: Int, story: JsonObject) = File(folder.root, "$n.sqlite").also { makeStore(it, story) }
 }

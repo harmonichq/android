@@ -26,8 +26,8 @@ import java.util.IdentityHashMap
  * The website's engine reads Tandem Source events through tconnectsync, by class
  * name and raw field (`LidBasalDelivery.commandedRate`, ...). The phone has the same
  * events from the pump over Bluetooth, parsed by pumpX2 under other names. This only
- * renames each event and field to tconnectsync's; the engine's own Python turns
- * them into store rows (`harmonic_data.feed`).
+ * renames each event and field to tconnectsync's; `PumpRows` turns
+ * them into store rows.
  *
  * The two parsers read the same 26-byte record in two layouts: Tandem Source keeps
  * each 4-byte word from byte 10 on in reverse order, so tconnectsync's big-endian

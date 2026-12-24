@@ -9,12 +9,12 @@ package com.harmonichq.ui.insights
  * null only before the first answers arrive; while new ones are worked out the last ones stay,
  * so the screen never goes blank or waits behind a spinner.
  *
- * Each write is the engine's own: snooze and restore are its guidance preferences
- * (`PUT` and `DELETE /api/guidance/preferences/{subject}`), [done] records that the suggestion was
- * programmed into the pump (`POST /api/plan/apply`) and changes nothing on the pump itself,
- * [endTrial] ends the watched Trial (`POST /api/verify/trials/{id}/finish`). An implementation
+ * Each write goes into the history: [snooze] and [restore] a suggestion, [done] records that it was
+ * programmed into the pump and changes nothing on the pump itself,
+ * [endTrial] ends the watched Trial. An implementation
  * shows each write in [answers] the moment it is made, as the engine will leave them (a snooze
  * sets the candidate aside, unqueued, decided now), then draws what the engine serves next.
+ * A write that failed is out of [answers] again, and [unsaved] has it.
  */
 interface InsightsLink {
     val answers: InsightsAnswers?
@@ -25,6 +25,12 @@ interface InsightsLink {
      */
     val updating: Boolean get() = false
 
+    /** The suggestions and the changes, by subject, whose last write could not be saved, until Insights is opened again. */
+    val unsaved: Map<String, Unsaved> get() = emptyMap()
+
+    /** A write shown in [answers] is not saved yet. */
+    val isSaving: Boolean get() = false
+
     /** Insights is on screen: read the answers again. The last ones stay until new ones land. */
     fun refresh()
 
@@ -32,6 +38,9 @@ interface InsightsLink {
     fun restore(subject: String)
     fun done(subject: String)
     fun endTrial(trialId: String)
+
+    /** A write that could not be saved. Each is its own. */
+    class Unsaved
 
     /** No engine: no answers, and every write goes nowhere. */
     object None : InsightsLink {

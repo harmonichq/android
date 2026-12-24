@@ -1,11 +1,10 @@
 package com.harmonichq.data
 
 import android.content.Context
+import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.chaquo.python.PyObject
-import com.chaquo.python.Python
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseReading
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -23,19 +22,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
-import org.robolectric.util.ReflectionHelpers
-import org.robolectric.util.ReflectionHelpers.ClassParameter
 import java.time.LocalDateTime
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
- * What one pass of [HarmonicData.start] hands the engine while the pump is away. The engine's
- * Python cannot load here, so a stand-in notes each call. Every value is made up.
+ * What one pass of [HarmonicData.start] writes to the store while the pump is away. The app makes the store itself, and
+ * triggers in it note each write, or make one fail. Every value is made up.
  */
 @RunWith(AndroidJUnit4::class)
-@Config(sdk = [35], instrumentedPackages = ["com.chaquo.python"], shadows = [HarmonicDataSyncTest.FakePython::class, HarmonicDataSyncTest.FakePyObject::class])
+@Config(sdk = [35])
 class HarmonicDataSyncTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val db = Room.inMemoryDatabaseBuilder(context, HistoryLogDatabase::class.java).allowMainThreadQueries().build()
@@ -43,15 +37,29 @@ class HarmonicDataSyncTest {
 
     @Before
     fun setUp() {
-        calls.clear()
-        handed.clear()
-        failing = null
-        changed = 1
         prefs().edit().clear().putBoolean("dexcomApart", true).commit()
         markPrefs().edit().clear().commit()
         // The process's readings: an earlier test's would drop this test's as repeats of the same reading.
         Glucose::class.java.getDeclaredField("store").apply { isAccessible = true }.set(null, null)
+        store()
     }
+
+    /** The store, made by the app's first write, noting in `written` each table a row goes into. */
+    private fun store() = runBlocking {
+        HarmonicData.storeFile(context).parentFile!!.listFiles()!!.forEach { it.delete() }
+        HarmonicData.takeOutCarbs(context, HarmonicData.logCarbs(context, 0, 1.0))
+        sql("create table written (name text)")
+        for (table in listOf(BASAL, GLUCOSE, SETTINGS_ROWS)) sql("create trigger note_$table after insert on $table begin insert into written values ('$table'); end")
+    }
+
+    private fun <T> open(work: (SQLiteDatabase) -> T): T = SQLiteDatabase.openDatabase(HarmonicData.storeFile(context).path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING).use(work)
+    private fun sql(sql: String) = open { it.execSQL(sql) }
+    private fun rows(sql: String): List<String> = open { db -> db.rawQuery(sql, null).use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } } }
+
+    /** The tables that rows went into, in order. */
+    private fun written() = rows("select name from written")
+    private fun readings() = rows("select cast(bg as integer) from $GLUCOSE order by t")
+    private fun failing(table: String) = sql("create trigger failing before insert on $table begin select raise(abort, 'made-up failure'); end")
 
     @After
     fun tearDown() {
@@ -71,17 +79,17 @@ class HarmonicDataSyncTest {
         repo.insert(HistoryLogItem(1, PUMP, 279, ByteArray(26).also { it[0] = 23; it[1] = 1 }, 596_966_400L, LocalDateTime.now()))
     }
 
-    private fun waitFor(call: String) {
-        val until = System.currentTimeMillis() + 5_000
-        while (call !in calls && System.currentTimeMillis() < until) Thread.sleep(20)
-        assertTrue("$call not among $calls", call in calls)
+    private fun waitFor(table: String) {
+        val until = System.currentTimeMillis() + 10_000
+        while (table !in written() && System.currentTimeMillis() < until) Thread.sleep(50)
+        assertTrue("$table not among ${written()}", table in written())
     }
 
     @Test
     fun glucoseIsSavedWhenThePumpsSettingsCannotBeRead() {
         aReading()
         HarmonicData.start(context, repo, readSettings = { error("pump not connected") }) { PUMP }
-        waitFor("record_glucose")
+        waitFor(GLUCOSE)
     }
 
     /** A read waits a minute for the pump to come back before it gives up. */
@@ -89,26 +97,26 @@ class HarmonicDataSyncTest {
     fun glucoseDoesNotWaitForThePumpToComeBack() {
         aReading()
         HarmonicData.start(context, repo, readSettings = { awaitCancellation() }) { PUMP }
-        waitFor("record_glucose")
+        waitFor(GLUCOSE)
     }
 
     @Test
     fun glucoseAndSettingsAreSavedWhenPumpHistoryCannotBe() {
         aReading()
         aPumpRecord()
-        failing = "record_pump_history"
-        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
-        waitFor("record_settings")
-        waitFor("record_glucose")
+        failing(BASAL)
+        HarmonicData.start(context, repo, readSettings = { SETTINGS }) { PUMP }
+        waitFor(SETTINGS_ROWS)
+        waitFor(GLUCOSE)
     }
 
     @Test
     fun settingsAreSavedWhenGlucoseCannotBe() {
         aReading()
-        failing = "record_glucose"
-        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
-        waitFor("record_settings")
-        waitFor("record_glucose")
+        failing(GLUCOSE)
+        HarmonicData.start(context, repo, readSettings = { SETTINGS }) { PUMP }
+        waitFor(SETTINGS_ROWS)
+        assertEquals(emptyList<String>(), readings())
     }
 
     /** The pump's readings go first, so the phone's copy of one is left out, not written and then deleted. */
@@ -116,24 +124,23 @@ class HarmonicDataSyncTest {
     fun pumpHistoryIsWrittenBeforeGlucose() {
         aReading()
         aPumpRecord()
-        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
-        waitFor("record_glucose")
-        assertEquals("record_pump_history", calls.first())
+        HarmonicData.start(context, repo, readSettings = { SETTINGS }) { PUMP }
+        waitFor(GLUCOSE)
+        assertEquals(listOf(BASAL, GLUCOSE), written().take(2))
     }
 
-    /** ADR 152: a pass that brings nothing new gives the engine nothing to calculate again. */
+    /** ADR 152: a pass that brings nothing new gives the screens nothing to work out again. */
     @Test
     fun aPassThatBringsNothingNewCausesNoWork() {
         aReading()
         aPumpRecord()
-        changed = 0
+        sync()
         val before = HarmonicData.writes.value
-        val asked = CompletableDeferred<Unit>()
-        HarmonicData.start(context, repo, readSettings = { asked.complete(Unit); error("pump not connected") }) { PUMP }
-        runBlocking { asked.await() }
-        waitFor("record_glucose")
-        HarmonicData.stop()
+        markPrefs().edit().clear().commit()
+        prefs().edit().remove("pumpAddedThroughMs").commit()
+        sync()
         assertEquals(before, HarmonicData.writes.value)
+        assertEquals(listOf(BASAL, GLUCOSE), written())
     }
 
     /** The sensor sends the readings of an hour out of reach after its newest one went in (#194). */
@@ -141,57 +148,56 @@ class HarmonicDataSyncTest {
     fun aReadingThatArrivesLateIsHandedOver() {
         val now = System.currentTimeMillis()
         Glucose.fromPump(context, listOf(GlucoseReading(now, 120, null)))
-        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
-        waitFor("record_glucose")
+        HarmonicData.start(context, repo, readSettings = { SETTINGS }) { PUMP }
+        waitFor(GLUCOSE)
         HarmonicData.stop()
-        calls.clear()
-        handed.clear()
+        sql("delete from written")
         Glucose.fromPump(context, listOf(GlucoseReading(now - 60 * 60_000, 97, null)))
-        HarmonicData.start(context, repo, readSettings = { "{}" }) { PUMP }
-        waitFor("record_glucose")
-        assertTrue("97 not in $handed", handed.any { "\"mgdl\":97" in it })
+        HarmonicData.start(context, repo, readSettings = { SETTINGS }) { PUMP }
+        waitFor(GLUCOSE)
+        assertEquals(listOf("97", "120"), readings())
     }
 
-    /** Each reading goes with its moment, and the phone's offset from UTC now, for Day (#181). */
+    /** Each reading is stored with its moment, and the phone's offset from UTC now, for Day (#181). */
     @Test
     fun aReadingIsHandedOverWithItsMomentAndTheZone() {
         val now = System.currentTimeMillis()
         Glucose.fromPump(context, listOf(GlucoseReading(now, 120, null)))
         sync()
-        assertTrue("$handed", "\"moment\":${now / 1000}" in handed.single())
+        assertEquals(listOf("${now / 1000}"), rows("select moment from lived_readings"))
         val offset = java.time.ZoneId.systemDefault().rules.getOffset(java.time.Instant.now()).totalSeconds
-        assertTrue("$zones", zones!!.endsWith(",$offset]]"))
+        assertEquals("$offset", rows("select offset from lived_zones order by since").last())
     }
 
     /** One sync, through to its last part: the settings, which are asked for after glucose is done. */
     private fun sync() {
         val asked = CompletableDeferred<Unit>()
         HarmonicData.start(context, repo, readSettings = { asked.complete(Unit); error("pump not connected") }) { PUMP }
-        runBlocking { withTimeout(5_000) { asked.await() } }
+        runBlocking { withTimeout(10_000) { asked.await() } }
         HarmonicData.stop()
     }
 
     @Test
-    fun aSyncWithNoNewReadingDoesNotCallTheEngineForGlucose() {
+    fun aReadingThatWasHandedOverIsNotHandedOverAgain() {
         aReading()
         sync()
-        assertTrue("$calls", "record_glucose" in calls)
-        calls.clear()
+        assertEquals(listOf("120"), readings())
+        sql("delete from $GLUCOSE")
         val before = HarmonicData.writes.value
         sync()
-        assertTrue("$calls", "record_glucose" !in calls)
+        assertEquals(emptyList<String>(), readings())
         assertEquals(before, HarmonicData.writes.value)
     }
 
     @Test
     fun aFailedWriteHandsTheSameReadingsOverAgain() {
         aReading()
-        failing = "record_glucose"
+        failing(GLUCOSE)
         sync()
-        failing = null
+        assertEquals(emptyList<String>(), readings())
+        sql("drop trigger failing")
         sync()
-        assertEquals(2, handed.size)
-        assertEquals(handed[0], handed[1])
+        assertEquals(listOf("120"), readings())
     }
 
     /** Before #194 a sync kept the time of the newest reading it handed over, and none older followed. */
@@ -201,7 +207,7 @@ class HarmonicDataSyncTest {
         prefs().edit().putLong("glucoseSyncedThroughMs", now).commit()
         Glucose.fromPump(context, listOf(GlucoseReading(now - 20 * 60 * 60_000, 83, null), GlucoseReading(now, 120, null)))
         sync()
-        assertTrue("$handed", handed.single().let { "\"mgdl\":83" in it && "\"mgdl\":120" in it })
+        assertEquals(listOf("83", "120"), readings())
     }
 
     /**
@@ -215,9 +221,10 @@ class HarmonicDataSyncTest {
         val (_, through) = Glucose.after(context, 0)
         prefs().edit().putLong("glucoseMark", through).commit()
         sync()
-        assertTrue("$handed", handed.single().let { "\"mgdl\":83" in it && "\"mgdl\":120" in it })
+        assertEquals(listOf("83", "120"), readings())
+        sql("delete from $GLUCOSE")
         sync()
-        assertEquals(1, handed.size)
+        assertEquals("once", emptyList<String>(), readings())
         assertFalse(prefs().contains("glucoseMark"))
     }
 
@@ -227,52 +234,19 @@ class HarmonicDataSyncTest {
         markPrefs().edit().putLong("glucoseMark", 1_000_000).commit()
         aReading()
         sync()
-        assertEquals(1, handed.size)
+        assertEquals(listOf("120"), readings())
+        sql("delete from $GLUCOSE")
         sync()
-        assertEquals(1, handed.size)
-    }
-
-    @Implements(Python::class)
-    class FakePython {
-        @Implementation fun getModule(name: String): PyObject = pyObject()
-
-        companion object {
-            @JvmStatic @Implementation fun isStarted() = true
-            @JvmStatic @Implementation fun getInstance(): Python = ReflectionHelpers.callConstructor(Python::class.java)
-        }
-    }
-
-    /** Every module and every answer. */
-    @Implements(PyObject::class)
-    class FakePyObject {
-        @Implementation fun callAttr(name: String, vararg args: Any?): PyObject {
-            if (name == "record_glucose") { handed += args[2].toString(); zones = args[3].toString() }
-            calls += name
-            if (name == failing) error("made-up failure")
-            return pyObject()
-        }
-        @Implementation fun toInt() = changed
-        @Implementation override fun toString() = """{"cgm_readings": $changed}"""
+        assertEquals("once", emptyList<String>(), readings())
     }
 
     private companion object {
         const val PUMP = 7
+        const val BASAL = "basal_events"
+        const val GLUCOSE = "cgm_readings"
+        const val SETTINGS_ROWS = "profile_settings"
 
-        /** The engine's functions, in the order the sync called them. */
-        val calls = CopyOnWriteArrayList<String>()
-
-        /** The readings each write of glucose gave the engine. */
-        val handed = CopyOnWriteArrayList<String>()
-
-        /** The phone's offsets from UTC, as the last write of glucose gave them. */
-        @Volatile var zones: String? = null
-
-        /** Rows the engine says each write changed. */
-        @Volatile var changed = 1
-
-        /** The engine's function that fails. */
-        @Volatile var failing: String? = null
-
-        fun pyObject(): PyObject = ReflectionHelpers.callConstructor(PyObject::class.java, ClassParameter.from(Long::class.javaPrimitiveType, 1L))
+        /** The pump's settings, as `PumpSettingsDetails` gives them. */
+        const val SETTINGS = """{"profiles": {"activeIdp": 1, "profile": [{"idp": 1, "name": "Made up", "insulinDuration": 300, "carbEntry": 1, "maxBolus": 25000, "timeDependentSegments": []}]}, "controlIqSettings": {}}"""
     }
 }
