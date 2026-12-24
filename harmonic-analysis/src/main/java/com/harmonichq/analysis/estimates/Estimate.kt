@@ -80,17 +80,22 @@ internal fun rangeOf(values: List<Double>): Pair<Double, Double> {
 /** How often something happened: [times] out of [of], with the range that its true rate is likely in (Wilson's). */
 data class Frequency(val times: Int, val of: Int) {
     val rate: Double get() = if (of == 0) 0.0 else times.toDouble() / of
-    val lo: Double get() = if (of == 0) 0.0 else middle - reach
-    val hi: Double get() = if (of == 0) 1.0 else middle + reach
+    val lo: Double get() = range(INSIDE_Z).first
+    val hi: Double get() = range(INSIDE_Z).second
     val wide: Boolean get() = of < FEWEST || tooWide(rate, lo, hi)
 
-    private val spread get() = 1 + Z * Z / of
-    private val middle get() = (rate + Z * Z / (2 * of)) / spread
-    private val reach get() = Z * sqrt(rate * (1 - rate) / of + Z * Z / (4.0 * of * of)) / spread
+    /** The range that reaches as far out as [z] does in a normal spread. */
+    fun range(z: Double): Pair<Double, Double> {
+        if (of == 0) return 0.0 to 1.0
+        val spread = 1 + z * z / of
+        val middle = (rate + z * z / (2 * of)) / spread
+        val reach = z * sqrt(rate * (1 - rate) / of + z * z / (4.0 * of * of)) / spread
+        return middle - reach to middle + reach
+    }
 
     private companion object {
         /** How far out the middle 80% of a normal spread reaches. */
-        const val Z = 1.2816
+        const val INSIDE_Z = 1.2816
     }
 }
 

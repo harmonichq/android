@@ -70,11 +70,19 @@ fun changes(snapshots: List<Snapshot>): List<SettingChange> = snapshots.sortedBy
     }
 }.flatten()
 
-/** The value in force at each of the day's 48 half hours. Before the first of [schedule], the last applies. Nulls where it is empty. */
-fun halfHours(schedule: List<Programmed>): List<Double?> {
-    val sorted = schedule.sortedWith(compareBy(Programmed::start, Programmed::value))
-    return List(48) { i -> (sorted.lastOrNull { it.start <= i * 30 } ?: sorted.lastOrNull())?.value }
+/** A part of the day, in minutes since midnight. It runs past midnight where [end] is not after [start]. */
+data class DayPart(val start: Int, val end: Int) {
+    operator fun contains(minute: Int): Boolean = if (end > start) minute in start until end else minute >= start || minute < end
 }
+
+/** The value in force at each of [minutes] of the day. Before the first of [schedule], the last applies. Nulls where it is empty. */
+fun inForce(schedule: List<Programmed>, minutes: Iterable<Int>): List<Double?> {
+    val sorted = schedule.sortedWith(compareBy(Programmed::start, Programmed::value))
+    return minutes.map { minute -> (sorted.lastOrNull { it.start <= minute } ?: sorted.lastOrNull())?.value }
+}
+
+/** The value in force at each of the day's 48 half hours. */
+fun halfHours(schedule: List<Programmed>): List<Double?> = inForce(schedule, List(48) { it * 30 })
 
 /** The settings that differ between two profiles at any half hour of the day. */
 fun differences(old: Profile, new: Profile): List<Parameter> =
@@ -98,8 +106,6 @@ class CorrectionFactors private constructor(private val snapshots: List<Snapshot
         if (fixed != null) return fixed.takeIf { it > 0 }
         bolus.correctionFactor?.takeIf { it > 0 }?.let { return it }
         val snapshot = snapshots.lastOrNull { it.capturedAt <= bolus.t } ?: return null
-        val schedule = snapshot.schedule(Parameter.CORRECTION_FACTOR).sortedWith(compareBy(Programmed::start, Programmed::value))
-        val inForce = schedule.lastOrNull { it.start <= bolus.t.minuteOfDay } ?: schedule.lastOrNull()
-        return inForce?.value?.takeIf { it > 0 }
+        return inForce(snapshot.schedule(Parameter.CORRECTION_FACTOR), listOf(bolus.t.minuteOfDay)).single()?.takeIf { it > 0 }
     }
 }

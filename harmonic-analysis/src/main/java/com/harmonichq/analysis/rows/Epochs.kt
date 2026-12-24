@@ -8,8 +8,8 @@ import com.harmonichq.analysis.python.round
  */
 data class Epoch(val start: WallTime?, val provenFrom: WallTime?)
 
-/** One day's commonest value of a setting, and the first record of that day. */
-private class OfDay(val day: Long, val value: Double, val first: WallTime)
+/** One day's commonest value of a setting, the first record of that day, and the first that has the value. */
+private class OfDay(val day: Long, val value: Double, val first: WallTime, val seen: WallTime)
 
 /** When the last run of days at one value began, or null where every day has the same. */
 private fun lastChange(days: List<OfDay>): WallTime? =
@@ -18,8 +18,29 @@ private fun lastChange(days: List<OfDay>): WallTime? =
 private fun byDay(records: List<Pair<WallTime, Double>>): List<OfDay> = records.groupBy { it.first.day }.map { (day, of) ->
     // Of two values as common, the higher.
     val counts = of.groupingBy { it.second }.eachCount()
-    OfDay(day, counts.entries.maxWith(compareBy({ it.value }, { it.key })).key, of.first().first)
+    val value = counts.entries.maxWith(compareBy({ it.value }, { it.key })).key
+    OfDay(day, value, of.first().first, of.first { it.second == value }.first)
 }.sortedBy { it.day }
+
+/** Days that count: a day's value does only where the next or last day with one has it too. */
+private fun settled(days: List<OfDay>) = days.filterIndexed { i, day -> day.value == days.getOrNull(i - 1)?.value || day.value == days.getOrNull(i + 1)?.value }
+
+/**
+ * A setting was [value] from [start], the first record that shows it, until the next of these. [firstThatDay] is the first
+ * record of that day, whatever it shows: older versions of the app dated the change by it.
+ */
+data class Held(val value: Double, val start: WallTime, val firstThatDay: WallTime)
+
+private fun held(days: List<OfDay>): List<Held> =
+    days.filterIndexed { i, day -> day.value != days.getOrNull(i - 1)?.value }.map { Held(it.value, it.seen, it.first) }
+
+/** What the programmed basal rate has been in the half hour that starts at [start], in minutes since midnight, oldest first. */
+fun basalHeld(basal: List<BasalEvent>, start: Int): List<Held> =
+    held(byDay(basal.filter { it.programmed != null && it.t.minuteOfDay / 30 == start / 30 }.sortedBy { it.t }.map { it.t to round(it.programmed!!, 6) }))
+
+/** What a setting has been, oldest first, from [stamped]: what the pump put of it on each bolus. */
+fun heldByBoluses(boluses: List<BolusEvent>, stamped: (BolusEvent) -> Double?): List<Held> =
+    held(settled(byDay(boluses.sortedBy { it.t }.mapNotNull { bolus -> stamped(bolus)?.let { bolus.t to round(it, 6) } })))
 
 /**
  * When the programmed basal rate last changed in each part of the day, [slotMinutes] long and counted from midnight.
@@ -49,7 +70,7 @@ fun carbRatioEpoch(snapshots: List<Snapshot>): Epoch {
 fun carbRatioEpochFromBoluses(boluses: List<BolusEvent>): Epoch {
     val days = byDay(boluses.filter { it.carbRatio != null }.sortedBy { it.t }.map { it.t to round(it.carbRatio!!, 6) })
     if (days.isEmpty()) return Epoch(null, null)
-    val settled = days.filterIndexed { i, day -> day.value == days.getOrNull(i - 1)?.value || day.value == days.getOrNull(i + 1)?.value }
+    val settled = settled(days)
     if (settled.isEmpty()) return Epoch(null, days.first().first)
     val start = lastChange(settled)
     return Epoch(start, if (start == null) settled.first().first else null)
