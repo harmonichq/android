@@ -204,6 +204,8 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 
 **Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical. The check for pieces 19 and 20 is `StoreWriterTest`: `feed_stories.py` writes down every table after each write that Python makes, and Kotlin repeats the writes.
 
+`ReplayTest` is the check of the switch itself (piece 21). It takes a whole history apart into what the pump and the phone handed over, and lives it again through both writers (`replay.py`). Python and Kotlin take turns on one file, as when the previous build is installed again and then this one. Each turn begins with the file as a killed app left it, some writes are cut off anywhere in the write-ahead log, and one history is from an older version. After every write all tables must be the same. So must the suggestions at every new reading, and now and then what the app's Python answers. The test lives nine made-up days. For all of the made-up history, or a real one, run it with `-Pharmonic.replay="<file> [options]"`. With `small=<a folder on a small disk image>` it also writes to a full disk.
+
 Kotlin's writer differs from Python's in five ways, all on purpose:
 
 * **Each write is one transaction.** Python takes a few, so a stop could leave the first of them. A stop now leaves the history as it was, and the next sync brings the same events again.
