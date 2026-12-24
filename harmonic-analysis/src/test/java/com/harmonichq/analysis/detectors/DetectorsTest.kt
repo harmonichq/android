@@ -55,20 +55,39 @@ class DetectorsTest {
     }
 
     private fun stacked(readings: List<CgmReading> = glucose(100 to 60.0), first: Int = -30, basal: List<BasalEvent> = emptyList()) =
-        stackedCorrections(listOf(correction(first), correction(0)), readings, basal).silence
+        judged(correction(first), correction(0), readings = readings, basal = basal).silence
+
+    /** The corrections among [given], with all of it on board. */
+    private fun judged(vararg given: BolusEvent, readings: List<CgmReading> = glucose(100 to 60.0), basal: List<BasalEvent> = emptyList()) =
+        given.sortedBy { it.t }.let { stackedCorrections(it, readings, basal, it) }
 
     @Test
     fun twoCorrectionsWithinAnHourBeforeALowAreStacked() {
         assertEquals(listOf(null, Silence.DID_NOT_HAPPEN), listOf(-60, -61).map { stacked(first = it) })
         assertEquals(listOf(null, Silence.NO_LOW_FOLLOWED), listOf(70.0, 70.1).map { stacked(glucose(100 to it)) })
         assertEquals(listOf(null, Silence.NO_LOW_FOLLOWED), listOf(240, 245).map { stacked(glucose(it to 60.0)) })
-        assertEquals(StackedCorrections(Silence.DID_NOT_HAPPEN), stackedCorrections(emptyList(), glucose(), emptyList()))
+        assertEquals(StackedCorrections(Silence.DID_NOT_HAPPEN), judged())
     }
 
     @Test
-    fun theLastTwoStackedAreJudgedByTheirLowestReading() {
+    fun theLastPairThatBroughtOnALowCounts() {
         val some = listOf(correction(-90), correction(-40), correction(0), correction(20, options = 3), correction(100))
-        assertEquals(StackedCorrections(null, some[1], some[2], CgmReading(at(60), 55.0)), stackedCorrections(some, glucose(50 to 60.0, 60 to 55.0, 65 to 55.0), emptyList()))
+        val low = glucose(50 to 60.0, 60 to 55.0, 65 to 55.0)
+        assertEquals(StackedCorrections(null, some[1], some[2], CgmReading(at(60), 55.0), some[0]), judged(*some.toTypedArray(), readings = low))
+        // The last of three in a short run chases a high still rising, so the low is put down to the two before it.
+        val run = listOf(correction(-30), correction(0), correction(40))
+        val rising = glucose(20 to 170.0, 40 to 220.0, 140 to 60.0)
+        assertEquals(StackedCorrections(null, run[0], run[1], CgmReading(at(140), 60.0), run[0]), judged(*run.toTypedArray(), readings = rising))
+        // Where none brought on a low, the last says why.
+        assertEquals(StackedCorrections(Silence.DID_NOT_HAPPEN, run[1], run[2], start = run[0]), judged(*run.toTypedArray(), readings = rising.filter { it.bg!! > 70.0 }))
+        assertEquals(StackedCorrections(Silence.NO_LOW_FOLLOWED, run[1], run[2], start = run[0]), judged(*run.toTypedArray(), readings = glucose()))
+    }
+
+    @Test
+    fun aRunStartsAtItsOwnFirstCorrection() {
+        val some = arrayOf(correction(-200), correction(-150), correction(-60), correction(0))
+        assertEquals(some[2], judged(*some).start)
+        assertEquals(some[2], judged(*some, readings = glucose()).start)
     }
 
     @Test
@@ -90,16 +109,19 @@ class DetectorsTest {
         assertEquals(listOf(null, Silence.EXPLAINED), listOf(-95, -90).map { stacked(basal = suspended(-120, it)) })
     }
 
-    /** The second is on board in full when it lands, so what the first has left matters only with a very small second. */
     @Test
-    fun insulinOnBoardHasTheSecondCorrectionInIt() {
-        fun judged(units: Double) = stackedCorrections(listOf(correction(-60, 0.1), correction(0, units)), glucose(100 to 60.0), emptyList()).silence
-        assertEquals(listOf(null, Silence.DID_NOT_HAPPEN), listOf(0.5, 0.4).map(::judged))
+    fun insulinAtWorkIsAllThatWasGivenBeforeTheSecondCorrection() {
+        // The second's own insulin does not count, however much it is.
+        assertEquals(listOf(null, Silence.DID_NOT_HAPPEN), listOf(2.0, 0.1).map { judged(correction(-30, it), correction(0, 5.0)).silence })
+        // A bolus that was cancelled, and given again two minutes later.
+        assertEquals(Silence.DID_NOT_HAPPEN, judged(correction(-2, 0.0), correction(0, 5.0)).silence)
+        // That of food does, but not when it came with the second or after.
+        assertEquals(listOf(null, Silence.DID_NOT_HAPPEN, Silence.DID_NOT_HAPPEN), listOf(-90, 0, 10).map { judged(food(it), correction(-30, 0.1), correction(0, 5.0)).silence })
     }
 
     @Test
     fun ofTwoReasonsThatStackingIsNoMistakeTheFirstIsGiven() {
-        fun small(vararg but: Pair<Int, Double?>) = stackedCorrections(listOf(correction(-60, 0.1), correction(0, 0.4)), glucose(*but), emptyList()).silence
+        fun small(vararg but: Pair<Int, Double?>) = judged(correction(-60, 0.1), correction(0, 0.4), readings = glucose(*but)).silence
         assertEquals(Silence.EXPLAINED, small(-90 to 70.0, 100 to 60.0))
         assertEquals(Silence.DID_NOT_HAPPEN, small())
     }

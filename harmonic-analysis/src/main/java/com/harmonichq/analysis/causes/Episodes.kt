@@ -1,8 +1,6 @@
 package com.harmonichq.analysis.causes
 
-import com.harmonichq.analysis.detectors.REBOUNDED
 import com.harmonichq.analysis.detectors.isCorrection
-import com.harmonichq.analysis.detectors.mealAt
 import com.harmonichq.analysis.detectors.overTreatedLow
 import com.harmonichq.analysis.rows.BasalEvent
 import com.harmonichq.analysis.rows.BolusEvent
@@ -18,7 +16,6 @@ import com.harmonichq.analysis.rules.between
 import com.harmonichq.analysis.rules.highs
 import com.harmonichq.analysis.rules.lows
 import com.harmonichq.analysis.rules.meals
-import com.harmonichq.analysis.rules.reboundAfter
 import com.harmonichq.analysis.rules.suspends
 import kotlin.time.Duration.Companion.minutes
 
@@ -83,8 +80,8 @@ internal class Group(val all: List<Happening>) {
 
 /**
  * Everything that happened in groups, each to be given one cause: what is up to 90 minutes apart, five hours of it at
- * most. A group is cut where glucose was back in range between two stories, and before a low that rebounded. A low that
- * was treated with too much and that also has [ownCause] is cut from its rebound, so that both are told.
+ * most. A group is cut where glucose was back in range between two stories, and before a low that was treated with
+ * too much. Such a low that also has [ownCause] is cut from its rebound, so that both are told.
  */
 internal fun groups(
     readings: List<CgmReading>,
@@ -94,7 +91,7 @@ internal fun groups(
     ownCause: (Group) -> Boolean,
 ): List<Group> = together(happenings(readings, basal, boluses))
     .flatMap { betweenStories(it, readings) }
-    .flatMap { beforeRebounds(it, readings, boluses) }
+    .flatMap { beforeRebounds(it, readings, boluses, ateNothing) }
     .flatMap { group -> reboundApart(group, readings, boluses, ateNothing, ownCause) }
 
 private fun together(happenings: List<Happening>): List<Group> {
@@ -131,13 +128,12 @@ private fun trough(left: Happening, right: Happening, readings: List<CgmReading>
     return inRange.minByOrNull { it.bg!! }?.t
 }
 
-/** Here the rebound is not cut short at a next meal, as it is where the low is judged. */
-private fun beforeRebounds(group: Group, readings: List<CgmReading>, boluses: List<BolusEvent>): List<Group> {
+private fun beforeRebounds(group: Group, readings: List<CgmReading>, boluses: List<BolusEvent>, ateNothing: (Low) -> Boolean): List<Group> {
     val cut = group.all.withIndex().indexOfFirst { (i, it) ->
-        i > 0 && it is WentLow && !mealAt(it.t, boluses) && (reboundAfter(it.t, readings)?.peak?.bg ?: 0.0) >= REBOUNDED
+        i > 0 && it is WentLow && !ateNothing(it.low) && overTreatedLow(it.low, readings, boluses).silence == null
     }
     if (cut < 0) return listOf(group)
-    return listOf(Group(group.all.subList(0, cut))) + beforeRebounds(Group(group.all.subList(cut, group.all.size)), readings, boluses)
+    return listOf(Group(group.all.subList(0, cut))) + beforeRebounds(Group(group.all.subList(cut, group.all.size)), readings, boluses, ateNothing)
 }
 
 private fun reboundApart(

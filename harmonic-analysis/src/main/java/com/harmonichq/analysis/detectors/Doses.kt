@@ -82,12 +82,12 @@ fun overTreatedLow(low: Low, readings: List<CgmReading>, boluses: List<BolusEven
 }
 
 /** From this glucose up, a low rebounded. */
-internal const val REBOUNDED = 160.0
+private const val REBOUNDED = 160.0
 
 /** When the first bolus after a low with enough carbs for a meal came: what follows it is the meal's. */
 internal fun mealAfter(nadir: WallTime, boluses: List<BolusEvent>): WallTime? = boluses.firstOrNull { it.t > nadir && it.isMeal }?.t
 
 /** Whether such a bolus came in the ten minutes before a low, or with it. */
-internal fun mealAt(nadir: WallTime, boluses: List<BolusEvent>): Boolean = boluses.any { it.t >= nadir - 10.minutes && it.t <= nadir && it.isMeal }
+private fun mealAt(nadir: WallTime, boluses: List<BolusEvent>): Boolean = boluses.any { it.t >= nadir - 10.minutes && it.t <= nadir && it.isMeal }
 
 private val BolusEvent.isMeal: Boolean get() = carbs != null && carbs >= 20.0

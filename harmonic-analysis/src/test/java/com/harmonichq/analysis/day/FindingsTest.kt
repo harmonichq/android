@@ -68,6 +68,35 @@ class FindingsTest {
     }
 
     @Test
+    fun aLowThatStackedCorrectionsBroughtOnSaysSoWhateverCameBeforeThem() {
+        val found = Database().glucose(-60 to 120.0, -20 to 200.0, 60 to 200.0, 100 to 300.0, 140 to 300.0, 240 to 60.0, 260 to 100.0)
+            .correction(0).correction(120).correction(150).findings()
+        assertEquals(listOf("high" to listOf("missed_meal"), "correction" to listOf("correction_stacking"), "low" to listOf("correction_stacking")), found.map { it["kind"] to it.causes() })
+    }
+
+    @Test
+    fun aLowAfterThreeCorrectionsInAShortRunIsPutDownToThePairThatBroughtItOn() {
+        // The third chases a rise, which is no mistake.
+        val found = Database().glucose(20 to 150.0, 40 to 230.0, 60 to 230.0, 140 to 60.0, 160 to 100.0).correction(-30).correction(0).correction(40).findings()
+        assertEquals(listOf(at(0) to listOf("correction_stacking"), at(140) to listOf("correction_stacking")), found.map { it["t"] to it.causes() })
+    }
+
+    @Test
+    fun aCorrectionIsStackedOnAFoodBolusStillAtWorkToo() {
+        fun causes(units: Double) = Database().glucose(20 to 160.0, 100 to 60.0, 120 to 100.0)
+            .add("bolus_events", "seq_num" to 1, "t" to at(-90), "completion" to "Completed", "insulin" to units, "carbs" to 40.0, "bolus_options" to 0)
+            .add("bolus_events", "seq_num" to 2, "t" to at(-30), "insulin" to 0.1, "bolus_options" to 0).correction(0).findings().firstOrNull { it["t"] == at(0) }?.causes()
+        assertEquals(listOf(listOf("correction_stacking"), null), listOf(4.0, 0.2).map(::causes))
+    }
+
+    @Test
+    fun aCancelledBolusIsNoCorrectionToStackOn() {
+        fun causes(units: Double) = Database().glucose(-100 to 200.0, 60 to 60.0, 80 to 120.0)
+            .add("bolus_events", "seq_num" to 1, "t" to at(-42), "insulin" to units, "bolus_options" to 0).correction(-40).findings().flatMap { it.causes() }
+        assertEquals(listOf(true, false), listOf(2.0, 0.0).map { "correction_stacking" in causes(it) })
+    }
+
+    @Test
     fun theDayThatTheLast30DaysStartInHasAllOfItsFindings() {
         // A low in the morning, before the newest reading's time of day, 30 days on.
         val store = Database().overTreated(-300)

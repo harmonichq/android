@@ -216,9 +216,17 @@ Kotlin's writer differs from Python's in five ways, all on purpose:
 
 **What a decision saves.** `StoreWriter` has `snooze`, `restore`, `done`, `endWatched` and `lookAtChanges`. The last one finds new changes to watch, ends those that are over and settles what is marked as done. `done` and `snooze` are given the fingerprint of the card that was on screen. They work out the suggestions again in the same write, and refuse where the card has changed since. The time kept with what a comparison goes by is when it was saved, where Python has the time of the last record. Nothing reads it.
 
-**A difference in Day's findings, on purpose**
+**Differences in what caused a high or a low, on purpose**
 
 * Python gave only part of the findings of the day that the last 30 days start in, and all of them the day after. The app kept that day's findings from the day before, so it showed them whole ([ADR 152](../adr/adr-152-engine-runs-once.md)). Kotlin keeps nothing, so it works them out whole.
+* Stacked corrections and over-treated lows are judged by one rule each, where Python had several ([ADR 347](../adr/adr-347-stacked-corrections.md)):
+  * Insulin still at work is that of every bolus before the second correction, for food too, and not its own.
+  * Every stacked pair in an episode is judged, and the last that brought on a low counts.
+  * Stacking counts from the first correction of its run, and not from one hours before.
+  * A low starts an episode of its own only where it is judged to have been treated with too much, with the stop at the next meal.
+  * Day tells a low that stacked corrections brought on, whatever cause their episode was given.
+
+  No answer that the app reads differs in the made-up history. Two of the pieces do: `causes` for 14 lows and `detectors` for two rows. `OnPurpose.kt` names them one by one, and the test fails on any other difference. `compareEngines` knows none of them, so on another history it can end with an error where these rules matter.
 
 **Known problems, copied as they are**
 
@@ -229,10 +237,7 @@ Kotlin's writer differs from Python's in five ways, all on purpose:
 * Snooze and Done are refused when today's readings have changed the card since it was drawn.
 * A site change that runs over midnight is an event on both days.
 * A rise in glucose in the first hour of a night's rest stays in the rest, though the engine's own description says that it is cut off. A reading with no value counts as a reading there.
-* Stacked corrections are judged by insulin on board, and it is counted in two ways. Day and Insights count only the boluses that are corrections, or partly so, and leave out those for food alone. The evidence behind a pattern counts every bolus. Both count the second correction itself, so nearly every pair passes.
-* Of several stacked corrections close together, Day and Insights judge only the last two, and do not put a low after an earlier pair down to it. The evidence behind a pattern judges every pair, with every bolus counted as on board, but nothing the app reads shows that, so Kotlin does not.
-* Where stacked corrections are what brought on a low, they count from the first correction of that stretch, even one that is not of the pair. So they win over any cause that comes after it. The engine's own description says that they count from the second of the pair.
-* A low's rebound is cut into an episode of its own without stopping at the next meal, but whether the low was over-treated is judged with that stop.
+* Two corrections up to an hour apart with a meal between them can be in two episodes. They are then judged neither as stacked nor each alone.
 * A snoozed carb ratio comes straight back where the block that is to change runs past midnight.
 * A pattern with both a habit and a new carb ratio behind it asks for the one with the higher priority. The engine's own description says that the carb ratio wins where the two are too close to tell apart, but it is never given the ranges to tell that by.
 * A suggested carb ratio is rounded to 0.1 g, also from 10 g up, where the pump takes whole grams.
