@@ -112,6 +112,12 @@ class RulesTest {
     }
 
     @Test
+    fun aHighIsOf250OrMore() {
+        val readings = readings(0 to 249.9, 5 to 250.0, 10 to 260.0, 15 to 260.0, 20 to 249.9, 25 to 250.0)
+        assertEquals(listOf(High(readings[2], at(5), at(15)), High(readings[5], at(25), at(25))), highs(readings))
+    }
+
+    @Test
     fun glucoseIsTheNearestReadingsUnlessItIsTooFarOff() {
         val series = GlucoseSeries(readings(0 to 100.0, 10 to 120.0, 15 to null), 10.minutes)
         assertEquals(listOf(null, 100.0, 100.0, 120.0, 120.0, null), listOf(-11, -10, 5, 6, 20, 21).map { series.nearest(at(it)) })

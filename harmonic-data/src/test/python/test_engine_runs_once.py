@@ -317,7 +317,7 @@ class Stopping(MadeUp):
         kept_day = load(answers.findings(self.path, day(5)))
         stopping.allow(False)
         for calculate in (lambda: answers.findings(self.path, day(6)), lambda: answers.basal(self.path, 14),
-                          lambda: answers.overview(self.path), lambda: answers.status(self.path),
+                          lambda: answers.status(self.path),
                           answers.Fill(self.path).step, lambda: server.read(self.path)):
             self.assertRaises(stopping.Stopped, calculate)
         self.assertEqual(kept_day, load(answers.findings(self.path, day(5), saved=True)))

@@ -1,8 +1,7 @@
 """The engine's answers for Harmonic's Day and Overview, computed on the phone.
 
 Each answer is what the harmonic server's route returns for it, built by the same
-engine function the route calls: ``GET /api/outcomes``,
-``/api/analyze``'s ``basal``, ``/api/model-view``'s ``findings``, ``/api/prompts`` and
+engine function the route calls: ``GET /api/analyze``'s ``basal``, ``/api/model-view``'s ``findings``, ``/api/prompts`` and
 ``/api/status``'s data days. The rest are Kotlin's (``Analysis.kt``).
 
 Answers are kept in the engine's own derived-results file beside the store
@@ -37,7 +36,6 @@ from ciq_autotune.analyzers.scenario import build_model_view, model_view
 from ciq_autotune.derived_artifacts import load_latest_prior, load_or_compute
 from ciq_autotune.events import format_t
 from ciq_autotune.explore_time_of_day import _TARGET_RANGE
-from ciq_autotune.outcomes import summarize_outcomes
 from ciq_autotune.pending_prompts import build_pending_prompts
 from ciq_autotune.store import Store
 
@@ -119,18 +117,6 @@ def _basal(window: int):
                          prompt_responses=store.prompt_responses())
         return [{k: slot[k] for k in _BASAL_FIELDS} for slot in result.to_dict()["basal"]]
     return compute
-
-
-@_answering
-def overview(p: _Pass):
-    """The Overview's outcomes for every window, keyed "14", "30" and "90". A window is ``null`` when it has none
-    (only with ``saved``). Its other light pieces are Kotlin's (``Analysis.kt``), and its basal estimate is ``basal``."""
-    out = {}
-    for w in WINDOWS:
-        outcomes = p.fixed(("outcomes", w), "outcomes-v1",
-                           lambda store, w=w: summarize_outcomes(store, window_days=w).to_dict())
-        out[str(w)] = None if outcomes is None else {"outcomes": outcomes}
-    return out
 
 
 @_answering

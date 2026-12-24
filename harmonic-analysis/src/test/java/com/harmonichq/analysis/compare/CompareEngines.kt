@@ -27,7 +27,7 @@ class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: Loca
 
 /** What Kotlin works out so far. Each piece of the plan adds its answers. */
 val KOTLIN: List<KotlinAnswer> = listOf(
-    kotlin("overview.*.time_of_day", "overview.*.meal_size", "overview.*.insulin") { store, _ -> overviewCards(store) },
+    kotlin("overview.*.outcomes", "overview.*.time_of_day", "overview.*.meal_size", "overview.*.insulin") { store, _ -> overviewCards(store) },
     kotlin("day.timeline", "day.carb_entries", "day.profile_rate_before") { store, day -> dayChart(store, LocalDate.parse(day).toEpochDay()) },
     kotlin("navigator") { store, month -> dayPicker(store, YearMonth.parse(month)) },
 )

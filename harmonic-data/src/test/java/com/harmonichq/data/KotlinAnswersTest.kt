@@ -38,10 +38,7 @@ class KotlinAnswersTest {
 
     @Test
     fun overviewIsAsPythonsWas() = ofEachStore { store, python ->
-        val read = python("overview")
-        val cards = kotlin(overviewCards(store))
-        for (days in cards.keys()) cards.getJSONObject(days).put("outcomes", read.getJSONObject(days).getJSONObject("outcomes"))
-        assertSame(EngineJson.overview(read), EngineJson.overview(cards))
+        assertSame(EngineJson.overview(python("overview")), EngineJson.overview(kotlin(overviewCards(store))))
     }
 
     private fun kotlin(answer: Map<String, Any?>) = JSONObject(json(answer, compact = true))
