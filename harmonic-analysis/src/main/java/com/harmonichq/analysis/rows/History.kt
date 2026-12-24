@@ -64,7 +64,7 @@ class History(private val store: Rows) {
                 Snapshot(
                     WallTime.parse(at),
                     profiles.last().whole(1)!!,
-                    profiles.map { Profile(it.whole(2)!!, segments.getOrPut(it.text(3)) { segments(it.text(3)) }) },
+                    profiles.map { Profile(it.whole(2)!!, segments.getOrPut(it.text(3)) { profileSegments(it.text(3)) }) },
                     (profiles.first()[4] as String?).orEmpty().let { sleep.getOrPut(it) { sleepSchedules(it) } },
                 )
             }
@@ -157,14 +157,15 @@ class History(private val store: Rows) {
             }
         }
 
-        fun arrays(json: String): List<JsonArray> = JsonParser.parseString(json).asJsonArray.map { it.asJsonArray }
-
-        fun segments(json: String) = arrays(json).map {
-            ProfileSegment(it[0].asDouble.toInt(), it[1].asDouble, it[2].asDouble.toInt(), it[3].asDouble, it[4].asDouble.toInt())
-        }
-
         fun sleepSchedules(json: String) = if (json.isEmpty()) emptyList() else arrays(json).map { schedule ->
             SleepSchedule(schedule[0].asDouble.toInt(), schedule[1].asDouble.toInt(), schedule[2].asJsonArray.map { it.asInt })
         }
     }
 }
+
+/** A profile's segments, from a row's `segments_json`. */
+fun profileSegments(json: String): List<ProfileSegment> = arrays(json).map {
+    ProfileSegment(it[0].asDouble.toInt(), it[1].asDouble, it[2].asDouble.toInt(), it[3].asDouble, it[4].asDouble.toInt())
+}
+
+private fun arrays(json: String): List<JsonArray> = JsonParser.parseString(json).asJsonArray.map { it.asJsonArray }
