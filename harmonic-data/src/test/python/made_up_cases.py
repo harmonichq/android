@@ -30,9 +30,9 @@ LENGTH = 52  # from 30 October
 DAYS = {
     "2026-11-01": "daylight saving ends, so an hour comes round twice",
     "2026-11-02": "the start of the pump's modes and site changes",
-    "2026-11-08": "six hours with no reading, readings of LOW and HIGH, two readings that disagree",
+    "2026-11-08": "six hours with no reading, readings of LOW and HIGH, two readings that disagree and two that agree, a site change of three fills",
     "2026-11-10": "the other profile becomes the active one",
-    "2026-11-12": "no reading at all",
+    "2026-11-12": "no reading at all, and a site change that runs over midnight",
     "2026-11-13": "the day after one with no reading",
     "2026-11-15": "neither reading nor delivery",
     "2026-11-17": "five hours with no delivery recorded, a suspend with no rate of its own",
@@ -56,6 +56,11 @@ ZONES = [(datetime(2026, 10, 30, 7), -7), (datetime(2026, 11, 1, 9), -8), (datet
 LIVED = ("2026-11-01", "2026-11-25", "2026-11-29")
 #: From here on boluses are sent from the app.
 APP_BOLUSES = "2026-12-04 00:00:00"
+
+#: The evening basal goes up on one day and the carb ratio at midday down on another, for good. Before that both
+#: are changed for one day, and put back.
+EVENING_BASAL, MIDDAY_RATIO = datetime(2026, 11, 30, 9), datetime(2026, 12, 8, 9)
+ONE_DAY = (datetime(2026, 11, 27, 9), datetime(2026, 11, 28, 9))
 
 #: Stretches with no reading, and with no delivery.
 NO_READING = (("2026-11-08 10:00:00", "2026-11-08 16:00:00"), ("2026-11-12 00:00:00", "2026-11-13 00:00:00"),
@@ -140,11 +145,27 @@ def _quiet(wall: str) -> bool:
     return at.hour < 10 and at.toordinal() % 3 == 0 and f"{at:%Y-%m-%d}" not in LIVED
 
 
+def _evening(t: datetime) -> float:
+    """The basal rate set from 18:00 on."""
+    return 0.75 if ONE_DAY[0] <= t < ONE_DAY[1] else 0.7 if t >= EVENING_BASAL else 0.6
+
+
+def _midday(t: datetime) -> float:
+    """The carb ratio set from 11:00 to 18:00."""
+    return 8.5 if ONE_DAY[0] <= t < ONE_DAY[1] else 9.0 if t >= MIDDAY_RATIO else 10.0
+
+
 def _changed(cgm: list, basal: list, bolus: list) -> tuple:
     """The base history's rows with the quiet nights, the gaps and the drawn glucose in them."""
     # A day with no pump has no bolus either, and a bolus on a day lived by the moment is one of its own.
     bolus = [b for b in bolus if b["request_time"][:10] not in (*LIVED, "2026-11-15")
              and not _quiet(b["request_time"]) and not _within(b["request_time"], NO_BOLUS)]
+    for b in bolus:
+        if b["carb_ratio"] and b["request_time"] < APP_BOLUSES and "11" <= b["request_time"][11:13] < "18":
+            b["carb_ratio"] = _midday(datetime.fromisoformat(b["request_time"]))
+    for r in basal:
+        if r["time"][11:] >= "18":
+            r["profile_basal_rate"] = _evening(datetime.fromisoformat(r["time"]))
     for r in cgm:
         if _quiet(r["EventDateTime"]) and r["EventDateTime"][11:] < "06":
             r["Readings (CGM / BGM)"] = 104.0 + int(r["Readings (CGM / BGM)"]) % 5
@@ -195,8 +216,11 @@ def _pumps_own_boluses(store: str) -> None:
         + _bolus(20_000_010, _at("2026-11-26 19:10:00"), 6.4, 64, options=1, food=6.4, ratio=10000, isf=40, target=110, percent=50, minutes=180, override=0)
         + _bolus(20_000_020, _at("2026-11-19 16:00:00"), 3.0, 30, options=0, food=3.0, ratio=10000, isf=40, target=110, delivered=1.15, override=0)
         + _bolus(20_000_030, _at("2026-11-22 15:00:00"), 2.0, options=2, isf=40, target=110, override=0)
-        + _bolus(20_000_040, _at("2026-11-23 13:20:00"), 6.0, 45, options=0, food=4.5, correction=0.4, ratio=10000, isf=40, target=110, iob=1.3))
-    feed.record_pump_history(store, TZ, json.dumps(records), _told(_at("2026-11-26 20:00:00")))
+        + _bolus(20_000_040, _at("2026-11-23 13:20:00"), 6.0, 45, options=0, food=4.5, correction=0.4, ratio=10000, isf=40, target=110, iob=1.3)
+        # With these, most boluses of two days running have the midday carb ratio set since 8 December.
+        + _bolus(20_000_060, _at("2026-12-13 13:30:00"), 4.0, 36, options=0, food=4.0, ratio=9000, isf=40, target=110, override=0)
+        + _bolus(20_000_070, _at("2026-12-13 15:30:00"), 5.0, 45, options=0, food=5.0, ratio=9000, isf=40, target=110, override=0))
+    feed.record_pump_history(store, TZ, json.dumps(records), _told(_at("2026-12-13 20:00:00")))
     with Store.open(store) as opened:
         opened.upsert_bolus([{"seq_num": 20_000_050, "request_time": "2026-11-19 21:40:00", "completion_time": "2026-11-19 21:42:00",
                               "description": "Standard", "completion": "Completed", "insulin": 1.8, "requested_insulin": 1.8, "carbs": 18.0,
@@ -247,6 +271,9 @@ def _pump_events() -> list:
             if kind and day + timedelta(hours=hour) < END:
                 seq += 1
                 rows.append({"seq_num": seq, "time": (day + timedelta(hours=hour, minutes=n % 7)).strftime("%Y-%m-%d %H:%M:%S"), "event_type": kind, "duration_mins": minutes})
+    # The later fills of the site changes that have more than one.
+    for n, wall in enumerate(("2026-11-08 10:10:00", "2026-11-08 10:27:00", "2026-11-12 23:50:00", "2026-11-12 23:56:00", "2026-11-13 00:08:00")):
+        rows.append({"seq_num": 23_000_000 + n, "time": wall, "event_type": "Site/Cartridge Change", "duration_mins": 0.0})
     return rows
 
 
@@ -281,16 +308,20 @@ def _settings(ratio: float, evening: float) -> list:
 
 
 def _captures(conn) -> None:
-    """The settings every hour. The evening basal goes up on 30 November and the carb ratio at midday down on
-    8 December. For half a day after the first the active profile has a number no profile has, as the app once wrote (#65).
-    For a day and a half in November the other profile is the active one."""
+    """The settings every hour. For half a day after the evening basal goes up the active profile has a number no profile
+    has, as the app once wrote (#65). For a day and a half in November the other profile is the active one, and for a day
+    and a half in December a copy of the first, which is then taken out."""
     rows, t = [], datetime(2026, 10, 30)
     while t < END:
-        segments = _settings(9.0 if t >= datetime(2026, 12, 8, 9) else 10.0, 0.7 if t >= datetime(2026, 11, 30, 9) else 0.6)
+        segments = _settings(_midday(t), _evening(t))
         active = 0x0A01 if datetime(2026, 12, 1, 8) <= t < datetime(2026, 12, 1, 20) else 1
         if datetime(2026, 11, 10, 8) <= t < datetime(2026, 11, 11, 20):
             active = 2
-        for idp, name, its in ((1, "Made up", segments), (2, "Other", [[0, 0.7, 45.0, 11.0, 110.0]])):
+        profiles = [(1, "Made up", segments), (2, "Other", [[0, 0.7, 45.0, 11.0, 110.0]])]
+        if datetime(2026, 12, 2, 8) <= t < datetime(2026, 12, 3, 20):
+            active = 3
+            profiles.append((3, "Copy", segments))
+        for idp, name, its in profiles:
             rows.append((t.strftime("%Y-%m-%d %H:%M:%S"), idp, active, name, 300, 1, 15.0, json.dumps(its), json.dumps([[1380, 420, [0, 1, 2, 3, 4, 5, 6]]])))
         t += timedelta(hours=1)
     conn.executemany("INSERT INTO profile_settings (captured_at, idp, active_idp, name, dia_min, carb_entry, max_bolus, "
@@ -319,6 +350,8 @@ def write(out: str) -> None:
         store.upsert_cgm([{"EventDateTime": "2026-11-08 09:01:30", "Readings (CGM / BGM)": 171.0, "Description": "EGV"},
                           {"EventDateTime": "2026-11-08 09:02:30", "Readings (CGM / BGM)": 119.0, "Description": "EGV"},
                           {"EventDateTime": "2026-11-08 17:02:10", "Readings (CGM / BGM)": None, "Description": "EGV"}])
+        again = next(r for r in cgm if r["EventDateTime"] >= "2026-11-08 09:20:00")
+        store.upsert_cgm([{**again, "EventDateTime": str(datetime.fromisoformat(again["EventDateTime"]) + timedelta(seconds=50))}])
         store.upsert_basal(r for r in basal if r["time"][:10] not in LIVED)
         store.upsert_bolus(b for b in bolus if b not in from_the_app)
         store.upsert_pump(_pump_events())
