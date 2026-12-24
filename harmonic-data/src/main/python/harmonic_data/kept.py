@@ -250,7 +250,7 @@ class Finished:
                 self._programmed_before(first))
 
     def _programmed_before(self, first: date):
-        """The last programmed basal rate before ``first``, which the day's totals start from."""
+        """The last programmed basal rate before ``first``, which the day's totals started from while they were kept with its findings."""
         at = bisect.bisect_left(self._programmed, (first.isoformat(),))
         return self._programmed[at - 1][1] if at else None
 
@@ -262,8 +262,8 @@ class Finished:
 
     def day(self, d: date) -> str:
         """What a finished day reads: the finished rows of it and three days either side (its
-        findings' context and the timeline's padding), and the pump's sleep schedule now, which
-        the engine draws on every day. Yesterday's night runs into this morning, so yesterday
+        findings' context), and the pump's sleep schedule now. The schedule was for the chart that was
+        kept with them until #230; without it here every day kept before then would be worked out again. Yesterday's night runs into this morning, so yesterday
         reads this morning too, three hours at a time until noon."""
         morning = None
         if d == self.today - _DAY:
@@ -274,13 +274,6 @@ class Finished:
         # Only a day the phone's clock changed on has any of these, so every other keeps its digest.
         moments = lived.digest(self.conn, d)
         return _hash("day", self._span(d - 3 * _DAY, d + 3 * _DAY), morning, sleep, *([moments] if moments else []))
-
-    def month(self, first: date, last: date) -> str | None:
-        """What a month of the date picker reads: its days and nine either side. None while
-        that reaches today."""
-        if last + 9 * _DAY >= self.today:
-            return None
-        return _hash("month", self._span(first - 9 * _DAY, last + 9 * _DAY))
 
     def cut_short(self, d: date) -> bool:
         """Whether the engine's 30-day window starts inside ``d``: it then attributes the day's

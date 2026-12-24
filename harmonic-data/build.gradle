@@ -155,11 +155,12 @@ def engineAnswers = tasks.register('engineAnswers') {
     description = 'Computes the engine answers the JVM tests read.'
     dependsOn testStore
     inputs.dir('src/main/python')
+    inputs.files('src/test/python/answer_files.py', 'src/test/python/before_kotlin.py')
     inputs.property('ref', harmonicEngine.ref)
     def out = layout.buildDirectory.dir('engine-answers')
     outputs.dir(out)
     def python = providers.gradleProperty('harmonic.testPython').getOrElse('python3')
-    def path = [harmonicEngine.python.get().asFile.path, file('src/main/python').path].join(File.pathSeparator)
+    def path = [harmonicEngine.python.get().asFile.path, file('src/main/python').path, file('src/test/python').path].join(File.pathSeparator)
     def stores = [
             (out.get().asFile.path)                 : harmonicEngine.assets.get().file('harmonic.sqlite').asFile.path,
             (out.get().dir('real-shapes').asFile.path): testStoreDir.get().file('harmonic.sqlite').asFile.path,
@@ -169,7 +170,7 @@ def engineAnswers = tasks.register('engineAnswers') {
         stores.each { dir, store ->
             ops.exec {
                 environment 'PYTHONPATH', path
-                commandLine python, '-m', 'harmonic_data.answers', store, dir
+                commandLine python, '-m', 'answer_files', store, dir
             }
         }
     }

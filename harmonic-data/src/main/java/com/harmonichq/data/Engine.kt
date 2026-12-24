@@ -79,12 +79,14 @@ internal class Engine(context: Context) : OverviewEngine {
     suspend fun status(saved: Boolean) = read(Turns.DAY_FRAME, saved, EngineJson::frame) { answers.callAttr("status", store, saved(it)).toString() }!!
     /** [mark] adds the phone's own marks to the day, in the background too. */
     suspend fun day(date: LocalDate, saved: Boolean, mark: (DayAnswer) -> DayAnswer) =
-        read(Turns.DAY, saved, { o: JSONObject -> mark(EngineJson.day(date, o)) }) { answers.callAttr("day", store, date.toString(), saved(it)).toString() }!!
-    suspend fun navigator(month: YearMonth, saved: Boolean) =
-        read(Turns.MONTH, saved, EngineJson::navigator) { answers.callAttr("navigator", store, month.toString(), saved(it)).toString() }!!
+        read(Turns.DAY, saved, { o: JSONObject -> mark(EngineJson.day(date, o)) }) {
+            Analysis.withChart(answers.callAttr("findings", store, date.toString(), saved(it)).toString()) { analysis.dayChart(date) }
+        }!!
+    /** Read from the store as it is now, in milliseconds, so it takes no turn and nothing of it is kept. */
+    suspend fun navigator(month: YearMonth) = withContext(Dispatchers.IO) { EngineJson.navigator(JSONObject(ProcessorTime.readingKept { analysis.dayPicker(month) })) }
 
     /**
-     * Works out every finished day and past month that is not kept yet, the newest first, so Day
+     * Works out the findings of every finished day that are not kept yet, the newest first, so Day
      * opens any of them at once. It hands the engine to any other piece every few days.
      */
     suspend fun fill() {
@@ -162,7 +164,7 @@ internal class EngineStopped : Exception("Harmonic is off screen")
  * on screen ([open]), if any, so the open tab goes first at the next piece boundary; among those
  * (or, with none, among all) the lowest turn goes first. The turns are by cost and need, measured
  * on Connor's S22 at 378 days: the Overview's light pieces (about 20 s together before sharing
- * their read), Day's frame, the day open on Day (8 s) and its picker, the 14- and 30-day basal
+ * their read), Day's frame, the day open on Day (8 s), the 14- and 30-day basal
  * analyses, Insights, then the 90-day basal analysis (up to 16 s, far longer on a memory-tight
  * phone). That last one runs only while Overview is open, so it never holds up another tab's
  * piece: its turn is skipped when Overview has closed by then. Working out the days that are not
@@ -181,12 +183,11 @@ internal object Turns {
     val OVERVIEW = Piece("Overview's light pieces", Tab.Overview, 0)
     val DAY_FRAME = Piece("Day's frame", Tab.Day, 1)
     val DAY = Piece("Day's open day", Tab.Day, 2)
-    val MONTH = Piece("Day's picker month", Tab.Day, 3)
-    private val BASAL_14 = Piece("Overview's 14-day basal", Tab.Overview, 4)
-    private val BASAL_30 = Piece("Overview's 30-day basal", Tab.Overview, 5)
-    val INSIGHTS = Piece("Insights", Tab.Insights, 6)
-    private val BASAL_90 = Piece("Overview's 90-day basal", Tab.Overview, 7, onlyWhileOpen = true)
-    val FILL = Piece("Day's finished days", Tab.Day, 8)
+    private val BASAL_14 = Piece("Overview's 14-day basal", Tab.Overview, 3)
+    private val BASAL_30 = Piece("Overview's 30-day basal", Tab.Overview, 4)
+    val INSIGHTS = Piece("Insights", Tab.Insights, 5)
+    private val BASAL_90 = Piece("Overview's 90-day basal", Tab.Overview, 6, onlyWhileOpen = true)
+    val FILL = Piece("Day's finished days", Tab.Day, 7)
     fun basal(days: Int) = when (days) { 14 -> BASAL_14; 30 -> BASAL_30; else -> BASAL_90 }
 
     private class Waiting(val piece: Piece, val order: Long, val since: Long, val go: CompletableDeferred<Boolean>)

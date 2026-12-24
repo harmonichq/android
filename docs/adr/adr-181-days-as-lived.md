@@ -1,6 +1,6 @@
 # ADR 181 — Day keeps each reading by its moment, and draws a day in the order it was lived
 
-Status: accepted, 2026-12-23. Adds to `adr-11-phone-data.md` and `adr-181-advisor-instants.md`, whose "Not chosen" left this open. Neither the engine's tables nor what suggests a dose changes.
+Status: accepted, 2026-12-23. Adds to `adr-11-phone-data.md` and `adr-181-advisor-instants.md`, whose "Not chosen" left this open. Neither the engine's tables nor what suggests a dose changes. Since #230 Kotlin draws every day and the date picker, by the same rules and with the same answers (`harmonic-analysis`'s `day`); the engine still gives the findings.
 
 ## Context
 

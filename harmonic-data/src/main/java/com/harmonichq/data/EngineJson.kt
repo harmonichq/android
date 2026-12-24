@@ -163,7 +163,7 @@ internal object EngineJson {
         )
     }
 
-    /** `answers.day`. */
+    /** `dayChart` in `harmonic-analysis`, with `answers.findings`. */
     fun day(date: LocalDate, o: JSONObject): DayAnswer {
         val t = o.getJSONObject("timeline")
         return DayAnswer(
@@ -202,7 +202,7 @@ internal object EngineJson {
         )
     }
 
-    /** `answers.navigator`. */
+    /** `dayPicker` in `harmonic-analysis`. */
     fun navigator(o: JSONObject): DayNavigator {
         return DayNavigator(YearMonth.parse(o.getString("month")), o.getJSONArray("days").objects().map {
             NavigatorDay(

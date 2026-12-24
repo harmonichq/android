@@ -1,5 +1,7 @@
 package com.harmonichq.data
 
+import com.harmonichq.analysis.day.dayChart
+import com.harmonichq.analysis.day.dayPicker
 import com.harmonichq.analysis.meals.mealSize
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.History
@@ -9,6 +11,8 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.time.LocalDate
+import java.time.YearMonth
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import com.harmonichq.analysis.rows.Rows as StoredRows
@@ -23,6 +27,15 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
 
     /** Overview's Meal size, by the days of each window. */
     fun mealSize(saved: Boolean): Reply = untilAWrite("meal-size", MEAL_SIZE, saved) { json(mealSize(it), compact = true) }
+
+    /** What Day draws of [date], but its findings. */
+    fun dayChart(date: LocalDate): String = asItIsNow { dayChart(it, date.toEpochDay()) }
+
+    /** The date picker's days for [month]. */
+    fun dayPicker(month: YearMonth): String = asItIsNow { dayPicker(it, month) }
+
+    /** An answer about a few days, which is read in milliseconds: it is not kept. */
+    private fun asItIsNow(compute: (StoredRows) -> Map<String, Any?>): String = open().use { json(compute(StoredRows(it::rows)), compact = true) }
 
     /**
      * An answer that every write makes older. With [saved] the last one will do. It is worked out where that does not
@@ -53,6 +66,13 @@ internal class Analysis(private val open: () -> OpenStore, private val kept: Kep
             val sizes = JSONObject(meals.text)
             for (days in windows.keys()) windows.optJSONObject(days)?.put("meal_size", sizes.getJSONObject(days))
             return reply.put("current", reply.getBoolean("current") && meals.current).toString()
+        }
+
+        /** Python's reply for a day's findings with [chart] beside them: a day has no answer until it has findings. */
+        fun withChart(findings: String, chart: () -> String): String {
+            val reply = JSONObject(findings)
+            val answer = reply.optJSONObject("answer") ?: return findings
+            return reply.put("answer", JSONObject(chart()).put("findings", answer.getJSONArray("findings"))).toString()
         }
     }
 }

@@ -42,6 +42,10 @@ class Database(file: File? = null) : Rows, AutoCloseable {
             "pump_events (seq_num INTEGER PRIMARY KEY, t TEXT, event_type TEXT, duration_mins REAL)",
             "carb_entries (id INTEGER PRIMARY KEY, t TEXT, grams REAL, certainty TEXT, source TEXT, note TEXT, created_at TEXT)",
             "prompt_responses (id INTEGER PRIMARY KEY, detector TEXT, anchor_t TEXT, answer TEXT, carb_entry_id INTEGER, answered_at TEXT)",
+            "lived_zones (since INTEGER PRIMARY KEY, offset INTEGER NOT NULL, alone INTEGER NOT NULL)",
+            "lived_readings (moment INTEGER PRIMARY KEY, bg REAL, seq_num INTEGER, pump_time INTEGER)",
+            "lived_times (t TEXT PRIMARY KEY) WITHOUT ROWID",
+            "lived_records (kind TEXT, id INTEGER, moment INTEGER NOT NULL, PRIMARY KEY (kind, id))",
             "profile_settings (captured_at TEXT, idp INTEGER, active_idp INTEGER, name TEXT, dia_min INTEGER, carb_entry INTEGER, max_bolus REAL, segments_json TEXT, " +
                 "control_iq_json TEXT, PRIMARY KEY (captured_at, idp))",
         )
