@@ -565,6 +565,13 @@ class SuggestionsTest {
         assertNull("taken out, and none are needed", s.carbs)
     }
 
+    /** The pump was out of reach overnight, and he took the entry out before it was back. */
+    @Test fun carbsNeededComesBackHoursLaterToo() {
+        answered(20)
+        asksWith(5, Carbs(now, 20.0))
+        assertFalse((asksWith(8 * 60) as CarbsChange.Started).live.dismissed)
+    }
+
     /** From the watch: the entry gets to the carb log later. */
     @Test fun carbsNeededWaitsForAnEntryThatHasYetToGetToTheCarbLog() {
         answered(20, stored = false)

@@ -697,8 +697,11 @@ class HarmonicSuggestionsTest {
 
     @Test fun `carbs logged on the phone answer Carbs needed until they are taken out on Day`() {
         reading()
-        eaten = eaten + Carbs(now, 15.0)
-        asked { HarmonicSuggestions.carbsAnswered(app, now, 15, stored = true) }
+        val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { null }, clockMs = { now.toEpochMilli() },
+            carbLog = { timeMs, grams -> eaten = eaten + Carbs(Instant.ofEpochMilli(timeMs), grams.toDouble()) })
+        assertNotNull(phone.state.carbsNeeded)
+        assertEquals(Outcome.LOGGED, asked { phone.logCarbs(15) }.outcome)
+        assertNull(phone.state.carbsNeeded)
         assertNull(carbs); assertNull(HarmonicSuggestions.shownCarbs)
         comesBackOnceTakenOut()
     }

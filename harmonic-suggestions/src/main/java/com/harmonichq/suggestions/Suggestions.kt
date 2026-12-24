@@ -324,7 +324,7 @@ class Suggestions(
             return false
         }
         // What was read before it was last seen does not count, and one from long ago is no longer read.
-        return seen != null && inputs.now > seen && Duration.between(entry.at, inputs.now) < READ_FOR
+        return seen != null && inputs.now > seen && Duration.between(entry.at, inputs.now) < SuggestionHistory.LOOKBACK
     }
 
     /** Carbs needed and the bolus from [inputs], with the pump's last bolus counted; null with no reading in the last [goodFor]. */
@@ -557,8 +557,6 @@ class Suggestions(
 
         /** Carbs needed that he dismissed comes back when a reading asks for this many grams more (Connor, 2026-12-22). */
         const val DISMISSED_RISE_GRAMS = 5
-        /** Logged carbs stay in [SuggestionInputs] for at least this long. */
-        private val READ_FOR: Duration = Duration.ofHours(6)
 
         /** How long after one [look] the next is wanted. */
         private val LOOK_EVERY: Duration = Duration.ofSeconds(30)
