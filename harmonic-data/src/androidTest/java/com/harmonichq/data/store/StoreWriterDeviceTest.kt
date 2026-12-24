@@ -86,7 +86,7 @@ class StoreWriterDeviceTest {
         assertEquals(setOf("new", "long", "decided"), done)
     }
 
-    /** Android writes on one connection and reads on others, each with its own setting. A transaction holds the one that writes. */
+    /** Android keeps several connections, each with its own setting, and its own is weaker. A transaction holds the one that writes. */
     @Test
     fun whatIsWrittenOutlivesADeadBattery() {
         val file = File(folder, "synchronous.sqlite")

@@ -141,13 +141,15 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase, pri
         }
 
         /**
-         * What was written outlives a dead battery, as with Python. Android writes on one connection and runs a PRAGMA on another,
-         * so only opening the file with the setting reaches the one that writes. Android 8 cannot, and may lose the last writes then.
+         * What was written outlives a dead battery, as with Python; Android's own setting is weaker. Android keeps several connections
+         * and chooses which one runs a PRAGMA, so the file is opened with the setting, which gives it to each. Android 8 has only the PRAGMA.
          */
         private fun database(file: File): SQLiteDatabase {
             val flags = SQLiteDatabase.CREATE_IF_NECESSARY or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING or SQLiteDatabase.NO_LOCALIZED_COLLATORS
             val damaged = DatabaseErrorHandler { Timber.e("The history file is damaged") }
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return SQLiteDatabase.openDatabase(file.path, null, flags, damaged)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                return SQLiteDatabase.openDatabase(file.path, null, flags, damaged).also { it.execSQL("PRAGMA synchronous = FULL") }
+            }
             return SQLiteDatabase.openDatabase(file, SQLiteDatabase.OpenParams.Builder().addOpenFlags(flags).setErrorHandler(damaged).setSynchronousMode("FULL").build())
         }
 
