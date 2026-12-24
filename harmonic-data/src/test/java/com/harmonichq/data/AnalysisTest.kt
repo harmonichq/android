@@ -44,6 +44,17 @@ class AnalysisTest {
         assertEquals(listOf(false, true, false), listOf("14", "30", "90").map { current(true, true).getJSONObject("answer").isNull(it) })
     }
 
+    @Test
+    fun aDayHasNoAnswerUntilItHasFindings() {
+        val none = """{"answer": null, "current": false}"""
+        assertEquals(none, Analysis.withChart(none) { error("read") })
+        // Findings kept by an earlier version have its own chart beside them, which is not used.
+        val kept = """{"answer": {"timeline": "old", "findings": [1]}, "current": false}"""
+        val day = JSONObject(Analysis.withChart(kept) { """{"timeline": "new"}""" })
+        assertEquals("new" to 1, day.getJSONObject("answer").run { getString("timeline") to getJSONArray("findings").length() })
+        assertEquals(false, day.getBoolean("current"))
+    }
+
     /** A store with no reading, whose [revision] a write moves on. */
     private class Empty : OpenStore {
         var revision = 7L

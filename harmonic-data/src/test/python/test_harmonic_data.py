@@ -16,7 +16,7 @@ import shutil
 import sqlite3
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest import mock
 
 from ciq_autotune import settings, watched_change
@@ -24,6 +24,7 @@ from ciq_autotune.events import CarbEntry
 from ciq_autotune.store import Store
 from ciq_autotune.uncertainty import Estimate
 
+import before_kotlin
 from harmonic_data import answers, feed, move, server
 
 TZ = "America/Phoenix"  # UTC-7 all year: no daylight saving to reason about
@@ -134,7 +135,7 @@ class DaysAsLived(Folder):
                     self.told(zones, now))
 
     def day(self, store, iso):
-        return json.loads(answers.day(store, iso))["answer"]
+        return before_kotlin.day(store, iso)
 
     def drawn(self, day):
         return [(r["stretch"], r["t"], r["bg"]) for r in day["timeline"]["cgm"]]
@@ -214,7 +215,7 @@ class DaysAsLived(Folder):
             start = datetime.fromisoformat(iso)
             with Store.open(store) as s:
                 self.assertEqual(engines_own(day["timeline"]), json.loads(json.dumps(
-                    answers.timeline(s, start, start + answers.timedelta(days=1)))))
+                    before_kotlin.timeline(s, start, start + answers.timedelta(days=1)))))
 
     def test_boluses_and_basal_of_a_repeated_hour_stay_in_their_own_pass(self):
         zones = [(self.instant("2026-12-02T08:00"), -5), (self.instant("2026-12-03T19:00"), -8)]
@@ -374,7 +375,7 @@ class ProfileBasal(Folder):
         """(delivered, programmed) on ``iso``, of (wall, delivered mU/h, profile mU/h) five minutes apart."""
         store = self.path(f"{len(os.listdir(self.dir))}.sqlite")
         feed.record_pump_history(store, TZ, json.dumps([basal(i + 1, *r) for i, r in enumerate(records)]))
-        self.answer = json.loads(answers.day(store, iso))["answer"]
+        self.answer = before_kotlin.chart(store, iso)
         totals = self.answer["timeline"]["insulin_totals"]
         self.assertAlmostEqual(totals["total"], totals["basal"])
         return totals["basal"], totals["basal_programmed"]
@@ -1043,11 +1044,11 @@ class FilledSettings(Folder):
         store, known = self.past()
         day = "2026-12-01"
         self.sync(store, [basal(701, "2026-12-03 08:00:00", 800)])
-        answers.day(store, day)
+        answers.findings(store, day)
         revision = self.revision(store)
-        self.assertTrue(json.loads(answers.day(store, day, saved=True))["current"])
+        self.assertTrue(json.loads(answers.findings(store, day, saved=True))["current"])
         feed.fill_boluses(store, known)
-        self.assertFalse(json.loads(answers.day(store, day, saved=True))["current"])
+        self.assertFalse(json.loads(answers.findings(store, day, saved=True))["current"])
         self.assertNotEqual(self.revision(store), revision)  # what Insights and Tuning are kept by
 
 
@@ -1213,18 +1214,17 @@ class Answers(Folder):
         self.assertEqual({"answer": {"14": None, "30": None, "90": None}, "current": False},
                          json.loads(answers.overview(path, saved=True)))
         self.assertEqual({"answer": None, "current": False}, json.loads(answers.basal(path, 30, saved=True)))
-        self.assertEqual({"answer": None, "current": False}, json.loads(answers.day(path, "2024-06-30", saved=True)))
+        self.assertEqual({"answer": None, "current": False}, json.loads(answers.findings(path, "2024-06-30", saved=True)))
         self.assertIsNone(json.loads(answers.status(path, saved=True))["answer"]["prompts"])
 
     def test_answers_are_the_engines_and_a_restart_opens_on_them(self):
         from ciq_autotune.analyze import analyze
-        from ciq_autotune.day_navigator import build_day_navigator
         from ciq_autotune.outcomes import summarize_outcomes
-        from ciq_autotune.timeline import timeline
+        from ciq_autotune.analyzers.scenario import build_model_view
         path = self.store()
         computed = {
             "overview": answers.overview(path), "frame": answers.status(path),
-            "day": answers.day(path, "2024-06-30"), "navigator": answers.navigator(path, "2024-06"),
+            "findings": answers.findings(path, "2024-06-30"),
             **{f"basal {w}": answers.basal(path, w) for w in (14, 30, 90)},
         }
         self.assertTrue(all(json.loads(a)["current"] for a in computed.values()))
@@ -1233,45 +1233,40 @@ class Answers(Folder):
             outcomes = {w: summarize_outcomes(store, window_days=w).to_dict() for w in (14, 30, 90)}
             slots = analyze(store, window_days=90, carb_entries=store.carb_entries(),
                             prompt_responses=store.prompt_responses()).to_dict()["basal"]
-            today = timeline(store, datetime(2024, 6, 30), datetime(2024, 7, 1))
-            june = build_day_navigator(store, "2024-06")
+            today = build_model_view(store, date(2024, 6, 30))["findings"]
         for w in (14, 30, 90):
             self.assertEqual(outcomes[w], got["overview"][str(w)]["outcomes"])
             self.assertEqual(48, len(got[f"basal {w}"]))
         self.assertEqual([s["estimate"] for s in slots], [s["estimate"] for s in got["basal 90"]])
-        self.assertEqual(json.loads(json.dumps(today)), engines_own(got["day"]["timeline"]))
-        self.assertEqual(json.loads(json.dumps(june)), got["navigator"])
+        self.assertEqual({"findings": json.loads(json.dumps(today))}, got["findings"])
         self.assertEqual(("2024-05-20", "2024-06-30"),
                          (got["frame"]["earliest_data_day"], got["frame"]["latest_data_day"]))
         self.assertEqual({"low": 70, "high": 180}, got["frame"]["target_range"])
         # A restart reads them back without computing, as current.
         self.assertEqual(json.loads(computed["overview"]), json.loads(answers.overview(path, saved=True)))
         self.assertEqual(json.loads(computed["basal 90"]), json.loads(answers.basal(path, 90, saved=True)))
-        self.assertEqual(json.loads(computed["day"]), json.loads(answers.day(path, "2024-06-30", saved=True)))
-        self.assertEqual(json.loads(computed["navigator"]), json.loads(answers.navigator(path, "2024-06", saved=True)))
+        self.assertEqual(json.loads(computed["findings"]), json.loads(answers.findings(path, "2024-06-30", saved=True)))
 
     def test_after_a_write_the_last_answers_stay_marked_older_until_computed_again(self):
         path = self.store()
-        before = json.loads(answers.day(path, "2024-06-30"))["answer"]
+        before = json.loads(answers.findings(path, "2024-06-30"))["answer"]
         overview = json.loads(answers.overview(path))["answer"]
         feed.log_carbs(path, TZ, "2024-06-30 15:00:00", 30.0)
         # Saved answers are now from before the write: still served, as the server does, and not current.
-        self.assertEqual({"answer": before, "current": False}, json.loads(answers.day(path, "2024-06-30", saved=True)))
+        self.assertEqual({"answer": before, "current": False}, json.loads(answers.findings(path, "2024-06-30", saved=True)))
         self.assertEqual({"answer": overview, "current": False}, json.loads(answers.overview(path, saved=True)))
-        after = json.loads(answers.day(path, "2024-06-30"))
+        after = json.loads(answers.findings(path, "2024-06-30"))
         self.assertTrue(after["current"])
-        self.assertEqual([(e["t"], e["grams"]) for e in after["answer"]["carb_entries"]],
-                         [("2024-06-30 15:00:00", 30.0)])
-        self.assertEqual(after, json.loads(answers.day(path, "2024-06-30", saved=True)))
+        self.assertEqual(after, json.loads(answers.findings(path, "2024-06-30", saved=True)))
 
     def everything(self, path, on):
         """All that is worked out from the carb log here, but for its entries' ids: Day, Overview, the date picker and Insights with Tuning."""
-        day = json.loads(answers.day(path, on))["answer"]
+        day = before_kotlin.day(path, on)
         for entry in day["carb_entries"]:
             del entry["id"], entry["created_at"]
         insights = json.loads(server.read(path))
         del insights["analysis_generation"], insights["input_revision"]  # which server start, and which write, not what was found
-        return {"day": day, "month": answers.navigator(path, "2024-06"), "overview": answers.overview(path),
+        return {"day": day, "month": before_kotlin.navigator(path, "2024-06"), "overview": before_kotlin.overview(path),
                 "basal": answers.basal(path, 90), "insights": insights}
 
     def test_an_entry_changed_or_taken_out_leaves_every_answer_as_if_it_never_was(self):
@@ -1306,7 +1301,7 @@ class Answers(Folder):
         with Store.open(path) as store:
             automatic = {b.t.strftime("%Y-%m-%d %H:%M:%S") for b in store.bolus_events() if b.insulin and b.is_automatic_bolus}
         day = max(t[:10] for t in automatic)
-        drawn = json.loads(answers.day(path, day))["answer"]["timeline"]
+        drawn = before_kotlin.chart(path, day)["timeline"]
         self.assertEqual({t for t in automatic if t[:10] == day}, {b["t"] for b in drawn["boluses"] if b["control_iq"]})
         self.assertAlmostEqual(drawn["insulin_totals"]["control_iq_bolus"], sum(b["insulin"] for b in drawn["boluses"] if b["control_iq"]))
 
@@ -1316,46 +1311,26 @@ class Answers(Folder):
 
     def test_a_new_reading_leaves_an_older_day_current_without_computing_it(self):
         path = self.store()
-        before = json.loads(answers.day(path, "2024-05-25"))
+        before = json.loads(answers.findings(path, "2024-05-25"))
         self.new_reading(path)
         # The day's own readings, doses and carbs, and everything else it reads, are unchanged.
-        self.assertEqual(before, json.loads(answers.day(path, "2024-05-25", saved=True)))
-        with mock.patch.object(answers, "timeline", side_effect=AssertionError("computed")):
-            self.assertEqual(before, json.loads(answers.day(path, "2024-05-25")))
+        self.assertEqual(before, json.loads(answers.findings(path, "2024-05-25", saved=True)))
+        with mock.patch.object(answers, "build_model_view", side_effect=AssertionError("computed")):
+            self.assertEqual(before, json.loads(answers.findings(path, "2024-05-25")))
 
     def test_a_write_inside_a_day_makes_it_older_until_computed_again(self):
         path = self.store()
-        before = json.loads(answers.day(path, "2024-05-25"))["answer"]
+        before = json.loads(answers.findings(path, "2024-05-25"))["answer"]
         feed.log_carbs(path, TZ, "2024-05-25 15:00:00", 30.0)
-        self.assertEqual({"answer": before, "current": False}, json.loads(answers.day(path, "2024-05-25", saved=True)))
-        after = json.loads(answers.day(path, "2024-05-25"))
+        self.assertEqual({"answer": before, "current": False}, json.loads(answers.findings(path, "2024-05-25", saved=True)))
+        after = json.loads(answers.findings(path, "2024-05-25"))
         self.assertTrue(after["current"])
-        self.assertEqual([("2024-05-25 15:00:00", 30.0)], [(e["t"], e["grams"]) for e in after["answer"]["carb_entries"]])
 
     def test_a_finished_day_in_the_engines_last_30_days_stays_current_after_a_new_reading(self):
         path = self.store()
-        before = json.loads(answers.day(path, "2024-06-20"))
+        before = json.loads(answers.findings(path, "2024-06-20"))
         self.new_reading(path)
-        self.assertEqual(before, json.loads(answers.day(path, "2024-06-20", saved=True)))
-
-    def test_a_new_reading_leaves_an_earlier_month_current(self):
-        path = self.store()
-        may = json.loads(answers.navigator(path, "2024-05"))
-        june = json.loads(answers.navigator(path, "2024-06"))["answer"]
-        self.new_reading(path)
-        self.assertEqual(may, json.loads(answers.navigator(path, "2024-05", saved=True)))
-        self.assertEqual({"answer": june, "current": False}, json.loads(answers.navigator(path, "2024-06", saved=True)))
-
-    def test_a_kept_day_equals_the_engines_after_writes_elsewhere(self):
-        from ciq_autotune.timeline import timeline
-        path = self.store()
-        answers.day(path, "2024-05-25")
-        self.new_reading(path)
-        feed.log_carbs(path, TZ, "2024-06-10 12:00:00", 40.0)
-        kept = json.loads(answers.day(path, "2024-05-25"))["answer"]
-        with Store.open(path) as store:
-            fresh = timeline(store, datetime(2024, 5, 25), datetime(2024, 5, 26))
-        self.assertEqual(json.loads(json.dumps(fresh)), engines_own(kept["timeline"]))
+        self.assertEqual(before, json.loads(answers.findings(path, "2024-06-20", saved=True)))
 
     def test_one_read_is_shared_only_while_the_store_is_unchanged(self):
         from harmonic_data.shared_reads import one_read
@@ -1376,7 +1351,7 @@ class RealShapes(Folder):
     def test_a_disputed_reading_is_served_with_no_value(self):
         path = self.path("harmonic.sqlite")
         shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], path)
-        cgm = json.loads(answers.day(path, "2024-06-30", saved=False))["answer"]["timeline"]["cgm"]
+        cgm = before_kotlin.chart(path, "2024-06-30")["timeline"]["cgm"]
         self.assertEqual([{"t": "2024-06-30 08:00:00", "bg": None}], [c for c in cgm if c["bg"] is None])
 
 
@@ -1409,7 +1384,7 @@ class AppBolusesOnOverview(Folder):
     def test_it_is_food_or_correction_as_on_day_and_standard(self):
         path = self.store((4, 1, 4.0, 0.0, 30), (4, 1, 0.0, 1.5, 0), (4, 1, 3.0, 1.0, 25), (4, 0, 2.0, 0.0, 20))
         self.assertEqual(((9.0, 2.5, 0.0), 11.5), self.insulin(path))
-        totals = json.loads(answers.day(path, "2026-12-02"))["answer"]["timeline"]["insulin_totals"]
+        totals = before_kotlin.chart(path, "2026-12-02")["timeline"]["insulin_totals"]
         self.assertEqual((9.0, 2.5), (totals["meal"], totals["correction"]))
 
     def test_override_keeps_a_size_changed_on_the_pump(self):

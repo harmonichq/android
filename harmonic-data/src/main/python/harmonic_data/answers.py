@@ -2,8 +2,8 @@
 
 Each answer is what the harmonic server's route returns for it, built by the same
 engine function the route calls: ``GET /api/outcomes``, ``/api/explore/...``,
-``/api/analyze``'s ``basal``, ``/api/timeline``, ``/api/carbs``, ``/api/model-view``'s
-``findings``, ``/api/day-navigator``, ``/api/prompts`` and ``/api/status``'s data days.
+``/api/analyze``'s ``basal``, ``/api/model-view``'s ``findings``, ``/api/prompts`` and
+``/api/status``'s data days. The rest are Kotlin's (``Analysis.kt``).
 
 Answers are kept in the engine's own derived-results file beside the store
 (``derived_artifacts``, the server's ``<db>.derived.sqlite``), keyed by the store's
@@ -11,9 +11,9 @@ recorded-data revision as the server keys them. So a restart opens on the last
 answers, and an answer is computed again only after a write to the store.
 
 An answer about finished days is kept apart from those, by a digest of the finished rows
-it reads (``kept.py``), so a new reading today leaves it current: a finished day and a
-past month until their own rows change, and the basal analyses until a day finishes or a
-past day changes. ``Fill`` works out every finished day and past month ahead of time.
+it reads (``kept.py``), so a new reading today leaves it current: a finished day until
+its own rows change, and the basal analyses until a day finishes or a past day changes.
+``Fill`` works out every finished day ahead of time.
 
 Every function returns ``{"answer": ..., "current": ...}``. ``saved=True`` computes
 nothing: it returns the answer saved for the store as it is now (current), else the
@@ -28,16 +28,12 @@ the phone that read is most of what they cost. A computation can be stopped part
 from __future__ import annotations
 
 import json
-import os
-import shutil
-import sys
 import threading
 from contextlib import ExitStack, contextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 from ciq_autotune.analyze import analyze
 from ciq_autotune.analyzers.scenario import build_model_view, model_view
-from ciq_autotune.day_navigator import build_day_navigator
 from ciq_autotune.derived_artifacts import load_latest_prior, load_or_compute
 from ciq_autotune.events import format_t
 from ciq_autotune.explore_time_of_day import _TARGET_RANGE, build_time_of_day_windows
@@ -45,7 +41,6 @@ from ciq_autotune.insulin_summary import build_insulin_windows
 from ciq_autotune.outcomes import summarize_outcomes
 from ciq_autotune.pending_prompts import build_pending_prompts
 from ciq_autotune.store import Store
-from ciq_autotune.timeline import timeline
 
 from harmonic_data import app_boluses, kept, lived  # noqa: F401  (app_boluses changes the engine as it loads)
 from harmonic_data.shared_reads import one_read
@@ -167,24 +162,11 @@ def status(p: _Pass):
             "target_range": _TARGET_RANGE, "prompts": prompts}
 
 
-def _day(iso: str):
+def _findings(iso: str):
     def compute(store):
         d = date.fromisoformat(iso)
-        start = datetime(d.year, d.month, d.day)
-        end = start + timedelta(days=1)
-        drawn = timeline(store, start, end)
-        # The engine's timeline has these same boluses without whose they are, which its totals count them by.
-        given = [b for b in store.bolus_events(format_t(start), format_t(end)) if b.insulin]
-        for item, bolus in zip(drawn["boluses"], given):
-            item["control_iq"] = bolus.is_automatic_bolus is True
-        return lived.as_lived(store.conn, d, {
-            "timeline": drawn,
-            "carb_entries": store.list_carb_entries(format_t(start), format_t(end)),
-            "findings": build_model_view(store, d)["findings"],
-            # The profile's rate as the day began, for a suspend with no rate of its own that runs over
-            # midnight: the engine's totals start from it. A day kept from before this has none.
-            "profile_rate_before": store.latest_profile_basal_rate_before(format_t(start)),
-        })
+        given = [format_t(b.t) for b in store.bolus_events(f"{d} 00:00:00", f"{d + timedelta(days=1)} 00:00:00") if b.insulin]
+        return {"findings": lived.findings(store.conn, d, given, build_model_view(store, d)["findings"])}
     return compute
 
 
@@ -209,35 +191,15 @@ def _day_digests(iso: str):
     return digests_of
 
 
-def _month_digests(month: str):
-    def digests_of(finished) -> tuple:
-        first = date.fromisoformat(month + "-01")
-        last = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
-        digest = finished.month(first, last) if finished.today is not None else None
-        return _today(finished) if digest is None else ("phone-day-navigator-v2 " + digest,)
-    return digests_of
-
-
-def _month(month: str):
-    return lambda store: build_day_navigator(store, month)
-
-
 @_answering
-def day(p: _Pass, iso: str):
-    """One day (``YYYY-MM-DD``) from midnight to midnight: its timeline, carb log
-    entries and findings. When the phone's clock changed that day, in the order it was lived
-    (``lived.py``)."""
-    return p.kept(f"day {iso}", _day_digests(iso), _day(iso))
-
-
-@_answering
-def navigator(p: _Pass, month: str):
-    """The date picker's days for ``month`` (``YYYY-MM``)."""
-    return p.kept(f"month {month}", _month_digests(month), _month(month))
+def findings(p: _Pass, iso: str):
+    """The findings of one day (``YYYY-MM-DD``). When the phone's clock changed that day, each where it was lived
+    (``lived.py``). What Day draws them on is Kotlin's (``Analysis.kt``)."""
+    return p.kept(f"day {iso}", _day_digests(iso), _findings(iso))
 
 
 class Fill:
-    """Works out every finished day and past month that has no current record, the newest
+    """Works out every finished day that has no current record, the newest
     first, a few at a time: the app hands the engine to a piece that goes first between them.
 
     Its steps share one read of the history and one evaluation of the engine's last 30 days,
@@ -283,11 +245,8 @@ class Fill:
             return [], None
         days = [(yesterday - timedelta(days=i)).isoformat()
                 for i in range((finished.today - date.fromisoformat(first)).days)]
-        wanted = [(f"day {iso}", _day_digests(iso)(finished), _day(iso)) for iso in days]
-        wanted += [(f"month {m}", _month_digests(m)(finished), _month(m))
-                   for m in sorted({iso[:7] for iso in days}, reverse=True)]
-        return [(key, digests[-1], compute) for key, digests, compute in wanted
-                if have.get(key) not in digests and digests != _today(finished)], filled
+        wanted = [(f"day {iso}", _day_digests(iso)(finished), _findings(iso)) for iso in days]
+        return [(key, digests[-1], compute) for key, digests, compute in wanted if have.get(key) not in digests], filled
 
     def close(self) -> None:
         self._open.close()
@@ -317,37 +276,3 @@ def _one_evaluation(made: dict):
 def new_engine(store_path: str) -> None:
     """The app carries another engine version: every record is worked out again."""
     kept.forget(store_path)
-
-
-def main(argv=None) -> int:
-    """Writes every answer for a database's latest day, and Insights, to a folder, for the app's tests:
-    ``python -m harmonic_data.answers <database> <folder>``. It computes on a copy
-    in the folder and leaves the database as it was."""
-    source, folder = (argv if argv is not None else sys.argv[1:])
-    os.makedirs(folder, exist_ok=True)
-    store_path = os.path.join(folder, "store.sqlite")
-    for leftover in [store_path + suffix for suffix in ("", "-wal", "-shm", ".derived.sqlite", ".derived.sqlite-wal", ".derived.sqlite-shm", kept.SUFFIX)]:
-        if os.path.exists(leftover):
-            os.remove(leftover)
-    shutil.copyfile(source, store_path)
-    frame = json.loads(status(store_path))["answer"]
-    latest = frame["latest_data_day"]
-    answers = {
-        "overview.json": overview(store_path),
-        "day.json": day(store_path, latest),
-        "navigator.json": navigator(store_path, latest[:7]),
-        **{f"basal-{w}.json": basal(store_path, w) for w in WINDOWS},
-    }
-    files = {name: json.dumps(json.loads(text)["answer"]) for name, text in answers.items()}
-    files["status.json"] = json.dumps(frame)
-    # Insights last: its read records the follow-up reconcile in the copy.
-    from harmonic_data import server
-    files["insights.json"] = server.read(store_path)
-    for name, text in files.items():
-        with open(os.path.join(folder, name), "w") as f:
-            f.write(text)
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

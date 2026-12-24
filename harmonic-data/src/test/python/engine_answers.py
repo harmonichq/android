@@ -32,9 +32,9 @@ from contextlib import closing
 from datetime import date, datetime, timedelta
 
 from ciq_autotune import store as engine_store
-from ciq_autotune.meal_size import build_meal_size_windows
 from ciq_autotune.store import Store
 
+import before_kotlin
 from harmonic_data import answers, server
 
 # What each table of the store holds the time of its rows in, by the clock on the wall.
@@ -102,13 +102,10 @@ def every(store_path: str, days) -> dict:
     def of(text):
         return json.loads(text)["answer"]
 
-    with Store.open(store_path) as store:
-        meals = build_meal_size_windows(store)  # Kotlin's in the app
-    overview = {days: {**window, "meal_size": meals[days]} for days, window in of(answers.overview(store_path)).items()}
-    found = {"overview": overview, "status": of(answers.status(store_path))}
+    found = {"overview": before_kotlin.overview(store_path), "status": of(answers.status(store_path))}
     found.update({f"basal {window}": of(answers.basal(store_path, window)) for window in answers.WINDOWS})
-    found.update({f"day {day}": of(answers.day(store_path, day)) for day in days})
-    found.update({f"navigator {month}": of(answers.navigator(store_path, month)) for month in sorted({day[:7] for day in days})})
+    found.update({f"day {day}": before_kotlin.day(store_path, day) for day in days})
+    found.update({f"navigator {month}": before_kotlin.navigator(store_path, month) for month in sorted({day[:7] for day in days})})
     # Last: its read records the changes it finds in the store.
     found["insights"] = json.loads(server.read(store_path))
     del found["insights"]["analysis_generation"]  # drawn at random by each start of the server

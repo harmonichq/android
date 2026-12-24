@@ -398,7 +398,7 @@ def go_on(kotlins, pythons):
         assert [tuple(r) for r in conn.execute("PRAGMA integrity_check")] == [("ok",)] and not conn.execute("PRAGMA foreign_key_check").fetchall()
         assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
     folders = [f"{path}-answers" for path in (kotlins, pythons)]
-    for work in [subprocess.Popen([sys.executable, "-m", "harmonic_data.answers", path, folder]) for path, folder in zip((kotlins, pythons), folders)]:
+    for work in [subprocess.Popen([sys.executable, "-m", "answer_files", path, folder]) for path, folder in zip((kotlins, pythons), folders)]:
         assert work.wait() == 0
     for name in os.listdir(folders[1]):
         if name.endswith(".json") and ".sqlite" not in name:

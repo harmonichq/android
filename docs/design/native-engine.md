@@ -21,9 +21,9 @@ Every call goes through `harmonic-data`. The analysis runs only while the app is
 | `overview` | Outcomes, Time of day, Meal size and Insulin for 14, 30 and 90 days | Overview |
 | `basal` | 48 half hours: programmed rate, estimate, whether and which way to move | Overview's basal chart |
 | `status` | First and latest day, target range, open questions | Day's frame, and the question badge on every tab |
-| `day` | One day's chart, carb entries, findings, and the basal rate it began with | Day |
-| `navigator` | One month of days | Day's date picker |
-| `Fill` | Nothing; works out finished days and months ahead of time | Day |
+| `day`; since piece 5 `findings` | One day's chart, carb entries, findings, and the basal rate it began with; since piece 5 its findings alone | Day |
+| `navigator`, until piece 5 | One month of days | Day's date picker |
+| `Fill` | Nothing; works out finished days ahead of time, and until piece 5 months | Day |
 | `new_engine` | Nothing; forgets kept answers after an engine change | Overview, Day, Insights |
 
 **Insights** (`EngineInsights.kt`, `HarmonicData.kt` → `harmonic_data/server.py`)
@@ -116,7 +116,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 3 | Rows, settings and their history | M, 930 | Built. Nothing yet | `analysis/rows` | 1, 2 |
 | 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night, glucose at a time | M, 940 | Built. Nothing yet | `analysis/rules` | 3 |
 | 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Built. Nothing yet | `analysis/estimates` | 4a |
-| 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
+| 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Built. Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
 | 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
 | 7 | Finding meals; Meal size | M, 870 | Built. One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
 | 8 | The other detectors | M, 750 | Built. Nothing yet | `analysis/detectors` | 4a |

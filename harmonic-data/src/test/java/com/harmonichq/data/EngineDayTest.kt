@@ -2,6 +2,7 @@ package com.harmonichq.data
 
 import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.day.CarbEntry
+import com.harmonichq.ui.day.DayNavigator
 import com.harmonichq.ui.day.Prompt
 import com.harmonichq.ui.day.PromptAnswer
 import kotlinx.coroutines.CompletableDeferred
@@ -45,7 +46,14 @@ class EngineDayTest {
         val computed = mutableListOf<String>()
         override suspend fun status(saved: Boolean) = answer(saved, "status", EngineJson.frame(read("status.json")), keptCurrent)
         override suspend fun day(date: LocalDate, saved: Boolean) = answer(saved, "day $date", EngineJson.day(date, read("day.json")).copy(carbEntries = logged), keptCurrent)
-        override suspend fun navigator(month: YearMonth, saved: Boolean) = answer(saved, "month $month", EngineJson.navigator(read("navigator.json")), keptCurrent)
+        val months = mutableListOf<YearMonth>()
+        /** The date picker cannot be read, this many times. */
+        var failing = 0
+        override suspend fun navigator(month: YearMonth): DayNavigator {
+            months += month
+            check(failing-- <= 0)
+            return EngineJson.navigator(read("navigator.json"))
+        }
         private suspend fun <T : Any> answer(saved: Boolean, name: String, value: T, current: Boolean): Engine.Answer<T> {
             if (saved) return Engine.Answer(value.takeUnless { nothingKept && name != "status" }, current)
             computing.await()
@@ -71,14 +79,13 @@ class EngineDayTest {
         assertEquals(emptyList<String>(), engine.computed)
     }
 
-    @Test fun beforeDayOpensTheLatestDayAndItsMonthAreWorkedOutWhenNothingIsKept() {
+    @Test fun beforeDayOpensTheLatestDayIsWorkedOutAndItsMonthReadWhenNothingIsKept() {
         val engine = Fake(keptCurrent = false, nothingKept = true)
         val day = EngineDay(engine, { latest }, scope)
         engine.computing.complete(Unit)
         assertTrue(latest in day.state.days)
         assertTrue(YearMonth.of(2024, 6) in day.state.navigator)
         assertTrue("day 2024-06-30" in engine.computed)
-        assertTrue("month 2024-06" in engine.computed)
     }
 
     @Test fun whatIsKeptForTheStoreAsItIsIsNotComputedAgain() {
@@ -91,6 +98,33 @@ class EngineDayTest {
         assertFalse(day.updating)
     }
 
+    @Test fun aMonthIsReadAtOnceWhileTheEngineIsBusyAndOnceForEachWrite() {
+        val engine = Fake(keptCurrent = false)
+        val day = EngineDay(engine, { latest }, scope)
+        val (may, june) = YearMonth.of(2024, 5) to YearMonth.of(2024, 6)
+        day.month(may)
+        day.month(may)
+        assertEquals(setOf(may, june), day.state.navigator.keys)
+        assertEquals(listOf(june, may), engine.months)
+    }
+
+    @Test fun aMonthThatCouldNotBeReadIsReadAgain() {
+        val engine = Fake(keptCurrent = true)
+        val day = EngineDay(engine, { latest }, scope)
+        engine.failing = 1
+        day.month(YearMonth.of(2024, 5))
+        assertTrue(YearMonth.of(2024, 5) in day.state.navigator)
+        assertFalse(day.updating)
+    }
+
+    @Test fun aDayIsWorkedOutThoughThePickerCannotBeRead() {
+        val engine = Fake(keptCurrent = false, nothingKept = true).apply { failing = Int.MAX_VALUE }
+        engine.computing.complete(Unit)
+        val day = EngineDay(engine, { latest }, scope)
+        assertTrue(latest in day.state.days)
+        assertEquals(setOf("status", "day 2024-06-30"), engine.computed.toSet())
+    }
+
     @Test fun whatReadsTodayIsWorkedOutAgainOnlyOnceDayIsOpen() {
         val engine = Fake(keptCurrent = false)
         engine.computing.complete(Unit)
@@ -99,7 +133,7 @@ class EngineDayTest {
         HarmonicData.onScreen(true)
         assertEquals(listOf("status"), engine.computed.distinct())
         HarmonicData.open(Tab.Day)
-        assertEquals(setOf("status", "day 2024-06-30", "month 2024-06"), engine.computed.toSet())
+        assertEquals(setOf("status", "day 2024-06-30"), engine.computed.toSet())
         assertFalse(day.updating)
     }
 
@@ -127,7 +161,7 @@ class EngineDayTest {
             HarmonicData.open(Tab.Day)
             EngineDay(engine, { latest }, scope).open(latest)
         }.filter { "on screen" in it }.map { it.removePrefix("Harmonic engine: ").substringBeforeLast(", ") }
-        val pieces = listOf("Day's frame", "Day's open day", "Day's picker month")
+        val pieces = listOf("Day's frame", "Day's open day")
         assertEquals(pieces.flatMap { listOf("$it on screen, older", "$it on screen, current") }.sorted(), lines.sorted())
     }
 

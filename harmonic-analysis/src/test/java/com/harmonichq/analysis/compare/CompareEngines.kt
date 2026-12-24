@@ -3,6 +3,8 @@ package com.harmonichq.analysis.compare
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.harmonichq.analysis.day.dayChart
+import com.harmonichq.analysis.day.dayPicker
 import com.harmonichq.analysis.meals.mealSize
 import com.harmonichq.analysis.python.json
 import com.harmonichq.analysis.rows.Database
@@ -11,6 +13,7 @@ import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.YearMonth
 import kotlin.system.exitProcess
 
 /**
@@ -25,6 +28,8 @@ class KotlinAnswer(val parts: List<String>, val work: (store: File, moment: Loca
 /** What Kotlin works out so far. Each piece of the plan adds its answers. */
 val KOTLIN: List<KotlinAnswer> = listOf(
     kotlin("overview.*.meal_size") { store, _ -> mealSize(store).mapValues { mapOf("meal_size" to it.value) } },
+    kotlin("day.timeline", "day.carb_entries", "day.profile_rate_before") { store, day -> dayChart(store, LocalDate.parse(day).toEpochDay()) },
+    kotlin("navigator") { store, month -> dayPicker(store, YearMonth.parse(month)) },
 )
 
 private fun kotlin(vararg parts: String, work: (Rows, of: String?) -> Map<String, Any?>) = KotlinAnswer(parts.toList()) { store, _, of ->
