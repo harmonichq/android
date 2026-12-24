@@ -69,6 +69,13 @@ class History(private val store: Rows, private val since: WallTime?, private val
         }
     }
 
+    /** What was snoozed in Insights and has not been brought back by hand. */
+    val snoozes: List<Snooze> by lazy {
+        store.rows("SELECT subject, decided_at, comparison_version, state_json FROM guidance_preferences ORDER BY subject").map {
+            Snooze(it.text(0), it.text(1), it.text(2), it.text(3))
+        }
+    }
+
     /** Every reading of the pump's settings, oldest first. */
     val snapshots: List<Snapshot> by lazy { snapshots("") }
 
