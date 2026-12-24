@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.harmonichq.data.OpenStore
 import com.harmonichq.suggestions.CarbsRequired
 import com.harmonichq.suggestions.ForecastSuggestion
 import com.harmonichq.suggestions.SuggestionHistory
@@ -18,9 +19,14 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.io.File
 import java.io.RandomAccessFile
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Random
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 
 /**
@@ -58,6 +64,46 @@ class ReplayTest {
     fun `decisions made in turns with the previous build show as if one had made them all`() {
         val done = replay("decisions", File(System.getProperty("harmonic.feedStories")!!, "decided-before.sqlite").path, folder.newFolder().path)
         assertDone(done, "look" to 5, "done" to 1, "snooze" to 1, "restore" to 1, "end_trial" to 1)
+    }
+
+    /** As in the app: each write and each read opens the file for itself, and reads do not wait for the writer. */
+    @Test
+    fun `reads that run beside the writes each see whole writes, and none fails`() {
+        fun readings(store: OpenStore) = store.rows("SELECT count(*) FROM cgm_readings", emptyList()).single()[0] as Long
+        val before = LiveStore.onAndroid(whole).use(::readings)
+        val writing = AtomicBoolean(true)
+        val readers = Executors.newFixedThreadPool(3)
+        try {
+            val seen = List(3) {
+                readers.submit(Callable {
+                    val counts = LinkedHashSet<Long>()
+                    while (writing.get()) LiveStore.onAndroid(whole).use { store ->
+                        val count = readings(store)
+                        assertEquals("half a write", 0, (count - before) % 2)
+                        assertTrue("$count after ${counts.lastOrNull()}", count >= (counts.lastOrNull() ?: before))
+                        Thread.sleep(1)
+                        assertEquals("one read sees two moments", count, readings(store))
+                        counts += count
+                    }
+                    counts
+                })
+            }
+            val start = LocalDateTime.parse("2030-01-01T00:00:00")
+            try {
+                repeat(WRITES) { n ->
+                    val two = List(2) { start.plusMinutes(5L * (2 * n + it)) }
+                    StoreWriter.open(whole).use { writer ->
+                        writer.glucose(two.map { StoreWriter.PhoneReading(it.format(WALL), 120, it.toEpochSecond(ZoneOffset.UTC)) }, listOf(Instant.EPOCH to ZoneOffset.UTC))
+                    }
+                }
+            } finally {
+                writing.set(false)
+            }
+            for (counts in seen.map { it.get() }) assertTrue("only ${counts.size} moments seen", counts.size > 10)
+        } finally {
+            readers.shutdownNow()
+        }
+        assertEquals(before + 2 * WRITES, LiveStore.onAndroid(whole).use(::readings))
     }
 
     private fun assertDone(done: JsonObject, vararg least: Pair<String, Int>) {
@@ -155,5 +201,10 @@ class ReplayTest {
         val now = LocalDateTime.parse(last.replace(' ', 'T')).toInstant(ZoneOffset.UTC)
         SuggestionHistory.read(rows, ZoneOffset.UTC, now, now).inputsAt(now, SuggestionLimits(10.0, 120))
             ?.let { "$it ${CarbsRequired.at(it)} ${ForecastSuggestion.at(it, 0.0, false)}" }
+    }
+
+    private companion object {
+        const val WRITES = 300
+        val WALL: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     }
 }
