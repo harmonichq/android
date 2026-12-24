@@ -1,11 +1,10 @@
 name: Android CI
 
-# Nothing runs on a pull request: its build and tests ran on the machine that pushed it
-# (scripts/full-suite.sh; AGENTS.md, "Before a push"). A push to main, a tag and a manual run get
-# that whole script, so what a local run missed shows on the merge that brought it.
+# Nothing runs on a pull request or on a merge: the build and tests run on the machine that pushed
+# (scripts/full-suite.sh; AGENTS.md, "Before a push"). Only a version tag and a manual run get that
+# whole script here.
 on:
   push:
-    branches: [ "main", "dev" ]
     tags:
       - 'v*'
   # A manual run gives any branch the whole script.

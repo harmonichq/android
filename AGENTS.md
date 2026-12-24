@@ -30,8 +30,9 @@ This document summarizes the structure, design, and common workflows inside the 
 - **Before a push:** test in proportion to what the change can break.
   - **Small changes** (screens, wording, pictures, docs, tests): run the tests and pictures they touch, once, on the final commit. No full suite.
   - **Risky changes** (doses and when a tap sends one, tuning arithmetic, pump commands, stored history, or a library those use): the tests they touch while you work, then `scripts/full-suite.sh` once, on the final reviewed commit. It runs the release build, every module's tests, the engine's Python tests and the picture check, and refuses a tree with uncommitted changes.
-  - **GitHub runs nothing on a pull request**, so say in it what you ran and on which commit. For a risky change that is the script's last line (`FULL SUITE PASSED on <commit>: ...`): check that its commit is the pull request's latest.
-  - `main` runs the full suite on GitHub after every merge, which is what covers small changes. A red run there does not hold up a merge if the same commit passes locally: that local result, in the pull request, is the proof. A test that fails only on GitHub goes on the `skippedOnGitHub` list in `build.gradle`; a failure that repeats locally is real, so fix it.
+  - **GitHub runs no tests on a pull request or on `main`**, so say in the pull request what you ran and on which commit. For a risky change that is the script's last line (`FULL SUITE PASSED on <commit>: ...`): check that its commit is the pull request's latest.
+  - Small changes merge without a full suite, so run it on `main` before a build goes on Connor's phone, unless what merged since the last pass is docs only.
+  - A version tag and a manual run still run the script on GitHub. A test that fails only there goes on the `skippedOnGitHub` list in `build.gradle`; a failure that repeats locally is real, so fix it.
 - Command-line prerequisites when running inside the Codex container (fixes `SDK location not found` failures), for Codex runtime environment (repo-local, non-root):
   - `.codex/setup.sh`: installs command-line tools + SDK packages, accepts licenses, writes `local.properties`.
   - `.codex/build.sh`: runs `./gradlew :shared:compileDebugKotlin :mobile:compileDebugKotlin --console=plain` with the same repo-local SDK env.

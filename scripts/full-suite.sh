@@ -2,7 +2,7 @@
 # The whole check of this commit: the release build, every module's tests, the engine's Python
 # tests, the picture check and the test of check-records.py. Run it once, on the final commit of a
 # risky change; a small one does not need it (AGENTS.md, "Before a push"). GitHub runs this same
-# script on main after a merge, and not on a pull request.
+# script for a version tag or by hand only.
 # Extra arguments go to Gradle. The last line says PASSED or FAILED, the commit and the counts.
 set -uo pipefail
 cd "$(dirname "$0")/.."
