@@ -253,6 +253,18 @@ class Once(MadeUp):
             entries = load(answers.day(self.path, day(10)))["answer"]["carb_entries"]
         self.assertIn(30.0, [e["grams"] for e in entries])
 
+    def test_the_watchs_carbs_from_before_count_on_the_finished_days_they_were_eaten(self):
+        self.fill()
+        answers.basal(self.path, 30)
+        server.read(self.path)
+        feed.log_watch_carbs(self.path, TZ, json.dumps([["w1", f"{day(10)} 15:00:00", 31, 0], ["w2", f"{day(4)} 09:00:00", 32, 0]]))
+        self.assertEqual([day(17)], self.is_current("basal", "insights", day(4), day(10), day(17)))
+        fill(self.path)
+        for back, grams in ((10, 31.0), (4, 32.0)):
+            with nothing_calculates():
+                entries = load(answers.day(self.path, day(back)))["answer"]["carb_entries"]
+            self.assertIn(grams, [e["grams"] for e in entries])
+
     def test_yesterday_reads_this_morning_three_hours_at_a_time_until_noon(self):
         self.reading("2025-03-21 02:00:00")
         yesterday = END.date().isoformat()

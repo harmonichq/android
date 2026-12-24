@@ -21,8 +21,9 @@ import kotlin.coroutines.CoroutineContext
  * lives as long as the pump connection; [stop] ends it.
  *
  * The phone sends its state when a new reading arrives, as soon as Garmin
- * Connect is ready, and when the pump connects or disconnects, whether or not
- * the watch app is open, so the watch's background process can keep it. Within
+ * Connect is ready, when the pump connects or disconnects, and when a suggested
+ * bolus or Carbs needed comes, changes or goes, whether or not the watch app is
+ * open, so the watch's background process can keep it and notify. Within
  * [AWAKE_MS] of the watch's last message it also sends it when the watch asks
  * (`refresh`), after every answer, as soon as anything else the state shows
  * changes ([WatchLink.changed], looked at every [CHANGES_EVERY_MS]), every
@@ -47,11 +48,12 @@ class ConnectIqWatch(
     preBoluses: PreBoluses? = null,
     context: CoroutineContext = Dispatchers.IO,
     private val clockMs: () -> Long = System::currentTimeMillis,
+    advice: WatchAdvice? = null,
 ) {
     private val scope = CoroutineScope(
         context + SupervisorJob(context[Job]) + CoroutineExceptionHandler { _, e -> Timber.e(e, "ConnectIqWatch: failed") },
     )
-    private val link = WatchLink(::send, requests, quotes, glucose, pump, preBoluses, clockMs)
+    private val link = WatchLink(::send, requests, quotes, glucose, pump, preBoluses, clockMs, advice)
 
     @Volatile private var ready = false
     @Volatile private var watches = 0
@@ -87,7 +89,8 @@ class ConnectIqWatch(
             while (true) {
                 delay(CHANGES_EVERY_MS)
                 safely("changes") {
-                    if (link.pumpChanged() || (awake() && link.changed())) sendState()
+                    if (awake()) link.look()
+                    if (link.pumpChanged() || link.askedChanged() || (awake() && link.changed())) sendState()
                 }
             }
         }

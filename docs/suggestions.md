@@ -165,6 +165,11 @@ runs them while CommService runs.
   the notification, it is said in a notification of its own.
 - The notification alerts when a run starts, updates silently, and goes when the run ends,
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
+- Garmin Connect copies both notifications to the watch, unless the watch app says that it posts its own (ADR 316).
+- The watch app (#316) is sent the forecast's line and Lowest, carbs on board, the live suggestion and Carbs needed, each
+  only while Now has it (`SuggestionsOnWatch`; the messages are in `docs/system-spec.md` in the garmin repo). The forecast
+  goes whatever Forecast on chart says. Deliver and Dismiss there do what Now's do, and its Log carbs also answers
+  Carbs needed. He can change the dose there first: one that differs from the suggestion is kept as `asked` on its line.
 - Every offer, delivery, refused delivery (`notSent`), dismissal, withdrawal and lapse is a line in
   `files/harmonic-suggestions/runs.jsonl` on the phone, with the
   forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
@@ -181,7 +186,9 @@ runs them while CommService runs.
   pauses. It asks when the forecast goes under the low threshold within 45 minutes, for the grams that lift its Lowest
   back to it at the correction factor and carb ratio. Low in is when the forecast goes under the low threshold.
   One still up after a bolus is worked out again with the row and the chart, or goes when they ask for none, without alerting. One he
-  dismissed comes back, alerting, when a reading asks for 5 g more than he dismissed. Its lines in
+  dismissed comes back, alerting, when a reading asks for 5 g more than he dismissed. Carbs he logs while it is up, on the
+  phone or the watch, dismiss it too, until that entry is taken out or lowered on Day: then it comes back, alerting, at the next reading that
+  still asks for carbs (#317). Its lines in
   `runs.jsonl` carry `"what": "carbs"` and what the grams came from: `lowInMinutes`, `lowest`, `bloodSugar`,
   `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.
 - The Bolus panel's compare step (#123, #190, #243) shows Harmonic's own figure beside the pump's, worked out afresh with

@@ -705,6 +705,44 @@ class PumpHistory(Folder):
                          [(datetime(2026, 12, 1, 12, 30), 30.0, "manual", None),
                           (datetime(2026, 12, 1, 12, 31), 12.5, "manual", "apple")])
 
+    WATCH = [["w1", "2026-11-20 12:30:00", 20, 1795116600], ["w2", "2026-11-20 12:30:00", 20, 1795116600],
+             ["w3", "2026-12-01 08:15:00", 5, 1796051700]]
+
+    def watch_carbs(self, store, entries):
+        return feed.log_watch_carbs(store, TZ, json.dumps(entries), json.dumps([[1700000000, -7 * 3600]]))
+
+    def test_the_watchs_carbs_are_logged_once_each_at_the_time_they_were_eaten(self):
+        store = self.path("phone.sqlite")
+        phone = feed.log_carbs(store, TZ, "2026-11-20 12:30:00", 20.0)
+        self.assertEqual(3, self.watch_carbs(store, self.WATCH))
+        logged = "SELECT id, t, grams, certainty, source, note FROM carb_entries ORDER BY id"
+        before = rows(store, logged)
+        self.assertEqual([(phone + n, t, float(grams), "exact", "manual", None) for n, (_, t, grams, _) in enumerate(self.WATCH, 1)], before[1:])
+        self.assertEqual([1795116600, 1795116600, 1796051700],
+                         [m for (m,) in rows(store, "SELECT moment FROM lived_records WHERE kind = 'carb' ORDER BY id")])
+        revision = rows(store, "SELECT revision FROM input_data_revision")
+        self.assertEqual(0, self.watch_carbs(store, self.WATCH))
+        self.assertEqual((before, revision), (rows(store, logged), rows(store, "SELECT revision FROM input_data_revision")))
+        self.assertEqual(1, self.watch_carbs(store, self.WATCH + [["w4", "2026-12-02 09:00:00", 8, 1796140800]]))
+        self.assertEqual(before, rows(store, logged)[:-1])
+
+    def test_the_watchs_carbs_corrected_or_taken_out_on_day_stay_so(self):
+        store = self.path("phone.sqlite")
+        self.watch_carbs(store, self.WATCH)
+        feed.take_out_carbs(store, 1)
+        feed.change_carbs(store, 3, 9.0)
+        self.assertEqual(0, self.watch_carbs(store, self.WATCH))
+        self.assertEqual([(2, 20.0), (3, 9.0)], rows(store, "SELECT id, grams FROM carb_entries ORDER BY id"))
+
+    def test_the_watchs_carbs_stopped_halfway_are_all_logged_the_next_time(self):
+        store = self.path("phone.sqlite")
+        feed.log_carbs(store, TZ, "2026-12-01 12:30:00", 15.0)
+        with mock.patch.object(feed.lived, "write", side_effect=RuntimeError("stopped")), self.assertRaises(RuntimeError):
+            self.watch_carbs(store, self.WATCH)
+        self.assertEqual([(15.0,)], rows(store, "SELECT grams FROM carb_entries"))
+        self.assertEqual(3, self.watch_carbs(store, self.WATCH))
+        self.assertEqual([(15.0,), (20.0,), (20.0,), (5.0,)], rows(store, "SELECT grams FROM carb_entries ORDER BY id"))
+
     def test_an_entry_is_taken_out_of_the_carb_log_again(self):
         store = self.path("phone.sqlite")
         kept = feed.log_carbs(store, TZ, "2026-12-01 12:30:00", 30.0)

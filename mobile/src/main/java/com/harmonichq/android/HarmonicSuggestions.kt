@@ -97,7 +97,8 @@ import kotlin.math.roundToInt
  * live suggestion shows on Now ([shown]) and in a notification that alerts once when it starts,
  * updates silently, and goes when it ends or is dismissed. While Control-IQ's Sleep is on it shows on
  * Now only, with no notification (so nothing reaches the watch); if Sleep ends during its run, the
- * notification comes then, alerting once. Every run is kept in [SuggestionRecord].
+ * notification comes then, alerting once. While the watch app posts its own, the phone's stay off the
+ * watch ([WristAlerts], #316). Every run is kept in [SuggestionRecord].
  *
  * It never doses by itself: Deliver, on Now or the notification, sends one bolus through
  * Harmonic's bolus layer, only while that amount is still the live one.
@@ -122,6 +123,23 @@ object HarmonicSuggestions {
 
     /** Carbs on board as last worked out, whatever has paused the forecast, with the time of its reading. */
     val carbsLeft: CarbsLeft? get() = suggestions.carbsLeft
+
+    /** The suggestion that Deliver would send now, with the time of its reading: null with none, a dismissed or old one, a bolus going out or a tuning round. */
+    internal fun liveNow(app: Context): Pair<Live, Instant>? {
+        val live = suggestions.live?.takeIf { !it.dismissed && suggestions.good(outside.now()) } ?: return null
+        return if (busy(app) || outside.roundRuns(app)) null else suggestions.readAt?.let { live to it }
+    }
+
+    /** Carbs needed as it is up now, with the time of its reading. */
+    internal fun carbsNow(): Pair<CarbsLive, Instant>? =
+        suggestions.carbs?.takeIf { !it.dismissed && suggestions.good(outside.now()) }?.let { live -> suggestions.readAt?.let { live to it } }
+
+    /** The forecast that stands, as Now's chart has it: null while a bolus or the pump away pauses it, and once its reading is old. */
+    internal fun forecastNow(app: Context): ForecastNow.Answer? {
+        val said = asNowShowsIt(suggestions.standing, Settings.of(app).settings.boluses) as? ForecastNow.Answer ?: return null
+        val old = outside.now().toEpochMilli() - said.readingMs > ForecastNow.GOOD_FOR_MS
+        return said.takeIf { !old && outside.pump.connected && !busy(app) }
+    }
 
     private val lock = Mutex()
     private var scope: CoroutineScope? = null
@@ -163,6 +181,7 @@ object HarmonicSuggestions {
         pumpBolusing = null
         onBoard = null
         notifiedRun = null
+        wrist = null
         Settings.forget()
     }
 
@@ -290,18 +309,22 @@ object HarmonicSuggestions {
      * Deliver, from Now or the notification ([from]): one bolus of [suggestion]'s units, only if it
      * is still the live amount and a bolus may be sent now. Null, with nothing sent, otherwise. One
      * that came back Not sent leaves the suggestion live, to deliver again, while it is still current.
+     * The watch gives its own [request] id and when it was sent, and the [hundredths] he set there.
      */
-    suspend fun deliver(context: Context, suggestion: Suggestion, from: String): Answer? {
+    suspend fun deliver(
+        context: Context, suggestion: Suggestion, from: String,
+        request: String = UUID.randomUUID().toString(), sentAt: Long? = null, hundredths: Int? = null,
+    ): Answer? {
         val app = context.applicationContext
         val requests = outside.requests(app) ?: return null
         if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app) || outside.roundRuns(app)) return null
         val live = lock.withLock { suggestions.take(suggestion.id, outside.now()) } ?: return null
         withContext(Dispatchers.Main) { show(app) }
         StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
-        val id = UUID.randomUUID().toString()
-        val answer = withContext(Dispatchers.IO) { requests.bolus(id, outside.now().epochSecond, live.hundredths, 0) }
+        val sent = hundredths ?: live.hundredths
+        val answer = withContext(Dispatchers.IO) { requests.bolus(request, sentAt ?: outside.now().epochSecond, sent, 0) }
         val notSent = answer.outcome == Outcome.NOT_SENT
-        record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id) }
+        record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id); if (sent != live.hundredths) put("asked", sent) }
         if (notSent) withContext(Dispatchers.Main) {
             // A rejection fetched while the pump had the bolus found no answer: it ends this before it is shown.
             val rejected = lock.withLock {
@@ -314,17 +337,28 @@ object HarmonicSuggestions {
     }
 
     /** Dismiss, from Now or the notification: hides the run until a reading has nothing to suggest. */
-    suspend fun dismiss(context: Context, id: String) {
+    suspend fun dismiss(context: Context, id: String, run: String? = null) {
         val app = context.applicationContext
-        val live = lock.withLock { if (suggestions.dismiss(id)) suggestions.live else null } ?: return
+        val live = lock.withLock { if (suggestions.dismiss(id, run)) suggestions.live else null } ?: return
         withContext(Dispatchers.Main) { show(app) }
         record(app, "dismissed", live)
     }
 
     /** Dismiss on Carbs needed, from Now or the notification: hides it until a reading asks for none, or for well over that. */
-    suspend fun dismissCarbs(context: Context, id: String) {
+    suspend fun dismissCarbs(context: Context, id: String, run: String? = null) = dismissCarbs(context) { suggestions.dismissCarbs(id, run) }
+
+    /**
+     * He logged [grams] eaten [at] that time, from Now or the watch, which answers a Carbs needed that is up: dismissed, until that entry is
+     * taken out or lowered on Day (#317). Call it once they are [stored] in the carb log, or before they are put there.
+     */
+    suspend fun carbsAnswered(context: Context, at: Instant, grams: Int, stored: Boolean) {
+        val (up) = carbsNow() ?: return
+        dismissCarbs(context) { suggestions.carbsAnswered(up.id, up.runId, at, grams, outside.now().takeIf { stored }) }
+    }
+
+    private suspend fun dismissCarbs(context: Context, dismiss: () -> Boolean) {
         val app = context.applicationContext
-        val live = lock.withLock { if (suggestions.dismissCarbs(id)) suggestions.carbs else null } ?: return
+        val live = lock.withLock { if (dismiss()) suggestions.carbs else null } ?: return
         withContext(Dispatchers.Main) { showCarbs(app) }
         recordCarbs(app, "dismissed", live)
     }
@@ -500,6 +534,26 @@ object HarmonicSuggestions {
         return b.running || b.outcome in setOf(Outcome.SENDING, Outcome.NO_ANSWER, Outcome.CANCELING, Outcome.CANCEL_NO_ANSWER)
     }
 
+    /** Which notifications Garmin Connect may copy to the watch. */
+    private var wrist: WristAlerts? = null
+    private fun wrist(app: Context) = wrist ?: WristAlerts(app.getSharedPreferences("harmonic-suggestions", Context.MODE_PRIVATE)) { run, alert ->
+        if (suggestions.live?.runId == run) {
+            // Garmin Connect takes a notification it knows for a silent update, so one that is to alert is a new one.
+            if (alert) { NotificationManagerCompat.from(app).cancel(NOTIFICATION_ID); notifiedRun = null }
+            show(app)
+        }
+        if (suggestions.carbs?.runId == run) {
+            if (alert) StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
+            showCarbs(app, alert)
+        }
+    }.also { wrist = it }
+
+    /** The watch app says whether it posts its own notifications. */
+    internal fun watchPosts(app: Context, on: Boolean) { CoroutineScope(Dispatchers.Main).launch { wrist(app).posts(on) } }
+
+    /** The watch app has posted its own notification for [run]. */
+    internal fun watchPosted(app: Context, run: String) { CoroutineScope(Dispatchers.Main).launch { wrist(app).posted(run) } }
+
     /** The run whose notification has been posted, so one that was quiet alerts when Sleep ends. */
     @Volatile private var notifiedRun: String? = null
 
@@ -531,6 +585,7 @@ object HarmonicSuggestions {
             .setContentIntent(PendingIntent.getActivity(app, 0, app.packageManager.getLaunchIntentForPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE))
             .addAction(0, "Deliver", action(app, Actions.DELIVER, s))
             .addAction(0, "Dismiss", action(app, Actions.DISMISS, s))
+            .keepOffWatch(wrist(app).keepOff(app, live.runId, scope))
             .build()
         nm.notify(NOTIFICATION_ID, n)
     }
@@ -609,7 +664,8 @@ object HarmonicSuggestions {
 
     /** Shows the live Carbs needed on Now and in its notification, or takes both away, as [show] does. */
     private fun showCarbs(app: Context, alert: Boolean = false) {
-        val c = suggestions.carbs?.takeIf { !it.dismissed }?.let { CarbsNeeded(it.id, it.grams, it.needed.lowest.roundToInt(), it.needed.lowInMinutes) }
+        val live = suggestions.carbs?.takeIf { !it.dismissed }
+        val c = live?.let { CarbsNeeded(it.id, it.grams, it.needed.lowest.roundToInt(), it.needed.lowInMinutes) }
         drawnCarbs = c
         if (c == null) return StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
@@ -630,6 +686,7 @@ object HarmonicSuggestions {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ))
             .setDeleteIntent(cleared(app, Actions.CARBS_CLEARED))
+            .keepOffWatch(wrist(app).keepOff(app, live.runId, scope))
         StandsAlone.post(app, CARBS_NOTIFICATION_ID, n)
     }
 
@@ -750,8 +807,9 @@ object HarmonicSuggestions {
 
         companion object {
             private var instance: Settings? = null
-            fun of(app: Context) = instance ?: Settings(app).also { instance = it }
-            fun forget() { instance = null }
+            /** From the main thread and the watch link's: they must share one. */
+            @Synchronized fun of(app: Context) = instance ?: Settings(app).also { instance = it }
+            @Synchronized fun forget() { instance = null }
         }
     }
 
