@@ -110,7 +110,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 2 | Python's arithmetic in Kotlin, and the comparison tool | S, 300 | Built. Nothing visible; the log has the times of section 7 | `harmonic-analysis`, its tests, `saved_answers.py`, `Turns` | – |
 | 3 | Rows, settings and their history | M, 930 | Built. Nothing yet | `analysis/rows` | 1, 2 |
 | 4a | Shared rules: insulin, carbs, meals, false lows, treated lows, rest at night, glucose at a time | M, 940 | Built. Nothing yet | `analysis/rules` | 3 |
-| 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Nothing yet | `analysis/estimates` | 4a |
+| 4b | Estimates and their ranges, safety limits, harm from lows, clean windows | L, 1,000, part of it counted in 11 and 12 before | Built. Nothing yet | `analysis/estimates` | 4a |
 | 5 | Day's chart, date picker, clock-change days, kept answers | M, 950 | Day's chart and picker | `analysis/day`, `EngineDay`, `answers.py` | 4a |
 | 6 | Time of day and Insulin | S, 270 | Two Overview cards | `analysis/overview`, `EngineOverview`, `answers.py` | 5, for a day's insulin totals |
 | 7 | Finding meals; Meal size | M, 870 | One Overview card | `analysis/meals`, `EngineOverview`, `answers.py` | 4a |
