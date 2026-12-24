@@ -97,10 +97,10 @@ class ChangesTest {
         val (all, ratio) = saved(basis(factor = """"isf_source": "dose_stamped""""), """{"kind": "superseded", "effective_at": "2026-12-05 10:00:00"}""")
         val read = Basis(WallTime.parse("2026-12-01 08:55:00"), null)
         assertEquals(
-            Trial("ratio", Parameter.CARB_RATIO, 690, DayPart(690, 0), listOf(690, 900), WallTime.parse("2026-12-01 09:00:00"), 10.0, 9.5, read, WallTime.parse("2026-12-05 10:00:00")), ratio,
+            Trial("ratio", Parameter.CARB_RATIO, 690, DayPart(690, 0), listOf(690, 900), WallTime.parse("2026-12-01 09:00:00"), 10.0, 9.5, read, Ending(HowEnded.SUPERSEDED, WallTime.parse("2026-12-05 10:00:00"), emptyMap())), ratio,
         )
         assertEquals(Trial("all", null, null, null, null, WallTime.parse("2026-12-02 09:00:00"), null, null, null, null), all)
-        assertNull(saved(null).last().endedAt)
+        assertNull(saved(null).last().ending)
     }
 
     @Test

@@ -6,22 +6,138 @@ import com.harmonichq.analysis.rows.Parameter
 import com.harmonichq.analysis.rows.Rows
 import com.harmonichq.analysis.rows.Snapshot
 import com.harmonichq.analysis.rows.WallTime
+import com.harmonichq.analysis.rows.basalHeld
 import com.harmonichq.analysis.rows.changes
+import com.harmonichq.analysis.rows.heldByBoluses
 import com.harmonichq.analysis.rows.ratioBlocks
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 /** The same as `changes_answers.py`, from Kotlin. */
 fun changesAnswers(store: Rows): Map<String, Any?> {
     val history = History(store)
     val now = history.latestRecord()!!
+    val watched = watchedChanges(store, history)
     return mapOf(
-        "saved" to trials(store).map { listOf(it.id, compared(compare(it, history, minOf(now, it.endedAt ?: now)))) },
+        "pump" to pumpChanges(history.snapshots).map { change ->
+            listOf("${change.at}", "${change.readBefore}", change.moved.entries.associate { (parameter, moved) -> parameter.key to moved.map { listOf(it.part.start, it.part.end, it.before, it.after) } })
+        },
+        "watched" to watched.all.map { (trial, days) ->
+            listOf(
+                trial.id, trial.parameter?.key ?: "profile", trial.block?.let { listOf(it.start, it.end) }, "${trial.changedAt}", trial.before, trial.after, days,
+                trial.ending?.verdicts?.entries?.associate { (figure, verdict) -> figure.key to verdict.text }.orEmpty(),
+                compared(compare(trial, history, minOf(now, trial.ending?.at ?: now))),
+            )
+        },
+        "active" to listOf(watched.active?.trial?.id, watched.canEnd),
+        "reconciled" to listOf(emptyList<Trial>() to emptyList(), trials(store).map { it.copy(ending = null) } to doneSuggestions(store)).map { (saved, done) ->
+            val all = (done + madeUp(history.snapshots)).sortedByDescending { it.at }
+            saved(reconciled(saved, all, null, history)) + ("waiting" to all.waiting().map { "setting:${it.key}" }.sorted())
+        },
+        "restless" to List(6) { Restless(it).looked() },
+        "half_hours" to asOneChange(halfHours()).map { (of, part) -> listOf(of, part?.let { listOf(it.start, it.end) }) },
         "better" to steady(better = true),
         "worse" to steady(better = false),
         "tried" to tried(history.snapshots).map { (trial, until) -> listOf(trial.id, "$until", compared(compare(trial, history, until))) },
     )
 }
+
+/** A suggestion marked as done two hours before each change of the pump's settings, and one after the last. */
+private fun madeUp(snapshots: List<Snapshot>): List<DoneSuggestion> = pumpChanges(snapshots).map { it.at }.let { pump -> pump.map { it - 2.hours } + pump.takeLast(1).map { it + 2.hours } }
+    .mapIndexed { i, at -> Parameter.entries[i % 4].let { DoneSuggestion(at, it, listOf(it to i * 200 % 1440), DoneState.WAITING) } }
+
+private fun saved(of: Reconciled) = mapOf(
+    "new" to of.new.sortedBy { it.id }.map {
+        listOf(
+            it.id, it.parameter?.key ?: "profile", it.slot?.let(::clock), it.block?.let { block -> listOf(block.start, block.end) }, it.segments,
+            "${it.changedAt}", it.before, it.after, it.basis?.let { basis -> "${basis.settingsReadAt}" },
+        )
+    },
+    "ended" to of.ended.toSortedMap().map { (id, it) -> listOf(id, it.how.key, "${it.at}", it.verdicts.entries.associate { (figure, verdict) -> figure.key to verdict.text }) },
+    "watched" to listOf(of.watched?.id, of.watched?.let { "${it.changedAt}" }),
+    "settled" to of.settled.map { listOf("${it.suggestion.at}", it.onPump, "${it.readAt}") },
+)
+
+/** A hundred days with twenty changes, as `_Restless` in Python has them. */
+private class Restless(private val seed: Int) {
+    private val start = WallTime.parse("2026-08-01 00:00:00")
+    private val values = mapOf(
+        Parameter.BASAL_RATE to listOf(0.8, 0.7, 0.9), Parameter.CORRECTION_FACTOR to listOf(50.0, 45.0, 55.0),
+        Parameter.CARB_RATIO to listOf(10.0, 9.0, 11.0), Parameter.TARGET to listOf(110.0, 100.0, 120.0),
+    )
+    private val changes = List(20) { k -> (k - if (k % 5 == 4) 1 else 0).let { j -> (j * j * j * 977 + seed * 3571 + j * 7919) % 143000 + 400 * (k - j) } to k }.sortedWith(compareBy({ it.first }, { it.second }))
+
+    private fun at(minute: Int): List<Map<Parameter, Double>> {
+        val quarters = List(4) { values.mapValues { (_, of) -> of[0] }.toMutableMap() }
+        for ((_, k) in changes.takeWhile { it.first <= minute }) {
+            val parameter = Parameter.entries[(k * 5 / 3 + seed) % 4]
+            for (quarter in 0..k % 3) quarters[(k + quarter) % 4][parameter] = values.getValue(parameter)[(k / 2 + seed) % 3]
+        }
+        return quarters
+    }
+
+    private fun programmed(minute: Int) = at(minute)[minute % 1440 / 360]
+
+    private val history = History { sql, _ ->
+        when (sql.substringAfter(" FROM ").substringBefore(' ')) {
+            "(SELECT" -> listOf(listOf("${start + 100.days}"))
+            "basal_events" -> (10 until 144000 step 30).map { listOf("${start + it.minutes}", "algorithmDelivery", 30.0, 0.8, programmed(it)[Parameter.BASAL_RATE]) }
+            "bolus_events" -> List(100) { day -> listOf(420, 750, 1110, 1300).map { day * 1440 + it } }.flatten().map { m ->
+                val of = programmed(m)
+                val bolus = mapOf(0 to "${start + m.minutes}", 1 to "Completed", 2 to 4.0, 4 to 40.0, 14 to of[Parameter.CORRECTION_FACTOR], 15 to of[Parameter.CARB_RATIO], 16 to of[Parameter.TARGET], 17 to m.toLong())
+                List(18) { bolus[it] }
+            }
+            "profile_settings" -> (55 * 1440 until 144000 step 180).map { m ->
+                val segments = at(m).mapIndexed { i, of -> "[${i * 360}, ${of[Parameter.BASAL_RATE]}, ${of[Parameter.CORRECTION_FACTOR]!!.toInt()}, ${of[Parameter.CARB_RATIO]}, ${of[Parameter.TARGET]!!.toInt()}]" }
+                listOf("${start + m.minutes}", 0L, "", 0L, "$segments", null, null, null, null)
+            }
+            else -> emptyList()
+        }
+    }
+
+    private fun trial(id: String, parameter: Parameter?, slot: Int?, block: DayPart?, at: WallTime, before: Double?, after: Double?) = Trial(id, parameter, slot, block, null, at, before, after, null, null)
+
+    private fun look(saved: List<Trial>) = reconciled(saved.sortedBy { it.id }.sortedByDescending { it.changedAt }, emptyList(), null, history).let { of ->
+        listOf(
+            of.new.sortedBy { it.id }.map { listOf(it.id, it.slot?.let(::clock), it.block?.let { block -> listOf(block.start, block.end) }, "${it.changedAt}", it.before, it.after) },
+            of.ended.toSortedMap().map { (id, it) -> listOf(id, it.how.key, "${it.at}") },
+        )
+    }
+
+    fun looked(): List<Any?> {
+        val old = seenChanges(history, emptyList()).sortedWith(compareBy({ it.at }, { it.parameter?.key ?: "profile" }, { it.slot?.let(::clock).orEmpty() }, { it.after ?: 0.0 })).flatMapIndexed { i, one ->
+            when {
+                one.onPump == null -> one.halfHours.ifEmpty { listOf(one) }.map { trial("$i ${it.slot?.let(::clock) ?: "None"}", it.parameter, it.slot, null, if (i % 3 > 0) it.firstThatDay!! else it.at, it.before, it.after) }
+                i % 2 == 1 -> listOf(trial("$i", one.parameter, one.slot, null, one.at - 60.minutes, one.before, one.after))
+                else -> emptyList()
+            }
+        }
+        val pump = pumpChanges(history.snapshots).flatMapIndexed { i, change ->
+            change.moved.flatMap { (parameter, moved) -> moved.map { trial("pump $i ${parameter.key} ${it.part.start}", parameter, it.part.start, it.part.takeIf { parameter == Parameter.CARB_RATIO }, change.at, it.before, it.after) } }
+        }
+        val boluses = history.boluses()
+        val held = listOf(
+            Triple(Parameter.CORRECTION_FACTOR, null, heldByBoluses(boluses) { it.correctionFactor }), Triple(Parameter.CARB_RATIO, null, heldByBoluses(boluses) { it.carbRatio }),
+            Triple(Parameter.TARGET, null, heldByBoluses(boluses) { it.target }),
+        ) + (0 until 48 step 13).map { Triple(Parameter.BASAL_RATE, it * 30, basalHeld(history.basal(), it * 30)) }
+        val given = held.flatMap { (parameter, slot, of) ->
+            of.zipWithNext().mapIndexed { i, (before, after) ->
+                trial("given $i ${parameter.key} ${slot?.let(::clock) ?: "None"}", parameter, slot, null, if (i % 2 == 1) after.firstThatDay else after.start, before.value, after.value)
+            }
+        }
+        return listOf(look(emptyList()), look(old + pump + given))
+    }
+}
+
+private fun clock(minute: Int) = "%02d:%02d".format(minute / 60, minute % 60)
+
+/** Half hours that changed by themselves, in runs, over midnight, twice over, and all day. */
+private fun halfHours(): List<HalfHour<Int>> = List(400) { i ->
+    val day = i / 50 * 5
+    val rate = if (i % 50 * (i / 50) % 11 < 8) 0.8 else 0.9
+    HalfHour(i * 7 % 48, WallTime.parse("2026-08-01 00:00:00") + (day * 1440 + i * i % 1700).minutes, rate, 0.7, i)
+} + List(48) { HalfHour((it + 20) % 48, WallTime.parse("2026-12-01 00:00:00") + (it * 30).minutes, 0.8, 0.7, 400 + it) }
 
 private fun compared(comparison: Comparison?): List<Any?>? = comparison?.run {
     listOf(readable, side(before), side(after), outcomes.map { listOf(it.figure.key, it.figure.unit, it.before, it.after, it.verdict.text, it.difference?.let { (low, high) -> mapOf("from" to low, "to" to high) }) })
