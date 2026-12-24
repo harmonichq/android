@@ -1,5 +1,5 @@
-"""What the app's Python writes for the pump's events, its settings and the phone's glucose, for Kotlin's writer
-to be held to (``StoreWriterTest.kt``, docs/design/native-engine.md, piece 19).
+"""What the app's Python writes for the pump's events, its settings, the phone's glucose, carbs and answers to Day's questions, for
+Kotlin's writer to be held to (``StoreWriterTest.kt``, docs/design/native-engine.md, pieces 19 and 20).
 
     python3 -m feed_stories <out dir>
     python3 -m feed_stories <Kotlin's store> <Python's store>
@@ -32,10 +32,11 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import test_harmonic_data as tests
-from ciq_autotune import store as engine_store
-from harmonic_data import feed
+from ciq_autotune import store as engine_store, watched_change
+from harmonic_data import feed, server
 
-WRITES = ("record_pump_history", "repair_boluses", "fill_boluses", "record_glucose", "record_settings", "forget_glucose")
+WRITES = ("record_pump_history", "repair_boluses", "fill_boluses", "record_glucose", "record_settings", "forget_glucose",
+          "log_carbs", "log_watch_carbs", "change_carbs", "take_out_carbs", "answer_prompt")
 TESTS = (tests.DaysAsLived, tests.PumpHistory, tests.PumpSettings, tests.FilledSettings, tests.FoodAndCorrection, tests.WrongProfileNumbers)
 
 
@@ -67,7 +68,8 @@ class Recorder:
 
     def __init__(self, out):
         self.out, self.open = out, {}
-        self.real = {name: getattr(feed, name) for name in WRITES}
+        self.homes = {name: server if name == "answer_prompt" else feed for name in WRITES}
+        self.real = {name: getattr(home, name) for name, home in self.homes.items()}
         self.whole = self.parts()
 
     @staticmethod
@@ -76,8 +78,8 @@ class Recorder:
         return feed.filled.fill, feed.filled.restore, feed.parts.fill, feed.parts.restore, feed.captures.repair, feed.lived.write, engine_store.Store._advance_revision
 
     def install(self):
-        for name in WRITES:
-            setattr(feed, name, lambda path, *args, _name=name, **named: self.call(_name, path, args, named))
+        for name, home in self.homes.items():
+            setattr(home, name, lambda path, *args, _name=name, **named: self.call(_name, path, args, named))
 
     def call(self, name, path, args, named):
         real = self.real[name]
@@ -99,9 +101,10 @@ class Recorder:
                 self.end(path)
                 return real(path, *args, **named)
         else:
-            given["now"] = Clock.at.astimezone(engine_store.ZoneInfo(given["tz"])).replace(tzinfo=None).isoformat() if "tz" in given else None
+            given["now"] = Clock.at.astimezone(engine_store.ZoneInfo(Days.tz)).replace(tzinfo=None).isoformat()
         dates = []
-        with mock.patch.object(engine_store, "datetime", Clock), \
+        # The looks at the watched changes before and after an answer are writes of their own (piece 17).
+        with mock.patch.object(engine_store, "datetime", Clock), mock.patch.object(watched_change, "reconcile_ingested_follow_up"), \
                 mock.patch.object(feed.kept, "changed", side_effect=lambda path, before, after, touched, _real=feed.kept.changed: (
                     dates.extend(touched), _real(path, before, after, touched))):
             result = real(path, *args, **named)
@@ -113,7 +116,7 @@ class Recorder:
         story["left"] = left
         if "records_json" in given:
             given["records_json"] = [story["records"].setdefault(json.dumps(r), len(story["records"])) for r in given["records_json"]]
-        rows = sum(json.loads(result).values()) if name == "record_pump_history" else result
+        rows = sum(json.loads(result).values()) if name == "record_pump_history" else None if name == "answer_prompt" else result
         story["steps"].append({"call": name, "given": given, "rows": rows, "dates": sorted(set(dates)),
                                "left": self.changes(was, left)})
         return result
@@ -159,6 +162,7 @@ class Days:
         self.rng, self.seq, self.sent = rng, seq, []
         self.start = int(start.timestamp())
         self.back = self.start + 26 * HOUR
+        self.watch, self.asked = [], None
         self.slow = rng.choice((0, 0, 170, -40))
         self.events = []
         waiting = []
@@ -242,14 +246,38 @@ class Days:
         first = [[self.start, self.offset(self.start)]]
         return first + ([[self.back, self.offset(self.back)]] if now > self.back else []) + [[now, self.offset(now)]]
 
+    def eat(self, path, now):
+        """Carbs and answers, as from Now, the watch and Day, some of them a second time or of an entry that is gone."""
+        rng, zones = self.rng, json.dumps(self.told(now))
+        at = now - rng.randrange(8 * HOUR)
+        logged = [row[0] for row in read(path).get("carb_entries", {"rows": []})["rows"]]
+        what = rng.random()
+        if what < 0.35:
+            feed.log_carbs(path, self.tz, self.wall(at), float(rng.randrange(1, 90)), rng.choice((None, "apple", "round:é")), rng.choice((at, at, None)), zones)
+        elif what < 0.55:
+            self.watch += [[f"w{len(self.watch) + n}", self.wall(at + n), rng.randrange(1, 90), at + n] for n in range(rng.randrange(3))]
+            feed.log_watch_carbs(path, self.tz, json.dumps(self.watch[-5:]), zones)
+        elif what < 0.65:
+            feed.change_carbs(path, rng.choice(logged + [999]), rng.randrange(1, 90) / 2)
+        elif what < 0.75:
+            feed.take_out_carbs(path, rng.choice(logged + [999]))
+        else:
+            if self.asked is None or rng.random() < 0.5:
+                self.asked = at, rng.choice(("low", "missed-meal"))
+            answer = rng.choice(("carbs", "carbs", "no", "not-sure", "false-low"))
+            server.answer_prompt(path, self.asked[1], self.wall(self.asked[0] + rng.choice((0, 0, 300, -600, 601))), answer, rng.randrange(1, 60) if answer == "carbs" else None)
+
     def live(self, path):
         """The app's syncs into ``path``, in the order of time but not always whole, once, in order or soon."""
         rng, dumps = self.rng, json.dumps
         now = self.start
         numbered = {}
+        feed.use_zone(self.tz)
         while now < self.start + self.length:
             now += rng.randrange(1, 40) * FIVE
             Clock.at = datetime.fromtimestamp(now, timezone.utc) + timedelta(milliseconds=rng.randrange(1000))
+            if now > self.start + 4 * HOUR and rng.random() < 0.5:
+                self.eat(path, now)
             zones, sent = dumps(self.told(now)), [s for s in self.sent if s["t"] <= now * 1000]
             what = rng.random()
             if what < 0.5:
@@ -311,10 +339,43 @@ def main(out):
             shutil.copyfile(os.environ["HARMONIC_TEST_STORE"], long)
             shutil.copyfile(long, os.path.join(out, "long-before.sqlite"))
             Days(random.Random(1002), LAST_DAY, 1_000_000).live(long)
+            carbs_and_answers(os.path.join(folder, "carbs.sqlite"))
             after_plan_and_focus(os.path.join(folder, "stamps.sqlite"))
             recorder.finish()
             for path in (new, long):
                 shutil.copyfile(path, os.path.join(out, os.path.basename(path)))
+
+
+EATEN = int(datetime(2026, 10, 31, 18, 30, tzinfo=timezone.utc).timestamp())
+
+
+def carbs_and_answers(path):
+    """What could lose or double an entry: the made-up days need not have each of these."""
+    def answer(minute, word, grams=None):
+        server.answer_prompt(path, "low", f"2026-10-31 03:{minute:02}:00", word, grams)
+
+    def the(sql):
+        with contextlib.closing(sqlite3.connect(path)) as conn:
+            return conn.execute(sql).fetchall()
+
+    answer(0, "carbs", 15)
+    answer(5, "carbs", 20)  # in place of the first, whose carbs go with it
+    assert the("SELECT grams, certainty, source FROM carb_entries") == [(20.0, "estimate", "low-prompt")]
+    ((entry,),) = the("SELECT id FROM carb_entries")
+    feed.change_carbs(path, entry, 12.0)
+    assert the("SELECT grams, certainty, source FROM carb_entries") == [(12.0, "exact", "low-prompt")]
+    feed.take_out_carbs(path, entry)
+    assert the("SELECT count(*) FROM prompt_responses") == [(0,)]
+    answer(0, "carbs", 15)
+    answer(15, "no")
+    answer(8, "not-sure")  # near enough to both
+    assert the("SELECT answer FROM prompt_responses") == [("not-sure",)] and not the("SELECT * FROM carb_entries")
+    watch = json.dumps([["w1", "2026-10-31 12:30:00", 20, EATEN], ["w2", "2026-10-31 12:30:00", 20, EATEN]])
+    zones = json.dumps([[EATEN - HOUR, -6 * HOUR]])
+    feed.log_watch_carbs(path, Days.tz, watch, zones)
+    feed.take_out_carbs(path, 1)
+    feed.log_watch_carbs(path, Days.tz, watch, zones)  # again, though one was taken out
+    assert the("SELECT id FROM carb_entries") == [(2,)]
 
 
 def after_plan_and_focus(path):

@@ -96,6 +96,11 @@ The loop is far busier than the app is. Nothing shows that any of this has happe
 5. The switch passes only if the previous build's Python opens a store that Kotlin has written to, gives the same answers, and goes on writing to it.
 6. Kotlin opens the store with write-ahead logging on, without Android's extra table, and with an error handler that never deletes. Room is not used, because it checks for a schema of its own.
 
+**Two things are left for the switch (piece 21).**
+
+* **A run on an old Android.** The tests of Kotlin's writers use Android's own database code with a new SQLite. Android 8, the oldest the app runs on, has SQLite 3.18. Before the switch, run every write and the reopening by Python on an Android 8 emulator.
+* **A history from an older version.** Kotlin's writer refuses one. It can come from a backup or a phone transfer, or from an app that skipped updates. Python can still bring it up to date until piece 22, so the switch has Python open the history once before it is copied. After piece 22, such a history must first be opened by the last build that carries Python, and the app must say so instead of showing an empty history.
+
 Going back is then always the same step: install the previous build over the new one, without uninstalling. The saved copy is only for a damaged file, because restoring it loses what was entered since.
 
 ## 5. The pieces
@@ -126,7 +131,7 @@ New analysis code goes in a new plain Kotlin module, `harmonic-analysis`, with n
 | 17 | Watched and past changes | L, 1,250 | Nothing yet | `analysis/changes` | 14, 16 |
 | 18 | Insights reads Kotlin's answers | S, 250 | Insights and Tuning | `EngineInsights`, `InsightsJson`, `server.py` | 15, 17 |
 | 19 | Writers for pump, glucose and settings, turned off | L, 1,400 | Built. Nothing yet | new `data/store/StoreWriter` | 3 |
-| 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 17 for the decisions |
+| 20 | Writers for carbs, answers and decisions, turned off | M, 600 | Carbs and answers built. Nothing yet | `StoreWriter`, `analysis/changes` | 19, and 17 for the decisions |
 | 21 | **The writer switch** | S | Kotlin writes everything; Python stops running | `HarmonicData`, `StoreReads` | 10, 11, 18, 20 |
 | 22 | Remove Python | M, mostly deletion | A smaller app | build files, docs, tests | 21, and time in use |
 
@@ -195,13 +200,15 @@ Piece 2 has to copy four Python habits exactly: rounding halves to even on the t
 * a carb ratio that is suggested to change (piece 13)
 * the findings for stacked corrections and for too much insulin at a meal (piece 9)
 
-**Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical. Piece 19's check is `StoreWriterTest`: `feed_stories.py` writes down every table after each write that Python makes, and Kotlin repeats the writes.
+**Writers** are checked row by row: both write the same day's events into two copies, and every table must match. Repeated and out-of-order events are included. Suggestions are then worked out from both copies and must be identical. The check for pieces 19 and 20 is `StoreWriterTest`: `feed_stories.py` writes down every table after each write that Python makes, and Kotlin repeats the writes.
 
 Kotlin's writer differs from Python's in three ways, all on purpose:
 
 * **Each write is one transaction.** Python takes a few, so a stop could leave the first of them. A stop now leaves the history as it was, and the next sync brings the same events again.
-* **It opens only a history the app's Python has brought up to date.** It refuses an older one, and leaves its rows as they are. Python opens and updates the app's own history until piece 21, so the switch meets no older one. Piece 21 must see to a history brought in from a file or the website.
+* **It opens only a history the app's Python has brought up to date.** It refuses an older one, and leaves its rows as they are. Section 4 says what piece 21 does with an older one.
 * **It refuses a figure that is not a number.** Python stores none in its place.
+
+Before and after an answer to one of Day's questions, Python also looks at the watched changes again. Kotlin's writer does not: that is the part of piece 20 that waits for 17.
 
 **Known problems, copied as they are**
 
