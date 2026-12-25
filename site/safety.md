@@ -13,7 +13,7 @@ Harmonic is experimental. It is not a medical device and has no regulatory appro
 Three things, each started by a tap:
 
 - **Bolus**, on Now: you type the dose and confirm it.
-- **Deliver**, on a suggestion: sends the amount shown, on Now or from the notification.
+- **Deliver**, on a suggestion: sends the amount shown, on Now, on the Forecast page, from the notification or from the watch. On the Forecast page it also sends one you dismissed, while it is current.
 - **Pre-bolus and Finish**: the Bolus panel with a lower target.
 
 Nothing else sends insulin. Harmonic sets no temp basal and changes no pump setting. Control-IQ keeps running on the pump as it always does, unless you turn it off.

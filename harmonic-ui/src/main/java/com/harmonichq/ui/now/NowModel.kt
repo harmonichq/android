@@ -136,6 +136,20 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         listOfNotNull(carbs, preBolus, goingOut, suggested, offered, round?.copy(carbsAsked = asked), rounds.firstNotNullOfOrNull { kind -> kind.report?.let { Part.Report(it, kind) } })
     }
 
+    /**
+     * What the Forecast page has a button for (#366): the amount its answer states, dismissed or not, while Now could have it in
+     * full. Nothing where the page states no amount, or one that is not the one a tap would take.
+     */
+    val onPage: Part? = (forecast as? ForecastNow.Answer)?.let { a ->
+        val carbs = state.currentCarbs
+        val suggestion = state.currentSuggestion
+        when {
+            a.carbsNeeded > 0 -> carbs?.takeIf { it.grams == a.carbsNeeded }?.let(Part::Carbs)
+            a.suggested > 0 && carbs == null && round == null -> suggestion?.takeIf { it.hundredths == a.suggested }?.let(Part::Suggested)
+            else -> null
+        }
+    }
+
     /** The round whose report slides up by itself now: it has not yet, and no bolus or Carbs needed comes first. */
     val reportDue: RoundOnNow? = (card.lastOrNull() as? Part.Report)
         ?.takeIf { (r) -> r.ready && !r.shown && !r.answered && offer == Offer.Bolus && card.none { it is Part.Carbs } }?.of

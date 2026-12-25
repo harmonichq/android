@@ -6,6 +6,8 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
@@ -27,6 +30,7 @@ import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.settings.FakeSuggestions
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.harmonichq.ui.shell.HarmonicApp
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -52,9 +56,10 @@ class ForecastOnNowTest {
     }
 
     /** Now shows [s]; the clock moves by hand, so a turning ring never holds the test. */
-    private fun show(s: NowState) {
+    private fun show(s: NowState, ms: Long = 1_000) {
         link.state = s
-        rule.mainClock.advanceTimeBy(1_000)
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(ms)
     }
 
     private fun shown(text: String) = rule.onNodeWithText(text).assertIsDisplayed()
@@ -91,7 +96,11 @@ class ForecastOnNowTest {
         none("No bolus"); shown("Lowest")
     }
 
-    /** Dismissed, or its switch off: no card, and the page still gives the amount. */
+    private val dismissedDose = inRange().copy(forecast = suggesting(), currentSuggestion = suggested())
+    private val dismissedCarbs = inRange().copy(forecast = needingCarbs(), currentCarbs = carbsNeeded())
+    private fun settle() { rule.mainClock.advanceTimeBy(600); rule.waitForIdle() }
+
+    /** Connor, 2026-12-25: dismissed, it is off Now, and the page still offers Deliver (#366). */
     @Test
     fun aDismissedSuggestionLeavesNoCard() {
         open(inRange().copy(forecast = suggesting(), suggestion = suggested()))
@@ -102,7 +111,102 @@ class ForecastOnNowTest {
         shown("164")
         none("Deliver"); none("Suggested bolus"); none("0.30 U")
         openPage()
+        shown("Suggested 0.30 U"); shown("Deliver")
+        link.hold = CompletableDeferred()
+        settle()
+        link.sent.clear()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        shown("Sending")
+        assertEquals(listOf("bolus 30 0 b1"), link.sent)
+        link.hold!!.complete(Unit)
+        rule.waitForIdle()
+        shown("Sent to pump"); shown("Bolus running"); none("Deliver")
+    }
+
+    /** A finger on its way to what was there before does not send what came. */
+    @Test
+    fun deliverOnThePageTakesNoTapUntilTheAmountHasStood() {
+        open(dismissedDose)
+        openPage()
+        settle()
+        rule.mainClock.autoAdvance = false
+        show(dismissedDose.copy(forecast = suggesting().copy(suggested = 40), currentSuggestion = suggested(40).copy(id = "s2")))
+        rule.mainClock.advanceTimeBy(600)
+        show(dismissedDose.copy(forecast = suggesting().copy(suggested = 50), currentSuggestion = suggested(50).copy(id = "s3")), 200)
+        shown("Suggested 0.50 U")
+        rule.onNodeWithText("Deliver").performClick()
+        assertEquals(emptyList<String>(), link.sent)
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithText("Deliver").performClick()
+        rule.mainClock.advanceTimeBy(100)
+        assertEquals(listOf("bolus 50 0 b1"), link.sent)
+    }
+
+    /** Not sent, and Try again: the same request, which still takes the dismissed one. */
+    @Test
+    fun aDismissedOneNotSentIsThereToTryAgain() {
+        open(dismissedDose)
+        link.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        openPage()
+        settle()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        shown("Not sent")
+        rule.onNodeWithText("Try again").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("bolus 30 0 b1", "bolus 30 0 b2"), link.sent)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        shown("Suggested 0.30 U"); shown("Deliver")
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.waitForIdle()
+        none("Suggested bolus"); none("Deliver")
+    }
+
+    /** A new reading as he taps: nothing is sent, and the page has the new amount. */
+    @Test
+    fun aReplacedOneIsNotSentFromThePage() {
+        open(dismissedDose)
+        openPage()
+        settle()
+        link.changedTo = suggested(40).copy(id = "s2")
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(emptyList<String>(), link.sent)
+        none("Sending"); none("Sent to pump")
+        // What the page states and what a tap would take differ until the answer is there too.
         shown("Suggested 0.30 U"); none("Deliver")
+        show(dismissedDose.copy(forecast = suggesting().copy(suggested = 40), currentSuggestion = suggested(40).copy(id = "s2")))
+        shown("Suggested 0.40 U"); shown("Deliver")
+    }
+
+    /** Dark where Bolus is, and not there at all while the page states no amount he can act on. */
+    @Test
+    fun thePageOffersNoMoreThanNowWould() {
+        open(dismissedDose.copy(bolusAllowed = false))
+        openPage()
+        settle()
+        rule.onNodeWithText("Deliver").assertIsNotEnabled()
+        for ((what, state) in listOf(
+            "switched off" to inRange().copy(forecast = suggesting()),
+            "old" to dismissedDose.copy(readings = day(142, lastAgoMin = 11)),
+            "a bolus runs" to dismissedDose.copy(bolus = running),
+            "no answer to a bolus" to dismissedDose.copy(bolus = running.copy(outcome = Outcome.NO_ANSWER, running = false)),
+            "a pre-bolus waits" to dismissedDose.copy(preBolus = pending()),
+            "carbs switched off, or logged" to inRange().copy(forecast = needingCarbs()),
+            "carbs asked for first" to dismissedDose.copy(forecast = needingCarbs().copy(suggested = 30)),
+        )) {
+            show(state)
+            rule.onNodeWithText("Forecast").assertIsDisplayed()
+            assertEquals(what, 0, rule.onAllNodesWithText("Deliver").fetchSemanticsNodes().size + rule.onAllNodesWithText("Log").fetchSemanticsNodes().size)
+        }
+        show(dismissedDose)
+        shown("Deliver")
+        pump.status = connected().copy(connected = false)
+        rule.waitForIdle()
+        shown("Pump not connected"); none("Deliver")
+        assertEquals(emptyList<String>(), link.sent)
     }
 
     @Test
@@ -116,6 +220,16 @@ class ForecastOnNowTest {
         none("Log"); none("Carbs needed"); none("15 g")
         openPage()
         shown("Carbs needed 15 g")
+        link.answer = { _, id -> Answer(id, Outcome.LOGGED) }
+        link.sent.clear()
+        rule.onNodeWithText("Log").performClick()
+        rule.waitForIdle()
+        shown("Log carbs")
+        assertEquals("nothing until Log there", emptyList<String>(), link.sent)
+        rule.onAllNodesWithText("Log").onLast().performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("log 15 c1"), link.sent)
+        shown("Carbs needed 15 g"); none("Log")
     }
 
     /** With no Lowest to show, one word says why, with its own way to the page. */
@@ -167,7 +281,7 @@ class ForecastOnNowTest {
         rule.onNodeWithText("needed").performClick()
         rule.waitForIdle()
         shown("Suggested 0.30 U"); shown("Heading above target"); shown("0.90 U")
-        none("Deliver")
+        shown("Deliver")
         assertEquals(emptyList<String>(), link.sent)
     }
 
@@ -177,7 +291,7 @@ class ForecastOnNowTest {
         rule.onNodeWithText("Low in 25 min").performClick()
         rule.waitForIdle()
         shown("Carbs needed 15 g"); shown("Heading low"); shown("Lowest in the next 2 h"); shown("25 min"); none("Heading to")
-        none("Still needed"); none("Log")
+        none("Still needed"); shown("Log")
     }
 
     private val running = CurrentBolus("b1", 450, 45, Outcome.SENT, running = true)
@@ -447,8 +561,11 @@ class ForecastOnNowTest {
             link.state = s
             assertEquals("${s.forecast::class.simpleName}", 0L, seconds())
         }
-        link.state = inRange()
+        link.state = dismissedDose
         openPage()
+        assertEquals("with a button", 0L, seconds())
+        link.state = inRange()
+        rule.waitForIdle()
         assertEquals(0L, seconds())
         assertTrue(built { link.state = link.state.copy(nowMs = NOW_MS + 60_000L) } > 0)
         shown("2:27 PM, 4 min ago")

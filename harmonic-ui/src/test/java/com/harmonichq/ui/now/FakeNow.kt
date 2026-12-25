@@ -121,14 +121,15 @@ class FakeNow(state: NowState) : NowLink {
 
     override suspend fun check(bolusId: String) = ask("check", bolusId)
     override suspend fun cancel(bolusId: String) = ask("cancel", bolusId)
-    override suspend fun logCarbs(grams: Int) = ask("log $grams", "c${++ids}").also { if (it.outcome == Outcome.LOGGED) state = state.copy(carbsNeeded = null) }
+    override suspend fun logCarbs(grams: Int) = ask("log $grams", "c${++ids}").also { if (it.outcome == Outcome.LOGGED) state = state.copy(carbsNeeded = null, currentCarbs = null) }
 
     /** A new reading came before Deliver: the suggestion is [changedTo], and nothing is sent. */
     var changedTo: Suggestion? = null
 
-    override suspend fun deliver(suggestion: Suggestion): Answer? {
-        changedTo?.let { state = state.copy(suggestion = it); return null }
-        return sendBolus(suggestion.hundredths, 0).also { if (it.outcome == Outcome.SENT) state = state.copy(suggestion = null) }
+    override suspend fun deliver(suggestion: Suggestion, alsoDismissed: Boolean): Answer? {
+        changedTo?.let { state = state.copy(suggestion = it.takeIf { state.suggestion != null }, currentSuggestion = it); return null }
+        if (state.suggestion == null && !alsoDismissed) return null
+        return sendBolus(suggestion.hundredths, 0).also { if (it.outcome == Outcome.SENT) state = state.copy(suggestion = null, currentSuggestion = null) }
     }
 
     override fun dismiss(suggestion: Suggestion) {
@@ -174,13 +175,15 @@ class FakeNow(state: NowState) : NowLink {
 }
 
 /**
- * [state] as the app sends it: no answer stands while a pre-bolus is pending or a bolus runs or has no answer, and
+ * [state] as the app sends it: a suggestion or Carbs needed that is up is also the Forecast page's, no answer stands while a pre-bolus is pending or a bolus runs or has no answer, and
  * carbs on board are a value of their own, those of the answer at its reading unless given.
  */
 fun asSent(state: NowState): NowState {
     val answer = state.forecast as? ForecastNow.Answer
     val bolus = state.bolus
     return state.copy(
+        currentSuggestion = state.currentSuggestion ?: state.suggestion,
+        currentCarbs = state.currentCarbs ?: state.carbsNeeded,
         carbsOnBoard = state.carbsOnBoard ?: answer?.carbsOnBoard?.let { CarbsOnBoard(it, answer.readingMs) },
         forecast = when {
             state.preBolus != null -> ForecastNow.Working

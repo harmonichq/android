@@ -74,6 +74,8 @@ data class CarbsLive(
     val id: String,
     val needed: CarbsAnswer.Needed,
     val dismissed: Boolean,
+    /** Carbs were logged since it was asked for, and are still in the carb log: it is not to be logged again. */
+    val answered: Boolean = false,
 ) {
     val grams: Int get() = needed.grams
 }
@@ -157,7 +159,8 @@ sealed interface Change {
  * ([bolusStarted]) withdraws the live suggestion at once. A suggestion starts when 0.05 U or more is worked out; back-to-back readings with one are
  * one run whose amount updates in place; it ends when there is nothing to suggest, it could not be
  * worked out, carbs are needed at the same reading, or whether they are could not be worked out.
- * Dismiss hides it until a reading has nothing to suggest; Deliver takes it, which ends it unless the bolus was [notSent]. While Control-IQ's Sleep is on
+ * Dismiss hides it until a reading has nothing to suggest; Deliver takes it, which ends it unless the bolus was [notSent]. A dismissed one stays
+ * [live], for the Forecast page alone to deliver (#366). While Control-IQ's Sleep is on
  * a suggestion is quiet: shown on Now with no notification.
  *
  * Carbs needed ([carbs], [read]) is a run while readings ask for carbs, with the same pauses,
@@ -210,8 +213,8 @@ class Suggestions(
     /** The Carbs needed he dismissed, the same way; null with none. */
     private var dismissedCarbs: DismissedCarbs? = null
 
-    /** Carbs needed of [grams] was dismissed: by hand, or [by] the carbs he logged. */
-    private class DismissedCarbs(val grams: Int, val by: Entry?)
+    /** Carbs needed of [grams] was dismissed: [byHand], or by the carbs he logged. [entry] is those, also when he logged them after his Dismiss (#366). */
+    private class DismissedCarbs(val grams: Int, val byHand: Boolean, val entry: Entry?)
 
     /** An entry of the carb log, as last [seen] there; null while it has yet to get there. */
     private class Entry(val at: Instant, val grams: Int, var seen: Instant?)
@@ -315,9 +318,9 @@ class Suggestions(
         }
     }
 
-    /** Whether the carbs that dismissed Carbs needed were in the carb log, and by [inputs] no longer are, or are fewer. */
+    /** Whether the carbs that answered Carbs needed were in the carb log, and by [inputs] no longer are, or are fewer. */
     private fun takenBack(inputs: SuggestionInputs): Boolean {
-        val entry = dismissedCarbs?.by ?: return false
+        val entry = dismissedCarbs?.entry ?: return false
         val seen = entry.seen
         if (inputs.carbs.any { it.source == CarbSource.LOGGED && it.time == entry.at && it.grams >= entry.grams }) {
             if (seen == null || inputs.now > seen) entry.seen = inputs.now
@@ -415,13 +418,15 @@ class Suggestions(
         return Comparison.Answer(forCarbs + correction, correction, uncovered, carbRatio, carbsOnBoard, figures)
     }
 
-    /** Carbs are needed while Carbs is [on], and none needed clears a dismissal. No [answer], or one that could not be worked out, keeps it. So do the carbs that dismissed it, until they are [takenBack]. */
+    /** Carbs are needed while Carbs is [on], and none needed clears a dismissal. No [answer], or one that could not be worked out, keeps it. So do the carbs that dismissed it, until they are [takenBack]; one dismissed by hand is then only to be logged again. */
     private fun settleCarbs(answer: CarbsAnswer?, on: Boolean, run: String? = null, takenBack: Boolean = false): CarbsChange {
         val asks = answer as? CarbsAnswer.Needed
         // Asking for well over what he dismissed starts a new one, which alerts (Connor, 2026-12-21).
         val risen = asks != null && dismissedCarbs?.let { asks.grams >= it.grams + DISMISSED_RISE_GRAMS } == true
-        val again = risen || takenBack
+        val byHand = dismissedCarbs?.takeIf { it.byHand }
+        val again = risen || takenBack && byHand == null
         if (answer is CarbsAnswer.None || again) dismissedCarbs = null
+        else if (takenBack && byHand != null) dismissedCarbs = DismissedCarbs(byHand.grams, byHand = true, entry = null)
         val req = asks.takeIf { on }
         val was = carbs
         val goesOn = run.takeIf { !again }
@@ -434,6 +439,7 @@ class Suggestions(
             id = newId(),
             needed = req,
             dismissed = dismissedCarbs != null,
+            answered = dismissedCarbs?.entry != null,
         )
         carbs = next
         return if (goesOn == null) CarbsChange.Started(next) else CarbsChange.Updated(next)
@@ -448,15 +454,17 @@ class Suggestions(
     /**
      * He logged [grams] eaten [at] that second while Carbs needed was up: dismisses the one of [id], or of its [run], until a
      * reading finds them taken out of the carb log or lowered, too. [stored] is a time at which they were in the carb log, null while they have
-     * yet to get there. False as with [dismissCarbs].
+     * yet to get there. One dismissed by hand stays so, and is [CarbsLive.answered] as long. False as with [dismissCarbs].
      */
     fun carbsAnswered(id: String, run: String, at: Instant, grams: Int, stored: Instant?): Boolean =
         dismissCarbs(id, run, Entry(at.truncatedTo(ChronoUnit.SECONDS), grams, stored))
 
     private fun dismissCarbs(id: String, run: String?, by: Entry?): Boolean = synchronized(this) {
         val c = carbs?.takeIf { it.id == id || it.runId == run } ?: return false
-        dismissedCarbs = DismissedCarbs(c.grams, by)
-        carbs = c.copy(dismissed = true)
+        val before = dismissedCarbs?.takeIf { c.dismissed }
+        val now = if (by == null || before == null) DismissedCarbs(c.grams, byHand = by == null, before?.entry ?: by) else DismissedCarbs(before.grams, before.byHand, before.entry ?: by)
+        dismissedCarbs = now
+        carbs = c.copy(dismissed = true, answered = now.entry != null)
         true
     }
 
@@ -512,11 +520,11 @@ class Suggestions(
     /**
      * Deliver: the live suggestion if [id] still names it and it is not dismissed, which ends its
      * run; null, and nothing changes, when a new reading changed or ended it, or its reading is over
-     * [goodFor] old at [now].
+     * [goodFor] old at [now]. [alsoDismissed] is Deliver on the Forecast page, which takes a dismissed one too (#366).
      */
-    fun take(id: String, now: Instant): Live? = synchronized(this) {
+    fun take(id: String, now: Instant, alsoDismissed: Boolean = false): Live? = synchronized(this) {
         if (old(reading, now)) return null
-        val l = live?.takeIf { it.id == id && !it.dismissed } ?: return null
+        val l = live?.takeIf { it.id == id && (alsoDismissed || !it.dismissed) } ?: return null
         live = null
         taken = Taken(l, standing)
         l

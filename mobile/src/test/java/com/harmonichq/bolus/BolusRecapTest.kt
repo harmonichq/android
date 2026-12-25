@@ -60,7 +60,7 @@ class BolusRecapTest {
             override suspend fun cancel(bolusId: String) = error("not sent")
             override suspend fun logCarbs(grams: Int) = error("not sent")
             override suspend fun askHarmonic(carbs: Int, finishing: com.harmonichq.ui.now.PreBolus?) = com.harmonichq.ui.now.HarmonicAnswer("o1", error = "not asked")
-            override suspend fun deliver(suggestion: com.harmonichq.ui.now.Suggestion) = error("not sent")
+            override suspend fun deliver(suggestion: com.harmonichq.ui.now.Suggestion, alsoDismissed: Boolean) = error("not sent")
             override fun dismiss(suggestion: com.harmonichq.ui.now.Suggestion) {}
             override fun dismiss(carbs: com.harmonichq.ui.now.CarbsNeeded) {}
             override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: com.harmonichq.ui.now.Compared) = error("not sent")

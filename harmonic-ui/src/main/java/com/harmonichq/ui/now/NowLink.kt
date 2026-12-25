@@ -45,9 +45,10 @@ interface NowLink : BolusQuotes {
 
     /**
      * Deliver on a suggestion: sends a bolus of its units only if [suggestion] is still the live
-     * one with that amount. Null, with nothing sent, when a new reading changed or ended it.
+     * one with that amount. Null, with nothing sent, when a new reading changed or ended it. One he
+     * dismissed is sent only with [alsoDismissed], from the Forecast page (#366).
      */
-    suspend fun deliver(suggestion: Suggestion): Answer?
+    suspend fun deliver(suggestion: Suggestion, alsoDismissed: Boolean = false): Answer?
 
     /** Dismiss: hides [suggestion] until the suggestions stop. */
     fun dismiss(suggestion: Suggestion)
@@ -84,7 +85,7 @@ interface NowLink : BolusQuotes {
         override suspend fun cancel(bolusId: String) = error("no pump")
         override suspend fun logCarbs(grams: Int) = error("no pump")
         override suspend fun askHarmonic(carbs: Int, finishing: PreBolus?) = HarmonicAnswer("none", error = "No pump")
-        override suspend fun deliver(suggestion: Suggestion): Answer? = null
+        override suspend fun deliver(suggestion: Suggestion, alsoDismissed: Boolean): Answer? = null
         override fun dismiss(suggestion: Suggestion) {}
         override fun dismiss(carbs: CarbsNeeded) {}
         override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared) = error("no pump")
@@ -103,7 +104,8 @@ interface NowLink : BolusQuotes {
  * ran over the last 24 hours, oldest first, empty when they are not known. [carbsOnBoard] is worked out at
  * each reading and when carbs are logged, whatever pauses the forecast, null until it has been. [suggestion] is
  * the suggested bolus while one is live and not dismissed, [carbsNeeded] Carbs needed
- * likewise. [forecast] is the last answer worked out, whatever their switches say, and [forecastOnChart]
+ * likewise. [currentSuggestion] and [currentCarbs] are the same two for the Forecast page, there also once
+ * dismissed (#366), but no Carbs needed once carbs were logged for it. [forecast] is the last answer worked out, whatever their switches say, and [forecastOnChart]
  * Settings' switch for its line (#166). [preBolus] is the pre-bolus
  * pending; [preBolusTarget] is Settings' Pre-bolus target, mg/dL.
  */
@@ -118,6 +120,8 @@ data class NowState(
     val carbsOnBoard: CarbsOnBoard? = null,
     val suggestion: Suggestion? = null,
     val carbsNeeded: CarbsNeeded? = null,
+    val currentSuggestion: Suggestion? = null,
+    val currentCarbs: CarbsNeeded? = null,
     val forecast: ForecastNow = ForecastNow.Working,
     val forecastOnChart: Boolean = false,
     val preBolus: PreBolus? = null,
@@ -180,8 +184,8 @@ data class CarbsNeeded(
 )
 
 /**
- * What the Forecast page, and Lowest on Now's chart, show (#166, #177, docs/design/oref0-on-now.md). Read only: none
- * of it is ever a dose, and only a [Suggestion] can be delivered.
+ * What the Forecast page, and Lowest on Now's chart, show (#166, #177, docs/design/oref0-on-now.md). None
+ * of it is ever a dose: only a [Suggestion] can be delivered.
  */
 sealed interface ForecastNow {
     companion object {

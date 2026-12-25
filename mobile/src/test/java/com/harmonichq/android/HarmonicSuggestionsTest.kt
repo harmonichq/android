@@ -877,10 +877,133 @@ class HarmonicSuggestionsTest {
         assertNull(HarmonicSuggestions.shown)
     }
 
-    private fun deliver(s: Suggestion): Answer? {
-        val answer = CoroutineScope(Dispatchers.Main).async { HarmonicSuggestions.deliver(app, s, from = "phone") }
+    private fun deliver(s: Suggestion, alsoDismissed: Boolean = false): Answer? {
+        val answer = CoroutineScope(Dispatchers.Main).async { HarmonicSuggestions.deliver(app, s, from = "phone", alsoDismissed = alsoDismissed) }
         until("answered") { answer.isCompleted }
         return runBlocking { answer.await() }
+    }
+
+    private fun phone() = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { now.toEpochMilli() },
+        // To the second, as the carb log has them.
+        carbLog = { timeMs, grams -> eaten = eaten + Carbs(Instant.ofEpochSecond(timeMs / 1000), grams.toDouble()) }).also { it.refresh() }
+
+    /** Off Now, the notifications and the watch, with both still the Forecast page's. */
+    private fun assertOnlyOnThePage(phone: ControlX2Now) {
+        phone.refresh()
+        assertBothGone()
+        assertNull(onWatch.suggestion); assertNull(onWatch.carbsNeeded)
+        assertNull(phone.state.suggestion); assertNull(phone.state.carbsNeeded)
+        assertEquals(30 to 15, phone.state.currentSuggestion?.hundredths to phone.state.currentCarbs?.grams)
+    }
+
+    /** Connor, 2026-12-25: "I should still get the actions I can take" (#366). */
+    @Test fun `a dismissed suggestion is on the Forecast page alone, and nothing else delivers it`() {
+        reading()
+        val phone = phone()
+        val onNotification = dose!!
+        phone.dismiss(phone.state.suggestion!!); phone.dismiss(phone.state.carbsNeeded!!)
+        assertOnlyOnThePage(phone)
+        press(onNotification, "Deliver"); drawn()
+        assertNull("the watch", fromWatch(phone.state.currentSuggestion!!.id))
+        assertNull("Now", asked { phone.deliver(phone.state.currentSuggestion!!) })
+        assertTrue(bolusesSent.isEmpty())
+        val first = phone.state.currentSuggestion!!
+        later(5); reading()
+        assertOnlyOnThePage(phone)
+        assertNull("replaced", asked { phone.deliver(first, alsoDismissed = true) })
+        val second = phone.state.currentSuggestion!!
+        later(10, 1)
+        phone.refresh()
+        assertNull("old", phone.state.currentSuggestion); assertNull(phone.state.currentCarbs)
+        assertNull("old", asked { phone.deliver(second, alsoDismissed = true) })
+        assertTrue(bolusesSent.isEmpty())
+    }
+
+    @Test fun `the Forecast page's Deliver sends a dismissed suggestion once, and leaves nothing to send again`() {
+        reading()
+        val phone = phone()
+        phone.dismiss(phone.state.suggestion!!); phone.dismiss(phone.state.carbsNeeded!!)
+        assertOnlyOnThePage(phone)
+        val s = phone.state.currentSuggestion!!
+        assertEquals(Outcome.SENT, asked { phone.deliver(s, alsoDismissed = true) }!!.outcome)
+        assertNull("again", asked { phone.deliver(s, alsoDismissed = true) })
+        assertEquals(300L, bolusesSent.single().totalVolume)
+        assertNull(phone.state.currentSuggestion)
+        assertEquals("delivered", kinds().last())
+    }
+
+    @Test fun `a dismissed suggestion takes every check before a bolus`() {
+        reading()
+        val phone = phone()
+        phone.dismiss(phone.state.suggestion!!)
+        drawn()
+        val s = phone.state.currentSuggestion!!
+        fun refused(why: String) = assertNull(why, asked { phone.deliver(s, alsoDismissed = true) })
+        pump.connected = false; refused("the pump not connected"); pump.connected = true
+        Prefs(app).setInsulinDeliveryActions(false); refused("delivery off"); Prefs(app).setInsulinDeliveryActions(true)
+        roundRuns = true; refused("a tuning round"); roundRuns = false
+        HarmonicSuggestions.preBolusSent(app); drawn(); refused("a pre-bolus waits")
+        phone.refresh()
+        assertNull(phone.state.currentSuggestion); assertNull(phone.state.currentCarbs)
+        later(5); reading()
+        phone.refresh()
+        val next = phone.state.currentSuggestion!!
+        HarmonicSuggestions.onPumpMessage(CurrentBolusStatusResponse(1, 201, 0, 1_000, 0, 0))
+        assertNull("a bolus runs", asked { phone.deliver(next, alsoDismissed = true) })
+        assertTrue(bolusesSent.isEmpty())
+    }
+
+    @Test fun `a dismissed suggestion that was not sent comes back dismissed`() {
+        refuses = true
+        reading()
+        val phone = phone()
+        phone.dismiss(phone.state.suggestion!!); phone.dismiss(phone.state.carbsNeeded!!)
+        assertOnlyOnThePage(phone)
+        val s = phone.state.currentSuggestion!!
+        assertEquals(Outcome.NOT_SENT, asked { phone.deliver(s, alsoDismissed = true) }!!.outcome)
+        assertNull("the panel says it", notSent)
+        assertOnlyOnThePage(phone)
+        assertEquals(s, phone.state.currentSuggestion)
+        refuses = false
+        assertEquals(Outcome.SENT, asked { phone.deliver(s, alsoDismissed = true) }!!.outcome)
+        assertEquals(2, bolusesSent.size)
+    }
+
+    @Test fun `a switch turned off leaves the Forecast page nothing to act on`() {
+        reading()
+        val phone = phone()
+        phone.dismiss(phone.state.suggestion!!); phone.dismiss(phone.state.carbsNeeded!!)
+        assertOnlyOnThePage(phone)
+        switches(false)
+        drawn(); phone.refresh()
+        assertNull(phone.state.currentSuggestion); assertNull(phone.state.currentCarbs)
+    }
+
+    /** Carbs logged on the page for one he dismissed: it is not there to log twice, and alerts for nothing. */
+    @Test fun `carbs logged for a dismissed Carbs needed are not offered again`() {
+        reading()
+        val phone = phone()
+        phone.dismiss(phone.state.carbsNeeded!!)
+        drawn(); phone.refresh()
+        assertEquals(15, phone.state.currentCarbs!!.grams)
+        assertEquals(Outcome.LOGGED, asked { phone.logCarbs(15) }.outcome)
+        assertNull(phone.state.currentCarbs); assertNull(carbs)
+        later(5); reading(); phone.refresh()
+        assertNull("still in the log", phone.state.currentCarbs); assertNull(carbs)
+        eaten = emptyList()
+        later(5); reading(); phone.refresh()
+        assertEquals("taken out on Day", 15, phone.state.currentCarbs!!.grams)
+        assertNull("dismissed by hand, it stays away", carbs); assertNull(phone.state.carbsNeeded)
+    }
+
+    /** Logged from Now, it was answered, not dismissed: the page does not ask him to log them again. */
+    @Test fun `carbs logged from Now leave the Forecast page no Log`() {
+        reading()
+        val phone = phone()
+        asked { phone.logCarbs(15) }
+        assertNull(phone.state.carbsNeeded); assertNull(phone.state.currentCarbs)
+        later(5); reading(); phone.refresh()
+        assertNull(phone.state.currentCarbs)
     }
 
     /** Only a sent one counts: Day marks its bolus Suggested. */

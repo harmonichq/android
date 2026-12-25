@@ -98,8 +98,14 @@ class ForecastOnNowPictureTests {
 
     // The page behind Lowest and the cards.
     @Test fun page_noBolus() = page(inRange())
-    @Test fun page_suggested() = page(dose)
-    @Test fun page_carbsNeeded() = page(low)
+    /** With Deliver and Log: up on Now, or dismissed (#366). */
+    @Test fun page_suggested() = page(dose.copy(currentSuggestion = suggested()))
+    @Test fun page_carbsNeeded() = page(low.copy(currentCarbs = carbsNeeded()))
+    /** The widest amount beside Deliver, dark with insulin delivery off. */
+    @Test fun page_suggested_deliveryOff() = page(dose.copy(forecast = suggesting().copy(suggested = 1250), currentSuggestion = suggested(1250), bolusAllowed = false))
+    /** Boluses, or Carbs, off in Settings; Log also goes once carbs are logged. */
+    @Test fun page_suggested_bolusesOff() = page(dose)
+    @Test fun page_carbsNeeded_carbsOff() = page(low)
     @Test fun page_sleep() = page(inRange().copy(forecast = noBolus().copy(quiet = true)))
     @Test fun page_paused() = page(inRange(), connected = false)
     /** The page is open when the bolus turns out to have no answer. */

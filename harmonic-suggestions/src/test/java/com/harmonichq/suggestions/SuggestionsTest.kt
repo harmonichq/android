@@ -391,6 +391,59 @@ class SuggestionsTest {
         assertEquals(live, s.take(live.id, now))
     }
 
+    /** Connor, 2026-12-25: a dismissed one can still be delivered, on the Forecast page alone (#366). Not sent, it is as it was, dismissed. */
+    @Test fun theForecastPageTakesADismissedOne() {
+        val first = (at() as Change.Started).live
+        s.dismiss(first.id)
+        val live = (at() as Change.Updated).live
+        assertNull("replaced", s.take(first.id, now, alsoDismissed = true))
+        assertNull("old", s.take(live.id, later(11), alsoDismissed = true))
+        assertNull("anywhere else", s.take(live.id, now))
+        assertEquals(live, s.take(live.id, now, alsoDismissed = true))
+        assertNull(s.live)
+        s.bolusStarted(permitted = true)
+        assertTrue(s.notSent(live.id))
+        assertEquals(live, s.live)
+        assertTrue(s.live!!.dismissed)
+        s.take(live.id, now, alsoDismissed = true)
+        s.bolusStarted()
+        at(moment(busy = true))
+        assertTrue("delivered, the next is dismissed too", (at() as Change.Started).live.dismissed)
+        units = 0.0
+        at()
+        units = 0.3
+        assertFalse("until a reading has nothing to suggest", (at() as Change.Started).live.dismissed)
+    }
+
+    /** Carbs logged for one he dismissed: it is not to be logged again while they are in the carb log, and never comes back for it. */
+    @Test fun carbsLoggedForADismissedOneAnswerItAndLeaveItDismissed() {
+        carbs = needed(15)
+        val up = (read().carbs as CarbsChange.Started).live
+        s.dismissCarbs(up.id)
+        assertFalse(s.carbs!!.answered)
+        carbs = needed(17)
+        val next = (read().carbs as CarbsChange.Updated).live
+        val log = listOf(Carbs(now, 10.0, CarbSource.LOGGED))
+        assertTrue(s.carbsAnswered(next.id, next.runId, now, 10, now))
+        assertTrue(s.carbs!!.answered && s.carbs!!.dismissed)
+        fun readAfter(seconds: Long, logged: List<Carbs>) = now.plusSeconds(seconds).let { t -> (read(moment(now = t, inputs = inputs.copy(now = t, carbs = logged))).carbs as CarbsChange.Updated).live }
+        readAfter(60, log).let { assertTrue(it.answered && it.dismissed) }
+        readAfter(120, emptyList()).let { assertTrue("taken out, it is there to log again, still dismissed", !it.answered && it.dismissed) }
+        carbs = needed(20)
+        assertFalse("five over what he dismissed, not over what stood when he logged", (read().carbs as CarbsChange.Started).live.dismissed)
+    }
+
+    /** Dismiss from the watch as he logs on the phone: still not to be logged twice, and taking the carbs out does not bring it back. */
+    @Test fun aDismissAfterTheCarbsWereLoggedKeepsThemItsAnswer() {
+        carbs = needed(15)
+        val up = (read().carbs as CarbsChange.Started).live
+        s.carbsAnswered(up.id, up.runId, now, 15, now)
+        s.dismissCarbs(up.id)
+        assertTrue(s.carbs!!.answered && s.carbs!!.dismissed)
+        assertFalse((asksWith(1) as CarbsChange.Updated).live.answered)
+        assertTrue(s.carbs!!.dismissed)
+    }
+
     @Test fun aSuggestionNotSentStaysGoneOnceItIsNotCurrent() {
         val since = listOf<Pair<String, () -> Unit>>(
             "a reading" to { read(moment(busy = true)) },

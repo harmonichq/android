@@ -123,6 +123,8 @@ class ControlX2Now(
             bolus = requests?.current(),
             suggestion = HarmonicSuggestions.shown,
             carbsNeeded = HarmonicSuggestions.shownCarbs,
+            currentSuggestion = HarmonicSuggestions.current,
+            currentCarbs = HarmonicSuggestions.currentCarbs,
             // Not asked for while a pre-bolus is pending: Now pauses it, and there would be no answer.
             forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings.boluses).let {
                 // No amount of a bolus shows while a tuning round runs.
@@ -239,9 +241,9 @@ class ControlX2Now(
         return Answer(id, Outcome.LOGGED)
     }
 
-    /** Deliver on Now's card: [HarmonicSuggestions] sends it only while it is still the live amount. */
-    override suspend fun deliver(suggestion: Suggestion): Answer? =
-        HarmonicSuggestions.deliver(context, suggestion, from = "phone").also { refresh() }
+    /** Deliver on Now's card or the Forecast page: [HarmonicSuggestions] sends it only while it is still the live amount. */
+    override suspend fun deliver(suggestion: Suggestion, alsoDismissed: Boolean): Answer? =
+        HarmonicSuggestions.deliver(context, suggestion, from = "phone", alsoDismissed = alsoDismissed).also { refresh() }
 
     override fun dismiss(suggestion: Suggestion) {
         scope.launch { HarmonicSuggestions.dismiss(context, suggestion.id); refresh() }

@@ -145,8 +145,8 @@ internal class NowPanels(
     /** The bolus this panel sent or names: what Check again and Cancel bolus ask about. */
     private var bolusId: String? = null
 
-    /** The suggestion the last Deliver was for: Try again delivers it again, still only while current. */
-    private var suggested: Suggestion? = null
+    /** The last Deliver on a suggestion, on Now or the Forecast page: Try again does it again, still only while the suggestion is current. */
+    private var suggested: (() -> Unit)? = null
 
     /** Now as it stands. */
     val model get() = NowModel(link.state, pump.status, rounds)
@@ -396,16 +396,17 @@ internal class NowPanels(
 
     /**
      * Deliver on a suggestion, sent only while Bolus is offered. When a new reading changed or
-     * ended the suggestion, nothing is sent and the panel closes to Now, which shows the new one.
+     * ended the suggestion, nothing is sent and the panel closes to what is behind it, which shows the new one.
+     * [alsoDismissed] is the Forecast page's Deliver, which sends one he dismissed too.
      */
-    fun deliver(suggestion: Suggestion) {
+    fun deliver(suggestion: Suggestion, alsoDismissed: Boolean = false) {
         if (!model.deliverable) return close()
-        suggested = suggestion
+        suggested = { deliver(suggestion, alsoDismissed) }
         val amount = units(suggestion.hundredths)
         val working = Step.Working(Wait.Sending, amount)
         show(working)
         scope.launch {
-            val answer = link.deliver(suggestion)
+            val answer = link.deliver(suggestion, alsoDismissed)
             if (step !== working) return@launch
             if (answer == null) show(null) else {
                 bolusId = answer.id
@@ -437,7 +438,7 @@ internal class NowPanels(
         val done = step as? Step.Answered ?: return
         val id = bolusId
         when (done.answer.outcome) {
-            Outcome.NOT_SENT -> suggested?.let(::deliver) ?: resend?.invoke()
+            Outcome.NOT_SENT -> (suggested ?: resend)?.invoke()
             Outcome.NOT_LOGGED -> log()
             Outcome.CANCEL_NO_ANSWER, Outcome.CANCELING ->
                 if (id != null) run(Wait.Canceling, done.amount, done.hundredths, done.carbs) { link.cancel(id) }
