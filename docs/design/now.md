@@ -69,10 +69,10 @@ Rules carried over, because they are about safety and not layout:
 7. **Bolus and Log carbs,** then the tabs.
 
 ## Settled by default, not put to Connor
-- With Boluses or Carbs switched off in Settings, or after a dismiss, there is no card. The Forecast page still states the amount, and Lowest on the chart still shows a low forecast in red.
+- With Boluses or Carbs switched off in Settings, or after a dismiss, there is no card. The Forecast page still states the amount, after a dismiss with Deliver or Log under it (amended 2026-12-25, #366), and Lowest on the chart still shows a low forecast in red.
 - On board stays the pump's figure. Bolus insulin acting stays on the Forecast page.
 - Control-IQ is not shown on Now outside a round, as today.
-- The Forecast page itself is not redrawn here.
+- The Forecast page itself is not redrawn here. Its Deliver and Log are in [oref0-on-now.md](oref0-on-now.md).
 
 ## Must survive
 Behavior, not layout.
@@ -126,3 +126,4 @@ Behavior, not layout.
 - 2026-12-23 The builder's call, not Connor's (#270): the X on Carbs needed waits after its grams change, because it hides Carbs needed until a reading asks for 5 g more than the grams it had. A figure he did not read would be hidden with it.
 - 2026-12-23 Connor, on his phone with Carbs needed alone in the 140 dp slot: "It's ugly and tall for no good reason now that we don't need to reserve its position" (#272).
 - 2026-12-23 The coordinator's call, not Connor's (#272): one thing alone takes 92 dp, not 140, and a line or a bar under it adds its own 48 dp. This supersedes the one height of "A, fixed slot", and the bands `slot3.png` and the lock pictures draw round a thing alone. A thing alone now stands 48 dp lower than over a line or a bar, so Deliver comes where its own X was when one joins, and where the line or Undo was when it goes; on the tall chart it comes over 24h. The half second covers each.
+- 2026-12-25 Connor, relayed by the coordinator: "If I dismissed a forecast but then I click into the forecast on my phone, I should still get the actions I can take." (#366). The Forecast page offers Deliver or Log for a current amount, dismissed or not; the card stays away after a dismiss. Deliver there waits the same half second.

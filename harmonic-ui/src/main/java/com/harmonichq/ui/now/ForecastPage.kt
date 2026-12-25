@@ -1,6 +1,7 @@
 package com.harmonichq.ui.now
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,28 +24,28 @@ import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.BackTopBar
 import com.harmonichq.ui.components.CardRow
 import com.harmonichq.ui.components.HarmonicCard
-import com.harmonichq.ui.pump.PumpLink
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 
 /**
  * The Forecast page (#166, #177, docs/design/oref0-on-now.md), opened from Lowest on Now's chart or a card's
- * figures. Read only: the answer and a short reason, and what it used. Paused and
+ * figures: the answer and a short reason, and what it used. Paused and
  * No answer give their cause, and nothing follows. An answer that found nothing needed from a reading it could not
- * use, or without carbs, is No answer too ([ForecastNow.Answer.checked]). It sends nothing, and has no button but Back.
+ * use, or without carbs, is No answer too ([ForecastNow.Answer.checked]). While the amount it states is
+ * current, dismissed or not, Deliver or Log stands with it, and does what the one on Now does (#366).
  */
 @Composable
-internal fun ForecastPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
+internal fun ForecastPage(link: NowLink, panels: NowPanels, onBack: () -> Unit) {
     KeepNowCurrent(link)
     // The clock moves each second; the page is built again only when something it shows changes.
-    val shown by remember(link, pump) { derivedStateOf { shownOn(NowModel(link.state, pump.status)) } }
+    val shown by remember(panels) { derivedStateOf { shownOn(panels.model) } }
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Forecast", onBack)
         Column(
             Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Said(shown)
+            Said(shown, panels)
             val a = shown.answer ?: return@Column
             // Carbs needed notifies in Sleep too.
             if (a.quiet && a.carbsNeeded == 0) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
@@ -53,9 +54,10 @@ internal fun ForecastPage(link: NowLink, pump: PumpLink, onBack: () -> Unit) {
     }
 }
 
-/** What the page shows: [title] with its [unit], null while the first answer is worked out; when it [ran]; [why]; and the [bloodSugar] it used, "<40" for Dexcom's LOW. */
+/** What the page shows: [title] with its [unit], null while the first answer is worked out; when it [ran]; [why]; the [bloodSugar] it used, "<40" for Dexcom's LOW; and what it [offers] a button for, Deliver dark unless [deliverable]. */
 private data class Shown(
     val title: String?, val unit: String, val color: Color, val why: String?, val ran: String?, val answer: ForecastNow.Answer?, val bloodSugar: String? = null,
+    val offers: Part? = null, val deliverable: Boolean = false,
 )
 
 private fun shownOn(model: NowModel): Shown {
@@ -71,17 +73,32 @@ private fun shownOn(model: NowModel): Shown {
                 else -> "No bolus" to ""
             }
             val read = model.state.readings.lastOrNull { it.timeMs == o.readingMs }?.takeIf { it.mgdl == null }?.let(NowModel::numberOf)
-            Shown(title, unit, HarmonicColors.Ink, o.reason?.words, ran(o), o, read ?: o.bloodSugar?.toString())
+            Shown(title, unit, HarmonicColors.Ink, o.reason?.words, ran(o), o, read ?: o.bloodSugar?.toString(), model.onPage, model.deliverable)
         }
     }
 }
 
+/** The answer, with Deliver or Log under its amount. The card has watched for a finger before either is there. */
 @Composable
-private fun Said(s: Shown) = HarmonicCard {
+private fun Said(s: Shown, panels: NowPanels) {
+    val settled = settled(s.offers?.read to s.why)
+    Box(settled.watches) { Said(s, panels, settled) }
+}
+
+@Composable
+private fun Said(s: Shown, panels: NowPanels, settled: Settled) = HarmonicCard {
     Column(Modifier.padding(16.dp)) {
         if (s.ran != null) Text(s.ran, style = HarmonicType.Secondary.copy(fontSize = 13.sp), modifier = Modifier.padding(bottom = 2.dp))
         if (s.title == null) Ring(22.dp) else Amount(s.title, s.unit, 22, 15, color = s.color)
-        if (s.why != null) Text(s.why, style = HarmonicType.Body.copy(fontSize = 15.sp, color = HarmonicColors.InkBody), modifier = Modifier.padding(top = 4.dp))
+        // Under the amount, which with Deliver beside it would lose its unit from 10 U.
+        if (s.why != null || s.offers != null) Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(s.why.orEmpty(), style = HarmonicType.Body.copy(fontSize = 15.sp, color = HarmonicColors.InkBody), modifier = Modifier.weight(1f))
+            when (val o = s.offers) {
+                is Part.Suggested -> DeliverButton(o.suggestion, s.deliverable, panels, settled, alsoDismissed = true)
+                is Part.Carbs -> LogButton(o.carbs, panels)
+                else -> {}
+            }
+        }
         val a = s.answer ?: return@Column
         HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
         Row(Modifier.padding(top = 12.dp)) {

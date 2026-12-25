@@ -157,7 +157,8 @@ runs them while CommService runs.
 - A suggestion starts at 0.05 U; back-to-back readings with one are one run, updated in
   place; it ends when there is nothing to suggest. Dismiss hides it until a reading has nothing to
   suggest: a run that ends for want of an answer comes back dismissed. Deliver sends only the
-  amount on screen, and ends the run.
+  amount on screen, and ends the run. A dismissed one can still be delivered, from the Forecast page alone (#366);
+  that does not undo the dismiss.
 - The pump writes that it rejected a reading some minutes after the phone has it. When a fetch of its
   history brings that for the reading the standing answer came from, the answer is worked out again, so the row
   and the chart do not keep it. That ends a live suggestion, with a `readRejected` line kept.
@@ -181,7 +182,8 @@ runs them while CommService runs.
   ten minutes; otherwise at the next reading. The forecast does not count logged carbs, then or later (ADR 177).
 - The Forecast page gives the bolus suggested, or the carbs needed, with a short reason, Still needed (the insulin Lowest calls for), or for carbs
   Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
-  the bolus insulin acting and the carbs on board.
+  the bolus insulin acting and the carbs on board. While that bolus or those carbs are current, dismissed or not, Deliver or Log
+  stands under the amount (#366). Log goes once carbs were logged for them, until that entry is taken out or lowered on Day.
 - With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).
 - Carbs needed (#97, #190, #214) is worked out from Harmonic's forecast alone, a run of its own with the same
   pauses. It asks when the forecast goes under the low threshold within 45 minutes, for the grams that lift its Lowest

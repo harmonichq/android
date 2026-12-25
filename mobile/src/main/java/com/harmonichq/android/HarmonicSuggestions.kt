@@ -100,8 +100,9 @@ import kotlin.math.roundToInt
  * notification comes then, alerting once. While the watch app posts its own, the phone's stay off the
  * watch ([WristAlerts], #316). Every run is kept in [SuggestionRecord].
  *
- * It never doses by itself: Deliver, on Now or the notification, sends one bolus through
- * Harmonic's bolus layer, only while that amount is still the live one.
+ * It never doses by itself: Deliver, on Now, the notification, the watch or the Forecast page, sends one bolus through
+ * Harmonic's bolus layer, only while that amount is still the live one. A dismissed one is only on the Forecast page
+ * ([current], #366), and only its Deliver sends it.
  *
  * Carbs needed rides on the same readings ([shownCarbs]): the carbs to eat while Harmonic's forecast goes
  * low within 45 minutes, on Now and in its own notification on the same channel, which alerts once
@@ -117,9 +118,17 @@ object HarmonicSuggestions {
     val shown: Suggestion? get() = drawn?.takeIf { suggestions.good(outside.now()) }
     private var drawn by mutableStateOf<Suggestion?>(null)
 
+    /** The live suggestion for the Forecast page: [shown], or the one he dismissed. Read on the main thread. */
+    val current: Suggestion? get() = drawnCurrent?.takeIf { suggestions.good(outside.now()) }
+    private var drawnCurrent by mutableStateOf<Suggestion?>(null)
+
     /** Carbs needed as Now shows it: null with none, or a dismissed one, or one whose reading is old. Read on the main thread. */
     val shownCarbs: CarbsNeeded? get() = drawnCarbs?.takeIf { suggestions.good(outside.now()) }
     private var drawnCarbs by mutableStateOf<CarbsNeeded?>(null)
+
+    /** Carbs needed for the Forecast page: [shownCarbs], or the one he dismissed; null once carbs were logged for it. Read on the main thread. */
+    val currentCarbs: CarbsNeeded? get() = drawnCurrentCarbs?.takeIf { suggestions.good(outside.now()) }
+    private var drawnCurrentCarbs by mutableStateOf<CarbsNeeded?>(null)
 
     /** Carbs on board as last worked out, whatever has paused the forecast, with the time of its reading. */
     val carbsLeft: CarbsLeft? get() = suggestions.carbsLeft
@@ -299,26 +308,30 @@ object HarmonicSuggestions {
         scope?.let { (it.coroutineContext[Job])?.cancel() }
         scope = null
         drawn = null
+        drawnCurrent = null
         drawnCarbs = null
+        drawnCurrentCarbs = null
     }
 
     /** Settings' link: the switches and their values, kept in the app's preferences. */
     fun settings(context: Context): SuggestionsLink = Settings.of(context.applicationContext)
 
     /**
-     * Deliver, from Now or the notification ([from]): one bolus of [suggestion]'s units, only if it
+     * Deliver, from Now, the notification or the watch ([from]): one bolus of [suggestion]'s units, only if it
      * is still the live amount and a bolus may be sent now. Null, with nothing sent, otherwise. One
      * that came back Not sent leaves the suggestion live, to deliver again, while it is still current.
      * The watch gives its own [request] id and when it was sent, and the [hundredths] he set there.
+     * [alsoDismissed] is Deliver on the Forecast page: it sends one he dismissed too, which comes back dismissed when not sent.
      */
     suspend fun deliver(
         context: Context, suggestion: Suggestion, from: String,
         request: String = UUID.randomUUID().toString(), sentAt: Long? = null, hundredths: Int? = null,
+        alsoDismissed: Boolean = false,
     ): Answer? {
         val app = context.applicationContext
         val requests = outside.requests(app) ?: return null
         if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app) || outside.roundRuns(app)) return null
-        val live = lock.withLock { suggestions.take(suggestion.id, outside.now()) } ?: return null
+        val live = lock.withLock { suggestions.take(suggestion.id, outside.now(), alsoDismissed) } ?: return null
         withContext(Dispatchers.Main) { show(app) }
         StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
         val sent = hundredths ?: live.hundredths
@@ -349,11 +362,13 @@ object HarmonicSuggestions {
 
     /**
      * He logged [grams] eaten [at] that time, from Now or the watch, which answers a Carbs needed that is up: dismissed, until that entry is
-     * taken out or lowered on Day (#317). Call it once they are [stored] in the carb log, or before they are put there.
+     * taken out or lowered on Day (#317). One he had dismissed stays so, and is not offered to log again. Call it once they are [stored] in the carb log, or before they are put there.
      */
     suspend fun carbsAnswered(context: Context, at: Instant, grams: Int, stored: Boolean) {
-        val (up) = carbsNow() ?: return
-        dismissCarbs(context) { suggestions.carbsAnswered(up.id, up.runId, at, grams, outside.now().takeIf { stored }) }
+        val up = suggestions.carbs?.takeIf { suggestions.good(outside.now()) } ?: return
+        val answered = { suggestions.carbsAnswered(up.id, up.runId, at, grams, outside.now().takeIf { stored }) }
+        if (!up.dismissed) return dismissCarbs(context, answered)
+        if (lock.withLock { answered() }) withContext(Dispatchers.Main) { showCarbs(context.applicationContext) }
     }
 
     private suspend fun dismissCarbs(context: Context, dismiss: () -> Boolean) {
@@ -559,12 +574,14 @@ object HarmonicSuggestions {
 
     /**
      * Shows the live suggestion on Now and in the notification, or takes both away; a dismissed one
-     * shows nowhere, and a quiet one on Now only. It reads what is live now, not what the caller saw,
+     * is only on the Forecast page, and a quiet one has no notification. It reads what is live now, not what the caller saw,
      * so a run that ended meanwhile is never drawn again. Call it on the main thread.
      */
     private fun show(app: Context) {
         val live = suggestions.live
-        val s = live?.takeIf { !it.dismissed }?.let { it.forecast.figures.let { f -> Suggestion(it.id, it.hundredths, f.lowest.roundToInt(), (f.stillNeeded * 100).roundToInt()) } }
+        val current = live?.let { it.forecast.figures.let { f -> Suggestion(it.id, it.hundredths, f.lowest.roundToInt(), (f.stillNeeded * 100).roundToInt()) } }
+        val s = current?.takeIf { !live.dismissed }
+        drawnCurrent = current
         drawn = s
         val nm = NotificationManagerCompat.from(app)
         if (s == null || live.quiet) return nm.cancel(NOTIFICATION_ID)
@@ -664,8 +681,10 @@ object HarmonicSuggestions {
 
     /** Shows the live Carbs needed on Now and in its notification, or takes both away, as [show] does. */
     private fun showCarbs(app: Context, alert: Boolean = false) {
-        val live = suggestions.carbs?.takeIf { !it.dismissed }
-        val c = live?.let { CarbsNeeded(it.id, it.grams, it.needed.lowest.roundToInt(), it.needed.lowInMinutes) }
+        val live = suggestions.carbs
+        val current = live?.let { CarbsNeeded(it.id, it.grams, it.needed.lowest.roundToInt(), it.needed.lowInMinutes) }
+        val c = current?.takeIf { !live.dismissed }
+        drawnCurrentCarbs = current?.takeIf { !live.answered }
         drawnCarbs = c
         if (c == null) return StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return

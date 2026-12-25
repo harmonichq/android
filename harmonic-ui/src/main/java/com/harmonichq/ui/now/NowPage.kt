@@ -254,14 +254,14 @@ internal fun FullPart(
             val c = part.carbs
             FigurePart("Carbs needed", c.grams.toString(), "g", close = "Dismiss", onClose = { if (settled()) link.dismiss(c) }) {
                 Box(Modifier.weight(1f).padding(end = 8.dp)) { if (c.lowInMinutes != null) LowTag(c.lowInMinutes, onForecast) }
-                CardButton("Log", ButtonKind.Log, enabled = true) { panels.openLog(c) }
+                LogButton(c, panels)
             }
         }
         is Part.Suggested -> {
             val s = part.suggestion
             FigurePart("Suggested bolus", NowModel.hundredths(s.hundredths), "U", close = "Dismiss", onClose = { if (settled()) link.dismiss(s) }) {
                 Box(Modifier.weight(1f)) { if (s.stillNeeded != null) Needed(s.stillNeeded, onForecast) }
-                CardButton("Deliver", ButtonKind.Deliver, model.deliverable) { if (settled()) panels.deliver(s) }
+                DeliverButton(s, model.deliverable, panels, settled)
             }
         }
         is Part.Pending -> {
@@ -401,6 +401,15 @@ internal fun CardButton(text: String, kind: ButtonKind, enabled: Boolean, onClic
     ),
     contentPadding = PaddingValues(horizontal = 22.dp),
 ) { Text(text, style = HarmonicType.Button.copy(fontSize = 16.sp), maxLines = 1) }
+
+/** Log on Carbs needed: Log carbs with its grams in. */
+@Composable
+internal fun LogButton(carbs: CarbsNeeded, panels: NowPanels) = CardButton("Log", ButtonKind.Log, enabled = true) { panels.openLog(carbs) }
+
+/** Deliver on a suggestion, dark unless [deliverable], taking no tap until it has [settled]. [alsoDismissed] on the Forecast page. */
+@Composable
+internal fun DeliverButton(suggestion: Suggestion, deliverable: Boolean, panels: NowPanels, settled: Settled, alsoDismissed: Boolean = false) =
+    CardButton("Deliver", ButtonKind.Deliver, deliverable) { if (settled()) panels.deliver(suggestion, alsoDismissed) }
 
 /** How soon he is low, a red tag with a warning mark. It opens the Forecast page. */
 @Composable

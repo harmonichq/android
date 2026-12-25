@@ -28,9 +28,10 @@ Under On board, Bolus and Basal: "Forecast" over **No bolus**, **Lowest**, **Car
 An answer is dropped when its reading turns old (10 minutes), or when a state above replaces it.
 
 ## The Forecast page
-Opened from the row or a card's figures; Back returns to Now. Read only. From the top:
+Opened from the row or a card's figures; Back returns to Now. Read only, but for Deliver and Log (amended 2026-12-25, #366). From the top:
 - **The answer:** when it ran ("2:27 PM, 3 min ago"); No bolus, Suggested 0.30 U or Carbs needed 15 g; a short reason; Lowest in the next 2 h with Still needed or, for carbs, with Low in (amended 2026-12-22, #214). Paused and No answer give their cause instead, and nothing follows; while the first answer is worked out, a turning ring stands there.
   - Causes of Paused: Pump not connected · Old reading · No reading · Bolus running · Bolus not answered. No answer gives oref0's error, or what could not be read.
+  - Deliver or Log stands under the amount, right of the short reason, while the suggested bolus or Carbs needed is current, dismissed or not (amended 2026-12-25, #366). They are the Now card's buttons and do what those do.
 - **Short reasons, first that fits:** Heading low (it asks for carbs) · Heading below target · Heading above target (it suggests a dose) · Max on board reached · Bolus just given · Nothing needed (Still needed is 0.00; amended 2026-12-22, #251). If none fits, there is no short reason.
 - **In Sleep, with Boluses on:** a row, Notifications, Off for Sleep.
 - **Used:** Blood sugar, Lowest forecast, Target, Correction factor, Bolus insulin acting.
@@ -49,7 +50,7 @@ Today's Suggested boluses page, renamed because it covers carbs too. **Boluses**
 Left out: every oref0 line.
 
 ## Must survive
-- oref0 cannot dose. Only Connor's Deliver sends; the page has no Deliver.
+- oref0 cannot dose. Only Connor's Deliver sends, on Now or, since 2026-12-25 (#366), on the page, with every check it has on Now.
 - The Suggested, Carbs needed and Pre-bolus cards, their buttons and notifications, as locked.
 - Bolus stays Now's one filled button. With the forecast off, the chart draws exactly what it does today.
 
@@ -86,3 +87,5 @@ Left out: every oref0 line.
 - 2026-12-22 (#238) The Suggested, Carbs needed and Pre-bolus cards are redrawn as one card, and a bolus going out, or with no answer, has it too, in the row's place: [now.md](now.md) wins over this page on them. "Low in" and "needed" open the Forecast page, not the whole of a card's figures.
 - 2026-12-22 (#238) The Forecast row is gone, and [now.md](now.md) wins over The row on Now and Forecast on Now's chart here. Lowest on the chart opens the Forecast page: under its ring with Forecast on chart on at 3h and 6h, and at the right edge otherwise, 12h and 24h included. With no Lowest, "Forecast" over Paused, No reading or No answer stands there and opens it too; so does a turning ring for a first answer. The cards no longer give Lowest, carbs on board stand beside the reading, and the two names above the plot are gone.
 - 2026-12-22 (#251) The page does not say "Nothing needed" when the reading could not be used, or carbs could not be worked out: it says No answer, with when it ran, also where another reason would have stood, such as Max on board reached. The coordinator's call, not Connor's. The builder's calls: it gives no cause, because the page has no words for these, and no figures follow, since "Still needed 0.00 U" would say the same thing. Picture: `page_notChecked` in `harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowPictureTests`.
+- 2026-12-25 (#366) Connor, relayed by the coordinator: "If I dismissed a forecast but then I click into the forecast on my phone, I should still get the actions I can take." The page offers Deliver or Log under the amount it states, dismissed or not. This ends "the page has no Deliver". After a dismiss nothing comes back on Now, in the notifications or on the watch, and nothing alerts; their Deliver still refuses a dismissed one. A dismissed one that comes back Not sent is still dismissed.
+- 2026-12-25 (#366) The builder's calls, not Connor's, each the one that offers less: with Boluses or Carbs off there is no button, though the page still states the amount; there is none while the page is Paused, so Log is then on Now's card alone; there is no Deliver while a tuning round is on Now, its first steps included; and once carbs are logged for a Carbs needed, dismissed or not, Log goes until that entry is taken out or lowered on Day, or Carbs needed starts again. Delivering a dismissed suggestion does not undo the dismiss: later ones stay off Now, silent, until a reading has nothing to suggest. Pictures: `page_suggested`, `page_suggested_deliveryOff`, `page_carbsNeeded` and, with no button, `page_suggested_bolusesOff` and `page_carbsNeeded_carbsOff` in `harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowPictureTests`.

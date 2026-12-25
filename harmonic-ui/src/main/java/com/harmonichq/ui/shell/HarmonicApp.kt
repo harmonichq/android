@@ -288,7 +288,7 @@ fun HarmonicApp(
                                     }
                                 }
                             }
-                            page(FORECAST) { ForecastPage(now, pump, onBack = { navController.popBackStack() }) }
+                            page(FORECAST) { ForecastPage(now, panels, onBack = { navController.popBackStack() }) }
                             page(BEFORE_YOU_PAIR) {
                                 BeforeYouPairPage(onBack = { navController.popBackStack() }, onNext = { navController.navigate(PAIR_PUMP) })
                             }
