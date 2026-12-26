@@ -87,6 +87,7 @@ import com.harmonichq.watch.WatchBolusKind
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -439,7 +440,7 @@ class HarmonicSuggestionsTest {
         assertNull(dose); assertNull(HarmonicSuggestions.current); assertNotNull(carbs)
         basalIcon = BasalStatusIcon.BASAL
         later(5); reading()
-        assertNotNull("back, still dismissed", HarmonicSuggestions.current); assertNull(HarmonicSuggestions.shown)
+        assertTrue("back, and it alerts", alerts(dose!!)); assertNotNull(HarmonicSuggestions.shown)
     }
 
     @Test fun `a home screen with no basal icon does not say, and has no suggestion`() {
@@ -602,10 +603,10 @@ class HarmonicSuggestionsTest {
         assertBothGone()
     }
 
-    /** #166: ending for want of a reading is not having nothing to ask for. */
+    /** #166, #381: nothing comes back on old numbers. The next reading brings the bolus back, and Carbs needed stays dismissed. */
     @Test fun `dismissed ones stay dismissed through a missed reading`() = staysDismissed { later(10, 1); look() }
 
-    @Test fun `dismissed ones stay dismissed through a dropped pump link`() = staysDismissed { pump.connected = false; look(); pump.connected = true; later(5) }
+    @Test fun `dismissed ones stay dismissed through a dropped pump link`() = staysDismissed { pump.connected = false; look(); pump.connected = true; look(); later(5) }
 
     private fun staysDismissed(ended: () -> Unit) {
         reading()
@@ -614,8 +615,10 @@ class HarmonicSuggestionsTest {
         assertBothGone()
         ended()
         assertBothGone()
+        units = 0.4
         reading()
-        assertBothGone()
+        assertTrue(alerts(dose!!)); assertEquals(40, HarmonicSuggestions.shown!!.hundredths)
+        assertNull(carbs); assertNull(HarmonicSuggestions.shownCarbs)
         // Neither asked for, then both again: new ones, which alert.
         later(5)
         units = 0.0
@@ -740,12 +743,31 @@ class HarmonicSuggestionsTest {
         assertTrue(toPump.none { it is InitiateBolusRequest })
     }
 
-    @Test fun `Dismiss on the watch hides both until a reading has nothing to ask`() {
+    /** #381: a suggested bolus until the next reading only, on the phone and the watch, each time. */
+    @Test fun `a dismissed suggestion comes back at the next reading with its amount, and alerts again`() {
+        reading()
+        var last = onWatch.suggestion!!
+        val dismisses = listOf<() -> Unit>({ press(dose!!, "Dismiss") }, { pressOnWatch(dose, "Dismiss") }, { asked { dismissSuggestion(last.id, last.run) } }, { phone().let { it.refresh(); it.dismiss(it.state.suggestion!!) } })
+        for (dismiss in dismisses) {
+            dismiss()
+            until("gone") { dose == null && HarmonicSuggestions.shown == null }
+            assertNull(onWatch.suggestion)
+            units += 0.1; later(5); reading()
+            assertTrue(alerts(dose!!))
+            assertEquals((units * 100).roundToInt(), HarmonicSuggestions.shown!!.hundredths)
+            val next = onWatch.suggestion!!
+            assertNotEquals("the watch alerts for a new run", last.run, next.run)
+            last = next
+        }
+        assertTrue(bolusesSent.isEmpty())
+    }
+
+    @Test fun `Dismiss on the watch hides the bolus until the next reading, and Carbs needed until a reading asks for none`() {
         reading()
         pressOnWatch(dose, "Dismiss"); pressOnWatch(carbs, "Dismiss")
         assertBothGone()
         later(5); reading()
-        assertBothGone()
+        assertTrue(alerts(dose!!)); assertNull(carbs)
         grams = 0; units = 0.0; later(5); reading()
         grams = 15; units = 0.3; later(5); reading()
         assertTrue(alerts(dose!!) && alerts(carbs!!))
@@ -1098,6 +1120,8 @@ class HarmonicSuggestionsTest {
         assertTrue(bolusesSent.isEmpty())
         val first = phone.state.currentSuggestion!!
         later(5); reading()
+        phone.refresh()
+        phone.dismiss(phone.state.suggestion!!)
         assertOnlyOnThePage(phone)
         assertNull("replaced", asked { phone.deliver(first, alsoDismissed = true) })
         val second = phone.state.currentSuggestion!!

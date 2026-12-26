@@ -161,7 +161,7 @@ sealed interface Change {
  * ([bolusStarted]) withdraws the live suggestion at once. A suggestion starts when 0.05 U or more is worked out; back-to-back readings with one are
  * one run whose amount updates in place; it ends when there is nothing to suggest, it could not be
  * worked out, carbs are needed at the same reading, or whether they are could not be worked out.
- * Dismiss hides it until a reading has nothing to suggest; Deliver takes it, which ends it unless the bolus was [notSent]. A dismissed one stays
+ * Dismiss hides it until the next reading (#381); Deliver takes it, which ends it unless the bolus was [notSent]. A dismissed one stays
  * [live], for the Forecast page alone to deliver (#366). While Control-IQ's Sleep is on
  * a suggestion is quiet: shown on Now with no notification. While insulin is stopped on the pump there is none ([pumpStopped], #379).
  *
@@ -171,7 +171,7 @@ sealed interface Change {
  *
  * What was worked out stands in [standing] until the next one, a bolus, or [expire]: [goodFor] after
  * the reading it used, or once the pump is not connected, it and both runs end, when
- * [expire] is called; [good] tells of the first at once. Ending so is not having nothing to suggest: what was dismissed
+ * [expire] is called; [good] tells of the first at once. Ending so is not an answer: a dismissed Carbs needed
  * comes back dismissed, and a run goes on at a reading with one missed before it. Between readings [look] asks for
  * [standing], once [wanted], and brings a Carbs needed still up into line with it.
  *
@@ -210,10 +210,10 @@ class Suggestions(
     /** Boluses started so far, for [Moment.bolusesStarted]. */
     val bolusesStarted: Int get() = bolusStarts.get()
 
-    /** Dismissed, and no reading since has had nothing to suggest. It outlasts the run. */
-    private var dismissed = false
+    /** When the reading behind the suggestion he dismissed was taken; null with none, and from the next reading on (#381). It outlasts the run. */
+    private var dismissed: Instant? = null
 
-    /** The Carbs needed he dismissed, the same way; null with none. */
+    /** The Carbs needed he dismissed, until a reading asks for none; null with none. */
     private var dismissedCarbs: DismissedCarbs? = null
 
     /** Carbs needed of [grams] was dismissed: [byHand], or by the carbs he logged. [entry] is those, also when he logged them after his Dismiss (#366). */
@@ -254,8 +254,11 @@ class Suggestions(
             if (bolusStarts.get() != started) return Reading(Change.Nothing, CarbsChange.Nothing)
             standing = said
             reading = answered?.reading
+            // The same reading can come twice, from two sources that date it apart.
+            val asksAgain = answered != null && dismissed?.let { Duration.between(it, answered.reading) >= SuggestionHistory.SAME_READING } == true
+            if (asksAgain) dismissed = null
             Reading(
-                settle(answered?.forecast, moment.boluses, quiet = moment.sleep != false, goesOn?.bolusRun),
+                settle(answered?.forecast, moment.boluses, quiet = moment.sleep != false, goesOn?.bolusRun.takeUnless { asksAgain }),
                 settleCarbs(answered?.carbs, moment.carbs, goesOn?.carbsRun, takenBack = moment.inputs?.let(::takenBack) == true),
                 answered?.forecast,
             )
@@ -500,9 +503,8 @@ class Suggestions(
     /** The pump turned out to have rejected the live suggestion's reading: it ends now, before the reading is worked out again. A dismissal is kept. */
     fun readingRejected(): Change = synchronized(this) { settle(null, on = false, quiet = false) }
 
-    /** An amount is a suggestion while Boluses is [on], and nothing to suggest clears a dismissal. No [forecast], one that could not be worked out, or a stopped pump keeps it. */
+    /** An amount is a suggestion while Boluses is [on]. */
     private fun settle(forecast: ForecastAnswer?, on: Boolean, quiet: Boolean, run: String? = null): Change {
-        if (forecast is ForecastAnswer.None && forecast.stop != ForecastAnswer.Stop.PUMP_STOPPED) dismissed = false
         val was = live
         if (!on || forecast !is ForecastAnswer.Amount) {
             live = null
@@ -512,7 +514,7 @@ class Suggestions(
             runId = run ?: newId(),
             id = newId(),
             forecast = forecast,
-            dismissed = dismissed,
+            dismissed = dismissed != null,
             quiet = quiet,
         )
         live = next
@@ -520,12 +522,12 @@ class Suggestions(
     }
 
     /**
-     * Dismiss: hides it until a reading has nothing to suggest. False when [id] is not the live amount, nor
+     * Dismiss: hides it until the next reading, which starts a new run if it still suggests insulin (#381). False when [id] is not the live amount, nor
      * [run] its run, which the watch gives: a reading that arrives as he taps there does not undo it.
      */
     fun dismiss(id: String, run: String? = null): Boolean = synchronized(this) {
         val l = live?.takeIf { it.id == id || it.runId == run } ?: return false
-        dismissed = true
+        dismissed = reading
         live = l.copy(dismissed = true)
         true
     }

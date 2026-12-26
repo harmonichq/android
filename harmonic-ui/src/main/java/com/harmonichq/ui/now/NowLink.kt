@@ -50,7 +50,7 @@ interface NowLink : BolusQuotes {
      */
     suspend fun deliver(suggestion: Suggestion, alsoDismissed: Boolean = false): Answer?
 
-    /** Dismiss: hides [suggestion] until the suggestions stop. */
+    /** Dismiss: hides [suggestion] until the next reading (#381). */
     fun dismiss(suggestion: Suggestion)
 
     /** Dismiss on Carbs needed: hides [carbs] until a reading asks for none. */
