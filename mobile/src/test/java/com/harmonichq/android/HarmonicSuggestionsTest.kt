@@ -167,6 +167,7 @@ class HarmonicSuggestionsTest {
     @Volatile private var whileRefusing: () -> Unit = {}
     private val toPump = CopyOnWriteArrayList<Message>()
     private lateinit var requests: BolusRequests
+    private val opened = mutableListOf<String>()
 
     private inner class FakePump : PumpLink {
         @Volatile override var connected = true
@@ -240,6 +241,7 @@ class HarmonicSuggestionsTest {
             },
             roundRuns = { roundRuns },
             carbWrites = carbWrites,
+            openWatch = { opened += it },
         )
         HarmonicSuggestions.useForTesting(sources)
         switches(true)
@@ -293,7 +295,7 @@ class HarmonicSuggestionsTest {
     private fun look() = ShadowLooper.idleMainLooper(30, java.util.concurrent.TimeUnit.SECONDS)
     private fun posted(title: String): Notification? =
         manager.activeNotifications.map { it.notification }.firstOrNull { it.extras.getCharSequence(Notification.EXTRA_TITLE).toString().startsWith(title) }
-    private fun alerts(n: Notification) = n.flags and Notification.FLAG_ONLY_ALERT_ONCE == 0
+    private fun alerts(n: Notification) = n.groupAlertBehavior != Notification.GROUP_ALERT_SUMMARY
     private fun press(n: Notification, action: String) = n.actions.single { it.title == action }.actionIntent.send()
     private val dose get() = posted("Suggested")
     private val carbs get() = posted("Carbs needed")
@@ -593,19 +595,85 @@ class HarmonicSuggestionsTest {
     private val onWatch = SuggestionsOnWatch(app) {}
     private fun said(what: SuggestionsOnWatch.() -> Unit) { onWatch.what(); ShadowLooper.idleMainLooper() }
 
-    @Test fun `while no watch app says it posts its own, both notifications go to the watch`() {
+    /** What Garmin Connect 5.31.1 reads for the watch's buttons (GNCSNotificationParser.parseWearableActions). */
+    private fun watchButtons(n: Notification?) = Notification.WearableExtender(n!!).actions
+    private fun titles(actions: Iterable<Notification.Action>) = actions.map { it.title.toString() }
+    private fun pressOnWatch(n: Notification?, action: String) = watchButtons(n).single { it.title == action }.actionIntent.send()
+    /** Changed later, it does not buzz the watch again: Garmin Connect asks both flags for that, of the first one too. */
+    private fun changesSilently(n: Notification?) =
+        n!!.flags.let { it and Notification.FLAG_ONLY_ALERT_ONCE != 0 && it and Notification.FLAG_ONGOING_EVENT != 0 }
+
+    @Test fun `both notifications go to the watch, which buzzes once for each`() {
+        said { posts(false) } // as the watch app does now; one that has never said is the same
         reading()
-        assertFalse(offWatch(dose)); assertFalse(offWatch(carbs))
-        look()
-        assertFalse(offWatch(dose)); assertFalse(offWatch(carbs))
+        repeat(3) {
+            assertFalse(offWatch(dose)); assertFalse(offWatch(carbs))
+            assertTrue(changesSilently(dose) && changesSilently(carbs))
+            assertEquals("an ongoing one is copied only at high priority", listOf(1, 1), listOf(dose!!.priority, carbs!!.priority))
+            assertEquals("the phone alerts once", it == 0, alerts(dose!!)); assertEquals(it == 0, alerts(carbs!!))
+            look()
+            lowest -= 1; units += 0.1; later(5); reading()
+        }
     }
 
-    @Test fun `once the watch app has posted its own, the phone's stay off the watch, buttons and all`() {
+    @Test fun `the watch's buttons have Open and one Dismiss, and the phone's are as they were`() {
+        reading()
+        assertEquals(listOf("Deliver", "Open", "Dismiss"), titles(watchButtons(dose)))
+        assertEquals(listOf("Open", "Dismiss"), titles(watchButtons(carbs)))
+        assertEquals(listOf("Deliver", "Dismiss"), titles(dose!!.actions.asIterable()))
+        assertEquals(listOf("Dismiss"), titles(carbs!!.actions.asIterable()))
+        for (n in listOf(dose!!, carbs!!)) assertTrue("a tap on the phone opens the app there", n.contentIntent.isActivity)
+    }
+
+    @Test fun `Open on the watch opens the watch app on that one, and changes nothing`() {
+        reading()
+        pressOnWatch(dose, "Open"); pressOnWatch(carbs, "Open")
+        drawn()
+        assertEquals(listOf("suggestion", "carbsNeeded"), opened)
+        assertNotNull(dose); assertNotNull(carbs)
+        assertTrue(toPump.none { it is InitiateBolusRequest })
+    }
+
+    @Test fun `Dismiss on the watch hides both until a reading has nothing to ask`() {
+        reading()
+        pressOnWatch(dose, "Dismiss"); pressOnWatch(carbs, "Dismiss")
+        assertBothGone()
+        later(5); reading()
+        assertBothGone()
+        grams = 0; units = 0.0; later(5); reading()
+        grams = 15; units = 0.3; later(5); reading()
+        assertTrue(alerts(dose!!) && alerts(carbs!!))
+    }
+
+    @Test fun `Deliver on the watch sends its amount once, however often it is pressed`() {
+        reading()
+        val copy = dose
+        pressOnWatch(copy, "Deliver"); pressOnWatch(copy, "Deliver"); press(copy!!, "Deliver")
+        until("the bolus sent") { bolusesSent.isNotEmpty() && dose == null }
+        drawn()
+        assertEquals(300L, bolusesSent.single().totalVolume)
+    }
+
+    @Test fun `Deliver on a copy still showing another amount sends nothing`() {
+        reading()
+        val copy = dose
+        units = 0.4; later(0, 5); reading()
+        pressOnWatch(copy, "Deliver")
+        repeat(50) { Thread.sleep(10); ShadowLooper.idleMainLooper() }
+        assertTrue(bolusesSent.isEmpty())
+        assertNotNull("the new amount is his to deliver", dose)
+        pressOnWatch(dose, "Deliver")
+        until("the bolus sent") { bolusesSent.isNotEmpty() }
+        assertEquals(400L, bolusesSent.single().totalVolume)
+    }
+
+    // A watch app from before harmonichq/garmin#42 posts its own.
+
+    @Test fun `once an older watch app has posted its own, the phone's stay off the watch, buttons and all`() {
         said { posts(true) }
         reading()
         assertTrue(offWatch(dose)); assertTrue(offWatch(carbs))
         assertTrue("the phone still alerts", alerts(dose!!) && alerts(carbs!!))
-        assertEquals(listOf("Deliver", "Dismiss"), dose!!.actions.map { it.title.toString() })
         said { posted(suggestion!!.run); posted(carbsNeeded!!.run) }
         look()
         assertTrue(offWatch(dose)); assertTrue(offWatch(carbs))
@@ -614,13 +682,14 @@ class HarmonicSuggestionsTest {
         assertFalse(alerts(dose!!) || alerts(carbs!!))
     }
 
-    @Test fun `a watch app that does not post its own in time leaves the alert to the phone's`() {
+    /** Garmin Connect alerts for one it had held back when it is posted again in place, and not for the same words after a cancel (mapStatus). */
+    @Test fun `an older watch app that does not post its own in time leaves the alert to the phone's`() {
         said { posts(true) }
         reading()
         said { posted(carbsNeeded!!.run) }
         look()
         assertFalse(offWatch(dose))
-        assertTrue("it alerts, as it is new to the watch", alerts(dose!!))
+        assertFalse("the phone has alerted already", alerts(dose!!))
         assertTrue("the one that came is not repeated", offWatch(carbs))
 
         grams = 0; units = 0.0; later(5); reading()
@@ -630,15 +699,13 @@ class HarmonicSuggestionsTest {
         assertFalse(offWatch(dose) || offWatch(carbs))
         said { posted(suggestion!!.run) }
         assertTrue("its word came late", offWatch(dose))
-        assertFalse(alerts(dose!!))
     }
 
-    @Test fun `a watch app that may no longer post leaves the alert to the phone's at once`() {
+    @Test fun `updating the watch app lets the phone's go to the watch at once`() {
         said { posts(true) }
         reading()
         said { posts(false) }
         assertFalse(offWatch(dose) || offWatch(carbs))
-        assertTrue(alerts(dose!!) && alerts(carbs!!))
     }
 
     @Test fun `a suggestion taken back within the wait is not posted again`() {

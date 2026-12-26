@@ -13,18 +13,21 @@ import timber.log.Timber
 
 /**
  * Which of a suggestion's two notifications reaches his wrist (#316,
- * docs/adr/adr-316-one-alert-on-the-wrist.md): the watch app's own, or the phone's, which Garmin
- * Connect copies there. The phone's is kept off the watch only while the watch app has said that it
- * posts its own, and for each run only if it says within [WAIT_MS] that it did. Without that the phone's
- * goes to the watch after all ([copy] posts it again, alerting). So he is never left with neither; a lost
- * message can give him both.
+ * docs/adr/adr-316-one-alert-on-the-wrist.md): the phone's, which Garmin Connect copies there, or the
+ * watch app's own, which only a watch app from before harmonichq/garmin#42 posts. The phone's is kept
+ * off the watch only while the watch app has said that it posts its own, and for each run only if it
+ * says within [WAIT_MS] that it did. Without that the phone's goes to the watch after all ([copy] posts
+ * it again). So he is never left with neither; a lost message can give him both.
  *
  * Call it on the main thread.
  */
 internal class WristAlerts(
     private val prefs: SharedPreferences,
-    /** Posts the phone's notification for this run again, if it is still live: alerting, or silently to take it off the watch. */
-    private val copy: (run: String, alert: Boolean) -> Unit,
+    /**
+     * Posts the phone's notification for this run again in place, if it is still live. It makes no sound on the phone.
+     * Garmin Connect alerts on the watch for one it had held back, and takes away one now held back.
+     */
+    private val copy: (run: String) -> Unit,
 ) {
     private enum class Place { Waiting, OnWatch, Copied }
 
@@ -56,7 +59,7 @@ internal class WristAlerts(
     private fun copied(run: String) {
         Timber.w("WristAlerts: no word from the watch app of its own notification: the phone's goes to the watch")
         places[run] = Place.Copied
-        copy(run, true)
+        copy(run)
     }
 
     /** The watch app says whether it posts its own notifications. */
@@ -68,7 +71,7 @@ internal class WristAlerts(
     /** The watch app has posted its own for [run]. */
     fun posted(run: String) {
         waits.remove(run)?.cancel()
-        if (places.put(run, Place.OnWatch) == Place.Copied) copy(run, false)
+        if (places.put(run, Place.OnWatch) == Place.Copied) copy(run)
     }
 
     companion object {
@@ -78,7 +81,12 @@ internal class WristAlerts(
 }
 
 /**
- * Keeps a notification off the watch when [keepOff]. Garmin Connect 5.31.1 (DefaultGlobalHandler.checkFlags)
- * sends one that is local only, but not one that is local only and ongoing, whatever its priority.
+ * Makes a notification one that Garmin Connect copies to the watch with these [actions] and no other, or keeps it off
+ * when [keepOff]. All from the code of Garmin Connect 5.31.1:
+ * - Actions for wearables are read apart from the phone's own (GNCSNotificationParser.parseWearableActions).
+ * - An ongoing one gets no Dismiss of Garmin's beside ours (GenericDataMapper).
+ * - Ongoing and alert once together, it can change with no new buzz on the watch (mapStatus). Not ongoing, each change buzzes.
+ * - Ongoing, it is copied only at high priority, and never when it is local only too (DefaultGlobalHandler.checkFlags).
  */
-internal fun NotificationCompat.Builder.keepOffWatch(keepOff: Boolean) = setLocalOnly(keepOff).setOngoing(keepOff)
+internal fun NotificationCompat.Builder.onWatch(keepOff: Boolean, vararg actions: NotificationCompat.Action) =
+    setOngoing(true).setLocalOnly(keepOff).extend(NotificationCompat.WearableExtender().addActions(actions.toList()))

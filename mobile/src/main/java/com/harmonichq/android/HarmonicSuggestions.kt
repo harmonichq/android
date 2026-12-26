@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import org.json.JSONArray
 import org.json.JSONObject
 import com.harmonichq.data.PreBolusRecord
@@ -53,6 +54,8 @@ import com.harmonichq.ui.now.Suggestion
 import com.harmonichq.ui.now.mgdlText
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.harmonichq.ui.settings.SuggestionsLink
+import com.harmonichq.watch.HarmonicWatch
+import com.harmonichq.watch.WatchLink
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.shared.util.SendType
@@ -100,8 +103,8 @@ import kotlin.math.roundToInt
  * live suggestion shows on Now ([shown]) and in a notification that alerts once when it starts,
  * updates silently, and goes when it ends or is dismissed. While Control-IQ's Sleep is on it shows on
  * Now only, with no notification (so nothing reaches the watch); if Sleep ends during its run, the
- * notification comes then, alerting once. While the watch app posts its own, the phone's stay off the
- * watch ([WristAlerts], #316). Every run is kept in [SuggestionRecord].
+ * notification comes then, alerting once. Garmin Connect copies it to the watch, except while an older
+ * watch app posts its own ([WristAlerts], #316). Every run is kept in [SuggestionRecord].
  *
  * It never doses by itself: Deliver, on Now, the notification, the watch or the Forecast page, sends one bolus through
  * Harmonic's bolus layer, only while that amount is still the live one. A dismissed one is only on the Forecast page
@@ -172,6 +175,8 @@ object HarmonicSuggestions {
         val roundRuns: (Context) -> Boolean = ::roundPausesBoluses,
         /** Counts what is written to the carb log. */
         val carbWrites: StateFlow<Long> = HarmonicData.carbWrites,
+        /** Opens the watch app on what it asks: [WatchLink.SUGGESTION] or [WatchLink.CARBS_NEEDED]. */
+        val openWatch: (String) -> Unit = HarmonicWatch::open,
     )
 
     private var outside = Sources()
@@ -578,16 +583,9 @@ object HarmonicSuggestions {
 
     /** Which notifications Garmin Connect may copy to the watch. */
     private var wrist: WristAlerts? = null
-    private fun wrist(app: Context) = wrist ?: WristAlerts(app.getSharedPreferences("harmonic-suggestions", Context.MODE_PRIVATE)) { run, alert ->
-        if (suggestions.live?.runId == run) {
-            // Garmin Connect takes a notification it knows for a silent update, so one that is to alert is a new one.
-            if (alert) { NotificationManagerCompat.from(app).cancel(NOTIFICATION_ID); notifiedRun = null }
-            show(app)
-        }
-        if (suggestions.carbs?.runId == run) {
-            if (alert) StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
-            showCarbs(app, alert)
-        }
+    private fun wrist(app: Context) = wrist ?: WristAlerts(app.getSharedPreferences("harmonic-suggestions", Context.MODE_PRIVATE)) { run ->
+        if (suggestions.live?.runId == run) show(app)
+        if (suggestions.carbs?.runId == run) showCarbs(app)
     }.also { wrist = it }
 
     /** The watch app says whether it posts its own notifications. */
@@ -614,22 +612,26 @@ object HarmonicSuggestions {
         if (s == null || live.quiet) return nm.cancel(NOTIFICATION_ID)
         val alert = notifiedRun != live.runId
         notifiedRun = live.runId
+        // Every one is to alert once, so one that is to alert must be new.
+        if (alert) nm.cancel(NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val amount = "${units(s.hundredths)} U"
         val detail = listOfNotNull(s.lowest?.let { "Lowest $it" }, s.stillNeeded?.let { "Still needed ${units(it)} U" }).joinToString(" · ")
+        val deliver = NotificationCompat.Action(0, "Deliver", action(app, Actions.DELIVER, s, "harmonic:${live.runId}/${s.hundredths}"))
+        val dismiss = NotificationCompat.Action(0, "Dismiss", action(app, Actions.DISMISS, s))
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.harmonic_mark)
             .setContentTitle("Suggested $amount")
             .setContentText(detail)
-            .setOnlyAlertOnce(!alert)
+            .setOnlyAlertOnce(true)
             .setSilent(!alert)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(false)
             .setContentIntent(PendingIntent.getActivity(app, 0, app.packageManager.getLaunchIntentForPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(0, "Deliver", action(app, Actions.DELIVER, s))
-            .addAction(0, "Dismiss", action(app, Actions.DISMISS, s))
-            .keepOffWatch(wrist(app).keepOff(app, live.runId, scope))
+            .addAction(deliver)
+            .addAction(dismiss)
+            .onWatch(keepOff = wrist(app).keepOff(app, live.runId, scope), deliver, open(app, Actions.OPEN_SUGGESTION), dismiss)
             .build()
         nm.notify(NOTIFICATION_ID, n)
     }
@@ -649,7 +651,7 @@ object HarmonicSuggestions {
                 app.packageManager.getLaunchIntentForPackage(app.packageName)?.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)?.putExtra(FROM_NOT_SENT, true) ?: Intent(),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ))
-            .setDeleteIntent(cleared(app, Actions.NOT_SENT_CLEARED))
+            .setDeleteIntent(broadcast(app, Actions.NOT_SENT_CLEARED))
         StandsAlone.post(app, NOT_SENT_NOTIFICATION_ID, n)
     }
 
@@ -658,12 +660,19 @@ object HarmonicSuggestions {
         if (intent?.getBooleanExtra(FROM_NOT_SENT, false) == true) StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
     }
 
-    private fun cleared(app: Context, what: String) =
+    private fun broadcast(app: Context, what: String) =
         PendingIntent.getBroadcast(app, what.hashCode(), Intent(app, Actions::class.java).setAction(what), PendingIntent.FLAG_IMMUTABLE)
 
-    private fun action(app: Context, what: String, s: Suggestion) = PendingIntent.getBroadcast(
+    /** The watch's Open. The phone has none: a tap on its notification opens the app there. */
+    private fun open(app: Context, what: String) = NotificationCompat.Action(0, "Open", broadcast(app, what))
+
+    /**
+     * [only] sets apart one for another amount. The copy on the watch can be a moment behind: its Deliver then
+     * names the amount it shows, which is no longer the live one, and sends nothing.
+     */
+    private fun action(app: Context, what: String, s: Suggestion, only: String? = null) = PendingIntent.getBroadcast(
         app, what.hashCode(),
-        Intent(app, Actions::class.java).setAction(what).putExtra(Actions.ID, s.id).putExtra(Actions.HUNDREDTHS, s.hundredths),
+        Intent(app, Actions::class.java).setAction(what).setData(only?.toUri()).putExtra(Actions.ID, s.id).putExtra(Actions.HUNDREDTHS, s.hundredths),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -715,24 +724,27 @@ object HarmonicSuggestions {
         drawnCarbs = c
         if (c == null) return StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        // As the suggestion's: one that is to alert must be new.
+        if (alert) StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
         val detail = listOfNotNull(c.lowest?.let { "Lowest ${mgdlText(it)}" }, c.lowInMinutes?.let { "Low in $it min" }).joinToString(" · ")
+        val dismiss = NotificationCompat.Action(0, "Dismiss", PendingIntent.getBroadcast(
+            app, Actions.DISMISS_CARBS.hashCode(),
+            Intent(app, Actions::class.java).setAction(Actions.DISMISS_CARBS).putExtra(Actions.ID, c.id),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        ))
         val n = NotificationCompat.Builder(app, CHANNEL)
             .setSmallIcon(R.drawable.harmonic_mark)
             .setContentTitle("Carbs needed ${c.grams} g")
             .setContentText(detail)
-            .setOnlyAlertOnce(!alert)
+            .setOnlyAlertOnce(true)
             .setSilent(!alert)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(false)
             .setContentIntent(PendingIntent.getActivity(app, 0, app.packageManager.getLaunchIntentForPackage(app.packageName), PendingIntent.FLAG_IMMUTABLE))
-            .addAction(0, "Dismiss", PendingIntent.getBroadcast(
-                app, Actions.DISMISS_CARBS.hashCode(),
-                Intent(app, Actions::class.java).setAction(Actions.DISMISS_CARBS).putExtra(Actions.ID, c.id),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            ))
-            .setDeleteIntent(cleared(app, Actions.CARBS_CLEARED))
-            .keepOffWatch(wrist(app).keepOff(app, live.runId, scope))
+            .addAction(dismiss)
+            .setDeleteIntent(broadcast(app, Actions.CARBS_CLEARED))
+            .onWatch(keepOff = wrist(app).keepOff(app, live.runId, scope), open(app, Actions.OPEN_CARBS), dismiss)
         StandsAlone.post(app, CARBS_NOTIFICATION_ID, n)
     }
 
@@ -783,12 +795,14 @@ object HarmonicSuggestions {
         scope?.launch { settled(app, lock.withLock { what() }) }
     }
 
-    /** The notification's Deliver and Dismiss, and a notification of [StandsAlone]'s cleared by hand. */
+    /** The notification's Deliver, Dismiss and, on the watch, Open, and a notification of [StandsAlone]'s cleared by hand. */
     class Actions : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 CARBS_CLEARED -> return StandsAlone.cancel(context, CARBS_NOTIFICATION_ID)
                 NOT_SENT_CLEARED -> return StandsAlone.cancel(context, NOT_SENT_NOTIFICATION_ID)
+                OPEN_SUGGESTION -> return outside.openWatch(WatchLink.SUGGESTION)
+                OPEN_CARBS -> return outside.openWatch(WatchLink.CARBS_NEEDED)
             }
             val id = intent.getStringExtra(ID) ?: return
             val s = Suggestion(id, intent.getIntExtra(HUNDREDTHS, 0), null, null)
@@ -810,6 +824,8 @@ object HarmonicSuggestions {
             const val DELIVER = "com.harmonichq.android.suggestion.DELIVER"
             const val DISMISS = "com.harmonichq.android.suggestion.DISMISS"
             const val DISMISS_CARBS = "com.harmonichq.android.suggestion.DISMISS_CARBS"
+            const val OPEN_SUGGESTION = "com.harmonichq.android.suggestion.OPEN"
+            const val OPEN_CARBS = "com.harmonichq.android.suggestion.OPEN_CARBS"
             const val CARBS_CLEARED = "com.harmonichq.android.suggestion.CARBS_CLEARED"
             const val NOT_SENT_CLEARED = "com.harmonichq.android.suggestion.NOT_SENT_CLEARED"
             const val ID = "id"

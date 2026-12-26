@@ -25,11 +25,16 @@ interface GarminConnect {
     fun listen(heard: (List<Any?>) -> Unit): Int
 
     /**
-     * Sends [message] to the watch app and the data field on every connected watch; [failed] runs, at most once,
-     * if it reached no watch app. The field is sent it as it is: it is running only during an activity, and asks
+     * Sends [message] to the watch app and the data field on every connected watch. True when Garmin Connect took it;
+     * [status] then runs for each watch, with whether it reached the watch app, or never: a later message to the same
+     * watch takes the place of one still waiting, and a watch that disconnects drops it. False with no watch connected.
+     * The field is sent it as it is: it is running only during an activity, and asks
      * again for the state every 5 minutes.
      */
-    fun send(message: Map<String, Any>, failed: () -> Unit)
+    fun send(message: Map<String, Any>, status: (delivered: Boolean) -> Unit): Boolean
+
+    /** Asks every connected watch to open the watch app: Garmin shows a prompt there. [running] runs instead if it is open already. */
+    fun open(running: () -> Unit)
 }
 
 /**
@@ -82,23 +87,36 @@ class SdkGarminConnect(private val context: Context, toSimulator: Boolean = fals
         return devices.size
     }
 
-    override fun send(message: Map<String, Any>, failed: () -> Unit) {
-        val connected = ciq.knownDevices.orEmpty().filter { ciq.getDeviceStatus(it) == IQDevice.IQDeviceStatus.CONNECTED }
+    override fun send(message: Map<String, Any>, status: (delivered: Boolean) -> Unit): Boolean {
+        val connected = connected()
         if (connected.isEmpty()) {
             Timber.w("GarminConnect: ${message["type"]} ${message["id"] ?: ""} not sent: no watch connected")
-            failed()
-            return
+            return false
         }
         for (device in connected) {
-            ciq.sendMessage(device, app, message) { _, _, status ->
-                if (status == ConnectIQ.IQMessageStatus.SUCCESS) {
+            ciq.sendMessage(device, app, message) { _, _, answer ->
+                if (answer == ConnectIQ.IQMessageStatus.SUCCESS) {
                     Timber.i("GarminConnect: ${message["type"]} ${message["id"] ?: ""} delivered")
                 } else {
-                    Timber.w("GarminConnect: ${message["type"]} ${message["id"] ?: ""} not delivered: $status")
-                    failed()
+                    Timber.w("GarminConnect: ${message["type"]} ${message["id"] ?: ""} not delivered: $answer")
                 }
+                status(answer == ConnectIQ.IQMessageStatus.SUCCESS)
             }
             field?.let { ciq.sendMessage(device, it, message) { _, _, _ -> } }
         }
+        return true
     }
+
+    override fun open(running: () -> Unit) {
+        val connected = connected()
+        if (connected.isEmpty()) Timber.w("GarminConnect: watch app not opened: no watch connected")
+        for (device in connected) {
+            ciq.openApplication(device, app) { _, _, status ->
+                Timber.i("GarminConnect: open the watch app: $status")
+                if (status == ConnectIQ.IQOpenApplicationStatus.APP_IS_ALREADY_RUNNING) running()
+            }
+        }
+    }
+
+    private fun connected() = ciq.knownDevices.orEmpty().filter { ciq.getDeviceStatus(it) == IQDevice.IQDeviceStatus.CONNECTED }
 }
