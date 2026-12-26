@@ -7,6 +7,7 @@ import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.floor
@@ -31,16 +32,27 @@ internal sealed class DayEvent(val t: LocalDateTime, val stretch: Int) {
     class Site(t: LocalDateTime, stretch: Int = 0) : DayEvent(t, stretch)
     class Pattern(t: LocalDateTime, val habits: List<String>, stretch: Int = 0) : DayEvent(t, stretch)
 
-    /** What the list calls it: the kind, then any habits, as the website prints them. */
+    /** What the list calls it: the kind, or a pattern's first habit. */
     val name: String
         get() = when (this) {
-            is Meal -> (listOf("Meal") + habits).joinToString(" · ")
-            is Correction -> (listOf(if (suggested) "Suggested" else if (controlIq) "Control-IQ" else "Correction") + habits).joinToString(" · ")
+            is Meal -> "Meal"
+            is Correction -> if (suggested) "Suggested" else if (controlIq) "Control-IQ" else "Correction"
             is PreBolus -> "Pre-bolus"
             is Carbs -> if (entry.ofRound) CARB_RISE_TEST else "Carbs"
             is Site -> "Site change"
-            is Pattern -> habits.joinToString(" · ")
+            is Pattern -> habits.first()
         }
+
+    /** Each habit it counted toward. */
+    val causes: List<String> get() = when (this) { is Meal -> habits; is Correction -> habits; is Pattern -> habits; else -> emptyList() }
+}
+
+/**
+ * An event that Insights opened a day on: it is marked on the chart at [t], and in the list at [told], the row with any of its [causes].
+ */
+data class EventMark(val t: LocalDateTime, val told: LocalDateTime, val causes: List<String>) {
+    internal fun row(events: List<DayEvent>): DayEvent? =
+        events.firstOrNull { e -> e.t.truncatedTo(ChronoUnit.MINUTES) == told.truncatedTo(ChronoUnit.MINUTES) && e.causes.any { it in causes } }
 }
 
 /** The day's events in the order they were lived. */

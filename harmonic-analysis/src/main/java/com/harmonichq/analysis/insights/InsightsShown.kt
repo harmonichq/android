@@ -5,6 +5,7 @@ import com.harmonichq.analysis.basal.basalAnalysis
 import com.harmonichq.analysis.carbratio.BlockRatio
 import com.harmonichq.analysis.carbratio.RATIO_DAYS
 import com.harmonichq.analysis.carbratio.carbRatioAnalysis
+import com.harmonichq.analysis.causes.Cause
 import com.harmonichq.analysis.changes.Comparison
 import com.harmonichq.analysis.changes.DAYS_TO_JUDGE
 import com.harmonichq.analysis.changes.Figure
@@ -17,7 +18,9 @@ import com.harmonichq.analysis.changes.waiting
 import com.harmonichq.analysis.changes.watchedChanges
 import com.harmonichq.analysis.estimates.Estimate
 import com.harmonichq.analysis.evidence.Band
+import com.harmonichq.analysis.evidence.Behind
 import com.harmonichq.analysis.evidence.Evidence
+import com.harmonichq.analysis.evidence.behind
 import com.harmonichq.analysis.evidence.evidence
 import com.harmonichq.analysis.rows.History
 import com.harmonichq.analysis.rows.Parameter
@@ -38,9 +41,15 @@ fun insightsShown(store: Rows): Map<String, Any?> {
         "findings" to mapOf("rows" to found.findings.map(::shown), "outcome_patterns" to found.patterns.map(::shown)),
         "analyze" to mapOf("basal" to day.mapNotNull(::shown), "ic_blocks" to blocks.mapNotNull(::shown)),
         "cases" to evidence(history, found).filterKeys { it in drawn }.map { (subject, of) -> subject.substringAfter(':') to shown(of) }.toMap(),
+        "behind" to behind(history, found).filterKeys { it in drawn }.map { (subject, of) -> subject.substringAfter(':') to shown(of) }.toMap(),
         "changes" to changesShown(store, history),
     )
 }
+
+private fun shown(one: Behind) = mapOf(
+    "events" to one.events.sortedByDescending { it.t }.map { mapOf("t" to iso(it.t), "told" to iso(it.told), "causes" to it.causes.map(Cause::key), "carbs" to it.carbs, "from" to it.from, "to" to it.to) },
+    "causes" to one.causes.map { (cause, count) -> mapOf("key" to cause.key, "title" to cause.title, "count" to count, "line" to one.lines[cause]?.map(::shown)) },
+)
 
 private fun shown(one: Suggestion) = mapOf(
     "subject" to one.subject, "kind" to one.kind, "title" to one.title, "units" to one.units, "priority" to one.priority, "admitted" to one.asks, "queued" to one.queued,

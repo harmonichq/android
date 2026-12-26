@@ -63,6 +63,7 @@ import com.harmonichq.ui.insights.InsightsModel
 import com.harmonichq.ui.insights.basalHeld
 import com.harmonichq.ui.insights.InsightsPage
 import com.harmonichq.ui.insights.InsightsTab
+import com.harmonichq.ui.insights.PatternPage
 import com.harmonichq.ui.insights.RoundStart
 import com.harmonichq.ui.insights.Setting
 import com.harmonichq.ui.insights.SettingPage
@@ -132,6 +133,11 @@ private const val FACTOR_READINGS = "tuning-factor-readings"
 private const val SOURCE = "tuning-source/{source}"
 private const val CHANGE = "tuning-change/{trial}"
 private const val SNOOZED = "insights-snoozed"
+private const val PATTERN = "insights-pattern/{subject}/{cause}"
+/** A pattern's page with no cause chosen. */
+private const val ALL = "all"
+private const val EVENT_DAY = "insights-day"
+private const val EVENT_CHART = "insights-day-chart"
 private const val TANDEM_SOURCE = "tandem-source"
 private const val SUGGESTIONS = "suggestions"
 private const val FORECAST = "forecast"
@@ -156,7 +162,8 @@ private const val FORECAST = "forecast"
  *
  * [day] feeds Day, its opened chart, its date picker and its Lows and Rises panel; the Day tab
  * counts the questions still to answer.
- * [insights] feeds Insights; its Snoozed opens its page, with Back. So does each setting on its Tuning tab, and that
+ * [insights] feeds Insights; its Snoozed opens its page, with Back. A pattern opens its own, and each of its events its day in
+ * [day], which leaves the Day tab on the day it shows. So does each setting on its Tuning tab, and that
  * its tests, its readings and its changes.
  * [tuning] feeds them with [insights], and [carbRiseTest] is Start on the carb-rise test, not there without it.
  *
@@ -232,10 +239,10 @@ fun HarmonicApp(
     HarmonicTheme {
         val entry by navController.currentBackStackEntryAsState()
         val route = entry?.destination?.route
-        // A setting, all it opens, and Snoozed sit inside Insights, under its tab bar (u2-open, u3-more).
-        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { (route in InTuning || route == SNOOZED) }
-        // The tab on screen, the Day chart counting as Day, for the engine to compute for first.
-        val shownTab = tab ?: Tab.Day.takeIf { route == DAY_CHART }
+        // A setting, all it opens, Snoozed, a pattern and its event's day sit inside Insights, under its tab bar (u2-open, u3-more).
+        val tab = Tab.entries.firstOrNull { it.name == route } ?: Tab.Insights.takeIf { route in InTuning || route in listOf(SNOOZED, PATTERN, EVENT_DAY) }
+        // The tab on screen, the Day chart and an event's day counting as Day, for the engine to compute for first.
+        val shownTab = if (route in listOf(DAY_CHART, EVENT_DAY, EVENT_CHART)) Tab.Day else tab
         LaunchedEffect(shownTab) { onTab(shownTab) }
         val wide = LocalConfiguration.current.screenWidthDp >= 600
         val onSelect: (Tab) -> Unit = { navController.selectTab(it) }
@@ -244,6 +251,7 @@ fun HarmonicApp(
         val dayShown = if (questions > 0) pumpShown + (Tab.Day to Badge.Count(questions)) else pumpShown
         val shown = if (rounds.state.waiting || overnight.state.waiting || carbRatio.state.waiting || correction.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
+        var eventDay by rememberSaveable(stateSaver = DayScreen.Saver) { mutableStateOf(DayScreen()) }
         // Kept while the app runs, also once Back has left Insights.
         var insightsTab by rememberSaveable { mutableStateOf(InsightsTab.Patterns) }
         var startedInTuning by rememberSaveable { mutableStateOf(false) }
@@ -283,6 +291,7 @@ fun HarmonicApp(
                                         Tab.Insights -> InsightsPage(
                                             insights, tuning, insightsTab, onTab = { insightsTab = it },
                                             onSettings, onSetting = { navController.navigate("tuning-setting/${it.name}") }, onSnoozed = { navController.navigate(SNOOZED) },
+                                            onPattern = { subject, cause -> navController.navigate("insights-pattern/${Uri.encode(subject)}/${cause ?: ALL}") },
                                         )
                                         else -> TabPage(t, onSettings)
                                     }
@@ -394,6 +403,11 @@ fun HarmonicApp(
                             }
                             page(SOURCE) { entry -> SourcePage(entry.named("source"), tuning, back) }
                             page(CHANGE) { entry -> ChangePage(entry.named("trial"), insights, back, onEnd = insights::endTrial) }
+                            page(PATTERN) { entry ->
+                                PatternPage(entry.named("subject"), entry.named("cause").takeIf { it != ALL }, insights, back, onEvent = { eventDay = DayScreen.on(it); navController.navigate(EVENT_DAY) })
+                            }
+                            page(EVENT_DAY) { DayPage(day, eventDay, onSettings, onChart = { navController.navigate(EVENT_CHART) }, onBack = back) }
+                            page(EVENT_CHART) { DayChartPage(day, eventDay, onClose = back) }
                             page(SNOOZED) { SnoozedPage(insights, tuning, onBack = back) }
                             page(GLOSSARY) {
                                 GlossaryPage(onBack = { navController.popBackStack() })
@@ -412,6 +426,7 @@ fun HarmonicApp(
             CarbRatioPanelHost(carbRatioPanels, insights, tuning, now, pump, onStarted, onOver)
             CorrectionPanelHost(correctionPanels, tuning, now, pump, onStarted, onOver)
             DayHost(dayScreen, day)
+            DayHost(eventDay, day)
         }
     }
 }
@@ -458,7 +473,9 @@ private class Place(val tab: Tab?, val depth: Int)
 
 private fun place(route: String?): Place = Tab.entries.firstOrNull { it.name == route }?.let { Place(it, 0) } ?: when (route) {
     in InTuning -> Place(Tab.Insights, InTuning.getValue(route!!))
-    SNOOZED -> Place(Tab.Insights, 1)
+    SNOOZED, PATTERN -> Place(Tab.Insights, 1)
+    EVENT_DAY -> Place(Tab.Insights, 2)
+    EVENT_CHART -> Place(Tab.Insights, 3)
     DAY_CHART -> Place(Tab.Day, 1)
     FORECAST -> Place(Tab.Now, 1)
     BEFORE_YOU_PAIR -> Place(Tab.Devices, 1)

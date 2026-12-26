@@ -3,6 +3,7 @@ package com.harmonichq.ui.snapshots
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -17,6 +18,9 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.components.Badge
 import com.harmonichq.ui.components.Tab
+import com.harmonichq.ui.day.FakeDay
+import com.harmonichq.ui.day.counted
+import com.harmonichq.ui.day.dayState
 import com.harmonichq.ui.insights.FakeInsights
 import com.harmonichq.ui.insights.FakeTuning
 import com.harmonichq.ui.insights.Guidance
@@ -67,6 +71,28 @@ class InsightsPictureTests {
     @Test fun insights_patternsEnd() = insights(Made.withLists) { end() }
     /** No patterns: None. */
     @Test fun insights_noPatterns() = insights(Made.settingFirst.copy(guidance = Guidance(Made.settingFirst.guidance.candidates.filter { it.kind != "pattern" })))
+
+    /** `docs/design/pattern-details.md`: a pattern's page on All, from the first cause's row, and on the second cause. */
+    @Test fun insights_pattern() = pattern(Made.patternFirst, "Carb undercount") { rule.onNodeWithText("All").performClick() }
+    @Test fun insights_patternOneCause() = pattern(Made.patternFirst, "Late bolus")
+    @Test fun insights_patternCorrections() = pattern(Made.correctionsFirst, "Correction stacking") { rule.onNodeWithText("All").performClick() }
+    /** Two meals, so no line; then the habit that is listed by itself, on its card and its page. */
+    @Test fun insights_patternFew() = pattern(Made.tooFewForALine, "Carb undercount")
+    @Test fun insights_missedMealOpen() = insights(Made.missedMeal)
+    @Test fun insights_missedMeal() = pattern(Made.missedMeal, "Events")
+    /** The same page with text at twice its size, which cuts no count. */
+    @Test fun insights_patternLargeText() { RuntimeEnvironment.setFontScale(2f); pattern(Made.patternFirst, "Late bolus") }
+    /** An event's day, and its opened chart. */
+    @Test fun insights_eventDay() = eventDay()
+    @Test fun insights_eventDayChart() = eventDay { rule.onNodeWithContentDescription("Open the chart").performClick() }
+
+    private fun eventDay(then: () -> Unit = {}) = pattern(Made.patternFirst, "Late bolus") { rule.onNodeWithText("May 25, 1:12 PM", substring = true).performClick(); then() }
+
+    private fun pattern(answers: InsightsAnswers, row: String, then: () -> Unit = {}) = insights(answers) {
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasAnyDescendant(hasText(row)))
+        rule.onNodeWithText(row).performScrollTo().performClick()
+        then()
+    }
 
     /** Tuning: each setting's day in short, with what waits on it. */
     @Test fun insights_tuning() = tuning(Made.day, Made.dayTested)
@@ -184,7 +210,7 @@ class InsightsPictureTests {
     ) {
         val link = FakeInsights(answers).also { it.updating = updating; it.saves = saves }
         rule.setContent {
-            HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), insights = link, tuning = FakeTuning(tuning))
+            HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), insights = link, day = FakeDay(dayState(prompts = emptyList(), day = counted())), tuning = FakeTuning(tuning))
         }
         rule.onNodeWithContentDescription("Insights").performClick()
         if (watched) toTuning()

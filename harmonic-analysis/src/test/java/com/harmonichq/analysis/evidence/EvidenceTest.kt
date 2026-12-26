@@ -124,6 +124,32 @@ class EvidenceTest {
         assertEquals(80.0, drawn.getValue("pattern:lows_after_correcting_highs").own.level(), 0.0)
     }
 
+    private fun List<Event>.told() = map { listOf(it.t, it.causes, it.carbs, it.from, it.to) }
+
+    @Test
+    fun behindAPatternIsEachMealItCountsAndALineForEachCause() {
+        (0..3).forEach { flat(it, 120.0, to = 0); flat(it, 200.0 + it, from = 5); bolus(it, 0, 4.0, carbs = 40.0) }
+        // The first is of both causes, two more of the first alone and one of the second.
+        val causes = listOf(listOf(Cause.CARB_UNDERCOUNT, Cause.LATE_BOLUS), listOf(Cause.CARB_UNDERCOUNT), listOf(Cause.CARB_UNDERCOUNT), listOf(Cause.LATE_BOLUS))
+        val episodes = causes.mapIndexed { day, found -> Episode(listOf(meal(day)), listOf(found.map { Judgement(it, null) }), Driver(found[0], meal(day), at(day, 720)), emptyList(), at(day, 720), at(day, 720), 0.0) }
+        val pattern = Pattern(PatternKind.HIGHS_AFTER_MEALS, Frequency(4, 9), emptyList(), null, emptyList())
+        val behind = behind(History(database), Insights(emptyList(), listOf(pattern), emptyList(), episodes)).getValue("pattern:highs_after_meals")
+        assertEquals(causes.mapIndexed { day, found -> listOf(at(day, 720), found, 40.0, 120.0, 200.0 + day) }, behind.events.told().sortedBy { it[0] as WallTime })
+        assertEquals("one with two causes is of both", listOf(Cause.CARB_UNDERCOUNT to 3, Cause.LATE_BOLUS to 2), behind.causes)
+        assertEquals(201.0, behind.lines.getValue(Cause.CARB_UNDERCOUNT).single { it.minute == 60 }.median, 0.0)
+        assertEquals("two are too few for a line", emptyList<Band>(), behind.lines.getValue(Cause.LATE_BOLUS))
+    }
+
+    @Test
+    fun behindMissedMealsIsEachHighFromItsStartToItsHighest() {
+        flat(0, 255.0, from = 0, to = 35)
+        reading(0, 40, 281.0)
+        val high = WentHigh(High(CgmReading(at(0, 760), 281.0), at(0, 720), at(0, 760)))
+        val behind = behind(History(database), Insights(emptyList(), emptyList(), emptyList(), listOf(episode(high, Cause.MISSED_MEAL)))).getValue("habit:missed_meal")
+        assertEquals(listOf(listOf(at(0, 720), listOf(Cause.MISSED_MEAL), null, 255.0, 281.0)), behind.events.told())
+        assertEquals("Day tells of it at its highest", at(0, 760), behind.events.single().told)
+    }
+
     @Test
     fun aMealIsFinishedByABolusAfterTheLastReading() {
         (0..1).forEach { flat(it, 140.0); bolus(it, 0, 4.0, carbs = 40.0) }

@@ -23,6 +23,7 @@ import com.harmonichq.ui.day.LOW_WED
 import com.harmonichq.ui.day.RISE_THU
 import com.harmonichq.ui.day.SUNDAY
 import com.harmonichq.ui.day.bunched
+import com.harmonichq.ui.day.counted
 import com.harmonichq.ui.day.dayState
 import com.harmonichq.ui.day.sunday
 import com.harmonichq.ui.day.travelled
@@ -82,6 +83,9 @@ class DayPictureTests {
     @Test fun day_logged() = day(dayState(day = sunday(logged = true))) {
         rule.onNodeWithText("Carbs").performScrollTo()
     }
+
+    /** A meal's causes are under its name, one to a line (#367). */
+    @Test fun day_twoCauses() = day(dayState(prompts = emptyList(), day = counted())) { rule.onNodeWithText("Late bolus").performScrollTo() }
 
     /** Five boluses from 3:22 to 3:34 PM stand at 3:30, and Control-IQ's own are grey (#310). */
     @Test fun day_bunched() = day(dayState(prompts = emptyList(), day = bunched()))

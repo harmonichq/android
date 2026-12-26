@@ -88,9 +88,9 @@ private fun anchorName(anchor: String) = when (anchor) {
     else -> "Meal"
 }
 
-/** An open pattern's chart: its median and band against Typical's, from the start of each episode, by the hour. */
+/** An open pattern's chart: its median and band against Typical's, from the start of each episode, by the hour. Its scale has room for [others] too. */
 @Composable
-internal fun PatternChart(traces: Traces, tone: Tone, modifier: Modifier = Modifier) {
+internal fun PatternChart(traces: Traces, tone: Tone, modifier: Modifier = Modifier, others: List<TraceBin> = emptyList()) {
     val text = rememberTextMeasurer()
     Canvas(modifier) {
         val dp = density
@@ -98,7 +98,7 @@ internal fun PatternChart(traces: Traces, tone: Tone, modifier: Modifier = Modif
         val y0 = 6 * dp
         val y1 = size.height - 26 * dp
         val (w0, w1) = traces.windowMin
-        val all = traces.pattern + traces.typical
+        val all = traces.pattern + traces.typical + others
         val (lo, hi) = domain(all.map { it.p25 }, all.map { it.p75 }, 55.0, 260.0)
         val x = { m: Float -> 2 * dp + (x1 - 2 * dp) * (m - w0) / (w1 - w0) }
         val y = { g: Float -> y1 - (g - lo) / (hi - lo) * (y1 - y0) }

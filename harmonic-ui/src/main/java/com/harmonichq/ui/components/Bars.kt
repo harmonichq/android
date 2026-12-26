@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationRail
@@ -36,8 +37,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
@@ -73,15 +76,15 @@ fun TopBar(title: String, onSettings: () -> Unit, updating: Boolean = false) {
     }
 }
 
-/** The top bar of a page opened from a tab, such as Settings: Back, then its title, with [UpdatingMark] at its end while [updating]. */
+/** The top bar of a page opened from a tab, such as Settings: Back, then its title, with [UpdatingMark] at its end while [updating]. A long title stays on [oneLine], smaller where it has to be. */
 @Composable
-fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false, detail: String? = null) {
+fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false, detail: String? = null, oneLine: Boolean = false) {
     Row(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .height(56.dp)
-            .padding(start = 4.dp),
+            .padding(start = 4.dp, end = if (oneLine) 20.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -89,7 +92,10 @@ fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false, det
             Icon(HarmonicIcons.Back, contentDescription = "Back", tint = HarmonicColors.Ink)
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = HarmonicType.Title, modifier = Modifier.alignByBaseline())
+            Text(
+                title, style = HarmonicType.Title, modifier = Modifier.alignByBaseline(), maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
+                autoSize = if (oneLine) TextAutoSize.StepBased(minFontSize = 20.sp, maxFontSize = 22.sp, stepSize = 2.sp) else null,
+            )
             if (detail != null) Text(detail, style = HarmonicType.Body.copy(color = HarmonicColors.Meta), modifier = Modifier.alignByBaseline(), maxLines = 1)
         }
         if (updating) UpdatingMark(Modifier.padding(end = 12.dp))
