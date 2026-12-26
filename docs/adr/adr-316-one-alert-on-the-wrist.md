@@ -13,7 +13,7 @@ Connor, 2026-12-25: the watch app's is not in the Notification Center later, and
 1. **The phone's notification is the one on the watch.** The watch app posts none and does not vibrate, open or closed.
 2. **On the watch it has buttons of its own:** Deliver, Open and Dismiss on a suggested bolus, Open and Dismiss on Carbs needed. The phone's stay Deliver and Dismiss. A tap on the phone's notification opens the app there, so it needs no Open.
 3. **Open opens the watch app on that suggestion.** The phone asks Garmin Connect to open it (`ConnectIQ.openApplication`), and Garmin shows a prompt on the watch. The state that answers the app's first message names what to open on, once, within 60 seconds. Nothing is sent or logged by it.
-4. **Dismiss means what it does on the phone:** hidden until a reading has nothing to suggest.
+4. **Dismiss means what it does on the phone:** a suggested bolus is hidden until the next reading (amended 2026-12-26, #381), Carbs needed until a reading asks for none or for 5 g more.
 5. **A Deliver pressed on a copy that still shows another amount sends nothing.** The copy on the watch can be a moment behind. Every other check is as it was.
 6. **An older watch app still posts its own**, and says so (`posts`, `posted`). For it the phone's is held back as before (`WristAlerts`): with no `posted` within 30 seconds the phone's goes to the watch after all. A lost message can give him two alerts, never none.
 

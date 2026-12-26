@@ -375,7 +375,7 @@ object HarmonicSuggestions {
         return answer
     }
 
-    /** Dismiss, from Now or the notification: hides the run until a reading has nothing to suggest. */
+    /** Dismiss, from Now or the notification: hides it until the next reading, which offers its own amount as a new one, and alerts, if it still suggests insulin (#381). */
     suspend fun dismiss(context: Context, id: String, run: String? = null) {
         val app = context.applicationContext
         val live = lock.withLock { if (suggestions.dismiss(id, run)) suggestions.live else null } ?: return

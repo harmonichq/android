@@ -69,7 +69,7 @@ Connor decided on 2026-12-21 that the low check reads Harmonic's forecast: oref0
 | The newest bolus is 3 minutes old or less, to a tenth of a minute | lines 1072 and 1143 |
 | The amount is under 0.05 U | line 1100 |
 
-Before any of these, there is no answer at all, rather than an answer of none, when working it out fails; when working out whether carbs are needed fails; when the pump's On board, a reading, or the profile's values are missing; when the correction factor is not above zero; or when the model is not warmed up. The two differ for a dismissed suggestion: none clears the dismissal and no answer keeps it.
+Before any of these, there is no answer at all, rather than an answer of none, when working it out fails; when working out whether carbs are needed fails; when the pump's On board, a reading, or the profile's values are missing; when the correction factor is not above zero; or when the model is not warmed up. The two differ for a dismissed Carbs needed: none clears the dismissal and no answer keeps it. A dismissed bolus waits only for the next reading (amended 2026-12-26, #381).
 
 **Not ported**, with the reason for each:
 

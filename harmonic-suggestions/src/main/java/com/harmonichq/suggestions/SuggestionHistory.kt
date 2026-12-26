@@ -251,7 +251,7 @@ class SuggestionHistory private constructor(
         )
 
         /** Two readings this close are one reading seen by two sources (the pump's and Dexcom Share's). */
-        private val SAME_READING: Duration = Duration.ofSeconds(150)
+        internal val SAME_READING: Duration = Duration.ofSeconds(150)
 
         private val STORE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 

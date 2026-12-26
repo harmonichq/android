@@ -197,23 +197,21 @@ class SuggestionsTest {
         assertNull(s.live)
     }
 
-    /** Dismissed, a reading that could not be worked out keeps it so; one with nothing to suggest, whatever stopped it, does not. */
-    @Test fun dismissOutlastsNoAnswerAndNotNone() {
+    /** Worked out again from one reading, whatever that gives, he is not asked again (#381). */
+    @Test fun dismissHoldsForItsOwnReading() {
         val worksOut = forecast
-        for (stop in listOf(ForecastAnswer.Stop.READING_AGE, ForecastAnswer.Stop.GLUCOSE_UNCHANGED, ForecastAnswer.Stop.TOO_SMALL)) {
-            at()
-            s.dismiss(s.live!!.id)
-            forecast = { ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP) }
+        at()
+        s.dismiss(s.live!!.id)
+        for (gives in listOf(none, ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP))) {
+            forecast = { gives }
             assertTrue(at() is Change.Ended)
             forecast = worksOut
-            at()
-            assertTrue(s.live!!.dismissed)
-            forecast = { ForecastAnswer.None(stop, figures) }
-            assertTrue(at() is Change.Ended)
-            forecast = worksOut
-            at()
-            assertFalse("$stop", s.live!!.dismissed)
+            assertTrue((at() as Change.Started).live.dismissed)
         }
+        s.readingRejected()
+        assertTrue("rejected by the pump", (at() as Change.Started).live.dismissed)
+        val fromAnotherSource = moment(inputs = inputs.copy(glucose = listOf(Glucose(inputs.glucose.single().time.plusSeconds(60), 142.0))))
+        assertTrue("the same reading, dated a minute apart", (at(fromAnotherSource) as Change.Updated).live.dismissed)
     }
 
     /** #54: none while a pre-bolus is pending, and a live one ends at the reading after it was sent. */
@@ -261,22 +259,41 @@ class SuggestionsTest {
         assertTrue((at(moment(sleep = true)) as Change.Updated).live.quiet)
     }
 
-    @Test fun dismissHidesTheRunUntilItEnds() {
-        val first = (at() as Change.Started).live
-        assertTrue(s.dismiss(first.id))
-        val next = (at() as Change.Updated).live
-        assertTrue(next.dismissed)
-        assertNull("a dismissed suggestion cannot be delivered", s.take(next.id, now))
-        units = 0.0
-        at()
-        units = 0.3
-        val again = at() as Change.Started
-        assertTrue(!again.live.dismissed)
+    /** #381: the next reading asks again, as a new one, which alerts, with its own amount. Dismissed again, it waits again. */
+    @Test fun dismissHidesASuggestionUntilTheNextReading() {
+        var last = (at(readingAt(0)) as Change.Started).live
+        for (minutes in listOf(5L, 10L)) {
+            assertTrue(s.dismiss(last.id))
+            assertNull("a dismissed suggestion cannot be delivered", s.take(last.id, now))
+            units += 0.1
+            val next = (at(readingAt(minutes)) as Change.Started).live
+            assertFalse(next.dismissed)
+            assertTrue("a new run, which alerts", next.runId != last.runId)
+            assertEquals((units * 100).roundToInt(), next.hundredths)
+            last = next
+        }
+        assertEquals("not dismissed, it goes on", last.runId, (at(readingAt(15)) as Change.Updated).live.runId)
+    }
+
+    /** Every other rule still holds at that reading, and the one after it that suggests insulin asks. */
+    @Test fun aDismissedOneComesBackOnlyAsTheOtherRulesAllow() {
+        at(readingAt(0))
+        s.dismiss(s.live!!.id)
+        assertTrue("stopped", at(readingAt(5).copy(pumpStopped = true)) is Change.Ended)
+        assertEquals("a bolus runs", Change.Nothing, at(readingAt(10).copy(bolusBusy = true)))
+        forecast.let { worksOut ->
+            forecast = { ForecastAnswer.NoAnswer(ForecastAnswer.Cause.NOT_WARMED_UP) }
+            assertEquals("no answer", Change.Nothing, at(readingAt(15)))
+            forecast = worksOut
+        }
+        val asleep = (at(readingAt(20).copy(sleep = true)) as Change.Started).live
+        assertTrue("Sleep", asleep.quiet && !asleep.dismissed)
+        assertTrue("Sleep over, it alerts once", (at(readingAt(25)) as Change.Updated).live.let { !it.quiet && it.runId == asleep.runId })
     }
 
     private fun later(minutes: Long) = now.plusSeconds(60 * minutes)
 
-    /** Ended for want of an answer, the asking has not stopped: what was dismissed comes back dismissed, until a reading asks for none (#166). */
+    /** Ended for want of an answer, the asking has not stopped: what was dismissed comes back dismissed, the bolus until the next reading (#381), Carbs needed until one asks for none (#166). */
     @Test fun dismissOutlastsARunThatEndedWithNoAnswer() {
         val ends = listOf<Pair<String, () -> Unit>>(
             "old" to { s.expire(later(11), pumpConnected = true) },
@@ -297,13 +314,13 @@ class SuggestionsTest {
             read()
             assertTrue(how, s.live!!.dismissed)
             assertTrue(how, s.carbs!!.dismissed)
+            read(readingAt(5))
+            assertFalse("$how, then a reading", s.live!!.dismissed)
+            assertTrue("$how, then a reading", s.carbs!!.dismissed)
             carbs = noCarbs
-            units = 0.0
             read()
             carbs = needed(15)
-            units = 0.3
             read()
-            assertFalse("$how, then none", s.live!!.dismissed)
             assertFalse("$how, then none", s.carbs!!.dismissed)
         }
     }
@@ -427,7 +444,7 @@ class SuggestionsTest {
     @Test fun theForecastPageTakesADismissedOne() {
         val first = (at() as Change.Started).live
         s.dismiss(first.id)
-        val live = (at() as Change.Updated).live
+        val live = (at() as Change.Updated).live // the same reading, worked out again
         assertNull("replaced", s.take(first.id, now, alsoDismissed = true))
         assertNull("old", s.take(live.id, later(11), alsoDismissed = true))
         assertNull("anywhere else", s.take(live.id, now))
@@ -440,11 +457,7 @@ class SuggestionsTest {
         s.take(live.id, now, alsoDismissed = true)
         s.bolusStarted()
         at(moment(busy = true))
-        assertTrue("delivered, the next is dismissed too", (at() as Change.Started).live.dismissed)
-        units = 0.0
-        at()
-        units = 0.3
-        assertFalse("until a reading has nothing to suggest", (at() as Change.Started).live.dismissed)
+        assertFalse("delivered, the next reading's asks", (at(readingAt(5)) as Change.Started).live.dismissed)
     }
 
     /** Carbs logged for one he dismissed: it is not to be logged again while they are in the carb log, and never comes back for it. */

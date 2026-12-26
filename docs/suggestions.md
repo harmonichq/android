@@ -152,7 +152,7 @@ runs them while CommService runs.
 - Within 12 minutes of the last reading (one missed) both go on, silently; later they alert anew.
   They also alert anew after any reading with no answer, which ends both: one that came
   while the pump was not connected, however short the drop, or during a bolus, or one that could not be worked out.
-- A dismissal is kept in memory: it is lost when Android restarts the app.
+- A dismissal is kept in memory: it is lost when Android restarts the app, and a suggested bolus can then come back from the same reading.
 - Between readings, with no answer standing and nothing known to stop it, the answer is worked out again for
   the row alone while the app is open, at most every 30 seconds (after a bolus ends, or the pump comes
   back). That starts, changes and ends no suggestion, and notifies nothing.
@@ -160,10 +160,10 @@ runs them while CommService runs.
   withdraws the live suggestion at once, from Now and the notification; an answer being
   worked out at that moment is thrown away.
 - A suggestion starts at 0.05 U; back-to-back readings with one are one run, updated in
-  place; it ends when there is nothing to suggest. Dismiss hides it until a reading has nothing to
-  suggest: a run that ends for want of an answer comes back dismissed. Deliver sends only the
-  amount on screen, and ends the run. A dismissed one can still be delivered, from the Forecast page alone (#366);
-  that does not undo the dismiss.
+  place; it ends when there is nothing to suggest. Dismiss hides it until the next reading (#381): if
+  that still suggests insulin it is a new run, with that reading's amount, and alerts on the phone and the watch. The same
+  reading worked out again, or an ending for want of an answer, brings nothing back. Deliver sends only the
+  amount on screen, and ends the run. A dismissed one can still be delivered, from the Forecast page alone (#366), until that next reading.
 - The pump writes that it rejected a reading some minutes after the phone has it. When a fetch of its
   history brings that for the reading the standing answer came from, the answer is worked out again, so the row
   and the chart do not keep it. That ends a live suggestion, with a `readRejected` line kept.
@@ -228,7 +228,7 @@ While insulin is stopped on the pump, by him or by an alarm, the pump cannot giv
 - The pump sends its home screen when that changes and is asked for it at each reading. Its basal icon says Suspend while insulin is
   stopped. That ends a live suggestion at once, and from then Deliver sends nothing, on the phone or the watch. If the phone has not heard
   of the stop yet, the pump itself refuses the bolus, which comes back Not sent.
-- Suggestions come back at the first reading after insulin is back, alerting anew. One he dismissed before comes back dismissed.
+- Suggestions come back at the first reading after insulin is back, alerting anew, one he dismissed before the stop too (#381).
 - Carbs needed, its alerts, the forecast, carbs on board and the Bolus panel go on.
 - **When the pump does not say** at a reading whether it is stopped, by no answer or a home screen with no basal icon, no bolus is suggested at that reading. A suggestion the pump may not be
   able to give is worse than one five minutes late. The other answers a bolus needs work the same way.
