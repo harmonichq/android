@@ -20,6 +20,7 @@ import com.harmonichq.suggestions.Carbs
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.ForecastSuggestion
 import com.harmonichq.suggestions.PumpRecord
+import com.harmonichq.suggestions.StopLog
 import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
@@ -203,6 +204,30 @@ class AdvisorHistoryTest {
             ),
             AdvisorHistory.log(app).since(LocalDateTime.ofInstant(min(-60), pumpOffset)),
         )
+    }
+
+    /** What a stop was, and what rules one out (#378), from the pump's bytes put where the pump puts them. */
+    @Test
+    fun aStopIsReadFromThePumpsOwnBytes() {
+        var seq = 700L // Numbers no other test here has, as in aBolusIsReadFromThePumpsOwnBytes.
+        fun record(type: Int, sid: Int = 7, write: ByteBuffer.() -> Unit = {}) = ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN).run {
+            val at = min(-60 + seq - 700)
+            putShort(type.toShort()).putInt(wall(at).toInt()).putInt(seq.toInt())
+            write()
+            item(sid, seq++, type, at, array())
+        }
+        fun stopped(why: Int) = record(11) { putInt(0x01020304).putShort(120).put(why.toByte()) }
+        fun mode(now: Int, before: Int) = record(229) { put(now.toByte()).put(before.toByte()) }
+        keep(
+            stopped(0), stopped(1), stopped(2), stopped(3), stopped(9), record(12), record(33), record(61), record(63),
+            mode(2, 0), mode(0, 2), mode(1, 0), record(279), record(12, sid = 8),
+        )
+        val log = AdvisorHistory.stops(app, now, newest = 712)
+        val kinds = listOf(StopLog.Kind.STOPPED_BY_WEARER) + List(4) { StopLog.Kind.STOPPED } + StopLog.Kind.RESUMED + List(3) { StopLog.Kind.SITE } + List(2) { StopLog.Kind.EXERCISE } + List(2) { StopLog.Kind.OTHER }
+        assertEquals(kinds, log.records.toSortedMap().values.map { it.kind })
+        assertEquals((700L..712L).toSet(), log.records.keys)
+        assertEquals(wall(min(-60)), log.records.getValue(700).pumpTimeSec)
+        assertEquals(listOf(712L, true, true, true, false, false), listOf(log.newest, log.has(712L..710L), log.has(700L..712L), log.has(705L..705L), log.has(699L..712L), log.has(700L..713L)))
     }
 
     /** 65535 is the pump's "no value" (#327): the forecast takes the rate scheduled then, as if the pump had recorded it. */

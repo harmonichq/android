@@ -122,6 +122,7 @@ private fun Used(a: ForecastNow.Answer, bloodSugar: String?) = HarmonicCard {
         UsedRow("Target", a.target?.toString(), "mg/dL")
         UsedRow("Correction factor", a.correctionFactor?.let { "1 U per $it" }, "")
         UsedRow("Bolus insulin acting", a.bolusInsulinActing?.let(NowModel::hundredths), "U")
+        if (a.missedBasal != null) UsedRow("Missed basal", NowModel.hundredths(a.missedBasal), "U")
         UsedRow("Carbs on board", a.carbsOnBoard?.toString(), "g")
     }
 }

@@ -115,7 +115,7 @@ The model is fed from the same inputs oref0 is given, by a builder of its own, n
 
 ### How much is suggested
 
-1. Insulin still needed = (the lowest point of the line from 5 to 120 minutes, less target) ÷ correction factor, less bolus insulin still acting.
+1. Insulin still needed = (the lowest point of the line from 5 to 120 minutes, less target) ÷ correction factor, less bolus insulin still acting. After a stop of the pump that he made, basal missed in it is added (#378, [the design record](../design/missed-basal.md)).
 2. Cap that at Max on board less the pump's On board, and round it to 0.001 U, a half up, as oref0 does (line 1068).
 3. Halve it.
 4. Cap it at Largest (minutes of basal).

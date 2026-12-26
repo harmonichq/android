@@ -285,6 +285,21 @@ class ForecastOnNowTest {
         assertEquals(emptyList<String>(), link.sent)
     }
 
+    /** #378: the figures add up on the page, and Now's card has no new words. */
+    @Test
+    fun thePageSaysWhatOfTheBolusIsMissedBasal() {
+        val offer = suggesting().copy(suggested = 40, stillNeeded = 114, missedBasal = 64)
+        open(inRange().copy(forecast = offer, suggestion = suggested(40).copy(stillNeeded = 114), currentSuggestion = suggested(40).copy(stillNeeded = 114)))
+        none("Missed basal")
+        rule.onNodeWithText("needed").performClick()
+        rule.waitForIdle()
+        shown("Suggested 0.40 U"); shown("1.14 U"); shown("0.64 U")
+        assertEquals("the reason and the row", 2, rule.onAllNodesWithText("Missed basal").fetchSemanticsNodes().size)
+        none("Heading above target")
+        show(inRange().copy(forecast = suggesting()))
+        none("Missed basal"); shown("Heading above target")
+    }
+
     @Test
     fun carbsNeededsPageGivesLowIn() {
         open(inRange().copy(forecast = needingCarbs(), carbsNeeded = carbsNeeded()))

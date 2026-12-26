@@ -402,13 +402,13 @@ class Suggestions(
      * switch, Sleep, a bolus busy or a pre-bolus pending say. The correction is what [read]'s bolus rule needs now, but only
      * the insulin acting that earlier carbs do not need comes off (#295), and it can go under zero (#243). For a Finish,
      * [preBolus] is the pump's number for its pre-bolus, which was given for these grams: it comes off in full. The grams are only
-     * priced: the forecast and the carbs on board never see them. The live suggestion, Carbs needed and [standing] are left as they were.
+     * priced: the forecast and the carbs on board never see them. Missed basal (#378) is for a suggested bolus alone. The live suggestion, Carbs needed and [standing] are left as they were.
      */
     fun compare(moment: Moment, grams: Int, preBolus: Int? = null): Comparison {
         val inputs = moment.inputs
         if (inputs == null || moment.lastBolus == LastBolus.Unknown) return Comparison.Failed(NO_HISTORY)
         if (newest(moment, inputs) == null) return Comparison.Failed(NO_READING)
-        val counted = inputs.counting(moment.lastBolus)
+        val counted = inputs.counting(moment.lastBolus).copy(stop = null)
         val carbs = carbsNeeded(counted)
         val figures = when (val f = workOut(counted, moment.onBoard, carbs is CarbsAnswer.Needed)) {
             is ForecastAnswer.Amount -> f.figures

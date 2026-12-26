@@ -25,6 +25,8 @@ data class SuggestionInputs(
     val settings: SuggestionLimits,
     /** The sensor's newest reading has no value and is left out (HIGH), so the newest in [glucose] is not what Now shows. */
     val newestHasNoValue: Boolean = false,
+    /** A stop of the pump whose missed basal a suggested bolus may make up (#378); null with none. */
+    val stop: BasalStop? = null,
 )
 
 /** [accepted] is false for a reading the pump rejected. */

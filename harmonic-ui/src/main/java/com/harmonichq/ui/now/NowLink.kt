@@ -227,7 +227,7 @@ sealed interface ForecastNow {
      * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
      * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
      * [checked] is that the reading could be used and carbs were worked out from it: without it, no bolus and no carbs
-     * do not mean that none are needed.
+     * do not mean that none are needed. [missedBasal] is the part of [stillNeeded] that is basal missed while the pump was stopped, hundredths; null with none (#378).
      */
     data class Answer(
         override val ranMs: Long,
@@ -248,11 +248,13 @@ sealed interface ForecastNow {
         val quiet: Boolean = false,
         val line: List<Int>? = null,
         val checked: Boolean = false,
+        val missedBasal: Int? = null,
     ) : Said {
         /** The first of the lock's short reasons that fits, or none. */
         val reason: Reason? get() = when {
             carbsNeeded > 0 -> Reason.HeadingLow
             lowest != null && target != null && lowest < target -> Reason.HeadingBelowTarget
+            suggested > 0 && missedBasal != null -> Reason.MissedBasal
             suggested > 0 -> Reason.HeadingAboveTarget
             maxOnBoardReached -> Reason.MaxOnBoardReached
             bolusJustGiven -> Reason.BolusJustGiven
@@ -265,6 +267,7 @@ sealed interface ForecastNow {
     enum class Reason(val words: String) {
         HeadingLow("Heading low"),
         HeadingBelowTarget("Heading below target"),
+        MissedBasal("Missed basal"),
         HeadingAboveTarget("Heading above target"),
         MaxOnBoardReached("Max on board reached"),
         BolusJustGiven("Bolus just given"),
