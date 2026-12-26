@@ -34,7 +34,7 @@ interface WatchAdvice {
     /** Carbs were logged on the watch: they go where the phone's own go. */
     suspend fun logged(carbs: LoggedCarbs)
 
-    /** The watch app says whether it posts its own notifications. */
+    /** The watch app says whether it posts its own notifications: only one from before harmonichq/garmin#42 does. */
     fun posts(on: Boolean)
 
     /** The watch app has posted its notification for [run]. */

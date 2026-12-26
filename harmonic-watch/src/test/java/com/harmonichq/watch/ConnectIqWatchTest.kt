@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -48,16 +49,38 @@ class ConnectIqWatchTest {
             this.ready = ready
             this.gone = gone
         }
-        override fun stop() {}
+        /** The SDK tells the listener it shut down when Harmonic itself shut it down, too (ConnectIQ.shutdown). */
+        override fun stop() = gone("shut down")
+        /** The next listen throws, as Connect IQ's knownDevices may. */
+        var deafOnce = false
         override fun listen(heard: (List<Any?>) -> Unit): Int {
             listens++
+            if (deafOnce) { deafOnce = false; throw IllegalStateException("Garmin Connect refused") }
             this.heard = heard
             return watches
         }
-        override fun send(message: Map<String, Any>, failed: () -> Unit) {
-            if (fails > 0) { fails--; failed(); return }
+        /** It takes messages and says nothing more of them, as a stuck Garmin Connect does. */
+        var silent = false
+        /** A watch is connected now. */
+        var connected = true
+        val silenced = mutableListOf<Map<String, Any>>()
+        var status: (Boolean) -> Unit = {}
+        override fun send(message: Map<String, Any>, status: (delivered: Boolean) -> Unit): Boolean {
+            this.status = status
+            if (!connected) return false
+            if (silent) { silenced += message; return true }
+            if (fails > 0) { fails--; status(false); return true }
             if (throwsOnce.remove(message["type"])) throw IllegalStateException("Garmin Connect refused ${message["type"]}")
             sent += message
+            status(true)
+            return true
+        }
+        var opens = 0
+        /** The watch app is open already. */
+        var running = false
+        override fun open(running: () -> Unit) {
+            opens++
+            if (this.running) running()
         }
     }
 
@@ -112,6 +135,51 @@ class ConnectIqWatchTest {
             garmin.heard(listOf(request("quote", "q1", "carbs" to 45)))
             runCurrent()
             assertEquals(450, garmin.sent.last()["units"])
+        }
+    }
+
+    @Test fun `Open opens the watch app, which is told once what to open on`() = runTest {
+        running {
+            open(WatchLink.SUGGESTION); runCurrent()
+            assertEquals("not before Garmin Connect is ready", 0, garmin.opens)
+            readied()
+            open(WatchLink.SUGGESTION); runCurrent()
+            assertEquals(1, garmin.opens)
+            assertTrue("he has yet to say yes on the watch", garmin.sent.isEmpty())
+            garmin.heard(listOf(request("refresh", "f1"))); runCurrent()
+            assertNull("the data field asked", states().last()["open"])
+            garmin.heard(listOf(request("refresh", "r1", "posts" to false))); runCurrent()
+            assertEquals("suggestion", states().last()["open"])
+            garmin.heard(listOf(request("refresh", "r2", "posts" to false))); runCurrent()
+            assertNull(states().last()["open"])
+
+            open(WatchLink.CARBS_NEEDED); runCurrent()
+            advanceTimeBy(WatchLink.OPENING_MS)
+            garmin.heard(listOf(request("refresh", "r3", "posts" to false))); runCurrent()
+            assertNull("opened by hand, later", states().last()["open"])
+        }
+    }
+
+    @Test fun `what to open on is said again when that state did not reach the watch`() = runTest {
+        running {
+            readied()
+            open(WatchLink.SUGGESTION); runCurrent()
+            garmin.fails = 1
+            garmin.heard(listOf(request("refresh", "r1", "posts" to false))); runCurrent()
+            assertTrue("it did not go", states().isEmpty())
+            advanceTimeBy(ConnectIqWatch.RESEND_MS + 1)
+            assertEquals("suggestion", states().single()["open"])
+            garmin.heard(listOf(request("refresh", "r2", "posts" to false))); runCurrent()
+            assertNull(states().last()["open"])
+        }
+    }
+
+    @Test fun `Open with the watch app open already tells it at once`() = runTest {
+        running {
+            readied()
+            garmin.running = true
+            open(WatchLink.CARBS_NEEDED); runCurrent()
+            assertEquals("carbsNeeded", states().single()["open"])
         }
     }
 
@@ -337,6 +405,129 @@ class ConnectIqWatchTest {
             garmin.gone("shut down")
             advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS + 1)
             assertEquals(4, garmin.starts)
+        }
+    }
+
+    @Test fun `once Garmin Connect is back, the link stays up`() = runTest {
+        running {
+            readied()
+            garmin.gone("shut down")
+            advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(2, garmin.starts)
+            garmin.ready()
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS * 2)
+            assertEquals(2, garmin.starts)
+            garmin.sent.clear()
+            garmin.heard(listOf(request("refresh", "r1"))); runCurrent()
+            assertEquals(1, states().size)
+        }
+    }
+
+    @Test fun `a listen that fails after a reconnect is tried again within the minute`() = runTest {
+        running {
+            readied()
+            garmin.gone("shut down")
+            // Android finds it again by itself before the retry, which connects anew.
+            garmin.ready()
+            advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(2, garmin.starts)
+            garmin.deafOnce = true
+            garmin.ready(); runCurrent()
+            val listens = garmin.listens
+            advanceTimeBy(ConnectIqWatch.STATE_EVERY_MS)
+            assertEquals(listens + 1, garmin.listens)
+        }
+    }
+
+    @Test fun `a send Garmin Connect says nothing of has the link made again, waiting twice as long each time`() = runTest {
+        running {
+            garmin.silent = true
+            garmin.ready(); runCurrent()
+            assertEquals(1, garmin.silenced.size)
+            advanceTimeBy(ConnectIqWatch.STATUS_MS)
+            assertEquals("still time to answer", 1, garmin.starts)
+            var wait = ConnectIqWatch.RETRY_FIRST_MS
+            for (starts in 2..5) {
+                advanceTimeBy(wait - 1)
+                assertEquals(starts - 1, garmin.starts)
+                advanceTimeBy(2)
+                assertEquals(starts, garmin.starts)
+                garmin.ready(); runCurrent()
+                assertEquals("the state goes out again", starts, garmin.silenced.size)
+                advanceTimeBy(ConnectIqWatch.STATUS_MS)
+                wait *= 2
+            }
+
+            // Garmin Connect lost for real is another one when it is back: the first wait again.
+            garmin.gone("shut down")
+            advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(6, garmin.starts)
+            garmin.silent = false
+            garmin.ready(); runCurrent()
+            assertEquals(1, states().size)
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS * 2)
+            assertEquals(6, garmin.starts)
+        }
+    }
+
+    @Test fun `a status that comes late keeps the link`() = runTest {
+        running {
+            garmin.silent = true
+            garmin.ready(); runCurrent()
+            advanceTimeBy(ConnectIqWatch.STATUS_MS + 1)
+            garmin.status(false)
+            advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS - 1)
+            garmin.silent = false
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS)
+            assertEquals(1, garmin.starts)
+        }
+    }
+
+    @Test fun `with no watch connected, the link is not made again`() = runTest {
+        running {
+            garmin.silent = true
+            garmin.ready(); runCurrent()
+            // The watch goes out of reach, which drops the status of what was on its way.
+            garmin.connected = false
+            feed.changes.value = GlucoseReading(System.currentTimeMillis(), 120, Trend.FLAT)
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS)
+            assertEquals(1, garmin.starts)
+        }
+    }
+
+    @Test fun `an answer Garmin Connect says nothing of is not sent again, only the state`() = runTest {
+        running {
+            readied()
+            garmin.silent = true
+            garmin.heard(listOf(request("bolus", "b1", "units" to 250, "carbs" to 30))); runCurrent()
+            assertEquals(1, garmin.silenced.count { it["type"] == "result" })
+            assertEquals(1, pump.boluses.size)
+            advanceTimeBy(ConnectIqWatch.STATUS_MS + ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(2, garmin.starts)
+            garmin.silenced.clear()
+            garmin.ready(); runCurrent()
+            assertTrue(garmin.silenced.isNotEmpty())
+            assertTrue(garmin.silenced.all { it["type"] == "state" })
+            assertEquals("nor is the bolus", 1, pump.boluses.size)
+        }
+    }
+
+    @Test fun `stopping the link is not Garmin Connect lost`() = runTest {
+        val lines = logged {
+            running { readied() }
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS)
+        }
+        assertTrue(lines.toString(), lines.none { "trying again" in it })
+        assertEquals(1, garmin.starts)
+    }
+
+    @Test fun `Garmin Connect that never answers is tried again`() = runTest {
+        running {
+            advanceTimeBy(ConnectIqWatch.ANSWER_MS + ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(2, garmin.starts)
+            garmin.ready()
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS * 2)
+            assertEquals("it answered", 2, garmin.starts)
         }
     }
 
