@@ -1012,6 +1012,17 @@ class CommServiceIntegrationTest {
         asked(2)
     }
 
+    // Harmonic (#379): the home screen says that insulin is stopped
+
+    @Test
+    fun aStoppedPump_isAskedForItsHomeScreen() {
+        startServiceAndConnectPump()
+        val asks = com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest().opCode()
+        verify(exactly = 0) { mockPeripheral.writeCharacteristic(any(), any(), match { it.size > 2 && it[2] == asks }, any()) }
+        capturedPump!!.onReceiveQualifyingEvent(mockPeripheral, mutableSetOf(com.jwoglom.pumpx2.pump.messages.response.qualifyingEvent.QualifyingEvent.PUMP_SUSPEND))
+        verify(atLeast = 1, timeout = 5_000) { mockPeripheral.writeCharacteristic(any(), any(), match { it.size > 2 && it[2] == asks }, any()) }
+    }
+
     // Harmonic (#220): what ends a tuning round, with no activity alive
 
     @Test
