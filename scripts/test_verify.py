@@ -44,7 +44,8 @@ echo "gradle $*" >> "$HOME/actions"
 [ -z "${CHANGE:-}" ] || echo edited >> mobile/code
 mkdir -p mobile/build/test-results/testDebugUnitTest mobile/build/outputs/apk/release
 echo '<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase name="one"/></testsuite>' > mobile/build/test-results/testDebugUnitTest/TEST-one.xml
-git rev-parse HEAD > mobile/build/outputs/apk/release/mobile-release.apk""")
+git rev-parse HEAD > mobile/build/outputs/apk/release/mobile-release.apk
+printf '%s' "${REBUILT:-}" >> mobile/build/outputs/apk/release/mobile-release.apk""")
         self.tool(self.home / "adb", """
 [ "$1" = "-s" ] && [ "$2" = "phone" ] || exit 10
 shift 2
@@ -126,7 +127,9 @@ if os.environ.get("BLOCK") == step:
 
     def test_partial_runs_never_count_as_full(self):
         self.command("targeted", "--docs", ok=False)
+        self.command("targeted", ":mobile:testDebugUnitTest")
         self.command("targeted", ":mobile:assembleRelease", ok=False)
+        self.command("merge", "42", self.head, "small", ok=False)
         self.command("full", "-x", "testDebugUnitTest", ok=False)
         self.command("merge", "42", self.head, "risky", ok=False)
         self.assertNotIn("merge ", self.actions())
@@ -188,7 +191,12 @@ if os.environ.get("BLOCK") == step:
         self.git("push", "origin", "HEAD:main")
 
     def install(self, *args, ok=True):
-        return self.command("install", "phone", "--approved", self.head, *args, ok=ok)
+        return self.command("install", "phone", "--approved", self.approval, *args, ok=ok)
+
+    def preview(self):
+        output = self.command("install", "phone")
+        self.assertIn(self.head, output)
+        self.approval = output.split("--approved ")[1].split()[0]
 
     def resolution(self):
         return ("--resolve", hashlib.sha256(self.installed.read_bytes()).hexdigest())
@@ -202,6 +210,7 @@ if os.environ.get("BLOCK") == step:
         self.git("merge", "--squash", tested)
         self.commit("squash")
         self.publish()
+        self.preview()
         self.install(ok=False)  # unknown phone build
         self.assertNotIn("install", self.actions())
         result = self.install(*self.resolution())
@@ -217,17 +226,32 @@ if os.environ.get("BLOCK") == step:
         self.publish()
         self.install(ok=False)
         self.command("full")
+        self.preview()
         self.install()  # known previous squash, same Android version
         self.assertEqual(self.installed.read_text().strip(), self.head)
 
     def test_wrong_approval_or_corrupt_apk_stops_installation(self):
         self.command("full")
         self.publish()
+        self.preview()
         self.command("install", "phone", "--approved", "0" * 40, *self.resolution(), ok=False)
         self.install("--resolve", "1" * 64, ok=False)
         cache = self.repo / ".git/verification/apks"
         apk, = cache.glob("*.apk")
         apk.write_bytes(b"different")
+        self.install(*self.resolution(), ok=False)
+        self.assertNotIn("install", self.actions())
+
+    def test_approval_pins_candidate_bytes_and_device(self):
+        self.command("full")
+        self.publish()
+        self.preview()
+        self.assertNotIn("install", self.actions())
+        self.install(ok=False)
+        self.command("install", "other", "--approved", self.approval, *self.resolution(), ok=False)
+        (self.repo / "local.properties").write_text("new=inputs")
+        self.env["REBUILT"] = "yes"
+        self.command("full")
         self.install(*self.resolution(), ok=False)
         self.assertNotIn("install", self.actions())
 
@@ -239,6 +263,7 @@ if os.environ.get("BLOCK") == step:
         self.commit("other")
         self.publish()
         self.command("full")
+        self.preview()
         self.install(ok=False)
         self.assertNotIn("install", self.actions())
         self.install(*self.resolution())
@@ -247,6 +272,7 @@ if os.environ.get("BLOCK") == step:
     def test_record_checks_distinguish_pre_and_post_failure(self):
         self.command("full")
         self.publish()
+        self.preview()
         self.env["BLOCK"] = "pre"
         self.install(*self.resolution(), ok=False)
         self.assertNotIn("install", self.actions())

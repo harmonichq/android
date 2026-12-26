@@ -151,14 +151,15 @@ def selection(args):
     return args.tasks + [value for pattern in args.tests for value in ("--tests", pattern)]
 
 
-def verify(args, store):
-    tasks = selection(args)
+def verify(args, store, extra):
     full = args.command == "full"
     # A failing rerun must not leave another route to a green result.
     targeted = store / "targeted" / (git("rev-parse", "HEAD") + ".json")
     complete = store / "full" / (git("rev-parse", "HEAD^{tree}") + ".json")
     targeted.unlink(missing_ok=True)
     complete.unlink(missing_ok=True)
+    require(not extra, "Unexpected arguments.")
+    tasks = selection(args)
     before = snapshot()
     report = dict(before, tasks=tasks)
     if tasks == ["--docs"]:
@@ -215,14 +216,21 @@ def installed_digest(adb):
 def install(args, store):
     require(args.serial.strip(), "Specify the approved serial.")
     current = snapshot()
-    require(current["commit"] == args.approved == remote_main(), "Expected approved remote main.")
+    main = current["commit"]
+    require(main == remote_main(), "Expected current remote main.")
     path = store / "full" / (current["tree"] + ".json")
     report = load(path)
     require(report.get("tasks") == FULL and report["tree"] == current["tree"]
             and report["inputs"] == current["inputs"], "Run the full suite on this tree with these inputs.")
     apk = store / "apks" / (report["apk"] + ".apk")
     require(digest(apk.read_bytes()) == report["apk"], "Tested APK changed. Run full suite.")
-    print(f"Installing build from {report['commit']} for main {args.approved} on {args.serial}.", flush=True)
+    print(f"Build from {report['commit']} for main {main} on {args.serial}. APK SHA-256 {report['apk']}.", flush=True)
+    approval = digest(json.dumps([args.serial, main, report["apk"]]).encode())
+    if args.approved is None:
+        require(args.resolve is None, "Resolution also requires approval.")
+        print(f"Preview only. Once Connor approves this device and build, add --approved {approval}")
+        return
+    require(args.approved == approval, "Device or build differs from approval. Preview again.")
 
     adb = ["adb", "-s", args.serial]
     observed = installed_digest(adb)
@@ -232,8 +240,8 @@ def install(args, store):
         require(args.resolve == observed, "Installed build changed. Reconcile again with Connor.")
     elif previous.get("apk") != observed or (previous["tree"] != current["tree"] and
                           subprocess.call(["git", "merge-base", "--is-ancestor",
-                                           previous["commit"], args.approved]) != 0):
-        sys.exit(f"Reconcile installed APK {observed} and candidate {args.approved} with Connor "
+                                           previous["commit"], main]) != 0):
+        sys.exit(f"Reconcile installed APK {observed} and candidate {report['apk']} with Connor "
                  f"before adding --resolve {observed}.")
 
     def records():
@@ -241,7 +249,7 @@ def install(args, store):
             env=dict(os.environ, ANDROID_SERIAL=args.serial))
 
     records()
-    require(remote_main() == args.approved and snapshot() == current and load(path) == report
+    require(remote_main() == main and snapshot() == current and load(path) == report
             and installed_digest(adb) == observed and digest(apk.read_bytes()) == report["apk"],
             "Build or device changed during checks.")
     run(*adb, "install", "-r", apk)
@@ -270,12 +278,14 @@ def main():
     pr.add_argument("risk", choices=["small", "risky"])
     device = commands.add_parser("install", allow_abbrev=False)
     device.add_argument("serial")
-    device.add_argument("--approved", required=True)
+    device.add_argument("--approved", help="value from preview after approval for this device and APK")
     device.add_argument("--resolve")
     args, extra = parser.parse_known_args()
     github = args.command == "full" and os.getenv("GITHUB_ACTIONS") == "true"
-    require(not extra or (github and all(x.startswith("-DRELEASE_") for x in extra)),
-            "Unexpected arguments.")
+    if github:
+        require(all(x.startswith("-DRELEASE_") for x in extra), "Unexpected signing arguments.")
+    elif args.command in ("merge", "install"):
+        require(not extra, "Unexpected arguments.")
     os.chdir(Path(__file__).resolve().parents[1])
     if not LOCAL.exists():
         LOCAL.touch()
@@ -293,7 +303,7 @@ def main():
     elif args.command == "install":
         install(args, store)
     else:
-        verify(args, store)
+        verify(args, store, extra)
 
 
 if __name__ == "__main__":

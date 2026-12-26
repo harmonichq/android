@@ -66,8 +66,8 @@ for:
   result alone is insufficient. Use the reviewed worktree. Merge one at a time with
   `python3 scripts/verify.py merge PR REVIEWED_SHA small` or `risky` per AGENTS.md.
   Only merge when authorized. Never bypass a refusal with a direct merge.
-- Ask Connor for each specific device and build. From clean current main use
-  `python3 scripts/verify.py install SERIAL --approved MAIN_SHA`. Both commands take full commit IDs.
+- Preview from clean current main with `python3 scripts/verify.py install SERIAL`. Ask Connor
+  for this specific device and build. Only after approval repeat with the printed `--approved` value.
   If no matching full pass exists, run `scripts/full-suite.sh` once there. Report the original
   tested revision too when reusing an identical squash.
 - Follow AGENTS.md for an unknown or divergent installed build. Stop for explicit resolution.
