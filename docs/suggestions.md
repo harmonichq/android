@@ -229,7 +229,7 @@ While insulin is stopped on the pump, by him or by an alarm, the pump cannot giv
   of the stop yet, the pump itself refuses the bolus, which comes back Not sent.
 - Suggestions come back at the first reading after insulin is back, alerting anew. One he dismissed before comes back dismissed.
 - Carbs needed, its alerts, the forecast, carbs on board and the Bolus panel go on.
-- **When the pump does not say** at a reading whether it is stopped, no bolus is suggested at that reading. A suggestion the pump may not be
+- **When the pump does not say** at a reading whether it is stopped, by no answer or a home screen with no basal icon, no bolus is suggested at that reading. A suggestion the pump may not be
   able to give is worse than one five minutes late. The other answers a bolus needs work the same way.
 - The Forecast page reads No bolus, with the figures and no reason, as in a tuning round. Now shows nothing.
 

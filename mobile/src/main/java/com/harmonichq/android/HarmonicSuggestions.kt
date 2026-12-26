@@ -212,8 +212,8 @@ object HarmonicSuggestions {
     @Volatile private var pumpBolusing: Pair<Boolean, Long>? = null
     /** The pump's own On board, in units, and when it answered. */
     @Volatile private var onBoard: Pair<Double, Long>? = null
-    /** Whether insulin is stopped on the pump, and when it answered. */
-    @Volatile private var pumpStopped: Pair<Boolean, Long>? = null
+    /** Whether insulin is stopped on the pump (null when its answer does not say), and when it answered. */
+    @Volatile private var pumpStopped: Pair<Boolean?, Long>? = null
 
     /** Starts it. Call it on the main thread. Nothing it does can stop the pump service starting. */
     fun start(context: Context) = try {
@@ -263,9 +263,13 @@ object HarmonicSuggestions {
             is ControlIQIOBResponse -> onBoard = InsulinUnit.from1000To1(message.pumpDisplayedIOB) to outside.now().toEpochMilli()
             is HomeScreenMirrorResponse -> {
                 // Control-IQ's own cut to zero has other icons (docs/suggestions.md, "A stopped pump").
-                val stopped = message.basalStatusIcon == HomeScreenMirrorResponse.BasalStatusIcon.SUSPEND
+                val stopped = when (message.basalStatusIcon) {
+                    HomeScreenMirrorResponse.BasalStatusIcon.SUSPEND -> true
+                    HomeScreenMirrorResponse.BasalStatusIcon.HIDE, null -> null.also { Timber.w("HarmonicSuggestions: the pump shows no basal icon: no bolus is suggested") }
+                    else -> false
+                }
                 pumpStopped = stopped to outside.now().toEpochMilli()
-                if (stopped) appContext?.let { app -> end(app) { Reading(suggestions.pumpStopped(), CarbsChange.Nothing) } }
+                if (stopped == true) appContext?.let { app -> end(app) { Reading(suggestions.pumpStopped(), CarbsChange.Nothing) } }
             }
             is CurrentBolusStatusResponse -> {
                 val running = message.status == CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING ||
@@ -346,8 +350,9 @@ object HarmonicSuggestions {
     ): Answer? {
         val app = context.applicationContext
         val requests = outside.requests(app) ?: return null
-        if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app) || outside.roundRuns(app) || pumpStopped?.first == true) return null
-        val live = lock.withLock { suggestions.take(suggestion.id, outside.now(), alsoDismissed) } ?: return null
+        if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app) || outside.roundRuns(app)) return null
+        // The pump can have stopped while this waited for the lock: what ends the suggestion then waits behind it.
+        val live = lock.withLock { if (pumpStopped?.first == true) null else suggestions.take(suggestion.id, outside.now(), alsoDismissed) } ?: return null
         withContext(Dispatchers.Main) { show(app) }
         StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
         val sent = hundredths ?: live.hundredths

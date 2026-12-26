@@ -352,10 +352,12 @@ class HarmonicSuggestionsTest {
         reading()
         val live = HarmonicSuggestions.shown!!
         basalIcon = BasalStatusIcon.SUSPEND
-        HarmonicSuggestions.onPumpMessage(homeScreen(BasalStatusIcon.SUSPEND)) // the pump says its home screen changed, and is asked for it
+        fromPump(homeScreen(BasalStatusIcon.SUSPEND)) // the pump says its home screen changed, and is asked for it
+        // The main thread has yet to take it away.
+        assertNotNull(HarmonicSuggestions.shown)
         val tapped = CoroutineScope(Dispatchers.IO).async { HarmonicSuggestions.deliver(app, live, from = "phone") }
-        until("the tap answered") { tapped.isCompleted }
-        assertNull("not even one tapped as the pump stops", runBlocking { tapped.await() })
+        for (i in 1..100) if (!tapped.isCompleted) Thread.sleep(50) // the main thread stays as it is
+        assertTrue("not even one tapped as the pump stops", tapped.isCompleted && runBlocking { tapped.await() } == null)
         assertNull("nor on the watch", HarmonicSuggestions.liveNow(app))
         until("the suggestion gone") { dose == null && HarmonicSuggestions.current == null }
         assertNotNull(carbs)
@@ -375,6 +377,32 @@ class HarmonicSuggestionsTest {
         assertTrue(toPump.none { it is InitiateBolusRequest })
     }
 
+    /** As the pump's own thread hands it over. */
+    private fun fromPump(message: Message) = Thread { HarmonicSuggestions.onPumpMessage(message) }.run { start(); join() }
+
+    @Test fun `a tap that waits while the pump stops sends nothing`() {
+        reading()
+        val live = HarmonicSuggestions.shown!!
+        val reads = CountDownLatch(1); val go = CountDownLatch(1)
+        whileStoreRead = { reads.countDown(); go.await(10, TimeUnit.SECONDS) }
+        carbWrites.value++
+        until("the store being read") { reads.count == 0L }
+        val tapped = CoroutineScope(Dispatchers.IO).async { HarmonicSuggestions.deliver(app, live, from = "phone") }
+        Thread.sleep(200) // it now waits for that read
+        fromPump(homeScreen(BasalStatusIcon.SUSPEND))
+        go.countDown()
+        until("the tap answered") { tapped.isCompleted }
+        assertNull(runBlocking { tapped.await() })
+        assertTrue(toPump.none { it is InitiateBolusRequest })
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.current == null }
+    }
+
+    @Test fun `a pump that stops while the store is read suggests nothing`() {
+        whileStoreRead = { whileStoreRead = {}; fromPump(homeScreen(BasalStatusIcon.SUSPEND)); Thread.sleep(200) } // the main thread has taken it: nothing was live
+        reading()
+        assertNull(dose); assertNull(HarmonicSuggestions.current); assertNotNull(carbs)
+    }
+
     @Test fun `a pump that stops while a reading is worked out suggests nothing`() {
         hold = CompletableDeferred()
         val before = workedOut.get()
@@ -388,7 +416,7 @@ class HarmonicSuggestionsTest {
     }
 
     @Test fun `basal at zero or cut by Control-IQ is not a stopped pump`() {
-        for (icon in BasalStatusIcon.entries - BasalStatusIcon.SUSPEND) {
+        for (icon in BasalStatusIcon.entries - BasalStatusIcon.SUSPEND - BasalStatusIcon.HIDE) {
             basalIcon = icon
             reading()
             assertNotNull("$icon", HarmonicSuggestions.shown)
@@ -410,6 +438,12 @@ class HarmonicSuggestionsTest {
         basalIcon = BasalStatusIcon.BASAL
         later(5); reading()
         assertNotNull("back, still dismissed", HarmonicSuggestions.current); assertNull(HarmonicSuggestions.shown)
+    }
+
+    @Test fun `a home screen with no basal icon does not say, and has no suggestion`() {
+        basalIcon = BasalStatusIcon.HIDE
+        reading()
+        assertNull(dose); assertNull(HarmonicSuggestions.current); assertNotNull(carbs)
     }
 
     /** The clocks agree to within ten seconds, so a bolus that just ended can be dated a few seconds ahead (#181). */
