@@ -1,5 +1,5 @@
 # Basal missed while the pump was stopped (#378)
-Status: approved to build 2026-12-26, relayed by the coordinator and in Connor's comment on the issue.
+Status: locked 2026-12-26. Connor approved the rule (the comment on the issue) and the picture's wording, "Missed basal" as the reason and as the row, both relayed by the coordinator.
 Embodiment: shipped (revise). [now.md](now.md) and [oref0-on-now.md](oref0-on-now.md) hold for everything not named here.
 Picture: `mockups/now/tu1-missed-basal.png`. Every value in it is made up. Now and the Forecast page are drawn by the app; the notification and the watch are drawings.
 
