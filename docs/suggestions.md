@@ -171,7 +171,8 @@ runs them while CommService runs.
   the notification, it is said in a notification of its own.
 - The notification alerts when a run starts, updates silently, and goes when the run ends,
   is dismissed or is delivered. Its Deliver and Dismiss do what Now's do.
-- Garmin Connect copies both notifications to the watch, unless the watch app says that it posts its own (ADR 316).
+- Garmin Connect copies both notifications to the watch, where they also have Open, which opens the watch app on that
+  suggestion. Only while an older watch app says that it posts its own do they stay on the phone (ADR 316).
 - The watch app (#316) is sent the forecast's line and Lowest, carbs on board, the live suggestion and Carbs needed, each
   only while Now has it (`SuggestionsOnWatch`; the messages are in `docs/system-spec.md` in the garmin repo). The forecast
   goes whatever Forecast on chart says. Deliver and Dismiss there do what Now's do, and its Log carbs also answers

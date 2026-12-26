@@ -77,9 +77,11 @@ class WatchLink(
         when (m["type"]) {
             "refresh" -> {
                 // Absent from an older watch app and from the data field, which changes nothing.
-                (m["posts"] as? Boolean)?.let { advice?.posts(it) }
+                val posts = m["posts"] as? Boolean
+                posts?.let { advice?.posts(it) }
                 pump.ask()
-                sendState()
+                // Only the watch app says it, so the data field does not take what the app is to open on.
+                if (posts != null) opened() else sendState()
             }
             "quote" -> quote(id, int(m["carbs"]) ?: return, m["kind"] == PRE_BOLUS)
             "bolus" -> {
@@ -222,8 +224,21 @@ class WatchLink(
         sentAsked = asked()
     }
 
-    /** Sends the watch the phone's state. */
-    suspend fun sendState() {
+    /** What Open on a notification asked for, and until when: the next state the watch app asks for names it, once. */
+    @Volatile private var opening: Pair<String, Long>? = null
+
+    /** The watch app is being opened to show [what]: [SUGGESTION] or [CARBS_NEEDED]. */
+    fun open(what: String) { opening = what to clockMs() + OPENING_MS }
+
+    /** The watch app is open: it is sent the state, with what it was opened for. */
+    suspend fun opened() {
+        val what = opening?.takeIf { clockMs() < it.second }?.first
+        opening = null
+        sendState(what)
+    }
+
+    /** Sends the watch the phone's state. [open]: what the watch app is to open on. */
+    suspend fun sendState(open: String? = null) {
         sentKnown = known()
         val suggestion = suggestion()
         val carbsNeeded = advice?.carbsNeeded
@@ -252,18 +267,19 @@ class WatchLink(
         }
         if (advice != null) {
             state["features"] = FEATURES
+            open?.let { state["open"] = it }
             forecast()?.let { f ->
                 state["forecast"] = linkedMapOf<String, Any>("at" to sec(f.readingMs), "line" to f.line, "lowest" to f.lowest, "lowestAt" to sec(f.lowestMs))
             }
             advice.carbsOnBoard?.let { state["carbsOnBoard"] = linkedMapOf<String, Any>("grams" to it.grams, "at" to sec(it.readingMs)) }
             suggestion?.let { s ->
-                state["suggestion"] = linkedMapOf<String, Any>(
+                state[SUGGESTION] = linkedMapOf<String, Any>(
                     "id" to s.id, "run" to s.run, "units" to s.hundredths, "needed" to s.needed,
                     "lowest" to s.lowest, "target" to s.target, "at" to sec(s.readingMs), "quiet" to s.quiet,
                 )
             }
             carbsNeeded?.let { c ->
-                state["carbsNeeded"] = linkedMapOf<String, Any>(
+                state[CARBS_NEEDED] = linkedMapOf<String, Any>(
                     "id" to c.id, "run" to c.run, "grams" to c.grams, "lowIn" to c.lowInMinutes, "lowest" to c.lowest, "at" to sec(c.readingMs),
                 )
             }
@@ -366,6 +382,11 @@ class WatchLink(
         const val FEATURES = 1
         /** A reading under this, mg/dL, is low. */
         private const val LOW_UNDER = 70
+        /** The state's fields for what the phone asks of him, and the values of its `open`. */
+        const val SUGGESTION = "suggestion"
+        const val CARBS_NEEDED = "carbsNeeded"
+        /** How long after Open the watch app counts as opened by it: he has to say yes on the watch first. */
+        const val OPENING_MS = 60_000L
         private const val PRE_BOLUS = "preBolus"
         private const val FINISH = "finish"
         /** The watch's id, in its `manifest.xml` in harmonichq/garmin. */
