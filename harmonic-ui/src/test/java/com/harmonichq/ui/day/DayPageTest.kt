@@ -140,6 +140,10 @@ class DayPageTest {
         assertEquals(true, moved.runsOn(0))
         assertEquals(listOf(-180), moved.moves.map { it.second })
         assertEquals(27 * 3600L, moved.length)
+        // 11 AM to 2 PM was lived twice: a time in it is the later one, as in the analysis.
+        assertEquals(15 * 3600L, moved.at(midnight.plusHours(12)))
+        assertEquals(10 * 3600L, moved.at(midnight.plusHours(10)))
+        assertEquals(null, crossed.at(midnight.plusMinutes(22 * 60 + 30)))
     }
 
     @Test fun aMovesWordsStayInsideTheChartAndClearOfTheLine() {

@@ -59,6 +59,9 @@ class FakeDay(state: DayState) : DayLink {
 /** The pictures' day: Sunday 25 May. */
 val SUNDAY: LocalDate = LocalDate.of(2025, 5, 25)
 
+/** [sunday] with both causes on its 1:12 PM meal, which `Made`'s first pattern counts first. */
+fun counted(): DayAnswer = sunday().copy(findings = listOf(Finding(SUNDAY.atTime(13, 12), "meal", 96.0, listOf(Lever("carb_undercount", "Carb undercount"), Lever("late_bolus", "Late bolus")))))
+
 /**
  * The pictures' Sun 25 May: in range overnight, a meal at 6:55, a gap in the sensor from 9:00
  * to 11:15, highs through the afternoon, a suspend at 11:06, a late bolus counted at 1:10 PM,

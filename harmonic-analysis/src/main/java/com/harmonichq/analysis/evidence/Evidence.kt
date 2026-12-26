@@ -59,15 +59,23 @@ fun evidence(history: History, insights: Insights): Map<String, Evidence> {
 }
 
 private fun evidence(pattern: Pattern, episodes: List<Episode>, glucose: Around, boluses: List<BolusEvent>): Evidence {
-    val broughtOn = broughtOn(episodes, pattern.kind)
-    val own = broughtOn.values.distinct()
-    val (start, minutes, usual) = when (pattern.kind) {
-        PatternKind.HIGHS_AFTER_MEALS, PatternKind.LOWS_AFTER_MEALS -> Triple(Start.MEAL_BOLUS, -30..240, mealsWithout(pattern, episodes))
-        PatternKind.HIGHS_AFTER_LOWS -> Triple(Start.LOWEST, 0..180, episodes.flatMap { it.happenings }.filterIsInstance<WentLow>().map { it.t })
-        PatternKind.LOWS_AFTER_CORRECTIONS -> Triple(Start.CORRECTION, 0..240, boluses.notStacked().map { it.t })
+    val own = broughtOn(episodes, pattern.kind).map { it.start }.distinct()
+    val minutes = pattern.kind.drawn
+    val (start, usual) = when (pattern.kind) {
+        PatternKind.HIGHS_AFTER_MEALS, PatternKind.LOWS_AFTER_MEALS -> Start.MEAL_BOLUS to mealsWithout(pattern, episodes)
+        PatternKind.HIGHS_AFTER_LOWS -> Start.LOWEST to episodes.flatMap { it.happenings }.filterIsInstance<WentLow>().map { it.t }
+        PatternKind.LOWS_AFTER_CORRECTIONS -> Start.CORRECTION to boluses.notStacked().map { it.t }
     }
     return Evidence(start, minutes, glucose.bands(own, minutes), glucose.bands(usual - own.toSet(), minutes))
 }
+
+/** The minutes from the start that a pattern's chart has. */
+internal val PatternKind.drawn: IntRange
+    get() = when (this) {
+        PatternKind.HIGHS_AFTER_MEALS, PatternKind.LOWS_AFTER_MEALS -> -30..240
+        PatternKind.HIGHS_AFTER_LOWS -> 0..180
+        PatternKind.LOWS_AFTER_CORRECTIONS -> 0..240
+    }
 
 /** The meals that none of the pattern's habits came close to. */
 private fun mealsWithout(pattern: Pattern, episodes: List<Episode>): List<WallTime> {
@@ -79,15 +87,18 @@ private fun mealsWithout(pattern: Pattern, episodes: List<Episode>): List<WallTi
 /** Why something was not found that was nearly there. */
 private val NEARLY = setOf(Silence.NOT_BY_ENOUGH, Silence.EXPLAINED, Silence.EARLIER_BOLUS, Silence.ALREADY_HIGH, Silence.NO_LOW_FOLLOWED)
 
+/** The missed meals counted in [episodes], each the driver of its own. */
+internal fun missedMeals(episodes: List<Episode>) = episodes.mapNotNull { it.driver }.filter { it.cause == Cause.MISSED_MEAL }
+
 /** Highs with no bolus for a meal, from where each starts, beside the [meals] there was a bolus for. */
 private fun missedMeals(episodes: List<Episode>, glucose: Around, meals: List<WallTime>): Evidence? {
-    val missed = episodes.mapNotNull { it.driver }.filter { it.cause == Cause.MISSED_MEAL }.map { it.at }.ifEmpty { return null }
+    val missed = missedMeals(episodes).map { it.at }.ifEmpty { return null }
     val minutes = -60..300
     return Evidence(Start.MEAL, minutes, glucose.bands(missed, minutes), glucose.bands(meals, minutes), Tally(Frequency(missed.size, count(episodes, CountedOver.HIGHS)), CountedOver.HIGHS))
 }
 
 /** The [readings], in time order, around different times. */
-private class Around(private val readings: List<CgmReading>) {
+internal class Around(private val readings: List<CgmReading>) {
     /**
      * Every five of the [minutes] from each of [starts], where three or more have a reading within two and a half. Of
      * two readings the nearer counts. A start with no reading in the first ten minutes is left out.

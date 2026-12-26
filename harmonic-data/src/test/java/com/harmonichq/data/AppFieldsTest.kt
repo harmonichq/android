@@ -24,7 +24,7 @@ class AppFieldsTest {
         }
         val listed = File(saved.parentFile, "app-fields.txt").readLines().map { it.removeSuffix("~").trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
         // What holds other fields is asked for on the way to them.
-        val fields = asked.filter { one -> (asked + NOT_IN_THE_HISTORY).none { it.startsWith("$one.") || it.startsWith("$one[]") } }
+        val fields = asked.filter { one -> one != KOTLINS_ALONE && (asked + NOT_IN_THE_HISTORY).none { it.startsWith("$one.") || it.startsWith("$one[]") } }
         assertEquals((listed - NOT_IN_THE_HISTORY).joinToString("\n"), fields.joinToString("\n"))
     }
 
@@ -63,6 +63,9 @@ class AppFieldsTest {
     private companion object {
         /** What is held by a name of the data's rather than a field's: the windows, and the case files. */
         val BY_NAME = setOf("overview", "insights.cases")
+
+        /** What Python never had an answer for. */
+        const val KOTLINS_ALONE = "insights.behind"
 
         /** Fields the app reads of something the made-up history has none of. */
         val NOT_IN_THE_HISTORY = setOf(

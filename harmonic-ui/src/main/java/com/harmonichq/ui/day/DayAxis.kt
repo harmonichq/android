@@ -20,6 +20,9 @@ internal class DayAxis(day: DayAnswer) {
 
     fun at(t: LocalDateTime, stretch: Int): Long = starts[stretch] + ChronoUnit.SECONDS.between(stretches[stretch].start, t)
 
+    /** The same where the stretch is not known: of two that had [t], the last, as the analysis has it. Null where the day had no such time. */
+    fun at(t: LocalDateTime): Long? = stretches.indexOfLast { t >= it.start && t <= it.end }.takeIf { it >= 0 }?.let { at(t, it) }
+
     /**
      * Whether time ran straight on from [stretch] into the next, through one move of the clock. It does not
      * where another day came between: the clock crossed midnight, and came back by a move the other way.

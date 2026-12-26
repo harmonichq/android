@@ -1,5 +1,7 @@
 package com.harmonichq.ui.insights
 
+import java.time.LocalDateTime
+
 /**
  * The engine's answers Insights reads, in the shapes Harmonic's API serves them
  * (`ciq_autotune/api.py`), cut to the fields this screen prints. Each class names the read it
@@ -9,6 +11,7 @@ package com.harmonichq.ui.insights
  * - [findings]: `GET /api/diagnose/findings`, its `rows` and `outcome_patterns`.
  * - [analyze]: `GET /api/analyze`, its `basal` slots and `ic_blocks`.
  * - [cases]: `GET /api/diagnose/finding-case-file`, by pattern or habit key.
+ * - [behind]: what each pattern or habit counts, by its key. Only the app's own engine has it.
  * - [changes]: the watched change's `admission` and the Trial roster from `GET /api/verify/trials`.
  *
  * Every verdict here is the engine's, read as served: whether a candidate is queued, its
@@ -21,6 +24,7 @@ data class InsightsAnswers(
     val analyze: Analyze = Analyze(),
     val cases: Map<String, CaseFile> = emptyMap(),
     val changes: Changes = Changes(),
+    val behind: Map<String, Behind> = emptyMap(),
 )
 
 // --- GET /api/guidance --------------------------------------------------------
@@ -168,6 +172,20 @@ data class Traces(
 
 /** One served 5-minute bin: its median and 25–75 band. */
 data class TraceBin(val minute: Int, val median: Double, val p25: Double, val p75: Double)
+
+// --- What a pattern counts ---------------------------------------------------
+
+/** Every one of the [events] in a pattern's count, the newest first, and its [causes], the most frequent first. An event with two causes counts for both. */
+data class Behind(val events: List<PatternEvent>, val causes: List<PatternCause>)
+
+/**
+ * One time a pattern came up, at [t], by its [causes]' keys. Glucose went from [from] at the chart's start [to] its highest
+ * or lowest. [told] is when Day tells of its causes, mostly the same as [t]. [carbs] are a meal's.
+ */
+data class PatternEvent(val t: LocalDateTime, val told: LocalDateTime, val causes: List<String>, val carbs: Double? = null, val from: Double? = null, val to: Double? = null)
+
+/** One cause, how many of the events have it, and their [line], empty where they are too few. Null for the only cause: the pattern's own line is its. */
+data class PatternCause(val key: String, val title: String, val count: Int, val line: List<TraceBin>? = null)
 
 // --- The watched change and the Trial roster ---------------------------------
 

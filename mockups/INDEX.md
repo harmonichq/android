@@ -9,4 +9,4 @@
 - now · shipped, its slot and marks locked 2026-12-22 · #238, #244, #245, #252, #264, #272 · docs/design/now.md · mockups/now/lock-a.png, lock-b.png, lock-c.png, lock-d.png, slot3.png (A), slot4.png (rd1-* to rd17, gut1, dots1, slot2 and quiet2 to quiet5 are the record of the rounds, not approved)
 - tuning-rounds · locked 2026-12-23, the Tuning pages, Overnight basal (#223), Carb ratio (#224) and the Overnight correction (#225) built, weak readings (#222) not · #222, #223, #224, #225 · docs/design/tuning-rounds.md · mockups/now/rounds-lock-1-*.png to rounds-lock-6-*.png
 - tuning-by-time · shipped 2026-12-23 · #283 · docs/design/tuning-by-time.md · pictures not in the repository, they show real data
-- pattern-details · draft, not locked · #367 · docs/design/pattern-details.md · build/pictures/1-insights.png to 7-missed-meal.png, b1-insights-rows.png
+- pattern-details · shipped 2026-12-25 · #367 · docs/design/pattern-details.md · build/pictures/1-insights.png to 7-missed-meal.png, b1-insights-rows.png

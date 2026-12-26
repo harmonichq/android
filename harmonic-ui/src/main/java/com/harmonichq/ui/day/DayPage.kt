@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,16 +32,21 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -56,6 +62,7 @@ import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 import java.time.LocalDate
+import java.time.LocalDateTime
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -93,11 +100,30 @@ class DayScreen {
     internal var changing by mutableStateOf<Changing?>(null)
     /** The day a swipe stepped to: named, with [Working] for its body, while its answer is worked out. */
     internal var stepped by mutableStateOf<LocalDate?>(null)
+    /** The event that Insights opened its day on. */
+    internal var mark: EventMark? = null
+        private set
 
     /** Opens the Lows ("low") or Rises ("missed-meal") panel on the first unanswered one. */
     internal fun ask(detector: String, prompts: List<Prompt>) {
         val open = prompts.open(detector)
         if (open.isNotEmpty()) asking = Asking(detector, open)
+    }
+
+    companion object {
+        /** On the day of [mark], named from the start. */
+        fun on(mark: EventMark) = DayScreen().also {
+            it.mark = mark
+            it.picked = mark.t.toLocalDate()
+            it.stepped = it.picked
+            it.shown = it.picked
+        }
+
+        /** Keeps the event, and opens on its day again. */
+        val Saver = listSaver<DayScreen, String>(
+            save = { screen -> screen.mark?.let { listOf("${it.t}", "${it.told}") + it.causes }.orEmpty() },
+            restore = { if (it.isEmpty()) DayScreen() else on(EventMark(LocalDateTime.parse(it[0]), LocalDateTime.parse(it[1]), it.drop(2))) },
+        )
     }
 }
 
@@ -134,9 +160,11 @@ internal class Changing(val entry: CarbEntry) {
  * answered. Before any answer it shows [Working] while the engine works, and is the bare tab
  * otherwise; over older answers the title bar shows [UpdatingMark] ([DayLink.updating]). A
  * horizontal swipe on the body steps to the previous or next day with data ([DaySwipe]).
+ *
+ * Opened from Insights it has [onBack] in place of the gear, no questions, and the event it was opened on marked.
  */
 @Composable
-fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onChart: () -> Unit) {
+fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onChart: () -> Unit, onBack: (() -> Unit)? = null) {
     val state = link.state
     val wanted = screen.picked ?: state.latest
     LaunchedEffect(wanted) { wanted?.let(link::open) }
@@ -167,24 +195,25 @@ fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onChart: (
         }
     }
     Column(Modifier.fillMaxSize()) {
-        DateBar(date, open = screen.picking, onDate = { screen.picking = !screen.picking }, onSettings = onSettings, updating = link.updating)
+        DateBar(date, open = screen.picking, onDate = { screen.picking = !screen.picking }, onSettings = onSettings, updating = link.updating, onBack = onBack)
         DaySwipe(
             previous, next,
             onStep = { screen.stepped = it; screen.picked = it },
             modifier = Modifier.weight(1f),
         ) { shown, modifier ->
-            DayBody(if (shown == 0) day else state.days[if (shown < 0) previous else next], state, screen, onChart, modifier)
+            DayBody(if (shown == 0) day else state.days[if (shown < 0) previous else next], state, screen, onChart, questions = onBack == null, modifier)
         }
     }
 }
 
 /** Day's body for [day]: the chart, the questions, the Insulin card and the day's list; [Working] while it is null, still being worked out. */
 @Composable
-private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, onChart: () -> Unit, modifier: Modifier) {
+private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, onChart: () -> Unit, questions: Boolean, modifier: Modifier) {
     if (day == null) {
         Working(modifier)
         return
     }
+    val mark = screen.mark?.takeIf { it.t.toLocalDate() == day.date }
     Column(
         modifier
             .fillMaxSize()
@@ -192,15 +221,17 @@ private fun DayBody(day: DayAnswer?, state: DayState, screen: DayScreen, onChart
             .padding(horizontal = 20.dp),
     ) {
         Box(Modifier.padding(top = 4.dp)) {
-            DayChart(day, state.targetRange, Modifier.fillMaxWidth().height(278.dp))
+            DayChart(day, state.targetRange, Modifier.fillMaxWidth().height(278.dp), mark)
             IconButton(onClick = onChart, modifier = Modifier.align(Alignment.TopEnd).offset(x = 14.dp, y = (-16).dp).size(48.dp)) {
                 Icon(DayIcons.Grow, contentDescription = "Open the chart", tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
             }
         }
-        Questions(state.prompts, onOpen = { screen.ask(it, state.prompts) })
+        if (questions) Questions(state.prompts, onOpen = { screen.ask(it, state.prompts) })
         day.timeline.insulinTotals?.let { InsulinCard(it) }
         Spacer(Modifier.height(8.dp))
-        remember(day) { day.events() }.forEach { EventRow(it, onCarbs = { entry -> screen.changing = Changing(entry) }) }
+        val events = remember(day) { day.events() }
+        val marked = mark?.row(events)
+        events.forEach { EventRow(it, marked = it === marked, onCarbs = { entry -> screen.changing = Changing(entry) }) }
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -301,7 +332,7 @@ private fun DaySwipe(
     }
 }
 
-/** The date as Day's title, with its chevron; Settings' gear on the right, or [trailing] in its place. */
+/** The date as Day's title, with its chevron; Settings' gear on the right, or [trailing] in its place, or [onBack] on the left. */
 @Composable
 internal fun DateBar(
     date: LocalDate,
@@ -310,15 +341,19 @@ internal fun DateBar(
     onSettings: () -> Unit = {},
     trailing: (@Composable () -> Unit)? = null,
     updating: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
     Row(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .height(56.dp)
-            .padding(start = 20.dp, end = 4.dp),
+            .padding(start = if (onBack != null) 4.dp else 20.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.padding(end = 4.dp).size(48.dp)) {
+            Icon(HarmonicIcons.Back, contentDescription = "Back", tint = HarmonicColors.Ink)
+        }
         val title = DayText.date(date)
         Row(
             Modifier
@@ -335,7 +370,7 @@ internal fun DateBar(
             trailing()
         } else {
             if (updating) UpdatingMark()
-            IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+            if (onBack == null) IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
                 Icon(HarmonicIcons.Settings, contentDescription = "Settings", tint = HarmonicColors.Meta)
             }
         }
@@ -461,9 +496,9 @@ private fun Hatch() {
     }
 }
 
-/** One row of the day's list: the time, the glyph, what it was, the grams and the units. Carbs logged on the phone open with [onCarbs]. */
+/** One row of the day's list: the time, the glyph, what it was over its causes, the grams and the units, filled where it is [marked]. Carbs logged on the phone open with [onCarbs]. */
 @Composable
-internal fun EventRow(e: DayEvent, onCarbs: (CarbEntry) -> Unit) {
+internal fun EventRow(e: DayEvent, marked: Boolean = false, onCarbs: (CarbEntry) -> Unit) {
     val (icon, tint) = glyph(e)
     val grams = when (e) {
         is DayEvent.Meal -> e.carbs
@@ -476,21 +511,27 @@ internal fun EventRow(e: DayEvent, onCarbs: (CarbEntry) -> Unit) {
         is DayEvent.PreBolus -> e.insulin
         else -> null
     }
-    Column {
+    val quiet = if (marked) HarmonicColors.InkBody else HarmonicColors.Meta
+    Column(if (marked) Modifier.semantics { selected = true }.drawBehind { drawRoundRect(DayColors.Picked, Offset(-10.dp.toPx(), 0f), Size(size.width + 20.dp.toPx(), size.height), CornerRadius(12.dp.toPx())) } else Modifier) {
+        // A pattern's first cause is its name.
+        val under = e.causes.drop(if (e is DayEvent.Pattern) 1 else 0)
         val entry = (e as? DayEvent.Carbs)?.takeIf { it.changeable }?.entry
         Row(
-            Modifier.fillMaxWidth().then(if (entry != null) Modifier.clickable(role = Role.Button, onClickLabel = "Change") { onCarbs(entry) } else Modifier).height(48.dp),
+            Modifier.fillMaxWidth().then(if (entry != null) Modifier.clickable(role = Role.Button, onClickLabel = "Change") { onCarbs(entry) } else Modifier).heightIn(min = (48 + 16 * maxOf(0, under.size - 1)).dp).padding(vertical = if (under.isEmpty()) 0.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(DayText.time(e.t), style = HarmonicType.Secondary, modifier = Modifier.width(80.dp), maxLines = 1)
+            Text(DayText.time(e.t), style = HarmonicType.Secondary.copy(color = if (marked) HarmonicColors.Ink else HarmonicColors.Meta), modifier = Modifier.width(80.dp), maxLines = 1)
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-            Text(e.name, style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.padding(start = 10.dp).weight(1f), maxLines = 1)
-            if (grams != null) Text("${DayText.whole(grams)} g", style = HarmonicType.Secondary, modifier = Modifier.padding(end = if (entry != null) 8.dp else 16.dp))
+            Column(Modifier.padding(start = 10.dp).weight(1f)) {
+                Text(e.name, style = HarmonicType.Body.copy(fontSize = 15.sp), maxLines = 1)
+                under.forEach { Text(it, style = HarmonicType.Label.copy(lineHeight = 16.sp, color = quiet)) }
+            }
+            if (grams != null) Text("${DayText.whole(grams)} g", style = HarmonicType.Secondary.copy(color = quiet), modifier = Modifier.padding(end = if (entry != null) 8.dp else 16.dp))
             if (entry != null) Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
             if (e is DayEvent.PreBolus && e.minutes != null) Text("${e.minutes} min", style = HarmonicType.Secondary, modifier = Modifier.padding(end = 16.dp))
-            if (insulin != null) Text(units(DayText.fixed(insulin, 2), 15), style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
+            if (insulin != null) Text(units(DayText.fixed(insulin, 2), 15, quiet), style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold))
         }
-        HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
+        HorizontalDivider(thickness = 1.dp, color = if (marked) Color.Transparent else HarmonicColors.Rule)
     }
 }
 
@@ -503,8 +544,8 @@ internal fun glyph(e: DayEvent): Pair<ImageVector, Color> = when (e) {
     is DayEvent.Pattern -> DayIcons.Pattern to HarmonicColors.Ink
 }
 
-/** "1.86 U", the unit in plain grey. */
-private fun units(number: String, size: Int) = buildAnnotatedString {
+/** "1.86 U", the unit plain and in [quiet]. */
+private fun units(number: String, size: Int, quiet: Color = HarmonicColors.Meta) = buildAnnotatedString {
     append(number)
-    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = HarmonicColors.Meta, fontSize = if (size >= 22) 15.sp else size.sp)) { append(" U") }
+    withStyle(SpanStyle(fontWeight = FontWeight.Normal, color = quiet, fontSize = if (size >= 22) 15.sp else size.sp)) { append(" U") }
 }

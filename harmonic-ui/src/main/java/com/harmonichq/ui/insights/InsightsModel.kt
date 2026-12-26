@@ -74,7 +74,7 @@ sealed interface Suggestion {
 
 /**
  * A pattern, or a standalone habit drawn as one: its served count of its denominator, its
- * level against Typical's, and the trace chart. Each is null when the engine serves none.
+ * level against Typical's, the trace chart, and what is [behind] the count. Each is null when the engine serves none.
  */
 data class PatternSuggestion(
     override val subject: String,
@@ -83,7 +83,15 @@ data class PatternSuggestion(
     val count: CountSentence?,
     val impact: Impact?,
     val traces: Traces?,
-) : Suggestion
+    val behind: Behind? = null,
+) : Suggestion {
+    /** Its [traces] and its level as they are for [cause]'s events alone, or for all of them with none. A habit's card has no level, and its page does. */
+    internal fun of(cause: PatternCause?): Pair<Traces?, Impact?> {
+        val line = cause?.line ?: return traces to (impact ?: traces?.let { impact(it, tone) })
+        val own = traces?.copy(pattern = line)
+        return own to own?.let { impact(it, tone) }
+    }
+}
 
 /**
  * The pattern's Peak (highs) or Nadir (lows): the highest or lowest of its served median from
@@ -216,7 +224,7 @@ private fun pattern(a: InsightsAnswers, c: Candidate): PatternSuggestion? {
     val sentences = if (member != null) row.servedAs?.countSentences else row.countSentences
     val tone = toneOf(row)
     val traces = a.cases[key]?.traces
-    return PatternSuggestion(c.subject, outcome?.title ?: row.title, tone, sentences?.firstOrNull(), traces?.let { impact(it, tone) }, traces)
+    return PatternSuggestion(c.subject, outcome?.title ?: row.title, tone, sentences?.firstOrNull(), traces?.let { impact(it, tone) }, traces, a.behind[key])
 }
 
 /** A standalone habit: its case file's own count, drawn as a pattern is. */
@@ -225,7 +233,7 @@ private fun habit(a: InsightsAnswers, c: Candidate): PatternSuggestion? {
     val case = a.cases[key] ?: return null
     val summary = case.summary ?: return null
     val row = a.findings.rows.firstOrNull { it.id == "finding:$key" } ?: return null
-    return PatternSuggestion(c.subject, c.title, toneOf(row), CountSentence(summary.claimed, summary.denominator, summary.noun), null, case.traces)
+    return PatternSuggestion(c.subject, c.title, toneOf(row), CountSentence(summary.claimed, summary.denominator, summary.noun), null, case.traces, a.behind[key])
 }
 
 /** Each cohort's served median at its highest (highs) or lowest (lows) bin from the start on. */

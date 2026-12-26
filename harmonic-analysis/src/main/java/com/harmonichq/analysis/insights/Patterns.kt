@@ -3,6 +3,8 @@ package com.harmonichq.analysis.insights
 import com.harmonichq.analysis.carbratio.BlockRatio
 import com.harmonichq.analysis.causes.Cause
 import com.harmonichq.analysis.causes.Episode
+import com.harmonichq.analysis.causes.Happening
+import com.harmonichq.analysis.causes.Judgement
 import com.harmonichq.analysis.causes.MealEaten
 import com.harmonichq.analysis.causes.Rebounded
 import com.harmonichq.analysis.causes.WentLow
@@ -89,23 +91,39 @@ internal fun patterns(episodes: List<Episode>, habits: List<Habit>, blocks: List
 internal val BlockRatio.raises: Boolean get() = suggested!! > block.ratio!!
 
 /**
- * The meals and lows of a pattern of this [kind], by when each was, with when what brought it on was: a correction, and
- * else the same. One that has two causes is of the first. Stacked corrections have the low that they brought on, in
- * whichever episode it is.
+ * A meal or a low that a pattern counts, and [what] it is: a [MealEaten] or a [WentLow]. [start] is when what brought it
+ * on was: a correction, and else the same as [t]. [told] is when Day tells of its cause: at the rebound of a low where that was
+ * told apart, and else the same as [t]. [causes] are all of the pattern's that were found for it, in the pattern's order.
  */
-internal fun broughtOn(episodes: List<Episode>, kind: PatternKind): Map<WallTime, WallTime> {
-    val lows = episodes.flatMap { it.happenings }.filterIsInstance<WentLow>().map { it.low }
-    val found = LinkedHashMap<WallTime, WallTime>()
+class Counted internal constructor(val what: Happening, val start: WallTime, val told: WallTime, val causes: List<Cause>) {
+    val t: WallTime get() = what.t
+}
+
+/**
+ * The meals and lows that a pattern of this [kind] counts, each once: those that drove an episode with one of its
+ * causes. One that has two causes starts where the first has it. Stacked corrections have the low that they brought on,
+ * in whichever episode it is.
+ */
+internal fun broughtOn(episodes: List<Episode>, kind: PatternKind): List<Counted> {
+    val lows = episodes.flatMap { it.happenings }.filterIsInstance<WentLow>()
+    fun counted(one: Happening, judged: Judgement): Happening? = when (one) {
+        is MealEaten, is WentLow -> one
+        is Rebounded -> WentLow(one.low)
+        else -> judged.nadir?.t?.let { nadir -> lows.firstOrNull { nadir in it.start..it.end } }
+    }
+    val found = LinkedHashMap<WallTime, Triple<Happening, WallTime, WallTime>>()
     for (cause in kind.causes) for (episode in episodes) {
         if (episode.driver?.cause != cause) continue
         val at = episode.driver.happening
         val judged = episode.judgements.flatten().first { it.cause == cause && it.silence == null }
-        val brought = when (at) {
-            is MealEaten, is WentLow -> at.t
-            is Rebounded -> at.low.nadir.t
-            else -> judged.nadir!!.t.let { nadir -> lows.firstOrNull { nadir in it.start..it.end }?.nadir?.t } ?: continue
-        }
-        found.putIfAbsent(brought, if (cause == Cause.STACKED_CORRECTIONS) at.t else judged.correction?.t ?: brought)
+        val brought = counted(at, judged) ?: continue
+        val start = if (cause == Cause.STACKED_CORRECTIONS) at.t else judged.correction?.t ?: brought.t
+        found.putIfAbsent(brought.t, Triple(brought, start, if (at is Rebounded) at.t else brought.t))
     }
-    return found
+    // A cause that drove nothing is told of all the same, as Day does.
+    val causes = HashMap<WallTime, MutableSet<Cause>>()
+    for (episode in episodes) for ((one, judgements) in episode.happenings.zip(episode.judgements)) for (judged in judgements) {
+        if (judged.silence == null && judged.cause in kind.causes) counted(one, judged)?.let { causes.getOrPut(it.t, ::HashSet) += judged.cause }
+    }
+    return found.map { (t, one) -> Counted(one.first, one.second, one.third, kind.causes.filter { it in causes[t].orEmpty() }) }
 }
