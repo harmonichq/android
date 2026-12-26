@@ -63,6 +63,8 @@ class ConnectIqWatch(
     @Volatile private var retrying: Job? = null
     @Volatile private var resend: Job? = null
     @Volatile private var resending = false
+    /** What a state that did not reach the watch said to open on: the resend says it again. */
+    @Volatile private var reopen: String? = null
 
     fun start() {
         connect()
@@ -103,6 +105,17 @@ class ConnectIqWatch(
         scope.cancel()
         ready = false
         garmin.stop()
+    }
+
+    /** Opens the watch app on [what] the phone asks of him, after his yes on the watch ([WatchLink.open]). */
+    fun open(what: String) {
+        scope.launch {
+            safely("open") {
+                if (!ready) return@safely Timber.w("ConnectIqWatch: watch app not opened: Garmin Connect not ready")
+                link.open(what)
+                garmin.open(running = { scope.launch { safely("opened") { link.opened() } } })
+            }
+        }
     }
 
     private fun connect(): Unit = garmin.start(
@@ -149,9 +162,9 @@ class ConnectIqWatch(
 
     private fun awake() = clockMs() - heardMs < AWAKE_MS
 
-    private suspend fun sendState() {
+    private suspend fun sendState(open: String? = null) {
         stateMs = clockMs()
-        if (ready) return link.sendState()
+        if (ready) return link.sendState(open)
         // Garmin Connect would drop it, so a day of readings and boluses is not read for it.
         // Once ready, the state goes out ([connect]).
         Timber.w("ConnectIqWatch: state not sent: Garmin Connect not ready")
@@ -167,7 +180,12 @@ class ConnectIqWatch(
         Timber.i("ConnectIqWatch: sending ${describe(message)}")
         val again = !resending
         safely("sending ${label(message)}") {
-            garmin.send(message) { if (again) sendAgain() }
+            garmin.send(message) {
+                if (again) {
+                    (message["open"] as? String)?.let { reopen = it }
+                    sendAgain()
+                }
+            }
         }
     }
 
@@ -178,7 +196,9 @@ class ConnectIqWatch(
             delay(RESEND_MS)
             safely("resend") {
                 resending = true
-                try { sendState() } finally { resending = false }
+                val open = reopen
+                reopen = null
+                try { sendState(open) } finally { resending = false }
             }
         }
     }

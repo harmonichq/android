@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -58,6 +59,13 @@ class ConnectIqWatchTest {
             if (fails > 0) { fails--; failed(); return }
             if (throwsOnce.remove(message["type"])) throw IllegalStateException("Garmin Connect refused ${message["type"]}")
             sent += message
+        }
+        var opens = 0
+        /** The watch app is open already. */
+        var running = false
+        override fun open(running: () -> Unit) {
+            opens++
+            if (this.running) running()
         }
     }
 
@@ -112,6 +120,51 @@ class ConnectIqWatchTest {
             garmin.heard(listOf(request("quote", "q1", "carbs" to 45)))
             runCurrent()
             assertEquals(450, garmin.sent.last()["units"])
+        }
+    }
+
+    @Test fun `Open opens the watch app, which is told once what to open on`() = runTest {
+        running {
+            open(WatchLink.SUGGESTION); runCurrent()
+            assertEquals("not before Garmin Connect is ready", 0, garmin.opens)
+            readied()
+            open(WatchLink.SUGGESTION); runCurrent()
+            assertEquals(1, garmin.opens)
+            assertTrue("he has yet to say yes on the watch", garmin.sent.isEmpty())
+            garmin.heard(listOf(request("refresh", "f1"))); runCurrent()
+            assertNull("the data field asked", states().last()["open"])
+            garmin.heard(listOf(request("refresh", "r1", "posts" to false))); runCurrent()
+            assertEquals("suggestion", states().last()["open"])
+            garmin.heard(listOf(request("refresh", "r2", "posts" to false))); runCurrent()
+            assertNull(states().last()["open"])
+
+            open(WatchLink.CARBS_NEEDED); runCurrent()
+            advanceTimeBy(WatchLink.OPENING_MS)
+            garmin.heard(listOf(request("refresh", "r3", "posts" to false))); runCurrent()
+            assertNull("opened by hand, later", states().last()["open"])
+        }
+    }
+
+    @Test fun `what to open on is said again when that state did not reach the watch`() = runTest {
+        running {
+            readied()
+            open(WatchLink.SUGGESTION); runCurrent()
+            garmin.fails = 1
+            garmin.heard(listOf(request("refresh", "r1", "posts" to false))); runCurrent()
+            assertTrue("it did not go", states().isEmpty())
+            advanceTimeBy(ConnectIqWatch.RESEND_MS + 1)
+            assertEquals("suggestion", states().single()["open"])
+            garmin.heard(listOf(request("refresh", "r2", "posts" to false))); runCurrent()
+            assertNull(states().last()["open"])
+        }
+    }
+
+    @Test fun `Open with the watch app open already tells it at once`() = runTest {
+        running {
+            readied()
+            garmin.running = true
+            open(WatchLink.CARBS_NEEDED); runCurrent()
+            assertEquals("carbsNeeded", states().single()["open"])
         }
     }
 

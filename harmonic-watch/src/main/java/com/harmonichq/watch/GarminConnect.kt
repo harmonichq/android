@@ -30,6 +30,9 @@ interface GarminConnect {
      * again for the state every 5 minutes.
      */
     fun send(message: Map<String, Any>, failed: () -> Unit)
+
+    /** Asks every connected watch to open the watch app: Garmin shows a prompt there. [running] runs instead if it is open already. */
+    fun open(running: () -> Unit)
 }
 
 /**
@@ -83,7 +86,7 @@ class SdkGarminConnect(private val context: Context, toSimulator: Boolean = fals
     }
 
     override fun send(message: Map<String, Any>, failed: () -> Unit) {
-        val connected = ciq.knownDevices.orEmpty().filter { ciq.getDeviceStatus(it) == IQDevice.IQDeviceStatus.CONNECTED }
+        val connected = connected()
         if (connected.isEmpty()) {
             Timber.w("GarminConnect: ${message["type"]} ${message["id"] ?: ""} not sent: no watch connected")
             failed()
@@ -101,4 +104,17 @@ class SdkGarminConnect(private val context: Context, toSimulator: Boolean = fals
             field?.let { ciq.sendMessage(device, it, message) { _, _, _ -> } }
         }
     }
+
+    override fun open(running: () -> Unit) {
+        val connected = connected()
+        if (connected.isEmpty()) Timber.w("GarminConnect: watch app not opened: no watch connected")
+        for (device in connected) {
+            ciq.openApplication(device, app) { _, _, status ->
+                Timber.i("GarminConnect: open the watch app: $status")
+                if (status == ConnectIQ.IQOpenApplicationStatus.APP_IS_ALREADY_RUNNING) running()
+            }
+        }
+    }
+
+    private fun connected() = ciq.knownDevices.orEmpty().filter { ciq.getDeviceStatus(it) == IQDevice.IQDeviceStatus.CONNECTED }
 }

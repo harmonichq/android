@@ -72,6 +72,11 @@ object HarmonicWatch {
         if (watch != null) pump.onPumpMessage(message)
     }
 
+    /** Asks the watch to open Harmonic on [what] the phone asks of him: [WatchLink.SUGGESTION] or [WatchLink.CARBS_NEEDED]. */
+    fun open(what: String) {
+        watch?.open(what) ?: Timber.w("HarmonicWatch: not opened: the link is not running")
+    }
+
     /** Stops the link. Call it on the main thread. */
     fun stop() {
         watch?.stop()
