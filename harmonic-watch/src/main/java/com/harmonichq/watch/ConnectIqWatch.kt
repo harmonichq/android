@@ -39,6 +39,10 @@ import kotlin.coroutines.CoroutineContext
  * reached, or does not answer within [ANSWER_MS], it is tried again after
  * [RETRY_FIRST_MS], doubling up to [RETRY_MAX_MS]. While it knows no watch, it is
  * asked again every [STATE_EVERY_MS], so a watch paired later is heard.
+ *
+ * When Garmin Connect says nothing of a message for [STATUS_MS], the link is made
+ * again in the same way, and the wait goes on doubling until it does say something.
+ * Of what it said nothing of, only the state goes out again, as at every start.
  */
 class ConnectIqWatch(
     private val garmin: GarminConnect,
@@ -66,6 +70,10 @@ class ConnectIqWatch(
     @Volatile private var heardMs = Long.MIN_VALUE / 2
     @Volatile private var stateMs = 0L
     @Volatile private var retrying: Job? = null
+    /** Runs while Garmin Connect has yet to say what became of a message. */
+    private var waiting: Job? = null
+    /** Garmin Connect last said nothing of a message; cleared once it does. */
+    private var silent = false
     @Volatile private var resend: Job? = null
     @Volatile private var resending = false
     /** What a state that did not reach the watch said to open on: the resend says it again. */
@@ -128,6 +136,7 @@ class ConnectIqWatch(
         connection = null
         ready = false
         watches = 0
+        waiting?.cancel()
         garmin.stop()
     }
 
@@ -146,7 +155,7 @@ class ConnectIqWatch(
     private fun ready() {
         Timber.i("ConnectIqWatch: Garmin Connect ready")
         ready = true
-        retryMs = RETRY_FIRST_MS
+        if (!silent) retryMs = RETRY_FIRST_MS
         scope.launch {
             safely("listen") { listen() }
             // A state sent while Garmin Connect was starting was dropped.
@@ -157,6 +166,40 @@ class ConnectIqWatch(
     private fun lost(why: String) {
         ready = false
         watches = 0
+        // Its silence ends with it: once back, it starts afresh.
+        said()
+        retry(why)
+    }
+
+    /**
+     * Garmin Connect has said nothing of a message. The link stays in use until it is made again, as Garmin Connect
+     * may only be slow: a status that comes before then keeps it ([said]).
+     */
+    private fun unanswered() {
+        silent = true
+        retry("said nothing of a message for ${STATUS_MS / 1000} s")
+    }
+
+    /** Waits for word of a message, unless it does already: any status will do. The wait, if new. */
+    private fun awaitStatus(): Job? = synchronized(changing) {
+        if (waiting?.isActive == true) return null
+        scope.launch {
+            delay(STATUS_MS)
+            synchronized(changing) { if (isActive) unanswered() }
+        }.also { waiting = it }
+    }
+
+    /** Garmin Connect says what became of a message, or is lost: a reconnect for its silence is not needed. */
+    private fun said() {
+        waiting?.cancel()
+        if (!silent) return
+        silent = false
+        retrying?.cancel()
+        retrying = null
+        retryMs = RETRY_FIRST_MS
+    }
+
+    private fun retry(why: String) {
         // An error and a shutdown can both report one loss: one retry is enough.
         if (retrying?.isActive == true) return
         Timber.w("ConnectIqWatch: Garmin Connect $why; trying again in ${retryMs / 1000} s")
@@ -164,11 +207,11 @@ class ConnectIqWatch(
         retryMs = (retryMs * 2).coerceAtMost(RETRY_MAX_MS)
         retrying = scope.launch {
             delay(wait)
-            retrying = null
             safely("reconnect") {
                 synchronized(changing) {
-                    // Not after stop().
-                    if (!scope.isActive) return@launch
+                    // Not after stop(), nor once it is not needed.
+                    if (!isActive) return@launch
+                    retrying = null
                     disconnect()
                     connect()
                 }
@@ -208,11 +251,28 @@ class ConnectIqWatch(
         Timber.i("ConnectIqWatch: sending ${describe(message)}")
         val again = !resending
         safely("sending ${label(message)}") {
-            garmin.send(message) {
+            val failed = {
                 if (again) {
                     (message["open"] as? String)?.let { reopen = it }
                     sendAgain()
                 }
+            }
+            val on = connection
+            // From before the send: that call may hang as well.
+            val wait = awaitStatus()
+            val taken = try {
+                garmin.send(message) { delivered ->
+                    synchronized(changing) { if (connection === on) said() }
+                    if (!delivered) failed()
+                }
+            } catch (e: Exception) {
+                wait?.cancel()
+                throw e
+            }
+            if (!taken) {
+                // The watch has gone, and any status still to come with it.
+                synchronized(changing) { waiting?.cancel() }
+                failed()
             }
         }
     }
@@ -269,6 +329,8 @@ class ConnectIqWatch(
         const val RESEND_MS = 5_000L
         /** How long Garmin Connect has to answer before it is tried again. */
         const val ANSWER_MS = 30_000L
+        /** How long Garmin Connect has to say what became of a message: 2 s is usual. */
+        const val STATUS_MS = 30_000L
         const val RETRY_FIRST_MS = 5_000L
         const val RETRY_MAX_MS = 5 * 60_000L
     }

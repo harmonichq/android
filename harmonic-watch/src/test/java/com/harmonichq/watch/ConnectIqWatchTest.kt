@@ -59,10 +59,21 @@ class ConnectIqWatchTest {
             this.heard = heard
             return watches
         }
-        override fun send(message: Map<String, Any>, failed: () -> Unit) {
-            if (fails > 0) { fails--; failed(); return }
+        /** It takes messages and says nothing more of them, as a stuck Garmin Connect does. */
+        var silent = false
+        /** A watch is connected now. */
+        var connected = true
+        val silenced = mutableListOf<Map<String, Any>>()
+        var status: (Boolean) -> Unit = {}
+        override fun send(message: Map<String, Any>, status: (delivered: Boolean) -> Unit): Boolean {
+            this.status = status
+            if (!connected) return false
+            if (silent) { silenced += message; return true }
+            if (fails > 0) { fails--; status(false); return true }
             if (throwsOnce.remove(message["type"])) throw IllegalStateException("Garmin Connect refused ${message["type"]}")
             sent += message
+            status(true)
+            return true
         }
         var opens = 0
         /** The watch app is open already. */
@@ -425,6 +436,79 @@ class ConnectIqWatchTest {
             val listens = garmin.listens
             advanceTimeBy(ConnectIqWatch.STATE_EVERY_MS)
             assertEquals(listens + 1, garmin.listens)
+        }
+    }
+
+    @Test fun `a send Garmin Connect says nothing of has the link made again, waiting twice as long each time`() = runTest {
+        running {
+            garmin.silent = true
+            garmin.ready(); runCurrent()
+            assertEquals(1, garmin.silenced.size)
+            advanceTimeBy(ConnectIqWatch.STATUS_MS)
+            assertEquals("still time to answer", 1, garmin.starts)
+            var wait = ConnectIqWatch.RETRY_FIRST_MS
+            for (starts in 2..5) {
+                advanceTimeBy(wait - 1)
+                assertEquals(starts - 1, garmin.starts)
+                advanceTimeBy(2)
+                assertEquals(starts, garmin.starts)
+                garmin.ready(); runCurrent()
+                assertEquals("the state goes out again", starts, garmin.silenced.size)
+                advanceTimeBy(ConnectIqWatch.STATUS_MS)
+                wait *= 2
+            }
+
+            // Garmin Connect lost for real is another one when it is back: the first wait again.
+            garmin.gone("shut down")
+            advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(6, garmin.starts)
+            garmin.silent = false
+            garmin.ready(); runCurrent()
+            assertEquals(1, states().size)
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS * 2)
+            assertEquals(6, garmin.starts)
+        }
+    }
+
+    @Test fun `a status that comes late keeps the link`() = runTest {
+        running {
+            garmin.silent = true
+            garmin.ready(); runCurrent()
+            advanceTimeBy(ConnectIqWatch.STATUS_MS + 1)
+            garmin.status(false)
+            advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS - 1)
+            garmin.silent = false
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS)
+            assertEquals(1, garmin.starts)
+        }
+    }
+
+    @Test fun `with no watch connected, the link is not made again`() = runTest {
+        running {
+            garmin.silent = true
+            garmin.ready(); runCurrent()
+            // The watch goes out of reach, which drops the status of what was on its way.
+            garmin.connected = false
+            feed.changes.value = GlucoseReading(System.currentTimeMillis(), 120, Trend.FLAT)
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS)
+            assertEquals(1, garmin.starts)
+        }
+    }
+
+    @Test fun `an answer Garmin Connect says nothing of is not sent again, only the state`() = runTest {
+        running {
+            readied()
+            garmin.silent = true
+            garmin.heard(listOf(request("bolus", "b1", "units" to 250, "carbs" to 30))); runCurrent()
+            assertEquals(1, garmin.silenced.count { it["type"] == "result" })
+            assertEquals(1, pump.boluses.size)
+            advanceTimeBy(ConnectIqWatch.STATUS_MS + ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(2, garmin.starts)
+            garmin.silenced.clear()
+            garmin.ready(); runCurrent()
+            assertTrue(garmin.silenced.isNotEmpty())
+            assertTrue(garmin.silenced.all { it["type"] == "state" })
+            assertEquals("nor is the bolus", 1, pump.boluses.size)
         }
     }
 
