@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.toSize
@@ -55,9 +56,11 @@ private const val BASAL_HEADROOM = 1.15
  *
  * A day the phone's clock changed on runs in the order it was lived ([DayAxis]), so it is longer or
  * shorter than 24 hours, with a thin line where the clock moved and by how much beside it.
+ *
+ * [mark] is a moment of this day to point out: a line with its time, and a ring on the glucose line.
  */
 @Composable
-internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = Modifier) {
+internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = Modifier, mark: EventMark? = null) {
     val text = rememberTextMeasurer()
     val label = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = HarmonicColors.Meta, fontFeatureSettings = "tnum")
     val moon = rememberVectorPainter(DayIcons.Moon)
@@ -68,7 +71,7 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
     )
     val axis = DayAxis(day)
     val events = day.events()
-    val description = (listOf("Glucose, insulin and carbs, ${DayText.date(day.date)}") + axis.moves.map { DayText.clockMoved(it.second) }).joinToString(", ")
+    val description = (listOf("Glucose, insulin and carbs, ${DayText.date(day.date)}") + axis.moves.map { DayText.clockMoved(it.second) } + listOfNotNull(mark?.let { "${DayText.time(it.t)} marked" })).joinToString(", ")
     Canvas(modifier.semantics { contentDescription = description }) {
         val dp = density
         val x1 = size.width - 34 * dp
@@ -116,6 +119,8 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             runs.last().add(Offset(x(at), y(r.bg)))
             last = r
         }
+        val marked = mark?.let { one -> (one.row(events)?.takeIf { it.t == one.t }?.let { axis.at(it.t, it.stretch) } ?: axis.at(one.t))?.let(::x) }
+        if (marked != null) drawLine(HarmonicColors.Ink.copy(alpha = 0.55f), Offset(marked, y0), Offset(marked, y1 - 12 * dp), strokeWidth = 1 * dp)
         for (run in runs) {
             val path = smooth(run)
             val top = run.minOf { it.y }
@@ -127,6 +132,13 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             }
             drawPath(fill, Brush.verticalGradient(listOf(DayColors.Fill.copy(alpha = 0.34f), DayColors.Fill.copy(alpha = 0f)), startY = top, endY = y1 + 4 * dp))
             if (run.size == 1) drawCircle(HarmonicColors.InRangeLine, 1.5f * dp, run[0]) else banded(path, y(range.high), y(range.low), 3 * dp)
+        }
+
+        // The mark's ring, with no reading near it none.
+        val ring = marked?.let { at -> heightAt(at, runs, x1 * GAP_MIN * 60 / axis.length)?.let { Offset(at, it) } }
+        if (ring != null) {
+            drawCircle(HarmonicColors.Canvas, 5.5f * dp, ring)
+            drawCircle(HarmonicColors.Ink, 5.5f * dp, ring, style = Stroke(2.5f * dp))
         }
 
         // A Pattern glyph over each moment the engine counted, then the day's boluses and carbs, each at its own time.
@@ -184,6 +196,13 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             drawLine(HarmonicColors.Meta, Offset(x(at), y0), Offset(x(at), y1), strokeWidth = 1 * dp)
             taken += Rect(x(at), y0, x(at), y1)
         }
+        if (marked != null) {
+            val m = text.measure(DayText.time(mark.t), label.copy(color = HarmonicColors.Ink, fontWeight = FontWeight.Medium))
+            taken += Rect(marked, y0, marked, y1)
+            val spot = clearSpot(marked, m.size.toSize(), Rect(0f, y0, x1, y1), runs, taken, 5 * dp)
+            taken += Rect(spot, m.size.toSize())
+            drawText(m, topLeft = spot)
+        }
         for ((at, minutes) in axis.moves) {
             val m = text.measure(DayText.clockMoved(minutes), label)
             val spot = clearSpot(x(at), m.size.toSize(), Rect(0f, y0, x1, y1), runs, taken, 4 * dp)
@@ -191,6 +210,12 @@ internal fun DayChart(day: DayAnswer, range: TargetRange, modifier: Modifier = M
             drawText(m, topLeft = spot)
         }
     }
+}
+
+/** How high the line that [runs] draw is at [x], or its nearest point no more than [near] away. */
+private fun heightAt(x: Float, runs: List<List<Offset>>, near: Float): Float? {
+    for (run in runs) for ((a, b) in run.zipWithNext()) if (x >= a.x && x <= b.x) return if (b.x == a.x) a.y else a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x)
+    return runs.flatten().minByOrNull { abs(it.x - x) }?.takeIf { abs(it.x - x) <= near }?.y
 }
 
 /**

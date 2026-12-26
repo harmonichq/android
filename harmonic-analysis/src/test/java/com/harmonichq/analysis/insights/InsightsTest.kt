@@ -170,6 +170,32 @@ class InsightsTest {
     }
 
     @Test
+    fun whatIsCountedHasEachOfItsCausesAndIsAsManyAsTheCount() {
+        // Both causes were found for the first meal, and one drove its episode.
+        val both = Episode(listOf(meal(0)), listOf(listOf(Judgement(Cause.CARB_UNDERCOUNT, null), Judgement(Cause.LATE_BOLUS, null))), Driver(Cause.CARB_UNDERCOUNT, meal(0), at(0)), emptyList(), at(0), at(0), 0.0)
+        val episodes = listOf(both, episode(meal(1), Cause.LATE_BOLUS), episode(meal(2)))
+        val counted = broughtOn(episodes, PatternKind.HIGHS_AFTER_MEALS)
+        assertEquals(listOf(at(0) to listOf(Cause.CARB_UNDERCOUNT, Cause.LATE_BOLUS), at(1) to listOf(Cause.LATE_BOLUS)), counted.map { it.t to it.causes })
+        assertEquals(counted.size, told(counted = episodes).patterns.single().seen.times)
+    }
+
+    @Test
+    fun aLowOfTwoCausesIsOneAndStartsAtItsCorrection() {
+        val low = low(3)
+        val stacked = CorrectionGiven(BolusEvent(at(3, -90)))
+        val episodes = listOf(
+            episode(stacked, Cause.STACKED_CORRECTIONS, judged = Judgement(Cause.STACKED_CORRECTIONS, null, nadir = low.low.nadir)),
+            episode(low, Cause.CORRECTION_ON_BOARD, judged = Judgement(Cause.CORRECTION_ON_BOARD, null, correction = BolusEvent(at(3, -30)))),
+        )
+        val one = broughtOn(episodes, PatternKind.LOWS_AFTER_CORRECTIONS).single()
+        assertEquals(listOf(at(3), at(3, -90), at(3)), listOf(one.t, one.start, one.told))
+        assertEquals(listOf(Cause.STACKED_CORRECTIONS, Cause.CORRECTION_ON_BOARD), one.causes)
+        // Day tells of a rebound told apart where glucose was highest.
+        val apart = listOf(episode(Rebounded(low.low, CgmReading(at(3, 60), 200.0), at(3, 10), at(3, 90)), Cause.OVER_TREATED_LOW))
+        assertEquals(at(3) to at(3, 60), broughtOn(apart, PatternKind.HIGHS_AFTER_LOWS).single().let { it.t to it.told })
+    }
+
+    @Test
     fun aHabitInNoPatternAsksFrom30() {
         fun asks(severity: Double) = told((0..9).map { episode(high(it), Cause.MISSED_MEAL.takeIf { _ -> it < 5 }, severity) })
         val much = asks(2000.0)

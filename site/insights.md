@@ -41,6 +41,8 @@ Highs after treating lows says only what was recorded: a low, then a high. Logge
 
 "10 of 122 meals" is how often it happened out of the times it could have. **Pattern** is the middle glucose of those 10. **Typical** is the middle of ordinary ones, for comparison. Peak and Nadir are Pattern's highest and lowest point, and ▲ or ▼ is how far that is from Typical's.
 
+Under the chart are its causes, each with how many times it was found. A meal with two causes counts for both, so they can add up to more than the pattern. Tap one for its own line and every event behind the count, and tap an event for its day.
+
 Here the 10 meals start above the ordinary ones and stay above them for four hours. Seven of the 10 were bolused late, and three look undercounted.
 
 Swipe a pattern left to snooze it for two weeks. On Tuning, tap Snooze. It comes back sooner if it gets worse or its advice changes.

@@ -30,12 +30,17 @@ fun carbUndercount(meal: Meal, readings: List<CgmReading>, basal: List<BasalEven
     val ratio = meal.first.carbRatio?.takeIf { it > 0 } ?: return Silence.TOO_FEW_READINGS
     val units = meal.units?.takeIf { it > 0 } ?: return Silence.TOO_FEW_READINGS
     val start = GlucoseSeries(readings, STALE).nearest(meal.t) ?: return Silence.TOO_FEW_READINGS
-    val end = listOfNotNull(meal.t + 300.minutes, meals(boluses).nextAfter(meal.t)?.t).min()
-    val peak = readings.between(meal.t, end).filter { it.t > meal.t }.mapNotNull { it.bg }.maxOrNull() ?: return Silence.TOO_FEW_READINGS
+    val peak = highestAfter(meal, readings, boluses)?.bg ?: return Silence.TOO_FEW_READINGS
     if (peak < 200.0) return Silence.DID_NOT_HAPPEN
     if (explained(meal.t, readings, basal)) return Silence.EXPLAINED
     val implied = (units + (peak - start) / factor) * ratio
     return if (implied / meal.carbs >= 1.5 || implied - meal.carbs >= 30.0) null else Silence.NOT_BY_ENOUGH
+}
+
+/** The highest reading in the five hours after [meal], up to the next one. */
+internal fun highestAfter(meal: Meal, readings: List<CgmReading>, boluses: List<BolusEvent>): CgmReading? {
+    val end = listOfNotNull(meal.t + 300.minutes, meals(boluses).nextAfter(meal.t)?.t).min()
+    return readings.between(meal.t, end).filter { it.t > meal.t && it.bg != null }.maxByOrNull { it.bg!! }
 }
 
 /**
@@ -44,19 +49,29 @@ fun carbUndercount(meal: Meal, readings: List<CgmReading>, basal: List<BasalEven
  * starts. Of more than one, the first that finds this counts, and else the first.
  */
 fun mealSuspend(meal: Meal, readings: List<CgmReading>, basal: List<BasalEvent>, boluses: List<BolusEvent>): Silence? {
+    val judged = suspendsOf(meal, basal, boluses).map { nearLow(it, readings) }
+    return if (judged.isEmpty()) Silence.TOO_FEW_READINGS else if (null in judged) null else judged[0]
+}
+
+/** The lowest reading that [mealSuspend] finds a low in after [meal]. Null where it finds none. */
+internal fun lowestAfter(meal: Meal, readings: List<CgmReading>, basal: List<BasalEvent>, boluses: List<BolusEvent>): CgmReading? =
+    suspendsOf(meal, basal, boluses).filter { nearLow(it, readings) == null }.flatMap { around(it, readings) }.filter { it.bg != null }.minByOrNull { it.bg!! }
+
+private fun suspendsOf(meal: Meal, basal: List<BasalEvent>, boluses: List<BolusEvent>): List<Span> {
     val meals = meals(boluses).filter { it.completed }
-    val judged = suspends(basal).filter { suspend ->
+    return suspends(basal).filter { suspend ->
         val last = meals.getOrNull(meals.firstIndex { it.t > suspend.start } - 1)
         last != null && last.t >= suspend.start - 120.minutes && last.t == meal.t
-    }.map { nearLow(it, readings) }
-    return if (judged.isEmpty()) Silence.TOO_FEW_READINGS else if (null in judged) null else judged[0]
+    }
 }
 
 private fun nearLow(suspend: Span, readings: List<CgmReading>): Silence? = when {
     suspend.end - suspend.start <= 10.minutes -> Silence.DID_NOT_HAPPEN
-    readings.between(suspend.start, suspend.end + 45.minutes).any { it.bg != null && it.bg <= 75.0 } -> null
+    around(suspend, readings).any { it.bg != null && it.bg <= 75.0 } -> null
     else -> Silence.NO_LOW_FOLLOWED
 }
+
+private fun around(suspend: Span, readings: List<CgmReading>) = readings.between(suspend.start, suspend.end + 45.minutes)
 
 /** Whether [low] was treated with too many carbs: [silence] is why not. [rebound] is what came after it, up to the next meal. */
 data class OverTreatedLow(val silence: Silence?, val rebound: Rebound?)

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -48,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -93,6 +95,7 @@ enum class InsightsTab(val title: String) { Patterns("Patterns"), Tuning("Tuning
  *
  * Patterns has them in the engine's order, the first open. Tapping one opens it in its place and closes the one open; the
  * open card's chevron closes it. Swiping one left snoozes it, and a bar above the tab bar reads "Snoozed until" its date with Undo.
+ * The open card ends in a row for each cause, which opens the pattern's page on it by [onPattern].
  * Patterns ends with those snoozed, which calls [onSnoozed].
  *
  * Tuning has the three settings ([TuningSection]), each of which opens its page by [onSetting].
@@ -109,6 +112,7 @@ fun InsightsPage(
     onSettings: () -> Unit,
     onSetting: (Setting) -> Unit,
     onSnoozed: () -> Unit,
+    onPattern: (subject: String, cause: String?) -> Unit,
 ) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(link, lifecycle) {
@@ -156,7 +160,7 @@ fun InsightsPage(
                                 // One whose snooze was not saved is not swiped any more.
                                 key(link.unsaved[p.subject]) {
                                     SnoozeSwipe(onSnooze = { snooze(p) }) {
-                                        if (p.subject == open) PatternCard(p) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
+                                        if (p.subject == open) PatternCard(p, onCause = { onPattern(p.subject, it) }) { closed = true } else PatternRow(p) { opened = p.subject; closed = false }
                                     }
                                 }
                                 NotSaved(link, p, Modifier.padding(bottom = 12.dp))
@@ -356,45 +360,67 @@ private fun Key(color: Color, name: String, count: String? = null) {
     }
 }
 
-/** An open pattern: its count of its denominator, its level, and its chart against Typical. */
+/** An open pattern: its count of its denominator, its level, its chart against Typical, and a row for each cause, or for its events where the pattern is a habit of its own. */
 @Composable
-private fun PatternCard(p: PatternSuggestion, onClose: () -> Unit) {
+private fun PatternCard(p: PatternSuggestion, onCause: (String?) -> Unit, onClose: () -> Unit) {
+    val causes = p.behind?.causes.orEmpty()
     Card(Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = 14.dp)) {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 2.dp, bottom = if (causes.isEmpty()) 14.dp else 0.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(p.title, style = HarmonicType.PanelTitle, modifier = Modifier.weight(1f))
                 Chevron(up = true, onClick = onClose)
             }
             Row(Modifier.padding(end = 12.dp), verticalAlignment = Alignment.Bottom) {
-                p.count?.let {
-                    Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Ink)) { append("${it.count}") }
-                            append(" of ${it.denominator} ${it.noun}")
-                        },
-                        style = HarmonicType.Secondary,
-                    )
-                }
+                p.count?.let { Counted(it) }
                 Spacer(Modifier.weight(1f))
-                p.impact?.let { i ->
-                    Text(
-                        buildAnnotatedString {
-                            append("${i.label} ")
-                            withStyle(SpanStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Ink)) { append(format(i.own, 0)) }
-                        },
-                        style = HarmonicType.Secondary,
-                    )
-                }
+                p.impact?.let { Level(it) }
             }
-            p.traces?.let {
-                PatternChart(it, p.tone, Modifier.padding(top = 10.dp, end = 12.dp).fillMaxWidth().height(150.dp).semantics { contentDescription = "${p.title}, against Typical" })
-                Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    // From too few examples the engine gives no line.
-                    if (it.pattern.isNotEmpty()) Key(lineOf(p.tone), "Pattern")
-                    Key(TypicalLine, "Typical")
+            p.traces?.let { AgainstTypical(p.title, it, p.tone, Modifier.padding(top = 10.dp, end = 12.dp)) }
+            if (causes.isNotEmpty()) Spacer(Modifier.height(10.dp))
+            for (cause in causes) {
+                val habit = p.subject.startsWith("habit:")
+                HorizontalDivider(Modifier.padding(end = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
+                Row(
+                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onCause(cause.key.takeIf { causes.size > 1 }) }.heightIn(min = 48.dp).padding(end = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (habit) "Events" else cause.title, style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+                    Text("${cause.count}", style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 10.dp))
+                    Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
                 }
             }
         }
+    }
+}
+
+/** "43 of 137 meals", the count large. */
+@Composable
+internal fun Counted(count: CountSentence) = Text(
+    buildAnnotatedString {
+        withStyle(SpanStyle(fontSize = 28.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Ink)) { append("${count.count}") }
+        append(" of ${count.denominator} ${count.noun}")
+    },
+    style = HarmonicType.Secondary,
+)
+
+/** "Peak 231". */
+@Composable
+internal fun Level(i: Impact) = Text(
+    buildAnnotatedString {
+        append("${i.label} ")
+        withStyle(SpanStyle(fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Ink)) { append(format(i.own, 0)) }
+    },
+    style = HarmonicType.Secondary,
+)
+
+/** The chart of the pattern [title] against Typical, over its key, which calls its line [name]. */
+@Composable
+internal fun AgainstTypical(title: String, traces: Traces, tone: Tone, modifier: Modifier = Modifier, name: String = "Pattern", others: List<TraceBin> = emptyList()) = Column(modifier) {
+    PatternChart(traces, tone, Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription = "$title, against Typical" }, others)
+    Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        // From too few examples the engine gives no line.
+        if (traces.pattern.isNotEmpty()) Key(lineOf(tone), name)
+        Key(TypicalLine, "Typical")
     }
 }
 

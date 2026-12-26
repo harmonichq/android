@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.BackTopBar
+import com.harmonichq.ui.components.Working
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
@@ -47,12 +49,17 @@ import com.harmonichq.ui.theme.HarmonicType
 @Composable
 fun DayChartPage(link: DayLink, screen: DayScreen, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
+    // The app can be restored with the chart open, before the page under it has asked for the day.
+    LaunchedEffect(screen.shown) { screen.shown?.let(link::open) }
     val day = screen.shown?.let(link.state.days::get)
     if (day == null) {
         BackTopBar("Day", onClose)
+        if (link.updating) Working()
         return
     }
     val events = day.events()
+    val mark = screen.mark?.takeIf { it.t.toLocalDate() == day.date }
+    val marked = mark?.row(events)
     Column(Modifier.fillMaxSize()) {
         DateBar(day.date, open = null, trailing = {
             IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
@@ -60,7 +67,7 @@ fun DayChartPage(link: DayLink, screen: DayScreen, onClose: () -> Unit) {
             }
         })
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp)) {
-            DayChart(day, link.state.targetRange, Modifier.fillMaxWidth().height(376.dp))
+            DayChart(day, link.state.targetRange, Modifier.fillMaxWidth().height(376.dp), mark)
             Key(day, events)
         }
         LazyColumn(
@@ -70,7 +77,7 @@ fun DayChartPage(link: DayLink, screen: DayScreen, onClose: () -> Unit) {
                 .background(HarmonicColors.Surface, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                 .padding(start = 20.dp, end = 20.dp, top = 4.dp),
         ) {
-            items(events) { EventRow(it, onCarbs = { entry -> screen.changing = Changing(entry) }) }
+            items(events) { EventRow(it, marked = it === marked, onCarbs = { entry -> screen.changing = Changing(entry) }) }
             item { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
         }
     }

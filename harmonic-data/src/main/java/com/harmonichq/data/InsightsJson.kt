@@ -6,6 +6,7 @@ import com.harmonichq.ui.insights.ArmBin
 import com.harmonichq.ui.insights.ArmTrace
 import com.harmonichq.ui.insights.Assessed
 import com.harmonichq.ui.insights.BasalSlot
+import com.harmonichq.ui.insights.Behind
 import com.harmonichq.ui.insights.Candidate
 import com.harmonichq.ui.insights.CaseFile
 import com.harmonichq.ui.insights.CaseSummary
@@ -25,6 +26,8 @@ import com.harmonichq.ui.insights.MealRun
 import com.harmonichq.ui.insights.Night
 import com.harmonichq.ui.insights.OutcomePattern
 import com.harmonichq.ui.insights.OutcomeRow
+import com.harmonichq.ui.insights.PatternCause
+import com.harmonichq.ui.insights.PatternEvent
 import com.harmonichq.ui.insights.ServedAs
 import com.harmonichq.ui.insights.SettingMember
 import com.harmonichq.ui.insights.Span
@@ -33,6 +36,7 @@ import com.harmonichq.ui.insights.Traces
 import com.harmonichq.ui.insights.Trial
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDateTime
 
 /**
  * Insights' answers as Kotlin works them out (`insightsShown` in `harmonic-analysis`), into Insights' types. Each
@@ -60,6 +64,8 @@ internal object InsightsJson {
                 ),
                 cases = cases.keys().asSequence().associateWith { case(cases.getJSONObject(it)) },
                 changes = changes(o.getJSONObject("changes")),
+                // Not in an answer kept from before the app had it, which shows until the new one is there.
+                behind = o.optJSONObject("behind")?.let { all -> all.keys().asSequence().associateWith { behind(all.getJSONObject(it)) } }.orEmpty(),
             ),
             candidates.filter { !it.isNull("state_token") }
                 .associate { it.getString("subject") to it.getString("state_token") },
@@ -144,6 +150,15 @@ internal object InsightsJson {
             o.optJSONObject("summary")?.let { CaseSummary(it.getInt("claimed"), it.getInt("denominator"), it.getString("noun")) },
         )
     }
+
+    private fun behind(o: JSONObject) = Behind(
+        events = o.getJSONArray("events").objects().map {
+            PatternEvent(LocalDateTime.parse(it.getString("t")), LocalDateTime.parse(it.getString("told")), it.getJSONArray("causes").strings(), it.num("carbs"), it.num("from"), it.num("to"))
+        },
+        causes = o.getJSONArray("causes").objects().map {
+            PatternCause(it.getString("key"), it.getString("title"), it.getInt("count"), it.optJSONArray("line")?.objects()?.map(::traceBin))
+        },
+    )
 
     private fun traceBin(o: JSONObject) = TraceBin(o.getInt("minute"), o.getDouble("median"), o.getDouble("p25"), o.getDouble("p75"))
 
