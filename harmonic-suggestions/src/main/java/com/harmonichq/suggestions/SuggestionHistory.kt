@@ -151,7 +151,7 @@ class SuggestionHistory private constructor(
             }
             placed.sortBy { it.at }
 
-            // A bolus counts as soon as the pump's log has it. Its carbs, joined by the engine, follow with its row.
+            // A bolus counts as soon as the pump's log has it. So do its carbs: from the pump's record until the store has them. Its row can be there first without them.
             val boluses = placed.filter { it.record.kind == PumpRecord.Kind.BOLUS && it.record.amount > 0 && it.at.inWindow() }
             val inWindow = placed.filter { it.record.kind == PumpRecord.Kind.BASAL && it.at.inWindow() }
             val basal = inWindow.mapIndexed { i, b ->
@@ -167,9 +167,9 @@ class SuggestionHistory private constructor(
                 if (read.size != 1 && (read + wall.atZone(clock.zone).toInstant()).any { at -> at.inWindow() }) return cannot(CARBS_NOT_DATED)
                 read.singleOrNull()?.takeIf { at -> at.inWindow() }?.let { at -> Carbs(at, num(it[1])) }
             }
-            val carbs = boluses.mapNotNull { b -> given[b.seq]?.let { carbsWithBolus(b.at, it) } } + logged
-
-            val carbsNotStored = boluses.mapNotNull { b -> if (b.seq in given) null else carbsWithBolus(b.at, b.record.carbs, b.record.amount, b.record.requested) }
+            val carbs = boluses.mapNotNull { b ->
+                given[b.seq]?.takeIf { it[3] != null }?.let { carbsWithBolus(b.at, it) } ?: carbsWithBolus(b.at, b.record.carbs, b.record.amount, b.record.requested)
+            } + logged
 
             val pumps = latestProfile(store)?.profile ?: return cannot(NOT_READ)
             val profile = pumps.onPhoneClock(ahead)
@@ -190,7 +190,6 @@ class SuggestionHistory private constructor(
                     carbs = carbs.sortedBy { it.time },
                     profile = profile,
                     settings = settings,
-                    carbsNotStored = carbsNotStored,
                 ),
             )
         }

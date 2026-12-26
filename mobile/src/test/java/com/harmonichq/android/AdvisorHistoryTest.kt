@@ -174,8 +174,7 @@ class AdvisorHistoryTest {
         keep(item(7, 501, 64, min(-3), asked), bolus(7, 502, min(-2), 4.5f), basal(7, 499, min(-9), 1600), bolus(7, 500, min(-4), 4f))
         val read = inputs().getOrThrow()
         assertEquals(listOf(4.0, 4.5), read.boluses.map { it.units })
-        assertEquals(listOf(Carbs(min(-2), 45.0, CarbSource.WITH_BOLUS)), read.carbsNotStored)
-        assertEquals(emptyList<Carbs>(), read.carbs)
+        assertEquals(listOf(Carbs(min(-2), 45.0, CarbSource.WITH_BOLUS)), read.carbs)
     }
 
     /**

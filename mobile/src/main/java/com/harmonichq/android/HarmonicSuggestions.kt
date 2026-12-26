@@ -44,6 +44,7 @@ import com.harmonichq.suggestions.SuggestionHistory
 import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.suggestions.PumpLog
+import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.Reading
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.suggestions.Suggestions
@@ -64,6 +65,7 @@ import com.jwoglom.pumpx2.pump.messages.builders.LastBolusStatusRequestBuilder
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
@@ -87,6 +89,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -241,8 +244,8 @@ object HarmonicSuggestions {
             outside.carbWrites.drop(1).collectLatest {
                 // A reading being worked out may have read the store before this write, and would put its own figure back.
                 val besideReading = asking.isLocked
-                carbsLogged(app)
-                if (besideReading) asking.withLock { carbsLogged(app) }
+                carbsChanged(app)
+                if (besideReading) asking.withLock { carbsChanged(app) }
             }
         }
     } catch (e: Exception) {
@@ -279,7 +282,8 @@ object HarmonicSuggestions {
     /**
      * A fetch of the pump's history has stored what it brought. The pump can write that it rejected a
      * reading after an answer was worked out from it: the reading is then worked out again, whether or
-     * not it led to a suggestion, so the row and the chart do not keep it.
+     * not it led to a suggestion, so the row and the chart do not keep it. Otherwise carbs on board are:
+     * it can have brought a bolus's carbs.
      */
     fun historyStored() {
         scope?.launch {
@@ -287,7 +291,7 @@ object HarmonicSuggestions {
             runCatching {
                 // The next reading may be being worked out, for seconds: what this ends does not wait for it.
                 lock.withLock { endRejected(app) }
-                asking.withLock { if (lock.withLock { endRejected(app) }) onReading(app) }
+                asking.withLock { if (lock.withLock { endRejected(app) }) onReading(app) else carbsChanged(app) }
             }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }
         }
     }
@@ -394,11 +398,11 @@ object HarmonicSuggestions {
     }
 
     /**
-     * Carbs on board worked out again, the carb log having changed: at once, so from what the pump said
+     * Carbs on board worked out again, the carb log or the pump's history having changed: at once, so from what the pump said
      * lately and not asked for again, connected or not. Without that the next reading brings it. The forecast
      * and what stands from it are left as they were. A failure is logged, and the next logged carbs still count.
      */
-    private suspend fun carbsLogged(app: Context) = try {
+    private suspend fun carbsChanged(app: Context) = try {
         lock.withLock {
             val now = outside.now()
             val lately = now.toEpochMilli() - ForecastNow.GOOD_FOR_MS
@@ -407,12 +411,12 @@ object HarmonicSuggestions {
             if (last == LastBolus.Unknown) return@withLock
             val settings = Settings.of(app).settings
             val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrNull() ?: return@withLock
-            withContext(Dispatchers.Default) { suggestions.carbsLogged(inputs, last) }
+            withContext(Dispatchers.Default) { suggestions.carbsChanged(inputs, last) }
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Timber.e(e, "HarmonicSuggestions: carbs on board were not worked out for logged carbs")
+        Timber.e(e, "HarmonicSuggestions: carbs on board were not worked out again")
     }
 
     /** What became of the two runs, recorded and shown. */
@@ -532,7 +536,7 @@ object HarmonicSuggestions {
 
     /**
      * Asks the pump for Control-IQ's mode, its last bolus, its On board, its clock and whether a bolus
-     * is running, and gives it a few seconds to answer all five.
+     * is running, and gives it a few seconds to answer all five. Then its last bolus's record is there, too, if it can be ([fetchLastBolus]).
      */
     private suspend fun askPump(app: Context, asked: Long) {
         if (!outside.pump.connected) return
@@ -543,9 +547,32 @@ object HarmonicSuggestions {
         )
         repeat(10) {
             val answered = listOf(sleep?.second, lastBolus?.second, onBoard?.second, HarmonicData.pumpClock(app).measuredAt?.toEpochMilli(), pumpBolusing?.second)
-            if (answered.all { (it ?: 0) >= asked }) return
+            if (answered.all { (it ?: 0) >= asked }) return fetchLastBolus(app)
             delay(500)
         }
+    }
+
+    /**
+     * The pump's answer about its last bolus has no carbs: its history does, which the phone fetches every five minutes. So for one
+     * that just ended it is asked for now, and given a few seconds. Without it the insulin counts alone, which offers no more of a bolus.
+     * With the wait for the answers it stays under the 10 seconds a reading holds the phone awake.
+     */
+    private suspend fun fetchLastBolus(app: Context) {
+        val bolus = lastBolus?.first ?: return
+        val ago = Duration.between(HarmonicData.pumpClock(app).instant(bolus.pumpTimeSec), outside.now())
+        if (ago > JUST_ENDED || recorded(app, bolus)) return
+        outside.askPump(app, listOf(HistoryLogStatusRequest()))
+        repeat(6) {
+            delay(500)
+            if (recorded(app, bolus)) return
+        }
+    }
+
+    /** Whether the phone has the pump's record of [bolus] with its carbs, which come in a record of their own. */
+    private suspend fun recorded(app: Context, bolus: PumpBolus): Boolean = withContext(Dispatchers.IO) {
+        val before = LocalDateTime.of(2008, 1, 1, 0, 0).plusSeconds(bolus.pumpTimeSec) - JUST_ENDED
+        runCatching { outside.log(app).since(before).values.any { it.kind == PumpRecord.Kind.BOLUS && it.bolusId == bolus.id && it.carbs != null } }
+            .getOrDefault(true) // Asking again would not make it readable.
     }
 
     /** A bolus is running, being sent or canceled, or has no answer. */
@@ -862,6 +889,8 @@ object HarmonicSuggestions {
     private const val NOT_SENT_NOTIFICATION_ID = 5303
     /** On the intent that opens the app from Not sent. */
     private const val FROM_NOT_SENT = "from-not-sent"
+    /** A bolus that ended this long ago has been in a regular fetch of the pump's history, or will not come sooner for being asked for. */
+    private val JUST_ENDED: Duration = Duration.ofMinutes(10)
     /** A Sleep answer older than this counts as none: with no answer, a suggestion is quiet. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
 }
