@@ -49,7 +49,8 @@ class SuggestionsTest {
         started: Int? = null,
         now: Instant = this.now,
         onBoard: Double? = 2.5,
-    ) = Moment(now, boluses, carbs, sleep, connected, busy, lastBolus, inputs, preBolus, unread, started, onBoard)
+        pumpStopped: Boolean? = false,
+    ) = Moment(now, boluses, carbs, sleep, connected, busy, lastBolus, inputs, preBolus, unread, started, onBoard, pumpStopped)
 
     private fun at(m: Moment = moment()) = read(m).bolus
 
@@ -62,6 +63,37 @@ class SuggestionsTest {
         assertEquals(started.live.runId, updated.live.runId)
         assertTrue(updated.live.id != started.live.id)
         assertEquals(35, updated.live.hundredths)
+    }
+
+    /** Stopped, or not said: no bolus, over the same figures. Carbs needed and a dismissal go on (#379). */
+    @Test fun aStoppedPumpHasNoSuggestionAndGoesOnWithCarbs() {
+        for (stopped in listOf(true, null)) {
+            carbs = needed(15)
+            val live = (read().bolus as? Change.Started)!!.live
+            s.dismiss(live.id)
+            val read = read(moment(pumpStopped = stopped))
+            assertTrue(read.bolus is Change.Ended)
+            assertTrue(read.carbs is CarbsChange.Updated)
+            assertEquals(ForecastAnswer.None(ForecastAnswer.Stop.PUMP_STOPPED, figures), read.forecast)
+            assertTrue((read().bolus as Change.Started).live.dismissed)
+            units = 0.0; read(); units = 0.3
+        }
+    }
+
+    @Test fun aPumpStoppedBetweenReadingsEndsTheSuggestionAndWhatDeliverTook() {
+        read()
+        val live = s.live!!
+        assertEquals(Change.Ended(live), s.pumpStopped())
+        assertEquals(ForecastAnswer.Stop.PUMP_STOPPED, ((s.standing as Standing.Answered).forecast as ForecastAnswer.None).stop)
+        assertNull(s.take(live.id, now))
+        read()
+        val taken = s.take(s.live!!.id, now)!!
+        s.pumpStopped()
+        assertFalse("not back to deliver again", s.notSent(taken.id))
+    }
+
+    @Test fun theCompareStepWorksWithThePumpStopped() {
+        assertTrue(s.compare(moment(inputs = priced, pumpStopped = true), 30) is Comparison.Answer)
     }
 
     @Test fun itEndsWhenThereIsNothingToSuggest() {

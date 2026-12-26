@@ -119,7 +119,7 @@ on Now in `docs/design/oref0-on-now.md`.
 runs them while CommService runs.
 
 - At each new reading, whatever the switches say, the phone asks the pump for Control-IQ's mode, its last bolus,
-  its On board, its clock and whether a bolus is running, waits up to 5 seconds, then works
+  its On board, its clock, whether a bolus is running and whether insulin is stopped, waits up to 5 seconds, then works
   out whether carbs are needed (`CarbsRequired`) and the bolus (`ForecastSuggestion`). The
   pump's last bolus, moved onto the phone's clock, is added when the store's history (synced
   every 5 minutes) does not have it yet, so the bolus insulin still acting always counts it. The pump's
@@ -141,6 +141,7 @@ runs them while CommService runs.
 - There is no bolus without the pump's own On board asked for at this reading. Carbs needed does not use it (#214). There is
   neither while the forecast is not warmed up: about 7.5 hours after a gap of over three hours in the readings. When Carbs needed
   cannot be worked out, for this or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
+- While insulin is stopped on the pump no bolus is suggested, and Carbs needed goes on (#379; "A stopped pump", below).
 - Lowest on Now's chart reads No answer, and the Forecast page No answer with the cause, when the readings or the history could not be read, or
   Carbs needed or the forecast could not be worked out. Unchanged glucose, a jump and the other refusals of `ForecastSuggestion` are No bolus.
 - An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
@@ -219,6 +220,28 @@ runs them while CommService runs.
   the reason and no number. A bolus sent from the panel keeps it in `runs.jsonl` (`"what": "panel"`) under
   `harmonic`: `required`, `correction` (as shown, so it can be under zero), `uncovered` (lines without it took off all of `bolusInsulinActing`), `carbRatio`, `carbsOnBoard` and the figures an offer keeps, or `error`. Until #190 that
   was oref0's answer, under `oref0`.
+
+## A stopped pump
+
+While insulin is stopped on the pump, by him or by an alarm, the pump cannot give a bolus, so none is suggested (#379).
+
+- The pump sends its home screen when that changes and is asked for it at each reading. Its basal icon says Suspend while insulin is
+  stopped. That ends a live suggestion at once, and from then Deliver sends nothing, on the phone or the watch. If the phone has not heard
+  of the stop yet, the pump itself refuses the bolus, which comes back Not sent.
+- Suggestions come back at the first reading after insulin is back, alerting anew. One he dismissed before comes back dismissed.
+- Carbs needed, its alerts, the forecast, carbs on board and the Bolus panel go on.
+- **When the pump does not say** at a reading whether it is stopped, by no answer or a home screen with no basal icon, no bolus is suggested at that reading. A suggestion the pump may not be
+  able to give is worse than one five minutes late. The other answers a bolus needs work the same way.
+- The Forecast page reads No bolus, with the figures and no reason, as in a tuning round. Now shows nothing.
+
+**Control-IQ setting basal to zero is not a stopped pump.** The pump has a different icon for that (zero basal), and Basal-IQ's own
+suspend has another. Its log tells the two apart as well: a basal record's source is 0 (suspended) for a stop and 3 (Control-IQ) for
+Control-IQ's zero. In 18 months of Connor's history, 226 of 229 runs of source 0 began within 6 minutes of a "pumping suspended" record, and
+3 of 1,960 runs of Control-IQ's zero did. The store calls source 0 "algorithmDelivery (control-iq suspension)", which is the wrong name: those
+rows are his stops. The app reads the icon and not the log, since the log comes up to five minutes late.
+
+The icon's meanings are Tandem's own app's. One recorded pump exchange has a stopped pump showing Suspend. None recorded shows the
+icon while Control-IQ holds basal at zero.
 
 ## What Harmonic cannot see
 

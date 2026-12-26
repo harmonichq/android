@@ -40,6 +40,7 @@ import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.Standing
+import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -54,6 +55,7 @@ import com.jwoglom.pumpx2.pump.messages.request.control.RemoteCarbEntryRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
@@ -62,6 +64,8 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBRespo
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV1Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse.BasalStatusIcon
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
@@ -150,6 +154,8 @@ class HarmonicSuggestionsTest {
     }
     @Volatile private var grams = 15
     @Volatile private var roundRuns = false
+    /** What the pump's home screen says of basal; null and it does not answer. */
+    @Volatile private var basalIcon: BasalStatusIcon? = BasalStatusIcon.BASAL
     @Volatile private var lowest = 60.5
     /** Why the history could not be read, or null when it can. */
     @Volatile private var unread: String? = null
@@ -196,6 +202,7 @@ class HarmonicSuggestionsTest {
     @Volatile private var over = false
 
     private fun noBolus() = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
+    private fun homeScreen(basal: BasalStatusIcon) = HomeScreenMirrorResponse(4, 255, 200, 200, 200, basal.id(), 0, false, true)
     private fun lastBolus() = last
     private fun lastRecord(b: LastBolusStatusAbstractResponse) =
         PumpRecord(PumpRecord.Kind.BOLUS, b.timestamp, b.deliveredVolume / 1000.0, requested = b.deliveredVolume / 1000.0, carbs = recordedCarbs, bolusId = b.bolusId)
@@ -215,7 +222,8 @@ class HarmonicSuggestionsTest {
                 whilePumpAsked()
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
                 HarmonicData.pumpClockRead(app, pumpTime(), now)
-                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) }).forEach(HarmonicSuggestions::onPumpMessage)
+                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) },
+                    basalIcon?.takeIf { messages.any { it is HomeScreenMirrorRequest } }?.let(::homeScreen)).forEach(HarmonicSuggestions::onPumpMessage)
             },
             log = { PumpLog { if (recorded) mapOf(1L to lastRecord(last)) else emptyMap() } },
             inputs = { _, at, _, clock ->
@@ -340,6 +348,104 @@ class HarmonicSuggestionsTest {
         later(5); reading()
         assertNotNull(dose)
         assertTrue(toPump.none { it is InitiateBolusRequest })
+    }
+
+    @Test fun `a stopped pump ends the suggestion, and Carbs needed goes on with its alerts`() {
+        reading()
+        val live = HarmonicSuggestions.shown!!
+        basalIcon = BasalStatusIcon.SUSPEND
+        fromPump(homeScreen(BasalStatusIcon.SUSPEND)) // the pump says its home screen changed, and is asked for it
+        // The main thread has yet to take it away.
+        assertNotNull(HarmonicSuggestions.shown)
+        val tapped = CoroutineScope(Dispatchers.IO).async { HarmonicSuggestions.deliver(app, live, from = "phone") }
+        for (i in 1..100) if (!tapped.isCompleted) Thread.sleep(50) // the main thread stays as it is
+        assertTrue("not even one tapped as the pump stops", tapped.isCompleted && runBlocking { tapped.await() } == null)
+        assertNull("nor on the watch", HarmonicSuggestions.liveNow(app))
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.current == null }
+        assertNotNull(carbs)
+        grams = 0; later(5); reading()
+        assertNull(carbs)
+        grams = 15; later(5); reading()
+        assertTrue("Carbs needed alerts", alerts(carbs!!)); assertNotNull(HarmonicSuggestions.shownCarbs)
+        assertNull(dose); assertNull(HarmonicSuggestions.current)
+        assertEquals("the page offers none either", 0, (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).suggested)
+        basalIcon = BasalStatusIcon.BASAL
+        HarmonicSuggestions.onPumpMessage(homeScreen(BasalStatusIcon.BASAL))
+        look()
+        assertNull("not before the next reading", HarmonicSuggestions.current)
+        assertEquals(0, (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).suggested)
+        later(5); reading()
+        assertTrue("back at the first reading, and it alerts", alerts(dose!!))
+        assertTrue(toPump.none { it is InitiateBolusRequest })
+    }
+
+    /** As the pump's own thread hands it over. */
+    private fun fromPump(message: Message) = Thread { HarmonicSuggestions.onPumpMessage(message) }.run { start(); join() }
+
+    @Test fun `a tap that waits while the pump stops sends nothing`() {
+        reading()
+        val live = HarmonicSuggestions.shown!!
+        val reads = CountDownLatch(1); val go = CountDownLatch(1)
+        whileStoreRead = { reads.countDown(); go.await(10, TimeUnit.SECONDS) }
+        carbWrites.value++
+        until("the store being read") { reads.count == 0L }
+        val tapped = CoroutineScope(Dispatchers.IO).async { HarmonicSuggestions.deliver(app, live, from = "phone") }
+        Thread.sleep(200) // it now waits for that read
+        fromPump(homeScreen(BasalStatusIcon.SUSPEND))
+        go.countDown()
+        until("the tap answered") { tapped.isCompleted }
+        assertNull(runBlocking { tapped.await() })
+        assertTrue(toPump.none { it is InitiateBolusRequest })
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.current == null }
+    }
+
+    @Test fun `a pump that stops while the store is read suggests nothing`() {
+        whileStoreRead = { whileStoreRead = {}; fromPump(homeScreen(BasalStatusIcon.SUSPEND)); Thread.sleep(200) } // the main thread has taken it: nothing was live
+        reading()
+        assertNull(dose); assertNull(HarmonicSuggestions.current); assertNotNull(carbs)
+    }
+
+    @Test fun `a pump that stops while a reading is worked out suggests nothing`() {
+        hold = CompletableDeferred()
+        val before = workedOut.get()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("being worked out") { workedOut.get() > before }
+        HarmonicSuggestions.onPumpMessage(homeScreen(BasalStatusIcon.SUSPEND))
+        hold!!.complete(Unit)
+        until("Carbs needed up") { carbs != null }
+        drawn()
+        assertNull(dose); assertNull(HarmonicSuggestions.current)
+    }
+
+    @Test fun `basal at zero or cut by Control-IQ is not a stopped pump`() {
+        for (icon in BasalStatusIcon.entries - BasalStatusIcon.SUSPEND - BasalStatusIcon.HIDE) {
+            basalIcon = icon
+            reading()
+            assertNotNull("$icon", HarmonicSuggestions.shown)
+            later(5)
+        }
+    }
+
+    @Test fun `a pump that does not say whether it is stopped has no suggestion, and Carbs needed`() {
+        reading()
+        press(dose!!, "Dismiss")
+        until("dismissed") { HarmonicSuggestions.shown == null }
+        basalIcon = null
+        later(5)
+        val before = workedOut.get()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("given up on") { ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS); workedOut.get() > before }
+        drawn()
+        assertNull(dose); assertNull(HarmonicSuggestions.current); assertNotNull(carbs)
+        basalIcon = BasalStatusIcon.BASAL
+        later(5); reading()
+        assertNotNull("back, still dismissed", HarmonicSuggestions.current); assertNull(HarmonicSuggestions.shown)
+    }
+
+    @Test fun `a home screen with no basal icon does not say, and has no suggestion`() {
+        basalIcon = BasalStatusIcon.HIDE
+        reading()
+        assertNull(dose); assertNull(HarmonicSuggestions.current); assertNotNull(carbs)
     }
 
     /** The clocks agree to within ten seconds, so a bolus that just ended can be dated a few seconds ahead (#181). */

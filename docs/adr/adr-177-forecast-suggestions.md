@@ -24,6 +24,7 @@ Only at a reading where all of these hold:
 4. The lowest point of Harmonic's line, from 5 to 120 minutes, is at or above the low threshold.
 5. The forecast is present and its model is warmed up, the pump gave its On board when asked at this reading, and the correction factor is above zero.
 6. More than 3 minutes have passed since the newest bolus.
+7. The pump said at this reading that insulin is not stopped (#379, [`suggestions.md`](../suggestions.md), "A stopped pump").
 
 **Check 1 is Harmonic's own answer to the same reading** ("ADR 190", below): carbs are needed when it asks for 1 g or more. It is worked out first, then the rule runs. When it cannot be worked out, whether carbs are needed is not known, and there is no suggestion. Until issue #190 this read oref0's answer.
 
