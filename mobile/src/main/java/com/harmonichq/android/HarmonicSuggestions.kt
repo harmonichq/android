@@ -549,14 +549,15 @@ object HarmonicSuggestions {
 
     /**
      * The pump's answer about its last bolus has no carbs: its history does, which the phone fetches every five minutes. So for one
-     * that just ended it is asked for now, and given a few seconds. Without it the insulin counts alone, which offers less, not more.
+     * that just ended it is asked for now, and given a few seconds. Without it the insulin counts alone, which offers no more of a bolus.
+     * With the wait for the answers it stays under the 10 seconds a reading holds the phone awake.
      */
     private suspend fun fetchLastBolus(app: Context) {
         val bolus = lastBolus?.first ?: return
         val ago = Duration.between(HarmonicData.pumpClock(app).instant(bolus.pumpTimeSec), outside.now())
         if (ago > JUST_ENDED || recorded(app, bolus)) return
         outside.askPump(app, listOf(HistoryLogStatusRequest()))
-        repeat(10) {
+        repeat(6) {
             delay(500)
             if (recorded(app, bolus)) return
         }

@@ -127,7 +127,9 @@ class InputsNowTest {
         assertEquals(listOf(2.0 to null, 1.5 to 77), inputs.boluses.map { it.units to it.pumpId })
         val both = listOf(Carbs(winter.min(-60), 20.0, CarbSource.WITH_BOLUS), Carbs(winter.min(-2), 45.0, CarbSource.WITH_BOLUS, 1.5 / 4.5))
         assertEquals(both, inputs.carbs)
-        run("insert into bolus_events values (${stored + 1}, '2026-12-21 14:58:00', 1.5, 45.0, 4.5)")
+        run("insert into bolus_events values (${stored + 1}, '2026-12-21 14:58:00', 1.5, null, 4.5)")
+        assertEquals("the store read the log before the carbs were in it", both, pump.inputs(winter).getOrThrow().carbs)
+        run("update bolus_events set carbs = 45.0 where seq_num = ${stored + 1}")
         assertEquals("once, now that the store has it too", both, pump.inputs(winter).getOrThrow().carbs)
         // One canceled before it gave any insulin is no bolus: its carbs are entered again with the next.
         pump.log[stored + 2] = PumpRecord(PumpRecord.Kind.BOLUS, pump.wall(winter.min(-1)), 0.0, requested = 3.0, carbs = 30.0, bolusId = 78)

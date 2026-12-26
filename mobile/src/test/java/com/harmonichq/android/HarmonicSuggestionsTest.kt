@@ -158,6 +158,8 @@ class HarmonicSuggestionsTest {
     @Volatile private var last: LastBolusStatusAbstractResponse = LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)
     /** Whether the phone has fetched the pump's record of [last]. */
     @Volatile private var recorded = true
+    /** Its carbs, which come in a record of their own: null before that one. */
+    @Volatile private var recordedCarbs: Double? = 0.0
     /** How often the pump was asked for new history. */
     private val historyAsked = AtomicInteger()
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
@@ -195,7 +197,7 @@ class HarmonicSuggestionsTest {
     private fun noBolus() = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
     private fun lastBolus() = last
     private fun lastRecord(b: LastBolusStatusAbstractResponse) =
-        PumpRecord(PumpRecord.Kind.BOLUS, b.timestamp, b.deliveredVolume / 1000.0, requested = b.deliveredVolume / 1000.0, carbs = 0.0, bolusId = b.bolusId)
+        PumpRecord(PumpRecord.Kind.BOLUS, b.timestamp, b.deliveredVolume / 1000.0, requested = b.deliveredVolume / 1000.0, carbs = recordedCarbs, bolusId = b.bolusId)
     /** The pump's clock, which runs with the phone's across every test here. */
     private fun pumpTime() = 900_000_000L + Duration.between(FIRST, now).seconds
 
@@ -1314,6 +1316,7 @@ class HarmonicSuggestionsTest {
     /** What the store and the pump's log give once the record is fetched. */
     private fun mealFetched() {
         eaten = listOf(Carbs(now.minusSeconds(30), 45.0, CarbSource.WITH_BOLUS))
+        recordedCarbs = 45.0
         recorded = true
     }
 
@@ -1323,6 +1326,11 @@ class HarmonicSuggestionsTest {
         until("the pump asked for its history") { historyAsked.get() == 1 }
         repeat(20) { Thread.sleep(5); ShadowLooper.idleMainLooper() }
         assertEquals("not without the carbs", 0, workedOut.get())
+        recordedCarbs = null
+        recorded = true
+        ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS)
+        repeat(20) { Thread.sleep(5); ShadowLooper.idleMainLooper() }
+        assertEquals("nor with the bolus's record alone", 0, workedOut.get())
         mealFetched()
         until("worked out") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); workedOut.get() > 0 }
         drawn()
@@ -1333,6 +1341,16 @@ class HarmonicSuggestionsTest {
         later(5); reading()
         assertEquals("not asked for again", 1, historyAsked.get())
         assertTrue(toPump.none { it is InitiateBolusRequest })
+    }
+
+    @Test fun `the compare step asks for the record of a bolus that just ended`() {
+        reading()
+        mealJustEnded()
+        val asked = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, 18) }
+        until("the pump asked for its history") { historyAsked.get() == 1 }
+        mealFetched()
+        until("compared") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); asked.isCompleted }
+        assertEquals(45.0, (runBlocking { asked.await() } as Comparison.Answer).carbsOnBoard!!, 0.5)
     }
 
     @Test fun `carbs of a bolus whose record comes late are on board once it is fetched, without a reading`() {

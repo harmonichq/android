@@ -125,7 +125,7 @@ runs them while CommService runs.
   every 5 minutes) does not have it yet, so the bolus insulin still acting always counts it. The pump's
   number tells it from another bolus close by (#326); where either has no number, one within two minutes is the same bolus.
 - That answer has no carbs. So when a bolus ended in the last 10 minutes and the phone has not fetched the pump's record of it, the
-  phone asks the pump for its history and waits up to 5 seconds more. Its carbs then count with its insulin, in the forecast, Carbs needed,
+  phone asks the pump for its history and waits up to 3 seconds more. Its carbs then count with its insulin, in the forecast, Carbs needed,
   carbs on board and the compare step. If the record does not come in time, the insulin counts alone: carbs on board has the carbs
   as soon as the record is fetched, and the rest at the next reading or compare step.
 - While Control-IQ's Sleep is on, or the pump has given no Sleep answer in 15 minutes, a
