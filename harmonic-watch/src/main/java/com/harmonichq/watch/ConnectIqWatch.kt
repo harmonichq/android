@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import kotlin.coroutines.CoroutineContext
@@ -35,9 +36,9 @@ import kotlin.coroutines.CoroutineContext
  *
  * Nothing that fails here takes the app down: a failure is logged, and the next
  * message and the next send go on. When Garmin Connect stops or cannot be
- * reached, it is tried again after [RETRY_FIRST_MS], doubling up to
- * [RETRY_MAX_MS]. While it knows no watch, it is asked again every
- * [STATE_EVERY_MS], so a watch paired later is heard.
+ * reached, or does not answer within [ANSWER_MS], it is tried again after
+ * [RETRY_FIRST_MS], doubling up to [RETRY_MAX_MS]. While it knows no watch, it is
+ * asked again every [STATE_EVERY_MS], so a watch paired later is heard.
  */
 class ConnectIqWatch(
     private val garmin: GarminConnect,
@@ -55,6 +56,10 @@ class ConnectIqWatch(
     )
     private val link = WatchLink(::send, requests, quotes, glucose, pump, preBoluses, clockMs, advice)
 
+    /** Held while the connection changes: Garmin Connect answers on the main thread, and the retry runs on another. */
+    private val changing = Any()
+    /** The connection in use, or null once ended here: the SDK reports its own shutdown as a loss too. */
+    @Volatile private var connection: Any? = null
     @Volatile private var ready = false
     @Volatile private var watches = 0
     @Volatile private var retryMs = RETRY_FIRST_MS
@@ -102,9 +107,10 @@ class ConnectIqWatch(
     }
 
     fun stop() {
-        scope.cancel()
-        ready = false
-        garmin.stop()
+        synchronized(changing) {
+            scope.cancel()
+            disconnect()
+        }
     }
 
     /** Opens the watch app on [what] the phone asks of him, after his yes on the watch ([WatchLink.open]). */
@@ -118,35 +124,57 @@ class ConnectIqWatch(
         }
     }
 
-    private fun connect(): Unit = garmin.start(
-        ready = {
-            Timber.i("ConnectIqWatch: Garmin Connect ready")
-            ready = true
-            retryMs = RETRY_FIRST_MS
-            scope.launch {
-                safely("listen") { listen() }
-                // A state sent while Garmin Connect was starting was dropped.
-                safely("ready") { if (watches > 0) sendState() }
-            }
-        },
-        gone = gone@{ why ->
-            ready = false
-            watches = 0
-            // An error and a shutdown can both report one loss: one retry is enough.
-            if (retrying?.isActive == true) return@gone
-            Timber.w("ConnectIqWatch: Garmin Connect $why; trying again in ${retryMs / 1000} s")
-            val wait = retryMs
-            retryMs = (retryMs * 2).coerceAtMost(RETRY_MAX_MS)
-            retrying = scope.launch {
-                delay(wait)
-                retrying = null
-                safely("reconnect") {
-                    garmin.stop()
+    private fun disconnect() {
+        connection = null
+        ready = false
+        watches = 0
+        garmin.stop()
+    }
+
+    private fun connect() {
+        val mine = Any()
+        connection = mine
+        fun ifMine(then: () -> Unit) = synchronized(changing) { if (connection === mine) then() }
+        garmin.start(ready = { ifMine { ready() } }, gone = { why -> ifMine { lost(why) } })
+        // The SDK says nothing when Android refuses to bind it to Garmin Connect.
+        scope.launch {
+            delay(ANSWER_MS)
+            ifMine { if (!ready) lost("did not answer") }
+        }
+    }
+
+    private fun ready() {
+        Timber.i("ConnectIqWatch: Garmin Connect ready")
+        ready = true
+        retryMs = RETRY_FIRST_MS
+        scope.launch {
+            safely("listen") { listen() }
+            // A state sent while Garmin Connect was starting was dropped.
+            safely("ready") { if (watches > 0) sendState() }
+        }
+    }
+
+    private fun lost(why: String) {
+        ready = false
+        watches = 0
+        // An error and a shutdown can both report one loss: one retry is enough.
+        if (retrying?.isActive == true) return
+        Timber.w("ConnectIqWatch: Garmin Connect $why; trying again in ${retryMs / 1000} s")
+        val wait = retryMs
+        retryMs = (retryMs * 2).coerceAtMost(RETRY_MAX_MS)
+        retrying = scope.launch {
+            delay(wait)
+            retrying = null
+            safely("reconnect") {
+                synchronized(changing) {
+                    // Not after stop().
+                    if (!scope.isActive) return@launch
+                    disconnect()
                     connect()
                 }
             }
-        },
-    )
+        }
+    }
 
     private fun listen() {
         val before = watches
@@ -239,6 +267,8 @@ class ConnectIqWatch(
         /** How often the phone looks for a change in what the state shows. */
         const val CHANGES_EVERY_MS = 1_000L
         const val RESEND_MS = 5_000L
+        /** How long Garmin Connect has to answer before it is tried again. */
+        const val ANSWER_MS = 30_000L
         const val RETRY_FIRST_MS = 5_000L
         const val RETRY_MAX_MS = 5 * 60_000L
     }

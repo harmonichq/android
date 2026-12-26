@@ -49,9 +49,13 @@ class ConnectIqWatchTest {
             this.ready = ready
             this.gone = gone
         }
-        override fun stop() {}
+        /** The SDK tells the listener it shut down when Harmonic itself shut it down, too (ConnectIQ.shutdown). */
+        override fun stop() = gone("shut down")
+        /** The next listen throws, as Connect IQ's knownDevices may. */
+        var deafOnce = false
         override fun listen(heard: (List<Any?>) -> Unit): Int {
             listens++
+            if (deafOnce) { deafOnce = false; throw IllegalStateException("Garmin Connect refused") }
             this.heard = heard
             return watches
         }
@@ -390,6 +394,56 @@ class ConnectIqWatchTest {
             garmin.gone("shut down")
             advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS + 1)
             assertEquals(4, garmin.starts)
+        }
+    }
+
+    @Test fun `once Garmin Connect is back, the link stays up`() = runTest {
+        running {
+            readied()
+            garmin.gone("shut down")
+            advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(2, garmin.starts)
+            garmin.ready()
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS * 2)
+            assertEquals(2, garmin.starts)
+            garmin.sent.clear()
+            garmin.heard(listOf(request("refresh", "r1"))); runCurrent()
+            assertEquals(1, states().size)
+        }
+    }
+
+    @Test fun `a listen that fails after a reconnect is tried again within the minute`() = runTest {
+        running {
+            readied()
+            garmin.gone("shut down")
+            // Android finds it again by itself before the retry, which connects anew.
+            garmin.ready()
+            advanceTimeBy(ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(2, garmin.starts)
+            garmin.deafOnce = true
+            garmin.ready(); runCurrent()
+            val listens = garmin.listens
+            advanceTimeBy(ConnectIqWatch.STATE_EVERY_MS)
+            assertEquals(listens + 1, garmin.listens)
+        }
+    }
+
+    @Test fun `stopping the link is not Garmin Connect lost`() = runTest {
+        val lines = logged {
+            running { readied() }
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS)
+        }
+        assertTrue(lines.toString(), lines.none { "trying again" in it })
+        assertEquals(1, garmin.starts)
+    }
+
+    @Test fun `Garmin Connect that never answers is tried again`() = runTest {
+        running {
+            advanceTimeBy(ConnectIqWatch.ANSWER_MS + ConnectIqWatch.RETRY_FIRST_MS + 1)
+            assertEquals(2, garmin.starts)
+            garmin.ready()
+            advanceTimeBy(ConnectIqWatch.RETRY_MAX_MS * 2)
+            assertEquals("it answered", 2, garmin.starts)
         }
     }
 
