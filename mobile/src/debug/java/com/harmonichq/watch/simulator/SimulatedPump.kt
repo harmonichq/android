@@ -14,6 +14,7 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.BolusCalcDataSnaps
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQInfoV2Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBGRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBolusStatusV2Request
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
@@ -25,6 +26,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnap
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusV2Response
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetResponse
@@ -132,6 +134,8 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
             is LastBGRequest -> LastBGResponse(0, 0, 0)
             // Control-IQ on.
             is ControlIQInfoV2Request -> ControlIQInfoV2Response(true, 150, 1, 40, if (sleep) 1 else 0, 0, 0, 0, 0, 0, 0, 0)
+            // Basal running, as set.
+            is HomeScreenMirrorRequest -> HomeScreenMirrorResponse(4, 255, 200, 200, 200, HomeScreenMirrorResponse.BasalStatusIcon.BASAL.id(), 0, false, true)
             is ControlIQIOBRequest -> ControlIQIOBResponse(0, 0, 0, onBoardMilliunits, 1)
             else -> null
         }

@@ -38,6 +38,7 @@ The forecast and the suggestion rules live in two modules that cannot reach the 
 - **Ten minutes**: Deliver sends nothing once its reading is over ten minutes old.
 - **Still current**: if a new reading changed the amount, Deliver shows the new amount and sends nothing.
 - **Tuning tests**: no bolus is suggested while one runs.
+- **Pump stopped**: no bolus is suggested while insulin is stopped on the pump, or when the pump did not say whether it is.
 - **Sleep**: while Control-IQ's Sleep is on, suggestions show on Now and send no notification.
 
 The full list of what stops a suggestion is under [Suggestions]({{ site.baseurl }}{% link suggestions.md %}#when-nothing-is-suggested).

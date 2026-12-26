@@ -48,6 +48,8 @@ sealed interface ForecastAnswer {
     enum class Stop {
         SENSOR_ERROR, READING_AGE, GLUCOSE_UNCHANGED, GLUCOSE_JUMPED, READING_REJECTED, CARBS_ASKED,
         GLUCOSE_LOW, FORECAST_LOW, OVER_MAX_ON_BOARD, JUST_BOLUSED, TOO_SMALL,
+        /** Not [ForecastSuggestion]'s: there is an amount, and insulin is stopped on the pump, or it did not say ([Suggestions]). */
+        PUMP_STOPPED,
     }
 
     enum class Cause {

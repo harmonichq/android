@@ -63,12 +63,14 @@ import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbstractResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -93,10 +95,11 @@ import kotlin.math.roundToInt
 /**
  * Suggested boluses on the phone, for as long as CommService runs: CommService starts it, hands it
  * every pump message, and stops it. At each new Dexcom reading it asks the pump whether Control-IQ's
- * Sleep is on, for its last bolus, its On board, its clock and whether a bolus is running, then works
+ * Sleep is on, for its last bolus, its On board, its clock, whether a bolus is running and whether insulin is stopped, then works
  * Carbs needed and the bolus out from Harmonic's own forecast ([Suggestions] decides what that does). A bolus
  * starting, from any source, withdraws the live suggestion at once (issue #85), and its reading is
- * worked out again when the pump turns out to have rejected it ([historyStored], issue #177). The
+ * worked out again when the pump turns out to have rejected it ([historyStored], issue #177). Insulin
+ * stopped on the pump ends it too, and none starts until the first reading after it is back (#379). The
  * live suggestion shows on Now ([shown]) and in a notification that alerts once when it starts,
  * updates silently, and goes when it ends or is dismissed. While Control-IQ's Sleep is on it shows on
  * Now only, with no notification (so nothing reaches the watch); if Sleep ends during its run, the
@@ -139,7 +142,7 @@ object HarmonicSuggestions {
     /** The suggestion that Deliver would send now, with the time of its reading: null with none, a dismissed or old one, a bolus going out or a tuning round. */
     internal fun liveNow(app: Context): Pair<Live, Instant>? {
         val live = suggestions.live?.takeIf { !it.dismissed && suggestions.good(outside.now()) } ?: return null
-        return if (busy(app) || outside.roundRuns(app)) null else suggestions.readAt?.let { live to it }
+        return if (busy(app) || outside.roundRuns(app) || pumpStopped?.first == true) null else suggestions.readAt?.let { live to it }
     }
 
     /** Carbs needed as it is up now, with the time of its reading. */
@@ -192,6 +195,7 @@ object HarmonicSuggestions {
         lastBolus = null
         pumpBolusing = null
         onBoard = null
+        pumpStopped = null
         notifiedRun = null
         wrist = null
         Settings.forget()
@@ -208,6 +212,8 @@ object HarmonicSuggestions {
     @Volatile private var pumpBolusing: Pair<Boolean, Long>? = null
     /** The pump's own On board, in units, and when it answered. */
     @Volatile private var onBoard: Pair<Double, Long>? = null
+    /** Whether insulin is stopped on the pump, and when it answered. */
+    @Volatile private var pumpStopped: Pair<Boolean, Long>? = null
 
     /** Starts it. Call it on the main thread. Nothing it does can stop the pump service starting. */
     fun start(context: Context) = try {
@@ -255,6 +261,12 @@ object HarmonicSuggestions {
             is LastBolusStatusAbstractResponse -> lastBolus = message.takeIf { it.timestamp > 0 && it.deliveredVolume > 0 }
                 ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0, it.bolusId) } to outside.now().toEpochMilli()
             is ControlIQIOBResponse -> onBoard = InsulinUnit.from1000To1(message.pumpDisplayedIOB) to outside.now().toEpochMilli()
+            is HomeScreenMirrorResponse -> {
+                // Control-IQ's own cut to zero has other icons (docs/suggestions.md, "A stopped pump").
+                val stopped = message.basalStatusIcon == HomeScreenMirrorResponse.BasalStatusIcon.SUSPEND
+                pumpStopped = stopped to outside.now().toEpochMilli()
+                if (stopped) appContext?.let { app -> end(app) { Reading(suggestions.pumpStopped(), CarbsChange.Nothing) } }
+            }
             is CurrentBolusStatusResponse -> {
                 val running = message.status == CurrentBolusStatusResponse.CurrentBolusStatus.REQUESTING ||
                     message.status == CurrentBolusStatusResponse.CurrentBolusStatus.DELIVERING
@@ -334,7 +346,7 @@ object HarmonicSuggestions {
     ): Answer? {
         val app = context.applicationContext
         val requests = outside.requests(app) ?: return null
-        if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app) || outside.roundRuns(app)) return null
+        if (!Prefs(app).insulinDeliveryActions() || !outside.pump.connected || busy(app) || outside.roundRuns(app) || pumpStopped?.first == true) return null
         val live = lock.withLock { suggestions.take(suggestion.id, outside.now(), alsoDismissed) } ?: return null
         withContext(Dispatchers.Main) { show(app) }
         StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
@@ -387,7 +399,7 @@ object HarmonicSuggestions {
         val reading = lock.withLock {
             // The switches as they stand now: one turned off while the pump was asked has ended its run.
             val s = Settings.of(app).settings
-            withContext(Dispatchers.Default) { suggestions.read(moment.copy(boluses = s.boluses && !outside.roundRuns(app), carbs = s.carbs)) }
+            withContext(Dispatchers.Default) { suggestions.read(moment.asPumpIsNow().copy(boluses = s.boluses && !outside.roundRuns(app), carbs = s.carbs)) }
         }
         settled(app, reading)
     }
@@ -436,7 +448,7 @@ object HarmonicSuggestions {
         val s = scope
         if (s != null && outside.pump.connected && !busy(app) && !asking.isLocked && suggestions.wanted(outside.now())) {
             s.launch {
-                runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m) } } }.let { carbs(app, it) } }
+                runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m.asPumpIsNow()) } } }.let { carbs(app, it) } }
                     .onFailure { Timber.e(it, "HarmonicSuggestions: the row was not worked out") }
             }
         }
@@ -481,6 +493,7 @@ object HarmonicSuggestions {
             // One started while the pump and the store were read throws the answer away.
             bolusesStarted = startsBefore,
             onBoard = onBoardSince(asked),
+            pumpStopped = pumpStopped?.takeIf { it.second >= asked }?.first,
         ).let { m ->
             // The store is read only when its inputs would be used: a bolus or a pre-bolus stops the forecast, and not carbs on board.
             if (!m.heard || clock == null) return@let m
@@ -513,6 +526,9 @@ object HarmonicSuggestions {
         return lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams, pumpId) } }
     }
 
+    /** This moment with insulin stopped if the pump has said so since: call it holding [lock], which one stopped later waits for. */
+    private fun Moment.asPumpIsNow() = if (this@HarmonicSuggestions.pumpStopped?.first == true) copy(pumpStopped = true) else this
+
     /** The pump's own On board, as it answered since [asked]; null without an answer. */
     private fun onBoardSince(asked: Long) = onBoard?.takeIf { it.second >= asked }?.first
 
@@ -530,18 +546,18 @@ object HarmonicSuggestions {
     }
 
     /**
-     * Asks the pump for Control-IQ's mode, its last bolus, its On board, its clock and whether a bolus
-     * is running, and gives it a few seconds to answer all five. Then its last bolus's record is there, too, if it can be ([fetchLastBolus]).
+     * Asks the pump for Control-IQ's mode, its last bolus, its On board, its clock, whether a bolus
+     * is running and whether insulin is stopped, and gives it a few seconds to answer all six. Then its last bolus's record is there, too, if it can be ([fetchLastBolus]).
      */
     private suspend fun askPump(app: Context, asked: Long) {
         if (!outside.pump.connected) return
         val api = outside.pump.apiVersion
         outside.askPump(
             app,
-            listOf(ControlIQInfoRequestBuilder.create(api), LastBolusStatusRequestBuilder.create(api), ControlIQIOBRequest(), TimeSinceResetRequest(), CurrentBolusStatusRequest()),
+            listOf(ControlIQInfoRequestBuilder.create(api), LastBolusStatusRequestBuilder.create(api), ControlIQIOBRequest(), TimeSinceResetRequest(), CurrentBolusStatusRequest(), HomeScreenMirrorRequest()),
         )
         repeat(10) {
-            val answered = listOf(sleep?.second, lastBolus?.second, onBoard?.second, HarmonicData.pumpClock(app).measuredAt?.toEpochMilli(), pumpBolusing?.second)
+            val answered = listOf(sleep?.second, lastBolus?.second, onBoard?.second, HarmonicData.pumpClock(app).measuredAt?.toEpochMilli(), pumpBolusing?.second, pumpStopped?.second)
             if (answered.all { (it ?: 0) >= asked }) return fetchLastBolus(app)
             delay(500)
         }

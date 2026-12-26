@@ -32,6 +32,8 @@ data class Moment(
     val bolusesStarted: Int? = null,
     /** The pump's own On board figure, in units, asked at this reading; null when it did not answer. */
     val onBoard: Double? = null,
+    /** Insulin is stopped on the pump, asked at this reading; null when it did not answer. Unless it is false no bolus is suggested. Carbs needed goes on. */
+    val pumpStopped: Boolean? = false,
 ) {
     /** The pump has said all that [inputs] are read with: they are read only then. */
     val heard: Boolean get() = pumpConnected && lastBolus != LastBolus.Unknown && unread == null
@@ -161,7 +163,7 @@ sealed interface Change {
  * worked out, carbs are needed at the same reading, or whether they are could not be worked out.
  * Dismiss hides it until a reading has nothing to suggest; Deliver takes it, which ends it unless the bolus was [notSent]. A dismissed one stays
  * [live], for the Forecast page alone to deliver (#366). While Control-IQ's Sleep is on
- * a suggestion is quiet: shown on Now with no notification.
+ * a suggestion is quiet: shown on Now with no notification. While insulin is stopped on the pump there is none ([pumpStopped], #379).
  *
  * Carbs needed ([carbs], [read]) is a run while readings ask for carbs, with the same pauses,
  * dismissed the same way. A bolus starting does not withdraw it. Carbs logged while it is up dismiss it too ([carbsAnswered]),
@@ -339,7 +341,7 @@ class Suggestions(
         val forecast = when (needed) {
             // Whether carbs are needed is not known, so no bolus is worked out either.
             is CarbsAnswer.NoAnswer -> ForecastAnswer.NoAnswer(needed.cause, needed.error)
-            else -> workOut(counted, m.onBoard, needed is CarbsAnswer.Needed)
+            else -> workOut(counted, m.onBoard, needed is CarbsAnswer.Needed).let { if (m.pumpStopped == false) it else it.withNoBolus() }
         }
         return Standing.Answered(m.now, used, forecast, needed, m.sleep == true, rejected = !inputs.glucose.maxBy { it.time }.accepted)
     }
@@ -376,6 +378,15 @@ class Suggestions(
         lapsed = lapsed?.let { Lapsed(null, it.carbsRun, it.reading) }
         settle(null, on = false, quiet = false)
     }
+
+    /** Insulin was stopped on the pump: ends the suggestion, and the answer that stands has no bolus. Carbs needed goes on. */
+    fun pumpStopped(): Change = synchronized(this) {
+        (standing as? Standing.Answered)?.let { standing = it.copy(forecast = it.forecast.withNoBolus()) }
+        endBoluses()
+    }
+
+    /** This answer while insulin is stopped on the pump: an amount is none, and its figures stay. */
+    private fun ForecastAnswer.withNoBolus() = if (this is ForecastAnswer.Amount) ForecastAnswer.None(ForecastAnswer.Stop.PUMP_STOPPED, figures) else this
 
     /** Carbs was turned off: ends its run alone. */
     fun endCarbs(): CarbsChange = synchronized(this) {
@@ -489,9 +500,9 @@ class Suggestions(
     /** The pump turned out to have rejected the live suggestion's reading: it ends now, before the reading is worked out again. A dismissal is kept. */
     fun readingRejected(): Change = synchronized(this) { settle(null, on = false, quiet = false) }
 
-    /** An amount is a suggestion while Boluses is [on], and nothing to suggest clears a dismissal. No [forecast], or one that could not be worked out, keeps it. */
+    /** An amount is a suggestion while Boluses is [on], and nothing to suggest clears a dismissal. No [forecast], one that could not be worked out, or a stopped pump keeps it. */
     private fun settle(forecast: ForecastAnswer?, on: Boolean, quiet: Boolean, run: String? = null): Change {
-        if (forecast is ForecastAnswer.None) dismissed = false
+        if (forecast is ForecastAnswer.None && forecast.stop != ForecastAnswer.Stop.PUMP_STOPPED) dismissed = false
         val was = live
         if (!on || forecast !is ForecastAnswer.Amount) {
             live = null
