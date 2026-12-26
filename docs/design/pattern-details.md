@@ -2,7 +2,7 @@
 Status: LOCKED 2026-12-25. Connor, relayed by the coordinating session: "for insights I pick A, the rest looks great."
 Embodiment: shipped (revise). It adds two pages to Insights in [harmonic-app.md](harmonic-app.md) and [tuning.md](tuning.md), whose rules hold for everything not named here.
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark.
-Pictures: `build/pictures/`, drawn by `mockups/patterns.py`. Every value in them is made up.
+Pictures: `mockups/patterns/`, drawn by `mockups/patterns.py`. Every value in them is made up.
 
 Connor, 2026-12-25: "On the insights tab we have pattern detection with no drill-downs to actually see the patterns and link to days etc, you know what I mean? "Highs after meals" has patterns behind it right, like under-counted carbs or whatever, plus the actual events?"
 
