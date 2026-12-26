@@ -25,6 +25,7 @@ import com.harmonichq.history.BadHistory
 import com.harmonichq.history.HistoryFile
 import com.harmonichq.suggestions.Bolus
 import com.harmonichq.suggestions.CarbsAnswer
+import com.harmonichq.suggestions.CarbSource
 import com.harmonichq.suggestions.Carbs
 import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.CarbsRequired
@@ -37,6 +38,7 @@ import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.suggestions.ProfileSegment
 import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpProfile
+import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
@@ -51,6 +53,7 @@ import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.RemoteCarbEntryRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
@@ -151,7 +154,12 @@ class HarmonicSuggestionsTest {
     /** Why the history could not be read, or null when it can. */
     @Volatile private var unread: String? = null
     @Volatile private var counted = emptyList<Bolus>()
+    @Volatile private var countedCarbs = emptyList<Carbs>()
     @Volatile private var last: LastBolusStatusAbstractResponse = LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)
+    /** Whether the phone has fetched the pump's record of [last]. */
+    @Volatile private var recorded = true
+    /** How often the pump was asked for new history. */
+    private val historyAsked = AtomicInteger()
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
     @Volatile private var whileRefusing: () -> Unit = {}
@@ -176,15 +184,18 @@ class HarmonicSuggestionsTest {
                 is CurrentBolusStatusRequest -> noBolus()
                 else -> lastBolus()
             }
-            // As CommService hands every pump message to both.
-            HarmonicSuggestions.onPumpMessage(answer)
+            // As CommService hands every pump message to both. The bolus layer can still be asking after its test: the next one has its own pump.
+            if (!over) HarmonicSuggestions.onPumpMessage(answer)
             requests.onPumpMessage(answer)
         }
     }
     private val pump = FakePump()
+    @Volatile private var over = false
 
     private fun noBolus() = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
     private fun lastBolus() = last
+    private fun lastRecord(b: LastBolusStatusAbstractResponse) =
+        PumpRecord(PumpRecord.Kind.BOLUS, b.timestamp, b.deliveredVolume / 1000.0, requested = b.deliveredVolume / 1000.0, carbs = 0.0, bolusId = b.bolusId)
     /** The pump's clock, which runs with the phone's across every test here. */
     private fun pumpTime() = 900_000_000L + Duration.between(FIRST, now).seconds
 
@@ -195,14 +206,15 @@ class HarmonicSuggestionsTest {
         requests = BolusRequests.open(folder.newFolder(), pump)
         sources = HarmonicSuggestions.Sources(
             now = { now }, feed = { feed }, pump = pump, requests = { requests },
-            askPump = { _, messages ->
+            askPump = askPump@{ _, messages ->
+                if (messages.any { it is HistoryLogStatusRequest }) { historyAsked.incrementAndGet(); return@askPump }
                 pumpAsked.incrementAndGet()
                 whilePumpAsked()
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
                 HarmonicData.pumpClockRead(app, pumpTime(), now)
                 listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) }).forEach(HarmonicSuggestions::onPumpMessage)
             },
-            log = { PumpLog { emptyMap() } },
+            log = { PumpLog { if (recorded) mapOf(1L to lastRecord(last)) else emptyMap() } },
             inputs = { _, at, _, clock ->
                 val eaten = eaten // as the store has them when the read begins
                 whileStoreRead()
@@ -211,6 +223,7 @@ class HarmonicSuggestionsTest {
             },
             carbsNeeded = carbsNeeded@{ inputs ->
                 counted = inputs.boluses
+                countedCarbs = inputs.carbs
                 workedOut.incrementAndGet()
                 hold?.let { runBlocking { it.await() } }
                 if (throws) return@carbsNeeded CarbsAnswer.NoAnswer(ForecastAnswer.Cause.FAILED, IllegalStateException("made up"))
@@ -241,6 +254,7 @@ class HarmonicSuggestionsTest {
         until("the pump's answer written") { requests.current()?.outcome != Outcome.SENDING }
         requests.onPumpMessage(noBolus())
         assertNull("a bolus left in flight for the next test", requests.current())
+        over = true
         HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources())
         drawn()
         BadHistory.newProcess()
@@ -1288,6 +1302,60 @@ class HarmonicSuggestionsTest {
         until("the reading worked out") { workedOut.get() > before }
         drawn()
         until("still on board") { HarmonicSuggestions.carbsLeft == CarbsLeft(12.0, Instant.ofEpochMilli(now.toEpochMilli())) }
+    }
+
+    /** A meal of 45 g and 4.50 U ended half a minute ago, and the phone has not fetched its record. */
+    private fun mealJustEnded() {
+        history = straight(150.0, 150.0)
+        recorded = false
+        last = LastBolusStatusV2Response(1, 77, pumpTime() - 30, 4_500, 3, 0, 0, 0, 4_500)
+    }
+
+    /** What the store and the pump's log give once the record is fetched. */
+    private fun mealFetched() {
+        eaten = listOf(Carbs(now.minusSeconds(30), 45.0, CarbSource.WITH_BOLUS))
+        recorded = true
+    }
+
+    @Test fun `a bolus that just ended is counted with its carbs, its record asked for first`() {
+        mealJustEnded()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 150, Trend.FLAT)
+        until("the pump asked for its history") { historyAsked.get() == 1 }
+        repeat(20) { Thread.sleep(5); ShadowLooper.idleMainLooper() }
+        assertEquals("not without the carbs", 0, workedOut.get())
+        mealFetched()
+        until("worked out") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); workedOut.get() > 0 }
+        drawn()
+        assertEquals(listOf(4.5), counted.map { it.units })
+        assertEquals(listOf(45.0), countedCarbs.map { it.grams })
+        assertEquals(45.0, HarmonicSuggestions.carbsLeft!!.grams, 0.5)
+        assertNull("nothing goes low", carbs)
+        later(5); reading()
+        assertEquals("not asked for again", 1, historyAsked.get())
+        assertTrue(toPump.none { it is InitiateBolusRequest })
+    }
+
+    @Test fun `carbs of a bolus whose record comes late are on board once it is fetched, without a reading`() {
+        mealJustEnded()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 150, Trend.FLAT)
+        until("worked out without it") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); workedOut.get() > 0 }
+        drawn()
+        assertEquals("its insulin counts", listOf(4.5), counted.map { it.units })
+        assertEquals(0.0, HarmonicSuggestions.carbsLeft!!.grams, 0.0)
+        val answers = workedOut.get()
+        mealFetched()
+        HarmonicSuggestions.historyStored()
+        until("on board") { HarmonicSuggestions.carbsLeft!!.grams > 44 }
+        assertEquals("the forecast waits for the next reading", answers, workedOut.get())
+    }
+
+    /** Its history is fetched as at any time: asking at each reading would hold each one up. */
+    @Test fun `a bolus from a while ago that has no record holds up no reading`() {
+        reading()
+        mealJustEnded()
+        later(15); reading()
+        assertEquals(0, historyAsked.get())
+        assertEquals(listOf(4.5), counted.map { it.units })
     }
 
     @Test fun `a forecast that is not warmed up asks for no carbs`() {
