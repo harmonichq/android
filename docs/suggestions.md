@@ -69,7 +69,7 @@ UTC as the phone measured it (`PumpClock.inSequence`; `docs/adr/adr-181-advisor-
 | Boluses | the pump's bolus records with insulin above 0; `bolus_events` must agree with them | Every bolus that delivered insulin, Control-IQ's automatic corrections included. The amount is what was delivered, so a stopped bolus counts what it gave. |
 | Basal | the pump's basal records, one every five minutes; `basal_events` must agree with them | Each record (`delivery_type`: Control-IQ's `algorithmDelivery`, its suspensions, `profileDelivery`, a manual `tempDelivery`) runs at the commanded rate until the next record, 10 minutes at most. The store's `duration_mins` is not used: a move west shortens it. The forecast takes off the profile's rate recorded with it, or, where the pump recorded none (65535, #327), the rate the profile captured by then schedules for that time; with neither, nothing is suggested. A user suspension shows as rows at 0. |
 | Pump profile | `profile_settings` where `idp = active_idp` | The latest capture. `segments_json` gives each segment's start, basal rate, correction factor, carb ratio and target. The rules read the segment of a time of day on the phone's clock and the pump runs it on its own, so the segments are moved by the difference between the two. |
-| Carbs | `bolus_events.carbs` on boluses that delivered insulin, and `carb_entries.grams` | A cancelled bolus's carbs are left out: the store shows them entered again with the next bolus. Carbs logged on the watch or phone (manual and low prompts) count as entered; an unknown amount does not. They have only the phone's wall clock. Those with a bolus carry the share of it delivered (`insulin` over `requested_insulin`), for the forecast. |
+| Carbs | `bolus_events.carbs` on boluses that delivered insulin, and `carb_entries.grams` | A cancelled bolus's carbs are left out: the store shows them entered again with the next bolus. Carbs logged on the watch or phone (manual and low prompts) count as entered; an unknown amount does not. They have only the phone's wall clock. Those with a bolus carry the share of it delivered (`insulin` over `requested_insulin`), for the forecast. Until the store has a bolus, its carbs come from the pump's own records, as its insulin does. |
 | History window | the 12 hours before the moment | The forecast warms up on some 7.5 h, and carbs count for 6 h, each judged with the bolus insulin before it. |
 
 ### When the history cannot be dated
@@ -124,6 +124,10 @@ runs them while CommService runs.
   pump's last bolus, moved onto the phone's clock, is added when the store's history (synced
   every 5 minutes) does not have it yet, so the bolus insulin still acting always counts it. The pump's
   number tells it from another bolus close by (#326); where either has no number, one within two minutes is the same bolus.
+- That answer has no carbs. So when a bolus ended in the last 10 minutes and the phone has not fetched the pump's record of it, the
+  phone asks the pump for its history and waits up to 3 seconds more. Its carbs then count with its insulin, in the forecast, Carbs needed,
+  carbs on board and the compare step. If the record does not come in time, the insulin counts alone: carbs on board has the carbs
+  as soon as the record is fetched, and the rest at the next reading or compare step.
 - While Control-IQ's Sleep is on, or the pump has given no Sleep answer in 15 minutes, a
   suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
   still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
@@ -178,8 +182,8 @@ runs them while CommService runs.
   points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
 - Now's chart marks Lowest (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead), which opens the Forecast page. Carbs on
   board (`CarbsOnBoard`) stand beside the reading, worked out at each one, also while a bolus or a pre-bolus pauses the forecast (#238),
-  and again as soon as carbs are logged or taken out on the phone, connected or not, if the pump has answered in the last
-  ten minutes; otherwise at the next reading. The forecast does not count logged carbs, then or later (ADR 177).
+  and again as soon as carbs are logged or taken out on the phone, connected or not, or the pump's history is fetched, if the pump
+  has answered in the last ten minutes; otherwise at the next reading. The forecast does not count logged carbs, then or later (ADR 177).
 - The Forecast page gives the bolus suggested, or the carbs needed, with a short reason, Still needed (the insulin Lowest calls for), or for carbs
   Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
   the bolus insulin acting and the carbs on board. While that bolus or those carbs are current, dismissed or not, Deliver or Log
@@ -197,9 +201,8 @@ runs them while CommService runs.
 - The Bolus panel's compare step (#123, #190, #243) shows Harmonic's own figure beside the pump's, worked out afresh with
   the pump's On board asked for as the step opens: the carbs entered over the carb ratio in force, plus Harmonic's correction,
   (Lowest less target) over the correction factor, less the uncovered insulin: the bolus insulin acting, less carbs on board
-  over the carb ratio, never under zero (#295). With carbs on board not known, all the acting insulin comes off. Those carbs
-  include the ones the pump has recorded with a bolus and the store does not have yet, which nothing else here counts; if that
-  bolus was stopped partway, they count by the share delivered until the store has it, and in full after. A Finish always
+  over the carb ratio, never under zero (#295). With carbs on board not known, all the acting insulin comes off. The carbs of a
+  bolus stopped partway count here by the share delivered, since he may be entering the rest now; Now's carbs on board has them in full. A Finish always
   takes off what is still acting of its own pre-bolus, and only the other insulin is set against carbs on board. Still needed
   takes all the acting insulin off, whatever the carbs. The correction can be under zero; Still needed, on the card and the
   Forecast page, cannot. The total stops at 0, and the correction shown is then cut so the column adds up.

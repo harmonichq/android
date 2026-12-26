@@ -173,8 +173,9 @@ sealed interface Change {
  * comes back dismissed, and a run goes on at a reading with one missed before it. Between readings [look] asks for
  * [standing], once [wanted], and brings a Carbs needed still up into line with it.
  *
- * Carbs on board ([carbsLeft]) are worked out at each reading and look too, and when carbs are logged ([carbsLogged]), and wait for no bolus or
- * pre-bolus: they need no forecast. A bolus still being delivered is not in them until the pump reports it.
+ * Carbs on board ([carbsLeft]) are worked out at each reading and look too, when carbs are logged and when the pump's history is fetched ([carbsChanged]), and wait for no bolus or
+ * pre-bolus: they need no forecast. A bolus still being delivered is not in them until the pump reports it. The carbs of one that is over
+ * count with its insulin, unless the phone has yet to fetch the pump's record of it: until then its insulin alone counts.
  *
  * The caller asks one thing at a time, except [bolusStarted], which may come from another thread
  * while [read] works a reading out.
@@ -309,8 +310,8 @@ class Suggestions(
         return runCatching { CarbsOnBoard.of(inputs) }.getOrNull()?.let { CarbsLeft(it, newest) }
     }
 
-    /** The carb log changed between readings: works [carbsLeft] out again from [inputs], and nothing else. Carbs needed waits for the next reading. */
-    fun carbsLogged(inputs: SuggestionInputs, lastBolus: LastBolus) {
+    /** The carb log or the pump's history changed between readings: works [carbsLeft] out again from [inputs], and nothing else. Carbs needed waits for the next reading. */
+    fun carbsChanged(inputs: SuggestionInputs, lastBolus: LastBolus) {
         val left = carbsLeft(inputs, lastBolus)
         synchronized(this) {
             carbsLeft = left ?: carbsLeft
@@ -400,8 +401,9 @@ class Suggestions(
             is ForecastAnswer.None -> f.figures
             is ForecastAnswer.NoAnswer -> return (carbs as? CarbsAnswer.NoAnswer)?.let { Comparison.NoAnswer(it.cause, it.error) } ?: Comparison.NoAnswer(f.cause, f.error)
         }
-        val carbsOnBoard = if (counted.carbsNotStored.isNotEmpty()) {
-            runCatching { CarbsOnBoard.of(counted.copy(carbs = counted.carbs + counted.carbsNotStored.map { it.copy(grams = it.grams * it.deliveredShare) })) }.getOrNull()
+        // He may be entering the rest of a stopped bolus's carbs now: they use up insulin by the share delivered.
+        val carbsOnBoard = if (counted.carbs.any { it.deliveredShare < 1 }) {
+            runCatching { CarbsOnBoard.of(counted.copy(carbs = counted.carbs.map { it.copy(grams = it.grams * it.deliveredShare) })) }.getOrNull()
         } else when (carbs) {
             is CarbsAnswer.Needed -> carbs.carbsOnBoard
             is CarbsAnswer.None -> carbs.carbsOnBoard

@@ -523,7 +523,7 @@ class SuggestionsTest {
         s.look(m)
         assertBothCounted()
         s.read(moment(inputs = behind))
-        s.carbsLogged(behind, LastBolus.Delivered(second))
+        s.carbsChanged(behind, LastBolus.Delivered(second))
         assertEquals(onBoard, s.carbsLeft!!.grams, 1e-9)
     }
 
@@ -631,7 +631,7 @@ class SuggestionsTest {
             answered(20)
             val dismissed = s.carbs!!.runId
             assertTrue(how, (asksWith(5, Carbs(now, 20.0)) as CarbsChange.Updated).live.dismissed)
-            s.carbsLogged(inputs.copy(now = now.plusSeconds(400), carbs = left), LastBolus.None)
+            s.carbsChanged(inputs.copy(now = now.plusSeconds(400), carbs = left), LastBolus.None)
             assertTrue("$how, not before a reading", s.carbs!!.dismissed)
             val back = asksWith(10, *left.toTypedArray()) as CarbsChange.Started
             assertFalse(how, back.live.dismissed)
@@ -663,7 +663,7 @@ class SuggestionsTest {
     @Test fun carbsNeededWaitsForAnEntryThatHasYetToGetToTheCarbLog() {
         answered(20, stored = false)
         assertTrue((asksWith(5) as CarbsChange.Updated).live.dismissed)
-        s.carbsLogged(inputs.copy(now = now.plusSeconds(400), carbs = listOf(Carbs(now, 20.0))), LastBolus.None)
+        s.carbsChanged(inputs.copy(now = now.plusSeconds(400), carbs = listOf(Carbs(now, 20.0))), LastBolus.None)
         assertFalse((asksWith(10) as CarbsChange.Started).live.dismissed)
     }
 
@@ -850,18 +850,18 @@ class SuggestionsTest {
         assertEquals(Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING), Suggestions().compare(moment(inputs = level, onBoard = null), 18))
     }
 
-    /** With the rules themselves, two minutes after 45 g and 5.00 U: the store does not have the carbs yet, and the pump's record does. */
+    /** With the rules themselves, two minutes after 45 g and 5.00 U. */
     @Test fun aSnackMinutesAfterAMealIsNotCoveredByTheMealsInsulin() {
         val meal = Bolus(now.minusSeconds(120), 5.0)
         val level = priced.copy(glucose = (99 downTo 0).map { Glucose(now.minusSeconds(60 + it * 300L), 200.0) }, boluses = listOf(meal))
-        val m = moment(lastBolus = LastBolus.Delivered(meal), inputs = level.copy(carbsNotStored = listOf(Carbs(meal.time, 45.0, CarbSource.WITH_BOLUS))))
-        val answer = Suggestions().compare(m, 18) as Comparison.Answer
+        fun with(share: Double) = moment(lastBolus = LastBolus.Delivered(meal), inputs = level.copy(carbs = listOf(Carbs(meal.time, 45.0, CarbSource.WITH_BOLUS, share))))
+        val answer = Suggestions().compare(with(1.0), 18) as Comparison.Answer
         assertEquals("less what absorbed since", 45.0, answer.carbsOnBoard!!, 0.5)
         assertColumn(2.0 + (answer.figures.lowest - 110) / 40, (answer.figures.lowest - 110) / 40, 0.0, answer)
-        val cutShort = m.copy(inputs = level.copy(carbsNotStored = listOf(Carbs(meal.time, 45.0, CarbSource.WITH_BOLUS, 0.2))))
-        assertEquals("a fifth of it was delivered", 9.0, (Suggestions().compare(cutShort, 18) as Comparison.Answer).carbsOnBoard!!, 0.5)
-        val without = Suggestions().compare(m.copy(inputs = level), 18) as Comparison.Answer
-        assertEquals("the forecast waits for the store", without.figures, answer.figures)
+        // Stopped partway: he may be entering the rest of them now, so only the share delivered uses up insulin.
+        assertEquals("a fifth of it was delivered", 9.0, (Suggestions().compare(with(0.2), 18) as Comparison.Answer).carbsOnBoard!!, 0.5)
+        val now = Suggestions().apply { read(with(0.2)) }
+        assertEquals("Now has them in full", 45.0, now.carbsLeft!!.grams, 0.5)
     }
 
     /** The reason given is the first one's, as at a reading. */
