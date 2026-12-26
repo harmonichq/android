@@ -44,6 +44,7 @@ import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
+import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
 import com.jwoglom.controlx2.util.HistoryLogFetcher
 import com.jwoglom.pumpx2.pump.messages.Message
@@ -104,6 +105,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -169,6 +171,11 @@ class HarmonicSuggestionsTest {
     @Volatile private var recordedCarbs: Double? = 0.0
     /** How often the pump was asked for new history. */
     private val historyAsked = AtomicInteger()
+    /** The number of the pump's newest record, as it answers when asked for new history; null and it does not. */
+    @Volatile private var newestRecord: Long? = null
+    @Volatile private var whileHistoryAsked: () -> Unit = {}
+    /** Control-IQ's activity: 1 is Sleep, 2 Exercise. */
+    @Volatile private var activity = 0
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
     @Volatile private var whileRefusing: () -> Unit = {}
@@ -218,12 +225,17 @@ class HarmonicSuggestionsTest {
         sources = HarmonicSuggestions.Sources(
             now = { now }, feed = { feed }, pump = pump, requests = { requests },
             askPump = askPump@{ _, messages ->
-                if (messages.any { it is HistoryLogStatusRequest }) { historyAsked.incrementAndGet(); return@askPump }
+                if (messages.any { it is HistoryLogStatusRequest }) {
+                    historyAsked.incrementAndGet()
+                    whileHistoryAsked()
+                    newestRecord?.let { HarmonicSuggestions.onPumpMessage(HistoryLogStatusResponse(it, 1, it)) }
+                    return@askPump
+                }
                 pumpAsked.incrementAndGet()
                 whilePumpAsked()
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
                 HarmonicData.pumpClockRead(app, pumpTime(), now)
-                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, 0, 0, 0, 0, 0), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) },
+                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, activity, 0, 0, 0, 0), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) },
                     basalIcon?.takeIf { messages.any { it is HomeScreenMirrorRequest } }?.let(::homeScreen)).forEach(HarmonicSuggestions::onPumpMessage)
             },
             log = { PumpLog { if (recorded) mapOf(1L to lastRecord(last)) else emptyMap() } },
@@ -1785,7 +1797,145 @@ class HarmonicSuggestionsTest {
         assertNull(HarmonicSuggestions.shown)
     }
 
+    // Basal missed while the pump was stopped (#378), from the pump's records as the phone keeps them.
+
+    /** The connected pump's records: basal every five minutes for five hours, but for a stop he made from [from] to 3 minutes ago. The phone lacks the last [unfetched]. */
+    private fun stoppedByHim(from: Long = 48, unfetched: Int = 0) {
+        history = { newest -> (99L downTo 0L).map { Glucose(newest - Duration.ofMinutes(it * 5), 125.0 + it % 2) } }
+        onBoard = 0
+        // The phone has asked the pump its time all along.
+        val at = now
+        for (ago in 330L downTo 0L step 10) (at - Duration.ofMinutes(ago)).let { HarmonicData.pumpClockRead(app, 900_000_000L + Duration.between(FIRST, it).seconds, it) }
+        val events = (301L downTo 1L step 5).filter { it > from || it < 3 }.map { it to 279 } + (from to 11) + (3L to 12)
+        records = events.sortedByDescending { it.first }.mapIndexed { i, (ago, type) ->
+            val seq = SEQ.addAndGet(1)
+            val pumpTime = pumpTime() - ago * 60
+            HistoryLogItem(seq, Prefs(app).currentPumpSid(), type, ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN).putShort(type.toShort()).putInt(pumpTime.toInt()).putInt(seq.toInt()).array(), pumpTime, LocalDateTime.now(), LocalDateTime.now())
+        }
+        newestRecord = records.last().seqId
+        fetch(records.dropLast(unfetched))
+    }
+    private var records = emptyList<HistoryLogItem>()
+    private fun fetch(items: List<HistoryLogItem>) = runBlocking(Dispatchers.IO) { items.forEach { HistoryLogDatabase.getDatabase(app).historyLogDao().insert(it) } }
+
+    /** A reading that may wait for the pump's newest records. */
+    private fun slowReading() {
+        val before = workedOut.get()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 125, Trend.FLAT)
+        until("worked out") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); workedOut.get() > before }
+        drawn()
+    }
+
+    @Test fun `basal missed in a stop he made is made up in the one suggestion, and kept in its record`() {
+        stoppedByHim()
+        slowReading()
+        // 45 minutes at 0.85 U/h is 0.64 U, on the 0.39 U the forecast calls for. Half, held to 30 minutes of basal, is 0.40 U.
+        val s = HarmonicSuggestions.shown!!
+        assertEquals(40, s.hundredths)
+        assertEquals(1.03, s.stillNeeded!! / 100.0, 0.03)
+        assertEquals("Suggested 0.40 U", dose!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString())
+        assertEquals("Lowest ${s.lowest} · Still needed 1.${"%02d".format(s.stillNeeded!! - 100)} U", text(dose!!))
+        assertEquals(64, HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+        val line = lines().single()
+        assertEquals(0.6375, line.getDouble("missedBasal"), 1e-3)
+        assertEquals(listOf(40, 15), listOf("hundredths", "withoutMissedBasal").map(line::getInt))
+        assertEquals("nothing is sent but by his tap", 0, toPump.filterIsInstance<InitiateBolusRequest>().size)
+    }
+
+    @Test fun `once a bolus has come, missed basal is not offered again, after a restart either`() {
+        stoppedByHim()
+        slowReading()
+        press(dose!!, "Deliver")
+        until("sent") { toPump.any { it is InitiateBolusRequest } && requests.current()?.outcome == Outcome.SENT }
+        requests.onPumpMessage(noBolus())
+        // It delivered the 0.40 U.
+        last = LastBolusStatusV2Response(1, 78, pumpTime() + 60, 400, 3, 0, 0, 0, 400)
+        later(5); slowReading()
+        assertNull(HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+        HarmonicSuggestions.useForTesting(sources)
+        switches(true)
+        HarmonicSuggestions.start(app)
+        slowReading()
+        assertNull(HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+    }
+
+    @Test fun `one not sent leaves missed basal for the next reading`() {
+        stoppedByHim()
+        slowReading()
+        refuses = true
+        press(dose!!, "Deliver")
+        until("refused") { requests.current() == null && toPump.any { it is InitiateBolusRequest } }
+        later(5); slowReading()
+        assertEquals(64, HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+    }
+
+    @Test fun `the end of the stop is asked for, and waited for`() {
+        stoppedByHim(unfetched = 2)
+        whileHistoryAsked = { fetch(records.takeLast(2)) }
+        slowReading()
+        assertEquals(1, historyAsked.get())
+        assertEquals(64, HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+    }
+
+    /** The pump sends its newest records first. */
+    @Test fun `a fetch that has brought the newest record alone is waited for`() {
+        stoppedByHim(unfetched = 2)
+        whileHistoryAsked = { fetch(records.takeLast(1)) }
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 125, Trend.FLAT)
+        until("the pump asked for its history") { historyAsked.get() == 1 }
+        repeat(2) {
+            repeat(20) { Thread.sleep(5); ShadowLooper.idleMainLooper() }
+            ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS)
+        }
+        assertEquals(0, workedOut.get())
+        fetch(records)
+        until("worked out") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); workedOut.get() > 0 }
+        drawn()
+        assertEquals(64, HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+    }
+
+    @Test fun `while the phone lacks a record nothing is made up, and the suggestion comes as ever`() {
+        stoppedByHim(unfetched = 1)
+        slowReading()
+        assertNull(HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+        assertEquals(15, HarmonicSuggestions.shown!!.hundredths)
+        assertFalse(lines().single().has("missedBasal"))
+        fetch(records)
+        later(5); slowReading()
+        assertEquals(64, HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+    }
+
+    @Test fun `with Exercise on nothing is made up`() {
+        stoppedByHim()
+        activity = 2
+        slowReading()
+        assertNull(HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+        assertEquals(15, HarmonicSuggestions.shown!!.hundredths)
+    }
+
+    @Test fun `in Sleep it is on Now with no notification`() {
+        stoppedByHim()
+        activity = 1
+        slowReading()
+        assertEquals(40, HarmonicSuggestions.shown!!.hundredths)
+        assertNull(dose)
+    }
+
+    @Test fun `stops that cannot be read leave the suggestion as ever`() {
+        HarmonicSuggestions.useForTesting(HarmonicSuggestions.Sources(
+            now = sources.now, feed = sources.feed, pump = pump, askPump = sources.askPump, requests = sources.requests, log = sources.log, inputs = sources.inputs,
+            stops = { _, _, _ -> error("made up") }, carbsNeeded = sources.carbsNeeded, workOut = sources.workOut, roundRuns = sources.roundRuns, carbWrites = carbWrites,
+        ))
+        switches(true)
+        HarmonicSuggestions.start(app)
+        stoppedByHim()
+        slowReading()
+        assertEquals(15, HarmonicSuggestions.shown!!.hundredths)
+    }
+
     private companion object {
+        /** No two tests' records share a number: the process keeps what it parsed by pump and number. */
+        val SEQ = java.util.concurrent.atomic.AtomicLong(1_000_000)
         val FIRST: Instant = Instant.now()
     }
 }

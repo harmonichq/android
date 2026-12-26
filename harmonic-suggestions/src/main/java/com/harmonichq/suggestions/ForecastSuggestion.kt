@@ -14,7 +14,7 @@ sealed interface ForecastAnswer {
     data class Figures(
         /** The lowest point of [line], in mg/dL. */
         val lowest: Double,
-        /** The insulin [lowest] calls for less [bolusInsulinActing], in units: under zero when more is acting than that. */
+        /** The insulin [lowest] calls for less [bolusInsulinActing], plus [missedBasal], in units: under zero when more is acting than that. */
         val needed: Double,
         /** In units. */
         val bolusInsulinActing: Double,
@@ -30,13 +30,15 @@ sealed interface ForecastAnswer {
         val atMaxOnBoard: Boolean,
         /** The newest bolus was 3 minutes ago or less. */
         val bolusWait: Boolean,
+        /** The part of [needed] that is basal missed while the wearer had the pump stopped, in units ([MissedBasal]). */
+        val missedBasal: Double = 0.0,
     ) {
         /** Still needed: [needed], never under zero. */
         val stillNeeded get() = max(0.0, needed)
     }
 
-    /** A bolus to suggest, of [hundredths] of a unit. */
-    data class Amount(val hundredths: Int, val figures: Figures) : ForecastAnswer
+    /** A bolus to suggest, of [hundredths] of a unit: [withoutMissedBasal] had none been missed. */
+    data class Amount(val hundredths: Int, val figures: Figures, val withoutMissedBasal: Int = hundredths) : ForecastAnswer
 
     /** Worked out, and there is nothing to suggest: [stop] is the first condition that says so. [figures] is null only when the lowest is not a number. */
     data class None(val stop: Stop, val figures: Figures?) : ForecastAnswer
@@ -85,6 +87,8 @@ sealed interface ForecastAnswer {
  *
  * One check is not oref0's at all: at a reading that asks for carbs there is no bolus, whatever the
  * forecast says, since insulin and carbs are never offered together.
+ *
+ * Nor is [MissedBasal], which adds basal missed while he had the pump stopped to what is needed (#378).
  */
 object ForecastSuggestion {
     /**
@@ -109,14 +113,20 @@ object ForecastSuggestion {
         val maxOnBoard = inputs.settings.maxOnBoard
         val lowest = basis.line.min()
         val acting = inputs.boluses.sumOf { acting(it, inputs.now) }
-        val needed = (lowest - target) / correctionFactor - acting
-        // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
-        val capped = round(min(needed, maxOnBoard - onBoard), 1000)
-        val amount = min(capped / 2, largest(scheduled.basalRate, inputs.settings.largestMinutes))
-        val hundredths = floor(amount * 20).toInt() * 5
+        val missedBasal = if (carbsAsked) 0.0 else MissedBasal.units(inputs, status.glucose, scheduled, lowest)
+        val withoutMissed = (lowest - target) / correctionFactor - acting
+        val needed = withoutMissed + missedBasal
+        fun hundredths(needed: Double, largestMinutes: Int): Int {
+            // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
+            val capped = round(min(needed, maxOnBoard - onBoard), 1000)
+            return floor(min(capped / 2, largest(scheduled.basalRate, largestMinutes)) * 20).toInt() * 5
+        }
+        val normal = hundredths(withoutMissed, inputs.settings.largestMinutes)
+        // Missed basal makes a bolus no larger than 30 minutes of basal, whatever Largest is set to, and never a smaller one.
+        val hundredths = if (missedBasal > 0) max(normal, hundredths(needed, min(inputs.settings.largestMinutes, MissedBasal.LARGEST_MINUTES))) else normal
 
         val bolusWait = inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
-        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait)
+        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait, missedBasal)
             .takeUnless { lowest.isNaN() }
 
         val glucose = status.glucose
@@ -137,7 +147,7 @@ object ForecastSuggestion {
             hundredths < Suggestions.MIN_HUNDREDTHS -> ForecastAnswer.Stop.TOO_SMALL
             else -> null
         }
-        return if (stop != null) ForecastAnswer.None(stop, figures) else ForecastAnswer.Amount(hundredths, figures!!)
+        return if (stop != null) ForecastAnswer.None(stop, figures) else ForecastAnswer.Amount(hundredths, figures!!, max(0, normal))
     }
 
     /**

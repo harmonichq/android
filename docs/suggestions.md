@@ -188,7 +188,7 @@ runs them while CommService runs.
   has answered in the last ten minutes; otherwise at the next reading. The forecast does not count logged carbs, then or later (ADR 177).
 - The Forecast page gives the bolus suggested, or the carbs needed, with a short reason, Still needed (the insulin Lowest calls for), or for carbs
   Low in, and what the answer used: blood sugar, Lowest, target, correction factor,
-  the bolus insulin acting and the carbs on board. While that bolus or those carbs are current, dismissed or not, Deliver or Log
+  the bolus insulin acting, any missed basal (#378) and the carbs on board. While that bolus or those carbs are current, dismissed or not, Deliver or Log
   stands under the amount (#366). Log goes once carbs were logged for them, until that entry is taken out or lowered on Day.
 - With Forecast on chart on, Now's 3h and 6h charts draw Harmonic's forecast and mark its Lowest. The first 30 minutes are blue, with dots at 15 and 30: the model's copy of the pump's own two forecasts (#209).
 - Carbs needed (#97, #190, #214) is worked out from Harmonic's forecast alone, a run of its own with the same
@@ -243,8 +243,23 @@ rows are his stops. The app reads the icon and not the log, since the log comes 
 The icon's meanings are Tandem's own app's. One recorded pump exchange has a stopped pump showing Suspend. None recorded shows the
 icon while Control-IQ holds basal at zero.
 
+## Basal missed while it was stopped
+
+The first suggestion after a stop he made himself can make up a part of the basal it missed (#378, `MissedBasal`). It is still one
+suggestion with one Deliver, and nothing is sent without his tap. The rule, when it adds nothing and what it does not cover are in
+[design/missed-basal.md](design/missed-basal.md).
+
+- **Missed basal** is the profile's rate over the stop, less the rise in glucose since it began ÷ correction factor, never under zero. It is
+  added to Still needed. Half of that is suggested, under every limit a suggestion has, and at most 30 minutes of basal.
+- It stands for the readings of the first 15 minutes after insulin is back. Any bolus since then uses it up.
+- The stop, a refill or site change and Exercise are read from the pump's history (`AdvisorHistory.stops`), which comes up to five minutes late. So around
+  the end of a stop the phone asks for the newest records at the reading, and waits up to three seconds. While one is missing, nothing is added.
+- The Forecast page says Missed basal and how much. The offer's line in `runs.jsonl` has `missedBasal`, in units, and
+  `withoutMissedBasal`, the hundredths it would have suggested, so that real outcomes can be reviewed.
+
 ## What Harmonic cannot see
 
+- **A pump taken off but left running**: its history has basal he never got, so nothing is made up for it.
 - **Temp targets**: Tandem has none that Harmonic reads. Control-IQ's sleep and exercise
   activities change its own targets, not the profile's.
 - **Profile changes between captures**: the store captures the profile about hourly, so a

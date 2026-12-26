@@ -16,13 +16,17 @@ import com.harmonichq.suggestions.SuggestionLimits
 import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.PumpRecord
+import com.harmonichq.suggestions.StopLog
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
+import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.ControlIQUserModeChangeHistoryLog
+import com.jwoglom.pumpx2.pump.messages.response.historyLog.PumpingSuspendedHistoryLog
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import timber.log.Timber
@@ -126,6 +130,29 @@ object AdvisorHistory {
         }.toMap()
     }
 
+    /** The connected pump's stops up to [now], with what bears on them (#378). [newest] is the number of its newest record, as it answered. It reads a database: call it off the main thread. */
+    fun stops(app: Context, now: Instant, newest: Long?): StopLog {
+        val sid = Prefs(app).currentPumpSid()
+        val dao = HistoryLogDatabase.getDatabase(app).historyLogDao()
+        val from = (now - SuggestionHistory.LOOKBACK - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
+        fun read() = runBlocking { dao.getItemsForTypesSince(sid, listOf(SUSPENDED, RESUMED, MODE, BASAL) + FILLS, from).first() }
+        // Its numbers are read before its records: one that is stored between the two is then missing, not passed over.
+        val here = read().firstOrNull()?.let { dao.getAllIds(sid, it.seqId, Long.MAX_VALUE) }.orEmpty().toSet()
+        val items = read()
+        return StopLog(items.associate { it.seqId to StopLog.Record(it.kind(), it.pumpTimeSec) }, newest) { range ->
+            range.all(here::contains)
+        }
+    }
+
+    /** One that cannot be read is taken for the kind that rules a stop out. */
+    private fun HistoryLogItem.kind() = when (typeId) {
+        SUSPENDED -> if ((parse() as? PumpingSuspendedHistoryLog)?.reason == PumpingSuspendedHistoryLog.SuspendReason.USER_ABORTED) StopLog.Kind.STOPPED_BY_WEARER else StopLog.Kind.STOPPED
+        RESUMED -> StopLog.Kind.RESUMED
+        MODE -> (parse() as? ControlIQUserModeChangeHistoryLog).let { if (it == null || EXERCISE in listOf(it.currentUserMode, it.previousUserMode)) StopLog.Kind.EXERCISE else StopLog.Kind.OTHER }
+        in FILLS -> StopLog.Kind.SITE
+        else -> StopLog.Kind.OTHER
+    }
+
     /** Inputs that took this long to read are of a moment too long ago to suggest from. */
     private const val LATE_MS = 10_000L
 
@@ -136,6 +163,15 @@ object AdvisorHistory {
     private const val BOLUS = 20
     private const val BASAL = 279
     private const val REQUESTED = 64
+    private const val SUSPENDED = 11
+    private const val RESUMED = 12
+    private const val MODE = 229
+
+    /** A cartridge, a cannula and tubing filled. */
+    private val FILLS = listOf(33, 61, 63)
+
+    /** Control-IQ's Exercise, as [MODE] names it. */
+    private const val EXERCISE = 2
 
     /** The most the pump's wall clock is from UTC. */
     private val ANY_ZONE: Duration = Duration.ofHours(14)

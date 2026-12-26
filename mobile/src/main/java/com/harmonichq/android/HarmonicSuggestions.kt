@@ -28,6 +28,8 @@ import com.harmonichq.bolus.PumpLink
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Glucose as Feed
 import com.harmonichq.glucose.GlucoseFeed
+import com.harmonichq.clock.PumpClock
+import com.harmonichq.suggestions.BasalStop
 import com.harmonichq.suggestions.CarbsAnswer
 import com.harmonichq.suggestions.CarbsChange
 import com.harmonichq.suggestions.CarbsLeft
@@ -35,18 +37,19 @@ import com.harmonichq.suggestions.CarbsLive
 import com.harmonichq.suggestions.CarbsRequired
 import com.harmonichq.suggestions.Change
 import com.harmonichq.suggestions.Comparison
-import com.harmonichq.suggestions.LastBolus
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.ForecastSuggestion
+import com.harmonichq.suggestions.LastBolus
 import com.harmonichq.suggestions.Live
+import com.harmonichq.suggestions.MissedBasal
 import com.harmonichq.suggestions.Moment
-import com.harmonichq.suggestions.SuggestionHistory
-import com.harmonichq.suggestions.SuggestionInputs
-import com.harmonichq.clock.PumpClock
 import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.Reading
 import com.harmonichq.suggestions.Standing
+import com.harmonichq.suggestions.StopLog
+import com.harmonichq.suggestions.SuggestionHistory
+import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.ForecastNow
@@ -73,6 +76,7 @@ import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbstractResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBolusStatusAbstractResponse
 import kotlinx.coroutines.CancellationException
@@ -172,6 +176,7 @@ object HarmonicSuggestions {
         val requests: (Context) -> BolusRequests? = HarmonicBolus::requests,
         val log: (Context) -> PumpLog = AdvisorHistory::log,
         val inputs: (Context, Instant, SuggestionSettings, PumpClock) -> Result<SuggestionInputs> = AdvisorHistory::inputs,
+        val stops: (Context, Instant, Long?) -> StopLog = AdvisorHistory::stops,
         val carbsNeeded: (SuggestionInputs) -> CarbsAnswer = CarbsRequired::at,
         val workOut: (SuggestionInputs, Double?, Boolean) -> ForecastAnswer = ForecastSuggestion::at,
         /** A tuning round runs, and no bolus is suggested (#221). Carbs needed goes on. */
@@ -201,6 +206,8 @@ object HarmonicSuggestions {
         pumpBolusing = null
         onBoard = null
         pumpStopped = null
+        exercising = null
+        newestRecord = null
         notifiedRun = null
         wrist = null
         Settings.forget()
@@ -219,6 +226,10 @@ object HarmonicSuggestions {
     @Volatile private var onBoard: Pair<Double, Long>? = null
     /** Whether insulin is stopped on the pump (null when its answer does not say), and when it answered. */
     @Volatile private var pumpStopped: Pair<Boolean?, Long>? = null
+    /** Whether Control-IQ's Exercise is on (null when its answer names no activity), and when it answered. */
+    @Volatile private var exercising: Pair<Boolean?, Long>? = null
+    /** The number of the newest record in the pump's history, and when it answered. */
+    @Volatile private var newestRecord: Pair<Long, Long>? = null
 
     /** Starts it. Call it on the main thread. Nothing it does can stop the pump service starting. */
     fun start(context: Context) = try {
@@ -261,8 +272,11 @@ object HarmonicSuggestions {
     /** Every pump message, on the pump thread. */
     fun onPumpMessage(message: Message) {
         when (message) {
-            is ControlIQInfoAbstractResponse ->
+            is ControlIQInfoAbstractResponse -> {
+                exercising = message.currentUserModeType?.let { it == ControlIQInfoAbstractResponse.UserModeType.EXERCISE } to outside.now().toEpochMilli()
                 sleep = (message.currentUserModeType == ControlIQInfoAbstractResponse.UserModeType.SLEEP) to outside.now().toEpochMilli()
+            }
+            is HistoryLogStatusResponse -> newestRecord = message.lastSequenceNum to outside.now().toEpochMilli()
             is LastBolusStatusAbstractResponse -> lastBolus = message.takeIf { it.timestamp > 0 && it.deliveredVolume > 0 }
                 ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0, it.bolusId) } to outside.now().toEpochMilli()
             is ControlIQIOBResponse -> onBoard = InsulinUnit.from1000To1(message.pumpDisplayedIOB) to outside.now().toEpochMilli()
@@ -507,8 +521,9 @@ object HarmonicSuggestions {
         ).let { m ->
             // The store is read only when its inputs would be used: a bolus or a pre-bolus stops the forecast, and not carbs on board.
             if (!m.heard || clock == null) return@let m
+            val stop = if (m.pumpStopped == false && !m.bolusBusy) stopToMakeUp(app, asked, clock, now) else null
             withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }
-                .fold({ m.copy(inputs = it) }, { m.copy(unread = it.message ?: NO_HISTORY) })
+                .fold({ m.copy(inputs = it.copy(stop = stop)) }, { m.copy(unread = it.message ?: NO_HISTORY) })
         }
     }
 
@@ -579,14 +594,44 @@ object HarmonicSuggestions {
      * With the wait for the answers it stays under the 10 seconds a reading holds the phone awake.
      */
     private suspend fun fetchLastBolus(app: Context) {
-        val bolus = lastBolus?.first ?: return
-        val ago = Duration.between(HarmonicData.pumpClock(app).instant(bolus.pumpTimeSec), outside.now())
-        if (ago > JUST_ENDED || recorded(app, bolus)) return
+        val bolus = lastBolus?.first?.takeIf { justEnded(app, it) } ?: return
+        if (recorded(app, bolus)) return
         outside.askPump(app, listOf(HistoryLogStatusRequest()))
         repeat(6) {
             delay(500)
             if (recorded(app, bolus)) return
         }
+    }
+
+    private fun justEnded(app: Context, bolus: PumpBolus) = Duration.between(HarmonicData.pumpClock(app).instant(bolus.pumpTimeSec), outside.now()) <= JUST_ENDED
+
+    /**
+     * The stop whose missed basal a suggested bolus may make up (#378), or null. A record the phone has yet to fetch can rule it out, or be
+     * its end, so around the end of a stop the pump is asked for its newest ones, and given a few seconds. Never after a bolus that just ended: that
+     * one uses up what was missed, and has had the wait of [fetchLastBolus].
+     */
+    private suspend fun stopToMakeUp(app: Context, asked: Long, clock: PumpClock, now: Instant): BasalStop? = try {
+        if (lastBolus?.first?.let { justEnded(app, it) } == true || !withContext(Dispatchers.IO) { MissedBasal.awaits(outside.stops(app, now, null), clock, now) }) null
+        else {
+            outside.askPump(app, listOf(HistoryLogStatusRequest()))
+            var stop: BasalStop? = null
+            var tries = 0
+            do {
+                delay(500)
+                val newest = newestRecord?.takeIf { it.second >= asked }?.first
+                val whole = newest != null && withContext(Dispatchers.IO) {
+                    val log = outside.stops(app, now, newest)
+                    stop = MissedBasal.stop(log, clock, now, exercising?.takeIf { it.second >= asked }?.first)
+                    log.has(log.records.keys.min()..newest) // The pump sends the newest first.
+                }
+            } while (stop == null && !whole && ++tries < 6)
+            stop
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.e(e, "HarmonicSuggestions: the pump's stops could not be read: no missed basal is made up")
+        null
     }
 
     /** Whether the phone has the pump's record of [bolus] with its carbs, which come in a record of their own. */
@@ -711,6 +756,7 @@ object HarmonicSuggestions {
             put("kind", kind)
             put("hundredths", live.hundredths)
             putFigures(live.forecast.figures)
+            if (live.forecast.figures.missedBasal > 0) put("withoutMissedBasal", live.forecast.withoutMissedBasal)
             more()
         })
     }.onFailure { Timber.e(it, "HarmonicSuggestions: not recorded") }
@@ -724,6 +770,7 @@ object HarmonicSuggestions {
         put("bloodSugar", f.bloodSugar)
         put("target", f.target)
         put("correctionFactor", f.correctionFactor)
+        if (f.missedBasal > 0) put("missedBasal", f.missedBasal)
     }
 
     /** What a reading did to Carbs needed, kept and shown as a suggestion is. */

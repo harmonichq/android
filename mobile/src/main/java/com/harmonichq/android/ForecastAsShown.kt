@@ -38,6 +38,7 @@ private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
         lowestInMinutes = line?.let { (it.indexOf(lowest) + 1) * 5 },
         stillNeeded = used?.stillNeeded?.let(::hundredths),
         bolusInsulinActing = used?.bolusInsulinActing?.let(::hundredths),
+        missedBasal = used?.missedBasal?.let(::hundredths)?.takeIf { it > 0 },
         bloodSugar = (used?.bloodSugar ?: asks?.bloodSugar)?.roundToInt(),
         target = used?.target?.roundToInt(),
         correctionFactor = (used?.correctionFactor ?: asks?.correctionFactor)?.roundToInt(),
