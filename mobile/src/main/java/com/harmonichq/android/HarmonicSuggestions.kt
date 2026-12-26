@@ -611,17 +611,21 @@ object HarmonicSuggestions {
      * one uses up what was missed, and has had the wait of [fetchLastBolus].
      */
     private suspend fun stopToMakeUp(app: Context, asked: Long, clock: PumpClock, now: Instant): BasalStop? = try {
-        withContext(Dispatchers.IO) {
-            if (!MissedBasal.awaits(outside.stops(app, now, null), clock, now) || lastBolus?.first?.let { justEnded(app, it) } == true) return@withContext null
+        if (lastBolus?.first?.let { justEnded(app, it) } == true || !withContext(Dispatchers.IO) { MissedBasal.awaits(outside.stops(app, now, null), clock, now) }) null
+        else {
             outside.askPump(app, listOf(HistoryLogStatusRequest()))
-            repeat(6) {
+            var stop: BasalStop? = null
+            var tries = 0
+            do {
                 delay(500)
-                val newest = newestRecord?.takeIf { it.second >= asked }?.first ?: return@repeat
-                val log = outside.stops(app, now, newest)
-                val last = log.records.keys.maxOrNull() ?: return@withContext null
-                if (log.has(last..newest)) return@withContext MissedBasal.stop(log, clock, now, exercising?.takeIf { it.second >= asked }?.first)
-            }
-            null
+                val newest = newestRecord?.takeIf { it.second >= asked }?.first
+                val whole = newest != null && withContext(Dispatchers.IO) {
+                    val log = outside.stops(app, now, newest)
+                    stop = MissedBasal.stop(log, clock, now, exercising?.takeIf { it.second >= asked }?.first)
+                    log.has(log.records.keys.min()..newest) // The pump sends the newest first.
+                }
+            } while (stop == null && !whole && ++tries < 6)
+            stop
         }
     } catch (e: CancellationException) {
         throw e

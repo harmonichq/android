@@ -1877,6 +1877,23 @@ class HarmonicSuggestionsTest {
         assertEquals(64, HarmonicSuggestions.forecastNow(app)!!.missedBasal)
     }
 
+    /** The pump sends its newest records first. */
+    @Test fun `a fetch that has brought the newest record alone is waited for`() {
+        stoppedByHim(unfetched = 2)
+        whileHistoryAsked = { fetch(records.takeLast(1)) }
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 125, Trend.FLAT)
+        until("the pump asked for its history") { historyAsked.get() == 1 }
+        repeat(2) {
+            repeat(20) { Thread.sleep(5); ShadowLooper.idleMainLooper() }
+            ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS)
+        }
+        assertEquals(0, workedOut.get())
+        fetch(records)
+        until("worked out") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); workedOut.get() > 0 }
+        drawn()
+        assertEquals(64, HarmonicSuggestions.forecastNow(app)!!.missedBasal)
+    }
+
     @Test fun `while the phone lacks a record nothing is made up, and the suggestion comes as ever`() {
         stoppedByHim(unfetched = 1)
         slowReading()

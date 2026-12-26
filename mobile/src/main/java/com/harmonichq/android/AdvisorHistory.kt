@@ -135,9 +135,12 @@ object AdvisorHistory {
         val sid = Prefs(app).currentPumpSid()
         val dao = HistoryLogDatabase.getDatabase(app).historyLogDao()
         val from = (now - SuggestionHistory.LOOKBACK - ANY_ZONE).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH
-        val items = runBlocking { dao.getItemsForTypesSince(sid, listOf(SUSPENDED, RESUMED, MODE, BASAL) + FILLS, from).first() }
+        fun read() = runBlocking { dao.getItemsForTypesSince(sid, listOf(SUSPENDED, RESUMED, MODE, BASAL) + FILLS, from).first() }
+        // Its numbers are read before its records: one that is stored between the two is then missing, not passed over.
+        val here = read().firstOrNull()?.let { dao.getAllIds(sid, it.seqId, Long.MAX_VALUE) }.orEmpty().toSet()
+        val items = read()
         return StopLog(items.associate { it.seqId to StopLog.Record(it.kind(), it.pumpTimeSec) }, newest) { range ->
-            range.isEmpty() || runBlocking { dao.getCount(sid, range.first, range.last).first() } == range.last - range.first + 1
+            range.all(here::contains)
         }
     }
 

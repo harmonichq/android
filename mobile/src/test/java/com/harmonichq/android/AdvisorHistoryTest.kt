@@ -31,6 +31,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiData
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse.EGVStatus
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusRequestedMsg1HistoryLog
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -222,12 +223,18 @@ class AdvisorHistoryTest {
             stopped(0), stopped(1), stopped(2), stopped(3), stopped(9), record(12), record(33), record(61), record(63),
             mode(2, 0), mode(0, 2), mode(1, 0), record(279), record(12, sid = 8),
         )
-        val log = AdvisorHistory.stops(app, now, newest = 712)
+        fun stops(newest: Long) = runBlocking(Dispatchers.IO) { AdvisorHistory.stops(app, now, newest) }
+        val log = stops(712)
         val kinds = listOf(StopLog.Kind.STOPPED_BY_WEARER) + List(4) { StopLog.Kind.STOPPED } + StopLog.Kind.RESUMED + List(3) { StopLog.Kind.SITE } + List(2) { StopLog.Kind.EXERCISE } + List(2) { StopLog.Kind.OTHER }
         assertEquals(kinds, log.records.toSortedMap().values.map { it.kind })
         assertEquals((700L..712L).toSet(), log.records.keys)
         assertEquals(wall(min(-60)), log.records.getValue(700).pumpTimeSec)
         assertEquals(listOf(712L, true, true, true, false, false), listOf(log.newest, log.has(712L..710L), log.has(700L..712L), log.has(705L..705L), log.has(699L..712L), log.has(700L..713L)))
+
+        // One that comes after they were read is not among them, whatever the phone has by then.
+        val hole = stops(715)
+        val late = arrayOf(record(33), record(279)); keep(*late)
+        assertEquals(listOf(false, true), listOf(hole, stops(715)).map { it.has(714L..715L) })
     }
 
     /** 65535 is the pump's "no value" (#327): the forecast takes the rate scheduled then, as if the pump had recorded it. */
