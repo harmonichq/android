@@ -246,6 +246,9 @@ class BolusRequests internal constructor(
         }
     }
 
+    /** The last bolus asked for, as it stands, but for any known not to have been sent; null for none. It reads and sends nothing. */
+    fun lastBolus(): Answer? = synchronized(state) { log.all().lastOrNull { it.kind == Kind.BOLUS && it.outcome != NOT_SENT }?.let(::answer) }
+
     /** The number the connected pump gave the bolus sent as [id]; null for one it never took up, or another pump's. */
     fun pumpBolusId(id: String): Int? = log[id]?.takeIf { it.pumpSid == pump.pumpSid }?.pumpBolusId
 

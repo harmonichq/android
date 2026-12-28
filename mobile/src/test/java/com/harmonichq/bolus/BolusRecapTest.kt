@@ -50,7 +50,7 @@ class BolusRecapTest {
         val ds = DataStore()
         ds.bolusCalcDataSnapshot.value = BolusCalcDataSnapshotResponse(false, 0, onBoard, 120, 110, 40, true, carbRatio, 25_000, 0, false, false, false)
         ds.bolusCalcLastBG.value = LastBGResponse(0, 0, 0)
-        val quotes = ControlX2Quotes(ds, { _, _ -> }, { 0L })
+        val quotes = ControlX2Quotes(ds, { _, _ -> }, { null }, { 0L })
         val readings = listOfNotNull(bloodSugar?.let { GlucoseReading(nowMs - 3 * 60_000L, it, Trend.FLAT) })
         val now = object : NowLink, BolusQuotes by quotes {
             override val state = NowState(nowMs = nowMs, zone = ZoneOffset.UTC, readings = readings, bolusAllowed = true)

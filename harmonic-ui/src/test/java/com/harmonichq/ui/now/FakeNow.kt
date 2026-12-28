@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
@@ -63,7 +64,7 @@ class FakeNow(state: NowState) : NowLink {
     var onBoard = 0.8
     private var ids = 0
     /** The suggestions delivered, once the pre-bolus is no longer pending; while it is, [NowState.preBolus] has it. */
-    var suggestedSince: Map<String, Int>? = null
+    var suggestedSince: Map<String, SuggestedBolus>? = null
 
     /** What each bolus, pre-bolus and Finish was sent with, in order. */
     val compared = mutableListOf<Compared>()

@@ -13,6 +13,7 @@ import com.harmonichq.bolus.ControlX2Quotes
 import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
+import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
@@ -227,7 +228,7 @@ class ControlX2Now(
         }
     }
 
-    override fun suggested(preBolus: PreBolus): Map<String, Int> =
+    override fun suggested(preBolus: PreBolus): Map<String, SuggestedBolus> =
         runCatching { preBoluses.find(preBolus.id) }.onFailure { Timber.e(it, "Harmonic: the pre-bolus record was not read") }.getOrNull()?.suggested ?: preBolus.suggested
     override fun endPreBolus(preBolus: PreBolus) = keep { preBoluses.end(preBolus.id) }
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
@@ -308,7 +309,7 @@ class ControlX2Now(
         /** The process's one Now, with quotes from ControlX2's calculator over [ds] and ControlX2's message bus. */
         fun of(context: Context, ds: DataStore, history: LiveData<List<HistoryLogItem>>) = of {
             val app = context.applicationContext
-            ControlX2Now(app, history, ControlX2Quotes(ds, pumpCommands(app)), preBoluses = HarmonicPreBolus.of(app))
+            ControlX2Now(app, history, ControlX2Quotes(ds, pumpCommands(app), { HarmonicBolus.requests(app)?.lastBolus() }), preBoluses = HarmonicPreBolus.of(app))
         }
 
         const val DAY_MS = 24 * 60 * 60_000L

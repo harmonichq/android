@@ -22,7 +22,7 @@
    - If a write fails, the log takes no more writes in this process, rather than add a line after a broken one. Harmonic boluses stop: a bolus answers `notSent`, or `noAnswer` if its bolus message may have gone; carbs answer `notLogged`; a check `noAnswer`. A cancel is still sent to the pump, because a cancel cannot deliver insulin; it answers `cancelNoAnswer` and is not stored, so the same id again sends it again. `available` reads false, so a screen can say so. A restart reads the file again.
 3. **The steps of a bolus, and a restart at each.**
    1. The request is stored as `sending` before the pump is asked anything.
-   2. The phone reads the pump's current and last bolus. It goes no further if the pump does not answer, is running any bolus, or an earlier Harmonic bolus is still unresolved (decision 12).
+   2. The phone reads the pump's current and last bolus. It goes no further if the pump does not answer, is running any bolus, or an earlier Harmonic bolus is still unresolved (decision 12). Nor does a Finish go further when a suggested bolus since makes its dose out of date ([ADR 399](adr-399-pre-bolus-target.md)).
    3. The pump grants permission and gives the bolus a number. With carbs, the carbs entry is sent first, as ControlX2's Bolus window does.
    4. The phone stores the pump's number and marks that the bolus message may now reach the pump, then sends it.
    5. The pump's answer is stored: `sent`, or `notSent` if it refused.

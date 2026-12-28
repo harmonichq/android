@@ -7,6 +7,7 @@ import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.calculator.BolusCalcDecision
 import com.jwoglom.pumpx2.pump.messages.calculator.BolusCalculatorBuilder
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.BolusCalcDataSnapshotRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBGRequest
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnapshotResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
@@ -20,7 +21,8 @@ import timber.log.Timber
  * which `MainActivity` keeps in ControlX2's [DataStore].
  *
  * The pump's bolus settings and insulin on board are asked for again when
- * they are over a minute old, never from the cache, as the Bolus window does.
+ * they are over a minute old, or from before [lastBolus] was sent or ended, never
+ * from the cache, as the Bolus window does.
  * The blood sugar is Harmonic's own (Dexcom Share, or what he typed); with
  * none, the pump's last blood sugar is left out too, so the dose is for the
  * carbs alone. No condition is excluded: Harmonic asks none of the Bolus
@@ -35,20 +37,23 @@ import timber.log.Timber
 class ControlX2Quotes(
     private val ds: DataStore,
     private val sendPumpCommands: (SendType, List<Message>) -> Unit,
+    private val lastBolus: () -> Answer?,
     private val clockMs: () -> Long = SystemClock::elapsedRealtime,
     private val waitMs: Long = 10_000,
 ) : BolusQuotes {
     @Volatile private var settingsAt: Long? = null
+    /** [lastBolus] as the settings came in. */
+    @Volatile private var settingsAfter: Answer? = null
     @Volatile private var lastBgAt: Long? = null
 
     init {
-        ds.bolusCalcDataSnapshot.observeForever { settingsAt = it?.let { clockMs() } }
+        ds.bolusCalcDataSnapshot.observeForever { settingsAfter = lastBolus(); settingsAt = it?.let { clockMs() } }
         ds.bolusCalcLastBG.observeForever { lastBgAt = it?.let { clockMs() } }
     }
 
     override suspend fun quote(carbs: Int, bloodSugar: Int?): Quote? {
         if (!fresh()) {
-            sendPumpCommands(SendType.STANDARD, listOf(BolusCalcDataSnapshotRequest(), LastBGRequest()))
+            sendPumpCommands(SendType.STANDARD, listOf(ControlIQIOBRequest(), BolusCalcDataSnapshotRequest(), LastBGRequest()))
             withTimeoutOrNull(waitMs) { while (!fresh()) delay(100) } ?: return null
         }
         val settings = ds.bolusCalcDataSnapshot.value ?: return null
@@ -63,7 +68,7 @@ class ControlX2Quotes(
 
     private fun fresh(): Boolean {
         val now = clockMs()
-        return listOf(settingsAt, lastBgAt).all { it != null && now - it < FRESH_MS }
+        return listOf(settingsAt, lastBgAt).all { it != null && now - it < FRESH_MS } && settingsAfter == lastBolus()
     }
 
     companion object {

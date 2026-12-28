@@ -1833,7 +1833,7 @@ class HarmonicSuggestionsTest {
             val after = HarmonicPreBolus.make(app) { now.toEpochMilli() }
             assertNull(after.waiting())
             assertEquals(first + second, after.find("p1")!!.suggestedBelow)
-            assertEquals(first + second, phone().suggested(PreBolus("p1", 0, 308, 80, 88)).values.sum())
+            assertEquals(first + second, phone().suggested(PreBolus("p1", 0, 308, 80, 88)).values.sumOf { it.belowTarget })
         }
     }
 

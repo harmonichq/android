@@ -1,5 +1,6 @@
 package com.harmonichq.ui.now
 
+import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.ui.assertNoAutofillFields
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
@@ -227,7 +228,7 @@ class PreBolusTest {
         field("Carbs").performTextInput("45")
         settle()
         // Delivered with the panel open: Next waits for a quote from after it.
-        link.state = link.state.copy(preBolus = pending().copy(suggested = mapOf("s1" to 30)))
+        link.state = link.state.copy(preBolus = pending().copy(suggested = mapOf("s1" to SuggestedBolus(30))))
         val asked = link.quotes.size
         compare()
         assertEquals(asked + 1, link.quotes.size)
@@ -272,8 +273,8 @@ class PreBolusTest {
             rule.waitForIdle()
         }
         val sent = link.sent.toList()
-        link.state = link.state.copy(preBolus = if (lapsed) null else pending().copy(suggested = mapOf("s1" to 30)))
-        if (lapsed) link.suggestedSince = mapOf("s1" to 30)
+        link.state = link.state.copy(preBolus = if (lapsed) null else pending().copy(suggested = mapOf("s1" to SuggestedBolus(30))))
+        if (lapsed) link.suggestedSince = mapOf("s1" to SuggestedBolus(30))
         rule.waitForIdle()
         rule.onNodeWithText(last).performClick()
         settle()
@@ -287,7 +288,7 @@ class PreBolusTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun deliverStaysOnScreenUnderEveryLineOfAFinish() {
-        val link = open(inRange().copy(readings = day(142), preBolus = pending().copy(suggested = mapOf("s1" to 30))), connected(onBoard = 3.40), fontScale = 2f)
+        val link = open(inRange().copy(readings = day(142), preBolus = pending().copy(suggested = mapOf("s1" to SuggestedBolus(30)))), connected(onBoard = 3.40), fontScale = 2f)
         link.onBoard = 3.40
         rule.onNodeWithText("Finish").performClick()
         field("Carbs").performTextInput("45")

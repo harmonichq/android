@@ -4,6 +4,7 @@ import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Quote
+import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.ui.pump.DeliveredBolus
 import java.time.ZoneId
@@ -73,7 +74,7 @@ interface NowLink : BolusQuotes {
     /**
      * [preBolus]'s suggestions as the pump has them now, as [PreBolus.suggested] has them (#399): also once it is no longer pending, as one can be delivered, or confirmed, just before or after it lapses.
      */
-    fun suggested(preBolus: PreBolus): Map<String, Int>
+    fun suggested(preBolus: PreBolus): Map<String, SuggestedBolus>
 
     /** X: ends [preBolus] at once. */
     fun endPreBolus(preBolus: PreBolus)
@@ -157,9 +158,9 @@ data class InsulinOnBoard(val bolus: Double, val basal: Double, val atMs: Long, 
  * A pre-bolus the pump took and that is not yet finished, ended or lapsed (#54): [hundredths] sent
  * at [sentMs] (epoch ms, its Sent to pump), worked out down to [target] mg/dL, [belowTarget]
  * hundredths of it below the pump's target. [suggested] has each suggested bolus delivered
- * since, by its bolus id, and the hundredths of it that went below that target too, 0 for one that did not (#399).
+ * since, by its bolus id (#399).
  */
-data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggested: Map<String, Int> = emptyMap()) {
+data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggested: Map<String, SuggestedBolus> = emptyMap()) {
     companion object {
         /** Settings' Pre-bolus target until he changes it. */
         const val DEFAULT_TARGET = 80

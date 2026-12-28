@@ -4,12 +4,15 @@ package com.harmonichq.bolus
  * A pre-bolus the pump took that is not yet finished, ended or lapsed (#54): [hundredths] sent at
  * [sentMs] (epoch ms, its Sent to pump), worked out down to [target] mg/dL, [belowTarget]
  * hundredths of it below the pump's target. [suggested] has each suggested bolus delivered
- * since, by its bolus id, and the hundredths of it that went below that target too, 0 for one that did not (#399).
+ * since, by its bolus id (#399).
  */
-data class WaitingPreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggested: Map<String, Int> = emptyMap()) {
+data class WaitingPreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggested: Map<String, SuggestedBolus> = emptyMap()) {
     /** What the suggestions put below target, hundredths. */
-    val suggestedBelow get() = suggested.values.sum()
+    val suggestedBelow get() = suggested.values.sumOf { it.belowTarget }
 }
+
+/** A suggested bolus delivered while a pre-bolus waited: [belowTarget] hundredths of it went below the pump's target, 0 for none, and it is [running] until the pump is done with it. */
+data class SuggestedBolus(val belowTarget: Int, val running: Boolean = false)
 
 /** Where pre-boluses are written down. In the app it is the phone's pre-bolus record; in tests, memory. */
 interface PreBolusBook {

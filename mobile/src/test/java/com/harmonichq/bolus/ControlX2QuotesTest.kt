@@ -22,7 +22,8 @@ class ControlX2QuotesTest {
     private val ds = DataStore()
     private val asked = mutableListOf<Message>()
     private var clockMs = 1_000_000L
-    private val quotes = ControlX2Quotes(ds, { _, messages -> asked += messages }, { clockMs }, waitMs = 1_000)
+    private var lastBolus: Answer? = null
+    private val quotes = ControlX2Quotes(ds, { _, messages -> asked += messages }, { lastBolus }, { clockMs }, waitMs = 1_000)
 
     /** The pump's bolus settings: 1 U per 10 g, target 110, 1 U per 34 mg/dL, [onBoard] milliunits on board. */
     private fun pumpAnswers(onBoard: Long = 800, carbRatio: Long = 10_000) {
@@ -30,6 +31,21 @@ class ControlX2QuotesTest {
             false, 0, onBoard, 120, 110, 34, true, carbRatio, 25_000, 0, false, false, false,
         )
         ds.bolusCalcLastBG.value = LastBGResponse(0, 0, 0)
+    }
+
+    /** #399: a bolus since is not in the pump's insulin on board as it was told before, however lately. */
+    @Test
+    fun settingsFromBeforeABolusWasSentOrEndedAreAskedForAgain() = runTest {
+        for (now in listOf(Answer("s1", Outcome.SENT, running = true), Answer("s1", Outcome.SENT, deliveredMilliunits = 300))) {
+            pumpAnswers()
+            assertEquals(670, quotes.quote(45, 212)!!.hundredths)
+            asked.clear()
+            lastBolus = now
+            assertNull("the old one is not used", quotes.quote(45, 212))
+            assertTrue(asked.any { it is BolusCalcDataSnapshotRequest })
+            pumpAnswers(onBoard = 1_100)
+            assertEquals(640, quotes.quote(45, 212)!!.hundredths)
+        }
     }
 
     /** Carbs plus correction minus on board, as the recap shows them, and the dose. */
