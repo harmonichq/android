@@ -59,7 +59,7 @@ Nothing is worked out at all while the pump is not connected, a bolus is running
 |---|---|---|---|---|---|---|---|---|---|---|
 | Share still to act | 99% | 92% | 78% | 62% | 48% | 27% | 14% | 7% | 3% | 0 |
 
-This is a different figure from the On board that Now shows. The pump's On board also counts basal above or below the profile, on a slower curve. Counting boluses in full on the faster curve means a suggestion just delivered is taken off the next one at once, so repeated suggestions cannot stack.
+This is a different figure from the On board that Now shows. The pump's On board also counts basal above or below the profile, on a slower curve. Now shows its bolus and its basal apart, both on that slower curve, so the bolus there is larger than the bolus insulin still acting here. Counting boluses in full on the faster curve means a suggestion just delivered is taken off the next one at once, so repeated suggestions cannot stack.
 
 ## Carbs needed
 

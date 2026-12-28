@@ -615,7 +615,7 @@ class SuggestionsTest {
         s.look(m)
         assertBothCounted()
         s.read(moment(inputs = behind))
-        s.carbsChanged(behind, LastBolus.Delivered(second))
+        s.onBoardChanged(behind, LastBolus.Delivered(second))
         assertEquals(onBoard, s.carbsLeft!!.grams, 1e-9)
     }
 
@@ -723,7 +723,7 @@ class SuggestionsTest {
             answered(20)
             val dismissed = s.carbs!!.runId
             assertTrue(how, (asksWith(5, Carbs(now, 20.0)) as CarbsChange.Updated).live.dismissed)
-            s.carbsChanged(inputs.copy(now = now.plusSeconds(400), carbs = left), LastBolus.None)
+            s.onBoardChanged(inputs.copy(now = now.plusSeconds(400), carbs = left), LastBolus.None)
             assertTrue("$how, not before a reading", s.carbs!!.dismissed)
             val back = asksWith(10, *left.toTypedArray()) as CarbsChange.Started
             assertFalse(how, back.live.dismissed)
@@ -755,7 +755,7 @@ class SuggestionsTest {
     @Test fun carbsNeededWaitsForAnEntryThatHasYetToGetToTheCarbLog() {
         answered(20, stored = false)
         assertTrue((asksWith(5) as CarbsChange.Updated).live.dismissed)
-        s.carbsChanged(inputs.copy(now = now.plusSeconds(400), carbs = listOf(Carbs(now, 20.0))), LastBolus.None)
+        s.onBoardChanged(inputs.copy(now = now.plusSeconds(400), carbs = listOf(Carbs(now, 20.0))), LastBolus.None)
         assertFalse((asksWith(10) as CarbsChange.Started).live.dismissed)
     }
 
@@ -939,6 +939,46 @@ class SuggestionsTest {
         val old = Suggestions()
         old.read(moment(inputs = eaten.copy(glucose = eaten.glucose.filter { it.time < now.minusSeconds(600) })))
         assertNull(old.carbsLeft)
+    }
+
+    /** With no forecast worked out and no glucose, at a reading, a look and a history fetch: 1 U an hour ago, and an hour at half the profile's rate. */
+    @Test fun insulinOnBoardWaitsForNoBolusAndNoReading() {
+        val held = priced.copy(glucose = emptyList(), boluses = listOf(Bolus(now.minusSeconds(3600), 1.0, pumpId = 7)), basal = listOf(BasalDelivery(now.minusSeconds(3600), 60.0, 0.5, 1.0)))
+        val left = InsulinOnBoard.of(held)
+        assertEquals(0.768, left.bolus, 1e-9)
+        assertTrue(left.basal < 0)
+        assertEquals(now to held.boluses[0], left.at to left.newest)
+        fun fresh() = Suggestions(carbsNeeded = { error("no forecast is asked for") }, workOut = { _, _, _ -> error("no forecast is asked for") })
+        for (m in listOf(moment(busy = true, inputs = held), moment(preBolus = true, inputs = held))) {
+            assertEquals("a reading", left, fresh().apply { read(m) }.insulinLeft)
+            assertEquals("a look", left, fresh().apply { look(m) }.insulinLeft)
+        }
+        assertEquals("a history fetch", left, fresh().apply { onBoardChanged(held, LastBolus.None) }.insulinLeft)
+    }
+
+    @Test fun insulinOnBoardCountsThePumpsLastBolusOnce() {
+        val last = Bolus(now.minusSeconds(3600), 1.0, pumpId = 7)
+        for (history in listOf(emptyList(), listOf(last))) {
+            val s = Suggestions()
+            s.onBoardChanged(priced.copy(boluses = history), LastBolus.Delivered(last))
+            assertEquals(0.768, s.insulinLeft!!.bolus, 1e-9)
+            assertEquals(last, s.insulinLeft!!.newest)
+        }
+    }
+
+    /** A profile with no rate for then, as for the forecast. */
+    @Test fun insulinOnBoardThatCannotBeWorkedOutLeavesTheLastWithItsOwnMoment() {
+        val s = Suggestions()
+        s.onBoardChanged(priced, LastBolus.None)
+        val left = s.insulinLeft
+        assertEquals(InsulinLeft(0.0, 0.0, now, null), left)
+        val later = now.plusSeconds(300)
+        s.onBoardChanged(priced.copy(now = later, basal = listOf(BasalDelivery(now, 5.0, 0.5)), profile = PumpProfile(emptyList())), LastBolus.None)
+        assertEquals(left, s.insulinLeft)
+        s.read(moment(unread = "x", inputs = null))
+        assertEquals(left, s.insulinLeft)
+        s.onBoardChanged(priced.copy(now = later), LastBolus.None)
+        assertEquals(later, s.insulinLeft!!.at)
     }
 
     /** With the rules themselves: the figures are the bolus rule's own, and 20 g just eaten are on board. */

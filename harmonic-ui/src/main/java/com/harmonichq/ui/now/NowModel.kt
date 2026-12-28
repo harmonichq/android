@@ -16,6 +16,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 
 /** The reading's state, as Now and the watch show it. */
 internal enum class Level { InRange, Low, High, Old, None }
@@ -168,8 +169,28 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         ForecastNow.Working -> if (state.preBolus != null) Ahead.None("Paused") else Ahead.Working
     }
 
-    /** Insulin on board, units, as Now writes it: the pump's figure. */
+    /** Insulin on board, units, as the pump gives it. Now writes it only while [insulin] is not known. */
     val onBoard: String? = pump.onBoard?.let { decimal(it, 2) }
+
+    /**
+     * That figure told apart as bolus and basal (#388), which add up to it as they are written. The pump never shows less than
+     * 0, so while it shows that, basal is Harmonic's own, but at least as far under zero as bolus is over it. Null, not known,
+     * without the pump's figure, with Harmonic's over 10 minutes old or over a minute ahead of the clock, or with the two further from
+     * the pump than [APART_AT_MOST].
+     */
+    val insulin: Insulin? = run {
+        val figure = pump.onBoard ?: return@run null
+        val told = state.insulinOnBoard?.takeIf { state.nowMs - it.atMs in -FUTURE_SLACK_MS..OLD_AFTER_MS } ?: return@run null
+        val given = told.bolus + (pump.lastBolus?.takeIf { late(it, told) }?.let { it.milliunits / 1000.0 } ?: 0.0)
+        if (abs(maxOf(0.0, given + told.basal) - figure) > APART_AT_MOST + 1e-9) return@run null
+        val pumps = inHundredths(figure)
+        val bolus = inHundredths(given)
+        Insulin(bolus, if (pumps > 0) pumps - bolus else minOf(inHundredths(told.basal), -bolus))
+    }
+
+    /** Whether the pump's last [bolus] is not in [told] and is recent enough to be on board in full. */
+    private fun late(bolus: DeliveredBolus, told: InsulinOnBoard): Boolean =
+        bolus.id != told.newestId && (told.newestMs == null || bolus.timeMs > told.newestMs + SAME_BOLUS_MS) && bolus.timeMs >= told.atMs - OLD_AFTER_MS
 
     /** The pump's boluses up to now, oldest first. Its status gives its last bolus before its history has it. */
     val boluses: List<DeliveredBolus> =
@@ -192,7 +213,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
     private val drawn: List<Any?>
         get() = listOf(
             state.copy(nowMs = 0), pump, card, logged, state.nowMs / 60_000,
-            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard,
+            latest, level, ageMinutes, preBolusMinutes, forecast, carbsOnBoard, insulin,
             state.readings.count { it.timeMs <= state.nowMs }, state.boluses.count { it.timeMs <= state.nowMs },
         )
 
@@ -207,7 +228,11 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         const val NONE_AFTER_MS = 30 * 60_000L
         /** A reading under this, mg/dL, is low. */
         const val LOW_UNDER = 70
-        /** A reading stamped a little ahead of the phone's clock still counts. */
+        /** Harmonic's bolus and basal further than this from the pump's On board, in units, are not shown. */
+        private const val APART_AT_MOST = 0.5
+        /** A last bolus that ended no later than this after the newest one counted is taken for that one. */
+        private const val SAME_BOLUS_MS = 60_000L
+        /** A reading, or what was worked out, stamped a little ahead of the phone's clock still counts. */
         private const val FUTURE_SLACK_MS = 60_000L
 
         fun rangeOf(r: GlucoseReading): Level {
@@ -243,6 +268,9 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         /** [v] to [places] decimals, with a point whatever the phone's language. */
         fun decimal(v: Double, places: Int): String = BigDecimal.valueOf(v).setScale(places, RoundingMode.HALF_UP).toPlainString()
 
+        /** Units to the nearest hundredth, as [decimal] writes them. */
+        private fun inHundredths(units: Double): Int = BigDecimal.valueOf(units).setScale(2, RoundingMode.HALF_UP).unscaledValue().toInt()
+
         /** "2:30", as the pictures label the chart. */
         val clock: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm")
 
@@ -254,6 +282,9 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         fun at12(ms: Long, state: NowState): String = clock12.format(Instant.ofEpochMilli(ms).atZone(state.zone))
     }
 }
+
+/** Insulin on board told apart, each in hundredths of a unit: [bolus], and [basal] over or under the profile's. */
+internal data class Insulin(val bolus: Int, val basal: Int)
 
 /** One part of the card on Now. */
 internal sealed interface Part {
