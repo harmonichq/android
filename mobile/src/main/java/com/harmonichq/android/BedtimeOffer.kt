@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
+import kotlin.math.roundToLong
 
 /**
  * "Test tonight" for one overnight round (docs/design/tuning-rounds.md, "Asked at bedtime"): his switch, when it is bedtime, whether the offer is over for the
@@ -46,7 +47,9 @@ internal class BedtimeOffer(
     fun tonight(now: Instant): OvernightBasal.Night? {
         val clock = pumpClock()
         val ahead = clock.aheadOfPhone(now) ?: return null
-        val bedtime = HarmonicSuggestions.settings(context).settings.run { muteStart.takeIf { mute } }?.plus(ahead)
+        // By whole quarter hours, as time zones differ: the minutes that a clock drifts would take his 3 AM past the last start.
+        val zones = Duration.ofMinutes((ahead.toSeconds() / (15 * 60.0)).roundToLong() * 15)
+        val bedtime = HarmonicSuggestions.settings(context).settings.run { muteStart.takeIf { mute } }?.plus(zones)
         return OvernightBasal.night(now, LocalDateTime.ofInstant(now + ahead, clock.zone), bedtime, kind.needs, kind.soonest)
     }
 

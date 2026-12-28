@@ -224,7 +224,9 @@ class OvernightCorrectionRoundTest {
         }
 
     private fun wall(at: Instant) = LocalDateTime.ofInstant(at, ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
-    private fun pumpTime(at: Instant) = at.epochSecond - 1199145600L
+    /** How far the pump's clock is ahead of the phone's, in seconds. */
+    private var pumpAhead = 0L
+    private fun pumpTime(at: Instant) = at.epochSecond - 1199145600L + pumpAhead
 
     private fun answers() {
         val on = pumpSays ?: return
@@ -436,6 +438,25 @@ class OvernightCorrectionRoundTest {
         assertTrue(offered(0))
         assertFalse(offered(0, 1))
         assertTrue("ControlIQSleepScheduleRequest" !in asked)
+    }
+
+    /** The pump's clock 40 seconds ahead, then the phone taken two time zones west. */
+    @Test
+    fun `bedtime follows the phone's clock, and the five hours the pump's`() {
+        fun offered(h: Int, m: Int = 0): Boolean { now = at(h, m); readings.clear(); steady(); answers(); lowAlert(); basal(); look(); return night.state.offered }
+        pumpAhead = 40
+        mutedFrom(LocalTime.of(1, 0))
+        assertFalse("not as with Mute off", offered(23, 30))
+        assertTrue(offered(0, 30))
+        pumpAhead = 2 * 3600
+        mutedFrom(LocalTime.of(21, 30))
+        assertFalse(offered(20, 29))
+        assertTrue(offered(20, 30))
+        assertTrue(offered(22, 30))
+        assertFalse(offered(22, 31))
+        mutedFrom(LocalTime.of(22, 45))
+        assertTrue(offered(23))
+        assertFalse("1 AM on the pump", offered(23, 1))
     }
 
     @Test

@@ -2232,6 +2232,16 @@ class HarmonicSuggestionsTest {
         assertFalse(alerts(carbs!!))
     }
 
+    @Test fun `what alerted before Start comes back silently at End`() {
+        reading()
+        assertTrue(alerts(dose!!) && alerts(carbs!!))
+        val end = mutedFor(12); mute.turnMuteCarbs(true)
+        later(5); reading()
+        assertNull(dose); assertNull(carbs)
+        now = end; reading()
+        assertFalse(alerts(dose!!) || alerts(carbs!!))
+    }
+
     @Test fun `a muted reading's decision says so`() {
         mutedFor(60); mute.turnMuteCarbs(true)
         reading()

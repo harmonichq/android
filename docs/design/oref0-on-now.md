@@ -98,6 +98,6 @@ Left out: every oref0 line.
   - **The Mute page:** the switch Mute, with Start and End under it, then a card with Mute bolus notifications and Mute carb notifications. With Mute off, only its switch stands there. Mute bolus notifications starts on and Mute carb notifications off, so Carbs needed notifies unless he chooses otherwise.
   - Turning off the second of the two turns Mute off, so that Mute is never on with nothing muted. Turning Mute on with both off mutes boluses and not carbs. (design)
   - Start and End open Android's own time picker, in the shape, colors and buttons of the app's dialogs. OK is dark while the time equals the other one. (design)
-  - What is muted still shows on Now, with its buttons. If it still stands at End, it notifies then, once. (design)
+  - What is muted still shows on Now, with its buttons. If it still stands at End, it notifies then, once: one that had alerted before Start comes back silently. (design)
   - **The Forecast page:** Notification, "Muted until 9:00 AM", under a suggested bolus or a Carbs needed that is muted. With nothing suggested there is no row. (design)
   - After the update Mute takes the pump's Sleep schedule once: on, with its times. With no schedule there it is off, and starts at 11:00 PM and 7:00 AM when he turns it on. The overnight tests are offered within an hour of Start, and from 10 PM to midnight with Mute off. (design)

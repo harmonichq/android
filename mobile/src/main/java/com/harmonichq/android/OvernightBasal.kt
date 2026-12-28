@@ -54,8 +54,7 @@ internal object OvernightBasal {
         val evening = wall.minusHours(12).toLocalDate()
         fun at(minute: Int) = now + Duration.between(wall, evening.atStartOfDay().plusMinutes(minute.toLong()))
         val latest = DAY + MORNING - needs.toMinutes().toInt()
-        // To the minute: the pump's clock is seconds off the phone's.
-        val asleep = bedtime?.let { (it.toSecondOfDay() + 30) / 60 }?.let { if (it >= EVENING) it else it + DAY }?.takeIf { it <= latest }
+        val asleep = bedtime?.let { it.toSecondOfDay() / 60 }?.let { if (it >= EVENING) it else it + DAY }?.takeIf { it <= latest }
         val (from, until) = if (asleep == null) NOT_KNOWN.first to NOT_KNOWN.last else asleep - EITHER_SIDE to min(asleep + EITHER_SIDE, latest)
         return Night(evening, at(max(from, DAY - soonest.toMinutes().toInt())), at(min(until, latest)), at(DAY), at(DAY + MORNING), at(latest))
     }

@@ -131,7 +131,7 @@ runs them while CommService runs.
   as soon as the record is fetched, and the rest at the next reading or compare step.
 - While it is muted (Settings → Suggestions → Mute), a suggestion shows on Now with no notification, so nothing reaches the watch. Carbs needed
   still notifies, unless Mute carb notifications is on too. Mute runs from Start up to End by the phone's clock, and the pump's Sleep has no part in it (#377).
-  A suggestion that still stands at the first reading after End notifies then, alerting once. So does Carbs needed.
+  A suggestion that still stands at the first reading after End notifies then. It alerts then if it has not before. So does Carbs needed.
 - After the update to Mute, the phone asks the pump at each reading for its Sleep schedules until it answers, or until he sets Mute himself. Mute then starts once
   from the one that is on and starts last between 6 PM and 3 AM, if it lasts 12 hours or less: on, with its times. With none it stays off. Later changes on the pump do not move it.
 - A reading at which the pump does not say its activity has no suggestion at all, not a muted one (#376; "Exercise", below).

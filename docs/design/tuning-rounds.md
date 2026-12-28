@@ -460,7 +460,7 @@ Depends on: (a), and now.md.
 
 Does not exist yet:
 - **A round on screen that is not the carb-rise test.** The part that runs and records rounds takes every kind, and has names for all four. The card, the steps, the notification, its 15-minute repeat and the report are written for the carb-rise test alone.
-- **The pump's Sleep schedule, for bedtime.** The app asks the pump for it only while it uploads to Tandem Source. It has to be read and kept for this.
+- **The pump's Sleep schedule, for bedtime.** The app asks the pump for it only while it uploads to Tandem Source. It has to be read and kept for this. (Not since 2026-12-28, #377: bedtime is Mute's Start.)
 - **Waking at bedtime and at 6 AM.** The carb-rise test wakes the phone for its own steps only, while one runs.
 - **A silent notification,** and noticing the first bolus or carbs after a night's round went or reached 6 AM, from the phone, the watch or the pump.
 - **When the app was last open on screen or its notification tapped,** kept for 15 minutes; and the pump watched for 30 minutes after a round goes with Control-IQ on.

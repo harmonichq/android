@@ -374,6 +374,12 @@ class OvernightBasalRoundTest {
         val night = tonight(ahead)!!
         assertEquals(at(22, 15) to at(0, 15), night.opens to night.closes)
         assertEquals(at(22) to at(4), night.midnight to night.morning)
+        // Seconds between the clocks take no time that he can set out of the night.
+        fun drifted(seconds: Long) = tonight(PumpClock.unmeasured(ZoneOffset.UTC).measured(pumpTime(now) + seconds, now))!!.run { opens.plusSeconds(seconds) to closes.plusSeconds(seconds) }
+        mutedFrom(LocalTime.of(3, 0))
+        assertEquals(at(2) to at(3), drifted(150))
+        mutedFrom(LocalTime.of(18, 0))
+        assertEquals(at(17) to at(19), drifted(-150))
         assertNull("the pump's clock was never read", tonight(PumpClock.unmeasured(ZoneOffset.UTC)))
     }
 
