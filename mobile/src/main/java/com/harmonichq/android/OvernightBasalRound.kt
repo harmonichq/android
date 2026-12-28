@@ -52,7 +52,7 @@ import com.harmonichq.bolus.ControlX2PumpLink as BolusPump
 /**
  * The overnight basal round and its bedtime offer (#223, docs/design/tuning-rounds.md, docs/adr/adr-223-overnight-basal.md): the
  * offer, the three steps, their notifications, what happens when a night goes, and the report. [TuningRounds] keeps the round
- * and says what ended it; [OvernightBasal] has the numbers; [BedtimePump] what the pump says of its schedules and its low alert.
+ * and says what ended it; [OvernightBasal] has the numbers; [BedtimePump] what the pump says of its low alert.
  *
  * As in [CarbRiseTest], each [look] works out where the night is from what lasts, and [file] has what the readings and the round do not say,
  * so it goes on where it was after a restart. Step 1 comes before [TuningRounds] can start a round, and is kept here alone.
@@ -490,7 +490,7 @@ class OvernightBasalRound internal constructor(
     private fun lost(): Night? = rounds.record.value.rounds.lastOrNull { it.kind == RoundKind.OVERNIGHT_BASAL }
         ?.takeIf { it.ending == null || it.controlIqBackOn == null || it.verdict == null && it.ending.at > it.startedAt }?.let { r ->
             val clock = outside.round.pumpClock()
-            val that = OvernightBasal.night(r.since, LocalDateTime.ofInstant(r.since + (clock.aheadOfPhone(r.since) ?: Duration.ZERO), clock.zone), emptyList())
+            val that = OvernightBasal.night(r.since, LocalDateTime.ofInstant(r.since + (clock.aheadOfPhone(r.since) ?: Duration.ZERO), clock.zone), bedtime = null)
             Night(r.since, that.midnight, that.morning, offAlerted = true, roundId = r.id)
         }
 
@@ -516,7 +516,7 @@ class OvernightBasalRound internal constructor(
         }.also { made -> instance = made; made.scope.launch { made.followOnScreen() } }
 
         internal fun pump(app: Context, clock: () -> Instant, send: (Message) -> Unit) =
-            BedtimePump(app.getSharedPreferences(BedtimeOffer.PREFS, Context.MODE_PRIVATE), clock, { HarmonicData.pumpClock(app).instant(it) }, send)
+            BedtimePump(clock, { HarmonicData.pumpClock(app).instant(it) }, send)
 
         /** The app's own. */
         internal fun sources(app: Context) = Sources(

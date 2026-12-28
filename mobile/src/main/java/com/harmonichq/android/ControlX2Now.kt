@@ -34,6 +34,7 @@ import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.HarmonicAnswer
 import com.harmonichq.ui.now.Suggestion
 import com.harmonichq.ui.pump.DeliveredBolus
+import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.DataStore
@@ -126,9 +127,9 @@ class ControlX2Now(
             currentSuggestion = HarmonicSuggestions.current,
             currentCarbs = HarmonicSuggestions.currentCarbs,
             // Not asked for while a pre-bolus is pending: Now pauses it, and there would be no answer.
-            forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings.boluses).let {
+            forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings).let {
                 // No amount of a bolus shows while a tuning round runs.
-                if (it is ForecastNow.Answer && it.suggested > 0 && roundRuns()) it.copy(suggested = 0) else it
+                if (it is ForecastNow.Answer && it.suggested > 0 && roundRuns()) it.copy(suggested = 0, mutedUntil = if (it.carbsNeeded > 0) it.mutedUntil else null) else it
             },
             carbsOnBoard = carbsLeft()?.let { CarbsOnBoard(it.grams.roundToInt(), it.reading.toEpochMilli()) },
             forecastOnChart = settings.forecast,
@@ -147,11 +148,11 @@ class ControlX2Now(
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
         sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
 
-    /** What was last worked out with Boluses on or off, and as Now shows it: turned into it once for each. */
-    private var said: Triple<Standing, Boolean, ForecastNow>? = null
+    /** What was last worked out with these settings, and as Now shows it: turned into it once for each. */
+    private var said: Triple<Standing, SuggestionSettings, ForecastNow>? = null
 
-    private fun forecastNow(s: Standing, boluses: Boolean): ForecastNow =
-        said?.takeIf { it.first === s && it.second == boluses }?.third ?: asNowShowsIt(s, boluses).also { said = Triple(s, boluses, it) }
+    private fun forecastNow(s: Standing, settings: SuggestionSettings): ForecastNow =
+        said?.takeIf { it.first === s && it.second == settings }?.third ?: asNowShowsIt(s, settings).also { said = Triple(s, settings, it) }
 
     /** Harmonic's whole answers, by the id the compare step shows them under; the last few only. */
     private val answers = object : LinkedHashMap<String, Comparison.Answer>() {

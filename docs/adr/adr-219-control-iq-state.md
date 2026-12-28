@@ -38,7 +38,7 @@ PumpX2 also names a type 244 record, "AA Enable Setting Change", with one byte f
 ## Not chosen
 
 * **The activity's value, moved to the service.** It is ControlX2's, has no time, and never turns unknown.
-* **The 15 minutes a Sleep answer stands for.** That one only decides whether a notification is quiet.
+* **The 15 minutes a Sleep answer stands for.** That one only decides whether a notification is quiet. (It is gone since 2026-12-28, #377: Mute's own hours decide that.)
 * **A table in a database.** It would need a schema change for a few lines a week.
 * **Telling a gap in the stream of changes.** A gap has no moment to tell it at: it grows until the pump answers.
 

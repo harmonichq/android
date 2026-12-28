@@ -59,6 +59,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
@@ -168,7 +169,7 @@ class OvernightCorrectionRoundTest {
         evenings()
         newProcess()
         answers()
-        sleeps()
+        mutedFrom(null)
         lowAlert()
         steady()
         measured()
@@ -231,11 +232,8 @@ class OvernightCorrectionRoundTest {
         controlIq.onPumpMessage(ControlIQInfoV2Response(on, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0))
     }
 
-    /** The pump's Sleep schedules, each from a minute of the day on some days: Monday 1, Tuesday 2 to Sunday 64. */
-    private fun sleeps(vararg from: Pair<Int, Int>) {
-        fun schedule(i: Int) = from.getOrNull(i)?.let { (start, days) -> SleepSchedule(1, days, start, 7 * 60) } ?: SleepSchedule(0, 0, 0, 0)
-        pump.onPumpMessage(ControlIQSleepScheduleResponse(schedule(0), schedule(1), schedule(2), schedule(3)))
-    }
+    /** Mute's Start, on the phone's clock; null for Mute off. */
+    private fun mutedFrom(start: LocalTime?) = HarmonicSuggestions.settings(app).run { turnMute(start != null); if (start != null) muteFrom(start) }
 
     private fun lowAlert(on: Boolean = true, reading: Boolean = true) {
         pump.onPumpMessage(CGMGlucoseAlertSettingsResponse(200, 1, 60, 0, 70, if (on) 1 else 0, 30, 0))
@@ -417,18 +415,27 @@ class OvernightCorrectionRoundTest {
     }
 
     @Test
-    fun `bedtime is no sooner than 10 PM, and leaves five hours`() {
+    fun `bedtime is an hour either side of Mute's start, no sooner than 10 PM, and leaves five hours`() {
         fun offered(h: Int, m: Int = 0): Boolean { now = at(h, m); readings.clear(); steady(); answers(); lowAlert(); basal(); look(); return night.state.offered }
-        sleeps((21 * 60 + 30) to 127)
+        // His pump's Sleep is another time, which says nothing here (#377).
+        val two = SleepSchedule(1, 127, 2 * 60, 7 * 60)
+        pump.onPumpMessage(ControlIQSleepScheduleResponse(two, two, two, two))
+        mutedFrom(LocalTime.of(21, 30))
         assertFalse(offered(21, 59))
         assertTrue(offered(22))
         assertTrue(offered(22, 30))
         assertFalse(offered(22, 31))
-        sleeps(30 to 127)
+        mutedFrom(LocalTime.of(0, 30))
         assertFalse(offered(23, 29))
         assertTrue(offered(23, 30))
         assertTrue(offered(1))
         assertFalse(offered(1, 1))
+        mutedFrom(null)
+        assertFalse("Mute off", offered(21, 59))
+        assertTrue(offered(22))
+        assertTrue(offered(0))
+        assertFalse(offered(0, 1))
+        assertTrue("ControlIQSleepScheduleRequest" !in asked)
     }
 
     @Test
@@ -561,7 +568,7 @@ class OvernightCorrectionRoundTest {
         silent()
         assertNull(report)
         turns(controlIqOn = true); gone()
-        sleeps(0 to 127); again(at(0, 50))
+        mutedFrom(LocalTime.MIDNIGHT); again(at(0, 50))
         assertTrue(start()); rang()
         assertEquals(at(1), woken())
         now = at(1); pumpSays = false; answers(); reads(236); look()
@@ -1031,7 +1038,7 @@ class OvernightCorrectionRoundTest {
     fun `the 1 AM limit takes step 1 to its last step on Now too, unless the pump says on, after a restart too`() {
         for ((pump, set) in says) {
             val asked = if (pump == "On") null else CorrectionStep.ControlIqOn
-            sleeps(0 to 127); again(at(0, 50)) // Bedtime is midnight, and 10 minutes are left.
+            mutedFrom(LocalTime.MIDNIGHT); again(at(0, 50)) // Bedtime is midnight, and 10 minutes are left.
             assertTrue(pump, start())
             inApp {
                 asksFor("before, $pump", CorrectionStep.Bolus)
@@ -1144,7 +1151,7 @@ class OvernightCorrectionRoundTest {
     @Test
     fun `the switch is on Correction factor's page, off and dark, and nothing is offered`() {
         app.getSharedPreferences("harmonic-tuning", 0).edit().clear().commit()
-        newProcess(); sleeps(); answers(); lowAlert(); look()
+        newProcess(); answers(); lowAlert(); look()
         inApp {
             assertFalse(night.state.offered); assertNull(offer); assertEquals(0, onNow("Test tonight"))
             rule.onNodeWithContentDescription("Insights").performClick()

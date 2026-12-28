@@ -113,6 +113,14 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQSleepScheduleRequest
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQSleepScheduleResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQSleepScheduleResponse.SleepSchedule
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import java.util.TimeZone
 
 /**
  * The two cards and their notifications as the app runs them: readings in, notifications and boluses
@@ -178,6 +186,8 @@ class HarmonicSuggestionsTest {
     @Volatile private var whileHistoryAsked: () -> Unit = {}
     /** Control-IQ's activity: 1 is Sleep, 2 Exercise; null and the pump does not answer. */
     @Volatile private var activity: Int? = 0
+    /** The pump's Sleep schedules, as it answers a second after it is asked; null and it does not. */
+    @Volatile private var schedules: ControlIQSleepScheduleResponse? = null
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
     @Volatile private var whileRefusing: () -> Unit = {}
@@ -236,6 +246,7 @@ class HarmonicSuggestionsTest {
                 }
                 pumpAsked.incrementAndGet()
                 whilePumpAsked()
+                if (messages.any { it is ControlIQSleepScheduleRequest }) schedules?.let { Handler(Looper.getMainLooper()).postDelayed({ HarmonicSuggestions.onPumpMessage(it) }, 1_000) }
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
                 HarmonicData.pumpClockRead(app, pumpTime(), now)
                 listOfNotNull(activity?.let(::controlIq), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) },
@@ -269,6 +280,8 @@ class HarmonicSuggestionsTest {
         )
         HarmonicSuggestions.useForTesting(sources)
         switches(true)
+        // Settled, so that no test waits for the pump's schedule or goes by the hour it runs at (#377).
+        HarmonicSuggestions.settings(app).turnMute(false)
         HarmonicSuggestions.start(app)
     }
 
@@ -384,12 +397,12 @@ class HarmonicSuggestionsTest {
         grams = 15; later(5); reading()
         assertTrue("Carbs needed alerts", alerts(carbs!!)); assertNotNull(HarmonicSuggestions.shownCarbs)
         assertNull(dose); assertNull(HarmonicSuggestions.current)
-        assertEquals("the page offers none either", 0, (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).suggested)
+        assertEquals("the page offers none either", 0, (asNowShowsIt(HarmonicSuggestions.standing(app), HarmonicSuggestions.settings(app).settings) as ForecastNow.Answer).suggested)
         basalIcon = BasalStatusIcon.BASAL
         HarmonicSuggestions.onPumpMessage(homeScreen(BasalStatusIcon.BASAL))
         look()
         assertNull("not before the next reading", HarmonicSuggestions.current)
-        assertEquals(0, (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).suggested)
+        assertEquals(0, (asNowShowsIt(HarmonicSuggestions.standing(app), HarmonicSuggestions.settings(app).settings) as ForecastNow.Answer).suggested)
         later(5); reading()
         assertTrue("back at the first reading, and it alerts", alerts(dose!!))
         assertTrue(toPump.none { it is InitiateBolusRequest })
@@ -484,12 +497,12 @@ class HarmonicSuggestionsTest {
         grams = 15; later(5); reading()
         assertTrue("Carbs needed alerts", alerts(carbs!!)); assertNotNull(HarmonicSuggestions.shownCarbs)
         assertNull(dose); assertNull(HarmonicSuggestions.current)
-        assertEquals("the page offers none either", 0, (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).suggested)
+        assertEquals("the page offers none either", 0, (asNowShowsIt(HarmonicSuggestions.standing(app), HarmonicSuggestions.settings(app).settings) as ForecastNow.Answer).suggested)
         activity = 0
         HarmonicSuggestions.onPumpMessage(controlIq(0))
         look()
         assertNull("not before the next reading", HarmonicSuggestions.current)
-        assertEquals(0, (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).suggested)
+        assertEquals(0, (asNowShowsIt(HarmonicSuggestions.standing(app), HarmonicSuggestions.settings(app).settings) as ForecastNow.Answer).suggested)
         later(5); reading()
         assertTrue("back at the first reading, and it alerts", alerts(dose!!))
         assertTrue(toPump.none { it is InitiateBolusRequest })
@@ -543,7 +556,7 @@ class HarmonicSuggestionsTest {
 
     /** Exercise may have ended since: nothing is suggested, and the page does not say it is on. */
     @Test fun `after Exercise, a pump that does not say its activity gives no reason`() {
-        fun page() = asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer
+        fun page() = asNowShowsIt(HarmonicSuggestions.standing(app), HarmonicSuggestions.settings(app).settings) as ForecastNow.Answer
         grams = 0
         activity = 2
         reading()
@@ -2151,12 +2164,121 @@ class HarmonicSuggestionsTest {
         assertNull("nor suggested", HarmonicSuggestions.shown)
     }
 
-    @Test fun `in Sleep it is on Now with no notification`() {
+    @Test fun `muted it is on Now with no notification`() {
         stoppedByHim()
-        activity = 1
+        mutedFor(60)
         slowReading()
         assertEquals(40, HarmonicSuggestions.shown!!.hundredths)
         assertNull(dose)
+    }
+
+    // Mute (#377).
+
+    private val mute get() = HarmonicSuggestions.settings(app)
+    private fun local(at: Instant) = at.atZone(ZoneId.systemDefault()).toLocalTime()
+
+    /** Mute on, since an hour ago and for some [minutes] more: when it ends. */
+    private fun mutedFor(minutes: Long): Instant {
+        val end = (now + Duration.ofMinutes(minutes)).truncatedTo(ChronoUnit.MINUTES)
+        mute.turnMute(true)
+        mute.muteFrom(local((now - Duration.ofHours(1)).truncatedTo(ChronoUnit.MINUTES)))
+        mute.muteUntil(local(end))
+        return end
+    }
+
+    @Test fun `the pump's Sleep does not silence a suggestion`() {
+        activity = 1
+        reading()
+        assertTrue(alerts(dose!!))
+        assertFalse(onWatch.suggestion!!.quiet)
+    }
+
+    @Test fun `while muted it is on Now with no notification, and Carbs needed notifies`() {
+        val end = mutedFor(10)
+        reading()
+        assertNull(dose)
+        assertEquals(30, HarmonicSuggestions.shown!!.hundredths)
+        assertTrue(onWatch.suggestion!!.quiet)
+        assertTrue(alerts(carbs!!))
+        now = end - Duration.ofSeconds(1); reading()
+        assertNull(dose)
+        now = end; reading()
+        assertTrue(alerts(dose!!))
+        assertFalse("not again", alerts(carbs!!))
+        assertFalse(onWatch.suggestion!!.quiet)
+        later(5); reading()
+        assertFalse(alerts(dose!!))
+    }
+
+    @Test fun `with Mute carb notifications on, Carbs needed is on Now alone until End`() {
+        mute.turnMuteCarbs(true)
+        mute.turnMute(false)
+        reading()
+        assertTrue("with Mute off it silences nothing", alerts(carbs!!))
+        later(5)
+        val end = mutedFor(12)
+        reading()
+        assertNull("one that is up is taken down", carbs); assertNull(dose)
+        assertEquals(15, HarmonicSuggestions.shownCarbs!!.grams)
+        // Another run, which starts muted.
+        grams = 0; later(3); reading()
+        grams = 15; mute.turnMuteBoluses(false); later(3); reading()
+        assertNull(carbs)
+        assertEquals(15, HarmonicSuggestions.shownCarbs!!.grams)
+        assertNotNull("boluses are not muted", dose)
+        now = end; reading()
+        assertTrue(alerts(carbs!!))
+        later(5); reading()
+        assertFalse(alerts(carbs!!))
+    }
+
+    @Test fun `a muted reading's decision says so`() {
+        mutedFor(60); mute.turnMuteCarbs(true)
+        reading()
+        val decision = decisions(1).single()
+        assertEquals("MUTED", decision.silence)
+        assertTrue(decision.suggestion!!.quiet && decision.carbsNeeded!!.quiet)
+        assertEquals(true to true, decision.moment!!.run { quiet to carbsQuiet })
+    }
+
+    /** As the update leaves it: Mute has yet to start from the pump. */
+    private fun updated() {
+        HarmonicSuggestions.stop()
+        app.getSharedPreferences("harmonic-suggestions", 0).edit().clear().commit()
+        HarmonicSuggestions.useForTesting(sources)
+        switches(true)
+        HarmonicSuggestions.start(app)
+    }
+
+    @Test fun `the first reading after the update is quiet by the pump's schedule`() {
+        val here = TimeZone.getDefault()
+        try {
+            // Wherever it is after 11 PM now.
+            TimeZone.setDefault(TimeZone.getTimeZone(ZoneOffset.ofHours(Math.floorMod(23 - now.atZone(ZoneOffset.UTC).hour + 12, 24) - 12)))
+            val off = SleepSchedule(0, 0, 0, 0)
+            schedules = ControlIQSleepScheduleResponse(SleepSchedule(1, 127, 23 * 60, 9 * 60), off, off, off)
+            updated()
+            slowReading()
+            assertEquals(30, HarmonicSuggestions.shown!!.hundredths)
+            assertNull(dose)
+            assertNotNull(carbs)
+            assertEquals(LocalTime.of(23, 0) to LocalTime.of(9, 0), mute.settings.run { muteStart to muteEnd })
+        } finally {
+            HarmonicSuggestions.stop()
+            TimeZone.setDefault(here)
+        }
+    }
+
+    @Test fun `a pump that does not give its schedules still gives the last bolus's carbs`() {
+        updated()
+        mealJustEnded()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 150, Trend.FLAT)
+        until("the pump asked for its history") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); historyAsked.get() == 1 }
+        mealFetched()
+        until("worked out") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); workedOut.get() > 0 }
+        drawn()
+        assertEquals(listOf(45.0), countedCarbs.map { it.grams })
+        assertFalse(mute.settings.mute)
     }
 
     @Test fun `stops that cannot be read leave the suggestion as ever`() {

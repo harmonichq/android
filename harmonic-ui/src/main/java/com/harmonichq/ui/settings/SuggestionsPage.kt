@@ -19,17 +19,21 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.BackTopBar
+import com.harmonichq.ui.components.CardRow
 import com.harmonichq.ui.components.CardSwitchRow
 import com.harmonichq.ui.components.HarmonicCard
+import com.harmonichq.ui.now.NowModel
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 import java.math.BigDecimal
+import java.time.LocalTime
 
 /**
  * The suggestions as Settings sees them: whether suggested [boluses] and [carbs] needed each show a
  * card and a notification (off until he turns them on), the most insulin on board a suggestion may go up
  * to ([maxOnBoardHundredths]), the largest one suggestion may be, in minutes of basal
- * ([largestMinutes]), and whether Now's chart draws the [forecast].
+ * ([largestMinutes]), and whether Now's chart draws the [forecast]. With [mute] on, those of [muteBoluses] and
+ * [muteCarbs] show on Now with no notification from [muteStart] to [muteEnd], by the phone's clock (#377).
  */
 data class SuggestionSettings(
     val boluses: Boolean = false,
@@ -37,7 +41,22 @@ data class SuggestionSettings(
     val maxOnBoardHundredths: Int = 1_000,
     val largestMinutes: Int = 30,
     val forecast: Boolean = false,
+    val mute: Boolean = false,
+    val muteStart: LocalTime = LocalTime.of(23, 0),
+    val muteEnd: LocalTime = LocalTime.of(7, 0),
+    val muteBoluses: Boolean = true,
+    val muteCarbs: Boolean = false,
 ) {
+    /** Whether [at] is a muted time: from Start up to End, which can be the next morning. */
+    fun mutedAt(at: LocalTime): Boolean = mute && if (muteStart < muteEnd) at >= muteStart && at < muteEnd else at >= muteStart || at < muteEnd
+
+    /** Mute turned [on] or off. Turned on, it has something to mute: suggested boluses, if he had chosen neither. */
+    fun turningMute(on: Boolean): SuggestionSettings = copy(mute = on, muteBoluses = muteBoluses || on && !muteCarbs)
+
+    /** These two chosen, [boluses] and [carbs]. With neither, Mute is off. */
+    fun muting(boluses: Boolean = muteBoluses, carbs: Boolean = muteCarbs): SuggestionSettings =
+        copy(mute = mute && (boluses || carbs), muteBoluses = boluses, muteCarbs = carbs)
+
     /** What Settings' row reads. */
     internal val words: String get() = when {
         boluses && carbs -> "Boluses and carbs"
@@ -53,15 +72,22 @@ interface SuggestionsLink {
     fun turnBoluses(on: Boolean)
     fun turnCarbs(on: Boolean)
     fun turnForecast(on: Boolean)
+    /** By [SuggestionSettings.turningMute]. */
+    fun turnMute(on: Boolean)
+    /** By [SuggestionSettings.muting]. */
+    fun turnMuteBoluses(on: Boolean)
+    fun turnMuteCarbs(on: Boolean)
+    fun muteFrom(start: LocalTime)
+    fun muteUntil(end: LocalTime)
 }
 
 /**
- * Settings → Suggestions (#166): Boluses and Carbs, a switch each; Max on board and Largest; then
- * Forecast on chart. Nothing dims: the Forecast row on Now uses both limits whatever the switches say.
+ * Settings → Suggestions (#166): Boluses and Carbs, a switch each; Max on board and Largest; Mute, which
+ * opens [onMute]; then Forecast on chart. Nothing dims: the Forecast row on Now uses both limits whatever the switches say.
  * No setting here delivers without a tap.
  */
 @Composable
-fun SuggestionsPage(link: SuggestionsLink, onBack: () -> Unit) {
+fun SuggestionsPage(link: SuggestionsLink, onMute: () -> Unit, onBack: () -> Unit) {
     val s = link.settings
     Column(Modifier.fillMaxSize()) {
         BackTopBar("Suggestions", onBack)
@@ -74,6 +100,9 @@ fun SuggestionsPage(link: SuggestionsLink, onBack: () -> Unit) {
                 Value("Max on board", BigDecimal(s.maxOnBoardHundredths).movePointLeft(2).setScale(2).toPlainString(), "U")
                 HorizontalDivider(Modifier.padding(start = 16.dp, end = 14.dp), thickness = 1.dp, color = HarmonicColors.Rule)
                 Value("Largest", s.largestMinutes.toString(), "min of basal")
+            }
+            HarmonicCard {
+                CardRow("Mute", onMute, value = if (s.mute) "${NowModel.at12(s.muteStart)} to ${NowModel.at12(s.muteEnd)}" else "Off")
             }
             HarmonicCard { CardSwitchRow("Forecast on chart", s.forecast, link::turnForecast) }
         }

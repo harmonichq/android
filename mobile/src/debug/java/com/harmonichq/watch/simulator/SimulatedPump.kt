@@ -13,6 +13,7 @@ import com.jwoglom.pumpx2.pump.messages.request.control.RemoteCarbEntryRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.BolusCalcDataSnapshotRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQInfoV2Request
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQSleepScheduleRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.LastBGRequest
@@ -25,6 +26,8 @@ import com.jwoglom.pumpx2.pump.messages.response.control.RemoteCarbEntryResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.BolusCalcDataSnapshotResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQSleepScheduleResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQSleepScheduleResponse.SleepSchedule
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.LastBGResponse
@@ -52,9 +55,6 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
     private val given = mutableListOf(PastBolus(System.currentTimeMillis() / 1000 - 2 * 3600, 3215))
 
     private val events = mutableListOf<String>()
-
-    /** The pump's Sleep. */
-    @Volatile var sleep = false
 
     override val connected = true
     override val bolusAllowed = true
@@ -133,7 +133,8 @@ class SimulatedPump(private val answer: (Message) -> Unit) : PumpLink, WatchPump
                 BolusCalcDataSnapshotResponse(false, 0, onBoardMilliunits, 120, 110, 40, true, 10_000, 25_000, 0, false, false, false)
             is LastBGRequest -> LastBGResponse(0, 0, 0)
             // Control-IQ on.
-            is ControlIQInfoV2Request -> ControlIQInfoV2Response(true, 150, 1, 40, if (sleep) 1 else 0, 0, 0, 0, 0, 0, 0, 0)
+            is ControlIQInfoV2Request -> ControlIQInfoV2Response(true, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0)
+            is ControlIQSleepScheduleRequest -> SleepSchedule(0, 0, 0, 0).let { none -> ControlIQSleepScheduleResponse(none, none, none, none) }
             // Basal running, as set.
             is HomeScreenMirrorRequest -> HomeScreenMirrorResponse(4, 255, 200, 200, 200, HomeScreenMirrorResponse.BasalStatusIcon.BASAL.id(), 0, false, true)
             is ControlIQIOBRequest -> ControlIQIOBResponse(0, 0, 0, onBoardMilliunits, 1)

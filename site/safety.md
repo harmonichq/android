@@ -40,7 +40,7 @@ The forecast and the suggestion rules live in two modules that cannot reach the 
 - **Tuning tests**: no bolus is suggested while one runs.
 - **Pump stopped**: no bolus is suggested while insulin is stopped on the pump, or when the pump did not say whether it is.
 - **Exercise**: no bolus is suggested while Control-IQ's Exercise is on, or when the pump did not say its activity. Carbs needed still is.
-- **Sleep**: while Control-IQ's Sleep is on, suggestions show on Now and send no notification.
+- **Mute**: between the two times you set in Settings → Suggestions, suggested boluses show on Now and send no notification. Carbs needed still does, unless you mute it too.
 
 The full list of what stops a suggestion is under [Suggestions]({{ site.baseurl }}{% link suggestions.md %}#when-nothing-is-suggested).
 

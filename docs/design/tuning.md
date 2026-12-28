@@ -72,7 +72,7 @@ Connor, 2026-12-23, relayed by the coordinator: "the chart layout is still fugly
 - **The start panel has the rest:** what ends the test, and whatever else stands in the way. Needs has only what can be planned for.
 - **"About 12" is ADR 229's:** about twelve tests that agree, with nothing else counted. Everyday nights lessen it and tests that disagree add to it. Carb ratio has no such row: how many it takes depends on the correction factor's own ±, which widens its range (ADR 224).
 - **Last test** is the latest that was judged. A Carb ratio test spoiled before its bolus never shows there, because its record starts at the bolus. An Overnight basal test has the date of its morning, counted or spoiled.
-- "When" is an hour either side of the pump's Sleep schedule, and 10 PM to midnight with none (ADR 223).
+- "When" is an hour either side of Mute's Start, and 10 PM to midnight with Mute off (ADR 223; amended 2026-12-28, #377: it was the pump's Sleep schedule).
 - Overnight correction gets the same facts under its own switch once the app offers it.
 
 ## Insights: Tuning and Patterns
@@ -184,7 +184,7 @@ A panel over Now, titled with the round's name. It slides up by itself once, whe
 
 ## Notification
 One for each round, on its own channel, Rounds, mirrored to the watch by Garmin Connect as Suggested is.
-- It alerts once each time a step asks something of him: Turn Control-IQ off, Eat 15 g now (once for each flat stretch), Ate the 15 g, and "Not today". At steps 2 and 4 it otherwise updates silently. It alerts during Control-IQ's Sleep too.
+- It alerts once each time a step asks something of him: Turn Control-IQ off, Eat 15 g now (once for each flat stretch), Ate the 15 g, and "Not today". At steps 2 and 4 it otherwise updates silently. It alerts while suggestions are muted too.
 - **Turn Control-IQ on alerts again every 15 minutes** until the pump says it is on, or he taps **Dismiss** on it. Dismiss stops the alerts only: the notification, the card and the badge stay until it is on. A swipe is not Dismiss: it is posted again, and the alerts go on. After a restart the notification is posted again too, and the alerts go on unless he had tapped Dismiss.
 - Its title is the card's imperative, its text "Carb-rise test · 3 of 5", with "Control-IQ Off" or "Control-IQ Unknown" whenever it is either. It has Done whenever the card does, and it does the same. A tap opens Now.
 - While Carbs needed or a pre-bolus is on Now's card it reads the same, with no Done, and only step 5 alerts. Step 5 keeps Dismiss. (Amended 2026-12-22, #221; coordinator's call. It read as the round's one line did.)

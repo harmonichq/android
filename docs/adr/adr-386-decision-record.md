@@ -22,3 +22,7 @@ In March, #375 and #311 look back at the suggestions of the months before. The a
 * A reading that comes while the app is not running, or that a newer one overtakes, has no decision. One is lost when the phone is full or the app stops before it is saved.
 * Answers worked out between readings, for the Forecast row, and the Bolus panel's compare step are not kept here.
 * A field added to what the rules are given is saved with no more work. `DecisionRecordTest` fails until it covers it. Older decisions read it as null, zero or false, so a field whose absence means something else needs a new format version.
+
+## Changed 2026-12-28: version 2 (#377)
+
+Mute took the place of Control-IQ's Sleep. A decision now says whether a suggested bolus and Carbs needed were each muted. In version 1 a missing Sleep answer meant quiet, which a missing field cannot say, so the format's version is 2. A line of version 1 is read as what it meant then: a bolus was quiet unless the pump had said that Sleep was off, and Carbs needed never was. Both versions can be worked out again.

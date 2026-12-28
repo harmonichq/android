@@ -6,11 +6,15 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -37,6 +41,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import java.time.LocalTime
 
 /** Lowest, the Forecast page and the forecast's line on Now (#166, #177, #238), against docs/design/now.md and oref0-on-now.md. Every value is made up but the three [RealCycle]s'. */
 @RunWith(AndroidJUnit4::class)
@@ -90,7 +95,7 @@ class ForecastOnNowTest {
         shown("Used"); shown("142 mg/dL"); shown("Lowest forecast"); shown("100 mg/dL"); shown("1 U per 40"); shown("Bolus insulin acting"); shown("0.70 U")
         shown("Carbs on board"); shown("12 g"); none("From oref0")
         assertEquals("Lowest, above and under Used", 2, rule.onAllNodesWithText("104 mg/dL").fetchSemanticsNodes().size)
-        none("Notifications")
+        none("Notification")
         rule.onNodeWithContentDescription("Back").performClick()
         rule.waitForIdle()
         none("No bolus"); shown("Lowest")
@@ -396,13 +401,17 @@ class ForecastOnNowTest {
         shown("Heading low"); shown("Lowest forecast"); shown("Bolus insulin acting"); none("0.70 U")
     }
 
+    /** Whatever is asked for: the answer has a time only while that is muted (#377). */
     @Test
-    fun inSleepThePageSaysItsNotificationsAreOff() {
-        open(inRange().copy(forecast = noBolus().copy(quiet = true)))
+    fun whenMutedThePageSaysUntilWhen() {
+        val nine = LocalTime.of(9, 0)
+        open(inRange().copy(forecast = suggesting().copy(mutedUntil = nine), currentSuggestion = suggested()))
         openPage()
-        shown("Notifications"); shown("Off for Sleep")
-        show(inRange().copy(forecast = needingCarbs().copy(quiet = true)))
-        shown("Heading low"); none("Notifications")
+        shown("Notification"); shown("Muted until 9:00 AM")
+        show(inRange().copy(forecast = needingCarbs().copy(mutedUntil = nine)))
+        shown("Heading low"); shown("Muted until 9:00 AM")
+        show(inRange().copy(forecast = suggesting(), currentSuggestion = suggested()))
+        shown("Heading above target"); none("Notification")
     }
 
     /** The rule works from 40 when Dexcom says LOW; the page says it as Now does. */
@@ -611,5 +620,60 @@ class ForecastOnNowTest {
         suggestions.turnBoluses(true); suggestions.turnCarbs(false)
         rule.waitForIdle()
         row("Boluses")
+    }
+
+    @Test
+    fun muteIsSetOnItsPage() {
+        fun tap(what: String) { rule.onNodeWithText(what).performClick(); rule.waitForIdle() }
+        // The page is named as its switch is.
+        fun switch(name: String) = rule.onNode(hasText(name) and isToggleable())
+        fun turn(name: String) { switch(name).performClick(); rule.waitForIdle() }
+        fun on(name: String) = switch(name).assertIsOn()
+        fun off(name: String) = switch(name).assertIsOff()
+        open()
+        rule.onNodeWithContentDescription("Settings").performClick()
+        rule.waitForIdle()
+        tap("Suggestions")
+        rule.onNode(hasText("Mute") and hasText("Off")).performClick()
+        rule.waitForIdle()
+        off("Mute"); for (gone in listOf("Start", "End", "Mute bolus notifications", "Mute carb notifications")) none(gone)
+        turn("Mute")
+        on("Mute"); on("Mute bolus notifications"); off("Mute carb notifications")
+        shown("11:00 PM"); shown("7:00 AM")
+
+        // A pick is kept, and Cancel keeps the old one.
+        tap("End")
+        rule.onNodeWithContentDescription("9 o'clock").performClick()
+        rule.waitForIdle()
+        tap("Cancel")
+        shown("7:00 AM")
+        tap("End")
+        rule.onNodeWithContentDescription("9 o'clock").performClick()
+        rule.waitForIdle()
+        tap("OK")
+        shown("9:00 AM"); none("OK")
+        assertEquals(LocalTime.of(9, 0), suggestions.settings.muteEnd)
+        // The two never match.
+        tap("Start")
+        rule.onNodeWithText("OK").assertIsEnabled()
+        rule.onNodeWithContentDescription("9 o'clock").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("OK").assertIsEnabled()
+        tap("AM")
+        rule.onNodeWithText("OK").assertIsNotEnabled()
+        tap("Cancel")
+        assertEquals(LocalTime.of(23, 0), suggestions.settings.muteStart)
+
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.waitForIdle()
+        rule.onNode(hasText("Mute") and hasText("11:00 PM to 9:00 AM")).performClick()
+        rule.waitForIdle()
+        // With nothing left to mute, Mute is off; turned on, it mutes boluses.
+        turn("Mute carb notifications"); turn("Mute bolus notifications")
+        on("Mute"); on("Mute carb notifications")
+        turn("Mute carb notifications")
+        off("Mute"); none("Start")
+        turn("Mute")
+        on("Mute bolus notifications"); off("Mute carb notifications")
     }
 }

@@ -16,8 +16,8 @@ data class Moment(
     val boluses: Boolean,
     /** Carbs is on in Settings, the same way for Carbs needed. */
     val carbs: Boolean,
-    /** Control-IQ's Sleep activity is on; null when the pump has not said. Unless it is off a suggestion is quiet ([Live.quiet]). */
-    val sleep: Boolean?,
+    /** Suggested boluses are muted now: one is quiet ([Live.quiet]). */
+    val quiet: Boolean,
     val pumpConnected: Boolean,
     /** A bolus has been requested and is not delivered yet: being sent, running, or with no answer. */
     val bolusBusy: Boolean,
@@ -36,6 +36,8 @@ data class Moment(
     val pumpStopped: Boolean? = false,
     /** Control-IQ's Exercise is on, asked at this reading; null when the pump did not say its activity. Unless it is false no bolus is suggested. Carbs needed goes on. */
     val exercising: Boolean? = false,
+    /** Carbs needed is muted now, the same way ([CarbsLive.quiet]). */
+    val carbsQuiet: Boolean = false,
 ) {
     /** The pump has said all that [inputs] are read with: they are read only then. */
     val heard: Boolean get() = pumpConnected && lastBolus != LastBolus.Unknown && unread == null
@@ -63,7 +65,7 @@ data class Live(
     val id: String,
     val forecast: ForecastAnswer.Amount,
     val dismissed: Boolean,
-    /** Control-IQ's Sleep is on: shown on Now, with no notification. */
+    /** Muted: shown on Now, with no notification. */
     val quiet: Boolean = false,
 ) {
     val hundredths: Int get() = forecast.hundredths
@@ -80,6 +82,8 @@ data class CarbsLive(
     val dismissed: Boolean,
     /** Carbs were logged since it was asked for, and are still in the carb log: it is not to be logged again. */
     val answered: Boolean = false,
+    /** Muted: shown on Now, with no notification. */
+    val quiet: Boolean = false,
 ) {
     val grams: Int get() = needed.grams
 }
@@ -106,10 +110,11 @@ sealed interface Standing {
     /**
      * Worked out at [at] from the reading of [reading]: the [forecast]'s answer, and whether [carbs]
      * are needed. [rejected]: the pump was already known to have rejected that
-     * reading. [sleep]: the pump said Sleep was on.
+     * reading. [quiet] and [carbsQuiet]: a suggested bolus, and Carbs needed, were muted.
      */
     data class Answered(
-        val at: Instant, val reading: Instant, val forecast: ForecastAnswer, val carbs: CarbsAnswer, val sleep: Boolean, val rejected: Boolean = false,
+        val at: Instant, val reading: Instant, val forecast: ForecastAnswer, val carbs: CarbsAnswer, val quiet: Boolean, val rejected: Boolean = false,
+        val carbsQuiet: Boolean = false,
     ) : Standing
 }
 
@@ -175,8 +180,8 @@ sealed interface Change {
  * one run whose amount updates in place; it ends when there is nothing to suggest, it could not be
  * worked out, carbs are needed at the same reading, or whether they are could not be worked out.
  * Dismiss hides it until the next reading (#381); Deliver takes it, which ends it unless the bolus was [notSent]. A dismissed one stays
- * [live], for the Forecast page alone to deliver (#366). While Control-IQ's Sleep is on
- * a suggestion is quiet: shown on Now with no notification. While insulin is stopped on the pump there is none ([pumpStopped], #379),
+ * [live], for the Forecast page alone to deliver (#366). One that is muted
+ * is quiet: shown on Now with no notification, as Carbs needed is while that is muted (#377). While insulin is stopped on the pump there is none ([pumpStopped], #379),
  * nor while Control-IQ's Exercise is on ([exerciseStarted], #376).
  *
  * Carbs needed ([carbs], [read]) is a run while readings ask for carbs, with the same pauses,
@@ -275,8 +280,8 @@ class Suggestions(
             val asksAgain = answered != null && dismissed?.let { Duration.between(it, answered.reading) >= SuggestionHistory.SAME_READING } == true
             if (asksAgain) dismissed = null
             Reading(
-                settle(answered?.forecast, moment.boluses, quiet = moment.sleep != false, goesOn?.bolusRun.takeUnless { asksAgain }),
-                settleCarbs(answered?.carbs, moment.carbs, goesOn?.carbsRun, takenBack = moment.inputs?.let(::takenBack) == true),
+                settle(answered?.forecast, moment.boluses, quiet = moment.quiet, goesOn?.bolusRun.takeUnless { asksAgain }),
+                settleCarbs(answered?.carbs, moment.carbs, goesOn?.carbsRun, quiet = moment.carbsQuiet, takenBack = moment.inputs?.let(::takenBack) == true),
                 answered?.forecast,
                 worked,
             )
@@ -311,7 +316,7 @@ class Suggestions(
             standing = said
             val up = carbs
             val answer = (said as? Standing.Answered)?.carbs
-            if (up == null || answer == null || answer is CarbsAnswer.NoAnswer) CarbsChange.Nothing else settleCarbs(answer, on = true, up.runId)
+            if (up == null || answer == null || answer is CarbsAnswer.NoAnswer) CarbsChange.Nothing else settleCarbs(answer, on = true, up.runId, quiet = moment.carbsQuiet)
         }
     }
 
@@ -367,7 +372,7 @@ class Suggestions(
             is CarbsAnswer.NoAnswer -> ForecastAnswer.NoAnswer(needed.cause, needed.error)
             else -> workOut(counted, m.onBoard, needed is CarbsAnswer.Needed).let { f -> stop(m)?.let { f.withNoBolus(it) } ?: f }
         }
-        return Standing.Answered(m.now, used, forecast, needed, m.sleep == true, rejected = !inputs.glucose.maxBy { it.time }.accepted)
+        return Standing.Answered(m.now, used, forecast, needed, m.quiet, rejected = !inputs.glucose.maxBy { it.time }.accepted, carbsQuiet = m.carbsQuiet)
     }
 
     /** What at [m] stops any amount, whatever the forecast says; null with nothing. */
@@ -433,7 +438,7 @@ class Suggestions(
 
     /**
      * The Bolus panel's compare step (#123): the panel's [grams] at the carb ratio in force, plus a correction, whatever the
-     * switch, Sleep, Exercise, a bolus busy or a pre-bolus pending say. The correction is what [read]'s bolus rule needs now, but down to
+     * switch, Mute, Exercise, a bolus busy or a pre-bolus pending say. The correction is what [read]'s bolus rule needs now, but down to
      * [target], the one the pump's calculator gave, in mg/dL (#376), and only
      * the insulin acting that earlier carbs do not need comes off (#295), and it can go under zero (#243). For a Finish,
      * [preBolus] is the pump's number for its pre-bolus, which was given for these grams: it comes off in full. The grams are only
@@ -471,7 +476,7 @@ class Suggestions(
     }
 
     /** Carbs are needed while Carbs is [on], and none needed clears a dismissal. No [answer], or one that could not be worked out, keeps it. So do the carbs that dismissed it, until they are [takenBack]; one dismissed by hand is then only to be logged again. */
-    private fun settleCarbs(answer: CarbsAnswer?, on: Boolean, run: String? = null, takenBack: Boolean = false): CarbsChange {
+    private fun settleCarbs(answer: CarbsAnswer?, on: Boolean, run: String? = null, quiet: Boolean = false, takenBack: Boolean = false): CarbsChange {
         val asks = answer as? CarbsAnswer.Needed
         // Asking for well over what he dismissed starts a new one, which alerts (Connor, 2026-12-21).
         val risen = asks != null && dismissedCarbs?.let { asks.grams >= it.grams + DISMISSED_RISE_GRAMS } == true
@@ -492,6 +497,7 @@ class Suggestions(
             needed = req,
             dismissed = dismissedCarbs != null,
             answered = dismissedCarbs?.entry != null,
+            quiet = quiet,
         )
         carbs = next
         return if (goesOn == null) CarbsChange.Started(next) else CarbsChange.Updated(next)

@@ -1,5 +1,6 @@
 package com.harmonichq.suggestions
 
+import com.google.gson.JsonParser
 import com.harmonichq.suggestions.ForecastAnswer.Cause
 import com.harmonichq.suggestions.ForecastAnswer.Stop
 import org.junit.Assert.assertEquals
@@ -36,7 +37,7 @@ class DecisionRecordTest {
     )
 
     private fun moment(inputs: SuggestionInputs? = inputs()) =
-        Moment(now, boluses = true, carbs = true, sleep = false, pumpConnected = true, bolusBusy = false, lastBolus = LastBolus.None, inputs = inputs, onBoard = 1.25)
+        Moment(now, boluses = true, carbs = true, quiet = false, pumpConnected = true, bolusBusy = false, lastBolus = LastBolus.None, inputs = inputs, onBoard = 1.25)
 
     private fun SuggestionInputs.newest(change: (Glucose) -> Glucose) = copy(glucose = glucose.dropLast(1) + change(glucose.last()))
 
@@ -46,7 +47,7 @@ class DecisionRecordTest {
         return Decision(
             m.now, newest, Decision.Trigger.NEW_READING, "abc1234", ZoneId.systemDefault().id, m, now.minusSeconds(2), Decision.OnBoard(1.25, now.minusSeconds(1)), bolusesOn, round, r.worked,
             (r.bolus as? Change.Started)?.live?.let { Decision.Offer(it.runId, it.id, it.dismissed, it.quiet) },
-            (r.carbs as? CarbsChange.Started)?.live?.let { Decision.Offer(it.runId, it.id, it.dismissed) },
+            (r.carbs as? CarbsChange.Started)?.live?.let { Decision.Offer(it.runId, it.id, it.dismissed, it.quiet) },
         )
     }
 
@@ -73,6 +74,7 @@ class DecisionRecordTest {
         Decision.NO_READING to { decide(moment(inputs().let { i -> i.copy(glucose = i.glucose.dropLast(3)) })) },
         Decision.BOLUSES_OFF to { decide(moment().copy(boluses = false), bolusesOn = false) },
         Decision.TUNING_ROUND to { decide(moment().copy(boluses = false), round = true) },
+        Decision.MUTED to { decide(moment().copy(quiet = true)) },
         Decision.THREW to { Decision(now, newest, Decision.Trigger.READING_REJECTED, "abc1234", "America/Phoenix", error = "made up") },
         Stop.SENSOR_ERROR.name to { decide(moment(inputs().copy(newestHasNoValue = true))) },
         Stop.READING_AGE.name to { decide(moment(inputs().newest { it.copy(time = now.plusSeconds(360)) })) },
@@ -113,7 +115,7 @@ class DecisionRecordTest {
 
     @Test fun anOfferIsKeptWithItsIds() {
         val s = Suggestions()
-        val made = decide(moment().copy(sleep = null), s)
+        val made = decide(moment().copy(quiet = true), s)
         assertEquals(made, keptAndRead(made))
         assertEquals(Decision.Offer(s.live!!.runId, s.live!!.id, dismissed = false, quiet = true), made.suggestion)
         assertNull(made.carbsNeeded)
@@ -128,6 +130,35 @@ class DecisionRecordTest {
         assertTrue((carbs.worked!!.said as Standing.Answered).carbs is CarbsAnswer.Needed)
         assertTrue(carbs.carbsNeeded != null)
         assertEquals(emptyList<String>(), DecisionRecord.replay(carbs))
+    }
+
+    @Test fun aMutedCarbsNeededIsKeptAsQuiet() {
+        val m = moment(inputs(mgdl = falling, boluses = listOf(Bolus(ago(30), 3.0))))
+        val kept = keptAndRead(decide(m.copy(carbsQuiet = true)))
+        assertTrue(kept.carbsNeeded!!.quiet)
+        assertEquals(emptyList<String>(), DecisionRecord.replay(kept))
+        assertNotEquals("and shows when it is not", emptyList<String>(), DecisionRecord.replay(kept.copy(carbsNeeded = kept.carbsNeeded!!.copy(quiet = false))))
+    }
+
+    /** Version 1 had the pump's Sleep, and a suggestion was quiet unless that was off. A line leaves out what is null. */
+    @Test fun aLineOfVersion1ReadsAndWorksOutTheSame() {
+        for ((sleep, quiet) in listOf("true" to true, "false" to false, null to true)) for (carbsAsked in listOf(false, true)) {
+            val m = moment(if (carbsAsked) inputs(mgdl = falling, boluses = listOf(Bolus(ago(30), 3.0))) else inputs())
+            val made = decide(m.copy(quiet = quiet))
+            record.add(made)
+            val file = File(folder, "2026-03-10.jsonl")
+            val line = JsonParser.parseString(file.readLines().last()).asJsonObject
+            line.addProperty("version", 1)
+            line["moment"].asJsonObject.run { remove("quiet"); remove("carbsQuiet"); if (sleep != null) addProperty("sleep", sleep.toBoolean()) }
+            line["worked"].asJsonObject["said"].asJsonObject["value"].asJsonObject.run { remove("quiet"); remove("carbsQuiet"); addProperty("sleep", sleep == "true") }
+            file.writeText("$line\n")
+            val kept = record.all().single()
+            assertEquals(1, kept.version)
+            assertEquals("Sleep $sleep", made.moment, kept.moment)
+            assertEquals("Sleep $sleep", made.worked, kept.worked)
+            assertEquals("Sleep $sleep", emptyList<String>(), DecisionRecord.replay(kept))
+            if (!carbsAsked) assertEquals("Sleep $sleep", if (quiet) Decision.SLEEP else null, kept.silence)
+        }
     }
 
     /** The app's count of boluses means nothing to the run that works it out again. */
@@ -191,11 +222,11 @@ class DecisionRecordTest {
         val glucose = Glucose(ago(0), 142.5, accepted = false)
         val limits = SuggestionLimits(3.5, 45)
         val inputs = SuggestionInputs(now, listOf(glucose), listOf(bolus), listOf(basal), listOf(carbs), PumpProfile(listOf(ProfileSegment(30, 0.1, 40.0, 9.5, Double.POSITIVE_INFINITY))), limits, true, BasalStop(ago(50), ago(10)))
-        val full = Moment(now, true, true, true, true, true, LastBolus.Delivered(bolus), inputs, true, "made up", 4, 2.345, null, null)
+        val full = Moment(now, true, true, true, true, true, LastBolus.Delivered(bolus), inputs, true, "made up", 4, 2.345, null, null, true)
 
         val bareInputs = SuggestionInputs(newest, emptyList(), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList()), SuggestionLimits(0.0))
         for ((all, bare) in listOf(
-            full to Moment(newest, false, false, null, false, false, LastBolus.None, null), inputs to bareInputs, limits to bareInputs.settings,
+            full to Moment(newest, false, false, false, false, false, LastBolus.None, null), inputs to bareInputs, limits to bareInputs.settings,
             glucose to Glucose(now, 0.0), bolus to Bolus(now, 0.0), basal to BasalDelivery(now, 0.0, 0.0), carbs to Carbs(now, 0.0),
         )) for (field in all.javaClass.declaredFields.filterNot { it.isSynthetic || java.lang.reflect.Modifier.isStatic(it.modifiers) }) {
             field.isAccessible = true
