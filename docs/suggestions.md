@@ -273,6 +273,46 @@ While Control-IQ's Exercise is on, Control-IQ aims higher than the profile's tar
 - The Forecast page reads No bolus and "Exercise on", with the figures, only when the pump said that Exercise is on and there was an
   amount to hold back. The reason stands until the next reading. When the pump did not say, there is no reason. Now shows nothing.
 
+## The record of decisions
+
+Each new reading leaves one decision in `files/harmonic-decisions/` on the phone, whether or not anything was offered
+(`DecisionRecord`, #386, [ADR 386](adr/adr-386-decision-record.md)). There is a file of JSON lines for each UTC day, compressed once the day
+is over. Nothing deletes them, no screen reads them, and they are not in the problem report. They hold real health data: never commit one.
+
+A decision has:
+
+- when it was decided, when the reading was taken, whether it was new or worked out again because the pump rejected it, the app's commit and the phone's zone;
+- all the rules were given (`Moment`, `SuggestionInputs`): 12 hours of readings, insulin and carbs, the profile, the limits, and what the pump said at this reading;
+- when the pump was asked, unless it was not connected, and its last On board with the time it gave it. One from before the pump was asked was not used, and `moment.onBoard` is then missing;
+- the Boluses switch and whether a tuning round was running;
+- both answers whole, or why nothing was worked out, and whether a bolus had started before or meanwhile;
+- the ids of the suggestion and Carbs needed that came of it, and whether each was dismissed or quiet;
+- or, when something threw first, only the times and the error.
+
+`Decision.silence` gives the one reason no bolus was suggested. In Exercise it is `EXERCISE`, or `EXERCISE_UNKNOWN` when the pump did not say its
+activity, when there was an amount to hold back. Otherwise it is the reason there was none, and `moment.exercising` still has what the pump said.
+
+**To copy them off the phone.** A release build does not let its files be read. Put a debug build of the installed commit over it first, then copy, outside the repository:
+
+```bash
+adb exec-out run-as com.harmonichq.android tar -c -C files harmonic-decisions > ~/decisions.tar
+```
+
+**To work them out again**, unpack that, check out the commit the decisions were made under, and run:
+
+```bash
+./gradlew :harmonic-suggestions:test --tests '*DecisionReplayTest' -Pharmonic.decisions=$HOME/harmonic-decisions -i
+```
+
+It prints how many there are, how many came out the same, how often each reason was given, and each that differs with its time and commit. It fails when one differs.
+A line that a stop cut off is counted as one that could not be read. A compressed day that is damaged stops it, by name. Delete the copy when done, and
+`harmonic-suggestions/build`, whose test report has the figures of any that differ.
+
+**To follow an offer to the pump:** the decision's `suggestion.id` is the `id` of its lines in `runs.jsonl`. The `delivered` line there has the `bolusId` it was sent
+under. That id's line in `files/harmonic-bolus/requests.log` has the pump's own number for the bolus, which its history uses. For Carbs needed, `carbsNeeded.id` is the `id`
+of the lines with `"what": "carbs"`. Where carbs he logged answered it, the `dismissed` line has the entry's time and grams, `answeredAt` and `answeredGrams`. When he had
+dismissed it before, a line of its own kind, `answered`, has them.
+
 ## What Harmonic cannot see
 
 - **A pump taken off but left running**: its history has basal he never got, so nothing is made up for it.
@@ -293,5 +333,6 @@ Run them with `./gradlew :harmonic-suggestions:test`. Every value in them is mad
   `SuggestionsTest` what the phone makes of the answers.
 - `InputsNowTest` changes the phone's zone, daylight saving and the pump's clock under a made-up
   pump, and has a case for each reason nothing is suggested. `SuggestionHistoryTest` checks the store reader.
+- `DecisionRecordTest` keeps a decision for each reason nothing is suggested, and works each out again.
 - `ForecastReplayTest` works Carbs needed and the bolus out just after each reading in a store's history, open
   loop. It runs only when given a store; its comment has the command. What it writes is Connor's and stays on his Mac.
