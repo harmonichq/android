@@ -50,7 +50,7 @@ where $$x_0$$ is the cycle's input. The fitted time constants:
 
 $$ F_{30} = \max\bigl(20,\; w_{30} \cdot [\,g,\; d,\; u_1..u_4,\; c_1..c_3,\; 1\,]\bigr) $$
 
-and likewise $$F_{15}$$ with its own weights. All fitted values are in [`constants.json`](https://github.com/harmonichq/android/blob/main/docs/research/control-iq-forecast-model/constants.json), and [`model.py`](https://github.com/harmonichq/android/blob/main/docs/research/control-iq-forecast-model/model.py) is the whole model in 100 lines of plain Python.
+and likewise $$F_{15}$$ with its own weights. All fitted values are in [`constants.json`](https://github.com/harmonichq/harmonic-diabetes/blob/main/docs/research/control-iq-forecast-model/constants.json), and [`model.py`](https://github.com/harmonichq/harmonic-diabetes/blob/main/docs/research/control-iq-forecast-model/model.py) is the whole model in 100 lines of plain Python.
 
 ## How close it is to the pump
 
@@ -96,4 +96,4 @@ The line runs low on average: by 6 mg/dL at 60 minutes and 13 at 120. The readin
 - No Exercise session and no firmware update is in the data it was fitted on.
 - The line is never used to turn a glucose gap into units. The model gives a unit of insulin far less effect than a correction factor does, so the [bolus rule]({{ site.baseurl }}{% link suggestions.md %}) reads the line for where glucose is heading and uses the pump's correction factor for the dose.
 
-The research behind the model, with every script that fitted it, is in [`docs/research/control-iq-forecast-model`](https://github.com/harmonichq/android/tree/main/docs/research/control-iq-forecast-model).
+The research behind the model, with every script that fitted it, is in [`docs/research/control-iq-forecast-model`](https://github.com/harmonichq/harmonic-diabetes/tree/main/docs/research/control-iq-forecast-model).

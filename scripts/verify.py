@@ -12,7 +12,7 @@ import time
 import xml.etree.ElementTree as ET
 from tempfile import NamedTemporaryFile
 
-REPO = "harmonichq/android"
+REPO = "harmonichq/harmonic-diabetes"
 PACKAGE = "com.harmonichq.android"
 APK = Path("mobile/build/outputs/apk/release/mobile-release.apk")
 FULL = [":mobile:assembleRelease", "testDebugUnitTest", ":harmonic-ui:verifyRoborazziDebug"]

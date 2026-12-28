@@ -2,13 +2,13 @@ title: Harmonic for Android
 description: A phone app for a Tandem pump with Control-IQ. Live glucose, bolusing, a two-hour forecast and suggested boluses.
 theme: just-the-docs
 url: https://harmonichq.github.io
-baseurl: /android
+baseurl: /harmonic-diabetes
 color_scheme: dark
 heading_anchors: true
 mermaid:
   version: "10.9.1"
 aux_links:
-  GitHub: https://github.com/harmonichq/android
+  GitHub: https://github.com/harmonichq/harmonic-diabetes
 footer_content: "Experimental software. Not a medical device, and not affiliated with Tandem or Dexcom. GPLv3."
 exclude: [Gemfile, Gemfile.lock, pictures.sh, vendor]
 defaults:
