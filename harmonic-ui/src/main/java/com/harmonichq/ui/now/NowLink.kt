@@ -70,6 +70,12 @@ interface NowLink : BolusQuotes {
      */
     suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer
 
+    /**
+     * What the suggestions delivered while [preBolus] was pending put below the usual target, hundredths, as the pump has them now (#399):
+     * also once it is no longer pending, as one can be delivered, or confirmed, just before or after it lapses.
+     */
+    fun suggestedBelow(preBolus: PreBolus): Int
+
     /** X: ends [preBolus] at once. */
     fun endPreBolus(preBolus: PreBolus)
 
@@ -91,6 +97,7 @@ interface NowLink : BolusQuotes {
         override fun dismiss(carbs: CarbsNeeded) {}
         override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared) = error("no pump")
         override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared) = error("no pump")
+        override fun suggestedBelow(preBolus: PreBolus) = preBolus.suggestedBelow
         override fun endPreBolus(preBolus: PreBolus) {}
         override fun undoEndPreBolus(preBolus: PreBolus) {}
     }

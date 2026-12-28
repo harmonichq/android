@@ -43,6 +43,7 @@ import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.ForecastNow
+import com.harmonichq.ui.now.PreBolus
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -1818,6 +1819,13 @@ class HarmonicSuggestionsTest {
             press(dose!!, "Dismiss")
             until("dismissed") { dose == null }
             assertEquals("dismissed", first + second, preBoluses.toTakeOff())
+
+            // The 30 minutes run out, and the app starts again: a Finish opened before that still asks.
+            later(30)
+            val after = HarmonicPreBolus.make(app) { now.toEpochMilli() }
+            assertNull(after.waiting())
+            assertEquals(first + second, after.find("p1")!!.suggestedBelow)
+            assertEquals(first + second, phone().suggestedBelow(PreBolus("p1", 0, 308, 80, 88)))
         }
     }
 

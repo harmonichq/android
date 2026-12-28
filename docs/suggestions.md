@@ -297,7 +297,7 @@ profile's changes nothing.
 - Finish takes off what the suggestions he delivered put below the usual target, as it does the pre-bolus's own part. So the meal comes to the same
   insulin, given earlier. Of each suggestion that is what goes past the insulin still needed, as it was worked out, to reach the profile's target. It is counted
   on the dose he sent, once the pump is known to have it, and less what the pump reports it did not deliver. Dismissed ones, ones not sent, and ones at the usual
-  target have none. One delivered while a Finish is open sends that Finish back to be worked out again.
+  target have none. One delivered while a Finish is open sends that Finish back to be worked out again, also when the 30 minutes ran out or the app started again in between.
 - The two together are never more than the pump's On board less what its calculator already took off, so what is no longer acting is not taken off. The pre-bolus's part
   comes first, and the suggestions' part is never more than the dose has left. The Finish panel has a line for it, Suggested, "below target", only when it takes something off. The watch adds it to its Pre-bolus row.
 - `files/harmonic-prebolus/runs.jsonl` has a `suggested` line for each one he tapped Deliver on while the pre-bolus is pending: `bolusId`, `hundredths` and `belowTarget`. The

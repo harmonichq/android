@@ -167,20 +167,15 @@ internal class NowPanels(
         preBolusOn = false
         correctionOn = true
         finishing = link.state.preBolus
-        latest = finishing
         show(Step.Enter)
     }
 
-    /** The pre-bolus being finished as it was last pending: a suggestion can be delivered from the notification or the watch with the panel open (#399). */
-    private var latest: PreBolus? = null
-
-    /** What is pending is now [p]. One that lapsed is still finished, as it last was. */
-    fun pending(p: PreBolus?) {
-        if (p != null && p.id == finishing?.id) latest = p
-    }
+    /** The pre-bolus being finished as it is now: a suggestion can be delivered from the notification or the watch with the panel open (#399). One that lapsed is still finished. */
+    private fun latest() = finishing?.let { it.copy(suggestedBelow = link.suggestedBelow(it)) }
 
     /** Whether a Finish was worked out before the last suggestion: then the panel is back at its first step, to work it out again. */
     private fun outdated(): Boolean {
+        val latest = latest()
         if (recapKind != Kind.Finish || latest == finishing) return false
         finishing = latest
         typedDose = null
@@ -336,7 +331,7 @@ internal class NowPanels(
         val q = currentQuote
         nextWaits = q == null && offersNext
         if (q == null) return
-        finishing = latest
+        finishing = latest()
         calculated = doseOf(q) ?: return
         recap = q
         recapBloodSugar = bloodSugar.takeIf { q.bloodSugar != null }

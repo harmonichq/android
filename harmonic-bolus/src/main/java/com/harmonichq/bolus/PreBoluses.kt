@@ -11,6 +11,8 @@ data class WaitingPreBolus(val id: String, val sentMs: Long, val hundredths: Int
 interface PreBolusBook {
     /** The pre-bolus waiting at [nowMs]: sent under 30 minutes ago, not finished, and not ended unless undone. */
     fun waiting(nowMs: Long): WaitingPreBolus?
+    /** The pre-bolus [id] as [waiting] gives it, whether or not it still waits; null for one never written down. */
+    fun find(id: String): WaitingPreBolus?
     /** The pump took a pre-bolus at [t]. */
     fun started(id: String, t: Long, hundredths: Int, target: Int, belowTarget: Int)
     /** The pump took [preBolusId]'s Finish at [t], [preBolusLine] hundredths taken off for the pre-bolus and the suggestions after it. */
@@ -45,6 +47,9 @@ class PreBoluses(
     @Volatile var onChanged: () -> Unit = {}
 
     fun waiting(): WaitingPreBolus? = book.waiting(clockMs())
+
+    /** The pre-bolus [id], also once it no longer waits: a suggestion delivered while it did can be confirmed after that. */
+    fun find(id: String): WaitingPreBolus? = book.find(id)
 
     /** A pre-bolus or Finish is being sent as [bolusId]. */
     fun sending(bolusId: String, what: Sending) {

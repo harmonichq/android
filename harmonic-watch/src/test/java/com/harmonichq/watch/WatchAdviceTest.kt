@@ -56,6 +56,7 @@ class WatchAdviceTest {
     private var waiting: WaitingPreBolus? = null
     private val book = object : PreBolusBook {
         override fun waiting(nowMs: Long) = waiting
+        override fun find(id: String) = waiting?.takeIf { it.id == id }
         override fun started(id: String, t: Long, hundredths: Int, target: Int, belowTarget: Int) {}
         override fun finished(preBolusId: String, t: Long, hundredths: Int, carbs: Int, preBolusLine: Int) {}
         override fun ended(id: String, t: Long) {}

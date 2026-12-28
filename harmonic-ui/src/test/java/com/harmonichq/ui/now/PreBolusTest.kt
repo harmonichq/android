@@ -251,7 +251,11 @@ class PreBolusTest {
     @Test
     fun tryAgainOnAFinishFromBeforeASuggestionIsNotSent() = finishThenSuggestion(last = "Try again")
 
-    private fun finishThenSuggestion(last: String) {
+    /** The 30 minutes ran out in between: Now no longer has the pre-bolus, and this Finish still does. */
+    @Test
+    fun norOnceThePreBolusLapsed() = finishThenSuggestion(last = "Deliver", lapsed = true)
+
+    private fun finishThenSuggestion(last: String, lapsed: Boolean = false) {
         val link = open(inRange().copy(readings = day(142), preBolus = pending()), connected(onBoard = 3.40))
         link.onBoard = 3.40
         rule.onNodeWithText("Finish").performClick()
@@ -266,7 +270,8 @@ class PreBolusTest {
             rule.waitForIdle()
         }
         val sent = link.sent.toList()
-        link.state = link.state.copy(preBolus = pending().copy(suggestedBelow = 30))
+        link.state = link.state.copy(preBolus = if (lapsed) null else pending().copy(suggestedBelow = 30))
+        if (lapsed) link.suggestedSince = 30
         rule.waitForIdle()
         rule.onNodeWithText(last).performClick()
         settle()

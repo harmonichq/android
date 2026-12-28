@@ -9,6 +9,7 @@ class PreBolusesTest {
     private var last: WaitingPreBolus? = null
     private val book = object : PreBolusBook {
         override fun waiting(nowMs: Long) = waiting
+        override fun find(id: String) = last?.takeIf { it.id == id }
         override fun started(id: String, t: Long, hundredths: Int, target: Int, belowTarget: Int) { waiting = WaitingPreBolus(id, t, hundredths, target, belowTarget); last = waiting }
         override fun finished(preBolusId: String, t: Long, hundredths: Int, carbs: Int, preBolusLine: Int) { waiting = null }
         override fun ended(id: String, t: Long) { waiting = null }

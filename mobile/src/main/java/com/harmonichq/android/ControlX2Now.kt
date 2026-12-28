@@ -227,6 +227,8 @@ class ControlX2Now(
         }
     }
 
+    override fun suggestedBelow(preBolus: PreBolus): Int =
+        runCatching { preBoluses.find(preBolus.id) }.onFailure { Timber.e(it, "Harmonic: the pre-bolus record was not read") }.getOrNull()?.suggestedBelow ?: preBolus.suggestedBelow
     override fun endPreBolus(preBolus: PreBolus) = keep { preBoluses.end(preBolus.id) }
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
     override suspend fun cancel(bolusId: String) = send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.cancel(id, at, bolusId) }

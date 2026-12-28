@@ -88,7 +88,7 @@ class WatchLink(
             "bolus" -> {
                 val units = int(m["units"]) ?: return
                 val carbs = int(m["carbs"]) ?: return
-                if (m["kind"] == FINISH && requests()?.answered(id) == null && (id in refused || outdated(m["preBolusId"]))) {
+                if (m["kind"] == FINISH && requests()?.answered(id) == null && (id in refused || outdated(m["preBolusId"] as? String, carbs, int(m["preBolus"])))) {
                     refused[id] = true
                     return answer(Answer(id, Outcome.NOT_SENT), gone = true)
                 }
@@ -148,8 +148,8 @@ class WatchLink(
         }
     }
 
-    /** The dose last worked out for the watch: [units], and [offUnits] with Correction off, null where it has no such switch. A Finish's took off for [waiting]. */
-    private class Quoted(val kind: WatchBolusKind, val quote: Quote, val units: Int, val offUnits: Int?, val waiting: WaitingPreBolus? = null) {
+    /** The dose last worked out for the watch: [units], and [offUnits] with Correction off, null where it has no such switch. A Finish's took off for [waiting]: [takenOff], with Correction on and off. */
+    private class Quoted(val kind: WatchBolusKind, val quote: Quote, val units: Int, val offUnits: Int?, val waiting: WaitingPreBolus? = null, val takenOff: List<Int> = emptyList()) {
         /** A size that is neither was changed from the one with the correction in it: the watch does not say. */
         fun sentAs(hundredths: Int, answer: Answer): WatchBolus {
             val off = hundredths != units && hundredths == offUnits
@@ -158,11 +158,16 @@ class WatchLink(
     }
     @Volatile private var quoted: Quoted? = null
 
-    /** Whether the last quote was a Finish of [preBolusId] from before the last suggestion, which its dose then does not take off (#399). */
-    private fun outdated(preBolusId: Any?): Boolean {
-        val then = quoted?.waiting?.takeIf { it.id == preBolusId } ?: return false
-        val now = preBoluses?.waiting()?.takeIf { it.id == preBolusId } ?: return false
-        return now.suggestedBelow != then.suggestedBelow
+    /**
+     * Whether a Finish of [preBolusId] for [carbs], with [takenOff], was worked out before the last suggestion the pump took, which its dose
+     * then does not take off (#399). That suggestion counts also once the pre-bolus lapsed. Without the quote it is from, as after a restart, it is
+     * one that did not take off all there is: one that could not, for want of insulin on board, is then quoted once more.
+     */
+    private fun outdated(preBolusId: String?, carbs: Int, takenOff: Int?): Boolean {
+        val now = preBolusId?.let { preBoluses?.find(it) } ?: return false
+        val then = quoted?.takeIf { it.waiting?.id == preBolusId && it.quote.carbs == carbs && takenOff in it.takenOff }?.waiting
+        if (then != null) return now.suggestedBelow != then.suggestedBelow
+        return now.suggestedBelow > 0 && (takenOff ?: 0) < now.belowTarget + now.suggestedBelow
     }
 
     /** Held through a request of each kind, so the same id sent twice at once is acted on once. */
@@ -327,6 +332,7 @@ class WatchLink(
         var units = q.hundredths
         val off = linkedMapOf<String, Any>("units" to carbsOnly.hundredths)
         val waiting = preBoluses?.waiting()
+        var lines = emptyList<Int>()
         if (waiting == null) {
             answer += listOf("units" to units, "carbs" to carbs)
         } else {
@@ -339,6 +345,7 @@ class WatchLink(
             answer += listOf("units" to units, "carbs" to carbs, "kind" to FINISH, "preBolusId" to waiting.id, "preBolus" to line)
             val offLine = takenOff(carbsOnly)
             off += listOf("units" to PreBoluses.finishDose(carbsOnly, offLine), "preBolus" to offLine)
+            lines = listOf(line, offLine)
         }
         answer += madeOf(q, reading)
         if (bloodSugar != null) {
@@ -346,7 +353,7 @@ class WatchLink(
             if (bloodSugar < LOW_UNDER && more > 0) off["notTakenOff"] = more
             answer["off"] = off
         }
-        quoted = Quoted(if (waiting == null) WatchBolusKind.BOLUS else WatchBolusKind.FINISH, q, units, off.getValue("units") as Int, waiting)
+        quoted = Quoted(if (waiting == null) WatchBolusKind.BOLUS else WatchBolusKind.FINISH, q, units, off.getValue("units") as Int, waiting, lines)
         send(answer)
     }
 
