@@ -37,6 +37,8 @@ import com.harmonichq.suggestions.CarbsLive
 import com.harmonichq.suggestions.CarbsRequired
 import com.harmonichq.suggestions.Change
 import com.harmonichq.suggestions.Comparison
+import com.harmonichq.suggestions.Decision
+import com.harmonichq.suggestions.DecisionRecord
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.ForecastSuggestion
 import com.harmonichq.suggestions.LastBolus
@@ -62,6 +64,7 @@ import com.harmonichq.watch.WatchLink
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.R
 import com.jwoglom.controlx2.shared.util.SendType
+import com.jwoglom.controlx2.util.AppVersionInfo
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.builders.ControlIQInfoRequestBuilder
 import com.jwoglom.pumpx2.pump.messages.builders.LastBolusStatusRequestBuilder
@@ -93,9 +96,12 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 import kotlin.math.roundToInt
 
@@ -111,7 +117,8 @@ import kotlin.math.roundToInt
  * updates silently, and goes when it ends or is dismissed. While Control-IQ's Sleep is on it shows on
  * Now only, with no notification (so nothing reaches the watch); if Sleep ends during its run, the
  * notification comes then, alerting once. Garmin Connect copies it to the watch, except while an older
- * watch app posts its own ([WristAlerts], #316). Every run is kept in [SuggestionRecord].
+ * watch app posts its own ([WristAlerts], #316). Every run is kept in [SuggestionRecord], and
+ * what each reading was decided from, offered or not, in [DecisionRecord] (#386).
  *
  * It never doses by itself: Deliver, on Now, the notification, the watch or the Forecast page, sends one bolus through
  * Harmonic's bolus layer, only while that amount is still the live one. A dismissed one is only on the Forecast page
@@ -256,7 +263,7 @@ object HarmonicSuggestions {
             feed.changes.collect { reading ->
                 if (reading == null || reading.timeMs <= lastMs) return@collect
                 lastMs = reading.timeMs
-                runCatching { asking.withLock { onReading(app) } }.onFailure { Timber.e(it, "HarmonicSuggestions: a reading was not worked out") }
+                runCatching { asking.withLock { onReading(app, Instant.ofEpochMilli(reading.timeMs), Decision.Trigger.NEW_READING) } }.onFailure { Timber.e(it, "HarmonicSuggestions: a reading was not worked out") }
             }
         }
         s.launch {
@@ -324,7 +331,10 @@ object HarmonicSuggestions {
             runCatching {
                 // The next reading may be being worked out, for seconds: what this ends does not wait for it.
                 lock.withLock { endRejected(app) }
-                asking.withLock { if (lock.withLock { endRejected(app) }) onReading(app) else carbsChanged(app) }
+                asking.withLock {
+                    val rejected = lock.withLock { (suggestions.standing as? Standing.Answered)?.reading?.takeIf { endRejected(app) } }
+                    if (rejected != null) onReading(app, rejected, Decision.Trigger.READING_REJECTED) else carbsChanged(app)
+                }
             }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }
         }
     }
@@ -410,26 +420,62 @@ object HarmonicSuggestions {
     suspend fun carbsAnswered(context: Context, at: Instant, grams: Int, stored: Boolean) {
         val up = suggestions.carbs?.takeIf { suggestions.good(outside.now()) } ?: return
         val answered = { suggestions.carbsAnswered(up.id, up.runId, at, grams, outside.now().takeIf { stored }) }
-        if (!up.dismissed) return dismissCarbs(context, answered)
-        if (lock.withLock { answered() }) withContext(Dispatchers.Main) { showCarbs(context.applicationContext) }
+        // The entry as the carb log has it, to the second.
+        val entry: JSONObject.() -> Unit = { put("answeredAt", at.truncatedTo(ChronoUnit.SECONDS).toEpochMilli()); put("answeredGrams", grams) }
+        if (!up.dismissed) return dismissCarbs(context, entry, answered)
+        val app = context.applicationContext
+        if (!lock.withLock { answered() }) return
+        withContext(Dispatchers.Main) { showCarbs(app) }
+        if (!up.answered) recordCarbs(app, "answered", up, entry)
     }
 
-    private suspend fun dismissCarbs(context: Context, dismiss: () -> Boolean) {
+    private suspend fun dismissCarbs(context: Context, more: JSONObject.() -> Unit = {}, dismiss: () -> Boolean) {
         val app = context.applicationContext
         val live = lock.withLock { if (dismiss()) suggestions.carbs else null } ?: return
         withContext(Dispatchers.Main) { showCarbs(app) }
-        recordCarbs(app, "dismissed", live)
+        recordCarbs(app, "dismissed", live, more)
     }
 
-    private suspend fun onReading(app: Context) {
-        val moment = moment(app)
-        val reading = lock.withLock {
-            // The switches as they stand now: one turned off while the pump was asked has ended its run.
-            val s = Settings.of(app).settings
-            withContext(Dispatchers.Default) { suggestions.read(moment.asPumpIsNow().copy(boluses = s.boluses && !outside.roundRuns(app), carbs = s.carbs)) }
+    /** The reading [taken] then, worked out, shown and kept. */
+    private suspend fun onReading(app: Context, taken: Instant, trigger: Decision.Trigger) {
+        val zone = ZoneId.systemDefault().id
+        val (reading, decision) = try {
+            val asked = moment(app)
+            lock.withLock {
+                // The switches as they stand now: one turned off while the pump was asked has ended its run.
+                val s = Settings.of(app).settings
+                withContext(Dispatchers.Default) {
+                    val round = outside.roundRuns(app)
+                    val moment = asked.moment.asPumpIsNow().copy(boluses = s.boluses && !round, carbs = s.carbs)
+                    val r = suggestions.read(moment)
+                    r to Decision(
+                        taken, trigger, commit = "", zone, moment, asked.at, asked.lastOnBoard, bolusesOn = s.boluses, tuningRound = round, worked = r.worked,
+                        suggestion = when (val c = r.bolus) { is Change.Started -> c.live; is Change.Updated -> c.live; else -> null }
+                            ?.let { Decision.Offer(it.runId, it.id, it.dismissed, it.quiet) },
+                        carbsNeeded = when (val c = r.carbs) { is CarbsChange.Started -> c.live; is CarbsChange.Updated -> c.live; else -> null }
+                            ?.let { Decision.Offer(it.runId, it.id, it.dismissed) },
+                    )
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            keep(app, Decision(taken, trigger, commit = "", zone, error = e.toString()))
+            throw e
         }
-        settled(app, reading)
+        try { settled(app, reading) } finally { keep(app, decision) }
     }
+
+    /** Saves [decision] beside whatever else goes on, which a failure leaves as it is. The log goes in the problem report, so it gets no part of a decision: an error's own text could have one. */
+    private fun keep(app: Context, decision: Decision) {
+        scope?.launch(Dispatchers.IO) {
+            runCatching { DecisionRecord(decisions(app)).add(decision.copy(commit = AppVersionInfo(app).buildVersion)) }
+                .onFailure { Timber.w("HarmonicSuggestions: a decision was not saved: %s", it.javaClass.simpleName) }
+        }
+    }
+
+    /** What every reading was decided from: [DecisionRecord]'s folder. */
+    internal fun decisions(context: Context) = File(context.filesDir, "harmonic-decisions")
 
     /**
      * Carbs on board worked out again, the carb log or the pump's history having changed: at once, so from what the pump said
@@ -475,7 +521,7 @@ object HarmonicSuggestions {
         val s = scope
         if (s != null && outside.pump.connected && !busy(app) && !asking.isLocked && suggestions.wanted(outside.now())) {
             s.launch {
-                runCatching { asking.withLock { val m = moment(app); lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m.asPumpIsNow()) } } }.let { carbs(app, it) } }
+                runCatching { asking.withLock { val m = moment(app).moment; lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m.asPumpIsNow()) } } }.let { carbs(app, it) } }
                     .onFailure { Timber.e(it, "HarmonicSuggestions: the row was not worked out") }
             }
         }
@@ -490,8 +536,11 @@ object HarmonicSuggestions {
         if (!asking.isLocked) settled(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
     }
 
+    /** What was known at a reading, or a look: the pump was asked [at] that time, and [lastOnBoard] is its last figure by then, new or not. */
+    private class Asked(val moment: Moment, val at: Instant, val lastOnBoard: Decision.OnBoard?)
+
     /** The pump asked, then what [Suggestions] needs to know: read from the store only when it would be used. */
-    private suspend fun moment(app: Context): Moment {
+    private suspend fun moment(app: Context): Asked {
         val settings = Settings.of(app).settings
         val startsBefore = suggestions.bolusesStarted
         val asked = outside.now().toEpochMilli()
@@ -500,7 +549,8 @@ object HarmonicSuggestions {
         val clock = clock(app, asked)
         val last = lastBolusSince(app, asked, clock, now)
         val running = pumpBolusing?.takeIf { it.second >= asked }?.first
-        return Moment(
+        val board = onBoard
+        val moment = Moment(
             now = now,
             boluses = settings.boluses,
             carbs = settings.carbs,
@@ -519,7 +569,7 @@ object HarmonicSuggestions {
             },
             // One started while the pump and the store were read throws the answer away.
             bolusesStarted = startsBefore,
-            onBoard = onBoardSince(asked),
+            onBoard = board?.takeIf { it.second >= asked }?.first,
             pumpStopped = pumpStopped?.takeIf { it.second >= asked }?.first,
             exercising = exercising?.takeIf { it.second >= asked }?.first,
         ).let { m ->
@@ -529,6 +579,7 @@ object HarmonicSuggestions {
             withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }
                 .fold({ m.copy(inputs = it.copy(stop = stop)) }, { m.copy(unread = it.message ?: NO_HISTORY) })
         }
+        return Asked(moment, Instant.ofEpochMilli(asked), board?.let { (units, at) -> Decision.OnBoard(units, Instant.ofEpochMilli(at)) })
     }
 
     /**
@@ -827,7 +878,7 @@ object HarmonicSuggestions {
     }
 
     /** One line of Carbs needed's record, beside the suggestions': what happened, the grams, and what they came from. */
-    private fun recordCarbs(app: Context, kind: String, live: CarbsLive) = runCatching {
+    private fun recordCarbs(app: Context, kind: String, live: CarbsLive, more: JSONObject.() -> Unit = {}) = runCatching {
         val n = live.needed
         SuggestionRecord.append(app, JSONObject().apply {
             put("t", outside.now().toEpochMilli())
@@ -844,6 +895,7 @@ object HarmonicSuggestions {
             put("lowThreshold", n.lowThreshold)
             put("correctionFactor", n.correctionFactor)
             put("carbRatio", n.carbRatio)
+            more()
         })
     }.onFailure { Timber.e(it, "HarmonicSuggestions: carbs needed not recorded") }
 
