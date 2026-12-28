@@ -178,7 +178,7 @@ class FakeNow(state: NowState) : NowLink {
 }
 
 /**
- * [state] as the app sends it: a suggestion or Carbs needed that is up is also the Forecast page's, no answer stands while a pre-bolus is pending or a bolus runs or has no answer, and
+ * [state] as the app sends it: a suggestion or Carbs needed that is up is also the Forecast page's, no answer stands while a bolus runs or has no answer, and
  * carbs on board are a value of their own, those of the answer at its reading unless given.
  */
 fun asSent(state: NowState): NowState {
@@ -189,7 +189,6 @@ fun asSent(state: NowState): NowState {
         currentCarbs = state.currentCarbs ?: state.carbsNeeded,
         carbsOnBoard = state.carbsOnBoard ?: answer?.carbsOnBoard?.let { CarbsOnBoard(it, answer.readingMs) },
         forecast = when {
-            state.preBolus != null -> ForecastNow.Working
             bolus != null && (bolus.running || bolus.outcome == Outcome.NO_ANSWER) -> ForecastNow.Paused(ForecastNow.Cause.BolusRunning)
             else -> state.forecast
         },

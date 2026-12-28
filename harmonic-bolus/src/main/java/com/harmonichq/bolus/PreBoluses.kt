@@ -41,8 +41,8 @@ class PreBoluses(
     /** Bolus ids sent as a pre-bolus or a Finish, until the pump takes or refuses them. */
     private val awaiting = java.util.concurrent.ConcurrentHashMap<String, Sending>()
 
-    /** Called when one starts: the suggestions pause (#54). */
-    @Volatile var onStarted: () -> Unit = {}
+    /** Called when one starts, its X ends it, or Undo brings it back: the target of the suggested boluses changes (#399). */
+    @Volatile var onChanged: () -> Unit = {}
 
     fun waiting(): WaitingPreBolus? = book.waiting(clockMs())
 
@@ -61,7 +61,7 @@ class PreBoluses(
         when (what) {
             is Sending.Start -> {
                 book.started(bolusId, t, what.hundredths, what.target, what.belowTarget)
-                onStarted()
+                onChanged()
             }
             is Sending.Finish -> book.finished(what.preBolusId, t, what.hundredths, what.carbs, what.preBolusLine)
         }
@@ -71,10 +71,14 @@ class PreBoluses(
     fun end(id: String) {
         if (waiting()?.id != id) return
         book.ended(id, clockMs())
+        onChanged()
     }
 
     /** Undo after the X: [id] waits again, still lapsing from when it was sent. */
-    fun undo(id: String) = book.undone(id, clockMs())
+    fun undo(id: String) {
+        book.undone(id, clockMs())
+        onChanged()
+    }
 
     companion object {
         /**

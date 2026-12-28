@@ -24,7 +24,7 @@ data class Moment(
     /** The pump's own last bolus, asked at this reading, on the phone's clock. */
     val lastBolus: LastBolus,
     val inputs: SuggestionInputs?,
-    /** A pre-bolus is pending: sent, and not yet finished, ended or lapsed (#54). */
+    /** Of a decision saved before #399 alone: a pre-bolus was pending, which stopped everything (#54). Since then [SuggestionInputs.preBolus] has its target. */
     val preBolus: Boolean = false,
     /** What could not be read from the pump or the store; null when all of it was. */
     val unread: String? = null,
@@ -110,11 +110,12 @@ sealed interface Standing {
     /**
      * Worked out at [at] from the reading of [reading]: the [forecast]'s answer, and whether [carbs]
      * are needed. [rejected]: the pump was already known to have rejected that
-     * reading. [quiet] and [carbsQuiet]: a suggested bolus, and Carbs needed, were muted.
+     * reading. [quiet] and [carbsQuiet]: a suggested bolus, and Carbs needed, were muted. [until]: it aims at the target of a
+     * pre-bolus whose 30 minutes are up then, and so is this (#399); null with none.
      */
     data class Answered(
         val at: Instant, val reading: Instant, val forecast: ForecastAnswer, val carbs: CarbsAnswer, val quiet: Boolean, val rejected: Boolean = false,
-        val carbsQuiet: Boolean = false,
+        val carbsQuiet: Boolean = false, val until: Instant? = null,
     ) : Standing
 }
 
@@ -179,7 +180,7 @@ sealed interface Change {
  * Suggested boluses, one run at a time (docs/design/harmonic-app.md, "Suggested boluses").
  * At each reading [read] works out whether carbs are needed ([CarbsRequired]), then the bolus
  * ([ForecastSuggestion]), both from Harmonic's own forecast, whatever the switches say, unless something stops it:
- * the pump not connected, a bolus requested and not yet delivered, a pre-bolus pending, no answer from
+ * the pump not connected, a bolus requested and not yet delivered, no answer from
  * the pump about its last bolus, or no numbered reading in the last [goodFor]. The pump's last bolus is always counted in
  * the bolus insulin still acting, also before the store's history has it (issue #85). A bolus starting
  * ([bolusStarted]) withdraws the live suggestion at once. A suggestion starts when 0.05 U or more is worked out; back-to-back readings with one are
@@ -190,18 +191,21 @@ sealed interface Change {
  * is quiet: shown on Now with no notification, as Carbs needed is while that is muted (#377). While insulin is stopped on the pump there is none ([pumpStopped], #379),
  * nor while Control-IQ's Exercise is on ([exerciseStarted], #376).
  *
+ * While a pre-bolus is pending ([SuggestionInputs.preBolus]) a suggested bolus aims at its target, until its 30 minutes are up or the caller
+ * [end]s it: neither [take] nor [good] has it after that. Carbs needed is then as with its switch off, and still stops the bolus (#399).
+ *
  * Carbs needed ([carbs], [read]) is a run while readings ask for carbs, with the same pauses,
  * dismissed the same way. A bolus starting does not withdraw it. Carbs logged while it is up dismiss it too ([carbsAnswered]),
  * until that entry is taken out of the carb log or lowered (#317).
  *
  * What was worked out stands in [standing] until the next one, a bolus, or [expire]: [goodFor] after
- * the reading it used, or once the pump is not connected, it and both runs end, when
- * [expire] is called; [good] tells of the first at once. Ending so is not an answer: a dismissed Carbs needed
+ * the reading it used, with the pre-bolus whose target it aims at, or once the pump is not connected, it and both runs end, when
+ * [expire] is called; [good] tells of the first two at once. Ending so is not an answer: a dismissed Carbs needed
  * comes back dismissed, and a run goes on at a reading with one missed before it. Between readings [look] asks for
  * [standing], once [wanted], and brings a Carbs needed still up into line with it.
  *
- * Carbs on board ([carbsLeft]) are worked out at each reading and look too, when carbs are logged and when the pump's history is fetched ([onBoardChanged]), and wait for no bolus or
- * pre-bolus: they need no forecast. A bolus still being delivered is not in them until the pump reports it. The carbs of one that is over
+ * Carbs on board ([carbsLeft]) are worked out at each reading and look too, when carbs are logged and when the pump's history is fetched ([onBoardChanged]), and wait for no
+ * bolus: they need no forecast. A bolus still being delivered is not in them until the pump reports it. The carbs of one that is over
  * count with its insulin, unless the phone has yet to fetch the pump's record of it: until then its insulin alone counts.
  * The bolus and basal in the pump's On board ([insulinLeft]) are worked out with them, for showing alone.
  *
@@ -294,7 +298,7 @@ class Suggestions(
             if (asksAgain) dismissed = null
             Reading(
                 settle(answered?.forecast, moment.boluses, quiet = moment.quiet, goesOn?.bolusRun.takeUnless { asksAgain }),
-                settleCarbs(answered?.carbs, moment.carbs, goesOn?.carbsRun, quiet = moment.carbsQuiet, takenBack = moment.inputs?.let(::takenBack) == true),
+                settleCarbs(answered?.carbs, on = moment.carbs && moment.inputs?.preBolus == null, goesOn?.carbsRun, quiet = moment.carbsQuiet, takenBack = moment.inputs?.let(::takenBack) == true),
                 answered?.forecast,
                 worked,
             )
@@ -394,7 +398,7 @@ class Suggestions(
             is CarbsAnswer.NoAnswer -> ForecastAnswer.NoAnswer(needed.cause, needed.error)
             else -> workOut(counted, m.onBoard, needed is CarbsAnswer.Needed).let { f -> stop(m)?.let { f.withNoBolus(it) } ?: f }
         }
-        return Standing.Answered(m.now, used, forecast, needed, m.quiet, rejected = !inputs.glucose.maxBy { it.time }.accepted, carbsQuiet = m.carbsQuiet)
+        return Standing.Answered(m.now, used, forecast, needed, m.quiet, rejected = !inputs.glucose.maxBy { it.time }.accepted, carbsQuiet = m.carbsQuiet, until = inputs.preBolus?.until)
     }
 
     /** What at [m] stops any amount, whatever the forecast says; null with nothing. */
@@ -408,23 +412,27 @@ class Suggestions(
     /** When the newest reading was taken; null with none in the last [goodFor]. */
     private fun newest(m: Moment, inputs: SuggestionInputs) = inputs.glucose.maxOfOrNull { it.time }?.takeIf { Duration.between(it, m.now) <= goodFor }
 
-    /** Ends whatever stands on a reading over [goodFor] old, or all of it once the pump is not connected. */
+    /** Ends whatever stands on a reading over [goodFor] old, or aims at the target of a pre-bolus that is over, or all of it once the pump is not connected. */
     fun expire(now: Instant, pumpConnected: Boolean): Reading = synchronized(this) {
         val said = standing
-        if (!pumpConnected || said is Standing.Answered && old(said.reading, now) || said is Standing.Failed && old(said.at, now)) standing = Standing.None
-        if (pumpConnected && !old(reading, now)) return Reading(Change.Nothing, CarbsChange.Nothing)
+        val preBolusOver = preBolusOver(now)
+        if (!pumpConnected || preBolusOver || said is Standing.Answered && old(said.reading, now) || said is Standing.Failed && old(said.at, now)) standing = Standing.None
+        if (pumpConnected && !preBolusOver && !old(reading, now)) return Reading(Change.Nothing, CarbsChange.Nothing)
         reading?.let { lapsed = Lapsed(live?.runId, carbs?.runId, it) }
         reading = null
         taken = null
         Reading(settle(null, on = false, quiet = false), settleCarbs(null, on = false))
     }
 
-    /** Whether the reading behind the two runs is still good at [now]: [expire] ends them, but only when it is called. */
-    fun good(now: Instant): Boolean = synchronized(this) { !old(reading, now) }
+    /** Whether the reading behind the two runs is still good at [now], and so is the pre-bolus whose target [standing] aims at: [expire] ends them, but only when it is called. */
+    fun good(now: Instant): Boolean = synchronized(this) { !old(reading, now) && !preBolusOver(now) }
+
+    /** [standing] aims at the target of a pre-bolus whose 30 minutes are up at [now]. */
+    private fun preBolusOver(now: Instant) = (standing as? Standing.Answered)?.until?.let { now >= it } == true
 
     private fun old(reading: Instant?, now: Instant) = reading != null && Duration.between(reading, now) > goodFor
 
-    /** Ends everything: both runs and [standing]. A pre-bolus was sent, for one. */
+    /** Ends everything: both runs and [standing]. A pre-bolus was sent, or ended by hand, for one. */
     fun end(): Reading = synchronized(this) {
         standing = Standing.None
         reading = null
@@ -598,11 +606,11 @@ class Suggestions(
 
     /**
      * Deliver: the live suggestion if [id] still names it and it is not dismissed, which ends its
-     * run; null, and nothing changes, when a new reading changed or ended it, or its reading is over
-     * [goodFor] old at [now]. [alsoDismissed] is Deliver on the Forecast page, which takes a dismissed one too (#366).
+     * run; null, and nothing changes, when a new reading changed or ended it, or its reading is not
+     * [good] at [now]. [alsoDismissed] is Deliver on the Forecast page, which takes a dismissed one too (#366).
      */
     fun take(id: String, now: Instant, alsoDismissed: Boolean = false): Live? = synchronized(this) {
-        if (old(reading, now)) return null
+        if (!good(now)) return null
         val l = live?.takeIf { it.id == id && (alsoDismissed || !it.dismissed) } ?: return null
         live = null
         taken = Taken(l, standing)

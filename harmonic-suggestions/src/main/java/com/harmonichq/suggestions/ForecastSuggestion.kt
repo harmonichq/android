@@ -90,6 +90,8 @@ sealed interface ForecastAnswer {
  * One check is not oref0's at all: at a reading that asks for carbs there is no bolus, whatever the
  * forecast says, since insulin and carbs are never offered together.
  *
+ * Nor is the target of a pending pre-bolus, which it aims at in place of a higher one of the profile's (#399).
+ *
  * Nor is [MissedBasal], which adds basal missed while he had the pump stopped to what is needed (#378).
  */
 object ForecastSuggestion {
@@ -110,7 +112,8 @@ object ForecastSuggestion {
         val status = basis.status
         val scheduled = basis.scheduled
         val correctionFactor = scheduled.correctionFactor
-        val target = scheduled.target
+        // Not oref0's: down to a pending pre-bolus's own target (#399). What counts as low stays the profile's.
+        val target = min(scheduled.target, inputs.preBolus?.target?.toDouble() ?: scheduled.target)
 
         val maxOnBoard = inputs.settings.maxOnBoard
         val lowest = basis.line.min()

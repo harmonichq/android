@@ -84,6 +84,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.Quote
 import com.harmonichq.watch.WatchBolus
 import com.harmonichq.watch.WatchBolusKind
@@ -1277,7 +1278,7 @@ class HarmonicSuggestionsTest {
         pump.connected = false; refused("the pump not connected"); pump.connected = true
         Prefs(app).setInsulinDeliveryActions(false); refused("delivery off"); Prefs(app).setInsulinDeliveryActions(true)
         roundRuns = true; refused("a tuning round"); roundRuns = false
-        HarmonicSuggestions.preBolusSent(app); drawn(); refused("a pre-bolus waits")
+        HarmonicSuggestions.preBolusChanged(app); drawn(); refused("a pre-bolus was sent")
         phone.refresh()
         assertNull(phone.state.currentSuggestion); assertNull(phone.state.currentCarbs)
         later(5); reading()
@@ -1694,11 +1695,78 @@ class HarmonicSuggestionsTest {
         PreBolusRecord.start(app, "p1", now.toEpochMilli(), 308, 80, 88)
         try {
             next()
-            assertEquals(Standing.None, HarmonicSuggestions.standing(app))
-            assertEquals("neither was worked out", 0, workedOut.get())
-            assertNull(HarmonicSuggestions.shown); assertNull(HarmonicSuggestions.shownCarbs)
+            assertTrue(HarmonicSuggestions.standing(app) is Standing.Answered)
         } finally {
             PreBolusRecord.file(app).delete()
+        }
+    }
+
+    /** A pre-bolus down to 80 that was sent [minutesAgo], as the app writes it down; given its keeper. */
+    private fun withPreBolus(minutesAgo: Long, act: (PreBoluses) -> Unit) {
+        PreBolusRecord.start(app, "p1", now.minusSeconds(minutesAgo * 60).toEpochMilli(), 308, 80, 88)
+        try { act(HarmonicPreBolus.make(app) { now.toEpochMilli() }) } finally { PreBolusRecord.file(app).delete() }
+    }
+    private fun target() = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).figures.target
+
+    /** The app's own rules, down to the pre-bolus's target while it is pending, and to the profile's once its X has ended it (#399). */
+    @Test fun `after a pre-bolus a suggestion aims at its target, and ends with it`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) { preBoluses ->
+            reading()
+            assertEquals(80.0, target(), 0.0)
+            assertNotNull(dose); assertNotNull(HarmonicSuggestions.shown)
+            assertEquals(80, onWatch.suggestion!!.target)
+            preBoluses.end("p1")
+            until("the dose gone") { dose == null && HarmonicSuggestions.current == null }
+            later(5); reading()
+            assertEquals(110.0, target(), 0.0)
+            assertNotNull(dose)
+            preBoluses.undo("p1")
+            until("the usual one gone") { dose == null }
+            later(5); reading()
+            assertEquals(80.0, target(), 0.0)
+        }
+    }
+
+    @Test fun `30 minutes after the pre-bolus its suggestion is not sent, and goes`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 25) {
+            reading()
+            val phone = phone()
+            val s = phone.state.suggestion!!
+            later(5)
+            assertNull(HarmonicSuggestions.shown); assertNull(onWatch.suggestion)
+            assertNull(asked { phone.deliver(s) })
+            assertTrue(bolusesSent.isEmpty())
+            phone.refresh()
+            until("the dose gone, and the answer") { dose == null && (HarmonicSuggestions.standing(app) as? Standing.Answered)?.until == null }
+        }
+    }
+
+    /** As with Exercise that starts then: the one worked out with the pre-bolus does not outlast its X. */
+    @Test fun `the X while a reading is worked out leaves no suggestion down to the pre-bolus's target`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) { preBoluses ->
+            whileStoreRead = {
+                whileStoreRead = {}
+                preBoluses.end("p1")
+                Thread.sleep(300) // what it ends is ended before the reading is settled
+            }
+            reading()
+            assertEquals(110.0, target(), 0.0)
+        }
+    }
+
+    @Test fun `carbs asked for while a pre-bolus is pending have no notification`() {
+        withPreBolus(minutesAgo = 10) {
+            reading()
+            assertNull(carbs); assertNull(HarmonicSuggestions.shownCarbs); assertNull(HarmonicSuggestions.currentCarbs)
+            it.end("p1")
+            later(5); reading()
+            assertNotNull(carbs)
         }
     }
 

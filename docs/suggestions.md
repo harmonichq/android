@@ -162,6 +162,7 @@ runs them while CommService runs.
   cannot be worked out, for this or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
 - While insulin is stopped on the pump no bolus is suggested, and Carbs needed goes on (#379; "A stopped pump", below).
 - While Control-IQ's Exercise is on no bolus is suggested, and Carbs needed goes on (#376; "Exercise", below).
+- While a pre-bolus is pending a suggested bolus aims at that one's own target, and Carbs needed is silent (#399; "After a pre-bolus", below).
 - Lowest on Now's chart reads No answer, and the Forecast page No answer with the cause, when the readings or the history could not be read, or
   Carbs needed or the forecast could not be worked out. Unchanged glucose, a jump and the other refusals of `ForecastSuggestion` are No bolus.
 - An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
@@ -203,7 +204,7 @@ runs them while CommService runs.
   forecast behind the amount: `lowest`, `stillNeeded`, `bolusInsulinActing` and `line`, the 24
   points from 5 to 120 minutes, and the `bloodSugar`, `target` and `correctionFactor` it used.
 - Now's chart marks Lowest (the lowest point of Harmonic's forecast, 5 to 120 minutes ahead), which opens the Forecast page. Carbs on
-  board (`CarbsOnBoard`) stand beside the reading, worked out at each one, also while a bolus or a pre-bolus pauses the forecast (#238),
+  board (`CarbsOnBoard`) stand beside the reading, worked out at each one, also while a bolus pauses the forecast (#238),
   and again as soon as carbs are logged or taken out on the phone, connected or not, or the pump's history is fetched, if the pump
   has answered in the last ten minutes; otherwise at the next reading. The forecast does not count logged carbs, then or later (ADR 177).
 - The Forecast page gives the bolus suggested, or the carbs needed, with a short reason, Still needed (the insulin Lowest calls for), or for carbs
@@ -277,6 +278,23 @@ suggestion with one Deliver, and nothing is sent without his tap. The rule, when
 - The Forecast page says Missed basal and how much. The offer's line in `runs.jsonl` has `missedBasal`, in units, and
   `withoutMissedBasal`, the hundredths it would have suggested, so that real outcomes can be reviewed.
 
+## After a pre-bolus
+
+While a pre-bolus is pending, a suggested bolus brings the forecast's lowest point down to the target that pre-bolus was given with, not to the
+profile's (#399, [ADR 399](adr/adr-399-pre-bolus-target.md)). That is Settings' Pre-bolus target, 80 unless he changed it, or the one he typed for it. One over the
+profile's changes nothing.
+
+- It lasts up to 30 minutes from the pre-bolus being sent, less when its Finish is sent or its X tapped. Undo brings it back, until the same time.
+- A suggestion worked out for that target goes with it: from Now at once, and Deliver then sends nothing. The next reading has the usual target. Starting,
+  ending or bringing back a pre-bolus ends whatever is suggested then.
+- What counts as low stays the profile's: 75 with a target of 110, whatever the pre-bolus aims at. So do Max on board, Largest, the half, the
+  wait after a bolus, and what Mute, Exercise, a stopped pump and a tuning round do.
+- The pre-bolus counts in full as insulin acting, like any bolus. So more is suggested only when the forecast's lowest point stays over the lower target
+  with it counted.
+- Carbs needed has no card and no notification, as with its switch off. A reading that asks for carbs still stops the bolus, and the
+  Forecast page says what it asked for.
+- Finish is as it was: it takes off the pre-bolus's own part below target, and not what was suggested below it since.
+
 ## Exercise
 
 While Control-IQ's Exercise is on, Control-IQ aims higher than the profile's target, which a suggested bolus aims at. So none is suggested (#376).
@@ -301,14 +319,15 @@ is over. Nothing deletes them, no screen reads them, and they are not in the pro
 A decision has:
 
 - when it was decided, when the reading was taken, whether it was new or worked out again because the pump rejected it, the app's commit and the phone's zone;
-- all the rules were given (`Moment`, `SuggestionInputs`): 12 hours of readings, insulin and carbs, the profile, the limits, and what the pump said at this reading;
+- all the rules were given (`Moment`, `SuggestionInputs`): 12 hours of readings, insulin and carbs, the profile, the limits, and what the pump said at this reading.
+  `moment.inputs.preBolus` is a pending pre-bolus's target and when its 30 minutes are up; without it the target was the profile's (#399). The target used is in the answer's figures too;
 - when the pump was asked, unless it was not connected, and its last On board with the time it gave it. One from before the pump was asked was not used, and `moment.onBoard` is then missing;
 - the Boluses switch and whether a tuning round was running;
 - both answers whole, or why nothing was worked out, and whether a bolus had started before or meanwhile;
 - the ids of the suggestion and Carbs needed that came of it, and whether each was dismissed or muted (`quiet`);
 - or, when something threw first, only the times and the error.
 
-`Decision.silence` gives the one reason no bolus was notified. A suggested bolus that was muted has `MUTED`. In a decision of version 1, from before Mute,
+`Decision.silence` gives the one reason no bolus was notified. `PRE_BOLUS_PENDING` is only in decisions from before #399, when a pre-bolus stopped everything. A suggested bolus that was muted has `MUTED`. In a decision of version 1, from before Mute,
 one held back by Control-IQ's Sleep has `SLEEP`. In Exercise it is `EXERCISE`, or `EXERCISE_UNKNOWN` when the pump did not say its
 activity, when there was an amount to hold back. Otherwise it is the reason there was none, and `moment.exercising` still has what the pump said.
 

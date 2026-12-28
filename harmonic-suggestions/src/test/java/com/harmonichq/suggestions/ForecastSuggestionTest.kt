@@ -72,6 +72,35 @@ class ForecastSuggestionTest {
         assertEquals(listOf(170.0, 80.0, factor), listOf(a.figures.bloodSugar, a.figures.target, a.figures.correctionFactor))
     }
 
+    /** #399: down to the pre-bolus's own target, by the same rule. */
+    @Test
+    fun whileAPreBolusIsPendingItAimsAtThatOnesTarget() {
+        val usual = inputs(correctionFactor = 40.0, target = 110.0)
+        val lower = amount(usual.copy(preBolus = PreBolusAim(80, now.plusSeconds(600))))
+        assertEquals(80.0, lower.figures.target, 0.0)
+        assertEquals((lower.figures.lowest - 80) / 40, lower.figures.needed, 1e-9)
+        assertEquals(amount(usual).figures.needed + 30 / 40.0, lower.figures.needed, 1e-9)
+        assertEquals("as with a profile whose target is 80", amount(inputs(correctionFactor = 40.0)).hundredths, lower.hundredths)
+        assertTrue(lower.hundredths > amount(usual).hundredths)
+    }
+
+    @Test
+    fun aPreBolusTargetOverTheProfilesChangesNothing() {
+        val usual = inputs(target = 110.0)
+        assertEquals(at(usual), at(usual.copy(preBolus = PreBolusAim(130, now.plusSeconds(600)))))
+    }
+
+    /** At 110 that is 75, and at 80 it would be 60. */
+    @Test
+    fun aPreBolusLeavesTheLowThresholdTheProfiles() {
+        val aim = PreBolusAim(80, now.plusSeconds(600))
+        val low = inputs(readings(100).map { it.copy(mgdl = it.mgdl - 98) }, target = 110.0) // the newest is 72
+        assertEquals(Stop.GLUCOSE_LOW, stop(low.copy(preBolus = aim)))
+        val glucose = readings(100).map { it.copy(mgdl = it.mgdl - 60) }
+        val edge = none(inputs(glucose, target = 200.0)).figures!!.lowest * 2 - 40
+        assertEquals(Stop.FORECAST_LOW, stop(inputs(glucose, target = ceil(edge)).copy(preBolus = aim)))
+    }
+
     @Test
     fun whatMaxOnBoardLeavesIsHalvedToo() {
         // 3.00 U less 2.50 U on board leaves 0.50 U; what is needed is not capped.

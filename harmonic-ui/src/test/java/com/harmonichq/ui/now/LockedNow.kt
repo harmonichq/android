@@ -63,12 +63,15 @@ object LockedNow {
     val suggestedBolusesTogether = suggested.copy(boluses = bolusesTogether.boluses, insulinOnBoard = told(1.22, -0.42, newestAgoMin = 4))
 
     // lock-b.png's two phones without a round.
-    val preBolus = quiet.copy(preBolus = PreBolus("p1", NOW_MS - 18 * MINUTE, 450, 80, 88), forecast = ForecastNow.Working)
+    val preBolus = quiet.copy(preBolus = PreBolus("p1", NOW_MS - 18 * MINUTE, 450, 80, 88))
     val bolusGoingOut = quiet.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.SENT, running = true), forecast = ForecastNow.Paused(ForecastNow.Cause.BolusRunning))
 
     // slot4.png, with a pre-bolus and a bolus where it draws a round.
     val two = carbsNeeded.copy(preBolus = preBolus.preBolus)
     val three = two.copy(bolus = bolusGoingOut.bolus)
+
+    // ps1.png: #399.
+    val suggestedOverPreBolus = suggested.copy(preBolus = PreBolus("p1", NOW_MS - 12 * MINUTE, 210, 80, 88))
 
     // lock-c.png
     val noReading = quiet.copy(

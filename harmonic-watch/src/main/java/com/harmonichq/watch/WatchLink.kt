@@ -202,17 +202,16 @@ class WatchLink(
     private fun asked(): List<Any?> = listOf(suggestion(), advice?.carbsNeeded)
     @Volatile private var sentAsked: List<Any?> = listOf(null, null)
 
-    /** The suggested bolus as Now shows it: a pre-bolus that waits and Carbs needed come before it. */
-    private fun suggestion() = advice?.suggestion?.takeIf { advice.carbsNeeded == null && preBoluses?.waiting() == null }
-    private fun forecast() = advice?.forecast?.takeIf { preBoluses?.waiting() == null }
+    /** The suggested bolus as Now shows it: Carbs needed comes before it. */
+    private fun suggestion() = advice?.suggestion?.takeIf { advice.carbsNeeded == null }
 
-    /** The watch app is in use: a forecast that a bolus dropped is worked out again, as while Now is on screen. A pre-bolus that waits hides it. */
+    /** The watch app is in use: a forecast that a bolus dropped is worked out again, as while Now is on screen. */
     fun look() {
-        if (preBoluses?.waiting() == null) advice?.look()
+        advice?.look()
     }
 
     private fun known(): List<Any?> = listOf(pump.connected, pump.onBoardMilliunits, pump.lastBolus, requests()?.current(), preBoluses?.waiting()) +
-        listOf(asked(), forecast(), advice?.carbsOnBoard)
+        listOf(asked(), advice?.forecast, advice?.carbsOnBoard)
     @Volatile private var sentKnown: List<Any?>? = null
 
     /**
@@ -268,7 +267,7 @@ class WatchLink(
         if (advice != null) {
             state["features"] = FEATURES
             open?.let { state["open"] = it }
-            forecast()?.let { f ->
+            advice.forecast?.let { f ->
                 state["forecast"] = linkedMapOf<String, Any>("at" to sec(f.readingMs), "line" to f.line, "lowest" to f.lowest, "lowestAt" to sec(f.lowestMs))
             }
             advice.carbsOnBoard?.let { state["carbsOnBoard"] = linkedMapOf<String, Any>("grams" to it.grams, "at" to sec(it.readingMs)) }

@@ -10,7 +10,7 @@ import com.harmonichq.ui.now.PreBolus
 /**
  * The process's one [PreBoluses], so a pre-bolus sent from Now or the watch is written down once
  * the pump takes it, whichever side then checks it (#54, #103). Its book is [PreBolusRecord]; its
- * target is [PreBolusTarget]'s; one starting pauses the suggested boluses.
+ * target is [PreBolusTarget]'s; a change of it ends the suggested bolus there is, whose target it changes (#399).
  */
 object HarmonicPreBolus {
     private var instance: PreBoluses? = null
@@ -20,7 +20,7 @@ object HarmonicPreBolus {
     /** A keeper over [context]'s record on [clockMs]: the process's is [of]'s. */
     fun make(context: Context, clockMs: () -> Long = System::currentTimeMillis) =
         PreBoluses(Book(context), target = { PreBolusTarget.of(context).target }, clockMs = clockMs)
-            .apply { onStarted = { HarmonicSuggestions.preBolusSent(context) } }
+            .apply { onChanged = { HarmonicSuggestions.preBolusChanged(context) } }
 
     /** [PreBolusRecord], as the keeper writes in it. */
     private class Book(private val context: Context) : PreBolusBook {

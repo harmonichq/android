@@ -47,7 +47,11 @@ The first of these that holds stops the suggestion:
 
 The low threshold is $$\text{target} - 0.5 \times (\text{target} - 40)$$: 75 mg/dL for a target of 110.
 
-Nothing is worked out at all while the pump is not connected, a bolus is running or unanswered, a pre-bolus is pending, or the forecast is still warming up. While a [tuning test]({{ site.baseurl }}{% link tuning.md %}#the-tests) runs, insulin is stopped on the pump, or Control-IQ's Exercise is on, no bolus is suggested, but Carbs needed still is. The same goes for a reading at which the pump did not say whether insulin is stopped or Exercise is on. Control-IQ setting basal to zero does not count as stopped.
+Nothing is worked out at all while the pump is not connected, a bolus is running or unanswered, or the forecast is still warming up. While a [tuning test]({{ site.baseurl }}{% link tuning.md %}#the-tests) runs, insulin is stopped on the pump, or Control-IQ's Exercise is on, no bolus is suggested, but Carbs needed still is. The same goes for a reading at which the pump did not say whether insulin is stopped or Exercise is on. Control-IQ setting basal to zero does not count as stopped.
+
+### After a pre-bolus
+
+For up to 30 minutes after a pre-bolus, suggestions aim at that pre-bolus's target, 80 mg/dL unless you changed it, in place of your usual one. The low threshold stays that of your usual target. Carbs needed is silent, though a reading that asks for carbs still stops the bolus. It all goes back to the usual when you finish the pre-bolus or end it with its X.
 
 ## The insulin curve
 

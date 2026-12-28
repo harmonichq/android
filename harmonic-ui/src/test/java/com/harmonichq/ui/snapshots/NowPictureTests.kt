@@ -102,6 +102,9 @@ class NowPictureTests {
         rule.mainClock.advanceTimeBy(600)
     }
     @Test @Config(qualifiers = LOCKED) fun lock_twoNoAnswer() = now(LockedNow.carbsNeeded.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.NO_ANSWER, running = false)), LockedNow.carbsNeededPump)
+    // ps1.png and ps1-swapped.png.
+    @Test @Config(qualifiers = LOCKED) fun lock_suggestedOverPreBolus() = now(LockedNow.suggestedOverPreBolus, LockedNow.suggestedPump)
+    @Test @Config(qualifiers = LOCKED) fun lock_suggestedOverPreBolusSwapped() = now(LockedNow.suggestedOverPreBolus, LockedNow.suggestedPump) { rule.onNodeWithText("2.10 U").performClick() }
     // The phone's larger text sizes: every figure and button in the slot stays whole.
     @Test @Config(qualifiers = LOCKED) fun large_quiet130() = now(LockedNow.quiet, LockedNow.pump, fontScale = 1.3f)
     @Test @Config(qualifiers = LOCKED) fun large_twoSwapped115() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.15f) { rule.onNodeWithText("4.50 U").performClick() }

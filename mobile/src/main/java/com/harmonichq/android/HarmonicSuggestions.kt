@@ -46,6 +46,7 @@ import com.harmonichq.suggestions.LastBolus
 import com.harmonichq.suggestions.Live
 import com.harmonichq.suggestions.MissedBasal
 import com.harmonichq.suggestions.Moment
+import com.harmonichq.suggestions.PreBolusAim
 import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.Reading
@@ -56,6 +57,7 @@ import com.harmonichq.suggestions.SuggestionInputs
 import com.harmonichq.suggestions.Suggestions
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.ForecastNow
+import com.harmonichq.ui.now.PreBolus
 import com.harmonichq.ui.now.Suggestion
 import com.harmonichq.ui.now.mgdlText
 import com.harmonichq.ui.settings.SuggestionSettings
@@ -453,7 +455,7 @@ object HarmonicSuggestions {
                 val s = Settings.of(app).settings
                 withContext(Dispatchers.Default) {
                     val round = outside.roundRuns(app)
-                    val moment = asked.moment.asPumpIsNow().copy(boluses = s.boluses && !round, carbs = s.carbs)
+                    val moment = asked.moment.asItIsNow(app).copy(boluses = s.boluses && !round, carbs = s.carbs)
                     val zone = ZoneId.systemDefault().id
                     val r = suggestions.read(moment)
                     r to Decision(
@@ -527,9 +529,11 @@ object HarmonicSuggestions {
     fun standing(context: Context): Standing {
         val app = context.applicationContext
         val s = scope
+        // The next look can be 30 seconds away, and a pre-bolus that is over ends what aims at its target.
+        if (!suggestions.good(outside.now())) s?.launch { expire(app) }
         if (s != null && outside.pump.connected && !busy(app) && !asking.isLocked && suggestions.wanted(outside.now())) {
             s.launch {
-                runCatching { asking.withLock { val m = moment(app).moment; lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m.asPumpIsNow()) } } }.let { carbs(app, it) } }
+                runCatching { asking.withLock { val m = moment(app).moment; lock.withLock { withContext(Dispatchers.Default) { suggestions.look(m.asItIsNow(app)) } } }.let { carbs(app, it) } }
                     .onFailure { Timber.e(it, "HarmonicSuggestions: the row was not worked out") }
             }
         }
@@ -572,7 +576,6 @@ object HarmonicSuggestions {
             bolusBusy = busy(app) || running == true,
             lastBolus = last,
             inputs = null,
-            preBolus = withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, now.toEpochMilli()) }.getOrNull() } != null,
             unread = when {
                 clock == null -> NO_CLOCK
                 last == LastBolus.Unknown -> NO_LAST_BOLUS
@@ -586,7 +589,7 @@ object HarmonicSuggestions {
             exercising = exercising?.takeIf { it.second >= asked }?.first,
             carbsQuiet = muted && mute.muteCarbs,
         ).let { m ->
-            // The store is read only when its inputs would be used: a bolus or a pre-bolus stops the forecast, and not carbs on board.
+            // The store is read only when its inputs would be used: a bolus stops the forecast, and not carbs on board.
             if (!m.heard || clock == null) return@let m
             val stop = if (m.pumpStopped == false && !m.bolusBusy) stopToMakeUp(app, asked, clock, now) else null
             withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }
@@ -619,11 +622,17 @@ object HarmonicSuggestions {
         return lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams, target, pumpId) } }
     }
 
+    /** The target of the pre-bolus pending now, and when its 30 minutes are up (#399). Null with none, or when its record cannot be read: the target is then the profile's. */
+    private suspend fun preBolusAim(app: Context): PreBolusAim? =
+        withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, outside.now().toEpochMilli()) }.getOrNull() }
+            ?.let { PreBolusAim(it.target, Instant.ofEpochMilli(it.sentMs + PreBolus.LAPSES_AFTER_MS)) }
+
     /**
-     * This moment with insulin stopped, or Exercise on, if the pump has said so since: call it holding [lock], which either starting later waits for.
+     * This moment with the pre-bolus that is pending now (#399), and with insulin stopped, or Exercise on, if the pump has said so since: call it holding [lock], which any of them later waits for.
      * Where the pump did not say its activity at this reading, an Exercise from before it is not carried on: there is no bolus either way, and the page would say it is on.
      */
-    private fun Moment.asPumpIsNow() = copy(
+    private suspend fun Moment.asItIsNow(app: Context) = copy(
+        inputs = inputs?.copy(preBolus = preBolusAim(app)),
         pumpStopped = if (this@HarmonicSuggestions.pumpStopped?.first == true) true else pumpStopped,
         exercising = if (this@HarmonicSuggestions.exercising?.let { (on, at) -> on == true && (exercising != null || at >= now.toEpochMilli()) } == true) true else exercising,
     )
@@ -920,8 +929,8 @@ object HarmonicSuggestions {
         })
     }.onFailure { Timber.e(it, "HarmonicSuggestions: carbs needed not recorded") }
 
-    /** A pre-bolus was sent (#54): the answer and its suggestions end now, and none is offered while it is pending. */
-    fun preBolusSent(context: Context) = end(context.applicationContext, suggestions::end)
+    /** A pre-bolus was sent, ended by its X, or brought back (#399): the answer and its suggestions end now, as their target was another. The next reading has the one in force. */
+    fun preBolusChanged(context: Context) = end(context.applicationContext, suggestions::end)
 
     /** A tuning round started (#221): the live suggestion ends now, and none is offered while it runs. Carbs needed stands. */
     fun roundStarted(context: Context) = end(context.applicationContext) { Reading(suggestions.endBoluses(), CarbsChange.Nothing) }

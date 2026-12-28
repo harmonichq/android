@@ -130,8 +130,7 @@ class ControlX2Now(
             carbsNeeded = HarmonicSuggestions.shownCarbs,
             currentSuggestion = HarmonicSuggestions.current,
             currentCarbs = HarmonicSuggestions.currentCarbs,
-            // Not asked for while a pre-bolus is pending: Now pauses it, and there would be no answer.
-            forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings).let {
+            forecast = forecastNow(standing(), settings).let {
                 // No amount of a bolus shows while a tuning round runs.
                 if (it is ForecastNow.Answer && it.suggested > 0 && roundRuns()) it.copy(suggested = 0, mutedUntil = if (it.carbsNeeded > 0) it.mutedUntil else null) else it
             },

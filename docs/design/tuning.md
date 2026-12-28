@@ -196,7 +196,7 @@ One for each round, on its own channel, Rounds, mirrored to the watch by Garmin 
 - New here: Carb-rise test · Overnight basal · Programmed · Measures · Takes · Fast carbs · Ends on · Off until the end · Last carbs · the five imperatives · Ate the 15 g · Check report · Flat for · Not today · Since carbs · Rise · Unknown · Ends round · End · Report · New · On pump · 15 g logged · Not level · Notifications off · Per gram · This test · Other carbs eaten · Reason · Step · Ended
 
 ## Must survive
-- **Bolus suggestions pause while a round runs,** as they do around a pre-bolus: from Start until the round has ended and the pump says Control-IQ is on, there is no Suggested card, no notification and no amount. A live one goes at Start.
+- **Bolus suggestions pause while a round runs:** from Start until the round has ended and the pump says Control-IQ is on, there is no Suggested card, no notification and no amount. A live one goes at Start.
 - **Carbs needed is untouched.** A round never stops it, and its card, its notification and its place come before the round's.
 - Only what he does cuts a round short: a bolus, other carbs, Control-IQ on, or End round. A glucose level never does, and neither does a restart or a lost connection. Step 4's 2 hours are the test's full length, not a cut.
 - **Control-IQ is never left off by accident.** While it is off or unknown in a round, the notification says so. Now shows the step, and Now's own "Pump not connected" covers unknown. (Amended 2026-12-22, #221; it was Now and the notification both.) Once the round is over they ask for it back until the pump confirms it, through a lost connection and a restart.

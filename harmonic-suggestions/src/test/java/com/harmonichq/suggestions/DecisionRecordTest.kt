@@ -132,6 +132,18 @@ class DecisionRecordTest {
         assertEquals(emptyList<String>(), DecisionRecord.replay(carbs))
     }
 
+    /** #399. One saved before it, with nothing worked out, is in [silent]. */
+    @Test fun aDecisionTellsWhichTargetWasUsed() {
+        val made = decide(moment(inputs().copy(preBolus = PreBolusAim(80, ago(-15)))))
+        val kept = keptAndRead(made)
+        assertEquals(made, kept)
+        assertEquals(80.0, ((kept.worked!!.said as Standing.Answered).forecast as ForecastAnswer.Amount).figures.target, 0.0)
+        assertEquals(emptyList<String>(), DecisionRecord.replay(kept))
+        val without = kept.copy(moment = kept.moment!!.copy(inputs = kept.moment!!.inputs!!.copy(preBolus = null)))
+        assertNotEquals(emptyList<String>(), DecisionRecord.replay(without))
+        assertEquals("the usual target", emptyList<String>(), DecisionRecord.replay(keptAndRead(decide(moment()))))
+    }
+
     @Test fun aMutedCarbsNeededIsKeptAsQuiet() {
         val m = moment(inputs(mgdl = falling, boluses = listOf(Bolus(ago(30), 3.0))))
         val kept = keptAndRead(decide(m.copy(carbsQuiet = true)))
@@ -221,7 +233,7 @@ class DecisionRecordTest {
         val carbs = Carbs(ago(40), 45.5, CarbSource.WITH_BOLUS, 0.9)
         val glucose = Glucose(ago(0), 142.5, accepted = false)
         val limits = SuggestionLimits(3.5, 45)
-        val inputs = SuggestionInputs(now, listOf(glucose), listOf(bolus), listOf(basal), listOf(carbs), PumpProfile(listOf(ProfileSegment(30, 0.1, 40.0, 9.5, Double.POSITIVE_INFINITY))), limits, true, BasalStop(ago(50), ago(10)))
+        val inputs = SuggestionInputs(now, listOf(glucose), listOf(bolus), listOf(basal), listOf(carbs), PumpProfile(listOf(ProfileSegment(30, 0.1, 40.0, 9.5, Double.POSITIVE_INFINITY))), limits, true, BasalStop(ago(50), ago(10)), PreBolusAim(80, ago(-15)))
         val full = Moment(now, true, true, true, true, true, LastBolus.Delivered(bolus), inputs, true, "made up", 4, 2.345, null, null, true)
 
         val bareInputs = SuggestionInputs(newest, emptyList(), emptyList(), emptyList(), emptyList(), PumpProfile(emptyList()), SuggestionLimits(0.0))
