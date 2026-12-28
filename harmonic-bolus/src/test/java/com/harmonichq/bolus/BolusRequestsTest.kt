@@ -152,7 +152,16 @@ class BolusRequestsTest {
         assertEquals(NOT_SENT, answer.outcome)
         assertEquals(1, r.pump.received.count { it is RemoteCarbEntryRequest })
         assertEquals(0, r.pump.boluses.size)
-        assertEquals("the pump is free for the next one", SENT, r.phone.bolus("b2", r.sentAt(), 450, 0).outcome)
+        assertEquals("the permission goes back", 1, r.pump.received.count { it is CancelBolusRequest })
+    }
+
+    @Test
+    fun aBolusNobodyCanSayStillStandsIsNotSent() = rig { r ->
+        val answer = r.phone.bolus("b1", r.sentAt(), 450, 30, stands = { r.pump.received.none { it is RemoteCarbEntryRequest } || error("the record cannot be read") })
+
+        assertEquals(NOT_SENT, answer.outcome)
+        assertEquals(0, r.pump.boluses.size)
+        assertEquals("the permission goes back", 1, r.pump.received.count { it is CancelBolusRequest })
     }
 
     @Test

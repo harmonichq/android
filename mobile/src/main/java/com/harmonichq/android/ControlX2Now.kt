@@ -151,7 +151,7 @@ class ControlX2Now(
         sendKept(hundredths, 0, PreBoluses.Sending.Start(hundredths, target, belowTarget)).also { kept("pre-bolus", compared, it) }
 
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
-        sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)) { suggested(preBolus) == preBolus.suggested }.also { kept("finish", compared, it) }
+        sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)) { preBoluses.find(preBolus.id)?.suggested.orEmpty() == preBolus.suggested }.also { kept("finish", compared, it) }
 
     /** What was last worked out with these settings, and as Now shows it: turned into it once for each. */
     private var said: Triple<Standing, SuggestionSettings, ForecastNow>? = null

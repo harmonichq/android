@@ -88,6 +88,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import com.harmonichq.bolus.PreBolusBook
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.Quote
 import com.harmonichq.watch.WatchBolus
@@ -1932,6 +1933,23 @@ class HarmonicSuggestionsTest {
             runBlocking { requests.check("c1", now.epochSecond, id) }
             assertEquals("the pump says nothing went in", emptySet<String>(), preBoluses.waiting()!!.suggested.keys)
         }
+    }
+
+    @Test fun `a Finish is not sent while the pre-bolus's record cannot be read`() {
+        val unreadable = object : PreBolusBook {
+            override fun waiting(nowMs: Long) = null
+            override fun find(id: String) = error("the record cannot be read")
+            override fun started(id: String, t: Long, hundredths: Int, target: Int, belowTarget: Int) {}
+            override fun finished(preBolusId: String, t: Long, hundredths: Int, carbs: Int, preBolusLine: Int) {}
+            override fun ended(id: String, t: Long) {}
+            override fun undone(id: String, t: Long) {}
+        }
+        val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { now.toEpochMilli() }, preBoluses = PreBoluses(unreadable, target = { 80 }))
+        val quote = Quote(carbs = 45, bloodSugar = 110, hundredths = 450, forCarbs = 450, forBloodSugar = 0, onBoard = 0, carbRatio = 10_000, target = 110, correctionFactor = 34)
+        val finish = CoroutineScope(Dispatchers.Main).async { phone.finish(PreBolus("p1", 0, 308, 80, 88), 362, 45, 88, Compared(quote, 362, null, null, correction = true)) }
+        until("answered") { finish.isCompleted }
+        assertEquals(Outcome.NOT_SENT, runBlocking { finish.await() }.outcome)
+        assertEquals(0, toPump.count { it is InitiateBolusRequest })
     }
 
     /** 0.30 U of 0.40 U went in, which the pump says only as a Finish worked out without it is about to be sent. */
