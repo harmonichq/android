@@ -140,11 +140,15 @@ class StatusNotificationDeviceTest {
         }
     }
 
+    /** The standing notification as posted now. The summary [StandsAlone] posts beside it has the same id, and a tag. */
+    private fun standing(): StatusBarNotification? =
+        manager.activeNotifications.firstOrNull { it.id == StatusNotification.ID && it.tag == null }
+
     /** The service's notification, once it has been posted again after [after]. */
     private fun waitForPost(after: StatusBarNotification?): StatusBarNotification {
         val until = SystemClock.elapsedRealtime() + 15_000
         while (SystemClock.elapsedRealtime() < until) {
-            val sbn = manager.activeNotifications.firstOrNull { it.id == StatusNotification.ID }
+            val sbn = standing()
             if (sbn != null && (after == null || sbn.postTime != after.postTime)) {
                 assertEquals(StatusNotification.CHANNEL, sbn.notification.channelId)
                 assertFalse("the card is Android's own", sbn.notification.extras.getBoolean(Notification.EXTRA_COLORIZED))
@@ -165,7 +169,7 @@ class StatusNotificationDeviceTest {
         for (theme in listOf("dark", "light")) {
             sh("cmd uimode night ${if (theme == "dark") "yes" else "no"}")
             Thread.sleep(1_500)
-            val now = manager.activeNotifications.first { it.id == StatusNotification.ID }
+            val now = standing()!!
             Log.i(TAG, "$state-$theme: after the theme switch, posted again: ${now.postTime != posted.postTime}")
             assertEquals("a theme switch posted it again", posted.postTime, now.postTime)
             shade("$state-$theme")
@@ -179,33 +183,42 @@ class StatusNotificationDeviceTest {
         }
         sh("cmd uimode night yes")
         Thread.sleep(1_000)
-        return manager.activeNotifications.first { it.id == StatusNotification.ID }
+        return standing()!!
     }
 
-    /** Opens the shade and pictures the card as it shows, then collapsed or expanded by a tap on its expander. */
+    /**
+     * Opens the shade and pictures the card as it shows, then collapsed or expanded by a tap on its
+     * expander. A slow emulator can take a tap as something else (#150), so one that was not seen to change
+     * the card is tried again on the shade opened afresh.
+     */
     private fun shade(state: String) {
-        openShade()
-        val row = row() ?: throw AssertionError("no Harmonic card in the shade")
-        val first = if (row.expanded) "expanded" else "collapsed"
-        screencap("$state-$first")
         val dp = context.resources.displayMetrics.density
-        Log.i(TAG, "$state: the card showed $first, ${(row.bounds.height() / dp).roundToInt()} dp tall, ${(row.bounds.top / dp).roundToInt()} dp from the top, at ${row.bounds.toShortString()} px; ${row.content()}")
-        sh("input tap ${row.expander.centerX()} ${row.expander.centerY()}")
-        Thread.sleep(1_500)
-        val after = row() ?: throw AssertionError("the Harmonic card went from the shade")
-        val then = if (after.expanded) "expanded" else "collapsed"
-        Log.i(TAG, "$state: after a tap on the expander, the card is $then, ${(after.bounds.height() / dp).roundToInt()} dp tall, at ${after.bounds.toShortString()} px; ${after.content()}")
-        assertTrue("the expander did not change the card", after.expanded != row.expanded)
-        screencap("$state-$then")
-        sh("cmd statusbar collapse")
-        Thread.sleep(800)
+        for (tap in 1..TRIES) {
+            openShade()
+            val row = stillCard() ?: throw AssertionError(NEVER_STILL)
+            screencap("$state-${row.shown}")
+            Log.i(TAG, "$state: the card showed ${row.shown}, ${(row.bounds.height() / dp).roundToInt()} dp tall, ${(row.bounds.top / dp).roundToInt()} dp from the top, at ${row.bounds.toShortString()} px; ${row.content()}")
+            sh("input tap ${row.expander.centerX()} ${row.expander.centerY()}")
+            val moved = waitUntil(TAP_MS) { row()?.let { it.expanded != row.expanded } == true }
+            val after = stillCard()
+            Log.i(TAG, "$state: after a tap on the expander, " + if (after == null) "no still card" else "the card is ${after.shown}, ${(after.bounds.height() / dp).roundToInt()} dp tall, at ${after.bounds.toShortString()} px; ${after.content()}")
+            if (after == null && (moved || tap == TRIES)) throw AssertionError(NEVER_STILL)
+            val changed = after != null && after.expanded != row.expanded
+            screencap(if (changed) "$state-${after.shown}" else "$state-tap-$tap-ignored")
+            collapseShade()
+            if (changed) return
+            Log.i(TAG, "$state: tap $tap was not seen to change the card")
+        }
+        throw AssertionError("the expander did not change the card")
     }
 
     /**
      * Harmonic's card in the shade: where it is, where its expander is, whether it is expanded,
      * and where Harmonic's own views inside it are, by id.
      */
-    private class Row(val bounds: Rect, val expander: Rect, val expanded: Boolean, val views: Map<String, Rect>)
+    private class Row(val bounds: Rect, val expander: Rect, val expanded: Boolean, val views: Map<String, Rect>) {
+        val shown = if (expanded) "expanded" else "collapsed"
+    }
 
     /** Harmonic's own views' sizes in dp, and any cut off by the content it sits in. */
     private fun Row.content(): String {
@@ -250,6 +263,29 @@ class StatusNotificationDeviceTest {
         return null
     }
 
+    /** Harmonic's card once two reads in a row find it the same, or null if none do in time or [until] is so first. */
+    private fun stillCard(until: () -> Boolean = { false }): Row? {
+        var last: Row? = null
+        var still: Row? = null
+        waitUntil(STILL_MS, every = 300) {
+            val now = row()
+            if (now != null && now.bounds == last?.bounds && now.expanded == last?.expanded) still = now
+            last = now
+            still != null || until()
+        }
+        return still
+    }
+
+    /** Asks [done] until it is so, for up to [ms]; returns whether it was. */
+    private fun waitUntil(ms: Long, every: Long = 50, done: () -> Boolean): Boolean {
+        val end = SystemClock.elapsedRealtime() + ms
+        while (!done()) {
+            if (SystemClock.elapsedRealtime() >= end) return false
+            Thread.sleep(every)
+        }
+        return true
+    }
+
     private fun measure() {
         val glance = StatusNotification(context).glance(null, false)
         for ((name, at) in listOf("device" to context, "2x" to context.createConfigurationContext(Configuration(context.resources.configuration).apply { densityDpi = 320 }))) {
@@ -285,7 +321,7 @@ class StatusNotificationDeviceTest {
             val id = Resources.getSystem().getIdentifier(limit, "integer", "android")
             Log.i(TAG, if (id == 0) "$limit absent" else "$limit ${Resources.getSystem().getInteger(id)} bytes")
         }
-        val before = manager.activeNotifications.first { it.id == StatusNotification.ID }
+        val before = standing()!!
         val built = StatusNotification(context).build(StatusNotification(context).glance(null, false), null)
         val started = SystemClock.elapsedRealtime()
         manager.notify(StatusNotification.ID, built)
@@ -293,32 +329,60 @@ class StatusNotificationDeviceTest {
         Log.i(TAG, "notify to active ${SystemClock.elapsedRealtime() - started} ms")
     }
 
+    /**
+     * It cannot be dismissed: swiped away, it is posted again at once. A slow emulator can take a swipe
+     * as something else (#150), so one that left the same post showing is tried again on the shade
+     * opened afresh. Once the card has gone it is never swiped again: the app has to bring it back.
+     */
     private fun swipeAway() {
         openShade()
-        val card = row()?.bounds ?: throw AssertionError("no Harmonic card in the shade")
-        val before = manager.activeNotifications.first { it.id == StatusNotification.ID }
-        val swiped = SystemClock.elapsedRealtime()
-        sh("input swipe ${card.left + 60} ${card.centerY()} ${card.right - 40} ${card.centerY()} 200")
-        // It cannot be dismissed: swiped away, it is posted again at once.
+        var card = stillCard() ?: throw AssertionError(NEVER_STILL)
+        val before = standing()!!
+        var gone: Long? = null
         var back: StatusBarNotification? = null
-        while (back == null && SystemClock.elapsedRealtime() - swiped < 2_000) {
-            back = manager.activeNotifications.firstOrNull { it.id == StatusNotification.ID && it.postTime != before.postTime }
-            if (back == null) Thread.sleep(50)
+        // Whether the swipe has taken the card away, back again or not.
+        fun dismissed(): Boolean {
+            val now = standing()
+            if (now == null) gone = gone ?: SystemClock.elapsedRealtime() else if (now.postTime != before.postTime) back = now
+            return gone != null || back != null
         }
-        Log.i(TAG, "after a sideways swipe, posted again: ${back != null}" + (back?.let { ", ${SystemClock.elapsedRealtime() - swiped} ms after the swipe began" } ?: ""))
+        var swipes = 0
+        var swiped = 0L
+        while (true) {
+            swipes++
+            swiped = SystemClock.elapsedRealtime()
+            sh("input swipe ${card.bounds.left + 60} ${card.bounds.centerY()} ${card.bounds.right - 40} ${card.bounds.centerY()} 200")
+            if (waitUntil(SWIPE_MS, done = ::dismissed)) break
+            screencap("usual-swipe-$swipes-ignored")
+            Log.i(TAG, "swipe $swipes did not dismiss the card")
+            // Still watched: a card that goes late has to be back in time too.
+            collapseShade(until = ::dismissed)
+            if (dismissed()) break
+            if (swipes == TRIES) throw AssertionError("the swipe did not dismiss the card")
+            openShade(until = ::dismissed)
+            val again = stillCard(until = ::dismissed)
+            if (dismissed()) break
+            card = again ?: throw AssertionError(NEVER_STILL)
+        }
+        gone?.let { at -> waitUntil(at + BACK_MS - SystemClock.elapsedRealtime()) { dismissed(); back != null } }
+        Log.i(TAG, "after a sideways swipe, posted again: ${back != null}" + (back?.let { ", ${SystemClock.elapsedRealtime() - swiped} ms after swipe $swipes began" } ?: ""))
         Thread.sleep(1_000)
         screencap("usual-swiped")
         sh("cmd statusbar collapse")
-        assertNotNull("not posted again within 2 s of a swipe", back)
+        assertNotNull("not posted again within ${BACK_MS / 1000} s of going", back)
     }
 
-    /** Opens the shade, again if the first ask is lost, until the card shows. */
-    private fun openShade() {
+    /** Opens the shade, again if the first ask is lost, until the card shows or [until] is so. */
+    private fun openShade(until: () -> Boolean = { false }) {
         repeat(4) {
             sh("cmd statusbar expand-notifications")
-            Thread.sleep(1_500)
-            if (row() != null) return
+            if (waitUntil(1_500, done = until) || row() != null) return
         }
+    }
+
+    private fun collapseShade(until: () -> Boolean = { false }) {
+        sh("cmd statusbar collapse")
+        waitUntil(800, done = until)
     }
 
     private fun screencap(name: String) = sh("screencap -p /data/local/tmp/status-$name.png")
@@ -328,5 +392,14 @@ class StatusNotificationDeviceTest {
 
     private companion object {
         const val TAG = "StatusMeasure"
+
+        /** How often a tap or a swipe that did nothing is made in all. */
+        const val TRIES = 3
+        const val TAP_MS = 5_000L
+        const val SWIPE_MS = 10_000L
+        const val STILL_MS = 30_000L
+        /** How long the app has to post the notification again once it has gone. */
+        const val BACK_MS = 5_000L
+        const val NEVER_STILL = "Harmonic's card in the shade never settled"
     }
 }
