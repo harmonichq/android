@@ -188,8 +188,8 @@ class StatusNotificationDeviceTest {
 
     /**
      * Opens the shade and pictures the card as it shows, then collapsed or expanded by a tap on its
-     * expander. A slow emulator can take a tap as something else (#150), so one that changed nothing is
-     * tried again on the shade opened afresh.
+     * expander. A slow emulator can take a tap as something else (#150), so one that was not seen to change
+     * the card is tried again on the shade opened afresh.
      */
     private fun shade(state: String) {
         val dp = context.resources.displayMetrics.density
@@ -199,14 +199,15 @@ class StatusNotificationDeviceTest {
             screencap("$state-${row.shown}")
             Log.i(TAG, "$state: the card showed ${row.shown}, ${(row.bounds.height() / dp).roundToInt()} dp tall, ${(row.bounds.top / dp).roundToInt()} dp from the top, at ${row.bounds.toShortString()} px; ${row.content()}")
             sh("input tap ${row.expander.centerX()} ${row.expander.centerY()}")
-            waitUntil(TAP_MS) { row()?.let { it.expanded != row.expanded } == true }
+            val moved = waitUntil(TAP_MS) { row()?.let { it.expanded != row.expanded } == true }
             val after = stillCard()
             Log.i(TAG, "$state: after a tap on the expander, " + if (after == null) "no still card" else "the card is ${after.shown}, ${(after.bounds.height() / dp).roundToInt()} dp tall, at ${after.bounds.toShortString()} px; ${after.content()}")
+            if (after == null && (moved || tap == TRIES)) throw AssertionError(NEVER_STILL)
             val changed = after != null && after.expanded != row.expanded
             screencap(if (changed) "$state-${after.shown}" else "$state-tap-$tap-ignored")
             collapseShade()
             if (changed) return
-            Log.i(TAG, "$state: tap $tap did not change the card")
+            Log.i(TAG, "$state: tap $tap was not seen to change the card")
         }
         throw AssertionError("the expander did not change the card")
     }
@@ -354,7 +355,7 @@ class StatusNotificationDeviceTest {
             if (waitUntil(SWIPE_MS, done = ::dismissed)) break
             screencap("usual-swipe-$swipes-ignored")
             Log.i(TAG, "swipe $swipes did not dismiss the card")
-            // Watched all along: a card that goes late has to be back in time too.
+            // Still watched: a card that goes late has to be back in time too.
             collapseShade(until = ::dismissed)
             if (dismissed()) break
             if (swipes == TRIES) throw AssertionError("the swipe did not dismiss the card")
