@@ -92,8 +92,11 @@ class BolusRequests internal constructor(
         syncOwner()
     }
 
-    /** Sends a bolus of [hundredths] hundredths of a unit, with [carbs] grams, once. */
-    suspend fun bolus(id: String, sentAt: Long, hundredths: Int, carbs: Int): Answer {
+    /**
+     * Sends a bolus of [hundredths] hundredths of a unit, with [carbs] grams, once. [stands] is asked once the pump has said how its
+     * last bolus went, and again just before the bolus message: false when that made the dose out of date, and it is not sent. Nor is it when [stands] fails.
+     */
+    suspend fun bolus(id: String, sentAt: Long, hundredths: Int, carbs: Int, stands: () -> Boolean = { true }): Answer {
         if (!REQUEST_ID.matches(id)) return Answer(id, NOT_SENT)
         return guarded(listOf(id), { stored(id) ?: Answer(id, NOT_SENT) }) {
             val record = synchronized(state) {
@@ -114,7 +117,7 @@ class BolusRequests internal constructor(
                 refusal?.let { Timber.i("BolusRequests: $id not sent: $it") }
                 log.write(Record(id, Kind.BOLUS, sentAt, if (refusal == null) SENDING else NOT_SENT, hundredths, carbs))
             }
-            if (record.outcome == SENDING) deliver(record)
+            if (record.outcome == SENDING) deliver(record, stands)
             synchronized(state) {
                 syncOwner()
                 answer(log[id]!!)
@@ -243,8 +246,15 @@ class BolusRequests internal constructor(
         }
     }
 
+    /** The last bolus asked for, as it stands, but for any known not to have been sent; null for none. It reads and sends nothing. */
+    fun lastBolus(): Answer? = synchronized(state) { log.all().lastOrNull { it.kind == Kind.BOLUS && it.outcome != NOT_SENT }?.let(::answer) }
+
     /** The number the connected pump gave the bolus sent as [id]; null for one it never took up, or another pump's. */
     fun pumpBolusId(id: String): Int? = log[id]?.takeIf { it.pumpSid == pump.pumpSid }?.pumpBolusId
+
+    /** The ids of the boluses asked for after the one sent as [id], in the order they came, but for those known not to have been sent. */
+    fun bolusesAfter(id: String): List<String> =
+        log.all().dropWhile { it.id != id }.drop(1).filter { it.kind == Kind.BOLUS && it.outcome != NOT_SENT }.map { it.id }
 
     /** Every carbs entry logged, oldest first. */
     fun loggedCarbs(): List<LoggedCarbs> = log.all()
@@ -332,7 +342,8 @@ class BolusRequests internal constructor(
 
     private fun stored(id: String) = log[id]?.takeIf { it.outcome != SENDING }?.let(::answer)
 
-    private suspend fun deliver(record: Record) = exchange.session {
+    private suspend fun deliver(record: Record, stands: () -> Boolean) = exchange.session {
+        fun stillStands() = runCatching(stands).onFailure { Timber.e(it, "BolusRequests: could not say whether ${record.id} still stands") }.getOrDefault(false)
         // One bolus at a time on the pump, whoever started it.
         val seen = read()
         val busy = synchronized(state) {
@@ -344,7 +355,7 @@ class BolusRequests internal constructor(
                 log.all().any { it.id != record.id && it.inProgress() } -> "an earlier bolus is unresolved"
                 else -> null
             }
-        }
+        } ?: if (stillStands()) null else "worked out before the last bolus"
         if (busy != null) {
             Timber.i("BolusRequests: ${record.id} not sent: $busy")
             return@session finish(record.id, NOT_SENT)
@@ -374,12 +385,12 @@ class BolusRequests internal constructor(
         val go = synchronized(state) {
             val r = log[record.id]!!
             val sid = pump.pumpSid
-            val ok = r.outcome == SENDING && !late(r.sentAt) && pump.connected && pump.bolusAllowed && sid != null
+            val ok = r.outcome == SENDING && !late(r.sentAt) && pump.connected && pump.bolusAllowed && sid != null && stillStands()
             if (ok) log.write(r.copy(pumpBolusId = x, pumpSid = sid, asked = true))
             ok
         }
         if (!go) {
-            Timber.i("BolusRequests: ${record.id} not sent: stopped, late or disconnected before the bolus message")
+            Timber.i("BolusRequests: ${record.id} not sent: stopped, late, out of date or disconnected before the bolus message")
             return@session giveBack(x, record.id)
         }
         Timber.i("BolusRequests: ${record.id} sending $request")
@@ -454,6 +465,8 @@ class BolusRequests internal constructor(
                     else -> r
                 }
                 CANCEL_NO_ANSWER -> if (stopped) r.copy(outcome = CANCELED, running = false, delivered = delivered) else r
+                // Canceled before its report came: how much went in, once the pump says it.
+                CANCELED -> if (stopped && r.delivered == null) r.copy(delivered = delivered) else r
                 else -> r
             }
             if (runs || !next.running) unconfirmed.remove(r.id)

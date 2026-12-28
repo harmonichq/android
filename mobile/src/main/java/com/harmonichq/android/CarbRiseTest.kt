@@ -288,6 +288,8 @@ class CarbRiseTest internal constructor(
             bolusing == true -> InTheWay.BolusRunning
             bolusing == null -> InTheWay.NoBolusStatus
             asked == null -> InTheWay.NoCarbsAsked
+            // No carbs are asked for, so what has the place is a pre-bolus (#399).
+            outside.placeTaken() -> InTheWay("Pre-bolus", "Pending")
             onBoard != null && onBoard > CarbRise.MAX_ON_BOARD -> InTheWay.onBoard(onBoard)
             !notificationsOn() -> InTheWay.NotificationsOff
             else -> lastCarbsInTheWay(now)

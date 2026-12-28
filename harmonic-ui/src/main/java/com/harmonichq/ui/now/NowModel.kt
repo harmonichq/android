@@ -81,7 +81,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
 
     /**
      * The forecast's answer as it stands now (#166): paused by what Now itself shows, else the last one
-     * worked out, until the reading it used turns old or a pre-bolus is pending.
+     * worked out, until the reading it used turns old.
      */
     val forecast: ForecastNow = run {
         val said = state.forecast
@@ -95,7 +95,6 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         }
         when {
             cause != null -> ForecastNow.Paused(cause)
-            state.preBolus != null -> ForecastNow.Working
             said is ForecastNow.Said && state.nowMs - said.readingMs > ForecastNow.GOOD_FOR_MS -> ForecastNow.Working
             else -> said
         }
@@ -123,19 +122,19 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
 
     /**
      * What is asked of him and what is under way, the most urgent first (docs/design/now.md): Carbs needed, a
-     * pre-bolus, a bolus going out, a suggestion, a test offered at bedtime, a tuning round, and once that has ended its report. None of
+     * suggestion, a pre-bolus, a bolus going out, a test offered at bedtime, a tuning round, and once that has ended its report. None of
      * Carbs needed, a suggestion and the offer stands without the pump or on an old reading, and no suggestion while a round is there. The offer waits
-     * for all that comes before a suggestion.
+     * for all but a suggestion.
      */
     val card: List<Part> = run {
         val current = pump.connected && level != Level.Old && level != Level.None
         val carbs = state.carbsNeeded?.takeIf { current }?.let(Part::Carbs)
         val preBolus = state.preBolus?.let(Part::Pending)
-        val free = current && offer == Offer.Bolus && carbs == null && preBolus == null && round == null
+        val free = current && offer == Offer.Bolus && carbs == null && round == null
         val suggested = state.suggestion?.takeIf { free }?.let(Part::Suggested)
-        val offered = rounds.firstOrNull { it.offered }?.takeIf { free }?.let(Part::Offered)
+        val offered = rounds.firstOrNull { it.offered }?.takeIf { free && preBolus == null }?.let(Part::Offered)
         val asked = (forecast as? ForecastNow.Answer)?.carbsNeeded?.takeIf { it > 0 && carbs == null }
-        listOfNotNull(carbs, preBolus, goingOut, suggested, offered, round?.copy(carbsAsked = asked), rounds.firstNotNullOfOrNull { kind -> kind.report?.let { Part.Report(it, kind) } })
+        listOfNotNull(carbs, suggested, preBolus, goingOut, offered, round?.copy(carbsAsked = asked), rounds.firstNotNullOfOrNull { kind -> kind.report?.let { Part.Report(it, kind) } })
     }
 
     /**
@@ -167,7 +166,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
                 else -> "Paused"
             },
         )
-        ForecastNow.Working -> if (state.preBolus != null) Ahead.None("Paused") else Ahead.Working
+        ForecastNow.Working -> Ahead.Working
     }
 
     /** Insulin on board, units, as the pump gives it. Now writes it only while [insulin] is not known. */

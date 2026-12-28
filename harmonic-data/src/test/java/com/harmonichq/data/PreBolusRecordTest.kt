@@ -46,6 +46,9 @@ class PreBolusRecordTest {
 
     @Test fun aLineSurvivesTheFile() {
         val finish = Line("finish", "p1", sent + 18 * min, 362, carbs = 45, preBolusLine = 88, minutes = 18)
+        val suggested = Line("suggested", "p1", sent + 7 * min, 30, belowTarget = 18, bolusId = "b2")
+        assertEquals(suggested, PreBolusRecord.parse(org.json.JSONObject(PreBolusRecord.json(suggested).toString())))
+        assertEquals("and leaves the pre-bolus pending", "p1", PreBolusRecord.pending(listOf(start, suggested), sent + 8 * min)?.id)
         assertEquals(listOf(start, finish), listOf(start, finish).map { PreBolusRecord.parse(org.json.JSONObject(PreBolusRecord.json(it).toString())) })
     }
 

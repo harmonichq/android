@@ -21,7 +21,7 @@ With Correction off, the pump's Blood sugar and On board keep their numbers over
 - The same lines in the same order. With Correction off, Blood sugar reads "62, target 110, − 1.42 U not used" and On board "− 0.80 U not used". Both amounts are a grey 0.00 U, so the lines still add up to the dose.
 - Below 70, the red line shows again above Deliver.
 - A typed dose stays his when the switch changes. Adjusted is that dose less the carb dose.
-- Finish: the Pre-bolus line still comes off, because that insulin was already given for this meal. It is the smaller of the pre-bolus's Below target and the pump's whole insulin on board, so it never takes off insulin that is no longer working.
+- Finish: the Pre-bolus line still comes off, because that insulin was already given for this meal. It is the smaller of the pre-bolus's Below target and the pump's whole insulin on board, so it never takes off insulin that is no longer working. The Suggested line (#399) comes off by the same rule, after it.
 - No blood sugar: Carbs only, as today.
 
 ## What the pump records

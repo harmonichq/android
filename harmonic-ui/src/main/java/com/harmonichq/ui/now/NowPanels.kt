@@ -81,7 +81,7 @@ internal class NowPanels(
     private var correctionOn by mutableStateOf(true)
     /** A pre-bolus's target, mg/dL, as typed; filled from Settings each time the switch turns on. */
     var target by mutableStateOf("")
-    /** The pending pre-bolus this panel finishes, as it stood when the panel opened; null for any other bolus. */
+    /** The pending pre-bolus this panel finishes, as the dose was last worked out with it; null for any other bolus. */
     var finishing by mutableStateOf<PreBolus?>(null)
         private set
     /** Blood sugar he typed; null while the reading fills it in. */
@@ -121,6 +121,8 @@ internal class NowPanels(
     var recapTarget by mutableIntStateOf(0)
         private set
     var recapPreBolusLine by mutableIntStateOf(0)
+        private set
+    var recapSuggestedLine by mutableIntStateOf(0)
         private set
     /** Whether the compare step and the recap stand on the carbs alone, as the Correction switch stood at the first step's Next. */
     var recapCorrectionOff by mutableStateOf(false)
@@ -166,6 +168,20 @@ internal class NowPanels(
         correctionOn = true
         finishing = link.state.preBolus
         show(Step.Enter)
+    }
+
+    /** The pre-bolus being finished as it is now: a suggestion can be delivered from the notification or the watch with the panel open (#399). One that lapsed is still finished. */
+    private fun latest() = finishing?.let { it.copy(suggested = link.suggested(it)) }
+
+    /** Whether a Finish was worked out before the last suggestion: then the panel is back at its first step, to work it out again. */
+    private fun outdated(): Boolean {
+        val latest = latest()
+        if (recapKind != Kind.Finish || latest == finishing) return false
+        finishing = latest
+        typedDose = null
+        quote = null
+        show(Step.Enter)
+        return true
     }
 
     /** What the panel works out now. */
@@ -218,10 +234,13 @@ internal class NowPanels(
      * Finish's Pre-bolus line, hundredths: Below target, only as far as [q]'s calculator left it,
      * the smaller of Below target and the pump's insulin on board less the calculator's On board.
      */
-    private fun preBolusLine(q: Quote, p: PreBolus): Int {
-        val pumpOnBoard = java.math.BigDecimal.valueOf(model.pump.onBoard ?: 0.0).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toInt()
-        return PreBoluses.line(q, WaitingPreBolus(p.id, p.sentMs, p.hundredths, p.target, p.belowTarget), pumpOnBoard)
-    }
+    private fun preBolusLine(q: Quote, p: PreBolus) = PreBoluses.line(q, waiting(p), pumpOnBoard)
+
+    /** Finish's Suggested line, hundredths: the same of what the suggestions delivered since put below target (#399). */
+    private fun suggestedLine(q: Quote, p: PreBolus) = PreBoluses.suggestedLine(q, waiting(p), pumpOnBoard)
+
+    private fun waiting(p: PreBolus) = WaitingPreBolus(p.id, p.sentMs, p.hundredths, p.target, p.belowTarget, p.suggested)
+    private val pumpOnBoard get() = java.math.BigDecimal.valueOf(model.pump.onBoard ?: 0.0).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toInt()
 
     /**
      * The dose [answer] gives for what the panel works out, for its carbs alone with [correctionOff];
@@ -232,7 +251,7 @@ internal class NowPanels(
         return when (kind) {
             Kind.Bolus -> q.hundredths
             Kind.PreBolus -> belowTarget(q)?.let { q.hundredths + it }
-            Kind.Finish -> PreBoluses.finishDose(q, preBolusLine(q, finishing!!))
+            Kind.Finish -> finishing!!.let { PreBoluses.finishDose(q, preBolusLine(q, it) + suggestedLine(q, it)) }
         }
     }
 
@@ -300,8 +319,9 @@ internal class NowPanels(
     /** Whether the compare step's Next can be tapped: a dose of at least the pump's smallest. */
     val comparesNext get() = (amount ?: 0) >= BolusRequests.MIN_HUNDREDTHS
 
-    /** A quote worked out for what was asked; a Next that waited for it goes on. */
-    fun quoted(q: Quote?) {
+    /** A quote worked out for what was asked, and for a Finish of [of] as it then was; a Next that waited for it goes on. */
+    fun quoted(q: Quote?, of: PreBolus?) {
+        if (of != finishing) return
         quote = q
         if (nextWaits) next()
     }
@@ -309,6 +329,14 @@ internal class NowPanels(
     /** Next: from the first step to the compare step, from the compare step to the recap. */
     fun next() {
         if (step === Step.Compare) return confirm()
+        val latest = latest()
+        if (latest != finishing) {
+            // A suggestion since: the quote on show is from before it, so Next waits for a new one.
+            finishing = latest
+            quote = null
+            nextWaits = true
+            return
+        }
         val q = currentQuote
         nextWaits = q == null && offersNext
         if (q == null) return
@@ -321,7 +349,9 @@ internal class NowPanels(
         recapBelowTarget = belowTarget(q) ?: 0
         recapCorrectionOff = correctionOff
         recapNotTakenOff = notTakenOff(q)
-        recapPreBolusLine = finishing?.let { preBolusLine(if (correctionOff) q.carbsOnly() else q, it) } ?: 0
+        val counted = if (correctionOff) q.carbsOnly() else q
+        recapPreBolusLine = finishing?.let { preBolusLine(counted, it) } ?: 0
+        recapSuggestedLine = finishing?.let { suggestedLine(counted, it) } ?: 0
         compare()
     }
 
@@ -329,7 +359,7 @@ internal class NowPanels(
     private fun confirm() {
         val q = recap ?: return
         val d = amount ?: return
-        if (d < BolusRequests.MIN_HUNDREDTHS) return
+        if (d < BolusRequests.MIN_HUNDREDTHS || outdated()) return
         dose = d
         recapAdjusted = d - calculated
         compared = Compared(q, calculated, if (typedDose == null) null else d, harmonic, correction = !recapCorrectionOff)
@@ -356,7 +386,7 @@ internal class NowPanels(
     fun back() = if (step === Step.Recap) compare() else show(Step.Enter)
 
     fun deliver() {
-        if (step !== Step.Recap) return
+        if (step !== Step.Recap || outdated()) return
         val q = recap ?: return
         val c = compared ?: return
         when (recapKind) {
@@ -369,7 +399,7 @@ internal class NowPanels(
                 send(h, 0) { link.preBolus(h, to, below, c) }
             }
             Kind.Finish -> {
-                val (h, carbs, line) = Triple(dose, q.carbs, recapPreBolusLine)
+                val (h, carbs, line) = Triple(dose, q.carbs, recapPreBolusLine + recapSuggestedLine)
                 val p = finishing!!
                 send(h, carbs) { link.finish(p, h, carbs, line, c) }
             }
@@ -438,7 +468,7 @@ internal class NowPanels(
         val done = step as? Step.Answered ?: return
         val id = bolusId
         when (done.answer.outcome) {
-            Outcome.NOT_SENT -> (suggested ?: resend)?.invoke()
+            Outcome.NOT_SENT -> if (suggested != null || !outdated()) (suggested ?: resend)?.invoke()
             Outcome.NOT_LOGGED -> log()
             Outcome.CANCEL_NO_ANSWER, Outcome.CANCELING ->
                 if (id != null) run(Wait.Canceling, done.amount, done.hundredths, done.carbs) { link.cancel(id) }

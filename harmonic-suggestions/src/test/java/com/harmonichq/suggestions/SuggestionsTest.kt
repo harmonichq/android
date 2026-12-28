@@ -262,8 +262,86 @@ class SuggestionsTest {
         assertTrue("the same reading, dated a minute apart", (at(fromAnotherSource) as Change.Updated).live.dismissed)
     }
 
-    /** #54: none while a pre-bolus is pending, and a live one ends at the reading after it was sent. */
-    @Test fun aPendingPreBolusPausesSuggestions() {
+    private val aim = PreBolusAim(80, now.plusSeconds(120))
+    private val aimed = inputs.copy(preBolus = aim)
+
+    /** With the rules themselves, on glucose that rises after a pre-bolus of 25 minutes ago (#399). */
+    @Test fun afterAPreBolusARisingReadingSuggestsDownToItsTargetForItsThirtyMinutes() {
+        val sent = now.minusSeconds(25 * 60)
+        fun known(at: Instant): SuggestionInputs {
+            val glucose = (99 downTo 0).map { back -> at.minusSeconds(back * 300L + 10).let { t -> Glucose(t, 120 + back % 2 + maxOf(0L, java.time.Duration.between(sent, t).toMinutes()) * 2.0) } }
+            val profile = PumpProfile(listOf(ProfileSegment(0, 2.0, 40.0, 9.0, 110.0)))
+            return SuggestionInputs(at, glucose, listOf(Bolus(sent, 1.0)), emptyList(), emptyList(), profile, SuggestionLimits(10.0, 120))
+        }
+        val rules = Suggestions()
+        val until = sent.plusSeconds(30 * 60)
+        val within = (rules.read(moment(inputs = known(now).copy(preBolus = PreBolusAim(80, until)))).bolus as Change.Started).live
+        val usual = (Suggestions().read(moment(inputs = known(now))).bolus as Change.Started).live
+        val f = within.forecast.figures
+        assertEquals(80.0, f.target, 0.0)
+        assertEquals((f.lowest - 80) / 40 - f.bolusInsulinActing, f.needed, 1e-9)
+        assertEquals("30 mg/dL more at 40 to the unit", usual.forecast.figures.needed + 0.75, f.needed, 1e-9)
+        assertTrue("${within.hundredths} over ${usual.hundredths}", within.hundredths > usual.hundredths)
+
+        assertNull("its 30 minutes are up", rules.take(within.id, until))
+        val after = (rules.read(moment(inputs = known(until), now = until)).bolus as Change.Updated).live
+        assertEquals(110.0, after.forecast.figures.target, 0.0)
+        assertEquals((after.forecast.figures.lowest - 110) / 40 - after.forecast.figures.bolusInsulinActing, after.forecast.figures.needed, 1e-9)
+    }
+
+    /** #399: what was worked out for its target is over with it, and the run goes on at the next reading. */
+    @Test fun whatAimedAtAPreBolusTargetEndsWithIt() {
+        val live = (at(moment(inputs = aimed)) as Change.Started).live
+        val before = aim.until.minusMillis(1)
+        assertTrue(s.good(before))
+        assertEquals(Reading(Change.Nothing, CarbsChange.Nothing), s.expire(before, pumpConnected = true))
+        assertFalse(s.good(aim.until))
+        assertNull(s.take(live.id, aim.until, alsoDismissed = true))
+        assertEquals(live, s.live)
+        assertEquals(Change.Ended(live), s.expire(aim.until, pumpConnected = true).bolus)
+        assertEquals(Standing.None, s.standing)
+        assertTrue(s.good(aim.until))
+        assertEquals(live.runId, (at(moment(now = aim.until)) as Change.Updated).live.runId)
+        assertTrue("the usual one lasts as before", s.good(now.plusSeconds(500)))
+    }
+
+    @Test fun anAnswerBetweenReadingsEndsWithThePreBolusToo() {
+        s.look(moment(inputs = aimed))
+        assertTrue(s.standing is Standing.Answered)
+        assertFalse(s.good(aim.until))
+        s.expire(aim.until, pumpConnected = true)
+        assertEquals(Standing.None, s.standing)
+    }
+
+    /** One Deliver took that was not sent is back, and still over with the pre-bolus. */
+    @Test fun oneNotSentStillEndsWithThePreBolus() {
+        val live = (at(moment(inputs = aimed)) as Change.Started).live
+        assertEquals(live, s.take(live.id, now))
+        s.bolusStarted(permitted = true)
+        assertTrue(s.notSent(live.id))
+        assertNull(s.take(live.id, aim.until))
+    }
+
+    /** No card and no alert, as with Carbs off, and still no insulin beside them. */
+    @Test fun whileAPreBolusIsPendingCarbsNeededIsSilentAndStillStopsTheBolus() {
+        carbs = needed(15)
+        val r = read(moment(inputs = aimed))
+        assertEquals(CarbsChange.Nothing, r.carbs)
+        assertNull(s.carbs)
+        assertEquals(needed(15), (s.standing as Standing.Answered).carbs)
+        assertTrue("the rule is told of them", workedOut.last().third)
+        assertTrue("and are asked for once it is over", read(moment()).carbs is CarbsChange.Started)
+    }
+
+    @Test fun whatHoldsASuggestionBackHoldsOneAfterAPreBolusBack() {
+        assertEquals(ForecastAnswer.Stop.EXERCISE, (read(moment(inputs = aimed, exercising = true)).forecast as ForecastAnswer.None).stop)
+        assertEquals(ForecastAnswer.Stop.PUMP_STOPPED, (read(moment(inputs = aimed, pumpStopped = true)).forecast as ForecastAnswer.None).stop)
+        assertTrue((at(moment(inputs = aimed, quiet = true)) as Change.Started).live.quiet)
+        assertEquals("the target goes to the rule", aim, workedOut.last().first.preBolus)
+    }
+
+    /** A decision saved before #399 has a pre-bolus that stopped everything (#54). */
+    @Test fun aPreBolusOfBeforePausesSuggestions() {
         at()
         assertTrue(at(moment(preBolus = true)) is Change.Ended)
         val before = readings

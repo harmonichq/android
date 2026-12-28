@@ -102,6 +102,7 @@ data class Decision(
         /** Something threw before there was an answer: [error]. */
         const val THREW = "THREW"
         const val PUMP_NOT_CONNECTED = "PUMP_NOT_CONNECTED"
+        /** Only of one saved before #399: a pre-bolus stopped everything then. */
         const val PRE_BOLUS = "PRE_BOLUS_PENDING"
         const val BOLUS_RUNNING = "BOLUS_RUNNING"
         /** There was an amount, and a bolus started while it was worked out. */

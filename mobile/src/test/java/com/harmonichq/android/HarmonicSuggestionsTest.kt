@@ -42,7 +42,9 @@ import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.Standing
+import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
+import com.harmonichq.ui.now.PreBolus
 import com.harmonichq.ui.now.Suggestion
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
@@ -53,6 +55,7 @@ import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.models.ApiVersion
 import com.jwoglom.pumpx2.pump.messages.models.KnownApiVersion
 import com.jwoglom.pumpx2.pump.messages.request.control.BolusPermissionRequest
+import com.jwoglom.pumpx2.pump.messages.request.control.CancelBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.RemoteCarbEntryRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
@@ -61,6 +64,7 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRe
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
+import com.jwoglom.pumpx2.pump.messages.response.control.CancelBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.RemoteCarbEntryResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
@@ -84,6 +88,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
+import com.harmonichq.bolus.PreBolusBook
+import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.Quote
 import com.harmonichq.watch.WatchBolus
 import com.harmonichq.watch.WatchBolusKind
@@ -103,6 +109,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
@@ -190,6 +197,9 @@ class HarmonicSuggestionsTest {
     @Volatile private var schedules: ControlIQSleepScheduleResponse? = null
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
+    @Volatile private var lags = false
+    /** The link drops as the pump is sent a bolus, and it says nothing of it. */
+    @Volatile private var loses = false
     @Volatile private var whileRefusing: () -> Unit = {}
     private val toPump = CopyOnWriteArrayList<Message>()
     private lateinit var requests: BolusRequests
@@ -205,12 +215,15 @@ class HarmonicSuggestionsTest {
         override fun sendBolus(request: InitiateBolusRequest) = receive(request)
         private fun receive(message: Message) {
             toPump += message
+            if (loses && message is InitiateBolusRequest) { connected = false; return }
             val answer = when (message) {
                 is BolusPermissionRequest -> BolusPermissionResponse(0, 200, 0)
                 is TimeSinceResetRequest -> TimeSinceResetResponse(500_000_000L, 1_000_000L)
                 is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0)
                 is InitiateBolusRequest -> if (refuses) InitiateBolusResponse(1, message.bolusID, 1).also { whileRefusing() } else InitiateBolusResponse(0, message.bolusID, 0)
-                is CurrentBolusStatusRequest -> noBolus()
+                is CancelBolusRequest -> CancelBolusResponse(0, message.bolusId, 0)
+                // Its last-bolus report lags: past the 10 seconds a cancel waits for it.
+                is CurrentBolusStatusRequest -> noBolus().also { if (lags) ShadowSystemClock.advanceBy(Duration.ofSeconds(11)) }
                 else -> lastBolus()
             }
             // As CommService hands every pump message to both. The bolus layer can still be asking after its test: the next one has its own pump.
@@ -1277,7 +1290,7 @@ class HarmonicSuggestionsTest {
         pump.connected = false; refused("the pump not connected"); pump.connected = true
         Prefs(app).setInsulinDeliveryActions(false); refused("delivery off"); Prefs(app).setInsulinDeliveryActions(true)
         roundRuns = true; refused("a tuning round"); roundRuns = false
-        HarmonicSuggestions.preBolusSent(app); drawn(); refused("a pre-bolus waits")
+        HarmonicSuggestions.preBolusChanged(app); drawn(); refused("a pre-bolus was sent")
         phone.refresh()
         assertNull(phone.state.currentSuggestion); assertNull(phone.state.currentCarbs)
         later(5); reading()
@@ -1694,11 +1707,333 @@ class HarmonicSuggestionsTest {
         PreBolusRecord.start(app, "p1", now.toEpochMilli(), 308, 80, 88)
         try {
             next()
-            assertEquals(Standing.None, HarmonicSuggestions.standing(app))
-            assertEquals("neither was worked out", 0, workedOut.get())
-            assertNull(HarmonicSuggestions.shown); assertNull(HarmonicSuggestions.shownCarbs)
+            assertTrue(HarmonicSuggestions.standing(app) is Standing.Answered)
         } finally {
             PreBolusRecord.file(app).delete()
+        }
+    }
+
+    /** A pre-bolus down to 80 that was sent [minutesAgo], as the app writes it down; given its keeper. */
+    private fun withPreBolus(minutesAgo: Long, belowTarget: Int = 88, act: (PreBoluses) -> Unit) {
+        PreBolusRecord.start(app, "p1", now.minusSeconds(minutesAgo * 60).toEpochMilli(), 308, 80, belowTarget)
+        try { act(HarmonicPreBolus.make(app) { now.toEpochMilli() }) } finally { PreBolusRecord.file(app).delete() }
+    }
+    private fun send(id: String, hundredths: Int, grams: Int) {
+        runBlocking { requests.bolus(id, now.epochSecond, hundredths, grams) }
+        requests.onPumpMessage(noBolus())
+    }
+    private fun target() = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).figures.target
+
+    /** The app's own rules, down to the pre-bolus's target while it is pending, and to the profile's once its X has ended it (#399). */
+    @Test fun `after a pre-bolus a suggestion aims at its target, and ends with it`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) { preBoluses ->
+            reading()
+            assertEquals(80.0, target(), 0.0)
+            assertNotNull(dose); assertNotNull(HarmonicSuggestions.shown)
+            assertEquals(80, onWatch.suggestion!!.target)
+            preBoluses.end("p1")
+            until("the dose gone") { dose == null && HarmonicSuggestions.current == null }
+            later(5); reading()
+            assertEquals(110.0, target(), 0.0)
+            assertNotNull(dose)
+            preBoluses.undo("p1")
+            until("the usual one gone") { dose == null }
+            later(5); reading()
+            assertEquals(80.0, target(), 0.0)
+        }
+    }
+
+    @Test fun `a Finish brings the usual target back`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) { preBoluses ->
+            reading()
+            assertEquals(80.0, target(), 0.0)
+            preBoluses.sending("b9", PreBoluses.Sending.Finish(500, "p1", carbs = 40, preBolusLine = 88))
+            preBoluses.answered("b9", Answer("b9", Outcome.SENT))
+            later(5); reading()
+            assertEquals(110.0, target(), 0.0)
+        }
+    }
+
+    /** The pump took the Finish, but its answer was lost and he never checked it: the pre-bolus is still written down as pending. */
+    @Test fun `a Finish never written down brings the usual target back, one with no carbs too`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) {
+            send("p1", 308, 0)
+            send("m1", 200, 0)
+            assertNotNull(PreBolusRecord.pending(app, now.toEpochMilli()))
+            later(5); reading()
+            assertEquals(110.0, target(), 0.0)
+        }
+    }
+
+    /** Neither is its Finish: a suggestion he delivered, and a bolus the pump refused. */
+    @Test fun `a delivered suggestion and a bolus not sent leave the pre-bolus's target`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) {
+            send("p1", 308, 0)
+            reading()
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
+            requests.onPumpMessage(noBolus())
+            refuses = true
+            send("m1", 200, 40)
+            later(5); reading()
+            assertEquals(80.0, target(), 0.0)
+        }
+    }
+
+    /** Delivers what this reading suggests, and gives what of it is past the insulin needed to reach the usual 110, in hundredths. */
+    private fun deliverSuggested(): Int {
+        val before = lines().count { it.optString("kind") == "delivered" }
+        press(dose!!, "Deliver")
+        until("written down") { lines().count { it.optString("kind") == "delivered" } > before }
+        requests.onPumpMessage(noBolus())
+        val line = lines().last { it.optString("kind") == "delivered" }
+        val needed = (line.getDouble("lowest") - 110) / line.getDouble("correctionFactor") - line.getDouble("bolusInsulinActing")
+        return kotlin.math.floor(maxOf(0.0, line.getInt("hundredths") - maxOf(0.0, needed) * 100) + 1e-6).toInt()
+    }
+    private fun PreBoluses.toTakeOff() = waiting()!!.suggestedBelow
+
+    /** #399. Two of them delivered, one dismissed and one the pump refused: seconds apart, as the pump is sent nothing dated ahead of the phone's clock. */
+    @Test fun `a Finish has what the delivered suggestions put below the usual target`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            assertEquals("nothing delivered yet", 0, preBoluses.toTakeOff())
+            val first = deliverSuggested()
+            assertTrue("$first", first > 0)
+            assertEquals(first, preBoluses.toTakeOff())
+
+            val delivered = toPump.count { it is InitiateBolusRequest }
+            val quote = Quote(carbs = 45, bloodSugar = 110, hundredths = 450, forCarbs = 450, forBloodSugar = 0, onBoard = 0, carbRatio = 10_000, target = 110, correctionFactor = 34)
+            val before = CoroutineScope(Dispatchers.Main).async { phone().finish(PreBolus("p1", 0, 308, 80, 88), 362, 45, 88, Compared(quote, 362, null, null, correction = true)) }
+            until("answered") { before.isCompleted }
+            assertEquals("a Finish worked out before it", Outcome.NOT_SENT, runBlocking { before.await() }.outcome)
+            assertEquals(delivered, toPump.count { it is InitiateBolusRequest })
+
+            later(0, 3); reading()
+            refuses = true
+            press(dose!!, "Deliver")
+            until("Not sent said") { notSent != null }
+            assertEquals("not sent", first, preBoluses.toTakeOff())
+            refuses = false
+
+            later(0, 3); reading()
+            val second = deliverSuggested()
+            assertTrue("$second", second > 0)
+            assertEquals(first + second, preBoluses.toTakeOff())
+
+            later(0, 3); reading()
+            press(dose!!, "Dismiss")
+            until("dismissed") { dose == null }
+            assertEquals("dismissed", first + second, preBoluses.toTakeOff())
+
+            // The 30 minutes run out, and the app starts again: a Finish opened before that still asks.
+            later(30)
+            val after = HarmonicPreBolus.make(app) { now.toEpochMilli() }
+            assertNull(after.waiting())
+            assertEquals(first + second, after.find("p1")!!.suggestedBelow)
+            assertEquals(first + second, phone().suggested(PreBolus("p1", 0, 308, 80, 88)).values.sumOf { it.belowTarget })
+        }
+    }
+
+    /** Pre-bolus, a suggestion delivered and Finish, for one given at or over the usual 110 (0.88 U below it), at 100 and at 80. */
+    @Test fun `a meal's Finish is less by the pre-bolus's part and the suggestion's`() {
+        for (belowTarget in listOf(88, 58, 0)) {
+            history = straight(100.0, 112.0)
+            onBoard = 0
+            withPreBolus(minutesAgo = 5, belowTarget) { preBoluses ->
+                later(0, 2); reading()
+                val suggested = deliverSuggested()
+                assertTrue("$suggested", suggested > 0)
+                val meal = Quote(carbs = 45, bloodSugar = 110, hundredths = 450, forCarbs = 450, forBloodSugar = 0, onBoard = 0, carbRatio = 10_000, target = 110, correctionFactor = 34)
+                val p = preBoluses.waiting()!!
+                val lines = listOf(PreBoluses.line(meal, p, 340), PreBoluses.suggestedLine(meal, p, 340))
+                assertEquals(listOf(belowTarget, suggested), lines)
+                assertEquals(450 - belowTarget - suggested, PreBoluses.finishDose(meal, lines.sum()))
+            }
+        }
+    }
+
+    /** It may never have reached the pump. A pre-bolus waits only once the pump has it, too. */
+    @Test fun `a suggestion the pump has not confirmed is not taken off until it is`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            val whole = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).run { figures.belowUsualTarget(hundredths) }
+            assertTrue("$whole", whole > 0)
+            loses = true
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
+            assertEquals("noAnswer", lines().single { it.optString("kind") == "delivered" }.getString("outcome"))
+            assertEquals(0, preBoluses.toTakeOff())
+            loses = false
+            pump.connected = true
+            requests.onPumpMessage(LastBolusStatusV2Response(1, 200, pumpTime() + 5, 400, 3, 0, 0, 0, 400))
+            assertEquals("the pump says it had it", whole, preBoluses.toTakeOff())
+            preBoluses.end("p1")
+            preBoluses.undo("p1")
+            assertEquals("and X and Undo keep it", whole, preBoluses.toTakeOff())
+        }
+    }
+
+    @Test fun `of a size he set on the watch, what goes below target is taken off`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            val f = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount)
+            assertEquals(Outcome.SENT, fromWatch(onWatch.suggestion!!.id, 60)!!.outcome)
+            assertEquals(f.figures.belowUsualTarget(f.hundredths) + 60 - f.hundredths, preBoluses.toTakeOff())
+            assertEquals("of the size worked out, for its food and correction parts", f.figures.belowUsualTarget(f.hundredths), lines().single { it.optString("kind") == "delivered" }.getInt("belowTarget"))
+        }
+    }
+
+    /** The pump's own word of 0.10 U in, of 0.40 U: the 0.30 U that never went in is not taken off. */
+    @Test fun `what the pump did not deliver of a suggestion is not taken off`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
+            val line = lines().single { it.optString("kind") == "delivered" }
+            assertEquals(40, line.getInt("hundredths"))
+            val whole = preBoluses.toTakeOff()
+            assertTrue("$whole", whole in 31..39)
+            last = LastBolusStatusV2Response(1, 200, pumpTime() + 5, 100, 3, 0, 0, 0, 400)
+            runBlocking { requests.check("c1", now.epochSecond, line.getString("bolusId")) }
+            assertEquals(whole - 30, preBoluses.toTakeOff())
+        }
+    }
+
+    /** Some of it can have gone in: nothing is known to take off, but a Finish from before it is out of date. */
+    @Test fun `a suggestion canceled with no word of how much went in is still one since`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
+            val id = lines().single { it.optString("kind") == "delivered" }.getString("bolusId")
+            pump.connected = false
+            assertEquals(Outcome.CANCEL_NO_ANSWER, runBlocking { requests.cancel("x1", now.epochSecond, id) }.outcome)
+            assertEquals(setOf(id), preBoluses.waiting()!!.suggested.keys)
+            assertEquals(0, preBoluses.toTakeOff())
+            pump.connected = true
+            last = LastBolusStatusV2Response(1, 200, pumpTime() + 5, 0, 3, 0, 0, 0, 400)
+            runBlocking { requests.check("c1", now.epochSecond, id) }
+            assertEquals("the pump says nothing went in", emptySet<String>(), preBoluses.waiting()!!.suggested.keys)
+        }
+    }
+
+    @Test fun `a Finish is not sent while the pre-bolus's record cannot be read`() {
+        val unreadable = object : PreBolusBook {
+            override fun waiting(nowMs: Long) = null
+            override fun find(id: String) = error("the record cannot be read")
+            override fun started(id: String, t: Long, hundredths: Int, target: Int, belowTarget: Int) {}
+            override fun finished(preBolusId: String, t: Long, hundredths: Int, carbs: Int, preBolusLine: Int) {}
+            override fun ended(id: String, t: Long) {}
+            override fun undone(id: String, t: Long) {}
+        }
+        val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { now.toEpochMilli() }, preBoluses = PreBoluses(unreadable, target = { 80 }))
+        val quote = Quote(carbs = 45, bloodSugar = 110, hundredths = 450, forCarbs = 450, forBloodSugar = 0, onBoard = 0, carbRatio = 10_000, target = 110, correctionFactor = 34)
+        val finish = CoroutineScope(Dispatchers.Main).async { phone.finish(PreBolus("p1", 0, 308, 80, 88), 362, 45, 88, Compared(quote, 362, null, null, correction = true)) }
+        until("answered") { finish.isCompleted }
+        assertEquals(Outcome.NOT_SENT, runBlocking { finish.await() }.outcome)
+        assertEquals(0, toPump.count { it is InitiateBolusRequest })
+    }
+
+    /** 0.30 U of 0.40 U went in, which the pump says only as a Finish worked out without it is about to be sent. */
+    @Test fun `a Finish worked out before the pump said how much of a canceled suggestion went in is not sent`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
+            val line = lines().single { it.optString("kind") == "delivered" }
+            lags = true
+            val canceled = runBlocking { requests.cancel("x1", now.epochSecond, line.getString("bolusId")) }
+            lags = false
+            assertEquals(Outcome.CANCELED to null, canceled.outcome to canceled.deliveredMilliunits)
+            val then = preBoluses.waiting()!!
+            assertEquals(0, then.suggestedBelow)
+            last = LastBolusStatusV2Response(1, 200, pumpTime() + 5, 300, 3, 0, 0, 0, 400)
+            val sent = toPump.count { it is InitiateBolusRequest }
+
+            val quote = Quote(carbs = 45, bloodSugar = 110, hundredths = 450, forCarbs = 450, forBloodSugar = 0, onBoard = 0, carbRatio = 10_000, target = 110, correctionFactor = 34)
+            val finish = CoroutineScope(Dispatchers.Main).async { phone().finish(PreBolus("p1", then.sentMs, 308, 80, 88, then.suggested), 362, 45, 88, Compared(quote, 362, null, null, correction = true)) }
+            until("answered") { finish.isCompleted }
+
+            assertEquals(Outcome.NOT_SENT, runBlocking { finish.await() }.outcome)
+            assertEquals(sent, toPump.count { it is InitiateBolusRequest })
+            assertEquals("and the next one takes it off", line.getInt("belowTarget") - 10, preBoluses.toTakeOff())
+        }
+    }
+
+    @Test fun `a suggestion delivered after the lower target ended is not taken off`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) { preBoluses ->
+            send("p1", 308, 0)
+            reading()
+            preBoluses.end("p1")
+            until("the dose gone") { dose == null && HarmonicSuggestions.current == null }
+            later(0, 3); reading()
+            assertEquals(110.0, target(), 0.0)
+            deliverSuggested()
+            preBoluses.undo("p1")
+            assertEquals(0, preBoluses.toTakeOff())
+        }
+    }
+
+    @Test fun `30 minutes after the pre-bolus its suggestion is not sent, and goes`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 25) {
+            reading()
+            val phone = phone()
+            val s = phone.state.suggestion!!
+            later(5)
+            assertNull(HarmonicSuggestions.shown); assertNull(onWatch.suggestion)
+            assertNull(asked { phone.deliver(s) })
+            assertTrue(bolusesSent.isEmpty())
+            phone.refresh()
+            until("the dose gone, and the answer") { dose == null && (HarmonicSuggestions.standing(app) as? Standing.Answered)?.until == null }
+        }
+    }
+
+    /** As with Exercise that starts then: the one worked out with the pre-bolus does not outlast its X. */
+    @Test fun `the X while a reading is worked out leaves no suggestion down to the pre-bolus's target`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) { preBoluses ->
+            whileStoreRead = {
+                whileStoreRead = {}
+                preBoluses.end("p1")
+                Thread.sleep(300) // what it ends is ended before the reading is settled
+            }
+            reading()
+            assertEquals(110.0, target(), 0.0)
+        }
+    }
+
+    @Test fun `carbs asked for while a pre-bolus is pending have no notification`() {
+        withPreBolus(minutesAgo = 10) {
+            reading()
+            assertNull(carbs); assertNull(HarmonicSuggestions.shownCarbs); assertNull(HarmonicSuggestions.currentCarbs)
+            it.end("p1")
+            later(5); reading()
+            assertNotNull(carbs)
         }
     }
 

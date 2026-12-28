@@ -61,6 +61,9 @@ class FakePump : PumpLink, WatchPump {
     val cancelReplyHeld get() = heldReply != null
     private var nextBolusId = 200
 
+    /** Runs as the phone asks what bolus is running, before the answer. */
+    var onRead: () -> Unit = {}
+
     /** Sends the cancel reply [holdCancelReply] held back. */
     fun replyToCancel() {
         heldReply?.let { heldReply = null; phone.onPumpMessage(it) }
@@ -96,7 +99,7 @@ class FakePump : PumpLink, WatchPump {
                     CancelBolusResponse(1, message.bolusId, 2)
                 }
             }
-            is CurrentBolusStatusRequest -> running
+            is CurrentBolusStatusRequest -> running.also { onRead() }
                 ?.let { CurrentBolusStatusResponse(1, it.id, 0, it.requested, 0, 0) }
                 ?: CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
             is LastBolusStatusV2Request ->

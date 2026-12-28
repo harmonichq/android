@@ -4,6 +4,7 @@ import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Quote
+import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.ui.pump.DeliveredBolus
 import java.time.ZoneId
@@ -66,9 +67,14 @@ interface NowLink : BolusQuotes {
 
     /**
      * Finish of [preBolus]: a bolus of [hundredths] for [carbs], [preBolusLine] hundredths taken off
-     * for it. Sent to pump ends the pre-bolus.
+     * for it and for the suggestions delivered since. Sent to pump ends the pre-bolus.
      */
     suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer
+
+    /**
+     * [preBolus]'s suggestions as the pump has them now, as [PreBolus.suggested] has them (#399): also once it is no longer pending, as one can be delivered, or confirmed, just before or after it lapses.
+     */
+    fun suggested(preBolus: PreBolus): Map<String, SuggestedBolus>
 
     /** X: ends [preBolus] at once. */
     fun endPreBolus(preBolus: PreBolus)
@@ -91,6 +97,7 @@ interface NowLink : BolusQuotes {
         override fun dismiss(carbs: CarbsNeeded) {}
         override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared) = error("no pump")
         override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared) = error("no pump")
+        override fun suggested(preBolus: PreBolus) = preBolus.suggested
         override fun endPreBolus(preBolus: PreBolus) {}
         override fun undoEndPreBolus(preBolus: PreBolus) {}
     }
@@ -150,9 +157,10 @@ data class InsulinOnBoard(val bolus: Double, val basal: Double, val atMs: Long, 
 /**
  * A pre-bolus the pump took and that is not yet finished, ended or lapsed (#54): [hundredths] sent
  * at [sentMs] (epoch ms, its Sent to pump), worked out down to [target] mg/dL, [belowTarget]
- * hundredths of it below the pump's target.
+ * hundredths of it below the pump's target. [suggested] has each suggested bolus delivered
+ * since, by its bolus id (#399).
  */
-data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int) {
+data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggested: Map<String, SuggestedBolus> = emptyMap()) {
     companion object {
         /** Settings' Pre-bolus target until he changes it. */
         const val DEFAULT_TARGET = 80

@@ -27,7 +27,12 @@ data class SuggestionInputs(
     val newestHasNoValue: Boolean = false,
     /** A stop of the pump whose missed basal a suggested bolus may make up (#378); null with none. */
     val stop: BasalStop? = null,
+    /** The pre-bolus that is pending, whose target a suggested bolus aims at (#399); null with none. */
+    val preBolus: PreBolusAim? = null,
 )
+
+/** A pending pre-bolus's own [target], in mg/dL, and when its 30 minutes are [until]. */
+data class PreBolusAim(val target: Int, val until: Instant)
 
 /** [accepted] is false for a reading the pump rejected. */
 data class Glucose(val time: Instant, val mgdl: Double, val accepted: Boolean = true)

@@ -53,7 +53,7 @@ object HarmonicWatch {
         pump.history = history
         pump.clock = { HarmonicData.pumpClock(app) }
         pump.sendPumpCommands = pumpCommands(app)
-        val quotes = quotes ?: ControlX2Quotes(pump.ds, pump.sendPumpCommands).also { quotes = it }
+        val quotes = quotes ?: ControlX2Quotes(pump.ds, pump.sendPumpCommands, { HarmonicBolus.requests(app)?.lastBolus() }).also { quotes = it }
         watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app) { carbLog(app).copy() })
             .also { it.start() }
         carbLog(app).copy()

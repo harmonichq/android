@@ -290,6 +290,7 @@ class CarbRiseTestTest {
             assertNull(inTheWay())
         }
         blocked(InTheWay("Carbs needed", "15 g"), { carbsAsked = 15 }, { carbsAsked = 0 })
+        blocked(InTheWay("Pre-bolus", "Pending"), { placeTaken = true }, { placeTaken = false })
         blocked(InTheWay("On board", "1.20 U"), { onBoard = 1.2 }, { onBoard = 0.3 })
         blocked(InTheWay("Last carbs", "40 min ago"), { eaten = listOf(Carbs(now - Duration.ofMinutes(40), 20.0)) }, { eaten = listOf(Carbs(now - Duration.ofHours(4), 20.0)) })
         blocked(InTheWay("Last carbs", "No data"), { historyRead = false }, { historyRead = true })
