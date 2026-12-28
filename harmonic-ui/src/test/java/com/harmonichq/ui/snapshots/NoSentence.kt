@@ -17,8 +17,8 @@ import org.junit.Assert.assertTrue
 private val SentenceEnd = Regex("""\p{L}[.!?](\s|$)""")
 
 /**
- * How far a pixel's color may be from the golden's: GitHub's machine draws the soft edges of shapes up to
- * 2 of 255 levels differently from the Mac's (#336). No pixel may be further.
+ * How far a pixel's color may be from the golden's: 2 of 255 levels on every channel, or 5 on one. GitHub's
+ * machine draws the soft edges of shapes up to 2 levels differently from the Mac's (#336).
  */
 private val Compared = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(imageComparator = SimpleImageComparator(maxDistance = 0.02f)))
 
