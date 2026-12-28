@@ -180,7 +180,7 @@ class HistoryForScreensTest {
 
     private companion object {
         /** A multiple of eleven, so the newest is a basal record. */
-        const val LAST = 1100L
+        const val LAST = 330L
         const val READING = 11L
         const val CARTRIDGE = 33
         const val BASAL = 279
