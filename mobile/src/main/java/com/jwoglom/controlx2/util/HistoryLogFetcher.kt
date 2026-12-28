@@ -172,7 +172,6 @@ class HistoryLogFetcher(
         Timber.i("HistoryLogFetcher.onStatusResponse")
         val dbLatest = historyLogRepo.getLatest(pumpSid).firstOrNull()
         val dbLatestId = dbLatest?.seqId
-        val dbCount = historyLogRepo.getCount(pumpSid).firstOrNull() ?: 0
         
         // Every record since the newest stored one, however long the pump was away; and every hole in
         // the last InitialHistoryLogCount records, as an interrupted fetch leaves below the newest
@@ -212,7 +211,7 @@ class HistoryLogFetcher(
                 Timber.i("HistoryLogFetcher.onStatusResponse: cancelled before launch")
                 return@launch
             }
-            Timber.i("HistoryLogFetcher.onStatusResponse: launching ranges: $missingIds (dbCount=$dbCount)")
+            Timber.i("HistoryLogFetcher.onStatusResponse: launching ranges: $missingIds")
             missingIds.reversed().forEach {
                 if (!shouldContinue()) {
                     Timber.i("HistoryLogFetcher.onStatusResponse: cancelled during launch")
@@ -233,8 +232,6 @@ class HistoryLogFetcher(
             // Harmonic (#175): the pump's records are not trusted to be readable, and must not stop the fetch.
             // One cut off has not asked for every missing record; the next connection's will.
             try { if (shouldContinue()) forecastRecord?.update(askedFrom = startId) } catch (e: Exception) { Timber.e(e, "HistoryLogFetcher: forecast record failed") }
-            val finalDbCount = historyLogRepo.getCount(pumpSid).firstOrNull() ?: 0
-            Timber.i("HistoryLogFetcher.onStatusResponse: completed, ${finalDbCount - dbCount} actual: $dbCount -> $finalDbCount")
         }
     }
 

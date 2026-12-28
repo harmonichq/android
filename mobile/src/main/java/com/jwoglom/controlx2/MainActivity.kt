@@ -27,7 +27,6 @@ import com.harmonichq.android.TandemSourceAccountLink
 import com.harmonichq.ui.pump.Pairing
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.CartridgeFilledHistoryLog
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
 import androidx.core.app.ActivityCompat
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
@@ -38,8 +37,6 @@ import com.jwoglom.controlx2.shared.messaging.MessageBus
 import com.jwoglom.controlx2.shared.messaging.MessageBusSender
 import com.jwoglom.controlx2.shared.messaging.MessageListener
 import com.jwoglom.controlx2.db.historylog.HistoryLogRepo
-import com.jwoglom.controlx2.db.historylog.HistoryLogViewModel
-import com.jwoglom.controlx2.db.historylog.HistoryLogViewModelFactory
 import com.jwoglom.controlx2.util.ShouldLogToFile
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.shared.PumpMessageSerializer
@@ -132,10 +129,6 @@ class MainActivity : ComponentActivity() {
     private val applicationScope = CoroutineScope(SupervisorJob())
     private val historyLogDb by lazy { HistoryLogDatabase.getDatabase(this) }
     private val historyLogRepo by lazy { HistoryLogRepo(historyLogDb.historyLogDao()) }
-    // hack: the ViewModel references the current pumpSid, so that streaming works in the UI, which we store lazily in the app preferences
-    private val historyLogViewModel: HistoryLogViewModel by viewModels {
-        HistoryLogViewModelFactory(historyLogRepo, Prefs(applicationContext).currentPumpSid())
-    }
 
     private val overnightPanels get() = com.harmonichq.ui.tuning.OvernightPanels.of(com.harmonichq.android.OvernightBasalRound.of(this))
 
@@ -165,10 +158,11 @@ class MainActivity : ComponentActivity() {
             writeCharacteristicFailedCallback = writeCharacteristicFailedCallback
         )
         com.harmonichq.android.InsulinActionsOn.apply(applicationContext) // Harmonic: no ControlX2 setup screens; bolus on
-        val pump = ControlX2PumpLink.of(this, dataStore, historyLogViewModel.latestItemsForType(CartridgeFilledHistoryLog::class.java, 1))
+        val pumpSid = Prefs(applicationContext).currentPumpSid()
+        val pump = ControlX2PumpLink.of(this, dataStore, com.harmonichq.android.latestRecords(historyLogRepo, pumpSid, listOf(CartridgeFilledHistoryLog::class.java), 1))
         val resumePairing = savedInstanceState == null && pump.pairing == Pairing.Connecting
         if (savedInstanceState == null) openStartPanel(intent)
-        val now = ControlX2Now.of(this, dataStore, historyLogViewModel.latestItemsForTypes(ControlX2Now.HISTORY, ControlX2Now.HISTORY_ITEMS))
+        val now = ControlX2Now.of(this, dataStore, com.harmonichq.android.latestRecords(historyLogRepo, pumpSid, ControlX2Now.HISTORY, ControlX2Now.HISTORY_ITEMS))
         val rounds = com.harmonichq.android.CarbRiseTest.of(this)
         val roundPanels = com.harmonichq.ui.tuning.RoundPanels.of(rounds)
         val carbRatio = com.harmonichq.android.CarbRatioRound.of(this)
