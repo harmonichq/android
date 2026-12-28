@@ -118,6 +118,9 @@ var dataStore = DataStore()
 
 class MainActivity : ComponentActivity() {
     companion object {
+        /** Harmonic (#403): how many are started. A tap on the notification opens a second over the first, and the first stops after it. */
+        private var started = 0
+
         private const val REQUEST_BT_PERMISSIONS = 2
     }
 
@@ -229,11 +232,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        started++
         com.harmonichq.data.HarmonicData.onScreen(true) // Harmonic: the engine computes again after writes while shown
     }
 
     override fun onStop() {
-        com.harmonichq.data.HarmonicData.onScreen(false) // Harmonic
+        com.harmonichq.data.HarmonicData.onScreen(--started > 0) // Harmonic (#403)
         super.onStop()
     }
 

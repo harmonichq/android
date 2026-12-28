@@ -102,6 +102,28 @@ class HistoryForScreensTest {
     }
 
     @Test
+    fun awayRecordsStoredMinutesApartAreReadAfterFiveMinutes() {
+        history()
+        val now = watched(ControlX2Now.HISTORY, ControlX2Now.HISTORY_ITEMS)
+        until("it was read") { now.newest() == LAST }
+        settle()
+        queries.clear()
+
+        for (minute in 1L..4) {
+            runBlocking { store(LAST + minute, BASAL) }
+            settle()
+            main.idleFor(Duration.ofMinutes(1))
+            settle()
+            assertEquals("after $minute min", emptyList<Int>(), screenQueries())
+        }
+        main.idleFor(Duration.ofMinutes(1))
+
+        until("all are there") { now.newest() == LAST + 4 }
+        settle()
+        assertEquals(listOf(1), screenQueries())
+    }
+
+    @Test
     fun awayARecordIsThereOnceTheWaitIsOver() {
         history()
         val now = watched(ControlX2Now.HISTORY, ControlX2Now.HISTORY_ITEMS)
