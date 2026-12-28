@@ -284,7 +284,8 @@ While a pre-bolus is pending, a suggested bolus brings the forecast's lowest poi
 profile's (#399, [ADR 399](adr/adr-399-pre-bolus-target.md)). That is Settings' Pre-bolus target, 80 unless he changed it, or the one he typed for it. One over the
 profile's changes nothing.
 
-- It lasts up to 30 minutes from the pre-bolus being sent, less when its Finish is sent or its X tapped. Any bolus with carbs sent from the app since ends it too, also one the pump has not answered for. Undo brings it back, until the same time.
+- It lasts up to 30 minutes from the pre-bolus being sent, less when its Finish is sent or its X tapped. Undo after the X brings it back, until the same time. Any
+  bolus sent from the app since, other than a suggestion, ends it for good, also one the pump has not answered for.
 - A suggestion worked out for that target goes with it: from Now at once, and Deliver then sends nothing. The next reading has the usual target. Starting,
   ending or bringing back a pre-bolus ends whatever is suggested then.
 - What counts as low stays the profile's: 75 with a target of 110, whatever the pre-bolus aims at. So do Max on board, Largest, the half, the

@@ -246,9 +246,9 @@ class BolusRequests internal constructor(
     /** The number the connected pump gave the bolus sent as [id]; null for one it never took up, or another pump's. */
     fun pumpBolusId(id: String): Int? = log[id]?.takeIf { it.pumpSid == pump.pumpSid }?.pumpBolusId
 
-    /** A bolus with carbs was asked for after [ms] (epoch ms), and is not known to have stayed unsent. */
-    fun mealBolusSince(ms: Long): Boolean =
-        log.all().any { it.kind == Kind.BOLUS && it.grams > 0 && it.outcome != NOT_SENT && it.sentAt * 1000 > ms }
+    /** The ids of the boluses asked for after the one sent as [id], in the order they came, but for those known not to have been sent. */
+    fun bolusesAfter(id: String): List<String> =
+        log.all().dropWhile { it.id != id }.drop(1).filter { it.kind == Kind.BOLUS && it.outcome != NOT_SENT }.map { it.id }
 
     /** Every carbs entry logged, oldest first. */
     fun loggedCarbs(): List<LoggedCarbs> = log.all()

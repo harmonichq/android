@@ -1706,6 +1706,10 @@ class HarmonicSuggestionsTest {
         PreBolusRecord.start(app, "p1", now.minusSeconds(minutesAgo * 60).toEpochMilli(), 308, 80, 88)
         try { act(HarmonicPreBolus.make(app) { now.toEpochMilli() }) } finally { PreBolusRecord.file(app).delete() }
     }
+    private fun send(id: String, hundredths: Int, grams: Int) {
+        runBlocking { requests.bolus(id, now.epochSecond, hundredths, grams) }
+        requests.onPumpMessage(noBolus())
+    }
     private fun target() = ((HarmonicSuggestions.standing(app) as Standing.Answered).forecast as ForecastAnswer.Amount).figures.target
 
     /** The app's own rules, down to the pre-bolus's target while it is pending, and to the profile's once its X has ended it (#399). */
@@ -1743,27 +1747,30 @@ class HarmonicSuggestionsTest {
     }
 
     /** The pump took the Finish, but its answer was lost and he never checked it: the pre-bolus is still written down as pending. */
-    @Test fun `a meal's bolus brings the usual target back, though its Finish was never written down`() {
+    @Test fun `a Finish never written down brings the usual target back, one with no carbs too`() {
         history = straight(150.0, 250.0)
         onBoard = 0
         withPreBolus(minutesAgo = 10) {
-            runBlocking { requests.bolus("m1", now.epochSecond, 200, 40) }
-            requests.onPumpMessage(noBolus())
+            send("p1", 308, 0)
+            send("m1", 200, 0)
             assertNotNull(PreBolusRecord.pending(app, now.toEpochMilli()))
             later(5); reading()
             assertEquals(110.0, target(), 0.0)
         }
     }
 
-    /** Neither is a meal: a suggestion he delivered, and a meal's bolus the pump refused. */
+    /** Neither is its Finish: a suggestion he delivered, and a bolus the pump refused. */
     @Test fun `a delivered suggestion and a bolus not sent leave the pre-bolus's target`() {
         history = straight(150.0, 250.0)
         onBoard = 0
         withPreBolus(minutesAgo = 10) {
-            runBlocking { requests.bolus("s1", now.epochSecond, 30, 0) }
+            send("p1", 308, 0)
+            reading()
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
             requests.onPumpMessage(noBolus())
             refuses = true
-            runBlocking { requests.bolus("m1", now.epochSecond, 200, 40) }
+            send("m1", 200, 40)
             later(5); reading()
             assertEquals(80.0, target(), 0.0)
         }

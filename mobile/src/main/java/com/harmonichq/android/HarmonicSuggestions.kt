@@ -624,12 +624,18 @@ object HarmonicSuggestions {
 
     /**
      * The target of the pre-bolus pending now, and when its 30 minutes are up (#399). Null with none, or when its record cannot be read: the target is then the profile's.
-     * Null too once a bolus with carbs was sent after it: a Finish whose answer was lost is not in that record until he checks it.
+     * Null too once another bolus than a suggestion was sent after it: a Finish whose answer was lost is not in that record until he checks it.
      */
     private suspend fun preBolusAim(app: Context): PreBolusAim? =
         withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, outside.now().toEpochMilli()) }.getOrNull() }
-            ?.takeIf { outside.requests(app)?.mealBolusSince(it.sentMs) != true }
+            ?.takeIf { p -> outside.requests(app)?.bolusesAfter(p.id).orEmpty().let { it.isEmpty() || delivered(app).containsAll(it) } }
             ?.let { PreBolusAim(it.target, Instant.ofEpochMilli(it.sentMs + PreBolus.LAPSES_AFTER_MS)) }
+
+    /** The ids of the boluses that were suggestions he delivered. */
+    private suspend fun delivered(app: Context): Set<String> = withContext(Dispatchers.IO) {
+        runCatching { SuggestionRecord.file(app).readLines() }.getOrDefault(emptyList())
+            .mapNotNullTo(HashSet()) { line -> runCatching { JSONObject(line) }.getOrNull()?.takeIf { it.optString("kind") == "delivered" }?.optString("bolusId") }
+    }
 
     /**
      * This moment with the pre-bolus that is pending now (#399), and with insulin stopped, or Exercise on, if the pump has said so since: call it holding [lock], which any of them later waits for.
