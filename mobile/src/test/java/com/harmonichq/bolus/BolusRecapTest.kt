@@ -50,7 +50,7 @@ class BolusRecapTest {
         val ds = DataStore()
         ds.bolusCalcDataSnapshot.value = BolusCalcDataSnapshotResponse(false, 0, onBoard, 120, 110, 40, true, carbRatio, 25_000, 0, false, false, false)
         ds.bolusCalcLastBG.value = LastBGResponse(0, 0, 0)
-        val quotes = ControlX2Quotes(ds, { _, _ -> }, { 0L })
+        val quotes = ControlX2Quotes(ds, { _, _ -> }, { null }, { 0L })
         val readings = listOfNotNull(bloodSugar?.let { GlucoseReading(nowMs - 3 * 60_000L, it, Trend.FLAT) })
         val now = object : NowLink, BolusQuotes by quotes {
             override val state = NowState(nowMs = nowMs, zone = ZoneOffset.UTC, readings = readings, bolusAllowed = true)
@@ -65,6 +65,7 @@ class BolusRecapTest {
             override fun dismiss(carbs: com.harmonichq.ui.now.CarbsNeeded) {}
             override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: com.harmonichq.ui.now.Compared) = error("not sent")
             override suspend fun finish(preBolus: com.harmonichq.ui.now.PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: com.harmonichq.ui.now.Compared) = error("not sent")
+            override fun suggested(preBolus: com.harmonichq.ui.now.PreBolus) = error("no pre-bolus")
             override fun endPreBolus(preBolus: com.harmonichq.ui.now.PreBolus) {}
             override fun undoEndPreBolus(preBolus: com.harmonichq.ui.now.PreBolus) {}
         }

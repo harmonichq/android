@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
@@ -62,6 +63,8 @@ class FakeNow(state: NowState) : NowLink {
     /** The units on board the calculator counts; the design's 0.80 unless a test says otherwise. */
     var onBoard = 0.8
     private var ids = 0
+    /** The suggestions delivered, once the pre-bolus is no longer pending; while it is, [NowState.preBolus] has it. */
+    var suggestedSince: Map<String, SuggestedBolus>? = null
 
     /** What each bolus, pre-bolus and Finish was sent with, in order. */
     val compared = mutableListOf<Compared>()
@@ -107,6 +110,8 @@ class FakeNow(state: NowState) : NowLink {
         hold?.await()
         return answer(kind, id)
     }
+
+    override fun suggested(preBolus: PreBolus) = suggestedSince ?: (state.preBolus ?: preBolus).suggested
 
     override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared): Answer {
         this.compared += compared
@@ -178,7 +183,7 @@ class FakeNow(state: NowState) : NowLink {
 }
 
 /**
- * [state] as the app sends it: a suggestion or Carbs needed that is up is also the Forecast page's, no answer stands while a pre-bolus is pending or a bolus runs or has no answer, and
+ * [state] as the app sends it: a suggestion or Carbs needed that is up is also the Forecast page's, no answer stands while a bolus runs or has no answer, and
  * carbs on board are a value of their own, those of the answer at its reading unless given.
  */
 fun asSent(state: NowState): NowState {
@@ -189,7 +194,6 @@ fun asSent(state: NowState): NowState {
         currentCarbs = state.currentCarbs ?: state.carbsNeeded,
         carbsOnBoard = state.carbsOnBoard ?: answer?.carbsOnBoard?.let { CarbsOnBoard(it, answer.readingMs) },
         forecast = when {
-            state.preBolus != null -> ForecastNow.Working
             bolus != null && (bolus.running || bolus.outcome == Outcome.NO_ANSWER) -> ForecastNow.Paused(ForecastNow.Cause.BolusRunning)
             else -> state.forecast
         },

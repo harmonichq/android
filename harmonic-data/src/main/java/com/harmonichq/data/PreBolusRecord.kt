@@ -12,9 +12,10 @@ import kotlin.math.roundToInt
 
 /**
  * Pre-boluses' record on the phone (#54): one JSON line when the pump took one ("start": its dose,
- * target and Below target), when its Finish was sent ("finish": carbs, dose, the Pre-bolus line and
- * the minutes between), when X ended it ("ended"), when Undo brought it back ("undone"), and when it
- * lapsed ("lapsed", 30 minutes after it was sent). Now reads the one pending; Day names its bolus
+ * target and Below target), when its Finish was sent ("finish": carbs, dose, what came off for the pre-bolus and the
+ * suggestions after it, and the minutes between), when X ended it ("ended"), when Undo brought it back ("undone"), and when it
+ * lapsed ("lapsed", 30 minutes after it was sent), and each suggested bolus sent while it was pending ("suggested", written before
+ * the pump is asked: its bolus, dose and what of that went below the usual target, #399). Now reads the one pending; Day names its bolus
  * "Pre-bolus" with the minutes to its meal.
  */
 object PreBolusRecord {
@@ -29,6 +30,7 @@ object PreBolusRecord {
         val carbs: Int = 0,
         val preBolusLine: Int = 0,
         val minutes: Int = 0,
+        val bolusId: String = "",
     )
 
     fun file(context: Context) = File(context.filesDir, "harmonic-prebolus/runs.jsonl")
@@ -66,6 +68,13 @@ object PreBolusRecord {
     /** The pump took [p]'s Finish at [t]. */
     fun finish(context: Context, p: PreBolus, t: Long, hundredths: Int, carbs: Int, preBolusLine: Int) =
         append(context, Line(FINISH, p.id, t, hundredths, carbs = carbs, preBolusLine = preBolusLine, minutes = ((t - p.sentMs) / 60_000.0).roundToInt()))
+
+    /** The suggested bolus [bolusId] is being sent at [t] while [p] was pending, [belowTarget] of its [hundredths] below the usual target. */
+    fun suggested(context: Context, p: PreBolus, t: Long, bolusId: String, hundredths: Int, belowTarget: Int) =
+        append(context, Line(SUGGESTED, p.id, t, hundredths, belowTarget = belowTarget, bolusId = bolusId))
+
+    /** The suggested boluses sent, or tried, while the pre-bolus [id] was pending. */
+    fun suggested(context: Context, id: String): List<Line> = read(context).filter { it.kind == SUGGESTED && it.id == id }
 
     fun end(context: Context, p: PreBolus, t: Long) = append(context, Line(ENDED, p.id, t))
     fun undo(context: Context, p: PreBolus, t: Long) = append(context, Line(UNDONE, p.id, t))
@@ -121,12 +130,13 @@ object PreBolusRecord {
         when (l.kind) {
             START -> { put("hundredths", l.hundredths); put("target", l.target); put("belowTarget", l.belowTarget) }
             FINISH -> { put("hundredths", l.hundredths); put("carbs", l.carbs); put("preBolusLine", l.preBolusLine); put("minutes", l.minutes) }
+            SUGGESTED -> { put("bolusId", l.bolusId); put("hundredths", l.hundredths); put("belowTarget", l.belowTarget) }
         }
     }
 
     internal fun parse(o: JSONObject) = Line(
         o.getString("kind"), o.getString("id"), o.getLong("t"),
-        o.optInt("hundredths"), o.optInt("target"), o.optInt("belowTarget"), o.optInt("carbs"), o.optInt("preBolusLine"), o.optInt("minutes"),
+        o.optInt("hundredths"), o.optInt("target"), o.optInt("belowTarget"), o.optInt("carbs"), o.optInt("preBolusLine"), o.optInt("minutes"), o.optString("bolusId"),
     )
 
     const val START = "start"
@@ -134,6 +144,7 @@ object PreBolusRecord {
     const val ENDED = "ended"
     const val UNDONE = "undone"
     const val LAPSED = "lapsed"
+    const val SUGGESTED = "suggested"
 
     /** A pre-bolus and its bolus are at most this far apart. */
     private const val MATCH_MS = 3 * 60_000L

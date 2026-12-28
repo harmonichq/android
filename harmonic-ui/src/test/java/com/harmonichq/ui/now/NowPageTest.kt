@@ -1144,6 +1144,7 @@ class NowPageTest {
         }
         for ((name, state) in listOf(
             "Carbs needed and a pre-bolus" to inRange().copy(carbsNeeded = carbsNeeded(), preBolus = pending()),
+            "a suggestion and a pre-bolus" to inRange().copy(suggestion = suggested(), preBolus = pending()),
             "Carbs needed and a bolus" to inRange().copy(carbsNeeded = carbsNeeded(), bolus = delivering),
             "a pre-bolus and its bolus" to inRange().copy(preBolus = pending(), bolus = delivering),
             "three" to three(),

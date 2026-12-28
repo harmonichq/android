@@ -56,6 +56,7 @@ class WatchAdviceTest {
     private var waiting: WaitingPreBolus? = null
     private val book = object : PreBolusBook {
         override fun waiting(nowMs: Long) = waiting
+        override fun find(id: String) = waiting?.takeIf { it.id == id }
         override fun started(id: String, t: Long, hundredths: Int, target: Int, belowTarget: Int) {}
         override fun finished(preBolusId: String, t: Long, hundredths: Int, carbs: Int, preBolusLine: Int) {}
         override fun ended(id: String, t: Long) {}
@@ -102,14 +103,19 @@ class WatchAdviceTest {
         assertTrue(listOf("forecast", "carbsOnBoard", "suggestion", "carbsNeeded").none(last("state")::containsKey))
     }
 
-    @Test fun `a pre-bolus that waits hides the forecast and the suggestion, which cannot be delivered`() {
+    /** #399: down to that one's own target. */
+    @Test fun `while a pre-bolus waits the forecast and the suggestion are there, and it can be delivered`() {
         advice.forecast = WatchForecast(readMs, listOf(158), 158, readMs)
-        advice.suggestion = suggested()
+        advice.suggestion = suggested().copy(target = 80)
         waiting = WaitingPreBolus("p1", nowMs, 100, 80, 60)
+        assertTrue(link.askedChanged())
+        handle("refresh", "r1")
+        val state = last("state")
+        assertEquals(80, (state["suggestion"] as Map<*, *>)["target"])
+        assertTrue(listOf("forecast", "preBolus").all(state::containsKey))
         handle("deliver", "d1", "suggestionId" to "s1", "units" to 30)
-        assertEquals(gone("d1", "notSent"), last("result"))
-        assertTrue(listOf("forecast", "suggestion").none(last("state")::containsKey))
-        assertTrue(pump.boluses.isEmpty())
+        assertEquals("sent", last("result")["outcome"])
+        assertEquals(300L, pump.boluses.single().totalVolume)
     }
 
     @Test fun `a bolus from the watch's panel is written down once with the quote it came from`() {

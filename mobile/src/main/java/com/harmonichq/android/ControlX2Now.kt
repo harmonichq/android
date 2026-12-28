@@ -13,6 +13,7 @@ import com.harmonichq.bolus.ControlX2Quotes
 import com.harmonichq.bolus.HarmonicBolus
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
+import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.SuggestionRecord
@@ -130,15 +131,14 @@ class ControlX2Now(
             carbsNeeded = HarmonicSuggestions.shownCarbs,
             currentSuggestion = HarmonicSuggestions.current,
             currentCarbs = HarmonicSuggestions.currentCarbs,
-            // Not asked for while a pre-bolus is pending: Now pauses it, and there would be no answer.
-            forecast = if (waiting != null) ForecastNow.Working else forecastNow(standing(), settings).let {
+            forecast = forecastNow(standing(), settings).let {
                 // No amount of a bolus shows while a tuning round runs.
                 if (it is ForecastNow.Answer && it.suggested > 0 && roundRuns()) it.copy(suggested = 0, mutedUntil = if (it.carbsNeeded > 0) it.mutedUntil else null) else it
             },
             carbsOnBoard = carbsLeft()?.let { CarbsOnBoard(it.grams.roundToInt(), it.reading.toEpochMilli()) },
             insulinOnBoard = insulinLeft()?.let { InsulinOnBoard(it.bolus, it.basal, it.at.toEpochMilli(), it.newest?.pumpId, it.newest?.time?.toEpochMilli()) },
             forecastOnChart = settings.forecast,
-            preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
+            preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget, it.suggested) },
             preBolusTarget = PreBolusTarget.of(context).target,
         )
     }
@@ -151,7 +151,7 @@ class ControlX2Now(
         sendKept(hundredths, 0, PreBoluses.Sending.Start(hundredths, target, belowTarget)).also { kept("pre-bolus", compared, it) }
 
     override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer =
-        sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)).also { kept("finish", compared, it) }
+        sendKept(hundredths, carbs, PreBoluses.Sending.Finish(hundredths, preBolus.id, carbs, preBolusLine)) { preBoluses.find(preBolus.id)?.suggested.orEmpty() == preBolus.suggested }.also { kept("finish", compared, it) }
 
     /** What was last worked out with these settings, and as Now shows it: turned into it once for each. */
     private var said: Triple<Standing, SuggestionSettings, ForecastNow>? = null
@@ -228,6 +228,8 @@ class ControlX2Now(
         }
     }
 
+    override fun suggested(preBolus: PreBolus): Map<String, SuggestedBolus> =
+        runCatching { preBoluses.find(preBolus.id) }.onFailure { Timber.e(it, "Harmonic: the pre-bolus record was not read") }.getOrNull()?.suggested ?: preBolus.suggested
     override fun endPreBolus(preBolus: PreBolus) = keep { preBoluses.end(preBolus.id) }
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
     override suspend fun cancel(bolusId: String) = send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.cancel(id, at, bolusId) }
@@ -269,9 +271,9 @@ class ControlX2Now(
         return withContext(Dispatchers.IO) { request(requests, id, clockMs() / 1000) }.also { refresh() }
     }
 
-    /** A pre-bolus or Finish: written down once the pump takes it, now or at a later check. */
-    private suspend fun sendKept(hundredths: Int, carbs: Int, what: PreBoluses.Sending): Answer =
-        send(Outcome.NOT_SENT) { r, id, at -> preBoluses.sending(id, what); r.bolus(id, at, hundredths, carbs) }
+    /** A pre-bolus or Finish, sent while it [stands]: written down once the pump takes it, now or at a later check. */
+    private suspend fun sendKept(hundredths: Int, carbs: Int, what: PreBoluses.Sending, stands: () -> Boolean = { true }): Answer =
+        send(Outcome.NOT_SENT) { r, id, at -> preBoluses.sending(id, what); r.bolus(id, at, hundredths, carbs, stands) }
             .also { keep { preBoluses.answered(it.id, it) } }
 
     private fun keep(write: () -> Unit) {
@@ -307,7 +309,7 @@ class ControlX2Now(
         /** The process's one Now, with quotes from ControlX2's calculator over [ds] and ControlX2's message bus. */
         fun of(context: Context, ds: DataStore, history: LiveData<List<HistoryLogItem>>) = of {
             val app = context.applicationContext
-            ControlX2Now(app, history, ControlX2Quotes(ds, pumpCommands(app)), preBoluses = HarmonicPreBolus.of(app))
+            ControlX2Now(app, history, ControlX2Quotes(ds, pumpCommands(app), { HarmonicBolus.requests(app)?.lastBolus() }), preBoluses = HarmonicPreBolus.of(app))
         }
 
         const val DAY_MS = 24 * 60 * 60_000L

@@ -13,7 +13,7 @@ internal object SentBoluses {
     /**
      * A bolus sent at [t] (epoch ms), all in hundredths of a unit: [hundredths] sent for [carbs] grams, [worked]
      * the size worked out, [forCarbs] what it had for the carbs, and [taken] what was taken off that for a
-     * pre-bolus, below zero for the pre-bolus itself. Null where it was not written down.
+     * pre-bolus and the suggestions after it, below zero for those themselves. Null where it was not written down.
      */
     data class Sent(val t: Long, val hundredths: Int, val carbs: Int, val worked: Int? = null, val forCarbs: Int? = null, val taken: Int? = null)
 
@@ -35,7 +35,7 @@ internal object SentBoluses {
         // A line cut short by a stop says nothing.
         val sized = lines.mapNotNull { line -> runCatching { sized(JSONObject(line)) }.getOrNull() }
         fun same(a: Sent, b: Sent) = a.hundredths == b.hundredths && a.carbs == b.carbs && abs(a.t - b.t) <= MATCH_MS
-        return sized.map { s -> s.copy(taken = taken.filter { same(it, s) }.minByOrNull { abs(it.t - s.t) }?.taken) } +
+        return sized.map { s -> s.copy(taken = taken.filter { same(it, s) }.minByOrNull { abs(it.t - s.t) }?.taken ?: s.taken) } +
             taken.filter { p -> sized.none { same(it, p) } }
     }
 
@@ -48,7 +48,8 @@ internal object SentBoluses {
         o.optString("kind") == "delivered" -> {
             val suggested = o.getInt("hundredths")
             // `asked`: the size he set on the watch.
-            Sent(o.getLong("t"), o.optInt("asked", suggested), 0, suggested, 0)
+            // What went below the usual target was given for the meal, as a pre-bolus's is (#399).
+            Sent(o.getLong("t"), o.optInt("asked", suggested), 0, suggested, 0, if (o.has("belowTarget")) -o.getInt("belowTarget") else null)
         }
         else -> null
     }

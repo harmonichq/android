@@ -290,6 +290,10 @@ class CheckRecords(unittest.TestCase):
         self.phone.lines(check_records.SUGGESTIONS, [json.dumps({"what": "panel", "bolusId": "pre-1", "offered": 0, "typed": 300})])
         self.phone.check(known={})
         self.assertNotIn("NEW GAP", self.phone.line("app corrections marked as one"))
+        for below, gap in ((300, False), (299, True)):  # what of a suggestion went below target after a pre-bolus
+            self.phone.lines(check_records.SUGGESTIONS, [json.dumps({"kind": "delivered", "bolusId": "pre-1", "hundredths": 300, "belowTarget": below})])
+            self.phone.check(known={})
+            self.assertEqual("NEW GAP" in self.phone.line("app corrections marked as one"), gap)
 
     def test_a_hole_in_the_pumps_history(self):
         self.phone.history.execute("DELETE FROM pumpdata_historylog WHERE typeId = 12")

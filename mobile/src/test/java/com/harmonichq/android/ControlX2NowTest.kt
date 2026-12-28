@@ -209,7 +209,6 @@ class ControlX2NowTest {
 
         PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)
         now.refresh()
-        assertEquals(ForecastNow.Working, now.state.forecast)
         assertEquals("p1", now.state.preBolus?.id)
         assertEquals(left, now.state.carbsOnBoard)
 
@@ -662,13 +661,13 @@ class ControlX2NowTest {
         assertEquals(ForecastNow.NoAnswer(clockMs, clockMs, "Could not read the pump's history"), standsAs(Standing.Failed(Instant.ofEpochMilli(clockMs), "Could not read the pump's history")))
     }
 
-    /** Each time it is asked for with nothing standing, the pump is asked too (#166). */
+    /** #399: the forecast goes on, down to the pre-bolus's own target. */
     @Test
-    fun noAnswerIsAskedForWhileAPreBolusIsPending() {
-        now.refresh()
-        assertEquals(1, standingAsked)
+    fun theAnswerReachesNowWhileAPreBolusIsPending() {
         PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)
-        now.refresh()
+        val a = standsAs(answered(ForecastAnswer.Amount(30, figures.copy(target = 80.0)))) as ForecastNow.Answer
+        assertEquals("p1", now.state.preBolus?.id)
+        assertEquals(listOf(30, 164, 80), listOf(a.suggested, a.lowest, a.target))
         assertEquals(1, standingAsked)
     }
 

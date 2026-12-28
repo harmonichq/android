@@ -257,10 +257,11 @@ def checks(copy, reached_before):
     given = [s for s in pump if s in stored and pump[s]["delivered"] > 0]
     out.append(kind("boluses Overview can file", added(given), lambda s: stored[s]["bolus_options"] in (0, 1, 2, 3, 4, 6)))
 
-    # A pre-bolus has no carbs either, and is for food. One he typed where the panel worked out none corrects nothing.
+    # A pre-bolus has no carbs either, and is for food; so is a suggestion that all went below the usual target after one (#399). One he typed where the panel worked out none corrects nothing.
     starts = {r["id"] for r in copy.json_lines(PRE_BOLUSES) if r.get("kind") == "start"}
     of_his_own = {r["bolusId"] for r in copy.json_lines(SUGGESTIONS) if r.get("what") == "panel" and r["offered"] == 0}
-    others = {int(f[8]) for id, f in copy.requests.items() if id in starts | of_his_own and f[8]}
+    below = {r["bolusId"] for r in copy.json_lines(SUGGESTIONS) if r.get("belowTarget") and r["belowTarget"] >= r["hundredths"]}
+    others = {int(f[8]) for id, f in copy.requests.items() if id in starts | of_his_own | below and f[8]}
     corrections = [s for s in whole if pump[s]["options"] == 4 and not pump[s]["carbs"] and pump[s]["delivered"] > 0 and pump[s]["id"] not in others]
     out.append(kind("app corrections marked as one", added(corrections), lambda s: (stored[s]["correction_insulin"] or 0) > 0))
 

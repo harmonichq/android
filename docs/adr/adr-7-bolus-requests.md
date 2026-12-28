@@ -22,7 +22,7 @@
    - If a write fails, the log takes no more writes in this process, rather than add a line after a broken one. Harmonic boluses stop: a bolus answers `notSent`, or `noAnswer` if its bolus message may have gone; carbs answer `notLogged`; a check `noAnswer`. A cancel is still sent to the pump, because a cancel cannot deliver insulin; it answers `cancelNoAnswer` and is not stored, so the same id again sends it again. `available` reads false, so a screen can say so. A restart reads the file again.
 3. **The steps of a bolus, and a restart at each.**
    1. The request is stored as `sending` before the pump is asked anything.
-   2. The phone reads the pump's current and last bolus. It goes no further if the pump does not answer, is running any bolus, or an earlier Harmonic bolus is still unresolved (decision 12).
+   2. The phone reads the pump's current and last bolus. It goes no further if the pump does not answer, is running any bolus, or an earlier Harmonic bolus is still unresolved (decision 12). Nor does a Finish go further when a suggested bolus since makes its dose out of date ([ADR 399](adr-399-pre-bolus-target.md)); that is looked at again just before step 4.
    3. The pump grants permission and gives the bolus a number. With carbs, the carbs entry is sent first, as ControlX2's Bolus window does.
    4. The phone stores the pump's number and marks that the bolus message may now reach the pump, then sends it.
    5. The pump's answer is stored: `sent`, or `notSent` if it refused.
@@ -42,7 +42,7 @@
    - A bolus the pump was never asked for is stopped on the phone and answers `canceled`, with delivered empty: only the pump reports a number.
    - Otherwise the phone asks the pump to cancel it, then reads the pump. Delivered is reported only from the pump's last-bolus report for this bolus's number, in thousandths of a unit, exactly as the pump reports it. It is never 0, or any other number, by inference.
    - If the pump shows the bolus not running but its last-bolus report has not caught up, the phone reads again every second for up to 10 seconds on its monotonic clock, the reads included, so slow reads cannot stretch it.
-   - Then: the last-bolus report shows it, `canceled` with that number; the pump shows it not running, `canceled` with delivered empty; no answer, or the bolus still running, `cancelNoAnswer`, and a cancel can be tried again.
+   - Then: the last-bolus report shows it, `canceled` with that number; the pump shows it not running, `canceled` with delivered empty, which a later last-bolus report that shows it fills in (#399); no answer, or the bolus still running, `cancelNoAnswer`, and a cancel can be tried again.
    - A bolus the pump finished before the cancel answers `canceled` with everything delivered.
    - A cancel that stops mid-step, an error or a cancellation included, stores both the cancel and its bolus as `cancelNoAnswer`, so the same id again answers that rather than `canceling`.
    - A cancel never waits behind reads: a check's reads and the reads that watch a Harmonic bolus (decision 13) give the pump up as soon as a cancel is waiting. ControlX2's own cancel never passes through this layer, so nothing of Harmonic's stands in front of it either.

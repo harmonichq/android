@@ -56,7 +56,7 @@ object WatchSimulator {
         lateinit var requests: BolusRequests
         val pump = SimulatedPump { answer -> onAnswer(answer, ds, requests) }
         requests = BolusRequests.open(File(app.filesDir, "watch-simulator/bolus"), pump)
-        val quotes = ControlX2Quotes(ds, { _, messages -> messages.forEach(pump::send) })
+        val quotes = ControlX2Quotes(ds, { _, messages -> messages.forEach(pump::send) }, { requests.lastBolus() })
         val glucose = MadeUpGlucose(scope)
         val advice = MadeUpAdvice(pump, glucose) { requests }
         // Deliver looks at it. Not InsulinActionsOn, which also lets the app's own service start.

@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -198,7 +199,6 @@ class ForecastOnNowTest {
             "old" to dismissedDose.copy(readings = day(142, lastAgoMin = 11)),
             "a bolus runs" to dismissedDose.copy(bolus = running),
             "no answer to a bolus" to dismissedDose.copy(bolus = running.copy(outcome = Outcome.NO_ANSWER, running = false)),
-            "a pre-bolus waits" to dismissedDose.copy(preBolus = pending()),
             "carbs switched off, or logged" to inRange().copy(forecast = needingCarbs()),
             "carbs asked for first" to dismissedDose.copy(forecast = needingCarbs().copy(suggested = 30)),
         )) {
@@ -247,8 +247,6 @@ class ForecastOnNowTest {
                 inRange().copy(readings = day(142, lastAgoMin = 34)) to "No reading",
                 inRange().copy(bolus = running) to "Paused",
                 inRange().copy(bolus = running.copy(outcome = Outcome.NO_ANSWER, running = false)) to "Paused",
-                inRange().copy(preBolus = pending()) to "Paused",
-                inRange().copy(preBolus = pending(), forecast = ForecastNow.Working) to "Paused",
                 inRange().copy(forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")) to "No answer",
             )) {
                 show(state.copy(forecastOnChart = onChart))
@@ -276,6 +274,9 @@ class ForecastOnNowTest {
         show(inRange().copy(forecast = noBolus().copy(lowest = null, lowestInMinutes = null, line = null)))
         turning.assertDoesNotExist()
         rule.onNode(opensForecast).assertDoesNotExist()
+        show(inRange().copy(forecast = ForecastNow.Working, preBolus = pending()))
+        rule.mainClock.advanceTimeBy(500)
+        turning.assertIsDisplayed()
     }
 
     private val turning get() = rule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate) and hasAnyAncestor(opensForecast))
@@ -486,13 +487,30 @@ class ForecastOnNowTest {
         shown("Carbs needed"); shown("Log")
     }
 
+    /** #399: the suggestion in full with the pre-bolus's line under it, which a tap swaps, and the forecast there as ever. */
     @Test
-    fun aPendingPreBolusTakesTheForecastOffTheChart() {
-        open(inRange().copy(forecast = suggesting(), suggestion = suggested(), preBolus = pending()))
-        shown("Finish")
-        shown("Paused"); none("Deliver")
-        show(link.state.copy(forecastOnChart = true))
-        rule.onNodeWithContentDescription("Glucose, 3 hours").assertIsDisplayed()
+    fun aSuggestionStandsOverAPendingPreBolus() {
+        val at80 = suggesting().copy(target = 80)
+        open(inRange().copy(forecast = at80, suggestion = suggested(), preBolus = pending()))
+        shown("Finish"); shown("Deliver"); shown("164"); none("Paused")
+        val line = hasText("Pre-bolus ·") and hasClickAction()
+        rule.onNode(line).performClick()
+        rule.waitForIdle()
+        none("Deliver")
+        rule.onNodeWithContentDescription("End pre-bolus").assertIsDisplayed()
+        rule.onNode(hasText("Suggested bolus ·") and hasClickAction()).performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("bolus 30 0 b1"), link.sent)
+    }
+
+    @Test
+    fun thePageHasThePreBolusTarget() {
+        open(dismissedDose.copy(forecast = suggesting().copy(target = 80), preBolus = pending()))
+        openPage()
+        rule.onNodeWithText("80 mg/dL").assertExists(); shown("Deliver")
     }
 
     /** Neither can dose: in every state, a tap on Lowest or its word, and the whole page behind it, send nothing. */

@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.CurrentBolus
 import com.harmonichq.bolus.Outcome
@@ -102,6 +103,9 @@ class NowPictureTests {
         rule.mainClock.advanceTimeBy(600)
     }
     @Test @Config(qualifiers = LOCKED) fun lock_twoNoAnswer() = now(LockedNow.carbsNeeded.copy(bolus = CurrentBolus("b1", 670, 45, Outcome.NO_ANSWER, running = false)), LockedNow.carbsNeededPump)
+    // ps1.png and ps1-swapped.png.
+    @Test @Config(qualifiers = LOCKED) fun lock_suggestedOverPreBolus() = now(LockedNow.suggestedOverPreBolus, LockedNow.suggestedPump)
+    @Test @Config(qualifiers = LOCKED) fun lock_suggestedOverPreBolusSwapped() = now(LockedNow.suggestedOverPreBolus, LockedNow.suggestedPump) { rule.onNodeWithText("2.10 U").performClick() }
     // The phone's larger text sizes: every figure and button in the slot stays whole.
     @Test @Config(qualifiers = LOCKED) fun large_quiet130() = now(LockedNow.quiet, LockedNow.pump, fontScale = 1.3f)
     @Test @Config(qualifiers = LOCKED) fun large_twoSwapped115() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.15f) { rule.onNodeWithText("4.50 U").performClick() }
@@ -255,6 +259,19 @@ class NowPictureTests {
         field("Carbs").performTextInput("45")
         rule.mainClock.advanceTimeBy(300)
         next()
+    }
+
+    /** 0.30 U of the suggestions delivered since went below target, too (#399). */
+    @Test fun compare_finishSuggested() = finishSuggested { next() }
+    @Test fun compare_finishSuggestedLarge130() = finishSuggested(1.3f) { next() }
+    @Test fun prebolus_finishSuggestedRecap() = finishSuggested { toRecap() }
+    private fun finishSuggested(fontScale: Float = 1f, act: () -> Unit) = now(pendingNow().copy(preBolus = pending().copy(suggested = mapOf("s1" to SuggestedBolus(30)))), pumpPending, fontScale = fontScale) { link ->
+        link.onBoard = 3.40
+        link.harmonic = { adding(142, lowest = 128, acting = 290) }
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput("45")
+        rule.mainClock.advanceTimeBy(300)
+        act()
     }
 
     // Log carbs.
