@@ -55,6 +55,7 @@ import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.models.ApiVersion
 import com.jwoglom.pumpx2.pump.messages.models.KnownApiVersion
 import com.jwoglom.pumpx2.pump.messages.request.control.BolusPermissionRequest
+import com.jwoglom.pumpx2.pump.messages.request.control.CancelBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.RemoteCarbEntryRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
@@ -63,6 +64,7 @@ import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRe
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.TimeSinceResetRequest
 import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
+import com.jwoglom.pumpx2.pump.messages.response.control.CancelBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.RemoteCarbEntryResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
@@ -106,6 +108,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
@@ -193,6 +196,7 @@ class HarmonicSuggestionsTest {
     @Volatile private var schedules: ControlIQSleepScheduleResponse? = null
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
+    @Volatile private var lags = false
     /** The link drops as the pump is sent a bolus, and it says nothing of it. */
     @Volatile private var loses = false
     @Volatile private var whileRefusing: () -> Unit = {}
@@ -216,7 +220,9 @@ class HarmonicSuggestionsTest {
                 is TimeSinceResetRequest -> TimeSinceResetResponse(500_000_000L, 1_000_000L)
                 is RemoteCarbEntryRequest -> RemoteCarbEntryResponse(0)
                 is InitiateBolusRequest -> if (refuses) InitiateBolusResponse(1, message.bolusID, 1).also { whileRefusing() } else InitiateBolusResponse(0, message.bolusID, 0)
-                is CurrentBolusStatusRequest -> noBolus()
+                is CancelBolusRequest -> CancelBolusResponse(0, message.bolusId, 0)
+                // Its last-bolus report lags: past the 10 seconds a cancel waits for it.
+                is CurrentBolusStatusRequest -> noBolus().also { if (lags) ShadowSystemClock.advanceBy(Duration.ofSeconds(11)) }
                 else -> lastBolus()
             }
             // As CommService hands every pump message to both. The bolus layer can still be asking after its test: the next one has its own pump.
@@ -1925,6 +1931,34 @@ class HarmonicSuggestionsTest {
             last = LastBolusStatusV2Response(1, 200, pumpTime() + 5, 0, 3, 0, 0, 0, 400)
             runBlocking { requests.check("c1", now.epochSecond, id) }
             assertEquals("the pump says nothing went in", emptySet<String>(), preBoluses.waiting()!!.suggested.keys)
+        }
+    }
+
+    /** 0.30 U of 0.40 U went in, which the pump says only as a Finish worked out without it is about to be sent. */
+    @Test fun `a Finish worked out before the pump said how much of a canceled suggestion went in is not sent`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
+            val line = lines().single { it.optString("kind") == "delivered" }
+            lags = true
+            val canceled = runBlocking { requests.cancel("x1", now.epochSecond, line.getString("bolusId")) }
+            lags = false
+            assertEquals(Outcome.CANCELED to null, canceled.outcome to canceled.deliveredMilliunits)
+            val then = preBoluses.waiting()!!
+            assertEquals(0, then.suggestedBelow)
+            last = LastBolusStatusV2Response(1, 200, pumpTime() + 5, 300, 3, 0, 0, 0, 400)
+            val sent = toPump.count { it is InitiateBolusRequest }
+
+            val quote = Quote(carbs = 45, bloodSugar = 110, hundredths = 450, forCarbs = 450, forBloodSugar = 0, onBoard = 0, carbRatio = 10_000, target = 110, correctionFactor = 34)
+            val finish = CoroutineScope(Dispatchers.Main).async { phone().finish(PreBolus("p1", then.sentMs, 308, 80, 88, then.suggested), 362, 45, 88, Compared(quote, 362, null, null, correction = true)) }
+            until("answered") { finish.isCompleted }
+
+            assertEquals(Outcome.NOT_SENT, runBlocking { finish.await() }.outcome)
+            assertEquals(sent, toPump.count { it is InitiateBolusRequest })
+            assertEquals("and the next one takes it off", line.getInt("belowTarget") - 10, preBoluses.toTakeOff())
         }
     }
 

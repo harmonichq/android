@@ -464,6 +464,8 @@ class BolusRequests internal constructor(
                     else -> r
                 }
                 CANCEL_NO_ANSWER -> if (stopped) r.copy(outcome = CANCELED, running = false, delivered = delivered) else r
+                // Canceled before its report came: how much went in, once the pump says it.
+                CANCELED -> if (stopped && r.delivered == null) r.copy(delivered = delivered) else r
                 else -> r
             }
             if (runs || !next.running) unconfirmed.remove(r.id)

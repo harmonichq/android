@@ -559,6 +559,23 @@ class BolusRequestsTest {
         assertEquals(Answer("x1", CANCELED, carbs = 0), r.phone.cancel("x1", r.sentAt(), "b1"))
     }
 
+    /** The report comes after all, on whatever reads the pump next: here, the next bolus. A later one is not taken for it. */
+    @Test
+    fun whatACanceledBolusDeliveredIsTakenOnceThePumpSaysIt() = rig { r ->
+        r.phone.bolus("b1", r.sentAt(), 450, 0)
+        r.pump.running!!.delivered = 1234
+        r.pump.lastCatchesUpAfterMs = 60_000
+        assertEquals(Answer("x1", CANCELED, carbs = 0), r.phone.cancel("x1", r.sentAt(), "b1"))
+        advanceTimeBy(61_000)
+
+        r.phone.bolus("b2", r.sentAt(), 100, 0)
+
+        assertEquals(Answer("b1", CANCELED, carbs = 0, deliveredMilliunits = 1234), r.phone.answered("b1"))
+        r.pump.finish()
+        r.phone.check("c2", r.sentAt(), "b2")
+        assertEquals(1234L, r.phone.answered("b1")!!.deliveredMilliunits)
+    }
+
     @Test
     fun cancelWaitsForALaggingLastReportTenSecondsReadsIncluded() = rig { r ->
         r.phone.bolus("b1", r.sentAt(), 45, 0)
