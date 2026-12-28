@@ -94,7 +94,7 @@ class BolusRequests internal constructor(
 
     /**
      * Sends a bolus of [hundredths] hundredths of a unit, with [carbs] grams, once. [stands] is asked once the pump has said how its
-     * last bolus went: false when that made the dose out of date, and it is not sent.
+     * last bolus went, and again just before the bolus message: false when that made the dose out of date, and it is not sent.
      */
     suspend fun bolus(id: String, sentAt: Long, hundredths: Int, carbs: Int, stands: () -> Boolean = { true }): Answer {
         if (!REQUEST_ID.matches(id)) return Answer(id, NOT_SENT)
@@ -384,12 +384,12 @@ class BolusRequests internal constructor(
         val go = synchronized(state) {
             val r = log[record.id]!!
             val sid = pump.pumpSid
-            val ok = r.outcome == SENDING && !late(r.sentAt) && pump.connected && pump.bolusAllowed && sid != null
+            val ok = r.outcome == SENDING && !late(r.sentAt) && pump.connected && pump.bolusAllowed && sid != null && stands()
             if (ok) log.write(r.copy(pumpBolusId = x, pumpSid = sid, asked = true))
             ok
         }
         if (!go) {
-            Timber.i("BolusRequests: ${record.id} not sent: stopped, late or disconnected before the bolus message")
+            Timber.i("BolusRequests: ${record.id} not sent: stopped, late, out of date or disconnected before the bolus message")
             return@session giveBack(x, record.id)
         }
         Timber.i("BolusRequests: ${record.id} sending $request")

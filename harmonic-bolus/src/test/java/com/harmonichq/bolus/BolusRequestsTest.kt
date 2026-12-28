@@ -144,6 +144,17 @@ class BolusRequestsTest {
         assertEquals(SENT, r.phone.bolus("b2", r.sentAt(), 450, 0).outcome)
     }
 
+    /** Word that comes from another asker's read, while the pump grants permission and takes the carbs. */
+    @Test
+    fun aBolusThatStopsStandingBeforeItsMessageIsNotSent() = rig { r ->
+        val answer = r.phone.bolus("b1", r.sentAt(), 450, 30, stands = { r.pump.received.none { it is RemoteCarbEntryRequest } })
+
+        assertEquals(NOT_SENT, answer.outcome)
+        assertEquals(1, r.pump.received.count { it is RemoteCarbEntryRequest })
+        assertEquals(0, r.pump.boluses.size)
+        assertEquals("the pump is free for the next one", SENT, r.phone.bolus("b2", r.sentAt(), 450, 0).outcome)
+    }
+
     @Test
     fun thePumpsNumberForABolusIsKnownByItsId() = rig { r ->
         r.phone.bolus("b1", r.sentAt(), 450, 0)
@@ -571,8 +582,9 @@ class BolusRequestsTest {
         r.phone.bolus("b2", r.sentAt(), 100, 0)
 
         assertEquals(Answer("b1", CANCELED, carbs = 0, deliveredMilliunits = 1234), r.phone.answered("b1"))
+        r.pump.lastCatchesUpAfterMs = 0
         r.pump.finish()
-        r.phone.check("c2", r.sentAt(), "b2")
+        assertEquals(1000L, r.phone.check("c2", r.sentAt(), "b2").deliveredMilliunits)
         assertEquals(1234L, r.phone.answered("b1")!!.deliveredMilliunits)
     }
 
