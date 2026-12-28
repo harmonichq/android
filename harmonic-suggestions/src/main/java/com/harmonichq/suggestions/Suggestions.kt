@@ -34,6 +34,8 @@ data class Moment(
     val onBoard: Double? = null,
     /** Insulin is stopped on the pump, asked at this reading; null when it did not answer. Unless it is false no bolus is suggested. Carbs needed goes on. */
     val pumpStopped: Boolean? = false,
+    /** Control-IQ's Exercise is on, asked at this reading; null when the pump did not say its activity. Unless it is false no bolus is suggested. Carbs needed goes on. */
+    val exercising: Boolean? = false,
 ) {
     /** The pump has said all that [inputs] are read with: they are read only then. */
     val heard: Boolean get() = pumpConnected && lastBolus != LastBolus.Unknown && unread == null
@@ -127,7 +129,8 @@ sealed interface Comparison {
      * [correction] is the insulin the forecast's lowest calls for less [uncovered], so it can be under zero; where [required]
      * stops at zero it is cut to what the carbs leave, so the two still add up. [uncovered] is the bolus insulin acting
      * that [carbsOnBoard], the grams from earlier meals without the panel's, do not need: all of it when they are not
-     * known, null, and always all of a Finish's own pre-bolus. [figures] is what the bolus rule worked out.
+     * known, null, and always all of a Finish's own pre-bolus. [figures] is what the bolus rule worked out,
+     * with the target of the pump's calculator in place of the profile's.
      */
     data class Answer(
         val required: Double, val correction: Double, val uncovered: Double, val carbRatio: Double, val carbsOnBoard: Double?, val figures: ForecastAnswer.Figures,
@@ -163,7 +166,8 @@ sealed interface Change {
  * worked out, carbs are needed at the same reading, or whether they are could not be worked out.
  * Dismiss hides it until the next reading (#381); Deliver takes it, which ends it unless the bolus was [notSent]. A dismissed one stays
  * [live], for the Forecast page alone to deliver (#366). While Control-IQ's Sleep is on
- * a suggestion is quiet: shown on Now with no notification. While insulin is stopped on the pump there is none ([pumpStopped], #379).
+ * a suggestion is quiet: shown on Now with no notification. While insulin is stopped on the pump there is none ([pumpStopped], #379),
+ * nor while Control-IQ's Exercise is on ([exerciseStarted], #376).
  *
  * Carbs needed ([carbs], [read]) is a run while readings ask for carbs, with the same pauses,
  * dismissed the same way. A bolus starting does not withdraw it. Carbs logged while it is up dismiss it too ([carbsAnswered]),
@@ -344,9 +348,17 @@ class Suggestions(
         val forecast = when (needed) {
             // Whether carbs are needed is not known, so no bolus is worked out either.
             is CarbsAnswer.NoAnswer -> ForecastAnswer.NoAnswer(needed.cause, needed.error)
-            else -> workOut(counted, m.onBoard, needed is CarbsAnswer.Needed).let { if (m.pumpStopped == false) it else it.withNoBolus() }
+            else -> workOut(counted, m.onBoard, needed is CarbsAnswer.Needed).let { f -> stop(m)?.let { f.withNoBolus(it) } ?: f }
         }
         return Standing.Answered(m.now, used, forecast, needed, m.sleep == true, rejected = !inputs.glucose.maxBy { it.time }.accepted)
+    }
+
+    /** What at [m] stops any amount, whatever the forecast says; null with nothing. */
+    private fun stop(m: Moment) = when {
+        m.pumpStopped != false -> ForecastAnswer.Stop.PUMP_STOPPED
+        m.exercising == null -> ForecastAnswer.Stop.EXERCISE_UNKNOWN
+        m.exercising -> ForecastAnswer.Stop.EXERCISE
+        else -> null
     }
 
     /** When the newest reading was taken; null with none in the last [goodFor]. */
@@ -383,13 +395,18 @@ class Suggestions(
     }
 
     /** Insulin was stopped on the pump: ends the suggestion, and the answer that stands has no bolus. Carbs needed goes on. */
-    fun pumpStopped(): Change = synchronized(this) {
-        (standing as? Standing.Answered)?.let { standing = it.copy(forecast = it.forecast.withNoBolus()) }
+    fun pumpStopped(): Change = stopped(ForecastAnswer.Stop.PUMP_STOPPED)
+
+    /** Control-IQ's Exercise started: the same. */
+    fun exerciseStarted(): Change = stopped(ForecastAnswer.Stop.EXERCISE)
+
+    private fun stopped(stop: ForecastAnswer.Stop): Change = synchronized(this) {
+        (standing as? Standing.Answered)?.let { standing = it.copy(forecast = it.forecast.withNoBolus(stop)) }
         endBoluses()
     }
 
-    /** This answer while insulin is stopped on the pump: an amount is none, and its figures stay. */
-    private fun ForecastAnswer.withNoBolus() = if (this is ForecastAnswer.Amount) ForecastAnswer.None(ForecastAnswer.Stop.PUMP_STOPPED, figures) else this
+    /** This answer while [stop] holds: an amount is none, and its figures stay. */
+    private fun ForecastAnswer.withNoBolus(stop: ForecastAnswer.Stop) = if (this is ForecastAnswer.Amount) ForecastAnswer.None(stop, figures) else this
 
     /** Carbs was turned off: ends its run alone. */
     fun endCarbs(): CarbsChange = synchronized(this) {
@@ -399,18 +416,19 @@ class Suggestions(
 
     /**
      * The Bolus panel's compare step (#123): the panel's [grams] at the carb ratio in force, plus a correction, whatever the
-     * switch, Sleep, a bolus busy or a pre-bolus pending say. The correction is what [read]'s bolus rule needs now, but only
+     * switch, Sleep, Exercise, a bolus busy or a pre-bolus pending say. The correction is what [read]'s bolus rule needs now, but down to
+     * [target], the one the pump's calculator gave, in mg/dL (#376), and only
      * the insulin acting that earlier carbs do not need comes off (#295), and it can go under zero (#243). For a Finish,
      * [preBolus] is the pump's number for its pre-bolus, which was given for these grams: it comes off in full. The grams are only
      * priced: the forecast and the carbs on board never see them. Missed basal (#378) is for a suggested bolus alone. The live suggestion, Carbs needed and [standing] are left as they were.
      */
-    fun compare(moment: Moment, grams: Int, preBolus: Int? = null): Comparison {
+    fun compare(moment: Moment, grams: Int, target: Int, preBolus: Int? = null): Comparison {
         val inputs = moment.inputs
         if (inputs == null || moment.lastBolus == LastBolus.Unknown) return Comparison.Failed(NO_HISTORY)
         if (newest(moment, inputs) == null) return Comparison.Failed(NO_READING)
         val counted = inputs.counting(moment.lastBolus).copy(stop = null)
         val carbs = carbsNeeded(counted)
-        val figures = when (val f = workOut(counted, moment.onBoard, carbs is CarbsAnswer.Needed)) {
+        val worked = when (val f = workOut(counted, moment.onBoard, carbs is CarbsAnswer.Needed)) {
             is ForecastAnswer.Amount -> f.figures
             is ForecastAnswer.None -> f.figures
             is ForecastAnswer.NoAnswer -> return (carbs as? CarbsAnswer.NoAnswer)?.let { Comparison.NoAnswer(it.cause, it.error) } ?: Comparison.NoAnswer(f.cause, f.error)
@@ -424,7 +442,8 @@ class Suggestions(
             is CarbsAnswer.NoAnswer -> null
         }
         val carbRatio = Scheduled.at(inputs.now, inputs.profile)?.carbRatio
-        if (figures == null || carbRatio == null) return Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
+        if (worked == null || carbRatio == null) return Comparison.NoAnswer(ForecastAnswer.Cause.VALUE_MISSING)
+        val figures = worked.copy(target = target.toDouble(), needed = worked.needed + (worked.target - target) / worked.correctionFactor)
         val forCarbs = grams / carbRatio
         val acting = figures.bolusInsulinActing
         val preBolusActing = counted.boluses.filter { preBolus != null && it.pumpId == preBolus }.sumOf { ForecastSuggestion.acting(it, counted.now) }

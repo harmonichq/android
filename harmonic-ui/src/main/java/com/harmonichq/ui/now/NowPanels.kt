@@ -337,17 +337,17 @@ internal class NowPanels(
     }
 
     /**
-     * The compare step opens, and Harmonic is asked afresh with the frozen quote's carbs, so its insulin
-     * required covers the same meal; an answer that comes after the step has closed is not shown.
+     * The compare step opens, and Harmonic is asked afresh with the frozen quote's carbs and target, so its insulin
+     * required covers the same meal and aims at the same number; an answer that comes after the step has closed is not shown.
      */
     private fun compare() {
+        val q = recap ?: return
         show(Step.Compare)
         harmonic = null
         val n = ++asking
-        val grams = recap?.carbs ?: 0
         val preBolus = finishing
         scope.launch {
-            val answer = link.askHarmonic(grams, preBolus)
+            val answer = link.askHarmonic(q.carbs, q.target, preBolus)
             if (n == asking && step === Step.Compare) harmonic = answer
         }
     }

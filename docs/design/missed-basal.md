@@ -30,7 +30,7 @@ The normal suggestion then comes as ever, if there is one.
 - **Carbs are needed.** Then there is no suggestion at all.
 - **Glucose fell more than 20 mg/dL** below where it was when the stop began, at any reading since.
 - **A cartridge, tubing or cannula was filled** from 30 minutes before the stop on. How well a new site absorbs is not known yet.
-- **Exercise was on** in the three hours before resuming, is on now, or the pump does not say.
+- **Exercise was on** in the three hours before resuming, is on now, or the pump does not say. In the last two there is no suggestion at all (#376).
 - **The phone lacks one of the pump's records** that could rule it out, or cannot date it. Around the end of a stop the phone asks the pump for its newest records and waits up to three seconds for them.
 
 ## The screens
@@ -50,7 +50,7 @@ Replaying recorded history cannot say how safe this is, or how well it works: a 
 - Only Connor's tap on Deliver sends a dose.
 - One suggestion at a time, on Now, the notification and the watch.
 - Deliver sends only the amount shown, and only while it is current.
-- No suggestion while the pump is stopped (#379).
+- No suggestion while the pump is stopped (#379), or in Exercise (#376).
 
 ## Amendments
-None yet.
+- 2026-12-28 (#376) While Exercise is on, or when the pump does not say, no bolus is suggested at all. Before, the normal suggestion came without missed basal.
