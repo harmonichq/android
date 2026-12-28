@@ -633,7 +633,7 @@ object HarmonicSuggestions {
 
     /** The ids of the boluses that were suggestions he delivered. */
     private suspend fun delivered(app: Context): Set<String> = withContext(Dispatchers.IO) {
-        runCatching { SuggestionRecord.file(app).readLines() }.getOrDefault(emptyList())
+        runCatching { SuggestionRecord.file(app).readLines() }.getOrDefault(emptyList()).filter { "\"delivered\"" in it }
             .mapNotNullTo(HashSet()) { line -> runCatching { JSONObject(line) }.getOrNull()?.takeIf { it.optString("kind") == "delivered" }?.optString("bolusId") }
     }
 
