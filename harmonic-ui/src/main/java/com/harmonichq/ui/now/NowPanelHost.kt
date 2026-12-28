@@ -108,6 +108,7 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
     }
     val kinds by remember(panels) { derivedStateOf { panels.model.card.map { it::class } } }
     LaunchedEffect(kinds) { panels.settle(kinds) }
+    LaunchedEffect(link.state.preBolus) { panels.pending(link.state.preBolus) }
     val round = panels.model.round?.round
     val kind = if (shown == Step.Recap) panels.recapKind else panels.kind
     HarmonicPanel(

@@ -7,6 +7,7 @@ import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.Quote
+import com.harmonichq.bolus.WaitingPreBolus
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
@@ -87,6 +88,10 @@ class WatchLink(
             "bolus" -> {
                 val units = int(m["units"]) ?: return
                 val carbs = int(m["carbs"]) ?: return
+                if (m["kind"] == FINISH && requests()?.answered(id) == null && (id in refused || outdated(m["preBolusId"]))) {
+                    refused[id] = true
+                    return answer(Answer(id, Outcome.NOT_SENT), gone = true)
+                }
                 when (m["kind"]) {
                     PRE_BOLUS -> preBoluses?.sending(id, PreBoluses.Sending.Start(units, int(m["target"]) ?: return, int(m["belowTarget"]) ?: return))
                     FINISH -> preBoluses?.sending(id, PreBoluses.Sending.Finish(units, m["preBolusId"] as? String ?: return, carbs, int(m["preBolus"]) ?: return))
@@ -143,8 +148,8 @@ class WatchLink(
         }
     }
 
-    /** The dose last worked out for the watch: [units], and [offUnits] with Correction off, null where it has no such switch. */
-    private class Quoted(val kind: WatchBolusKind, val quote: Quote, val units: Int, val offUnits: Int?) {
+    /** The dose last worked out for the watch: [units], and [offUnits] with Correction off, null where it has no such switch. A Finish's took off for [waiting]. */
+    private class Quoted(val kind: WatchBolusKind, val quote: Quote, val units: Int, val offUnits: Int?, val waiting: WaitingPreBolus? = null) {
         /** A size that is neither was changed from the one with the correction in it: the watch does not say. */
         fun sentAs(hundredths: Int, answer: Answer): WatchBolus {
             val off = hundredths != units && hundredths == offUnits
@@ -152,6 +157,13 @@ class WatchLink(
         }
     }
     @Volatile private var quoted: Quoted? = null
+
+    /** Whether the last quote was a Finish of [preBolusId] from before the last suggestion, which its dose then does not take off (#399). */
+    private fun outdated(preBolusId: Any?): Boolean {
+        val then = quoted?.waiting?.takeIf { it.id == preBolusId } ?: return false
+        val now = preBoluses?.waiting()?.takeIf { it.id == preBolusId } ?: return false
+        return now.suggestedBelow != then.suggestedBelow
+    }
 
     /** Held through a request of each kind, so the same id sent twice at once is acted on once. */
     private val delivering = Mutex()
@@ -334,7 +346,7 @@ class WatchLink(
             if (bloodSugar < LOW_UNDER && more > 0) off["notTakenOff"] = more
             answer["off"] = off
         }
-        quoted = Quoted(if (waiting == null) WatchBolusKind.BOLUS else WatchBolusKind.FINISH, q, units, off.getValue("units") as Int)
+        quoted = Quoted(if (waiting == null) WatchBolusKind.BOLUS else WatchBolusKind.FINISH, q, units, off.getValue("units") as Int, waiting)
         send(answer)
     }
 

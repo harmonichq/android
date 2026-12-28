@@ -398,15 +398,19 @@ object HarmonicSuggestions {
         withContext(Dispatchers.Main) { show(app) }
         StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
         val sent = hundredths ?: live.hundredths
-        val preBolus = pendingPreBolus(app)
+        // Its Finish takes off what of this goes below the usual target, once the pump has it. Written first, so that a stop while it is sent loses nothing.
+        pendingPreBolus(app)?.let { p ->
+            withContext(Dispatchers.IO) {
+                runCatching { PreBolusRecord.suggested(app, p, outside.now().toEpochMilli(), request, sent, live.forecast.figures.belowUsualTarget(sent)) }
+                    .onFailure { Timber.e(it, "HarmonicSuggestions: not recorded with its pre-bolus") }
+            }
+        }
         val answer = withContext(Dispatchers.IO) { requests.bolus(request, sentAt ?: outside.now().epochSecond, sent, 0) }
         val notSent = answer.outcome == Outcome.NOT_SENT
-        // Its Finish takes off what of this went below the usual target.
-        if (!notSent && preBolus != null) withContext(Dispatchers.IO) {
-            runCatching { PreBolusRecord.suggested(app, preBolus, outside.now().toEpochMilli(), answer.id, sent, live.forecast.figures.belowUsualTarget(sent)) }
-                .onFailure { Timber.e(it, "HarmonicSuggestions: not recorded with its pre-bolus") }
+        record(app, if (notSent) "notSent" else "delivered", live) {
+            put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id); if (sent != live.hundredths) put("asked", sent)
+            live.forecast.figures.belowUsualTarget(live.hundredths).let { if (it > 0) put("belowTarget", it) }
         }
-        record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id); if (sent != live.hundredths) put("asked", sent) }
         if (notSent) withContext(Dispatchers.Main) {
             // A rejection fetched while the pump had the bolus found no answer: it ends this before it is shown.
             val rejected = lock.withLock {
@@ -648,11 +652,12 @@ object HarmonicSuggestions {
 
     /**
      * What the suggested boluses delivered while the pre-bolus [id] was pending put below the usual target, in hundredths, for its Finish to take off (#399).
-     * What the pump reports it did not deliver of one is the part that went below.
+     * Only what the pump is known to have counts, as a pre-bolus waits only once the pump has it. What it did not deliver of one is the part that went below.
      */
     fun belowTargetSince(context: Context, id: String): Int = PreBolusRecord.suggested(context, id).sumOf { s ->
-        val delivered = outside.requests(context.applicationContext)?.answered(s.bolusId)?.deliveredMilliunits
-        maxOf(0, s.belowTarget - if (delivered == null) 0 else maxOf(0, s.hundredths - (delivered / 10.0).roundToInt()))
+        val bolus = outside.requests(context.applicationContext)?.answered(s.bolusId)
+        val delivered = bolus?.deliveredMilliunits?.let { (it / 10.0).roundToInt() } ?: if (bolus?.outcome == Outcome.SENT) s.hundredths else 0
+        maxOf(0, s.belowTarget - maxOf(0, s.hundredths - delivered))
     }
 
     /**

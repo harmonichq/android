@@ -12,10 +12,10 @@ import kotlin.math.roundToInt
 
 /**
  * Pre-boluses' record on the phone (#54): one JSON line when the pump took one ("start": its dose,
- * target and Below target), when its Finish was sent ("finish": carbs, dose, the Pre-bolus line and
- * the minutes between), when X ended it ("ended"), when Undo brought it back ("undone"), and when it
- * lapsed ("lapsed", 30 minutes after it was sent), and each suggested bolus delivered while it was pending ("suggested": its
- * bolus, dose and what of that went below the usual target, #399). Now reads the one pending; Day names its bolus
+ * target and Below target), when its Finish was sent ("finish": carbs, dose, what came off for the pre-bolus and the
+ * suggestions after it, and the minutes between), when X ended it ("ended"), when Undo brought it back ("undone"), and when it
+ * lapsed ("lapsed", 30 minutes after it was sent), and each suggested bolus sent while it was pending ("suggested", written before
+ * the pump is asked: its bolus, dose and what of that went below the usual target, #399). Now reads the one pending; Day names its bolus
  * "Pre-bolus" with the minutes to its meal.
  */
 object PreBolusRecord {
@@ -69,11 +69,11 @@ object PreBolusRecord {
     fun finish(context: Context, p: PreBolus, t: Long, hundredths: Int, carbs: Int, preBolusLine: Int) =
         append(context, Line(FINISH, p.id, t, hundredths, carbs = carbs, preBolusLine = preBolusLine, minutes = ((t - p.sentMs) / 60_000.0).roundToInt()))
 
-    /** The suggested bolus [bolusId] was delivered at [t] while [p] was pending, [belowTarget] of its [hundredths] below the usual target. */
+    /** The suggested bolus [bolusId] is being sent at [t] while [p] was pending, [belowTarget] of its [hundredths] below the usual target. */
     fun suggested(context: Context, p: PreBolus, t: Long, bolusId: String, hundredths: Int, belowTarget: Int) =
         append(context, Line(SUGGESTED, p.id, t, hundredths, belowTarget = belowTarget, bolusId = bolusId))
 
-    /** The suggested boluses delivered while the pre-bolus [id] was pending. */
+    /** The suggested boluses sent, or tried, while the pre-bolus [id] was pending. */
     fun suggested(context: Context, id: String): List<Line> = read(context).filter { it.kind == SUGGESTED && it.id == id }
 
     fun end(context: Context, p: PreBolus, t: Long) = append(context, Line(ENDED, p.id, t))

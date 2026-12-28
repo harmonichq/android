@@ -133,6 +133,25 @@ class WatchPreBolusTest {
         assertEquals(listOf(484, 80, mapOf("units" to 420, "preBolus" to 80)), listOf("units", "preBolus", "off").map(last("quote")::get))
     }
 
+    /** One delivered from the phone meanwhile: the watch goes home and asks for a new quote. */
+    @Test fun `a Finish quoted before a suggestion is not sent`() {
+        start()
+        pump.finish()
+        handle(request("check", "c1", "bolusId" to "p1"))
+        handle(request("quote", "q2", "carbs" to 40))
+        book.open = book.open!!.copy(suggestedBelow = 20)
+        val finish = request("bolus", "f1", "units" to 504, "carbs" to 40, "kind" to "finish", "preBolusId" to "p1", "preBolus" to 60)
+        handle(finish)
+        assertEquals(listOf("notSent", true), listOf("outcome", "gone").map(last("result")::get))
+        handle(request("quote", "q3", "carbs" to 40))
+        handle(finish)
+        assertEquals("nor when the same request comes again", "notSent", last("result")["outcome"])
+        assertEquals(1, pump.boluses.size)
+        handle(request("bolus", "f2", "units" to 484, "carbs" to 40, "kind" to "finish", "preBolusId" to "p1", "preBolus" to 80))
+        assertEquals("sent", last("result")["outcome"])
+        assertEquals("finish p1 484 40 80", book.lines.last())
+    }
+
     @Test fun `the Finish the pump takes ends the pre-bolus`() {
         start()
         pump.finish()

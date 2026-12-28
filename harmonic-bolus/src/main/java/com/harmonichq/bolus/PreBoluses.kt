@@ -100,8 +100,8 @@ class PreBoluses(
          */
         fun line(q: Quote, p: WaitingPreBolus, pumpOnBoard: Int): Int = minOf(p.belowTarget, left(q, pumpOnBoard))
 
-        /** Finish's Suggested line, hundredths: by the same rule, what the suggestions delivered since put below the target, as far as [line] left it (#399). */
-        fun suggestedLine(q: Quote, p: WaitingPreBolus, pumpOnBoard: Int): Int = minOf(p.suggestedBelow, left(q, pumpOnBoard) - line(q, p, pumpOnBoard))
+        /** Finish's Suggested line, hundredths: by the same rule, what the suggestions delivered since put below the target, as far as [line] left it, of the insulin and of the dose (#399). */
+        fun suggestedLine(q: Quote, p: WaitingPreBolus, pumpOnBoard: Int): Int = line(q, p, pumpOnBoard).let { minOf(p.suggestedBelow, left(q, pumpOnBoard) - it, maxOf(0, q.hundredths - it)) }
 
         private fun left(q: Quote, pumpOnBoard: Int) = maxOf(0, pumpOnBoard + q.onBoard)
 

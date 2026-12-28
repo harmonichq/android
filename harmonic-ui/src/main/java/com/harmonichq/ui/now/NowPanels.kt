@@ -167,7 +167,26 @@ internal class NowPanels(
         preBolusOn = false
         correctionOn = true
         finishing = link.state.preBolus
+        latest = finishing
         show(Step.Enter)
+    }
+
+    /** The pre-bolus being finished as it was last pending: a suggestion can be delivered from the notification or the watch with the panel open (#399). */
+    private var latest: PreBolus? = null
+
+    /** What is pending is now [p]. One that lapsed is still finished, as it last was. */
+    fun pending(p: PreBolus?) {
+        if (p != null && p.id == finishing?.id) latest = p
+    }
+
+    /** Whether a Finish was worked out before the last suggestion: then the panel is back at its first step, to work it out again. */
+    private fun outdated(): Boolean {
+        if (recapKind != Kind.Finish || latest == finishing) return false
+        finishing = latest
+        typedDose = null
+        quote = null
+        show(Step.Enter)
+        return true
     }
 
     /** What the panel works out now. */
@@ -317,8 +336,7 @@ internal class NowPanels(
         val q = currentQuote
         nextWaits = q == null && offersNext
         if (q == null) return
-        // A suggestion delivered since the panel opened counts too.
-        finishing = finishing?.let { f -> link.state.preBolus?.takeIf { it.id == f.id } ?: f }
+        finishing = latest
         calculated = doseOf(q) ?: return
         recap = q
         recapBloodSugar = bloodSugar.takeIf { q.bloodSugar != null }
@@ -338,7 +356,7 @@ internal class NowPanels(
     private fun confirm() {
         val q = recap ?: return
         val d = amount ?: return
-        if (d < BolusRequests.MIN_HUNDREDTHS) return
+        if (d < BolusRequests.MIN_HUNDREDTHS || outdated()) return
         dose = d
         recapAdjusted = d - calculated
         compared = Compared(q, calculated, if (typedDose == null) null else d, harmonic, correction = !recapCorrectionOff)
@@ -365,7 +383,7 @@ internal class NowPanels(
     fun back() = if (step === Step.Recap) compare() else show(Step.Enter)
 
     fun deliver() {
-        if (step !== Step.Recap) return
+        if (step !== Step.Recap || outdated()) return
         val q = recap ?: return
         val c = compared ?: return
         when (recapKind) {

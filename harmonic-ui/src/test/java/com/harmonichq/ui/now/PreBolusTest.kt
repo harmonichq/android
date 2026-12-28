@@ -239,6 +239,32 @@ class PreBolusTest {
         assertEquals(listOf("finish 332 45 118 b1"), link.sent)
     }
 
+    /** Delivered from the notification or the watch meanwhile: nothing is sent, and the first step works it out again. */
+    @Test
+    fun aFinishOnItsCompareStepFromBeforeASuggestionStartsAgain() = finishThenSuggestion(last = "Next")
+
+    @Test
+    fun aFinishOnItsLastStepFromBeforeASuggestionIsNotSent() = finishThenSuggestion(last = "Deliver")
+
+    private fun finishThenSuggestion(last: String) {
+        val link = open(inRange().copy(readings = day(142), preBolus = pending()), connected(onBoard = 3.40))
+        link.onBoard = 3.40
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput("45")
+        settle()
+        compare()
+        field("Finish").assert(hasText("3.62"))
+        if (last == "Deliver") rule.onNodeWithText("Next").performClick()
+        link.state = link.state.copy(preBolus = pending().copy(suggestedBelow = 30))
+        rule.waitForIdle()
+        rule.onNodeWithText(last).performClick()
+        settle()
+        assertEquals(emptyList<String>(), link.sent)
+        field("Carbs").assert(hasText("45"))
+        compare()
+        field("Finish").assert(hasText("3.32"))
+    }
+
     /** Every line there is, at the largest text, drawn as on a phone: Deliver is still whole. */
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
