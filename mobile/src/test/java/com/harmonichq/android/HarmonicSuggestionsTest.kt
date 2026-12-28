@@ -174,8 +174,8 @@ class HarmonicSuggestionsTest {
     /** The number of the pump's newest record, as it answers when asked for new history; null and it does not. */
     @Volatile private var newestRecord: Long? = null
     @Volatile private var whileHistoryAsked: () -> Unit = {}
-    /** Control-IQ's activity: 1 is Sleep, 2 Exercise. */
-    @Volatile private var activity = 0
+    /** Control-IQ's activity: 1 is Sleep, 2 Exercise; null and the pump does not answer. */
+    @Volatile private var activity: Int? = 0
     /** The pump allows the bolus, then will not take it, as for one over its max bolus. */
     @Volatile private var refuses = false
     @Volatile private var whileRefusing: () -> Unit = {}
@@ -211,6 +211,7 @@ class HarmonicSuggestionsTest {
 
     private fun noBolus() = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
     private fun homeScreen(basal: BasalStatusIcon) = HomeScreenMirrorResponse(4, 255, 200, 200, 200, basal.id(), 0, false, true)
+    private fun controlIq(activity: Int) = ControlIQInfoV1Response(true, 150, 1, 40, activity, 0, 0, 0, 0)
     private fun lastBolus() = last
     private fun lastRecord(b: LastBolusStatusAbstractResponse) =
         PumpRecord(PumpRecord.Kind.BOLUS, b.timestamp, b.deliveredVolume / 1000.0, requested = b.deliveredVolume / 1000.0, carbs = recordedCarbs, bolusId = b.bolusId)
@@ -235,7 +236,7 @@ class HarmonicSuggestionsTest {
                 whilePumpAsked()
                 // The process keeps this clock: from a pump time later than any other test's, it moves none of theirs.
                 HarmonicData.pumpClockRead(app, pumpTime(), now)
-                listOfNotNull(ControlIQInfoV1Response(true, 150, 1, 40, activity, 0, 0, 0, 0), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) },
+                listOfNotNull(activity?.let(::controlIq), lastBolus(), bolusStatus, onBoard?.takeIf { messages.any { it is ControlIQIOBRequest } }?.let { ControlIQIOBResponse(0, 0, 0, it, 1) },
                     basalIcon?.takeIf { messages.any { it is HomeScreenMirrorRequest } }?.let(::homeScreen)).forEach(HarmonicSuggestions::onPumpMessage)
             },
             log = { PumpLog { if (recorded) mapOf(1L to lastRecord(last)) else emptyMap() } },
@@ -461,6 +462,84 @@ class HarmonicSuggestionsTest {
         assertNull(dose); assertNull(HarmonicSuggestions.current); assertNotNull(carbs)
     }
 
+    @Test fun `Exercise ends the suggestion, and Carbs needed goes on with its alerts`() {
+        reading()
+        val live = HarmonicSuggestions.shown!!
+        activity = 2
+        fromPump(controlIq(2)) // no reading: the pump says it by itself
+        // The main thread has yet to take it away.
+        assertNotNull(HarmonicSuggestions.shown)
+        val tapped = CoroutineScope(Dispatchers.IO).async { HarmonicSuggestions.deliver(app, live, from = "phone") }
+        for (i in 1..100) if (!tapped.isCompleted) Thread.sleep(50) // the main thread stays as it is
+        assertTrue("not even one tapped as Exercise starts", tapped.isCompleted && runBlocking { tapped.await() } == null)
+        assertNull("nor on the watch", HarmonicSuggestions.liveNow(app))
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.current == null }
+        assertNull(onWatch.suggestion)
+        assertNull("nor from the watch", fromWatch(live.id))
+        assertNotNull(carbs)
+        grams = 0; later(5); reading()
+        assertNull(carbs)
+        grams = 15; later(5); reading()
+        assertTrue("Carbs needed alerts", alerts(carbs!!)); assertNotNull(HarmonicSuggestions.shownCarbs)
+        assertNull(dose); assertNull(HarmonicSuggestions.current)
+        assertEquals("the page offers none either", 0, (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).suggested)
+        activity = 0
+        HarmonicSuggestions.onPumpMessage(controlIq(0))
+        look()
+        assertNull("not before the next reading", HarmonicSuggestions.current)
+        assertEquals(0, (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).suggested)
+        later(5); reading()
+        assertTrue("back at the first reading, and it alerts", alerts(dose!!))
+        assertTrue(toPump.none { it is InitiateBolusRequest })
+    }
+
+    @Test fun `a tap that waits while Exercise starts sends nothing`() {
+        reading()
+        val live = HarmonicSuggestions.shown!!
+        val reads = CountDownLatch(1); val go = CountDownLatch(1)
+        whileStoreRead = { reads.countDown(); go.await(10, TimeUnit.SECONDS) }
+        carbWrites.value++
+        until("the store being read") { reads.count == 0L }
+        val tapped = CoroutineScope(Dispatchers.IO).async { HarmonicSuggestions.deliver(app, live, from = "phone") }
+        Thread.sleep(200) // it now waits for that read
+        fromPump(controlIq(2))
+        go.countDown()
+        until("the tap answered") { tapped.isCompleted }
+        assertNull(runBlocking { tapped.await() })
+        assertTrue(toPump.none { it is InitiateBolusRequest })
+        until("the suggestion gone") { dose == null && HarmonicSuggestions.current == null }
+    }
+
+    @Test fun `Exercise that starts while a reading is worked out suggests nothing`() {
+        hold = CompletableDeferred()
+        val before = workedOut.get()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("being worked out") { workedOut.get() > before }
+        HarmonicSuggestions.onPumpMessage(controlIq(2))
+        hold!!.complete(Unit)
+        until("Carbs needed up") { carbs != null }
+        drawn()
+        assertNull(dose); assertNull(HarmonicSuggestions.current)
+    }
+
+    /** No answer, or an activity PumpX2 has no name for (4). */
+    @Test fun `a pump that does not say its activity has no suggestion, and Carbs needed`() {
+        for (unsaid in listOf(null, 4)) {
+            activity = 0
+            reading()
+            assertNotNull(HarmonicSuggestions.shown)
+            activity = unsaid
+            later(5)
+            val before = workedOut.get()
+            feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+            until("given up on") { ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS); workedOut.get() > before }
+            drawn()
+            assertNull("$unsaid", dose); assertNull("$unsaid", HarmonicSuggestions.current); assertNotNull("$unsaid", carbs)
+            assertNull("the page does not say Exercise", (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).reason?.words?.takeIf { it == "Exercise on" })
+            later(5)
+        }
+    }
+
     /** The clocks agree to within ten seconds, so a bolus that just ended can be dated a few seconds ahead (#181). */
     @Test fun `a bolus the pump dates seconds ahead is counted`() {
         last = LastBolusStatusV2Response(1, 77, pumpTime() + 5, 4_000, 3, 0, 0, 0, 4_000)
@@ -487,8 +566,8 @@ class HarmonicSuggestionsTest {
     }
 
     /** The compare step's answer, once the pump has been asked. */
-    private fun compared(grams: Int, preBolus: String? = null): Comparison {
-        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, grams, preBolus) }
+    private fun compared(grams: Int, preBolus: String? = null, target: Int = 110): Comparison {
+        val result = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, grams, target, preBolus) }
         until("compared") {
             ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS) // the wait for the pump's answers
             result.isCompleted
@@ -1382,6 +1461,17 @@ class HarmonicSuggestionsTest {
         assertEquals(3.0 + stillNeeded, (compared(30) as Comparison.Answer).required, 1e-9)
     }
 
+    /** The profile's target is 110 and its correction factor 34 (#376). */
+    @Test fun `the compare step aims at the target it is given`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        reading()
+        val profiles = compared(30) as Comparison.Answer
+        val higher = compared(30, target = 150) as Comparison.Answer
+        assertEquals(40 / 34.0, profiles.required - higher.required, 1e-9)
+        assertEquals(listOf(110.0, 150.0), listOf(profiles, higher).map { it.figures.target })
+    }
+
     /** The pump is asked again when the step opens: its On board from the reading before is not used. */
     @Test fun `the compare step works from the pump's On board as it is now`() {
         feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
@@ -1555,7 +1645,7 @@ class HarmonicSuggestionsTest {
     @Test fun `the compare step asks for the record of a bolus that just ended`() {
         reading()
         mealJustEnded()
-        val asked = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, 18) }
+        val asked = CoroutineScope(Dispatchers.Default).async { HarmonicSuggestions.compare(app, 18, 110) }
         until("the pump asked for its history") { historyAsked.get() == 1 }
         mealFetched()
         until("compared") { ShadowLooper.idleMainLooper(500, TimeUnit.MILLISECONDS); asked.isCompleted }
@@ -1910,7 +2000,7 @@ class HarmonicSuggestionsTest {
         activity = 2
         slowReading()
         assertNull(HarmonicSuggestions.forecastNow(app)!!.missedBasal)
-        assertEquals(15, HarmonicSuggestions.shown!!.hundredths)
+        assertNull("nor suggested", HarmonicSuggestions.shown)
     }
 
     @Test fun `in Sleep it is on Now with no notification`() {

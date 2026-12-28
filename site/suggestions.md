@@ -47,7 +47,7 @@ The first of these that holds stops the suggestion:
 
 The low threshold is $$\text{target} - 0.5 \times (\text{target} - 40)$$: 75 mg/dL for a target of 110.
 
-Nothing is worked out at all while the pump is not connected, a bolus is running or unanswered, a pre-bolus is pending, or the forecast is still warming up. While a [tuning test]({{ site.baseurl }}{% link tuning.md %}#the-tests) runs, or insulin is stopped on the pump or the pump did not say whether it is, no bolus is suggested, but Carbs needed still is. Control-IQ setting basal to zero does not count as stopped.
+Nothing is worked out at all while the pump is not connected, a bolus is running or unanswered, a pre-bolus is pending, or the forecast is still warming up. While a [tuning test]({{ site.baseurl }}{% link tuning.md %}#the-tests) runs, insulin is stopped on the pump, or Control-IQ's Exercise is on, no bolus is suggested, but Carbs needed still is. The same goes for a reading at which the pump did not say whether insulin is stopped or Exercise is on. Control-IQ setting basal to zero does not count as stopped.
 
 ## The insulin curve
 
@@ -96,7 +96,7 @@ A rise can use an entry up sooner. What the curve takes off is gone, and comes o
 
 ## On the Bolus panel
 
-The compare step shows Harmonic's figure beside the pump's calculator: the carbs you entered over the carb ratio, plus a correction. The correction is step 1 of the rule above, with one change: only the insulin that earlier carbs do not need comes off.
+The compare step shows Harmonic's figure beside the pump's calculator: the carbs you entered over the carb ratio, plus a correction. The correction is step 1 of the rule above, with two changes: the target is the one the pump's calculator used, and only the insulin that earlier carbs do not need comes off.
 
 $$ \text{correction} = \frac{L - \text{target}}{\text{CF}} - \max\left(0,\ \text{acting} - \frac{\text{carbs on board}}{\text{carb ratio}}\right) $$
 

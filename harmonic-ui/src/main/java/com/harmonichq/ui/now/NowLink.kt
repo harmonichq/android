@@ -39,9 +39,9 @@ interface NowLink : BolusQuotes {
     /**
      * Harmonic's own answer now, for the Bolus panel's compare step (#123): worked out fresh, whatever the
      * Suggestions switch says and also while a pre-bolus is pending, with the panel's [carbs] at the
-     * carb ratio, and for a Finish the pre-bolus it is [finishing]. It never throws: when it cannot be worked out, the answer carries the error.
+     * carb ratio, a correction down to [target], the one of the quote on show, mg/dL (#376), and for a Finish the pre-bolus it is [finishing]. It never throws: when it cannot be worked out, the answer carries the error.
      */
-    suspend fun askHarmonic(carbs: Int, finishing: PreBolus?): HarmonicAnswer
+    suspend fun askHarmonic(carbs: Int, target: Int, finishing: PreBolus?): HarmonicAnswer
 
     /**
      * Deliver on a suggestion: sends a bolus of its units only if [suggestion] is still the live
@@ -84,7 +84,7 @@ interface NowLink : BolusQuotes {
         override suspend fun check(bolusId: String) = error("no pump")
         override suspend fun cancel(bolusId: String) = error("no pump")
         override suspend fun logCarbs(grams: Int) = error("no pump")
-        override suspend fun askHarmonic(carbs: Int, finishing: PreBolus?) = HarmonicAnswer("none", error = "No pump")
+        override suspend fun askHarmonic(carbs: Int, target: Int, finishing: PreBolus?) = HarmonicAnswer("none", error = "No pump")
         override suspend fun deliver(suggestion: Suggestion, alsoDismissed: Boolean): Answer? = null
         override fun dismiss(suggestion: Suggestion) {}
         override fun dismiss(carbs: CarbsNeeded) {}
@@ -228,6 +228,7 @@ sealed interface ForecastNow {
      * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
      * [checked] is that the reading could be used and carbs were worked out from it: without it, no bolus and no carbs
      * do not mean that none are needed. [missedBasal] is the part of [stillNeeded] that is basal missed while the pump was stopped, hundredths; null with none (#378).
+     * [exercise] is that Control-IQ's Exercise held a bolus back (#376).
      */
     data class Answer(
         override val ranMs: Long,
@@ -249,6 +250,7 @@ sealed interface ForecastNow {
         val line: List<Int>? = null,
         val checked: Boolean = false,
         val missedBasal: Int? = null,
+        val exercise: Boolean = false,
     ) : Said {
         /** The first of the lock's short reasons that fits, or none. */
         val reason: Reason? get() = when {
@@ -256,6 +258,7 @@ sealed interface ForecastNow {
             lowest != null && target != null && lowest < target -> Reason.HeadingBelowTarget
             suggested > 0 && missedBasal != null -> Reason.MissedBasal
             suggested > 0 -> Reason.HeadingAboveTarget
+            exercise -> Reason.ExerciseOn
             maxOnBoardReached -> Reason.MaxOnBoardReached
             bolusJustGiven -> Reason.BolusJustGiven
             stillNeeded == 0 -> Reason.NothingNeeded
@@ -269,6 +272,7 @@ sealed interface ForecastNow {
         HeadingBelowTarget("Heading below target"),
         MissedBasal("Missed basal"),
         HeadingAboveTarget("Heading above target"),
+        ExerciseOn("Exercise on"),
         MaxOnBoardReached("Max on board reached"),
         BolusJustGiven("Bolus just given"),
         NothingNeeded("Nothing needed"),

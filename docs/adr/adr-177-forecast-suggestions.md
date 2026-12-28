@@ -25,6 +25,7 @@ Only at a reading where all of these hold:
 5. The forecast is present and its model is warmed up, the pump gave its On board when asked at this reading, and the correction factor is above zero.
 6. More than 3 minutes have passed since the newest bolus.
 7. The pump said at this reading that insulin is not stopped (#379, [`suggestions.md`](../suggestions.md), "A stopped pump").
+8. The pump said at this reading that Control-IQ's Exercise is not on (2026-12-28, #376, [`suggestions.md`](../suggestions.md), "Exercise").
 
 **Check 1 is Harmonic's own answer to the same reading** ("ADR 190", below): carbs are needed when it asks for 1 g or more. It is worked out first, then the rule runs. When it cannot be worked out, whether carbs are needed is not known, and there is no suggestion. Until issue #190 this read oref0's answer.
 
@@ -336,14 +337,16 @@ The same figure is on the Forecast row and page and in the record.
 
 ### The Bolus panel's comparison
 
-The column's figure is the carbs entered over the carb ratio in force, plus a correction, worked out by the bolus rule when the step opens, with the pump's On board asked for then. The correction is step 1 of How much is suggested, with two differences. Only the bolus insulin acting that earlier carbs do not need comes off (below). And there is no floor: when more comes off than the lowest point calls for, the correction is under zero and comes off the carbs. The total stops at zero, and the correction shown is then cut to what the carbs leave, as the pump's calculator is shown.
+The column's figure is the carbs entered over the carb ratio in force, plus a correction, worked out by the bolus rule when the step opens, with the pump's On board asked for then. The correction is step 1 of How much is suggested, with three differences. Only the bolus insulin acting that earlier carbs do not need comes off (below). And there is no floor: when more comes off than the lowest point calls for, the correction is under zero and comes off the carbs. The total stops at zero, and the correction shown is then cut to what the carbs leave, as the pump's calculator is shown. Third, the target is the pump calculator's (below).
+
+**The target is the one the pump's calculator gave** for the quote on show (2026-12-28, #376), so both columns aim at one number. Until then it was the profile's. Connor, on leaving the step as it is during Exercise: "it should adjust its target same as the pump does". Then, asked whether Harmonic's column should use the target the pump's calculator gives: "Use the pump's target". It holds in Exercise and out of it. Whether the calculator changes its target in Exercise has not been seen. Suggested boluses, Carbs needed and the Forecast page keep the profile's target.
 
 Until 2026-12-23 the correction was Still needed, which is never under zero. Connor, asked about that on #243: "Let it go negative". Only this column changed: Still needed, suggested boluses and Carbs needed keep their rules.
 
 **Insulin that earlier carbs still need is not taken off** (2026-12-23, #295). Until then all the bolus insulin still acting came off, and the carbs it was given for were not counted. A snack minutes after a meal bolus could then show 0.00 U. Connor, shown a replay on his own history and asked "Should I build the middle option?", answered "Yes ... build it". In this column alone:
 
 * Uncovered insulin = bolus insulin still acting, less carbs on board ÷ carb ratio, never under zero.
-* Correction = (the lowest point of the line, less target) ÷ correction factor, less uncovered insulin.
+* Correction = (the lowest point of the line, less the calculator's target) ÷ correction factor, less uncovered insulin.
 
 Made-up example, at 1 U per 10 g and with the lowest point at target: 4.50 U is acting and 45 g are still absorbing. The insulin is all for those carbs, so 15 g more shows 1.50 U, not 0.00 U. With 30 g still absorbing, 1.50 U is uncovered, and the 15 g more shows 0.00 U.
 
