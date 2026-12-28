@@ -104,4 +104,4 @@ So a snack soon after a meal is not covered by the meal's own insulin. The corre
 
 ## How the rule did on real history
 
-Replayed open loop over 51 days, the rule suggested at 31% of readings. Of 59 corrections entered by hand on the pump, 61% had a suggestion in the 30 minutes before. The full tables, and the alternatives that lost, are in [ADR 177](https://github.com/harmonichq/android/blob/main/docs/adr/adr-177-forecast-suggestions.md).
+Replayed open loop over 51 days, the rule suggested at 31% of readings. Of 59 corrections entered by hand on the pump, 61% had a suggestion in the 30 minutes before. The full tables, and the alternatives that lost, are in [ADR 177](https://github.com/harmonichq/harmonic-diabetes/blob/main/docs/adr/adr-177-forecast-suggestions.md).

@@ -6,12 +6,12 @@ nav_order: 1
 
 # Harmonic for Android
 
-A phone app for a Tandem t:slim X2 running Control-IQ. It shows live glucose, sends boluses to the pump, forecasts the next two hours and suggests small corrections that you approve with one tap.
+A phone app for people with type 1 diabetes who use a Tandem t:slim X2 running Control-IQ. It shows live glucose, sends boluses to the pump, forecasts the next two hours and suggests small corrections that you approve with one tap.
 {: .fs-6 .fw-300 }
 
 [Tour the app]({{ site.baseurl }}{% link screens.md %}){: .btn .btn-primary .mr-2 }
 [How it works]({{ site.baseurl }}{% link how-it-works.md %}){: .btn .mr-2 }
-[Source on GitHub](https://github.com/harmonichq/android){: .btn }
+[Source on GitHub](https://github.com/harmonichq/harmonic-diabetes){: .btn }
 
 <div class="screens" markdown="0">
 {% include screen.html file="RealMomentPictureTests/now_suggested.png" alt="Now with a suggested bolus and the forecast on the chart" %}
