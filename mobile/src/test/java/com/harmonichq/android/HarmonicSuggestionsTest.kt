@@ -1729,6 +1729,46 @@ class HarmonicSuggestionsTest {
         }
     }
 
+    @Test fun `a Finish brings the usual target back`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) { preBoluses ->
+            reading()
+            assertEquals(80.0, target(), 0.0)
+            preBoluses.sending("b9", PreBoluses.Sending.Finish(500, "p1", carbs = 40, preBolusLine = 88))
+            preBoluses.answered("b9", Answer("b9", Outcome.SENT))
+            later(5); reading()
+            assertEquals(110.0, target(), 0.0)
+        }
+    }
+
+    /** The pump took the Finish, but its answer was lost and he never checked it: the pre-bolus is still written down as pending. */
+    @Test fun `a meal's bolus brings the usual target back, though its Finish was never written down`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) {
+            runBlocking { requests.bolus("m1", now.epochSecond, 200, 40) }
+            requests.onPumpMessage(noBolus())
+            assertNotNull(PreBolusRecord.pending(app, now.toEpochMilli()))
+            later(5); reading()
+            assertEquals(110.0, target(), 0.0)
+        }
+    }
+
+    /** Neither is a meal: a suggestion he delivered, and a meal's bolus the pump refused. */
+    @Test fun `a delivered suggestion and a bolus not sent leave the pre-bolus's target`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) {
+            runBlocking { requests.bolus("s1", now.epochSecond, 30, 0) }
+            requests.onPumpMessage(noBolus())
+            refuses = true
+            runBlocking { requests.bolus("m1", now.epochSecond, 200, 40) }
+            later(5); reading()
+            assertEquals(80.0, target(), 0.0)
+        }
+    }
+
     @Test fun `30 minutes after the pre-bolus its suggestion is not sent, and goes`() {
         history = straight(150.0, 250.0)
         onBoard = 0

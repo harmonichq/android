@@ -10,7 +10,7 @@ import com.harmonichq.ui.now.PreBolus
 /**
  * The process's one [PreBoluses], so a pre-bolus sent from Now or the watch is written down once
  * the pump takes it, whichever side then checks it (#54, #103). Its book is [PreBolusRecord]; its
- * target is [PreBolusTarget]'s; a change of it ends the suggested bolus there is, whose target it changes (#399).
+ * target is [PreBolusTarget]'s. One starting, its X and Undo end the suggested bolus there is, as each changes what that aims at (#399).
  */
 object HarmonicPreBolus {
     private var instance: PreBoluses? = null

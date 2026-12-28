@@ -66,7 +66,7 @@ Rules carried over, because they are about safety and not layout:
 
    What each thing shows in full:
    - Carbs needed: the grams, "Low in 25 min" as a red tag with a warning mark, Log.
-   - Suggested bolus: over a pre-bolus, whose line stands under it (#399). It has the units, "of 0.90 U needed" beside them, Deliver. The tag and "needed" open the Forecast page.
+   - Suggested bolus: the units, "of 0.90 U needed" beside them, Deliver. While a pre-bolus is pending, that stands as the line under it (#399). The tag and "needed" open the Forecast page.
    - Pre-bolus: the units and "Sent 18 min ago". No bar and no count of 30 minutes.
    - Bolus going out: the dose leads, "Delivering" on the same line, and an 8 dp bar, one segment gliding without a break, closes it. No X. `lock-b.png` draws "1.25 U delivered" and a filled bar; the pump does not report that while a bolus runs, so the words here win.
    - A test offered at bedtime (#223, #225), after a suggested bolus and before a round: "Test tonight", Start, which opens its start panel, and X; under the Overnight correction's, the pump's low alert. It waits for Carbs needed, a pre-bolus and a bolus going out.

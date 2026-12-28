@@ -622,9 +622,13 @@ object HarmonicSuggestions {
         return lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams, target, pumpId) } }
     }
 
-    /** The target of the pre-bolus pending now, and when its 30 minutes are up (#399). Null with none, or when its record cannot be read: the target is then the profile's. */
+    /**
+     * The target of the pre-bolus pending now, and when its 30 minutes are up (#399). Null with none, or when its record cannot be read: the target is then the profile's.
+     * Null too once a bolus with carbs was sent after it: a Finish whose answer was lost is not in that record until he checks it.
+     */
     private suspend fun preBolusAim(app: Context): PreBolusAim? =
         withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, outside.now().toEpochMilli()) }.getOrNull() }
+            ?.takeIf { outside.requests(app)?.mealBolusSince(it.sentMs) != true }
             ?.let { PreBolusAim(it.target, Instant.ofEpochMilli(it.sentMs + PreBolus.LAPSES_AFTER_MS)) }
 
     /**

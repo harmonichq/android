@@ -51,7 +51,7 @@ Nothing is worked out at all while the pump is not connected, a bolus is running
 
 ### After a pre-bolus
 
-For up to 30 minutes after a pre-bolus, suggestions aim at that pre-bolus's target, 80 mg/dL unless you changed it, in place of your usual one. The low threshold stays that of your usual target. Carbs needed is silent, though a reading that asks for carbs still stops the bolus. It all goes back to the usual when you finish the pre-bolus or end it with its X.
+For up to 30 minutes after a pre-bolus, suggestions aim at that pre-bolus's target, 80 mg/dL unless you changed it, in place of your usual one when that is higher. The low threshold stays that of your usual target. Carbs needed is silent, though a reading that asks for carbs still stops the bolus. It all goes back to the usual when you finish the pre-bolus or end it with its X.
 
 ## The insulin curve
 
