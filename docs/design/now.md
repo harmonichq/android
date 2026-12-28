@@ -11,6 +11,7 @@ Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in 
 - Now, boluses close together as one mark · `lock-d.png` · locked 2026-12-22
 - Now, the fixed slot: one thing, two and their swap, three and their list · `slot4.png`, and `slot3.png`'s A · locked 2026-12-22
 - Now, trouble: No reading, Pump not connected, Forecast paused · `lock-c.png` · locked 2026-12-22
+- Now, On board as bolus and basal · `ob1-c.png`, `ob1-c-hard.png` · locked 2026-12-28
 
 ## Why
 Now began as a view of the pump. Harmonic's forecast, suggested boluses, Carbs needed, carbs on board, the pre-bolus and the tuning round were each fitted into the layout that was there. Connor, 2026-12-22: "as we've organically grown the information available to us, we have not necessarily holistically redesigned the now tab."
@@ -19,7 +20,7 @@ Now began as a view of the pump. Harmonic's forecast, suggested boluses, Carbs n
 Every fact on Now is one of four kinds. Each kind gets one home. Who says it is in brackets.
 
 1. **Where he is.** The reading, its arrow and its age [sensor]; the chart and its window switch.
-2. **What is working in him, and where it leads.** On board [pump], Carbs on board [Harmonic], Basal [pump], the last bolus [pump], and Lowest [Harmonic]. One group: the state and the reading of it. Paused and No answer stand here, in Lowest's place.
+2. **What is working in him, and where it leads.** On board [pump], told apart as bolus and basal [Harmonic], Carbs on board [Harmonic], Basal [pump], the last bolus [pump], and Lowest [Harmonic]. One group: the state and the reading of it. Paused and No answer stand here, in Lowest's place.
 3. **Asked of him now.** Carbs needed [Harmonic]; a suggested bolus [Harmonic]; a round's step that needs him: "Turn Control-IQ off", "Eat 15 g now", "Turn Control-IQ on" [round]. With nothing asked, this kind is absent.
 4. **Under way.** A bolus going out [pump]; a pre-bolus counting its minutes; a round waiting ("Wait for flat", "Wait to level off").
 
@@ -45,7 +46,11 @@ Rules carried over, because they are about safety and not layout:
 
 ## The layout, top to bottom
 1. **Title bar:** Now, and the gear.
-2. **The reading,** with its arrow and age. Beside it, one block headed "On board": insulin (drop) and carbs (the Log carbs mark), each a figure and its unit.
+2. **The reading,** with its arrow and age. Beside it, one block headed "On board": insulin (drop) and carbs (the Log carbs mark), each a figure and its unit. Insulin is two rows, one figure size, as `ob1-c.png` draws them (#388): "3.37 bolus" beside the drop, and "−0.42 basal" or "+0.28 basal" under it.
+   - Bolus is the insulin still working from every bolus, Control-IQ's automatic ones too. Basal is what Control-IQ gave above or held back below the profile's rate and is still working.
+   - Basal has its sign, and none at "0.00". The digits of the two rows line up and the sign hangs to their left. The words stand where the unit does, and are never cut.
+   - Together the two are the pump's figure, which is not shown beside them. The pump never shows less than 0.00, so while it shows that, basal can be further under zero than bolus is over it.
+   - While the two are not known, the pump's figure stands alone with its unit, "2.95 U", as before #388, and "–" when the pump has not given one.
 3. **The chart,** straight under the reading. At 12h and 24h the forecast line is not drawn, as today, and Lowest takes its right-edge form. With Forecast on chart on, now sits at 60 % of the width: the pump's forecast in blue to 30 minutes, Harmonic's line dashed after it, and a ring at its lowest point labelled "Lowest 104". With it off, the ring and "Lowest" stand at the right edge on the chart's own scale. A chevron beside Lowest opens the Forecast page. Where there is no Lowest, "Forecast" and one word in amber stand there, as `lock-c.png` draws: "No answer" (the pump not connected included), "No reading", or "Paused" for any other cause and while a pre-bolus is pending. A turning ring stands there only while a first answer is worked out and no pre-bolus is pending.
 4. **The delivery track,** under the plot and over the times: boluses as dots on its top row, those close together at these hours as one pill, the latest mark with its amount, or its boluses' total, to its left; basal's rate as a stepped line on its bottom row; "Basal" and the rate now at the track's end. At 24h a run of boluses less than about an hour apart reads as one long mark with its total.
 5. **The window switch,** 3h 6h 12h 24h, a slim boxed strip tight under the chart's times.
@@ -70,7 +75,8 @@ Rules carried over, because they are about safety and not layout:
 
 ## Settled by default, not put to Connor
 - With Boluses or Carbs switched off in Settings, or after a dismiss, there is no card. The Forecast page still states the amount, after a dismiss with Deliver or Log under it (amended 2026-12-25, #366), and Lowest on the chart still shows a low forecast in red.
-- On board stays the pump's figure. Bolus insulin acting stays on the Forecast page.
+- On board's bolus and basal are Harmonic's, worked out from the pump's records and made to add up to the pump's figure (#388). Only Now has them: the notification, the watch, the Bolus panel and the tuning rounds keep the pump's one figure. Bolus insulin acting stays on the Forecast page. It is on a faster curve, so it differs from bolus here.
+- The two are not known when the pump has not given its figure, when they were worked out over 10 minutes ago, or when together they are over 0.50 U from the pump's figure (#388).
 - Control-IQ is not shown on Now outside a round, as today.
 - The Forecast page itself is not redrawn here. Its Deliver and Log are in [oref0-on-now.md](oref0-on-now.md).
 
@@ -127,3 +133,5 @@ Behavior, not layout.
 - 2026-12-23 Connor, on his phone with Carbs needed alone in the 140 dp slot: "It's ugly and tall for no good reason now that we don't need to reserve its position" (#272).
 - 2026-12-23 The coordinator's call, not Connor's (#272): one thing alone takes 92 dp, not 140, and a line or a bar under it adds its own 48 dp. This supersedes the one height of "A, fixed slot", and the bands `slot3.png` and the lock pictures draw round a thing alone. A thing alone now stands 48 dp lower than over a line or a bar, so Deliver comes where its own X was when one joins, and where the line or Undo was when it goes; on the tall chart it comes over 24h. The half second covers each.
 - 2026-12-25 Connor, relayed by the coordinator: "If I dismissed a forecast but then I click into the forecast on my phone, I should still get the actions I can take." (#366). The Forecast page offers Deliver or Log for a current amount, dismissed or not; the card stays away after a dismiss. Deliver there waits the same half second.
+- 2026-12-28 Connor, shown `ob1-a.png` (the pump's figure over "3.37 bolus" and "0.42 less basal"), `ob1-b.png` (it over a small table) and `ob1-c.png` (no pump's figure, two large parts) (#388): "prefer B for the total basal, but C for the way it looks honestly... hmm." Then, shown `ob2-d.png`, B's figure over parts drawn as C's: "nah just do B.", and after that: "oh nah do C."
+- 2026-12-28 The design's own calls, not Connor's (#388): what `ob1-c-hard.png` draws, which was made after he chose; when the two are not known, and the pump's figure in their place; no sign at 0.00; the digits lined up, which `ob1-c.png` has a little off; that only Now has them.
