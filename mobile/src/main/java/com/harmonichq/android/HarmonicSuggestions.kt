@@ -651,14 +651,14 @@ object HarmonicSuggestions {
         withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, outside.now().toEpochMilli()) }.getOrNull() }
 
     /**
-     * What the suggested boluses delivered while the pre-bolus [id] was pending put below the usual target, in hundredths, for its Finish to take off (#399).
-     * Only what the pump is known to have counts, as a pre-bolus waits only once the pump has it. What it did not deliver of one is the part that went below.
+     * The suggested boluses delivered while the pre-bolus [id] was pending, by bolus id, and what each put below the usual target, in hundredths, for its Finish to take off (#399).
+     * Only one the pump is known to have is there, as a pre-bolus waits only once the pump has it. What it did not deliver of one is the part that went below.
      */
-    fun belowTargetSince(context: Context, id: String): Int = PreBolusRecord.suggested(context, id).sumOf { s ->
+    fun suggestedSince(context: Context, id: String): Map<String, Int> = PreBolusRecord.suggested(context, id).mapNotNull { s ->
         val bolus = outside.requests(context.applicationContext)?.answered(s.bolusId)
         val delivered = bolus?.deliveredMilliunits?.let { (it / 10.0).roundToInt() } ?: if (bolus?.outcome == Outcome.SENT) s.hundredths else 0
-        maxOf(0, s.belowTarget - maxOf(0, s.hundredths - delivered))
-    }
+        if (delivered == 0) null else s.bolusId to maxOf(0, s.belowTarget - maxOf(0, s.hundredths - delivered))
+    }.toMap()
 
     /**
      * This moment with the pre-bolus that is pending now (#399), and with insulin stopped, or Exercise on, if the pump has said so since: call it holding [lock], which any of them later waits for.

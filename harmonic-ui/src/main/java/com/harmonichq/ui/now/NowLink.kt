@@ -71,10 +71,9 @@ interface NowLink : BolusQuotes {
     suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer
 
     /**
-     * What the suggestions delivered while [preBolus] was pending put below the usual target, hundredths, as the pump has them now (#399):
-     * also once it is no longer pending, as one can be delivered, or confirmed, just before or after it lapses.
+     * [preBolus]'s suggestions as the pump has them now, as [PreBolus.suggested] has them (#399): also once it is no longer pending, as one can be delivered, or confirmed, just before or after it lapses.
      */
-    fun suggestedBelow(preBolus: PreBolus): Int
+    fun suggested(preBolus: PreBolus): Map<String, Int>
 
     /** X: ends [preBolus] at once. */
     fun endPreBolus(preBolus: PreBolus)
@@ -97,7 +96,7 @@ interface NowLink : BolusQuotes {
         override fun dismiss(carbs: CarbsNeeded) {}
         override suspend fun preBolus(hundredths: Int, target: Int, belowTarget: Int, compared: Compared) = error("no pump")
         override suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared) = error("no pump")
-        override fun suggestedBelow(preBolus: PreBolus) = preBolus.suggestedBelow
+        override fun suggested(preBolus: PreBolus) = preBolus.suggested
         override fun endPreBolus(preBolus: PreBolus) {}
         override fun undoEndPreBolus(preBolus: PreBolus) {}
     }
@@ -157,9 +156,10 @@ data class InsulinOnBoard(val bolus: Double, val basal: Double, val atMs: Long, 
 /**
  * A pre-bolus the pump took and that is not yet finished, ended or lapsed (#54): [hundredths] sent
  * at [sentMs] (epoch ms, its Sent to pump), worked out down to [target] mg/dL, [belowTarget]
- * hundredths of it below the pump's target. [suggestedBelow] hundredths of the suggested boluses delivered since went below that target too (#399).
+ * hundredths of it below the pump's target. [suggested] has each suggested bolus delivered
+ * since, by its bolus id, and the hundredths of it that went below that target too, 0 for one that did not (#399).
  */
-data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggestedBelow: Int = 0) {
+data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggested: Map<String, Int> = emptyMap()) {
     companion object {
         /** Settings' Pre-bolus target until he changes it. */
         const val DEFAULT_TARGET = 80

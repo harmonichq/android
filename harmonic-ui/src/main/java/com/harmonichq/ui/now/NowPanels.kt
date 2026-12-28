@@ -171,7 +171,7 @@ internal class NowPanels(
     }
 
     /** The pre-bolus being finished as it is now: a suggestion can be delivered from the notification or the watch with the panel open (#399). One that lapsed is still finished. */
-    private fun latest() = finishing?.let { it.copy(suggestedBelow = link.suggestedBelow(it)) }
+    private fun latest() = finishing?.let { it.copy(suggested = link.suggested(it)) }
 
     /** Whether a Finish was worked out before the last suggestion: then the panel is back at its first step, to work it out again. */
     private fun outdated(): Boolean {
@@ -239,7 +239,7 @@ internal class NowPanels(
     /** Finish's Suggested line, hundredths: the same of what the suggestions delivered since put below target (#399). */
     private fun suggestedLine(q: Quote, p: PreBolus) = PreBoluses.suggestedLine(q, waiting(p), pumpOnBoard)
 
-    private fun waiting(p: PreBolus) = WaitingPreBolus(p.id, p.sentMs, p.hundredths, p.target, p.belowTarget, p.suggestedBelow)
+    private fun waiting(p: PreBolus) = WaitingPreBolus(p.id, p.sentMs, p.hundredths, p.target, p.belowTarget, p.suggested)
     private val pumpOnBoard get() = java.math.BigDecimal.valueOf(model.pump.onBoard ?: 0.0).movePointRight(2).setScale(0, java.math.RoundingMode.HALF_UP).toInt()
 
     /**
@@ -319,8 +319,9 @@ internal class NowPanels(
     /** Whether the compare step's Next can be tapped: a dose of at least the pump's smallest. */
     val comparesNext get() = (amount ?: 0) >= BolusRequests.MIN_HUNDREDTHS
 
-    /** A quote worked out for what was asked; a Next that waited for it goes on. */
-    fun quoted(q: Quote?) {
+    /** A quote worked out for what was asked, and for a Finish of [of] as it then was; a Next that waited for it goes on. */
+    fun quoted(q: Quote?, of: PreBolus?) {
+        if (of != finishing) return
         quote = q
         if (nextWaits) next()
     }
@@ -328,10 +329,17 @@ internal class NowPanels(
     /** Next: from the first step to the compare step, from the compare step to the recap. */
     fun next() {
         if (step === Step.Compare) return confirm()
+        val latest = latest()
+        if (latest != finishing) {
+            // A suggestion since: the quote on show is from before it, so Next waits for a new one.
+            finishing = latest
+            quote = null
+            nextWaits = true
+            return
+        }
         val q = currentQuote
         nextWaits = q == null && offersNext
         if (q == null) return
-        finishing = latest()
         calculated = doseOf(q) ?: return
         recap = q
         recapBloodSugar = bloodSugar.takeIf { q.bloodSugar != null }

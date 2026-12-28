@@ -165,9 +165,10 @@ private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
 @Composable
 private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
     val (carbs, bloodSugar) = panels.asked
-    LaunchedEffect(carbs, bloodSugar) {
+    val finishing = panels.finishing
+    LaunchedEffect(carbs, bloodSugar, finishing) {
         delay(150)
-        panels.quoted(link.quote(carbs, bloodSugar))
+        panels.quoted(link.quote(carbs, bloodSugar), finishing)
     }
     // The reading as it stands now: its age moves on, and at 30 minutes it is no reading.
     val reading = panels.model

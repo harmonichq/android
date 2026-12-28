@@ -42,6 +42,7 @@ import com.harmonichq.suggestions.PumpLog
 import com.harmonichq.suggestions.PumpProfile
 import com.harmonichq.suggestions.PumpRecord
 import com.harmonichq.suggestions.Standing
+import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.PreBolus
 import com.harmonichq.ui.now.Suggestion
@@ -1803,6 +1804,13 @@ class HarmonicSuggestionsTest {
             assertTrue("$first", first > 0)
             assertEquals(first, preBoluses.toTakeOff())
 
+            val delivered = toPump.count { it is InitiateBolusRequest }
+            val quote = Quote(carbs = 45, bloodSugar = 110, hundredths = 450, forCarbs = 450, forBloodSugar = 0, onBoard = 0, carbRatio = 10_000, target = 110, correctionFactor = 34)
+            val before = CoroutineScope(Dispatchers.Main).async { phone().finish(PreBolus("p1", 0, 308, 80, 88), 362, 45, 88, Compared(quote, 362, null, null, correction = true)) }
+            until("answered") { before.isCompleted }
+            assertEquals("a Finish worked out before it", Outcome.NOT_SENT, runBlocking { before.await() }.outcome)
+            assertEquals(delivered, toPump.count { it is InitiateBolusRequest })
+
             later(0, 3); reading()
             refuses = true
             press(dose!!, "Deliver")
@@ -1825,7 +1833,7 @@ class HarmonicSuggestionsTest {
             val after = HarmonicPreBolus.make(app) { now.toEpochMilli() }
             assertNull(after.waiting())
             assertEquals(first + second, after.find("p1")!!.suggestedBelow)
-            assertEquals(first + second, phone().suggestedBelow(PreBolus("p1", 0, 308, 80, 88)))
+            assertEquals(first + second, phone().suggested(PreBolus("p1", 0, 308, 80, 88)).values.sum())
         }
     }
 

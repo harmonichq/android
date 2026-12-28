@@ -62,8 +62,8 @@ class FakeNow(state: NowState) : NowLink {
     /** The units on board the calculator counts; the design's 0.80 unless a test says otherwise. */
     var onBoard = 0.8
     private var ids = 0
-    /** What suggestions put below target, once the pre-bolus is no longer pending; while it is, [NowState.preBolus] has it. */
-    var suggestedSince: Int? = null
+    /** The suggestions delivered, once the pre-bolus is no longer pending; while it is, [NowState.preBolus] has it. */
+    var suggestedSince: Map<String, Int>? = null
 
     /** What each bolus, pre-bolus and Finish was sent with, in order. */
     val compared = mutableListOf<Compared>()
@@ -110,7 +110,7 @@ class FakeNow(state: NowState) : NowLink {
         return answer(kind, id)
     }
 
-    override fun suggestedBelow(preBolus: PreBolus) = suggestedSince ?: (state.preBolus ?: preBolus).suggestedBelow
+    override fun suggested(preBolus: PreBolus) = suggestedSince ?: (state.preBolus ?: preBolus).suggested
 
     override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared): Answer {
         this.compared += compared

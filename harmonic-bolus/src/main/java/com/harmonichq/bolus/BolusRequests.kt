@@ -92,8 +92,11 @@ class BolusRequests internal constructor(
         syncOwner()
     }
 
-    /** Sends a bolus of [hundredths] hundredths of a unit, with [carbs] grams, once. */
-    suspend fun bolus(id: String, sentAt: Long, hundredths: Int, carbs: Int): Answer {
+    /**
+     * Sends a bolus of [hundredths] hundredths of a unit, with [carbs] grams, once. [stands] is asked once the pump has said how its
+     * last bolus went: false when that made the dose out of date, and it is not sent.
+     */
+    suspend fun bolus(id: String, sentAt: Long, hundredths: Int, carbs: Int, stands: () -> Boolean = { true }): Answer {
         if (!REQUEST_ID.matches(id)) return Answer(id, NOT_SENT)
         return guarded(listOf(id), { stored(id) ?: Answer(id, NOT_SENT) }) {
             val record = synchronized(state) {
@@ -114,7 +117,7 @@ class BolusRequests internal constructor(
                 refusal?.let { Timber.i("BolusRequests: $id not sent: $it") }
                 log.write(Record(id, Kind.BOLUS, sentAt, if (refusal == null) SENDING else NOT_SENT, hundredths, carbs))
             }
-            if (record.outcome == SENDING) deliver(record)
+            if (record.outcome == SENDING) deliver(record, stands)
             synchronized(state) {
                 syncOwner()
                 answer(log[id]!!)
@@ -336,7 +339,7 @@ class BolusRequests internal constructor(
 
     private fun stored(id: String) = log[id]?.takeIf { it.outcome != SENDING }?.let(::answer)
 
-    private suspend fun deliver(record: Record) = exchange.session {
+    private suspend fun deliver(record: Record, stands: () -> Boolean) = exchange.session {
         // One bolus at a time on the pump, whoever started it.
         val seen = read()
         val busy = synchronized(state) {
@@ -348,7 +351,7 @@ class BolusRequests internal constructor(
                 log.all().any { it.id != record.id && it.inProgress() } -> "an earlier bolus is unresolved"
                 else -> null
             }
-        }
+        } ?: if (stands()) null else "worked out before the last bolus"
         if (busy != null) {
             Timber.i("BolusRequests: ${record.id} not sent: $busy")
             return@session finish(record.id, NOT_SENT)

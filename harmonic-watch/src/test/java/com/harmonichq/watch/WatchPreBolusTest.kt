@@ -134,7 +134,7 @@ class WatchPreBolusTest {
     /** The watch has one row for it, and the dose is the phone's. */
     @Test fun `a Finish takes off what suggestions put below target too`() {
         start()
-        book.open = book.open!!.copy(suggestedBelow = 20)
+        book.open = book.open!!.copy(suggested = mapOf("s1" to 20))
         handle(request("quote", "q2", "carbs" to 40))
         assertEquals(listOf(484, 80, mapOf("units" to 420, "preBolus" to 80)), listOf("units", "preBolus", "off").map(last("quote")::get))
     }
@@ -145,7 +145,7 @@ class WatchPreBolusTest {
         pump.finish()
         handle(request("check", "c1", "bolusId" to "p1"))
         handle(request("quote", "q2", "carbs" to 40))
-        book.open = book.open!!.copy(suggestedBelow = 20)
+        book.open = book.open!!.copy(suggested = mapOf("s1" to 20))
         val finish = request("bolus", "f1", "units" to 504, "carbs" to 40, "kind" to "finish", "preBolusId" to "p1", "preBolus" to 60)
         handle(finish)
         assertEquals(listOf("notSent", true), listOf("outcome", "gone").map(last("result")::get))
@@ -176,7 +176,7 @@ class WatchPreBolusTest {
     @Test fun `a Finish quoted before a suggestion is not sent once the 30 minutes ran out either`() {
         quotedThen {
             nowMs += 30 * 60_000L
-            book.open = book.open!!.copy(suggestedBelow = 20)
+            book.open = book.open!!.copy(suggested = mapOf("s1" to 20))
         }
         assertNull(preBoluses.waiting())
         assertEquals(listOf("notSent", true), finish("f1", 504, 60))
@@ -185,7 +185,7 @@ class WatchPreBolusTest {
 
     @Test fun `nor once the app started again, until it is quoted anew`() {
         quotedThen {
-            book.open = book.open!!.copy(suggestedBelow = 20)
+            book.open = book.open!!.copy(suggested = mapOf("s1" to 20))
             openLink()
         }
         assertEquals(listOf("notSent", true), finish("f1", 504, 60))
@@ -198,28 +198,43 @@ class WatchPreBolusTest {
     @Test fun `nor once both`() {
         quotedThen {
             nowMs += 30 * 60_000L
-            book.open = book.open!!.copy(suggestedBelow = 20)
+            book.open = book.open!!.copy(suggested = mapOf("s1" to 20))
             openLink()
         }
         assertEquals(listOf("notSent", true), finish("f1", 504, 60))
         assertEquals(1, pump.boluses.size)
     }
 
-    /** A Finish from before the last quote, late on its way: its own figures count, not that quote's. */
+    /** A Finish from before the last quote, late on its way: that quote is not the one it is from. */
     @Test fun `nor when a newer quote came first`() {
-        quotedThen { book.open = book.open!!.copy(suggestedBelow = 20) }
+        quotedThen { book.open = book.open!!.copy(suggested = mapOf("s1" to 20)) }
+        nowMs += 10_000
         handle(request("quote", "q3", "carbs" to 40))
         assertEquals(listOf("notSent", true), finish("f1", 504, 60))
         assertEquals(1, pump.boluses.size)
     }
 
-    @Test fun `a Finish that took everything off is sent after a restart and after the 30 minutes`() {
+    /** Nothing of it went below target, and it is insulin the dose was worked out without. */
+    @Test fun `nor when nothing of the suggestion went below target`() {
+        quotedThen { book.open = book.open!!.copy(suggested = mapOf("s1" to 0)) }
+        assertEquals(listOf("notSent", true), finish("f1", 504, 60))
+        assertEquals(1, pump.boluses.size)
+    }
+
+    /** The pump had not said it had the suggestion; it does as the Finish is about to be sent. */
+    @Test fun `nor when the pump says only then that it has the suggestion`() {
+        quotedThen {}
+        pump.onRead = { book.open = book.open!!.copy(suggested = mapOf("s1" to 20)) }
+        assertEquals(listOf("notSent", true), finish("f1", 504, 60))
+        assertEquals(1, pump.boluses.size)
+    }
+
+    @Test fun `with no suggestion since, a Finish is sent after a restart and after the 30 minutes`() {
         quotedThen {
-            book.open = book.open!!.copy(suggestedBelow = 20)
             nowMs += 30 * 60_000L
             openLink()
         }
-        assertEquals(listOf("sent", null), finish("f1", 484, 80))
+        assertEquals(listOf("sent", null), finish("f1", 504, 60))
     }
 
     /** 0.10 U is all there was left to take off, so the lines say less than was put below target. */
@@ -227,7 +242,7 @@ class WatchPreBolusTest {
         start()
         pump.finish()
         handle(request("check", "c1", "bolusId" to "p1"))
-        book.open = book.open!!.copy(suggestedBelow = 20)
+        book.open = book.open!!.copy(suggested = mapOf("s1" to 20))
         pump.onBoardMilliunits = 100
         handle(request("quote", "q2", "carbs" to 40))
         val quote = last("quote")

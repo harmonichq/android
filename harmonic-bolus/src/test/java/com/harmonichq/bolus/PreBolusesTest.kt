@@ -36,7 +36,7 @@ class PreBolusesTest {
     /** What Finish takes off, for the pre-bolus and the suggestions after it, with [onBoard] on the pump and [counted] of it already taken off by the calculator. */
     private fun takenOff(belowTarget: Int, suggestedBelow: Int, onBoard: Int, counted: Int = 0, forCarbs: Int = 450): List<Int> {
         val q = Quote(carbs = forCarbs / 10, bloodSugar = 120, hundredths = forCarbs, forCarbs = forCarbs, forBloodSugar = counted, onBoard = -counted, carbRatio = 10_000, target = 110, correctionFactor = 34)
-        val p = WaitingPreBolus("p1", 0, 308, 80, belowTarget, suggestedBelow)
+        val p = WaitingPreBolus("p1", 0, 308, 80, belowTarget, mapOf("s1" to suggestedBelow))
         val lines = listOf(PreBoluses.line(q, p, onBoard), PreBoluses.suggestedLine(q, p, onBoard))
         return lines + PreBoluses.finishDose(q, lines.sum())
     }

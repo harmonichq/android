@@ -84,14 +84,10 @@ class WatchLink(
                 // Only the watch app says it, so the data field does not take what the app is to open on.
                 if (posts != null) opened() else sendState()
             }
-            "quote" -> quote(id, int(m["carbs"]) ?: return, m["kind"] == PRE_BOLUS)
+            "quote" -> quote(id, sentAt, int(m["carbs"]) ?: return, m["kind"] == PRE_BOLUS)
             "bolus" -> {
                 val units = int(m["units"]) ?: return
                 val carbs = int(m["carbs"]) ?: return
-                if (m["kind"] == FINISH && requests()?.answered(id) == null && (id in refused || outdated(m["preBolusId"] as? String, carbs, int(m["preBolus"])))) {
-                    refused[id] = true
-                    return answer(Answer(id, Outcome.NOT_SENT), gone = true)
-                }
                 when (m["kind"]) {
                     PRE_BOLUS -> preBoluses?.sending(id, PreBoluses.Sending.Start(units, int(m["target"]) ?: return, int(m["belowTarget"]) ?: return))
                     FINISH -> preBoluses?.sending(id, PreBoluses.Sending.Finish(units, m["preBolusId"] as? String ?: return, carbs, int(m["preBolus"]) ?: return))
@@ -101,11 +97,13 @@ class WatchLink(
                     FINISH -> WatchBolusKind.FINISH
                     else -> WatchBolusKind.BOLUS
                 }
-                // None after a restart, or for a bolus of other carbs than were last asked about.
-                val from = quoted?.takeIf { it.kind == kind && it.quote.carbs == carbs }
-                act(id, Outcome.NOT_SENT, answers = id) { r ->
+                // None after a restart, or for a bolus of other carbs than were last asked about, or sent before they were.
+                val from = quoted?.takeIf { it.kind == kind && it.quote.carbs == carbs && it.askedAt <= sentAt }
+                val finishes = (m["preBolusId"] as? String)?.takeIf { kind == WatchBolusKind.FINISH }
+                fun outdated() = finishes != null && outdated(finishes, from)
+                act(id, Outcome.NOT_SENT, answers = id, gone = { it.outcome == Outcome.NOT_SENT && outdated() }) { r ->
                     val again = r.answered(id) != null
-                    r.bolus(id, sentAt, units, carbs).also { if (!again && from != null) advice?.sent(from.sentAs(units, it)) }
+                    r.bolus(id, sentAt, units, carbs, stands = { !outdated() }).also { if (!again && from != null) advice?.sent(from.sentAs(units, it)) }
                 }
             }
             "endPreBolus" -> {
@@ -148,8 +146,8 @@ class WatchLink(
         }
     }
 
-    /** The dose last worked out for the watch: [units], and [offUnits] with Correction off, null where it has no such switch. A Finish's took off for [waiting]: [takenOff], with Correction on and off. */
-    private class Quoted(val kind: WatchBolusKind, val quote: Quote, val units: Int, val offUnits: Int?, val waiting: WaitingPreBolus? = null, val takenOff: List<Int> = emptyList()) {
+    /** The dose last worked out for the watch, which asked at [askedAt] by its own clock: [units], and [offUnits] with Correction off, null where it has no such switch. A Finish's took off for [waiting]. */
+    private class Quoted(val askedAt: Long, val kind: WatchBolusKind, val quote: Quote, val units: Int, val offUnits: Int?, val waiting: WaitingPreBolus? = null) {
         /** A size that is neither was changed from the one with the correction in it: the watch does not say. */
         fun sentAs(hundredths: Int, answer: Answer): WatchBolus {
             val off = hundredths != units && hundredths == offUnits
@@ -159,15 +157,12 @@ class WatchLink(
     @Volatile private var quoted: Quoted? = null
 
     /**
-     * Whether a Finish of [preBolusId] for [carbs], with [takenOff], was worked out before the last suggestion the pump took, which its dose
-     * then does not take off (#399). That suggestion counts also once the pre-bolus lapsed. Without the quote it is from, as after a restart, it is
-     * one that did not take off all there is: one that could not, for want of insulin on board, is then quoted once more.
+     * Whether a Finish of [preBolusId], worked out as [from], is from before the last suggestion the pump took (#399), which counts also once
+     * the pre-bolus lapsed. With no quote it is from, as after a restart, any suggestion the pump took makes it so: he is to ask again.
      */
-    private fun outdated(preBolusId: String?, carbs: Int, takenOff: Int?): Boolean {
-        val now = preBolusId?.let { preBoluses?.find(it) } ?: return false
-        val then = quoted?.takeIf { it.waiting?.id == preBolusId && it.quote.carbs == carbs && takenOff in it.takenOff }?.waiting
-        if (then != null) return now.suggestedBelow != then.suggestedBelow
-        return now.suggestedBelow > 0 && (takenOff ?: 0) < now.belowTarget + now.suggestedBelow
+    private fun outdated(preBolusId: String, from: Quoted?): Boolean {
+        val now = preBoluses?.find(preBolusId) ?: return false
+        return now.suggested != from?.waiting?.takeIf { it.id == preBolusId }?.suggested.orEmpty()
     }
 
     /** Held through a request of each kind, so the same id sent twice at once is acted on once. */
@@ -311,7 +306,7 @@ class WatchLink(
      * With no quote (the pump has not given its bolus settings) nothing is sent,
      * and the watch shows its keypad again when its wait ends.
      */
-    private suspend fun quote(id: String, carbs: Int, preBolus: Boolean) {
+    private suspend fun quote(id: String, askedAt: Long, carbs: Int, preBolus: Boolean) {
         val reading = glucose.latest()?.takeIf { clockMs() - it.timeMs <= NO_READING_AFTER_MS }
         // Dexcom's LOW and HIGH at 40 and 400, as the Bolus panel works out with.
         val bloodSugar = reading?.let { it.mgdl ?: bounds.getValue(it.bound) }
@@ -323,7 +318,7 @@ class WatchLink(
             val below = PreBoluses.belowTarget(q, target) ?: return
             answer += listOf("units" to q.hundredths + below, "carbs" to 0, "kind" to PRE_BOLUS, "target" to target, "belowTarget" to below)
             answer += madeOf(q, reading)
-            quoted = Quoted(WatchBolusKind.PRE_BOLUS, q, q.hundredths + below, null)
+            quoted = Quoted(askedAt, WatchBolusKind.PRE_BOLUS, q, q.hundredths + below, null)
             return send(answer)
         }
         val q: Quote = quotes.quote(carbs, bloodSugar) ?: return
@@ -332,7 +327,6 @@ class WatchLink(
         var units = q.hundredths
         val off = linkedMapOf<String, Any>("units" to carbsOnly.hundredths)
         val waiting = preBoluses?.waiting()
-        var lines = emptyList<Int>()
         if (waiting == null) {
             answer += listOf("units" to units, "carbs" to carbs)
         } else {
@@ -345,7 +339,6 @@ class WatchLink(
             answer += listOf("units" to units, "carbs" to carbs, "kind" to FINISH, "preBolusId" to waiting.id, "preBolus" to line)
             val offLine = takenOff(carbsOnly)
             off += listOf("units" to PreBoluses.finishDose(carbsOnly, offLine), "preBolus" to offLine)
-            lines = listOf(line, offLine)
         }
         answer += madeOf(q, reading)
         if (bloodSugar != null) {
@@ -353,7 +346,7 @@ class WatchLink(
             if (bloodSugar < LOW_UNDER && more > 0) off["notTakenOff"] = more
             answer["off"] = off
         }
-        quoted = Quoted(if (waiting == null) WatchBolusKind.BOLUS else WatchBolusKind.FINISH, q, units, off.getValue("units") as Int, waiting, lines)
+        quoted = Quoted(askedAt, if (waiting == null) WatchBolusKind.BOLUS else WatchBolusKind.FINISH, q, units, off.getValue("units") as Int, waiting)
         send(answer)
     }
 
@@ -365,12 +358,12 @@ class WatchLink(
         put("readingAt", sec(reading.timeMs))
     }
 
-    /** Runs one request through the bolus layer, [cannot] when its log cannot be read, answers it, then sends the state. */
-    private suspend fun act(id: String, cannot: Outcome, answers: String? = null, request: suspend (BolusRequests) -> Answer) {
+    /** Runs one request through the bolus layer, [cannot] when its log cannot be read, answers it, [gone] or not, then sends the state. */
+    private suspend fun act(id: String, cannot: Outcome, answers: String? = null, gone: (Answer) -> Boolean = { false }, request: suspend (BolusRequests) -> Answer) {
         val requests = requests()
         val answer = requests?.let { request(it) } ?: Answer(id, cannot)
         answers?.let { preBoluses?.answered(it, answer) }
-        answer(answer.copy(id = id))
+        answer(answer.copy(id = id), gone = gone(answer))
     }
 
     /** Sends [answer], [gone] when what it was about no longer stands, then the state. */

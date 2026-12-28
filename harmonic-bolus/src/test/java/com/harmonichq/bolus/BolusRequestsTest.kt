@@ -1,5 +1,6 @@
 package com.harmonichq.bolus
 
+import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.request.control.BolusPermissionRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.CancelBolusRequest
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
@@ -130,6 +131,17 @@ class BolusRequestsTest {
             r.pump.finish()
         }
         assertTrue(r.pump.received.none { it is RemoteCarbEntryRequest })
+    }
+
+    /** What the pump then says of the bolus before it can make it out of date. */
+    @Test
+    fun aBolusThatNoLongerStandsOnceThePumpWasReadIsNotSent() = rig { r ->
+        val answer = r.phone.bolus("b1", r.sentAt(), 450, 0, stands = { r.pump.received.isEmpty() })
+
+        assertEquals(NOT_SENT, answer.outcome)
+        assertEquals(emptyList<Message>(), r.pump.actions)
+        assertEquals("nor when it comes again", NOT_SENT, r.phone.bolus("b1", r.sentAt(), 450, 0).outcome)
+        assertEquals(SENT, r.phone.bolus("b2", r.sentAt(), 450, 0).outcome)
     }
 
     @Test
