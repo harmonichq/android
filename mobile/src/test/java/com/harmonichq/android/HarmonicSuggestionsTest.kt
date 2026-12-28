@@ -30,6 +30,8 @@ import com.harmonichq.suggestions.Carbs
 import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.CarbsRequired
 import com.harmonichq.suggestions.Comparison
+import com.harmonichq.suggestions.Decision
+import com.harmonichq.suggestions.DecisionRecord
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.ForecastSuggestion
 import com.harmonichq.suggestions.Glucose
@@ -1363,6 +1365,136 @@ class HarmonicSuggestionsTest {
         assertEquals("[170,151.6]", line.getJSONArray("line").toString())
         assertEquals(listOf(200.0, 110.0, 40.0), listOf("bloodSugar", "target", "correctionFactor").map(line::getDouble))
         assertTrue("nothing of oref0's", listOf("bg", "iob", "cob", "eventualBg", "insulinReq", "reason").none(line::has))
+    }
+
+    /** Those saved, once there are [count]: they are saved beside the rest. */
+    private fun decisions(count: Int): List<Decision> {
+        fun all() = buildList { assertEquals(0, DecisionRecord(HarmonicSuggestions.decisions(app)).read { add(it) }) }
+        until("$count decisions saved") { all().size >= count }
+        return all().also { assertEquals(count, it.size) }
+    }
+
+    @Test fun `each reading leaves one decision, offered or not`() {
+        reading()
+        later(5); units = 0.0; reading()
+        later(5); activity = 2; units = 0.3; reading()
+        look(); HarmonicSuggestions.standing(app) // between readings nothing is saved
+        val (offered, small, exercise) = decisions(3)
+        assertEquals(listOf(null, "TOO_SMALL", "EXERCISE"), listOf(offered, small, exercise).map { it.silence })
+        assertEquals(lines().first().run { getString("run") to getString("id") }, offered.suggestion!!.run { run to id })
+        assertNull(small.suggestion)
+        assertEquals("Carbs needed at each", 3, listOf(offered, small, exercise).mapNotNull { it.carbsNeeded?.id }.toSet().size)
+        assertEquals(now.toEpochMilli(), exercise.reading.toEpochMilli())
+        assertEquals(Decision.Trigger.NEW_READING, exercise.trigger)
+        assertEquals(2.345, exercise.moment!!.onBoard!!, 0.0)
+        assertEquals(200.0, exercise.moment!!.inputs!!.glucose.single().mgdl, 0.0)
+        assertTrue("under the app's commit", exercise.commit.isNotEmpty())
+    }
+
+    @Test fun `a decision says that the pump gave no On board, and what it last gave`() {
+        reading()
+        val before = now
+        onBoard = null
+        later(5)
+        val worked = workedOut.get()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("given up on") { ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS); workedOut.get() > worked }
+        val (heard, unheard) = decisions(2)
+        assertEquals(2.345, heard.moment!!.onBoard!!, 0.0)
+        assertNull(unheard.moment!!.onBoard)
+        assertEquals(2.345 to before.toEpochMilli(), unheard.lastOnBoard!!.run { units to at.toEpochMilli() })
+        assertEquals(now.toEpochMilli(), unheard.pumpAsked!!.toEpochMilli())
+    }
+
+    @Test fun `a decision tells a tuning round from the switch, and says what threw`() {
+        roundRuns = true; reading()
+        roundRuns = false; HarmonicSuggestions.settings(app).turnBoluses(false); later(5); reading()
+        whileStoreRead = { error("made up") }
+        later(5); feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        val all = decisions(3)
+        assertEquals(listOf("TUNING_ROUND", "BOLUSES_OFF", "THREW"), all.map { it.silence })
+        assertNull(all.last().moment)
+        assertTrue(all.last().error!!.contains("made up"))
+        assertEquals(now.toEpochMilli(), all.last().reading.toEpochMilli())
+        whileStoreRead = {}; pump.connected = false
+        later(5); feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        assertEquals("PUMP_NOT_CONNECTED" to null, decisions(4).last().run { silence to pumpAsked })
+    }
+
+    @Test fun `a rejected reading worked out again leaves a decision that says so`() {
+        reading()
+        val taken = now
+        fetchRejection(701, pumpTime())
+        val (first, again) = decisions(2)
+        assertEquals(Decision.Trigger.NEW_READING to Decision.Trigger.READING_REJECTED, first.trigger to again.trigger)
+        assertEquals(taken.toEpochMilli(), again.reading.toEpochMilli())
+        assertEquals("READING_REJECTED", again.silence)
+    }
+
+    /** From the decision to the pump's own record of the bolus: the offer's id, the bolus's, then the pump's number for it. */
+    @Test fun `an offer is followed from its decision to the pump's bolus`() {
+        later(-5) // delivered at the real time, as the bolus layer has a clock of its own
+        reading()
+        press(dose!!, "Dismiss")
+        until("dismissed") { "dismissed" in kinds() }
+        later(5); reading()
+        assertEquals(Outcome.SENT, deliver(HarmonicSuggestions.shown!!)!!.outcome)
+        val (dismissed, delivered) = decisions(2)
+        fun line(kind: String) = lines().single { it.getString("kind") == kind }
+        assertEquals(dismissed.suggestion!!.id, line("dismissed").getString("id"))
+        assertEquals(delivered.suggestion!!.id, line("delivered").getString("id"))
+        assertEquals(bolusesSent.single().bolusID, requests.pumpBolusId(line("delivered").getString("bolusId")))
+    }
+
+    private fun carbLines(kind: String) = SuggestionRecord.file(app).readLines().map { JSONObject(it) }.filter { it.optString("what") == "carbs" && it.getString("kind") == kind }
+    private fun JSONObject.entry() = if (has("answeredAt")) getLong("answeredAt") to getInt("answeredGrams") else null
+    private fun logOnWatch(grams: Int) = asked { SuggestionsOnWatch(app) {}.logged(LoggedCarbs("k1", now.epochSecond, grams)) }
+
+    @Test fun `carbs that answer Carbs needed are on its line, from the phone and the watch`() {
+        for (log in listOf<(Int) -> Unit>({ asked { phone().logCarbs(it) } }, ::logOnWatch)) {
+            SuggestionRecord.file(app).delete()
+            HarmonicSuggestions.useForTesting(sources); switches(true); HarmonicSuggestions.start(app)
+            later(5); reading()
+            log(12)
+            assertEquals(now.epochSecond * 1000 to 12, carbLines("dismissed").single().entry())
+            assertEquals(emptyList<JSONObject>(), carbLines("answered"))
+
+            HarmonicSuggestions.useForTesting(sources); HarmonicSuggestions.start(app)
+            SuggestionRecord.file(app).delete()
+            later(5); reading()
+            press(carbs!!, "Dismiss")
+            until("dismissed") { carbLines("dismissed").isNotEmpty() }
+            log(13)
+            assertNull("by hand", carbLines("dismissed").single().entry())
+            assertEquals(now.epochSecond * 1000 to 13, carbLines("answered").single().entry())
+            assertEquals(carbLines("dismissed").single().getString("id"), carbLines("answered").single().getString("id"))
+        }
+        assertEquals("Day and the parts of boluses pass over both", emptyList<Any>(), SuggestionRecord.delivered(app))
+    }
+
+    @Test fun `decisions that cannot be saved change nothing else`() {
+        fun all(): List<Any?> {
+            SuggestionRecord.file(app).delete()
+            toPump.clear(); pumpAsked.set(0); feed.changes.value = null
+            HarmonicSuggestions.useForTesting(sources); switches(true); HarmonicSuggestions.start(app)
+            now = Instant.now() // as the bolus layer has a clock of its own
+            reading()
+            val texts = listOf(text(dose!!), text(carbs!!))
+            press(carbs!!, "Dismiss")
+            until("dismissed") { carbLines("dismissed").isNotEmpty() }
+            assertEquals(Outcome.SENT, deliver(HarmonicSuggestions.shown!!)!!.outcome)
+            until("the dose gone") { dose == null }
+            until("answered") { requests.current()?.outcome != Outcome.SENDING }
+            requests.onPumpMessage(noBolus())
+            val lines = SuggestionRecord.file(app).readLines().map { l -> JSONObject(l).apply { listOf("t", "run", "id", "bolusId").forEach(::remove) }.toString() }
+            return listOf(texts, lines, toPump.filter { it is BolusPermissionRequest || it is InitiateBolusRequest }.map { it.javaClass }, pumpAsked.get())
+        }
+        val folder = HarmonicSuggestions.decisions(app)
+        val saved = all()
+        decisions(1)
+        assertTrue(folder.deleteRecursively() && folder.createNewFile())
+        assertEquals(saved, all())
+        assertTrue(folder.isFile)
     }
 
     /** Lines his phone kept while oref0 was in the app: Day still finds the suggestions the pump took among them, beside a new one. */

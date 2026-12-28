@@ -41,11 +41,12 @@ class BackupRulesTest {
     private fun database(name: String): File = context.getDatabasePath(name)
     private fun file(name: String) = File(context.filesDir, name)
 
-    /** The history, with the records Day names boluses from, of Control-IQ's changes and of tuning rounds, the marks that say how far it was read, and the settings. */
+    /** The history, with the records Day names boluses from, of Control-IQ's changes and of tuning rounds, the decisions at each reading, the marks that say how far it was read, and the settings. */
     private val moves = with(HarmonicData.storeFile(context)) {
         listOf("", "-wal", "-shm", ".derived.sqlite", ".kept.sqlite", ".insights.json").map { File(path + it) }
     } + file("harmonic/before-kotlin.sqlite") + listOf("", "-wal", "-shm", ".whole", ".damaged-1766000000000", ".damaged-1766000000000-wal").map { database(HistoryLogTable + it) } +
         listOf(file("harmonic-bolus/requests.log"), SuggestionRecord.file(context), PreBolusRecord.file(context), ControlIqWatch.file(context), TuningRounds.file(context), CarbRiseTest.file(context), OvernightBasalRound.file(context), CarbRatioRound.file(context), OvernightCorrectionRound.file(context)) +
+        listOf("2026-03-10.jsonl.gz", "2026-03-11.jsonl").map { File(HarmonicSuggestions.decisions(context), it) } +
         listOf("harmonic-data", "harmonic-history", "harmonic-suggestions", "harmonic-prebolus", "harmonic-tuning", "WearX2", "PumpState").map(::preferences)
 
     private val stays = listOf("", "-journal", "-wal", "-shm").map { database("harmonic-glucose.db$it") } +
