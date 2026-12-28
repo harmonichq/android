@@ -120,7 +120,7 @@ import kotlin.math.roundToInt
  * live suggestion shows on Now ([shown]) and in a notification that alerts once when it starts,
  * updates silently, and goes when it ends or is dismissed. While he has it muted (#377) it shows on
  * Now only, with no notification (so nothing reaches the watch); at the first reading after that, the
- * notification comes, alerting once. Garmin Connect copies it to the watch, except while an older
+ * notification comes, alerting if it has not before. Garmin Connect copies it to the watch, except while an older
  * watch app posts its own ([WristAlerts], #316). Every run is kept in [SuggestionRecord], and
  * what each reading was decided from, offered or not, in [DecisionRecord] (#386).
  *
