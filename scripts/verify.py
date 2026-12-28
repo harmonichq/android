@@ -18,6 +18,8 @@ APK = Path("mobile/build/outputs/apk/release/mobile-release.apk")
 FULL = [":mobile:assembleRelease", "testDebugUnitTest", ":harmonic-ui:verifyRoborazziDebug"]
 LOCAL = Path("local.properties")
 G7_KEYS = Path("harmonic-g7/g7-keys.txt")
+NOT_READABLE = 3  # check-records.py's exit status for a build whose files Android lets nobody read
+NEVER_UNINSTALL = "Never uninstall the app: that wipes the pump pairing, the sensor and the history."
 
 
 def require(condition, message):
@@ -27,6 +29,12 @@ def require(condition, message):
 
 def run(*command, **kwargs):
     return subprocess.run(command, check=True, **kwargs)
+
+
+def reason(error):
+    if isinstance(error, subprocess.CalledProcessError):
+        return f"{error.cmd[0]} failed ({error.returncode})."
+    return str(error)
 
 
 def git(*args):
@@ -205,13 +213,36 @@ def merge(args, store):
     run("gh", "pr", "merge", *pr, "--squash", "--match-head-commit", args.sha)
 
 
-def installed_digest(adb):
+def installed_apk(adb):
     location = run(*adb, "shell", "pm", "path", PACKAGE, stdout=subprocess.PIPE).stdout.decode().strip()
     require(re.fullmatch(r"package:/[a-zA-Z0-9_./=~+-]+\.apk", location),
             "Cannot identify a single installed APK.")
     data = run(*adb, "exec-out", "cat", location.removeprefix("package:"), stdout=subprocess.PIPE).stdout
     require(data, "Could not read the installed APK.")
-    return digest(data)
+    return data
+
+
+def require_same_key(installed, candidate):
+    """Android refuses an update signed with another key, so that is told before Connor is asked for one."""
+    found = re.search(rb"^\s*sdk\.dir\s*=\s*(.+?)\s*$", optional(LOCAL) or b"", re.MULTILINE)
+    sdk = found[1].decode() if found else os.getenv("ANDROID_HOME")
+    tools = sorted(Path(sdk, "build-tools").glob("*/apksigner") if sdk else [],
+                   key=lambda tool: [int(n) for n in re.findall(r"\d+", tool.parent.name)])
+    require(tools, "Cannot compare signing keys: no apksigner found in an Android SDK's build-tools.")
+
+    def keys(apk, name):
+        with NamedTemporaryFile(suffix=".apk") as file:
+            file.write(apk)
+            file.flush()
+            told = subprocess.run([tools[-1], "verify", "--print-certs", file.name],
+                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        digests = set(re.findall(r"^Signer .*certificate SHA-256 digest: ([0-9a-f]{64})$", told.stdout, re.MULTILINE))
+        require(told.returncode == 0 and digests, f"Cannot read the signing key of {name}.")
+        return digests
+
+    require(keys(installed, "the build on the phone") == keys(candidate, "the new build"),
+            "The build on the phone is signed with another key than the new one, so Android would refuse the update. "
+            f"Build with the key the phone's build has (AGENTS.md, Build & dependency notes). {NEVER_UNINSTALL}")
 
 
 def install(args, store):
@@ -227,17 +258,21 @@ def install(args, store):
     require(report.get("tasks") == FULL and report["tree"] == current["tree"]
             and report["inputs"] == current["inputs"], "Run the full suite on this tree with these inputs.")
     apk = store / "apks" / (report["apk"] + ".apk")
-    require(digest(apk.read_bytes()) == report["apk"], "Tested APK changed. Run full suite.")
-    print(f"Build from {report['commit']} for main {main} on {args.serial}. APK SHA-256 {report['apk']}.", flush=True)
+    candidate = apk.read_bytes()
+    require(digest(candidate) == report["apk"], "Tested APK changed. Run full suite.")
     approval = digest(json.dumps([args.serial, main, report["apk"]]).encode())
-    if args.approved is None:
-        require(args.resolve is None, "Resolution also requires approval.")
-        print(f"Preview only. Once Connor approves this device and build, add --approved {approval}")
-        return
-    require(args.approved == approval, "Device or build differs from approval. Preview again.")
+    require(args.approved is not None or args.resolve is None, "Resolution also requires approval.")
+    require(args.approved in (None, approval), "Device or build differs from approval. Preview again.")
 
     adb = ["adb", "-s", args.serial]
-    observed = installed_digest(adb)
+    installed = installed_apk(adb)
+    observed = digest(installed)
+    require_same_key(installed, candidate)
+    print(f"Build from {report['commit']} for main {main} on {args.serial}. APK SHA-256 {report['apk']}.", flush=True)
+    if args.approved is None:
+        print(f"Preview only. Once Connor approves this device and build, add --approved {approval}")
+        return
+
     installs = store / "installed" / digest(args.serial.encode())
     previous = load(installs / (observed + ".json")) or load(store / "builds" / (observed + ".json"))
     if args.resolve is not None:
@@ -249,23 +284,59 @@ def install(args, store):
                  f"before adding --resolve {observed}.")
 
     def records():
-        run(sys.executable, "-B", "scripts/check-records.py",
-            env=dict(os.environ, ANDROID_SERIAL=args.serial))
+        status = subprocess.call([sys.executable, "-B", "scripts/check-records.py"],
+                                 env=dict(os.environ, ANDROID_SERIAL=args.serial))
+        require(status in (0, NOT_READABLE), "The records check found a new gap." if status == 1
+                else "The records check could not be made.")
+        return "NOT CHECKED" if status else "checked"
 
-    records()
-    require(remote_main() == main and snapshot() == current and load(path) == report
-            and installed_digest(adb) == observed and digest(apk.read_bytes()) == report["apk"],
-            "Build or device changed during checks.")
-    run(*adb, "install", "-r", apk)
-    print(f"Installed on {args.serial}. Checking the installed build and records.", flush=True)
     try:
-        result = run(*adb, "shell", "cmd", "package", "compile", "-m", "speed", "-f", PACKAGE,
-                     stdout=subprocess.PIPE)
-        require(result.stdout.strip() == b"Success", "Speed compilation failed.")
-        require(installed_digest(adb) == report["apk"], "Installed APK differs from tested build.")
-        save(installs / (report["apk"] + ".json"), dict(current, apk=report["apk"]))
-    finally:
-        records()
+        before = records()
+    except SystemExit as error:
+        sys.exit(f"{error} Nothing was installed.")
+    require(remote_main() == main and snapshot() == current and load(path) == report
+            and digest(installed_apk(adb)) == observed and digest(apk.read_bytes()) == report["apk"],
+            "Build or device changed during checks.")
+
+    failures = []
+
+    def step(name, action):
+        try:
+            return action()
+        except (subprocess.CalledProcessError, SystemExit, OSError) as error:
+            failures.append(name + reason(error))
+
+    step("The install failed: ", lambda: run(*adb, "install", "-r", apk))
+    try:
+        now = digest(installed_apk(adb))
+    except (subprocess.CalledProcessError, SystemExit):
+        now = None
+    holds = {observed: "The phone still holds the old build.",
+             None: "Cannot tell which build the phone holds: it could not be read.",
+             report["apk"]: "The phone now holds the new build.",
+             }.get(now, "The phone holds another build, neither the old one nor the new one.")
+    if now == report["apk"]:
+        step("This build was not noted as the installed one: ",
+             lambda: save(installs / (report["apk"] + ".json"), dict(current, apk=report["apk"])))
+    elif failures:
+        sys.exit("\n".join([*failures, holds, NEVER_UNINSTALL]))
+    else:
+        failures.append("The installed build is not confirmed as the tested one.")
+    print(f"{holds} Compiling it for speed and checking the records.", flush=True)
+
+    def compiled():
+        told = run(*adb, "shell", "cmd", "package", "compile", "-m", "speed", "-f", PACKAGE,
+                   stdout=subprocess.PIPE).stdout.decode(errors="replace").strip()
+        # Android exits 0 for "Failure" too. Warnings come before the answer, and its longer forms name
+        # the package or give the status; it calls "skipped" a success itself.
+        require(re.fullmatch(r"(\[[\w.]+\] |Final Status: )?(success|performed|skipped)",
+                             told.split("\n")[-1].strip(), re.IGNORECASE), f"The phone said: {told or 'nothing'}")
+
+    step("The app was not compiled for speed. ", compiled)
+    after = step("", records)
+    if failures:
+        sys.exit("\n".join([*failures, holds, NEVER_UNINSTALL]))
+    print(f"Update complete. Records before the update: {before}. Records after the update: {after}.")
 
 
 def main():
@@ -313,7 +384,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except subprocess.CalledProcessError as error:
-        sys.exit(f"{error.cmd[0]} failed ({error.returncode}).")
-    except (OSError, ValueError) as error:
-        sys.exit(str(error))
+    except (subprocess.CalledProcessError, OSError, ValueError) as error:
+        sys.exit(reason(error))

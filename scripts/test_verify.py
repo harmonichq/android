@@ -47,19 +47,39 @@ echo '<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase name="o
 git rev-parse HEAD > mobile/build/outputs/apk/release/mobile-release.apk
 printf '%s' "${REBUILT:-}" >> mobile/build/outputs/apk/release/mobile-release.apk""")
         self.tool(self.home / "adb", """
-[ "$1" = "-s" ] && [ "$2" = "phone" ] || exit 10
-shift 2
+if [ "${ANDROID_SERIAL:-}" != "phone" ]; then
+  [ "$1" = "-s" ] && [ "$2" = "phone" ] || exit 10
+  shift 2
+fi
 case "$*" in
-  "shell pm path com.harmonichq.android") echo package:/data/base.apk ;;
+  "shell pm path com.harmonichq.android") [ ! -e "$HOME/gone" ] || exit 1; echo package:/data/base.apk ;;
   "exec-out cat /data/base.apk") cat "$HOME/installed" ;;
   install*) for apk in "$@"; do :; done
-            cp "$apk" "$HOME/installed"
             echo install >> "$HOME/actions"
-            echo Success ;;
+            case "${INSTALL:-}" in
+              refused) echo "adb: failed to install" >&2; exit 1 ;;
+              late) cp "$apk" "$HOME/installed"; exit 1 ;;
+              other) echo "a third build" > "$HOME/installed"; exit 1 ;;
+              gone) touch "$HOME/gone"; exit 1 ;;
+              nothing) echo Success ;;
+              *) cp "$apk" "$HOME/installed"; echo Success ;;
+            esac ;;
   "shell cmd package compile -m speed -f com.harmonichq.android")
-            echo compile >> "$HOME/actions"; echo Success ;;
+            echo compile >> "$HOME/actions"; printf '%b\\n' "${COMPILE-Success}" ;;
+  # What Android answers for a build that is not debuggable: ordinary output, and adb exits 0.
+  "exec-out run-as com.harmonichq.android "*) echo "run-as: package not debuggable: com.harmonichq.android" ;;
   *) echo "Unexpected adb $*" >&2; exit 9 ;;
 esac""")
+        signer = self.home / "sdk/build-tools/36.0.0/apksigner"
+        signer.parent.mkdir(parents=True)
+        self.tool(signer, """
+[ "$1 $2" = "verify --print-certs" ] || exit 9
+echo "WARNING: fixture JDK" >&2
+if grep -q "not signed" "$3"; then echo "DOES NOT VERIFY" >&2; exit 1; fi
+if grep -q "another key" "$3"; then key=b; else key=a; fi
+echo "Signer #1 certificate DN: CN=Fixture"
+echo "Signer #1 certificate SHA-256 digest: $(printf "%064d" 0 | tr 0 $key)" """)
+        self.env["ANDROID_HOME"] = str(self.home / "sdk")
         (scripts / "check-records.py").write_text("""
 import os
 from pathlib import Path
@@ -69,7 +89,7 @@ step = "post" if "install" in log.read_text().splitlines() else "pre"
 with log.open("a") as f:
     print(step, file=f)
 if os.environ.get("BLOCK") == step:
-    raise SystemExit(1)
+    raise SystemExit(int(os.environ.get("STATUS", 1)))
 """)
         self.installed = self.home / "installed"
         self.installed.write_bytes(b"unknown")
@@ -94,22 +114,32 @@ if os.environ.get("BLOCK") == step:
         self.head = self.git("rev-parse", "HEAD")
         self.env["PR_HEAD"] = self.head
 
-    def command(self, *args, ok=True):
+    def run_command(self, *args):
         cmd = ["scripts/full-suite.sh"] if args[0] == "full" else ["python3", "scripts/verify.py"]
-        result = subprocess.run(cmd + list(args[1:] if args[0] == "full" else args),
-                                cwd=self.repo, env=self.env, capture_output=True, text=True)
-        self.assertEqual(result.returncode == 0, ok, result.stdout + result.stderr)
+        return subprocess.run(cmd + list(args[1:] if args[0] == "full" else args),
+                              cwd=self.repo, env=self.env, capture_output=True, text=True)
+
+    def command(self, *args):
+        result = self.run_command(*args)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def refused(self, because, *args):
+        """The command fails, and says why: a refusal for another reason is not the one under test."""
+        result = self.run_command(*args)
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(because, result.stderr)
         return result.stdout + result.stderr
 
     def actions(self):
         return self.log.read_text() if self.log.exists() else ""
 
     def test_targeted_only_unlocks_reviewed_small_change(self):
-        self.command("merge", "42", self.head, "small", ok=False)
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "small")
         self.command("targeted", ":mobile:testDebugUnitTest", "--tests", "ExampleTest")
-        self.command("merge", "42", self.head, "risky", ok=False)
+        self.refused("Run the full suite on the reviewed commit.", "merge", "42", self.head, "risky")
         self.env["PR_HEAD"] = "0" * 40
-        self.command("merge", "42", self.head, "small", ok=False)
+        self.refused("Expected the reviewed head of an open PR to main.", "merge", "42", self.head, "small")
         self.assertNotIn("merge ", self.actions())
         self.env["PR_HEAD"] = self.head
         self.command("merge", "42", self.head, "small")
@@ -123,32 +153,32 @@ if os.environ.get("BLOCK") == step:
         self.assertNotIn("dummy", result)
         self.assertIn("-DRELEASE_STORE_PASSWORD=dummy", self.actions())
         del self.env["GITHUB_ACTIONS"]
-        self.command("merge", "42", self.head, "risky", ok=False)
+        self.refused("Run the full suite on the reviewed commit.", "merge", "42", self.head, "risky")
 
     def test_partial_runs_never_count_as_full(self):
-        self.command("targeted", "--docs", ok=False)
+        self.refused("Expected a Markdown-only change.", "targeted", "--docs")
         self.command("targeted", ":mobile:testDebugUnitTest")
-        self.command("targeted", ":mobile:assembleRelease", ok=False)
-        self.command("merge", "42", self.head, "small", ok=False)
-        self.command("full", "-x", "testDebugUnitTest", ok=False)
-        self.command("merge", "42", self.head, "risky", ok=False)
+        self.refused("Provide explicit module test or picture tasks.", "targeted", ":mobile:assembleRelease")
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "small")
+        self.refused("Unexpected arguments.", "full", "-x", "testDebugUnitTest")
+        self.refused("Run the full suite on the reviewed commit.", "merge", "42", self.head, "risky")
         self.assertNotIn("merge ", self.actions())
 
     def test_no_tests_and_mid_run_edit_cannot_certify_a_commit(self):
         self.env["NO_TESTS"] = "1"
-        self.command("targeted", ":mobile:testDebugUnitTest", ok=False)
+        self.refused("No tests ran for mobile.", "targeted", ":mobile:testDebugUnitTest")
         del self.env["NO_TESTS"]
         self.env["CHANGE"] = "1"
-        self.command("targeted", ":mobile:testDebugUnitTest", ok=False)
+        self.refused("Commit or remove changes first.", "targeted", ":mobile:testDebugUnitTest")
         self.git("restore", "mobile/code")
-        self.command("merge", "42", self.head, "small", ok=False)
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "small")
         self.assertNotIn("merge ", self.actions())
 
     def test_failed_full_run_blocks_previous_targeted_result(self):
         self.command("targeted", ":mobile:testDebugUnitTest")
         self.env["FAIL"] = "1"
-        self.command("full", ok=False)
-        self.command("merge", "42", self.head, "small", ok=False)
+        self.refused("Checks failed", "full")
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "small")
         self.assertNotIn("merge ", self.actions())
 
     def test_docs_only_diff(self):
@@ -164,15 +194,15 @@ if os.environ.get("BLOCK") == step:
         self.command("full")
         self.command("merge", "42", self.head, "risky")
         self.env["FAIL"] = "1"
-        self.command("full", ok=False)
-        self.command("merge", "42", self.head, "risky", ok=False)
+        self.refused("Checks failed", "full")
+        self.refused("Run the full suite on the reviewed commit.", "merge", "42", self.head, "risky")
         self.assertEqual(self.actions().count("pr merge "), 1)
 
     def test_local_inputs_and_dirty_tree(self):
         self.command("full")
         change = self.repo / "mobile/code"
         change.write_text("changed")
-        self.command("merge", "42", self.head, "risky", ok=False)
+        self.refused("Commit or remove changes first.", "merge", "42", self.head, "risky")
         self.git("restore", "mobile/code")
         for path in [self.repo / "local.properties", self.repo / "harmonic-g7/g7-keys.txt",
                      self.home / ".gradle/gradle.properties"]:
@@ -180,7 +210,7 @@ if os.environ.get("BLOCK") == step:
                 path.parent.mkdir(exist_ok=True)
                 previous = path.read_bytes() if path.exists() else None
                 path.write_text("fixture=private")
-                self.command("merge", "42", self.head, "risky", ok=False)
+                self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "risky")
                 if previous is None:
                     path.unlink()
                 else:
@@ -196,8 +226,18 @@ if os.environ.get("BLOCK") == step:
     def publish(self):
         self.git("push", "origin", "HEAD:main")
 
-    def install(self, *args, ok=True):
-        return self.command("install", "phone", "--approved", self.approval, *args, ok=ok)
+    def install(self, *args):
+        return self.command("install", "phone", "--approved", self.approval, *args)
+
+    def install_refused(self, because, *args):
+        return self.refused(because, "install", "phone", "--approved", self.approval, *args)
+
+    def ready(self):
+        """A tested build on main, and its approval value."""
+        self.keys()
+        self.command("full")
+        self.publish()
+        self.preview()
 
     def preview(self):
         output = self.command("install", "phone")
@@ -219,7 +259,7 @@ if os.environ.get("BLOCK") == step:
         self.commit("squash")
         self.publish()
         self.preview()
-        self.install(ok=False)  # unknown phone build
+        self.install_refused("Reconcile installed APK")  # unknown phone build
         self.assertNotIn("install", self.actions())
         result = self.install(*self.resolution())
         self.assertIn(tested[:8], result)
@@ -232,7 +272,7 @@ if os.environ.get("BLOCK") == step:
         (other / "mobile/code").write_text("next")
         self.commit("combined change")
         self.publish()
-        self.install(ok=False)
+        self.install_refused("Run the full suite on this tree with these inputs.")
         self.command("full")
         self.preview()
         self.install()  # known previous squash, same Android version
@@ -247,8 +287,7 @@ if os.environ.get("BLOCK") == step:
         self.command("full")  # same fixture APK, so the approval value still matches
         for args in ((), ("--approved", self.approval, *self.resolution())):
             with self.subTest(args=args):
-                refusal = self.command("install", "phone", *args, ok=False)
-                self.assertIn("This build has no sensor keys", refusal)
+                refusal = self.refused("This build has no sensor keys", "install", "phone", *args)
                 self.assertNotIn("--approved", refusal)
         self.assertNotIn("install", self.actions())
         self.keys()
@@ -262,12 +301,12 @@ if os.environ.get("BLOCK") == step:
         self.command("full")
         self.publish()
         self.preview()
-        self.command("install", "phone", "--approved", "0" * 40, *self.resolution(), ok=False)
-        self.install("--resolve", "1" * 64, ok=False)
+        self.refused("Device or build differs from approval.", "install", "phone", "--approved", "0" * 40, *self.resolution())
+        self.install_refused("Installed build changed. Reconcile again with Connor.", "--resolve", "1" * 64)
         cache = self.repo / ".git/verification/apks"
         apk, = cache.glob("*.apk")
         apk.write_bytes(b"different")
-        self.install(*self.resolution(), ok=False)
+        self.install_refused("Tested APK changed. Run full suite.", *self.resolution())
         self.assertNotIn("install", self.actions())
 
     def test_approval_pins_candidate_bytes_and_device(self):
@@ -276,12 +315,12 @@ if os.environ.get("BLOCK") == step:
         self.publish()
         self.preview()
         self.assertNotIn("install", self.actions())
-        self.install(ok=False)
-        self.command("install", "other", "--approved", self.approval, *self.resolution(), ok=False)
+        self.install_refused("Reconcile installed APK")
+        self.refused("Device or build differs from approval.", "install", "other", "--approved", self.approval, *self.resolution())
         (self.repo / "local.properties").write_text("new=inputs")
         self.env["REBUILT"] = "yes"
         self.command("full")
-        self.install(*self.resolution(), ok=False)
+        self.install_refused("Device or build differs from approval.", *self.resolution())
         self.assertNotIn("install", self.actions())
 
     def test_divergent_installed_build_needs_explicit_resolution(self):
@@ -294,23 +333,115 @@ if os.environ.get("BLOCK") == step:
         self.publish()
         self.command("full")
         self.preview()
-        self.install(ok=False)
+        self.install_refused("Reconcile installed APK")
         self.assertNotIn("install", self.actions())
         self.install(*self.resolution())
         self.assertEqual(self.installed.read_text().strip(), self.head)
 
     def test_record_checks_distinguish_pre_and_post_failure(self):
-        self.keys()
-        self.command("full")
-        self.publish()
-        self.preview()
+        self.ready()
         self.env["BLOCK"] = "pre"
-        self.install(*self.resolution(), ok=False)
+        for status, because in (("1", "The records check found a new gap."), ("2", "The records check could not be made.")):
+            self.env["STATUS"] = status
+            refusal = self.install_refused(because, *self.resolution())
+            self.assertIn("Nothing was installed.", refusal)
         self.assertNotIn("install", self.actions())
         self.env["BLOCK"] = "post"
-        failure = self.install(*self.resolution(), ok=False)
-        self.assertIn("installed", failure.lower())
+        for status, because in (("1", "The records check found a new gap."), ("2", "The records check could not be made.")):
+            self.log.unlink(missing_ok=True)  # the fake check tells before from after by it
+            self.log.touch()
+            self.env["STATUS"] = status
+            self.assertIn("The phone now holds the new build.", self.install_refused(because, *self.resolution()))
         self.assertEqual(self.installed.read_text().strip(), self.head)
+
+    def test_a_build_whose_records_cannot_be_read_goes_on_and_says_so(self):
+        # The real check, and a phone that answers as Android does for a release build.
+        shutil.copy(Path(__file__).with_name("check-records.py"), self.repo / "scripts")
+        self.commit("the real check")
+        self.ready()
+        result = self.install(*self.resolution())
+        self.assertEqual(self.installed.read_text().strip(), self.head)
+        self.assertIn("Records before the update: NOT CHECKED.", result)
+        self.assertIn("Records after the update: NOT CHECKED.", result)
+        self.assertNotIn("DatabaseError", result)
+
+    def test_a_whole_install_says_the_records_were_checked(self):
+        self.ready()
+        result = self.install(*self.resolution())
+        self.assertIn("Records before the update: checked. Records after the update: checked.", result)
+
+    def test_a_failed_install_says_what_the_phone_holds(self):
+        self.ready()
+        for how, holds in (("refused", "The phone still holds the old build."),
+                           ("gone", "Cannot tell which build the phone holds"),
+                           ("other", "The phone holds another build, neither the old one nor the new one.")):
+            with self.subTest(how=how):
+                self.installed.write_bytes(b"unknown")
+                self.env["INSTALL"] = how
+                failure = self.install_refused(holds, *self.resolution())
+                self.assertIn("The install failed: adb failed (1).", failure)
+                self.assertIn("Never uninstall the app", failure)
+                self.assertNotIn("compile", self.actions())
+                (self.home / "gone").unlink(missing_ok=True)
+
+    def test_a_failed_install_that_reached_the_phone_is_still_checked(self):
+        self.ready()
+        self.env["INSTALL"] = "late"
+        failure = self.install_refused("The phone now holds the new build.", *self.resolution())
+        self.assertIn("The install failed: adb failed (1).", failure)
+        self.assertIn("install\ncompile\npost\n", self.actions())
+        del self.env["INSTALL"]
+        self.install()  # the same command again
+
+    def test_an_install_that_changed_nothing_is_not_a_success(self):
+        self.ready()
+        self.env["INSTALL"] = "nothing"
+        self.install_refused("The phone still holds the old build.", *self.resolution())
+
+    def test_every_step_that_fails_after_the_install_is_reported(self):
+        self.ready()
+        self.env.update(COMPILE="Failure", BLOCK="post")
+        failure = self.install_refused("The phone now holds the new build.", *self.resolution())
+        self.assertIn("The app was not compiled for speed. The phone said: Failure", failure)
+        self.assertIn("The records check found a new gap.", failure)
+
+    def test_what_the_phone_may_say_when_it_compiled_the_app(self):
+        self.ready()
+        resolution = self.resolution()
+        for said in ("Success", "success", "Warning: a flag is deprecated.\\nSuccess", "[com.harmonichq.android] Success",
+                     "Final Status: PERFORMED", "Final Status: SKIPPED"):
+            with self.subTest(said=said):
+                self.env["COMPILE"] = said
+                self.install(*resolution)
+                resolution = ()  # the build is known from here on
+        for said in ("Failure", "", "Success\\nFailure", "Unsuccessful", "No success", "Final Status: FAILED", "Final Status: CANCELLED"):
+            with self.subTest(said=said):
+                self.env["COMPILE"] = said
+                self.install_refused("The app was not compiled for speed.")
+
+    def test_another_signing_key_is_refused_before_connor_is_asked(self):
+        self.ready()
+        self.installed.write_bytes(b"signed with another key")
+        for args in ((), ("--approved", self.approval, *self.resolution())):
+            with self.subTest(args=args):
+                refusal = self.refused("The build on the phone is signed with another key", "install", "phone", *args)
+                self.assertIn("Never uninstall the app", refusal)
+                self.assertNotIn("add --approved", refusal)
+        self.installed.write_bytes(b"not signed")
+        self.refused("Cannot read the signing key of the build on the phone.", "install", "phone")
+        self.assertNotIn("install", self.actions())
+
+    def test_the_preview_needs_the_phone_and_the_sdk(self):
+        self.ready()
+        (self.home / "gone").touch()
+        refusal = self.refused("adb failed (1).", "install", "phone")
+        self.assertNotIn("add --approved", refusal)
+        (self.home / "gone").unlink()
+        del self.env["ANDROID_HOME"]
+        self.refused("Cannot compare signing keys", "install", "phone")
+        (self.repo / "local.properties").write_text(f"sdk.dir={self.home}/sdk\n")
+        self.command("full")
+        self.preview()
 
 
 if __name__ == "__main__":
