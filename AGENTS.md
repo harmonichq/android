@@ -17,6 +17,7 @@ This document summarizes the structure, design, and common workflows inside the 
 - Global Gradle config in `build.gradle` defines versions (`controlx2_version`, `pumpx2_version`, `compose_version`, `kotlin_version`, etc.) and optionally switches PumpX2 dependencies between Maven Central/JitPack vs. locally published artifacts via the `use_local_pumpx2` property.
 - `mobile/build.gradle` applies the Compose and `hu.supercluster.paperwork` plugins, depends on ControlX2's library modules and the `harmonic-*` modules, and includes Play Services Wearable, Room and Compose.
 - Signing defaults to the provided debug keystore unless overridden with `RELEASE_*` system properties.
+- **On Connor's Mac every build is signed with one key**, the Mac's Android debug key (`~/.android/debug.keystore`), which is the key the app on his phone has. `~/.gradle/gradle.properties` there sets the four `systemProp.RELEASE_*` lines for it, so a release build installs over a debug one and the other way round. Android refuses an update signed with another key, and the only way past that is an uninstall, which wipes the pump pairing, the sensor and the history: never uninstall the app to get a build on. `scripts/verify.py` counts that file among a full pass's inputs.
 - To work on PumpX2 protocol messages you often need the PumpX2 repo checked out locally; follow the README’s instructions if you need to publish new jars/aar into `~/.m2` and flip `use_local_pumpx2`.
 
 ## Running & testing
