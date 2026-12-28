@@ -62,9 +62,9 @@ glucose reading. It is only shown: nothing that sizes or sends a dose uses it.
 - **The curve** is Harmonic's own, fitted to the pump's On board on the first half of Connor's history. It runs 300 minutes and is slower than the forecast's.
   On the second half the two together were 0.05 U off the pump at the median and 0.19 U at the 90th percentile.
 - **They add up to the pump's figure** as Now writes them: bolus is Harmonic's, and basal is the rest. While the pump shows 0.00, basal is
-  Harmonic's own, and can be further under zero than bolus is over it.
+  Harmonic's own, but at least as far under zero as bolus is over it.
 - **A last bolus the pump has reported** and the two do not count yet joins bolus in full.
-- **Not known:** the pump has given no figure, the two were worked out over 10 minutes ago, or they are over 0.50 U from the pump's
+- **Not known:** the pump has given no figure, the two were worked out over 10 minutes ago or are dated ahead of the phone's clock, or they are over 0.50 U from the pump's
   figure (`NowModel.insulin`). Now then shows the pump's one figure.
 
 ## The inputs

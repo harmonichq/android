@@ -258,11 +258,14 @@ object ForecastSuggestion {
     internal fun acting(bolus: Bolus, now: Instant) = bolus.units * shareStillToAct(minutes(bolus.time, now))
 
     /** The share of a bolus still to act this many [minutes] after it was given. */
-    fun shareStillToAct(minutes: Double): Double {
-        val next = CURVE.indexOfFirst { it.first > minutes }
+    fun shareStillToAct(minutes: Double): Double = shareAt(CURVE, minutes)
+
+    /** The share an insulin [curve], of minutes and shares, gives this many [minutes] on, with straight lines between; none past its end. */
+    internal fun shareAt(curve: List<Pair<Double, Double>>, minutes: Double): Double {
+        val next = curve.indexOfFirst { it.first > minutes }
         if (next == -1) return 0.0
-        val (startMinute, startShare) = CURVE[next - 1]
-        val (endMinute, endShare) = CURVE[next]
+        val (startMinute, startShare) = curve[next - 1]
+        val (endMinute, endShare) = curve[next]
         return startShare + (endShare - startShare) * (minutes - startMinute) / (endMinute - startMinute)
     }
 

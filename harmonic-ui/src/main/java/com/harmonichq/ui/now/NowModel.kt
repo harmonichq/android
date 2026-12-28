@@ -174,12 +174,13 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
 
     /**
      * That figure told apart as bolus and basal (#388), which add up to it as they are written. The pump never shows less than
-     * 0, so while it shows that, basal is Harmonic's own and can be further under zero than bolus is over it. Null, not known,
-     * without the pump's figure, with Harmonic's over 10 minutes old, or with the two further from the pump than [APART_AT_MOST].
+     * 0, so while it shows that, basal is Harmonic's own, but at least as far under zero as bolus is over it. Null, not known,
+     * without the pump's figure, with Harmonic's over 10 minutes old or dated ahead of the clock, or with the two further from
+     * the pump than [APART_AT_MOST].
      */
     val insulin: Insulin? = run {
         val figure = pump.onBoard ?: return@run null
-        val told = state.insulinOnBoard?.takeIf { state.nowMs - it.atMs <= OLD_AFTER_MS } ?: return@run null
+        val told = state.insulinOnBoard?.takeIf { state.nowMs - it.atMs in -FUTURE_SLACK_MS..OLD_AFTER_MS } ?: return@run null
         val given = told.bolus + (pump.lastBolus?.takeIf { late(it, told) }?.let { it.milliunits / 1000.0 } ?: 0.0)
         if (abs(maxOf(0.0, given + told.basal) - figure) > APART_AT_MOST + 1e-9) return@run null
         val pumps = inHundredths(figure)
@@ -229,9 +230,9 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         const val LOW_UNDER = 70
         /** Harmonic's bolus and basal further than this from the pump's On board, in units, are not shown. */
         private const val APART_AT_MOST = 0.5
-        /** The pump's status and its history can date one bolus this far apart. */
+        /** A last bolus that ended no later than this after the newest one counted is taken for that one. */
         private const val SAME_BOLUS_MS = 60_000L
-        /** A reading stamped a little ahead of the phone's clock still counts. */
+        /** A reading, or what was worked out, stamped a little ahead of the phone's clock still counts. */
         private const val FUTURE_SLACK_MS = 60_000L
 
         fun rangeOf(r: GlucoseReading): Level {

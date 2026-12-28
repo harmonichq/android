@@ -319,8 +319,8 @@ object HarmonicSuggestions {
     /**
      * A fetch of the pump's history has stored what it brought. The pump can write that it rejected a
      * reading after an answer was worked out from it: the reading is then worked out again, whether or
-     * not it led to a suggestion, so the row and the chart do not keep it. Otherwise carbs on board are:
-     * it can have brought a bolus's carbs.
+     * not it led to a suggestion, so the row and the chart do not keep it. Otherwise carbs and insulin
+     * on board are: it can have brought a bolus and its carbs.
      */
     fun historyStored() {
         scope?.launch {

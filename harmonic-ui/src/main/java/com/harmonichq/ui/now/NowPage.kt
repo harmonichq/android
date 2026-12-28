@@ -634,7 +634,8 @@ private fun OnBoard(model: NowModel) {
         val insulin = model.insulin
         if (insulin == null) Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.onBoard, "U")
         else {
-            Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, NowModel.hundredths(insulin.bolus), "bolus")
+            // Its word is long: a row too wide for the block draws past it, whole.
+            Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, NowModel.hundredths(insulin.bolus), "bolus", Modifier.wrapContentWidth(Alignment.Start, unbounded = true))
             HeldBasal(insulin.basal)
         }
         Held(HarmonicIcons.Carbs, "Carbs", HarmonicColors.Meal, model.carbsOnBoard?.toString(), "g")
@@ -643,11 +644,10 @@ private fun OnBoard(model: NowModel) {
 
 /** One line of On board: its mark, read out as [name], and its figure; a dash while that is not known. */
 @Composable
-private fun Held(mark: ImageVector, name: String, tint: Color, value: String?, unit: String) {
+private fun Held(mark: ImageVector, name: String, tint: Color, value: String?, unit: String, figure: Modifier = Modifier) {
     Row(Modifier.height(28.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(mark, contentDescription = name, tint = tint, modifier = Modifier.size(16.dp))
-        // A figure too wide for the block draws past it, whole.
-        if (value != null) Amount(value, unit, 20, 13, Modifier.wrapContentWidth(Alignment.Start, unbounded = true), gap = 20) else Amount("–", "", 20, 13, color = HarmonicColors.Meta)
+        if (value != null) Amount(value, unit, 20, 13, figure, gap = 20) else Amount("–", "", 20, 13, color = HarmonicColors.Meta)
     }
 }
 

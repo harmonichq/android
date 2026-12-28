@@ -343,6 +343,9 @@ class NowPageTest {
         assertInsulin(link, connected(2.95), null, "2.95 U")
         assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = 10), "3.37 bolus", "\u22120.42 basal")
         assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = 11), "2.95 U")
+        // Dated ahead of the phone's clock, which has been set back since: how old it is cannot be said.
+        assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = -1), "3.37 bolus", "\u22120.42 basal")
+        assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = -2), "2.95 U")
         assertInsulin(link, connected(3.45), split(3.37, -0.42), "3.37 bolus", "+0.08 basal")
         assertInsulin(link, connected(3.46), split(3.37, -0.42), "3.46 U")
         assertInsulin(link, connected(2.44), split(3.37, -0.42), "2.44 U")

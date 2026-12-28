@@ -2,6 +2,7 @@ package com.harmonichq.suggestions
 
 import com.harmonichq.suggestions.ForecastSuggestion.basalAgainstProfile
 import com.harmonichq.suggestions.ForecastSuggestion.minutes
+import com.harmonichq.suggestions.ForecastSuggestion.shareAt
 import java.time.Duration
 
 /**
@@ -18,21 +19,12 @@ internal object InsulinOnBoard {
         val given = inputs.boluses.filter { it.time <= inputs.now }
         val basal = (0 until SLICES).sumOf { n ->
             val to = inputs.now - SLICE.multipliedBy(n.toLong())
-            basalAgainstProfile(inputs, to - SLICE, to) * shareOnBoard((n + 0.5) * SLICE.toMinutes())
+            basalAgainstProfile(inputs, to - SLICE, to) * shareAt(CURVE, (n + 0.5) * SLICE.toMinutes())
         }
-        return InsulinLeft(given.sumOf { it.units * shareOnBoard(minutes(it.time, inputs.now)) }, basal, inputs.now, given.maxByOrNull { it.time })
+        return InsulinLeft(given.sumOf { it.units * shareAt(CURVE, minutes(it.time, inputs.now)) }, basal, inputs.now, given.maxByOrNull { it.time })
     }
 
-    /** The share of insulin still on board this many [minutes] after it was delivered. */
-    private fun shareOnBoard(minutes: Double): Double {
-        val next = CURVE.indexOfFirst { it.first > minutes }
-        if (next == -1) return 0.0
-        val (startMinute, startShare) = CURVE[next - 1]
-        val (endMinute, endShare) = CURVE[next]
-        return startShare + (endShare - startShare) * (minutes - startMinute) / (endMinute - startMinute)
-    }
-
-    /** Minutes since delivery, and the share still on board, with straight lines between. */
+    /** Minutes since delivery, and the share still on board. */
     private val CURVE = listOf(
         0.0 to 1.0, 20.0 to 0.984, 40.0 to 0.896, 60.0 to 0.768, 80.0 to 0.623, 100.0 to 0.473, 120.0 to 0.35, 140.0 to 0.239,
         160.0 to 0.168, 180.0 to 0.113, 200.0 to 0.067, 220.0 to 0.03, 240.0 to 0.017, 260.0 to 0.006, 300.0 to 0.0,
