@@ -213,13 +213,19 @@ def merge(args, store):
     run("gh", "pr", "merge", *pr, "--squash", "--match-head-commit", args.sha)
 
 
-def installed_apk(adb):
+def installed_path(adb):
     location = run(*adb, "shell", "pm", "path", PACKAGE, stdout=subprocess.PIPE).stdout.decode().strip()
     require(re.fullmatch(r"package:/[a-zA-Z0-9_./=~+-]+\.apk", location),
             "Cannot identify a single installed APK.")
-    data = run(*adb, "exec-out", "cat", location.removeprefix("package:"), stdout=subprocess.PIPE).stdout
-    require(data, "Could not read the installed APK.")
-    return data
+    return location.removeprefix("package:")
+
+
+def installed_digest(adb):
+    # Worked out on the phone: `adb exec-out` ends a read that was cut short as if it were whole.
+    told = run(*adb, "shell", "sha256sum", installed_path(adb), stdout=subprocess.PIPE).stdout.decode(errors="replace")
+    found = re.match(r"([0-9a-f]{64})\s", told)
+    require(found, "Could not read the installed APK.")
+    return found[1]
 
 
 def require_same_key(installed, candidate):
@@ -265,8 +271,9 @@ def install(args, store):
     require(args.approved in (None, approval), "Device or build differs from approval. Preview again.")
 
     adb = ["adb", "-s", args.serial]
-    installed = installed_apk(adb)
-    observed = digest(installed)
+    observed = installed_digest(adb)
+    installed = run(*adb, "exec-out", "cat", installed_path(adb), stdout=subprocess.PIPE).stdout
+    require(digest(installed) == observed, "Could not read the installed APK whole.")
     require_same_key(installed, candidate)
     print(f"Build from {report['commit']} for main {main} on {args.serial}. APK SHA-256 {report['apk']}.", flush=True)
     if args.approved is None:
@@ -295,10 +302,13 @@ def install(args, store):
     except SystemExit as error:
         sys.exit(f"{error} Nothing was installed.")
     require(remote_main() == main and snapshot() == current and load(path) == report
-            and digest(installed_apk(adb)) == observed and digest(apk.read_bytes()) == report["apk"],
+            and installed_digest(adb) == observed and digest(apk.read_bytes()) == report["apk"],
             "Build or device changed during checks.")
 
     failures = []
+
+    def ending(after):
+        return f"Records before the update: {before}. Records after the update: {after}."
 
     def step(name, action):
         try:
@@ -308,8 +318,8 @@ def install(args, store):
 
     step("The install failed: ", lambda: run(*adb, "install", "-r", apk))
     try:
-        now = digest(installed_apk(adb))
-    except (subprocess.CalledProcessError, SystemExit):
+        now = installed_digest(adb)
+    except (subprocess.CalledProcessError, SystemExit, OSError):
         now = None
     holds = {observed: "The phone still holds the old build.",
              None: "Cannot tell which build the phone holds: it could not be read.",
@@ -319,7 +329,7 @@ def install(args, store):
         step("This build was not noted as the installed one: ",
              lambda: save(installs / (report["apk"] + ".json"), dict(current, apk=report["apk"])))
     elif failures:
-        sys.exit("\n".join([*failures, holds, NEVER_UNINSTALL]))
+        sys.exit("\n".join([*failures, holds, ending("NOT CHECKED"), NEVER_UNINSTALL]))
     else:
         failures.append("The installed build is not confirmed as the tested one.")
     print(f"{holds} Compiling it for speed and checking the records.", flush=True)
@@ -332,11 +342,11 @@ def install(args, store):
         require(re.fullmatch(r"(\[[\w.]+\] |Final Status: )?(success|performed|skipped)",
                              told.split("\n")[-1].strip(), re.IGNORECASE), f"The phone said: {told or 'nothing'}")
 
-    step("The app was not compiled for speed. ", compiled)
+    step("The speed compilation is not confirmed. ", compiled)
     after = step("", records)
     if failures:
-        sys.exit("\n".join([*failures, holds, NEVER_UNINSTALL]))
-    print(f"Update complete. Records before the update: {before}. Records after the update: {after}.")
+        sys.exit("\n".join([*failures, holds, ending(after or "the check failed"), NEVER_UNINSTALL]))
+    print(f"Update complete. {ending(after)}")
 
 
 def main():

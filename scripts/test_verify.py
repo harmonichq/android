@@ -53,12 +53,16 @@ if [ "${ANDROID_SERIAL:-}" != "phone" ]; then
 fi
 case "$*" in
   "shell pm path com.harmonichq.android") [ ! -e "$HOME/gone" ] || exit 1; echo package:/data/base.apk ;;
-  "exec-out cat /data/base.apk") cat "$HOME/installed" ;;
+  "shell sha256sum /data/base.apk") shasum -a 256 < "$HOME/installed" | sed "s|-|/data/base.apk|" ;;
+  # A read that is cut short is no error to `adb exec-out`.
+  "exec-out cat /data/base.apk") if [ -e "$HOME/cut" ]; then head -c 5 "$HOME/installed"; else cat "$HOME/installed"; fi ;;
   install*) for apk in "$@"; do :; done
             echo install >> "$HOME/actions"
             case "${INSTALL:-}" in
               refused) echo "adb: failed to install" >&2; exit 1 ;;
               late) cp "$apk" "$HOME/installed"; exit 1 ;;
+              late-and-cut) cp "$apk" "$HOME/installed"; touch "$HOME/cut"; exit 1 ;;
+              late-and-no-adb) cp "$apk" "$HOME/installed"; rm "$HOME/adb"; exit 1 ;;
               other) echo "a third build" > "$HOME/installed"; exit 1 ;;
               gone) touch "$HOME/gone"; exit 1 ;;
               nothing) echo Success ;;
@@ -79,6 +83,9 @@ if grep -q "not signed" "$3"; then echo "DOES NOT VERIFY" >&2; exit 1; fi
 if grep -q "another key" "$3"; then key=b; else key=a; fi
 echo "Signer #1 certificate DN: CN=Fixture"
 echo "Signer #1 certificate SHA-256 digest: $(printf "%064d" 0 | tr 0 $key)" """)
+        older = self.home / "sdk/build-tools/9.0.0/apksigner"
+        older.parent.mkdir()
+        self.tool(older, "exit 9")
         self.env["ANDROID_HOME"] = str(self.home / "sdk")
         (scripts / "check-records.py").write_text("""
 import os
@@ -247,7 +254,8 @@ if os.environ.get("BLOCK") == step:
     def resolution(self):
         return ("--resolve", hashlib.sha256(self.installed.read_bytes()).hexdigest())
 
-    def test_identical_squash_in_second_worktree_uses_exact_apk(self):
+    def squash_in_second_worktree(self):
+        """A tested commit merged as a squash, so main's commit is another with the same tree."""
         self.keys()
         self.command("full")
         tested = self.head
@@ -259,6 +267,10 @@ if os.environ.get("BLOCK") == step:
         self.commit("squash")
         self.publish()
         self.preview()
+        return tested
+
+    def test_identical_squash_in_second_worktree_uses_exact_apk(self):
+        tested = self.squash_in_second_worktree()
         self.install_refused("Reconcile installed APK")  # unknown phone build
         self.assertNotIn("install", self.actions())
         result = self.install(*self.resolution())
@@ -269,7 +281,7 @@ if os.environ.get("BLOCK") == step:
         self.assertIn("pre\ninstall\n", self.actions())
         self.assertIn("compile", self.actions())
         self.assertIn("post", self.actions())
-        (other / "mobile/code").write_text("next")
+        (self.repo / "mobile/code").write_text("next")
         self.commit("combined change")
         self.publish()
         self.install_refused("Run the full suite on this tree with these inputs.")
@@ -364,6 +376,9 @@ if os.environ.get("BLOCK") == step:
         self.assertIn("Records before the update: NOT CHECKED.", result)
         self.assertIn("Records after the update: NOT CHECKED.", result)
         self.assertNotIn("DatabaseError", result)
+        self.env["COMPILE"] = "Failure"
+        failure = self.install_refused("The speed compilation is not confirmed.")
+        self.assertIn("Records before the update: NOT CHECKED. Records after the update: NOT CHECKED.", failure)
 
     def test_a_whole_install_says_the_records_were_checked(self):
         self.ready()
@@ -381,6 +396,7 @@ if os.environ.get("BLOCK") == step:
                 failure = self.install_refused(holds, *self.resolution())
                 self.assertIn("The install failed: adb failed (1).", failure)
                 self.assertIn("Never uninstall the app", failure)
+                self.assertIn("Records before the update: checked. Records after the update: NOT CHECKED.", failure)
                 self.assertNotIn("compile", self.actions())
                 (self.home / "gone").unlink(missing_ok=True)
 
@@ -393,6 +409,32 @@ if os.environ.get("BLOCK") == step:
         del self.env["INSTALL"]
         self.install()  # the same command again
 
+    def test_a_read_that_is_cut_short_is_not_another_build(self):
+        self.ready()
+        resolution = self.resolution()
+        self.env["INSTALL"] = "late-and-cut"
+        failure = self.install_refused("The phone now holds the new build.", *resolution)
+        self.assertNotIn("another build", failure)
+        self.refused("Could not read the installed APK whole.", "install", "phone")
+
+    def test_a_failed_install_is_told_when_adb_is_gone_too(self):
+        self.ready()
+        self.env["INSTALL"] = "late-and-no-adb"
+        failure = self.install_refused("Cannot tell which build the phone holds", *self.resolution())
+        self.assertIn("The install failed: adb failed (1).", failure)
+
+    def test_a_build_on_the_phone_is_known_though_a_later_step_failed(self):
+        self.squash_in_second_worktree()
+        self.env["COMPILE"] = "Failure"
+        self.install_refused("The speed compilation is not confirmed.", *self.resolution())
+        del self.env["COMPILE"]
+        (self.repo / "mobile/code").write_text("next")
+        self.commit("combined change")
+        self.publish()
+        self.command("full")
+        self.preview()
+        self.install()
+
     def test_an_install_that_changed_nothing_is_not_a_success(self):
         self.ready()
         self.env["INSTALL"] = "nothing"
@@ -402,8 +444,9 @@ if os.environ.get("BLOCK") == step:
         self.ready()
         self.env.update(COMPILE="Failure", BLOCK="post")
         failure = self.install_refused("The phone now holds the new build.", *self.resolution())
-        self.assertIn("The app was not compiled for speed. The phone said: Failure", failure)
+        self.assertIn("The speed compilation is not confirmed. The phone said: Failure", failure)
         self.assertIn("The records check found a new gap.", failure)
+        self.assertIn("Records before the update: checked. Records after the update: the check failed.", failure)
 
     def test_what_the_phone_may_say_when_it_compiled_the_app(self):
         self.ready()
@@ -417,7 +460,7 @@ if os.environ.get("BLOCK") == step:
         for said in ("Failure", "", "Success\\nFailure", "Unsuccessful", "No success", "Final Status: FAILED", "Final Status: CANCELLED"):
             with self.subTest(said=said):
                 self.env["COMPILE"] = said
-                self.install_refused("The app was not compiled for speed.")
+                self.install_refused("The speed compilation is not confirmed.")
 
     def test_another_signing_key_is_refused_before_connor_is_asked(self):
         self.ready()
