@@ -9,7 +9,8 @@ Harmonic's store, field by field where a reader needs the field, and prints one 
 how many there are, how many reached their readers, and what is new since the last run. It writes
 nothing to the phone or to a record. With more than one phone connected, set ANDROID_SERIAL.
 
-Exit status: 0, only gaps that have an issue (KNOWN); 1, a new gap; 2, the check could not be made.
+Exit status: 0, only gaps that have an issue (KNOWN); 1, a new gap; 2, the check could not be made;
+3, the app on the phone is not a debug build, and Android lets nobody read such an app's files.
 When an issue is fixed, take its line out of KNOWN in the same pull request: from then on that gap fails.
 If the fix leaves the records as they are, or only mends new ones (328 and 330 can be), change or
 take out the comparison too.
@@ -63,6 +64,10 @@ STUCK_MS = 30 * 60 * 1000
 
 class CannotCheck(Exception):
     pass
+
+
+class NotReadable(CannotCheck):
+    """The app on the phone is not a debug build."""
 
 
 # One comparison: `total` records, and by key those that did not reach their reader. `waiting` are
@@ -444,17 +449,25 @@ def adb(*args):
 
 def fetch(folder):
     """Copies what the check reads off the phone, without writing there."""
+    def read(*command):
+        out = adb("exec-out", "run-as", APP, *command)
+        # `adb exec-out` passes a refusal on as output, with exit status 0.
+        if out.startswith(b"run-as: "):
+            refusal = out.decode(errors="replace").strip()
+            raise (NotReadable if "package not debuggable" in refusal else CannotCheck)(refusal)
+        return out
+
     def names(directory):
-        return set(adb("exec-out", "run-as", APP, "ls", directory).decode().split())
+        return set(read("ls", directory).decode().split())
 
     def size_and_time(name):
-        return adb("exec-out", "run-as", APP, "stat", "-c", "%s %y", name)
+        return read("stat", "-c", "%s %y", name)
 
     def get(name):
         path = os.path.join(folder, name)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
-            f.write(adb("exec-out", "run-as", APP, "cat", name))
+            f.write(read("cat", name))
 
     # In this order, a sync or a bolus during the copy leaves records that look late, and none that look lost.
     folders = names("files")
@@ -504,6 +517,10 @@ def main(argv=None):
         with tempfile.TemporaryDirectory(prefix="harmonic-check-") as folder:
             fetch(folder)
             return run(folder, args.last_run)
+    except NotReadable as e:
+        print("NOT CHECKED: the app on the phone is not a debug build, and Android lets nobody read such an app's files."
+              f" This says nothing about the records themselves. ({e})", file=sys.stderr)
+        return 3
     except (CannotCheck, OSError, sqlite3.Error, ValueError, LookupError, ET.ParseError, struct.error) as e:
         print(f"NOT CHECKED: {type(e).__name__}: {e}", file=sys.stderr)
         return 2
