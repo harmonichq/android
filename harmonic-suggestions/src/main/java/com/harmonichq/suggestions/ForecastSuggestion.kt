@@ -234,13 +234,15 @@ object ForecastSuggestion {
     /** The units delivered after [from] up to [to], less the profile's basal over the same time. */
     private fun insulin(inputs: SuggestionInputs, from: Instant, to: Instant): Double {
         val boluses = inputs.boluses.filter { it.time > from && it.time <= to }.sumOf { it.units }
-        val basal = inputs.basal.sumOf { d ->
-            val start = minutes(from, d.start)
-            val overlap = min(start + d.minutes, minutes(from, to)) - max(start, 0.0)
-            if (overlap <= 0) return@sumOf 0.0
-            (d.unitsPerHour - (d.profileUnitsPerHour ?: scheduledRate(inputs.profile, d.start))) * overlap / 60
-        }
-        return boluses + basal
+        return boluses + basalAgainstProfile(inputs, from, to)
+    }
+
+    /** The units of basal delivered after [from] up to [to], less the profile's over the same time. It throws when a row's rate in the profile is not known. */
+    internal fun basalAgainstProfile(inputs: SuggestionInputs, from: Instant, to: Instant): Double = inputs.basal.sumOf { d ->
+        val start = minutes(from, d.start)
+        val overlap = min(start + d.minutes, minutes(from, to)) - max(start, 0.0)
+        if (overlap <= 0) return@sumOf 0.0
+        (d.unitsPerHour - (d.profileUnitsPerHour ?: scheduledRate(inputs.profile, d.start))) * overlap / 60
     }
 
     /** The grams entered with a bolus after [from] up to [to], each times the share of its bolus delivered. */

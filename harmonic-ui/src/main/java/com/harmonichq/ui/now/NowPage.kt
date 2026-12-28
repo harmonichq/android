@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -74,7 +75,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -104,6 +107,7 @@ import com.harmonichq.ui.tuning.TEST_TONIGHT
 import com.harmonichq.ui.tuning.color
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlin.math.abs
 
 /** The chart's hours. */
 private val HOURS = listOf(3, 6, 12, 24)
@@ -622,12 +626,17 @@ private object ReadingIndication : IndicationNodeFactory {
     }
 }
 
-/** Insulin and carbs on board, beside the reading: the pump's figure and Harmonic's. */
+/** Insulin and carbs on board, beside the reading: the pump's figure, told apart as bolus and basal while that is known, and Harmonic's carbs. */
 @Composable
 private fun OnBoard(model: NowModel) {
     Column(Modifier.padding(top = 2.dp).width(112.dp)) {
         Text("On board", style = HarmonicType.Label.copy(lineHeight = 14.sp), modifier = Modifier.height(18.dp), maxLines = 1)
-        Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.onBoard, "U")
+        val insulin = model.insulin
+        if (insulin == null) Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.onBoard, "U")
+        else {
+            Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, NowModel.hundredths(insulin.bolus), "bolus")
+            HeldBasal(insulin.basal)
+        }
         Held(HarmonicIcons.Carbs, "Carbs", HarmonicColors.Meal, model.carbsOnBoard?.toString(), "g")
     }
 }
@@ -637,7 +646,22 @@ private fun OnBoard(model: NowModel) {
 private fun Held(mark: ImageVector, name: String, tint: Color, value: String?, unit: String) {
     Row(Modifier.height(28.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(mark, contentDescription = name, tint = tint, modifier = Modifier.size(16.dp))
-        if (value != null) Amount(value, unit, 20, 13, gap = 20) else Amount("–", "", 20, 13, color = HarmonicColors.Meta)
+        // A figure too wide for the block draws past it, whole.
+        if (value != null) Amount(value, unit, 20, 13, Modifier.wrapContentWidth(Alignment.Start, unbounded = true), gap = 20) else Amount("–", "", 20, 13, color = HarmonicColors.Meta)
+    }
+}
+
+/** Basal on board, in [hundredths], under the bolus line: its digits stand under the digits there and its sign hangs to their left. */
+@Composable
+private fun HeldBasal(hundredths: Int) {
+    val sign = if (hundredths < 0) "\u2212" else if (hundredths > 0) "+" else ""
+    val figure = NowModel.hundredths(abs(hundredths))
+    Box(
+        Modifier.height(24.dp).padding(start = 24.dp).wrapContentHeight(Alignment.Top, unbounded = true)
+            .clearAndSetSemantics { text = AnnotatedString("$sign$figure basal") },
+    ) {
+        Box(Modifier.width(0.dp).wrapContentWidth(Alignment.End, unbounded = true)) { Amount(sign, "", 20, 13) }
+        Amount(figure, "basal", 20, 13, Modifier.wrapContentWidth(Alignment.Start, unbounded = true), gap = 20)
     }
 }
 

@@ -1679,6 +1679,7 @@ class HarmonicSuggestionsTest {
         mealFetched()
         HarmonicSuggestions.historyStored()
         until("on board") { HarmonicSuggestions.carbsLeft!!.grams > 44 }
+        assertEquals("its insulin, still counted once", 4.5, HarmonicSuggestions.insulinLeft!!.bolus, 0.01)
         assertEquals("the forecast waits for the next reading", answers, workedOut.get())
     }
 

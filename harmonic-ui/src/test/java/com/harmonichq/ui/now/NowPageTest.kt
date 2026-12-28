@@ -287,6 +287,74 @@ class NowPageTest {
         rule.onNodeWithText("5 g").assertDoesNotExist()
     }
 
+    private fun split(bolus: Double, basal: Double, agoMin: Int = 3, newestId: Int? = 40, newestAgoMin: Int? = 40) =
+        InsulinOnBoard(bolus, basal, NOW_MS - agoMin * 60_000L, newestId, newestAgoMin?.let { NOW_MS - it * 60_000L })
+
+    /** The pump at [pump], told apart as [split]: what On board reads, insulin only. */
+    private fun assertInsulin(link: FakeNow, pumpAt: PumpStatus, split: InsulinOnBoard?, vararg rows: String) {
+        link.state = link.state.copy(insulinOnBoard = split)
+        pump.status = pumpAt
+        rule.waitForIdle()
+        for (row in rows) rule.onNodeWithText(row).assertIsDisplayed()
+        val figure = pumpAt.onBoard?.let { "${NowModel.decimal(it, 2)} U" }
+        if (rows.size == 2 && figure != null) rule.onNodeWithText(figure).assertDoesNotExist()
+        if (rows.size == 1) {
+            rule.onNodeWithText("bolus", substring = true).assertDoesNotExist()
+            rule.onNodeWithText("basal", substring = true).assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun onBoardIsToldApartAsBolusAndBasalThatAddUpToThePumps() {
+        val link = open()
+        assertInsulin(link, connected(2.95), split(3.37, -0.42), "3.37 bolus", "\u22120.42 basal")
+        assertInsulin(link, connected(3.65), split(3.37, 0.28), "3.37 bolus", "+0.28 basal")
+        assertInsulin(link, connected(3.37), split(3.37, 0.0), "3.37 bolus", "0.00 basal")
+        assertInsulin(link, connected(3.0), split(3.37, -0.42), "3.37 bolus", "\u22120.37 basal")
+    }
+
+    /** The pump never shows less than 0: basal is then Harmonic's own, and never leaves more than the pump shows. */
+    @Test
+    fun whileThePumpShowsNoneBasalCanBeFurtherUnderZeroThanBolusIsOver() {
+        val link = open()
+        assertInsulin(link, connected(0.0), split(0.2, -0.45), "0.20 bolus", "\u22120.45 basal")
+        assertInsulin(link, connected(0.0), split(0.2, -0.05), "0.20 bolus", "\u22120.20 basal")
+        assertInsulin(link, connected(0.0), split(0.0, 0.1), "0.00 bolus", "0.00 basal")
+    }
+
+    /** The pump's status can have its last bolus before the split does. */
+    @Test
+    fun aLastBolusThatTheSplitDidNotCountJoinsBolus() {
+        val link = open()
+        fun last(agoMin: Int, onBoard: Double) = connected(onBoard).copy(lastBolus = delivered(agoMin, 1_000))
+        assertInsulin(link, last(1, 3.95), split(3.37, -0.42), "4.37 bolus", "\u22120.42 basal")
+        assertInsulin(link, last(5, 3.95), split(3.37, -0.42), "4.37 bolus", "\u22120.42 basal")
+        assertInsulin(link, last(1, 1.0), split(0.0, 0.0, newestId = null, newestAgoMin = null), "1.00 bolus", "0.00 basal")
+        // Counted: by its number, or with no number read, by its time.
+        assertInsulin(link, last(5, 2.95), split(3.37, -0.42, newestId = 5, newestAgoMin = 5), "3.37 bolus", "\u22120.42 basal")
+        assertInsulin(link, last(5, 2.95), split(3.37, -0.42, newestId = null, newestAgoMin = 5), "3.37 bolus", "\u22120.42 basal")
+        // From hours ago, with none left to count.
+        assertInsulin(link, last(400, 0.0), split(0.0, 0.0, newestId = null, newestAgoMin = null), "0.00 bolus", "0.00 basal")
+    }
+
+    @Test
+    fun onBoardIsThePumpsOneFigureWhileItCannotBeToldApart() {
+        val link = open()
+        assertInsulin(link, connected(2.95), null, "2.95 U")
+        assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = 10), "3.37 bolus", "\u22120.42 basal")
+        assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = 11), "2.95 U")
+        assertInsulin(link, connected(3.45), split(3.37, -0.42), "3.37 bolus", "+0.08 basal")
+        assertInsulin(link, connected(3.46), split(3.37, -0.42), "3.46 U")
+        assertInsulin(link, connected(2.44), split(3.37, -0.42), "2.44 U")
+        // The clock alone turns it old.
+        assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = 10), "3.37 bolus", "\u22120.42 basal")
+        link.at(NOW_MS + 1)
+        rule.waitForIdle()
+        rule.onNodeWithText("2.95 U").assertIsDisplayed()
+        link.at(NOW_MS)
+        assertInsulin(link, connected(onBoard = null), split(3.37, -0.42), "\u2013")
+    }
+
     /** Carbs on board are as old as the reading they were worked out from, and nothing else takes them away: no pre-bolus, and no bolus. */
     @Test
     fun carbsOnBoardStandUntilTheirReadingIsOld() {

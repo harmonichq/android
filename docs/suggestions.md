@@ -52,6 +52,21 @@ Lines are oref0 v0.7.1's. `lib/` is left off its file names.
 
 The ADR gives the reason for each difference, and the oref0 checks that were not copied.
 
+## On board on Now, as bolus and basal
+
+The pump gives one On board figure: every bolus, Control-IQ's automatic ones too, plus basal above or below the profile, and
+never less than 0. `InsulinOnBoard` tells it apart for Now (#388): the bolus still working, and the basal that
+Control-IQ gave above the profile's rate or held back below it. It is worked out when carbs on board are, from the same inputs, and needs no
+glucose reading. It is only shown: nothing that sizes or sends a dose uses it.
+
+- **The curve** is Harmonic's own, fitted to the pump's On board on the first half of Connor's history. It runs 300 minutes and is slower than the forecast's.
+  On the second half the two together were 0.05 U off the pump at the median and 0.19 U at the 90th percentile.
+- **They add up to the pump's figure** as Now writes them: bolus is Harmonic's, and basal is the rest. While the pump shows 0.00, basal is
+  Harmonic's own, and can be further under zero than bolus is over it.
+- **A last bolus the pump has reported** and the two do not count yet joins bolus in full.
+- **Not known:** the pump has given no figure, the two were worked out over 10 minutes ago, or they are over 0.50 U from the pump's
+  figure (`NowModel.insulin`). Now then shows the pump's one figure.
+
 ## The inputs
 
 `SuggestionHistory.inputsNow(store, log, clock, now, glucose, settings)` gives the rules' inputs now, or a

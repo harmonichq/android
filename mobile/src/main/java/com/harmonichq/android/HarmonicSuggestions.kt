@@ -39,6 +39,7 @@ import com.harmonichq.suggestions.Change
 import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.ForecastSuggestion
+import com.harmonichq.suggestions.InsulinLeft
 import com.harmonichq.suggestions.LastBolus
 import com.harmonichq.suggestions.Live
 import com.harmonichq.suggestions.MissedBasal
@@ -145,6 +146,9 @@ object HarmonicSuggestions {
 
     /** Carbs on board as last worked out, whatever has paused the forecast, with the time of its reading. */
     val carbsLeft: CarbsLeft? get() = suggestions.carbsLeft
+
+    /** Insulin on board told apart as bolus and basal, as last worked out, with the moment it is for. Only to be shown. */
+    val insulinLeft: InsulinLeft? get() = suggestions.insulinLeft
 
     /** The suggestion that Deliver would send now, with the time of its reading: null with none, a dismissed or old one, a bolus going out or a tuning round. */
     internal fun liveNow(app: Context): Pair<Live, Instant>? {
@@ -263,8 +267,8 @@ object HarmonicSuggestions {
             outside.carbWrites.drop(1).collectLatest {
                 // A reading being worked out may have read the store before this write, and would put its own figure back.
                 val besideReading = asking.isLocked
-                carbsChanged(app)
-                if (besideReading) asking.withLock { carbsChanged(app) }
+                onBoardChanged(app)
+                if (besideReading) asking.withLock { onBoardChanged(app) }
             }
         }
     } catch (e: Exception) {
@@ -324,7 +328,7 @@ object HarmonicSuggestions {
             runCatching {
                 // The next reading may be being worked out, for seconds: what this ends does not wait for it.
                 lock.withLock { endRejected(app) }
-                asking.withLock { if (lock.withLock { endRejected(app) }) onReading(app) else carbsChanged(app) }
+                asking.withLock { if (lock.withLock { endRejected(app) }) onReading(app) else onBoardChanged(app) }
             }.onFailure { Timber.e(it, "HarmonicSuggestions: the pump's rejected readings were not read") }
         }
     }
@@ -432,11 +436,11 @@ object HarmonicSuggestions {
     }
 
     /**
-     * Carbs on board worked out again, the carb log or the pump's history having changed: at once, so from what the pump said
-     * lately and not asked for again, connected or not. Without that the next reading brings it. The forecast
+     * Carbs on board, and the bolus and basal in insulin on board, worked out again, the carb log or the pump's history having changed: at once, so from what the pump said
+     * lately and not asked for again, connected or not. Without that the next reading brings them. The forecast
      * and what stands from it are left as they were. A failure is logged, and the next logged carbs still count.
      */
-    private suspend fun carbsChanged(app: Context) = try {
+    private suspend fun onBoardChanged(app: Context) = try {
         lock.withLock {
             val now = outside.now()
             val lately = now.toEpochMilli() - ForecastNow.GOOD_FOR_MS
@@ -445,12 +449,12 @@ object HarmonicSuggestions {
             if (last == LastBolus.Unknown) return@withLock
             val settings = Settings.of(app).settings
             val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrNull() ?: return@withLock
-            withContext(Dispatchers.Default) { suggestions.carbsChanged(inputs, last) }
+            withContext(Dispatchers.Default) { suggestions.onBoardChanged(inputs, last) }
         }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Timber.e(e, "HarmonicSuggestions: carbs on board were not worked out again")
+        Timber.e(e, "HarmonicSuggestions: carbs and insulin on board were not worked out again")
     }
 
     /** What became of the two runs, recorded and shown. */
