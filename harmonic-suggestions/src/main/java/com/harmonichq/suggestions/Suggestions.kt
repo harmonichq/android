@@ -137,6 +137,12 @@ data class WorkedOut(
 /** The [grams] of carbs still to absorb, worked out from the readings to [reading]. */
 data class CarbsLeft(val grams: Double, val reading: Instant)
 
+/**
+ * The insulin on board at [at], in units, told apart: [bolus], of every bolus, and [basal], given above the profile's rate
+ * or, under zero, held back below it. [newest] is the newest bolus counted, null with none. It is only to be shown.
+ */
+data class InsulinLeft(val bolus: Double, val basal: Double, val at: Instant, val newest: Bolus?)
+
 /** What the Bolus panel's compare step gets from [Suggestions.compare]. */
 sealed interface Comparison {
     /**
@@ -194,9 +200,10 @@ sealed interface Change {
  * comes back dismissed, and a run goes on at a reading with one missed before it. Between readings [look] asks for
  * [standing], once [wanted], and brings a Carbs needed still up into line with it.
  *
- * Carbs on board ([carbsLeft]) are worked out at each reading and look too, when carbs are logged and when the pump's history is fetched ([carbsChanged]), and wait for no bolus or
+ * Carbs on board ([carbsLeft]) are worked out at each reading and look too, when carbs are logged and when the pump's history is fetched ([onBoardChanged]), and wait for no bolus or
  * pre-bolus: they need no forecast. A bolus still being delivered is not in them until the pump reports it. The carbs of one that is over
  * count with its insulin, unless the phone has yet to fetch the pump's record of it: until then its insulin alone counts.
+ * The bolus and basal in the pump's On board ([insulinLeft]) are worked out with them, for showing alone.
  *
  * The caller asks one thing at a time, except [bolusStarted], which may come from another thread
  * while [read] works a reading out.
@@ -221,6 +228,10 @@ class Suggestions(
 
     /** Carbs on board as last worked out. It is no better than its reading: how old that may be is the caller's to say. */
     @Volatile var carbsLeft: CarbsLeft? = null
+        private set
+
+    /** Insulin on board as last worked out. It is no better than its moment: how old that may be is the caller's to say. */
+    @Volatile var insulinLeft: InsulinLeft? = null
         private set
 
     /** Counts boluses started, so an answer worked out while one started is thrown away. */
@@ -264,8 +275,10 @@ class Suggestions(
         val startedBefore = moment.startedBefore(started)
         val said = say(moment, startedBefore)
         val left = carbsLeft(moment)
+        val insulin = insulinLeft(moment)
         return synchronized(this) {
             carbsLeft = left ?: carbsLeft
+            insulinLeft = insulin ?: insulinLeft
             taken = null
             val answered = said as? Standing.Answered
             val before = lapsed ?: reading?.let { Lapsed(live?.runId, carbs?.runId, it) }
@@ -310,8 +323,10 @@ class Suggestions(
         if (gaveWay()) return CarbsChange.Nothing
         val said = say(moment, moment.startedBefore(started))
         val left = carbsLeft(moment)
+        val insulin = insulinLeft(moment)
         return synchronized(this) {
             carbsLeft = left ?: carbsLeft
+            insulinLeft = insulin ?: insulinLeft
             if (gaveWay()) return CarbsChange.Nothing
             standing = said
             val up = carbs
@@ -341,11 +356,18 @@ class Suggestions(
         return runCatching { CarbsOnBoard.of(inputs) }.getOrNull()?.let { CarbsLeft(it, newest) }
     }
 
-    /** The carb log or the pump's history changed between readings: works [carbsLeft] out again from [inputs], and nothing else. Carbs needed waits for the next reading. */
-    fun carbsChanged(inputs: SuggestionInputs, lastBolus: LastBolus) {
+    /** Insulin on board at [m]; null when it cannot be worked out. It needs no glucose reading. */
+    private fun insulinLeft(m: Moment): InsulinLeft? = m.inputs?.takeIf { m.heard }?.let { insulinLeft(it, m.lastBolus) }
+
+    private fun insulinLeft(read: SuggestionInputs, lastBolus: LastBolus): InsulinLeft? = runCatching { InsulinOnBoard.of(read.counting(lastBolus)) }.getOrNull()
+
+    /** The carb log or the pump's history changed between readings: works [carbsLeft] and [insulinLeft] out again from [inputs], and nothing else. Carbs needed waits for the next reading. */
+    fun onBoardChanged(inputs: SuggestionInputs, lastBolus: LastBolus) {
         val left = carbsLeft(inputs, lastBolus)
+        val insulin = insulinLeft(inputs, lastBolus)
         synchronized(this) {
             carbsLeft = left ?: carbsLeft
+            insulinLeft = insulin ?: insulinLeft
             takenBack(inputs)
         }
     }

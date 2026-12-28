@@ -103,7 +103,8 @@ interface NowLink : BolusQuotes {
  * affecting insulin delivery": without it Bolus cannot be tapped. [bolus] is the Harmonic bolus
  * in progress. [boluses] are the pump's, from its history, for the chart's marks, and [basal] the rates it
  * ran over the last 24 hours, oldest first, empty when they are not known. [carbsOnBoard] is worked out at
- * each reading and when carbs are logged, whatever pauses the forecast, null until it has been. [suggestion] is
+ * each reading and when carbs are logged, whatever pauses the forecast, null until it has been, and so is
+ * [insulinOnBoard], the bolus and basal in the pump's On board. [suggestion] is
  * the suggested bolus while one is live and not dismissed, [carbsNeeded] Carbs needed
  * likewise. [currentSuggestion] and [currentCarbs] are the same two for the Forecast page, there also once
  * dismissed (#366), but no Carbs needed once carbs were logged for it. [forecast] is the last answer worked out, whatever their switches say, and [forecastOnChart]
@@ -119,6 +120,7 @@ data class NowState(
     val boluses: List<DeliveredBolus> = emptyList(),
     val basal: List<BasalStep> = emptyList(),
     val carbsOnBoard: CarbsOnBoard? = null,
+    val insulinOnBoard: InsulinOnBoard? = null,
     val suggestion: Suggestion? = null,
     val carbsNeeded: CarbsNeeded? = null,
     val currentSuggestion: Suggestion? = null,
@@ -137,6 +139,13 @@ data class BasalStep(val timeMs: Long, val unitsPerHour: Double?)
 
 /** The [grams] still to absorb, worked out from the readings to [readingMs] (epoch milliseconds). */
 data class CarbsOnBoard(val grams: Int, val readingMs: Long)
+
+/**
+ * The insulin on board at [atMs] (epoch milliseconds), in units, as Harmonic tells it apart: [bolus], of every bolus, and
+ * [basal], given above the profile's rate or, under zero, held back below it. The newest bolus counted ended at
+ * [newestMs], null with none, and [newestId] is the pump's number for it, null where that was not read.
+ */
+data class InsulinOnBoard(val bolus: Double, val basal: Double, val atMs: Long, val newestId: Int? = null, val newestMs: Long? = null)
 
 /**
  * A pre-bolus the pump took and that is not yet finished, ended or lapsed (#54): [hundredths] sent

@@ -19,6 +19,7 @@ import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
+import com.harmonichq.suggestions.InsulinLeft
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.glucose.GlucoseFeed
@@ -26,6 +27,7 @@ import com.harmonichq.ui.now.BasalStep
 import com.harmonichq.ui.now.CarbsOnBoard
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.GAP_MS
+import com.harmonichq.ui.now.InsulinOnBoard
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.PreBolus
@@ -68,7 +70,8 @@ import kotlin.math.roundToInt
  * Bolus panel's compare step asks for Harmonic's own figure through [harmonic] ([HarmonicSuggestions.compare]), and
  * each bolus the panel sends keeps that whole answer, the pump's quote and the typed dose in the
  * suggestions' record ([keep], #123). What was last worked out, for Lowest and the Forecast page, is [standing] (#166),
- * and carbs on board, which no bolus pauses, are [carbsLeft].
+ * and carbs on board, which no bolus pauses, are [carbsLeft]; the bolus and basal in
+ * the pump's On board are [insulinLeft].
  *
  * Build it on the main thread.
  */
@@ -87,6 +90,7 @@ class ControlX2Now(
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
     private val roundRuns: () -> Boolean = { roundPausesBoluses(context) },
     private val carbsLeft: () -> CarbsLeft? = { HarmonicSuggestions.carbsLeft },
+    private val insulinLeft: () -> InsulinLeft? = { HarmonicSuggestions.insulinLeft },
     private val pumpClock: () -> PumpClock = { HarmonicData.pumpClock(context) },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
@@ -132,6 +136,7 @@ class ControlX2Now(
                 if (it is ForecastNow.Answer && it.suggested > 0 && roundRuns()) it.copy(suggested = 0, mutedUntil = if (it.carbsNeeded > 0) it.mutedUntil else null) else it
             },
             carbsOnBoard = carbsLeft()?.let { CarbsOnBoard(it.grams.roundToInt(), it.reading.toEpochMilli()) },
+            insulinOnBoard = insulinLeft()?.let { InsulinOnBoard(it.bolus, it.basal, it.at.toEpochMilli(), it.newest?.pumpId, it.newest?.time?.toEpochMilli()) },
             forecastOnChart = settings.forecast,
             preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
             preBolusTarget = PreBolusTarget.of(context).target,

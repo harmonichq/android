@@ -85,6 +85,10 @@ class NowPictureTests {
         LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs <= NOW_MS - 150 * 60_000L } + listOf(BasalStep(NOW_MS - 150 * 60_000L, null), BasalStep(NOW_MS - 30 * 60_000L, 1.4), BasalStep(NOW_MS - 3 * 60_000L, 1.4))), LockedNow.pump,
     )
     @Test @Config(qualifiers = LOCKED) fun lock_quietBasalStopped() = now(LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs < NOW_MS - 60 * 60_000L }), LockedNow.pump)
+    // ob1-c.png and ob1-c-hard.png: basal over the profile's, the pump at 0.00, and the two not known.
+    @Test @Config(qualifiers = LOCKED) fun onBoard_basalMore() = now(LockedNow.quiet.copy(insulinOnBoard = LockedNow.told(3.37, 0.28)), connected(onBoard = 3.65))
+    @Test @Config(qualifiers = LOCKED) fun onBoard_pumpAtZero() = now(LockedNow.quiet.copy(insulinOnBoard = LockedNow.told(0.20, -0.45)), connected(onBoard = 0.0))
+    @Test @Config(qualifiers = LOCKED) fun onBoard_notKnown() = now(LockedNow.quiet.copy(insulinOnBoard = null), connected(onBoard = 2.95))
     // lock-d.png's boluses, minutes apart: one mark each time, and at 24 hours.
     @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump)
     @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether24h() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump) { rule.onNodeWithText("24h").performClick() }

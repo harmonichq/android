@@ -9,10 +9,12 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
 import com.harmonichq.data.PreBolusRecord
+import com.harmonichq.suggestions.Bolus
 import com.harmonichq.suggestions.CarbsAnswer
 import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.Comparison
 import com.harmonichq.suggestions.ForecastAnswer
+import com.harmonichq.suggestions.InsulinLeft
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.BasalStep
 import com.harmonichq.ui.pump.DeliveredBolus
@@ -20,6 +22,7 @@ import com.harmonichq.ui.now.CarbsOnBoard
 import com.harmonichq.ui.now.Compared
 import com.harmonichq.ui.now.ForecastNow
 import com.harmonichq.ui.now.HarmonicAnswer
+import com.harmonichq.ui.now.InsulinOnBoard
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
@@ -84,6 +87,7 @@ class ControlX2NowTest {
     private var harmonic: suspend () -> Comparison = { answer }
     private var standing: Standing = Standing.None
     private var carbsLeft: CarbsLeft? = null
+    private var insulinLeft: InsulinLeft? = null
     private var standingAsked = 0
     private val askedGrams = mutableListOf<Int>()
     private val askedTargets = mutableListOf<Int>()
@@ -102,7 +106,7 @@ class ControlX2NowTest {
         ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
             carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
             harmonic = { grams, target, preBolus -> askedGrams += grams; askedTargets += target; askedPreBolus += preBolus; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
-            roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) })
+            roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, insulinLeft = { insulinLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) })
     }
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and a correction of 1.00 U, from 212 going down to 168, with 1.12 U acting, 0.72 U of it over what 4 g on board need. */
@@ -213,6 +217,24 @@ class ControlX2NowTest {
         carbsLeft = CarbsLeft(17.4, Instant.ofEpochMilli(clockMs - 60_000))
         now.refresh()
         assertEquals(CarbsOnBoard(17, clockMs - 60_000), now.state.carbsOnBoard)
+    }
+
+    @Test
+    fun insulinOnBoardReachesNowWhileABolusRunsAndWhileAPreBolusIsPending() {
+        val at = Instant.ofEpochMilli(clockMs - 60_000)
+        insulinLeft = InsulinLeft(3.37, -0.42, at, Bolus(at.minusSeconds(2_400), 3.15, pumpId = 76))
+        val told = InsulinOnBoard(3.37, -0.42, clockMs - 60_000, 76, clockMs - 2_460_000)
+        assertEquals(ForecastNow.Paused(ForecastNow.Cause.BolusRunning), standsAs(Standing.BolusRunning))
+        assertEquals(told, now.state.insulinOnBoard)
+
+        PreBolusRecord.start(context, "p1", clockMs - 5 * 60_000L, 308, 80, 88)
+        now.refresh()
+        assertEquals("p1", now.state.preBolus?.id)
+        assertEquals(told, now.state.insulinOnBoard)
+
+        insulinLeft = InsulinLeft(0.0, 0.1, at, null)
+        now.refresh()
+        assertEquals(InsulinOnBoard(0.0, 0.1, clockMs - 60_000), now.state.insulinOnBoard)
     }
 
     private fun at(pumpTimeSec: Long) = pumpTimeToLocalTz(Dates.fromJan12008EpochSecondsToDate(pumpTimeSec)).toEpochMilli()
