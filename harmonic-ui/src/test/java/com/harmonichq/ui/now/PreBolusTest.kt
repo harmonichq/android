@@ -2,12 +2,15 @@ package com.harmonichq.ui.now
 
 import com.harmonichq.ui.assertNoAutofillFields
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
@@ -18,16 +21,21 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.settings.FakePreBolusTarget
 import com.harmonichq.ui.shell.HarmonicApp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Pre-bolus to target (#54), through Now and its Bolus panel, on the fake pump's calculator: target
@@ -39,9 +47,13 @@ class PreBolusTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun open(state: NowState, pumpStatus: PumpStatus = connected(onBoard = 0.80)): FakeNow {
+    private fun open(state: NowState, pumpStatus: PumpStatus = connected(onBoard = 0.80), fontScale: Float = 1f): FakeNow {
         val link = FakeNow(state)
-        rule.setContent { HarmonicApp(pump = FakePump(pumpStatus), now = link) }
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                HarmonicApp(pump = FakePump(pumpStatus), now = link)
+            }
+        }
         return link
     }
 
@@ -202,6 +214,50 @@ class PreBolusTest {
         compare()
         rule.onNodeWithText("Next").performClick()
         rule.onNodeWithText("− 0.88 U").assertIsDisplayed()
+    }
+
+    /** #399: 0.88 for the pre-bolus and 0.30 for the suggestions since, on a line each, and both in what is written down. */
+    @Test
+    fun finishTakesOffWhatSuggestionsPutBelowTargetOnALineOfItsOwn() {
+        val link = open(inRange().copy(readings = day(142), preBolus = pending()), connected(onBoard = 3.40))
+        link.onBoard = 3.40
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput("45")
+        settle()
+        // Delivered with the panel open.
+        link.state = link.state.copy(preBolus = pending().copy(suggestedBelow = 30))
+        compare()
+        field("Finish").assert(hasText("3.32"))
+        rule.onNodeWithText("Suggested").assertExists()
+        rule.onNodeWithText("Next").performClick()
+        rule.onNodeWithText("− 0.88 U").assertExists()
+        rule.onNodeWithText("Suggested").assertExists()
+        rule.onNodeWithText("− 0.30 U").assertExists()
+        rule.onNodeWithText("3.32 U").assertExists()
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("finish 332 45 118 b1"), link.sent)
+    }
+
+    /** Every line there is, at the largest text, drawn as on a phone: Deliver is still whole. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun deliverStaysOnScreenUnderEveryLineOfAFinish() {
+        val link = open(inRange().copy(readings = day(142), preBolus = pending().copy(suggestedBelow = 30)), connected(onBoard = 3.40), fontScale = 2f)
+        link.onBoard = 3.40
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput("45")
+        settle()
+        compare()
+        field("Finish").performTextClearance()
+        field("Finish").performTextInput("4")
+        rule.onNodeWithText("Next").performClick()
+        rule.onNodeWithText("Adjusted").assertExists()
+        val deliver = rule.onNodeWithText("Deliver").getUnclippedBoundsInRoot()
+        assertTrue("$deliver", deliver.height >= 48.dp && deliver.bottom <= 780.dp)
+        rule.onNodeWithText("Deliver").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("finish 400 45 118 b1"), link.sent)
     }
 
     @Test

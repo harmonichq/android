@@ -84,6 +84,19 @@ class ForecastSuggestionTest {
         assertTrue(lower.hundredths > amount(usual).hundredths)
     }
 
+    /** What a pre-bolus's Finish takes off for a suggestion: what goes past the insulin still needed to reach the profile's target. */
+    @Test
+    fun whatGoesBelowTheUsualTargetIsWhatIsPastTheNeedToReachIt() {
+        val usual = inputs(correctionFactor = 40.0, target = 110.0)
+        val need = (amount(usual).figures.needed * 100)
+        val lower = amount(usual.copy(preBolus = PreBolusAim(80, now.plusSeconds(600)))).figures
+        assertEquals("all of it is needed anyway", 0, lower.belowUsualTarget(need.toInt()))
+        assertEquals(30, lower.belowUsualTarget(ceil(need).toInt() + 30))
+        val under = inputs(correctionFactor = 40.0, target = 200.0).copy(preBolus = PreBolusAim(80, now.plusSeconds(600)))
+        assertEquals("already forecast below the usual target: all of it", 25, amount(under).figures.belowUsualTarget(25))
+        assertEquals("at the usual target", 0, amount(usual).figures.belowUsualTarget(500))
+    }
+
     @Test
     fun aPreBolusTargetOverTheProfilesChangesNothing() {
         val usual = inputs(target = 110.0)

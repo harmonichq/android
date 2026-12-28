@@ -3,9 +3,9 @@ package com.harmonichq.bolus
 /**
  * A pre-bolus the pump took that is not yet finished, ended or lapsed (#54): [hundredths] sent at
  * [sentMs] (epoch ms, its Sent to pump), worked out down to [target] mg/dL, [belowTarget]
- * hundredths of it below the pump's target.
+ * hundredths of it below the pump's target. [suggestedBelow] hundredths of the suggested boluses delivered since went below that target too (#399).
  */
-data class WaitingPreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int)
+data class WaitingPreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggestedBelow: Int = 0)
 
 /** Where pre-boluses are written down. In the app it is the phone's pre-bolus record; in tests, memory. */
 interface PreBolusBook {
@@ -13,7 +13,7 @@ interface PreBolusBook {
     fun waiting(nowMs: Long): WaitingPreBolus?
     /** The pump took a pre-bolus at [t]. */
     fun started(id: String, t: Long, hundredths: Int, target: Int, belowTarget: Int)
-    /** The pump took [preBolusId]'s Finish at [t]. */
+    /** The pump took [preBolusId]'s Finish at [t], [preBolusLine] hundredths taken off for the pre-bolus and the suggestions after it. */
     fun finished(preBolusId: String, t: Long, hundredths: Int, carbs: Int, preBolusLine: Int)
     /** The X, at [t]. */
     fun ended(id: String, t: Long)
@@ -98,9 +98,14 @@ class PreBoluses(
          * left it, the smaller of Below target and the pump's insulin on board ([pumpOnBoard],
          * hundredths) less the calculator's On board.
          */
-        fun line(q: Quote, p: WaitingPreBolus, pumpOnBoard: Int): Int = minOf(p.belowTarget, maxOf(0, pumpOnBoard + q.onBoard))
+        fun line(q: Quote, p: WaitingPreBolus, pumpOnBoard: Int): Int = minOf(p.belowTarget, left(q, pumpOnBoard))
 
-        /** A Finish's dose: [q]'s, less [line]. */
-        fun finishDose(q: Quote, line: Int): Int = maxOf(0, q.hundredths - line)
+        /** Finish's Suggested line, hundredths: by the same rule, what the suggestions delivered since put below the target, as far as [line] left it (#399). */
+        fun suggestedLine(q: Quote, p: WaitingPreBolus, pumpOnBoard: Int): Int = minOf(p.suggestedBelow, left(q, pumpOnBoard) - line(q, p, pumpOnBoard))
+
+        private fun left(q: Quote, pumpOnBoard: Int) = maxOf(0, pumpOnBoard + q.onBoard)
+
+        /** A Finish's dose: [q]'s, less [takenOff], its [line] and [suggestedLine]. */
+        fun finishDose(q: Quote, takenOff: Int): Int = maxOf(0, q.hundredths - takenOff)
     }
 }

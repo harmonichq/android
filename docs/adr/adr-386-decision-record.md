@@ -30,3 +30,5 @@ Mute took the place of Control-IQ's Sleep. A decision now says whether a suggest
 ## Changed 2026-12-28: the target of a pre-bolus (#399)
 
 Until #399 a pending pre-bolus stopped everything, and a decision had only that one was pending (`moment.preBolus`). Since then it has the pre-bolus's target and when it is over, in `moment.inputs.preBolus`. A decision without that part had the profile's target or, before #399, no answer at all; both still work out the same. So the version stays 2.
+
+What was worked out for a pre-bolus's target also has the insulin needed to reach the profile's (`neededToUsualTarget`). With the dose, that gives the part a Finish takes off ([ADR 399](adr-399-pre-bolus-target.md), point 6).

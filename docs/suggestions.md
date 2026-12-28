@@ -230,7 +230,7 @@ runs them while CommService runs.
   takes all the acting insulin off, whatever the carbs. The correction can be under zero; Still needed, on the card and the
   Forecast page, cannot. The total stops at 0, and the correction shown is then cut so the column adds up.
   Each column adds up on screen: Carbs plus Correction is Insulin. A pre-bolus has no carbs, and the pump's correction goes
-  down to the pre-bolus's own target. A Finish takes what is left of the pre-bolus off the pump's dose; Harmonic's acting
+  down to the pre-bolus's own target. A Finish takes what is left of the pre-bolus, and of what was suggested below target since (#399), off the pump's dose; Harmonic's acting
   insulin already counts it, so its cell is blank.
   - Harmonic's bolus insulin acting, before the carbs' share, is every bolus, automatic ones too, and no basal, on the forecast's curve, which
     ends at 225 minutes. The pump takes off its On board: boluses and basal above or below the programmed rate, fading more
@@ -294,7 +294,13 @@ profile's changes nothing.
   with it counted.
 - Carbs needed has no card and no notification, as with its switch off. A reading that asks for carbs still stops the bolus, and the
   Forecast page says what it asked for.
-- Finish is as it was: it takes off the pre-bolus's own part below target, and not what was suggested below it since.
+- Finish takes off what the suggestions he delivered put below the usual target, as it does the pre-bolus's own part. So the meal comes to the same
+  insulin, given earlier. Of each suggestion that is what goes past the insulin still needed, as it was worked out, to reach the profile's target. It is counted
+  on the dose he sent, and less what the pump reports it did not deliver. Dismissed ones, ones not sent, and ones at the usual target have none.
+- The two together are never more than the pump's On board less what its calculator already took off, so what is no longer acting is not taken off. The pre-bolus's part
+  comes first. The Finish panel has a line for it, Suggested, "below target", only when it takes something off. The watch adds it to its Pre-bolus row.
+- `files/harmonic-prebolus/runs.jsonl` has a `suggested` line for each one delivered while the pre-bolus is pending: `bolusId`, `hundredths` and `belowTarget`. The
+  Finish's `preBolusLine` is all that came off, for both. The offer's figures have `neededToUsualTarget`.
 
 ## Exercise
 

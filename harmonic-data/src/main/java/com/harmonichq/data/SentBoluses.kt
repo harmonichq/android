@@ -29,6 +29,8 @@ internal object SentBoluses {
             when (it.kind) {
                 PreBolusRecord.START -> Sent(it.t, it.hundredths, 0, taken = -it.belowTarget)
                 PreBolusRecord.FINISH -> Sent(it.t, it.hundredths, it.carbs, taken = it.preBolusLine)
+                // What went below target was given for the meal, as a pre-bolus's is.
+                PreBolusRecord.SUGGESTED -> Sent(it.t, it.hundredths, 0, taken = -it.belowTarget)
                 else -> null
             }
         }

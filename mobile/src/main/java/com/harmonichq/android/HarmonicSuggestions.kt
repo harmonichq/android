@@ -398,8 +398,14 @@ object HarmonicSuggestions {
         withContext(Dispatchers.Main) { show(app) }
         StandsAlone.cancel(app, NOT_SENT_NOTIFICATION_ID)
         val sent = hundredths ?: live.hundredths
+        val preBolus = pendingPreBolus(app)
         val answer = withContext(Dispatchers.IO) { requests.bolus(request, sentAt ?: outside.now().epochSecond, sent, 0) }
         val notSent = answer.outcome == Outcome.NOT_SENT
+        // Its Finish takes off what of this went below the usual target.
+        if (!notSent && preBolus != null) withContext(Dispatchers.IO) {
+            runCatching { PreBolusRecord.suggested(app, preBolus, outside.now().toEpochMilli(), answer.id, sent, live.forecast.figures.belowUsualTarget(sent)) }
+                .onFailure { Timber.e(it, "HarmonicSuggestions: not recorded with its pre-bolus") }
+        }
         record(app, if (notSent) "notSent" else "delivered", live) { put("from", from); put("outcome", answer.outcome.wire); put("bolusId", answer.id); if (sent != live.hundredths) put("asked", sent) }
         if (notSent) withContext(Dispatchers.Main) {
             // A rejection fetched while the pump had the bolus found no answer: it ends this before it is shown.
@@ -627,7 +633,7 @@ object HarmonicSuggestions {
      * Null too once another bolus than a suggestion was sent after it: a Finish whose answer was lost is not in that record until he checks it.
      */
     private suspend fun preBolusAim(app: Context): PreBolusAim? =
-        withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, outside.now().toEpochMilli()) }.getOrNull() }
+        pendingPreBolus(app)
             ?.takeIf { p -> outside.requests(app)?.bolusesAfter(p.id).orEmpty().let { it.isEmpty() || delivered(app).containsAll(it) } }
             ?.let { PreBolusAim(it.target, Instant.ofEpochMilli(it.sentMs + PreBolus.LAPSES_AFTER_MS)) }
 
@@ -635,6 +641,18 @@ object HarmonicSuggestions {
     private suspend fun delivered(app: Context): Set<String> = withContext(Dispatchers.IO) {
         runCatching { SuggestionRecord.file(app).readLines() }.getOrDefault(emptyList()).filter { "\"delivered\"" in it }
             .mapNotNullTo(HashSet()) { line -> runCatching { JSONObject(line) }.getOrNull()?.takeIf { it.optString("kind") == "delivered" }?.optString("bolusId") }
+    }
+
+    private suspend fun pendingPreBolus(app: Context): PreBolus? =
+        withContext(Dispatchers.IO) { runCatching { PreBolusRecord.pending(app, outside.now().toEpochMilli()) }.getOrNull() }
+
+    /**
+     * What the suggested boluses delivered while the pre-bolus [id] was pending put below the usual target, in hundredths, for its Finish to take off (#399).
+     * What the pump reports it did not deliver of one is the part that went below.
+     */
+    fun belowTargetSince(context: Context, id: String): Int = PreBolusRecord.suggested(context, id).sumOf { s ->
+        val delivered = outside.requests(context.applicationContext)?.answered(s.bolusId)?.deliveredMilliunits
+        maxOf(0, s.belowTarget - if (delivered == null) 0 else maxOf(0, s.hundredths - (delivered / 10.0).roundToInt()))
     }
 
     /**
@@ -870,6 +888,7 @@ object HarmonicSuggestions {
         put("target", f.target)
         put("correctionFactor", f.correctionFactor)
         if (f.missedBasal > 0) put("missedBasal", f.missedBasal)
+        f.neededToUsualTarget?.let { put("neededToUsualTarget", it) }
     }
 
     /** What a reading did to Carbs needed, kept and shown as a suggestion is. */

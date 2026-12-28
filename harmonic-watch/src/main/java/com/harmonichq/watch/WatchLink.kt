@@ -320,10 +320,12 @@ class WatchLink(
         } else {
             // The pump's insulin on board, to the hundredth, as the Bolus panel reads it.
             val onBoard = pump.onBoardMilliunits?.let { java.math.BigDecimal.valueOf(it).movePointLeft(1).setScale(0, java.math.RoundingMode.HALF_UP).toInt() } ?: 0
-            val line = PreBoluses.line(q, waiting, onBoard)
+            // The watch has one Pre-bolus row, which holds the suggestions' part too.
+            fun takenOff(q: Quote) = PreBoluses.line(q, waiting, onBoard) + PreBoluses.suggestedLine(q, waiting, onBoard)
+            val line = takenOff(q)
             units = PreBoluses.finishDose(q, line)
             answer += listOf("units" to units, "carbs" to carbs, "kind" to FINISH, "preBolusId" to waiting.id, "preBolus" to line)
-            val offLine = PreBoluses.line(carbsOnly, waiting, onBoard)
+            val offLine = takenOff(carbsOnly)
             off += listOf("units" to PreBoluses.finishDose(carbsOnly, offLine), "preBolus" to offLine)
         }
         answer += madeOf(q, reading)

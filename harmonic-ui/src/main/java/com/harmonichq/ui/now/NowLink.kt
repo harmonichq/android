@@ -66,7 +66,7 @@ interface NowLink : BolusQuotes {
 
     /**
      * Finish of [preBolus]: a bolus of [hundredths] for [carbs], [preBolusLine] hundredths taken off
-     * for it. Sent to pump ends the pre-bolus.
+     * for it and for the suggestions delivered since. Sent to pump ends the pre-bolus.
      */
     suspend fun finish(preBolus: PreBolus, hundredths: Int, carbs: Int, preBolusLine: Int, compared: Compared): Answer
 
@@ -150,9 +150,9 @@ data class InsulinOnBoard(val bolus: Double, val basal: Double, val atMs: Long, 
 /**
  * A pre-bolus the pump took and that is not yet finished, ended or lapsed (#54): [hundredths] sent
  * at [sentMs] (epoch ms, its Sent to pump), worked out down to [target] mg/dL, [belowTarget]
- * hundredths of it below the pump's target.
+ * hundredths of it below the pump's target. [suggestedBelow] hundredths of the suggested boluses delivered since went below that target too (#399).
  */
-data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int) {
+data class PreBolus(val id: String, val sentMs: Long, val hundredths: Int, val target: Int, val belowTarget: Int, val suggestedBelow: Int = 0) {
     companion object {
         /** Settings' Pre-bolus target until he changes it. */
         const val DEFAULT_TARGET = 80

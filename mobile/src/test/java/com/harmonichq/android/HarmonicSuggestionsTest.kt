@@ -1776,6 +1776,82 @@ class HarmonicSuggestionsTest {
         }
     }
 
+    /** Delivers what this reading suggests, and gives what of it is past the insulin needed to reach the usual 110, in hundredths. */
+    private fun deliverSuggested(): Int {
+        val before = lines().count { it.optString("kind") == "delivered" }
+        press(dose!!, "Deliver")
+        until("written down") { lines().count { it.optString("kind") == "delivered" } > before }
+        requests.onPumpMessage(noBolus())
+        val line = lines().last { it.optString("kind") == "delivered" }
+        val needed = (line.getDouble("lowest") - 110) / line.getDouble("correctionFactor") - line.getDouble("bolusInsulinActing")
+        return kotlin.math.floor(maxOf(0.0, line.getInt("hundredths") - maxOf(0.0, needed) * 100) + 1e-6).toInt()
+    }
+    private fun PreBoluses.toTakeOff() = waiting()!!.suggestedBelow
+
+    /** #399. Two of them delivered, one dismissed and one the pump refused: seconds apart, as the pump is sent nothing dated ahead of the phone's clock. */
+    @Test fun `a Finish has what the delivered suggestions put below the usual target`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            assertEquals("nothing delivered yet", 0, preBoluses.toTakeOff())
+            val first = deliverSuggested()
+            assertTrue("$first", first > 0)
+            assertEquals(first, preBoluses.toTakeOff())
+
+            later(0, 3); reading()
+            refuses = true
+            press(dose!!, "Deliver")
+            until("Not sent said") { notSent != null }
+            assertEquals("not sent", first, preBoluses.toTakeOff())
+            refuses = false
+
+            later(0, 3); reading()
+            val second = deliverSuggested()
+            assertTrue("$second", second > 0)
+            assertEquals(first + second, preBoluses.toTakeOff())
+
+            later(0, 3); reading()
+            press(dose!!, "Dismiss")
+            until("dismissed") { dose == null }
+            assertEquals("dismissed", first + second, preBoluses.toTakeOff())
+        }
+    }
+
+    /** The pump's own word of 0.10 U in, of 0.40 U: the 0.30 U that never went in is not taken off. */
+    @Test fun `what the pump did not deliver of a suggestion is not taken off`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
+            val line = lines().single { it.optString("kind") == "delivered" }
+            assertEquals(40, line.getInt("hundredths"))
+            val whole = preBoluses.toTakeOff()
+            assertTrue("$whole", whole in 31..39)
+            last = LastBolusStatusV2Response(1, 200, pumpTime() + 5, 100, 3, 0, 0, 0, 400)
+            runBlocking { requests.check("c1", now.epochSecond, line.getString("bolusId")) }
+            assertEquals(whole - 30, preBoluses.toTakeOff())
+        }
+    }
+
+    @Test fun `a suggestion delivered after the lower target ended is not taken off`() {
+        history = straight(150.0, 250.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 10) { preBoluses ->
+            send("p1", 308, 0)
+            reading()
+            preBoluses.end("p1")
+            until("the dose gone") { dose == null && HarmonicSuggestions.current == null }
+            later(0, 3); reading()
+            assertEquals(110.0, target(), 0.0)
+            deliverSuggested()
+            preBoluses.undo("p1")
+            assertEquals(0, preBoluses.toTakeOff())
+        }
+    }
+
     @Test fun `30 minutes after the pre-bolus its suggestion is not sent, and goes`() {
         history = straight(150.0, 250.0)
         onBoard = 0

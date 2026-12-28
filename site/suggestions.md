@@ -51,7 +51,7 @@ Nothing is worked out at all while the pump is not connected, a bolus is running
 
 ### After a pre-bolus
 
-For up to 30 minutes after a pre-bolus, suggestions aim at that pre-bolus's target, 80 mg/dL unless you changed it, in place of your usual one when that is higher. The low threshold stays that of your usual target. Carbs needed is silent, though a reading that asks for carbs still stops the bolus. It all goes back to the usual when you finish the pre-bolus or end it with its X.
+For up to 30 minutes after a pre-bolus, suggestions aim at that pre-bolus's target, 80 mg/dL unless you changed it, in place of your usual one when that is higher. The low threshold stays that of your usual target. Carbs needed is silent, though a reading that asks for carbs still stops the bolus. It all goes back to the usual when you finish the pre-bolus or end it with its X. Finish takes off what these suggestions gave below your usual target, as it does for the pre-bolus.
 
 ## The insulin curve
 
@@ -104,7 +104,7 @@ The compare step shows Harmonic's figure beside the pump's calculator: the carbs
 
 $$ \text{correction} = \frac{L - \text{target}}{\text{CF}} - \max\left(0,\ \text{acting} - \frac{\text{carbs on board}}{\text{carb ratio}}\right) $$
 
-So a snack soon after a meal is not covered by the meal's own insulin. The correction can go below zero, when more comes off than the forecast calls for. Both columns show how the dose adds up: carbs plus correction. A Finish also takes its pre-bolus off the pump's side; Harmonic's correction always takes off all of the pre-bolus that is still acting, whatever other carbs are on board. It is there to compare. The dose is the one you type.
+So a snack soon after a meal is not covered by the meal's own insulin. The correction can go below zero, when more comes off than the forecast calls for. Both columns show how the dose adds up: carbs plus correction. A Finish also takes its pre-bolus, and what suggestions gave below target since, off the pump's side; Harmonic's correction always takes off all of the pre-bolus that is still acting, whatever other carbs are on board. It is there to compare. The dose is the one you type.
 
 ## How the rule did on real history
 

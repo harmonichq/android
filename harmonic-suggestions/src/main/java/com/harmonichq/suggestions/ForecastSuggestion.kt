@@ -32,7 +32,13 @@ sealed interface ForecastAnswer {
         val bolusWait: Boolean,
         /** The part of [needed] that is basal missed while the wearer had the pump stopped, in units ([MissedBasal]). */
         val missedBasal: Double = 0.0,
+        /** [needed] to reach the profile's own target, where [target] is a pre-bolus's lower one (#399); null otherwise. */
+        val neededToUsualTarget: Double? = null,
     ) {
+        /** How much of a bolus of [hundredths] goes past what was needed to reach the profile's target, in hundredths, rounded down as a pre-bolus's own part is. */
+        fun belowUsualTarget(hundredths: Int): Int =
+            neededToUsualTarget?.let { floor(max(0.0, hundredths - max(0.0, it) * 100) + 1e-6).toInt() } ?: 0
+
         /** Still needed: [needed], never under zero. */
         val stillNeeded get() = max(0.0, needed)
     }
@@ -121,6 +127,7 @@ object ForecastSuggestion {
         val missedBasal = if (carbsAsked) 0.0 else MissedBasal.units(inputs, status.glucose, scheduled, lowest)
         val withoutMissed = (lowest - target) / correctionFactor - acting
         val needed = withoutMissed + missedBasal
+        val neededToUsual = if (target < scheduled.target) (lowest - scheduled.target) / correctionFactor - acting + missedBasal else null
         fun hundredths(needed: Double, largestMinutes: Int): Int {
             // Lines 1058 to 1100, rounded to 3 places before it is halved as at line 1068.
             val capped = round(min(needed, maxOnBoard - onBoard), 1000)
@@ -131,7 +138,7 @@ object ForecastSuggestion {
         val hundredths = if (missedBasal > 0) max(normal, hundredths(needed, min(inputs.settings.largestMinutes, MissedBasal.LARGEST_MINUTES))) else normal
 
         val bolusWait = inputs.boluses.any { round(minutes(it.time, inputs.now), 10) <= 3 } // lines 1072 and 1143
-        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait, missedBasal)
+        val figures = ForecastAnswer.Figures(lowest, needed, acting, basis.line, status.glucose, target, correctionFactor, onBoard >= maxOnBoard, bolusWait, missedBasal, neededToUsual)
             .takeUnless { lowest.isNaN() }
 
         val glucose = status.glucose

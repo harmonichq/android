@@ -2,6 +2,8 @@ package com.harmonichq.ui.now
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -265,7 +267,7 @@ private fun ColumnScope.Compare(panels: NowPanels) {
  * How a dose adds up, for the pump and for Harmonic (#243): the units for the carbs, plus the
  * correction, are the dose. Under each correction, what it comes from. With Correction off (#165) the
  * pump's reads "off", in red below 70. A pre-bolus is all correction, the pump's down to its own Target.
- * A Finish takes off its pre-bolus's Below target; Harmonic's correction takes off what is acting of it.
+ * A Finish takes off its pre-bolus's Below target and that of the suggestions since (#399); Harmonic's correction takes off what is acting of it.
  */
 private fun addsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?): AddsUp {
     val waiting = h == null
@@ -296,11 +298,15 @@ private fun addsUp(panels: NowPanels, q: Quote, h: HarmonicAnswer?): AddsUp {
         waiting,
         a?.correction?.let { DosePart(signed(it), harmonicsReasons(a, "target ${a.target}".takeIf { !oneTarget })) },
     )
-    // What came off: less than its line where the dose stops at zero.
+    // What came off: less than the lines where the dose stops at zero.
+    val cameOff = q.forCarbs + pumpTook - panels.calculated
+    val ofPreBolus = minOf(cameOff, panels.recapPreBolusLine)
     val preBolus = if (panels.recapKind != Kind.Finish) null else
-        AddsUpRow("Pre-bolus", "below target", DosePart(signed(panels.calculated - q.forCarbs - pumpTook)), waiting = false, harmonic = null)
+        AddsUpRow("Pre-bolus", BELOW_TARGET, DosePart(signed(-ofPreBolus)), waiting = false, harmonic = null)
+    val suggested = if (panels.recapKind != Kind.Finish || cameOff <= ofPreBolus) null else
+        AddsUpRow("Suggested", BELOW_TARGET, DosePart(signed(ofPreBolus - cameOff)), waiting = false, harmonic = null)
     val insulin = AddsUpRow("Insulin", null, DosePart(NowModel.hundredths(panels.calculated)), waiting, a?.required?.let { DosePart(NowModel.hundredths(it)) })
-    return AddsUp(listOfNotNull(carbs, correction, preBolus), insulin, h?.error)
+    return AddsUp(listOfNotNull(carbs, correction, preBolus, suggested), insulin, h?.error)
 }
 
 /** What Harmonic's correction comes from: the forecast's lowest point, its own [target] if it needs saying, and the bolus insulin acting that earlier carbs do not need, with all of a Finish's pre-bolus. */
@@ -463,10 +469,11 @@ private fun PartCell(p: DosePart, lines: Boolean, size: Float, modifier: Modifie
 
 private val Amount = HarmonicType.Body.copy(fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
 private const val OFF = "off"
+private const val BELOW_TARGET = "below target"
 
 /**
  * Bolus, second step: carbs plus correction minus on board, the dose, Deliver. A pre-bolus has no
- * carbs and adds Below target; a Finish takes off its Pre-bolus line. A dose he typed adds
+ * carbs and adds Below target; a Finish takes off its Pre-bolus line, and a Suggested one where suggestions went below target since. A dose he typed adds
  * Adjusted, so the lines still add up to it. With Correction off (#165), Blood sugar and On board
  * are 0.00 U and say what was not used, with the red line above Deliver below 70.
  */
@@ -474,22 +481,26 @@ private const val OFF = "off"
 private fun ColumnScope.Recap(panels: NowPanels) {
     val q = panels.recap ?: return
     val kind = panels.recapKind
-    if (kind != Kind.PreBolus) Line("Carbs", "${q.carbs} g, 1 U per ${grams(q.carbRatio)} g", signed(q.forCarbs, plus = false))
-    val bg = q.bloodSugar
-    if (bg != null && panels.recapCorrectionOff) {
-        Line("Blood sugar", "${panels.recapBloodSugar}, target ${q.target}, ${signed(q.forBloodSugar)} U not used", signed(0), quiet = true)
-        Line("On board", "${signed(q.onBoard)} U not used", signed(0), quiet = true)
-    } else if (bg != null) {
-        Line("Blood sugar", "${panels.recapBloodSugar}, target ${q.target}, 1 U per ${q.correctionFactor}", signed(q.forBloodSugar))
-        if (kind == Kind.PreBolus) {
-            Line("Below target", "${minOf(bg, q.target)} to ${panels.recapTarget}, 1 U per ${q.correctionFactor}", signed(panels.recapBelowTarget))
+    // With the largest text and every line there, the lines scroll, so that Deliver stays on screen.
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        if (kind != Kind.PreBolus) Line("Carbs", "${q.carbs} g, 1 U per ${grams(q.carbRatio)} g", signed(q.forCarbs, plus = false))
+        val bg = q.bloodSugar
+        if (bg != null && panels.recapCorrectionOff) {
+            Line("Blood sugar", "${panels.recapBloodSugar}, target ${q.target}, ${signed(q.forBloodSugar)} U not used", signed(0), quiet = true)
+            Line("On board", "${signed(q.onBoard)} U not used", signed(0), quiet = true)
+        } else if (bg != null) {
+            Line("Blood sugar", "${panels.recapBloodSugar}, target ${q.target}, 1 U per ${q.correctionFactor}", signed(q.forBloodSugar))
+            if (kind == Kind.PreBolus) {
+                Line("Below target", "${minOf(bg, q.target)} to ${panels.recapTarget}, 1 U per ${q.correctionFactor}", signed(panels.recapBelowTarget))
+            }
+            Line("On board", null, signed(q.onBoard))
         }
-        Line("On board", null, signed(q.onBoard))
+        panels.finishing?.takeIf { kind == Kind.Finish }?.let { p ->
+            Line("Pre-bolus", "${NowModel.at12(p.sentMs, panels.model.state)}, $BELOW_TARGET", signed(-panels.recapPreBolusLine))
+            if (panels.recapSuggestedLine > 0) Line("Suggested", BELOW_TARGET, signed(-panels.recapSuggestedLine))
+        }
+        if (panels.recapAdjusted != 0) Line("Adjusted", null, signed(panels.recapAdjusted))
     }
-    panels.finishing?.takeIf { kind == Kind.Finish }?.let { p ->
-        Line("Pre-bolus", "${NowModel.at12(p.sentMs, panels.model.state)}, below target", signed(-panels.recapPreBolusLine))
-    }
-    if (panels.recapAdjusted != 0) Line("Adjusted", null, signed(panels.recapAdjusted))
     Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(kind.word, style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1, softWrap = false)
         Text(units(panels.dose, 27.sp), style = Amount.copy(fontSize = 22.sp), maxLines = 1)

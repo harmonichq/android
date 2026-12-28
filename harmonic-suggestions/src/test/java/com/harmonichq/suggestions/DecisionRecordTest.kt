@@ -137,7 +137,9 @@ class DecisionRecordTest {
         val made = decide(moment(inputs().copy(preBolus = PreBolusAim(80, ago(-15)))))
         val kept = keptAndRead(made)
         assertEquals(made, kept)
-        assertEquals(80.0, ((kept.worked!!.said as Standing.Answered).forecast as ForecastAnswer.Amount).figures.target, 0.0)
+        val figures = ((kept.worked!!.said as Standing.Answered).forecast as ForecastAnswer.Amount).figures
+        assertEquals(80.0, figures.target, 0.0)
+        assertEquals("and how much would reach the usual one", figures.needed - (inputs().profile.segments.first().targetBg - 80) / figures.correctionFactor, figures.neededToUsualTarget!!, 1e-9)
         assertEquals(emptyList<String>(), DecisionRecord.replay(kept))
         val without = kept.copy(moment = kept.moment!!.copy(inputs = kept.moment!!.inputs!!.copy(preBolus = null)))
         assertNotEquals(emptyList<String>(), DecisionRecord.replay(without))

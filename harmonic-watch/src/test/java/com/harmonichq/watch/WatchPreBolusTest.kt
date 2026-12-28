@@ -125,6 +125,14 @@ class WatchPreBolusTest {
         )
     }
 
+    /** The watch has one row for it, and the dose is the phone's. */
+    @Test fun `a Finish takes off what suggestions put below target too`() {
+        start()
+        book.open = book.open!!.copy(suggestedBelow = 20)
+        handle(request("quote", "q2", "carbs" to 40))
+        assertEquals(listOf(484, 80, mapOf("units" to 420, "preBolus" to 80)), listOf("units", "preBolus", "off").map(last("quote")::get))
+    }
+
     @Test fun `the Finish the pump takes ends the pre-bolus`() {
         start()
         pump.finish()

@@ -25,7 +25,7 @@ object HarmonicPreBolus {
     /** [PreBolusRecord], as the keeper writes in it. */
     private class Book(private val context: Context) : PreBolusBook {
         override fun waiting(nowMs: Long) = PreBolusRecord.pending(context, nowMs)
-            ?.let { WaitingPreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) }
+            ?.let { WaitingPreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget, HarmonicSuggestions.belowTargetSince(context, it.id)) }
 
         override fun started(id: String, t: Long, hundredths: Int, target: Int, belowTarget: Int) =
             PreBolusRecord.start(context, id, t, hundredths, target, belowTarget)

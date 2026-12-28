@@ -260,6 +260,19 @@ class NowPictureTests {
         next()
     }
 
+    /** 0.30 U of the suggestions delivered since went below target, too (#399). */
+    @Test fun compare_finishSuggested() = finishSuggested { next() }
+    @Test fun compare_finishSuggestedLarge130() = finishSuggested(1.3f) { next() }
+    @Test fun prebolus_finishSuggestedRecap() = finishSuggested { toRecap() }
+    private fun finishSuggested(fontScale: Float = 1f, act: () -> Unit) = now(pendingNow().copy(preBolus = pending().copy(suggestedBelow = 30)), pumpPending, fontScale = fontScale) { link ->
+        link.onBoard = 3.40
+        link.harmonic = { adding(142, lowest = 128, acting = 290) }
+        rule.onNodeWithText("Finish").performClick()
+        field("Carbs").performTextInput("45")
+        rule.mainClock.advanceTimeBy(300)
+        act()
+    }
+
     // Log carbs.
     @Test fun logCarbs() = now(inRange()) {
         rule.onNodeWithText("Log carbs").performClick()

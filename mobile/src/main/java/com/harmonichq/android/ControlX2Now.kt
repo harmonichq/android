@@ -137,7 +137,7 @@ class ControlX2Now(
             carbsOnBoard = carbsLeft()?.let { CarbsOnBoard(it.grams.roundToInt(), it.reading.toEpochMilli()) },
             insulinOnBoard = insulinLeft()?.let { InsulinOnBoard(it.bolus, it.basal, it.at.toEpochMilli(), it.newest?.pumpId, it.newest?.time?.toEpochMilli()) },
             forecastOnChart = settings.forecast,
-            preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget) },
+            preBolus = waiting?.let { PreBolus(it.id, it.sentMs, it.hundredths, it.target, it.belowTarget, it.suggestedBelow) },
             preBolusTarget = PreBolusTarget.of(context).target,
         )
     }

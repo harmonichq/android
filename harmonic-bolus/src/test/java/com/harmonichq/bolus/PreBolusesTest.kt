@@ -31,4 +31,26 @@ class PreBolusesTest {
         preBoluses.undo("p1")
         assertEquals(listOf("p1", null, "p1"), changes)
     }
+
+    /** What Finish takes off, for the pre-bolus and the suggestions after it, with [onBoard] on the pump and [counted] of it already taken off by the calculator. */
+    private fun takenOff(belowTarget: Int, suggestedBelow: Int, onBoard: Int, counted: Int = 0): List<Int> {
+        val q = Quote(carbs = 45, bloodSugar = 120, hundredths = 450, forCarbs = 450, forBloodSugar = counted, onBoard = -counted, carbRatio = 10_000, target = 110, correctionFactor = 34)
+        val p = WaitingPreBolus("p1", 0, 308, 80, belowTarget, suggestedBelow)
+        val lines = listOf(PreBoluses.line(q, p, onBoard), PreBoluses.suggestedLine(q, p, onBoard))
+        return lines + PreBoluses.finishDose(q, lines.sum())
+    }
+
+    @Test
+    fun aFinishTakesOffWhatTheSuggestionsPutBelowTargetToo() {
+        assertEquals("given at or over the usual target", listOf(88, 30, 332), takenOff(88, 30, onBoard = 340))
+        assertEquals("given under the usual target", listOf(0, 30, 420), takenOff(0, 30, onBoard = 340))
+        assertEquals("no suggestion", listOf(88, 0, 362), takenOff(88, 0, onBoard = 340))
+    }
+
+    @Test
+    fun aFinishTakesOffNoMoreThanIsStillActing() {
+        assertEquals(listOf(88, 12, 350), takenOff(88, 30, onBoard = 100))
+        assertEquals("less what the calculator took off", listOf(80, 0, 370), takenOff(88, 30, onBoard = 100, counted = 20))
+        assertEquals(listOf(0, 0, 450), takenOff(88, 30, onBoard = 0))
+    }
 }
