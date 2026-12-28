@@ -528,7 +528,7 @@ Glucose reaches Harmonic from three sources, in this order: the pump; the sensor
 - Password
 
 ### Tokens
-- Source: `harmonic-ui/src/main/java/com/harmonichq/ui/theme/Color.kt` and `Theme.kt`.
+- Source: `harmonic-ui/src/main/java/com/harmonichq/ui/theme/Color.kt`, `Type.kt` and `Theme.kt`.
 - Colour: Canvas #0F0D0B, Surface #221E1B, Rail #2B2622, Rule #3F3833, Ink #F2EDE2, Meta #A49C90, Primary #7AA8E6, OnPrimary #0D1522, Amber #D7A75C.
 - Type: Inter. Title 22 semibold, Body 17, Button 17 semibold, Secondary 15 in Meta, Label 12 in Meta.
 - Sizes: screen button 56 dp, 16 dp corners; step Open and dialog buttons 48 dp; card 16 dp corners; card row 60 dp; code box 60 dp tall, 12 dp corners; side margin 20 dp.
