@@ -122,6 +122,9 @@ class ForecastOnNowPictureTests {
     /** No short reason fits. */
     @Test fun page_noShortReason() = page(dose.copy(forecast = suggesting().copy(suggested = 0)))
 
+    /** Control-IQ's Exercise holds a bolus back (#376): the figures of the amount stay. */
+    @Test fun page_exercise() = page(dose.copy(forecast = suggesting().copy(suggested = 0, exercise = true)))
+
     // Settings → Suggestions.
     @Test fun settings_bothOn() = settings(SuggestionSettings(boluses = true, carbs = true))
     @Test fun settings_bolusesOnly() = settings(SuggestionSettings(boluses = true))
