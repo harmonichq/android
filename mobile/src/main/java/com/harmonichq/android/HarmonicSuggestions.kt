@@ -466,7 +466,7 @@ object HarmonicSuggestions {
         try { settled(app, reading) } finally { keep(app, decision) }
     }
 
-    /** Saves [decision] beside whatever else goes on, which a failure leaves as it is. The log goes in the problem report, so it gets no part of a decision: an error's own text could have one. */
+    /** Saves [decision] beside whatever else goes on, which a failure leaves as it is. Only the kind of error is logged then: its text could have a part of the decision, and the log goes in the problem report. */
     private fun keep(app: Context, decision: Decision) {
         scope?.launch(Dispatchers.IO) {
             runCatching { DecisionRecord(decisions(app)).add(decision.copy(commit = AppVersionInfo(app).buildVersion)) }
