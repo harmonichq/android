@@ -70,11 +70,14 @@ class FakeNow(state: NowState) : NowLink {
     var harmonicHold: CompletableDeferred<Unit>? = null
     /** The carbs Harmonic was asked with, once per ask. */
     val asked = mutableListOf<Int>()
+    /** The target Harmonic was asked with, mg/dL, once per ask. */
+    val askedTargets = mutableListOf<Int>()
     /** The pre-bolus each ask was finishing, null for none. */
     val askedFinishing = mutableListOf<PreBolus?>()
 
-    override suspend fun askHarmonic(carbs: Int, finishing: PreBolus?): HarmonicAnswer {
+    override suspend fun askHarmonic(carbs: Int, target: Int, finishing: PreBolus?): HarmonicAnswer {
         asked += carbs
+        askedTargets += target
         askedFinishing += finishing
         harmonicHold?.await()
         return harmonic()

@@ -141,7 +141,7 @@ class MissedBasalTest {
     fun theBolusPanelDoesNotCountIt() {
         val moment = Moment(now, true, true, false, true, false, LastBolus.None, inputs(), onBoard = 0.0)
         val none = moment.copy(inputs = inputs(stop = null))
-        assertEquals(Suggestions().compare(none, 20), Suggestions().compare(moment, 20))
+        assertEquals(Suggestions().compare(none, 20, 110), Suggestions().compare(moment, 20, 110))
     }
 
     // Which stop counts, from the pump's own history.

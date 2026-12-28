@@ -353,7 +353,7 @@ class HistoryUnavailableTest {
 
     /** What the rules answer the Bolus panel, with the pump giving its time and its On board and saying it has given no bolus. */
     private fun ask() = runBlocking {
-        val answer = async(Dispatchers.Default) { HarmonicSuggestions.compare(context, 0) }
+        val answer = async(Dispatchers.Default) { HarmonicSuggestions.compare(context, 0, 110) }
         repeat(4) { delay(100); HarmonicData.pumpClockRead(context, pumpTime(Instant.now()), Instant.now()); HarmonicSuggestions.onPumpMessage(LastBolusStatusV2Response(0, 0, 0, 0, 0, 0, 0, 0, 0)); HarmonicSuggestions.onPumpMessage(ControlIQIOBResponse(0, 0, 0, 0, 1)) }
         answer.await()
     }

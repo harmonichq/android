@@ -81,7 +81,7 @@ class ControlX2Now(
     private val preBoluses: PreBoluses = HarmonicPreBolus.make(context, clockMs),
     private val carbLog: suspend (timeMs: Long, grams: Int) -> Unit = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-    private val harmonic: suspend (grams: Int, preBolus: String?) -> Comparison = { grams, preBolus -> HarmonicSuggestions.compare(context, grams, preBolus) },
+    private val harmonic: suspend (grams: Int, target: Int, preBolus: String?) -> Comparison = { grams, target, preBolus -> HarmonicSuggestions.compare(context, grams, target, preBolus) },
     private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
     private val keep: (JSONObject) -> Unit = { SuggestionRecord.append(context, it) },
     private val roundRuns: () -> Boolean = { roundPausesBoluses(context) },
@@ -159,10 +159,10 @@ class ControlX2Now(
     }
 
     /** Harmonic's own figure worked out afresh for the compare step; its whole answer is kept under the id it is shown with. */
-    override suspend fun askHarmonic(carbs: Int, finishing: PreBolus?): HarmonicAnswer {
+    override suspend fun askHarmonic(carbs: Int, target: Int, finishing: PreBolus?): HarmonicAnswer {
         val id = UUID.randomUUID().toString()
         val said = try {
-            harmonic(carbs, finishing?.id)
+            harmonic(carbs, target, finishing?.id)
         } catch (e: Exception) {
             Comparison.NoAnswer(ForecastAnswer.Cause.FAILED, e)
         }
