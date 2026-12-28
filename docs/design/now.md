@@ -11,7 +11,7 @@ Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in 
 - Now, boluses close together as one mark · `lock-d.png` · locked 2026-12-22
 - Now, the fixed slot: one thing, two and their swap, three and their list · `slot4.png`, and `slot3.png`'s A · locked 2026-12-22
 - Now, trouble: No reading, Pump not connected, Forecast paused · `lock-c.png` · locked 2026-12-22
-- Now, On board as bolus and basal · `ob1-c.png`, `ob1-c-hard.png` · locked 2026-12-28
+- Now, On board as bolus and basal · `ob1-c.png` · locked 2026-12-28
 
 ## Why
 Now began as a view of the pump. Harmonic's forecast, suggested boluses, Carbs needed, carbs on board, the pre-bolus and the tuning round were each fitted into the layout that was there. Connor, 2026-12-22: "as we've organically grown the information available to us, we have not necessarily holistically redesigned the now tab."
