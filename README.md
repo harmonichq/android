@@ -1,8 +1,8 @@
 # Harmonic for Android
 
-A phone app for a Tandem t:slim X2 running Control-IQ. Live glucose, bolusing from the phone, a two-hour forecast, and small corrections suggested for you to approve with one tap.
+A phone app for people with type 1 diabetes who use a Tandem t:slim X2 running Control-IQ. Live glucose, bolusing from the phone, a two-hour forecast, and small corrections suggested for you to approve with one tap.
 
-**[Read the docs →](https://harmonichq.github.io/android/)**
+**[Read the docs →](https://harmonichq.github.io/harmonic-diabetes/)**
 
 <p>
 <img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/now_suggested.png" alt="Now with a suggested bolus and the forecast on the chart" width="240">
@@ -15,9 +15,9 @@ A phone app for a Tandem t:slim X2 running Control-IQ. Live glucose, bolusing fr
 
 ## What it does
 
-**See where glucose is going.** Now's chart carries on past the newest reading. The first 30 minutes are Control-IQ's own forecast, reproduced on the phone to within a fraction of a mg/dL. Harmonic takes the same model on to two hours. [The forecast →](https://harmonichq.github.io/android/forecast.html)
+**See where glucose is going.** Now's chart carries on past the newest reading. The first 30 minutes are Control-IQ's own forecast, reproduced on the phone to within a fraction of a mg/dL. Harmonic takes the same model on to two hours. [The forecast →](https://harmonichq.github.io/harmonic-diabetes/forecast.html)
 
-**Get a nudge before it gets there.** When the forecast stays above target, Harmonic suggests a small bolus. When it heads low, it asks for carbs. Deliver is one tap, on the phone or from the notification, and nothing is sent without it. [Suggestions →](https://harmonichq.github.io/android/suggestions.html)
+**Get a nudge before it gets there.** When the forecast stays above target, Harmonic suggests a small bolus. When it heads low, it asks for carbs. Deliver is one tap, on the phone or from the notification, and nothing is sent without it. [Suggestions →](https://harmonichq.github.io/harmonic-diabetes/suggestions.html)
 
 <p>
 <img src="harmonic-ui/src/test/snapshots/roborazzi/RealMomentPictureTests/page_suggested.png" alt="The figures behind a suggestion" width="240">
@@ -31,23 +31,23 @@ A phone app for a Tandem t:slim X2 running Control-IQ. Live glucose, bolusing fr
 
 **Your history, on the phone.** Day shows every bolus and basal change against glucose. Overview gives time in range, GMI and a glucose profile over 14, 30 and 90 days. All of it is worked out on the phone.
 
-**What keeps happening, and which settings to change.** Insights ranks recurring patterns. Tuning measures your basal, carb ratio and correction factor by time of day and suggests changes, which you enter on the pump yourself. [Insights →](https://harmonichq.github.io/android/insights.html) · [Tuning →](https://harmonichq.github.io/android/tuning.html)
+**What keeps happening, and which settings to change.** Insights ranks recurring patterns. Tuning measures your basal, carb ratio and correction factor by time of day and suggests changes, which you enter on the pump yourself. [Insights →](https://harmonichq.github.io/harmonic-diabetes/insights.html) · [Tuning →](https://harmonichq.github.io/harmonic-diabetes/tuning.html)
 
 ## Docs
 
-[The app](https://harmonichq.github.io/android/screens.html) · [How it works](https://harmonichq.github.io/android/how-it-works.html) · [The forecast](https://harmonichq.github.io/android/forecast.html) · [Suggestions](https://harmonichq.github.io/android/suggestions.html) · [Insights](https://harmonichq.github.io/android/insights.html) · [Tuning](https://harmonichq.github.io/android/tuning.html) · [Safety](https://harmonichq.github.io/android/safety.html) · [Build and install](https://harmonichq.github.io/android/build.html)
+[The app](https://harmonichq.github.io/harmonic-diabetes/screens.html) · [How it works](https://harmonichq.github.io/harmonic-diabetes/how-it-works.html) · [The forecast](https://harmonichq.github.io/harmonic-diabetes/forecast.html) · [Suggestions](https://harmonichq.github.io/harmonic-diabetes/suggestions.html) · [Insights](https://harmonichq.github.io/harmonic-diabetes/insights.html) · [Tuning](https://harmonichq.github.io/harmonic-diabetes/tuning.html) · [Safety](https://harmonichq.github.io/harmonic-diabetes/safety.html) · [Build and install](https://harmonichq.github.io/harmonic-diabetes/build.html)
 
 The pictures are drawn by the app's own screens from real pump and sensor history, with the dates changed.
 
 ## Build
 
 ```bash
-git clone https://github.com/harmonichq/android
-cd android
+git clone https://github.com/harmonichq/harmonic-diabetes
+cd harmonic-diabetes
 ./gradlew :mobile:installDebug
 ```
 
-You need JDK 17 or later, the Android SDK and a phone on Android 8 or later. More in [Build and install](https://harmonichq.github.io/android/build.html).
+You need JDK 17 or later, the Android SDK and a phone on Android 8 or later. More in [Build and install](https://harmonichq.github.io/harmonic-diabetes/build.html).
 
 ## Building with a local PumpX2
 
