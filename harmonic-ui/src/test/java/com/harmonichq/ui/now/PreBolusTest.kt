@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.bolus.Answer
+import com.harmonichq.bolus.Outcome
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.settings.FakePreBolusTarget
@@ -246,6 +248,9 @@ class PreBolusTest {
     @Test
     fun aFinishOnItsLastStepFromBeforeASuggestionIsNotSent() = finishThenSuggestion(last = "Deliver")
 
+    @Test
+    fun tryAgainOnAFinishFromBeforeASuggestionIsNotSent() = finishThenSuggestion(last = "Try again")
+
     private fun finishThenSuggestion(last: String) {
         val link = open(inRange().copy(readings = day(142), preBolus = pending()), connected(onBoard = 3.40))
         link.onBoard = 3.40
@@ -254,12 +259,18 @@ class PreBolusTest {
         settle()
         compare()
         field("Finish").assert(hasText("3.62"))
-        if (last == "Deliver") rule.onNodeWithText("Next").performClick()
+        if (last != "Next") rule.onNodeWithText("Next").performClick()
+        if (last == "Try again") {
+            link.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+            rule.onNodeWithText("Deliver").performClick()
+            rule.waitForIdle()
+        }
+        val sent = link.sent.toList()
         link.state = link.state.copy(preBolus = pending().copy(suggestedBelow = 30))
         rule.waitForIdle()
         rule.onNodeWithText(last).performClick()
         settle()
-        assertEquals(emptyList<String>(), link.sent)
+        assertEquals(sent, link.sent)
         field("Carbs").assert(hasText("45"))
         compare()
         field("Finish").assert(hasText("3.32"))

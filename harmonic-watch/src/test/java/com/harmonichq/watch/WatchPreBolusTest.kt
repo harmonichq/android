@@ -133,7 +133,7 @@ class WatchPreBolusTest {
         assertEquals(listOf(484, 80, mapOf("units" to 420, "preBolus" to 80)), listOf("units", "preBolus", "off").map(last("quote")::get))
     }
 
-    /** One delivered from the phone meanwhile: the watch goes home and asks for a new quote. */
+    /** One delivered from the phone meanwhile. `gone`: the watch offers no Try again. */
     @Test fun `a Finish quoted before a suggestion is not sent`() {
         start()
         pump.finish()

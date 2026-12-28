@@ -299,7 +299,7 @@ profile's changes nothing.
   on the dose he sent, once the pump is known to have it, and less what the pump reports it did not deliver. Dismissed ones, ones not sent, and ones at the usual
   target have none. One delivered while a Finish is open sends that Finish back to be worked out again.
 - The two together are never more than the pump's On board less what its calculator already took off, so what is no longer acting is not taken off. The pre-bolus's part
-  comes first. The Finish panel has a line for it, Suggested, "below target", only when it takes something off. The watch adds it to its Pre-bolus row.
+  comes first, and the suggestions' part is never more than the dose has left. The Finish panel has a line for it, Suggested, "below target", only when it takes something off. The watch adds it to its Pre-bolus row.
 - `files/harmonic-prebolus/runs.jsonl` has a `suggested` line for each one he tapped Deliver on while the pre-bolus is pending: `bolusId`, `hundredths` and `belowTarget`. The
   Finish's `preBolusLine` is all that came off, for both. The offer's figures have `neededToUsualTarget`, and its `delivered` line `belowTarget`, of the size suggested.
 

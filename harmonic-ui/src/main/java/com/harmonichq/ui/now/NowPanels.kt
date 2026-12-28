@@ -81,7 +81,7 @@ internal class NowPanels(
     private var correctionOn by mutableStateOf(true)
     /** A pre-bolus's target, mg/dL, as typed; filled from Settings each time the switch turns on. */
     var target by mutableStateOf("")
-    /** The pending pre-bolus this panel finishes, as it stood when the panel opened; null for any other bolus. */
+    /** The pending pre-bolus this panel finishes, as the dose was last worked out with it; null for any other bolus. */
     var finishing by mutableStateOf<PreBolus?>(null)
         private set
     /** Blood sugar he typed; null while the reading fills it in. */
@@ -465,7 +465,7 @@ internal class NowPanels(
         val done = step as? Step.Answered ?: return
         val id = bolusId
         when (done.answer.outcome) {
-            Outcome.NOT_SENT -> (suggested ?: resend)?.invoke()
+            Outcome.NOT_SENT -> if (suggested != null || !outdated()) (suggested ?: resend)?.invoke()
             Outcome.NOT_LOGGED -> log()
             Outcome.CANCEL_NO_ANSWER, Outcome.CANCELING ->
                 if (id != null) run(Wait.Canceling, done.amount, done.hundredths, done.carbs) { link.cancel(id) }
