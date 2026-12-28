@@ -44,7 +44,7 @@ class DecisionRecordTest {
     private fun decide(m: Moment, s: Suggestions = Suggestions(), bolusesOn: Boolean = true, round: Boolean = false): Decision {
         val r = s.read(m)
         return Decision(
-            newest, Decision.Trigger.NEW_READING, "abc1234", ZoneId.systemDefault().id, m, now.minusSeconds(2), Decision.OnBoard(1.25, now.minusSeconds(1)), bolusesOn, round, r.worked,
+            m.now, newest, Decision.Trigger.NEW_READING, "abc1234", ZoneId.systemDefault().id, m, now.minusSeconds(2), Decision.OnBoard(1.25, now.minusSeconds(1)), bolusesOn, round, r.worked,
             (r.bolus as? Change.Started)?.live?.let { Decision.Offer(it.runId, it.id, it.dismissed, it.quiet) },
             (r.carbs as? CarbsChange.Started)?.live?.let { Decision.Offer(it.runId, it.id, it.dismissed) },
         )
@@ -73,7 +73,7 @@ class DecisionRecordTest {
         Decision.NO_READING to { decide(moment(inputs().let { i -> i.copy(glucose = i.glucose.dropLast(3)) })) },
         Decision.BOLUSES_OFF to { decide(moment().copy(boluses = false), bolusesOn = false) },
         Decision.TUNING_ROUND to { decide(moment().copy(boluses = false), round = true) },
-        Decision.THREW to { Decision(newest, Decision.Trigger.READING_REJECTED, "abc1234", "America/Phoenix", error = "made up") },
+        Decision.THREW to { Decision(now, newest, Decision.Trigger.READING_REJECTED, "abc1234", "America/Phoenix", error = "made up") },
         Stop.SENSOR_ERROR.name to { decide(moment(inputs().copy(newestHasNoValue = true))) },
         Stop.READING_AGE.name to { decide(moment(inputs().newest { it.copy(time = now.plusSeconds(360)) })) },
         Stop.GLUCOSE_UNCHANGED.name to { decide(moment(inputs { 200.0 })) },
@@ -202,17 +202,17 @@ class DecisionRecordTest {
             assertNotEquals("set ${all.javaClass.simpleName}.${field.name} above", field.get(bare), field.get(all))
         }
 
-        val kept = keptAndRead(Decision(newest, Decision.Trigger.READING_REJECTED, "abc1234", "UTC", full))
+        val kept = keptAndRead(Decision(now, newest, Decision.Trigger.READING_REJECTED, "abc1234", "UTC", full))
         assertEquals(full, kept.moment)
         assertEquals(Decision.Trigger.READING_REJECTED, kept.trigger)
-        for (last in listOf(LastBolus.None, LastBolus.Unknown)) assertEquals(last, keptAndRead(Decision(newest, Decision.Trigger.NEW_READING, "", "UTC", full.copy(lastBolus = last))).moment!!.lastBolus)
+        for (last in listOf(LastBolus.None, LastBolus.Unknown)) assertEquals(last, keptAndRead(Decision(now, newest, Decision.Trigger.NEW_READING, "", "UTC", full.copy(lastBolus = last))).moment!!.lastBolus)
     }
 
     // The files.
 
     /** A small one, told apart by its reading. */
-    private fun small(at: String) = Decision(Instant.parse(at), Decision.Trigger.NEW_READING, "abc1234", "UTC", error = "made up")
-    private fun times() = record.all().map { it.reading.toString() }
+    private fun small(at: String) = Decision(Instant.parse(at), newest, Decision.Trigger.NEW_READING, "abc1234", "UTC", error = "made up")
+    private fun times() = record.all().map { it.at.toString() }
     private fun names() = folder.list()!!.sorted()
 
     @Test fun aLineCutOffByAStopLosesNoOther() {
@@ -221,7 +221,7 @@ class DecisionRecordTest {
         file.appendText(file.readText().take(40))
         assertEquals(1, record.all(unreadable = 1).size)
         record.add(small("2026-03-10T10:05:00Z"))
-        assertEquals(listOf("2026-03-10T10:00:00Z", "2026-03-10T10:05:00Z"), record.all(unreadable = 1).map { it.reading.toString() })
+        assertEquals(listOf("2026-03-10T10:00:00Z", "2026-03-10T10:05:00Z"), record.all(unreadable = 1).map { it.at.toString() })
         record.add(small("2026-03-11T10:00:00Z"))
         assertEquals("nor once compressed", 3, record.all(unreadable = 1).size)
     }
@@ -262,12 +262,18 @@ class DecisionRecordTest {
         assertEquals(2, GZIPInputStream(File(folder, "2026-03-10.jsonl.gz").inputStream()).bufferedReader().readLines().size)
     }
 
-    /** What cannot be read again is not thrown away. */
+    /** The same reading can throw the same twice. */
+    @Test fun twoThatThrewAlikeAreTwo() {
+        for (at in listOf("2026-03-10T10:00:00Z", "2026-03-10T10:00:01Z", "2026-03-11T10:00:00Z")) record.add(small(at))
+        assertEquals(3, times().size)
+    }
+
+    /** What cannot be read again is not thrown away, and holds up no other day. */
     @Test fun aCompressedDayThatIsDamagedKeepsItsPlainOne() {
         record.add(small("2026-03-10T10:00:00Z"))
         File(folder, "2026-03-10.jsonl.gz").writeBytes(byteArrayOf(1, 2, 3))
-        assertTrue(runCatching { record.add(small("2026-03-11T10:00:00Z")) }.isFailure)
-        assertEquals(listOf("2026-03-10.jsonl", "2026-03-10.jsonl.gz", "2026-03-11.jsonl"), names())
-        assertTrue(runCatching { record.read {} }.isFailure)
+        for (at in listOf("2026-03-11T10:00:00Z", "2026-03-12T10:00:00Z")) assertTrue(runCatching { record.add(small(at)) }.isFailure)
+        assertEquals(listOf("2026-03-10.jsonl", "2026-03-10.jsonl.gz", "2026-03-11.jsonl.gz", "2026-03-12.jsonl"), names())
+        assertEquals("2026-03-10.jsonl.gz is damaged", runCatching { record.read {} }.exceptionOrNull()?.message)
     }
 }

@@ -41,7 +41,12 @@ tasks.named('test') {
     // The replay of the phone's own decisions (DecisionReplayTest) runs only when given
     // them: -Pharmonic.decisions=<folder>.
     def decisions = providers.gradleProperty('harmonic.decisions')
-    if (decisions.isPresent()) systemProperty 'harmonic.decisions', decisions.get()
+    if (decisions.isPresent()) {
+        systemProperty 'harmonic.decisions', decisions.get()
+        // Gradle does not see what changes in the folder, and none of it is to stay in the build cache.
+        outputs.upToDateWhen { false }
+        outputs.doNotCacheIf('it reads real decisions') { true }
+    }
     if (providers.gradleProperty('harmonic.replayZone').isPresent()) {
         def zone = providers.gradleProperty('harmonic.replayZone').get()
         systemProperty 'user.timezone', zone

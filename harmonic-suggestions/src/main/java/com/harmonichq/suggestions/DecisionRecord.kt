@@ -32,7 +32,9 @@ import kotlin.math.abs
  * When something threw before there was an answer, only [error] says so: there is no [moment], and nothing from it.
  */
 data class Decision(
-    /** When the reading that set it off was taken. */
+    /** When it was decided ([Moment.now]), or something threw. */
+    val at: Instant,
+    /** When the reading that set it off was taken. The newest by then, which the answer is from, is in [worked]. */
     val reading: Instant,
     val trigger: Trigger,
     /** The commit the app was built from: under another, the rules can differ. */
@@ -41,9 +43,9 @@ data class Decision(
     val zone: String,
     /** As [Suggestions.read] was given it. Its count of boluses started means nothing outside that run of the app: [worked] has what came of it. */
     val moment: Moment? = null,
-    /** When the pump was asked, for this reading. */
+    /** When the pump was asked, for this reading; null when it was not connected. */
     val pumpAsked: Instant? = null,
-    /** The pump's last On board. One from before [pumpAsked] was not used: the [moment] then has none. Null when it has given none since the app started. */
+    /** The pump's last On board. One from before [pumpAsked], or with none, was not used: the [moment] then has none. Null when it has given none since the app started. */
     val lastOnBoard: OnBoard? = null,
     /** The Boluses switch, and whether a tuning round had suggested boluses paused: [Moment.boluses] is both in one. */
     val bolusesOn: Boolean = false,
@@ -68,9 +70,6 @@ data class Decision(
 
     /** What was offered, under the ids that the record of offers has it under (`runs.jsonl`), as it stood then. */
     data class Offer(val run: String, val id: String, val dismissed: Boolean, val quiet: Boolean = false)
-
-    /** When it was decided; the reading's own time when something threw. */
-    val at: Instant get() = moment?.now ?: reading
 
     /**
      * Why no bolus was suggested; null when one was. One of the names below, of [ForecastAnswer.Stop] or of
@@ -115,7 +114,7 @@ data class Decision(
 /**
  * Every [Decision], in [folder]: a file of JSON lines for each UTC day, compressed once the day is over. Nothing here
  * deletes a decision. The files hold health data: they never leave the phone but for a new one or by his own copying,
- * and nothing in them is ever logged.
+ * and an error from here is to be logged without its text.
  */
 class DecisionRecord(private val folder: File) {
     /** Adds [decision], then compresses the days before its own. It throws when either fails; what was saved before stays, and the next one tries again. */
@@ -123,7 +122,8 @@ class DecisionRecord(private val folder: File) {
         val today = decision.at.atZone(ZoneOffset.UTC).toLocalDate()
         if (!folder.isDirectory && !folder.mkdirs()) throw IOException("no folder for decisions")
         append(plain(today), json.toJson(decision))
-        days().filter { it < today && plain(it).exists() }.forEach(::compress)
+        // One that cannot be done keeps no other from it.
+        days().filter { it < today && plain(it).exists() }.mapNotNull { runCatching { compress(it) }.exceptionOrNull() }.firstOrNull()?.let { throw it }
     }
 
     /**
@@ -152,7 +152,13 @@ class DecisionRecord(private val folder: File) {
      */
     private fun lines(day: LocalDate): Set<String> {
         val lines = LinkedHashSet<String>()
-        packed(day).takeIf { it.exists() }?.let { f -> GZIPInputStream(f.inputStream()).bufferedReader().useLines { all -> all.filterTo(lines) { it.isNotEmpty() } } }
+        packed(day).takeIf { it.exists() }?.let { f ->
+            try {
+                f.inputStream().use { GZIPInputStream(it).bufferedReader().useLines { all -> all.filterTo(lines) { it.isNotEmpty() } } }
+            } catch (e: IOException) {
+                throw IOException("${f.name} is damaged", e)
+            }
+        }
         plain(day).takeIf { it.exists() }?.useLines { all -> all.filterTo(lines) { it.isNotEmpty() } }
         return lines
     }

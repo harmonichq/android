@@ -281,13 +281,13 @@ is over. Nothing deletes them, no screen reads them, and they are not in the pro
 
 A decision has:
 
-- when the reading was taken, whether it was new or worked out again because the pump rejected it, the app's commit and the phone's zone;
+- when it was decided, when the reading was taken, whether it was new or worked out again because the pump rejected it, the app's commit and the phone's zone;
 - all the rules were given (`Moment`, `SuggestionInputs`): 12 hours of readings, insulin and carbs, the profile, the limits, and what the pump said at this reading;
-- when the pump was asked, and its last On board with the time it gave it. One from before the pump was asked was not used, and `moment.onBoard` is then missing;
+- when the pump was asked, unless it was not connected, and its last On board with the time it gave it. One from before the pump was asked was not used, and `moment.onBoard` is then missing;
 - the Boluses switch and whether a tuning round was running;
 - both answers whole, or why nothing was worked out, and whether a bolus had started before or meanwhile;
 - the ids of the suggestion and Carbs needed that came of it, and whether each was dismissed or quiet;
-- or, when something threw first, only the error.
+- or, when something threw first, only the times and the error.
 
 `Decision.silence` gives the one reason no bolus was suggested. In Exercise it is `EXERCISE`, or `EXERCISE_UNKNOWN` when the pump did not say its
 activity, when there was an amount to hold back. Otherwise it is the reason there was none, and `moment.exercising` still has what the pump said.
@@ -305,7 +305,8 @@ adb exec-out run-as com.harmonichq.android tar -c -C files harmonic-decisions > 
 ```
 
 It prints how many there are, how many came out the same, how often each reason was given, and each that differs with its time and commit. It fails when one differs.
-A line that a stop cut off is counted as one that could not be read. Delete the copy when done.
+A line that a stop cut off is counted as one that could not be read. A compressed day that is damaged stops it, by name. Delete the copy when done, and
+`harmonic-suggestions/build`, whose test report has the figures of any that differ.
 
 **To follow an offer to the pump:** the decision's `suggestion.id` is the `id` of its lines in `runs.jsonl`. The `delivered` line there has the `bolusId` it was sent
 under. That id's line in `files/harmonic-bolus/requests.log` has the pump's own number for the bolus, which its history uses. For Carbs needed, `carbsNeeded.id` is the `id`

@@ -438,7 +438,6 @@ object HarmonicSuggestions {
 
     /** The reading [taken] then, worked out, shown and kept. */
     private suspend fun onReading(app: Context, taken: Instant, trigger: Decision.Trigger) {
-        val zone = ZoneId.systemDefault().id
         val (reading, decision) = try {
             val asked = moment(app)
             lock.withLock {
@@ -447,9 +446,10 @@ object HarmonicSuggestions {
                 withContext(Dispatchers.Default) {
                     val round = outside.roundRuns(app)
                     val moment = asked.moment.asPumpIsNow().copy(boluses = s.boluses && !round, carbs = s.carbs)
+                    val zone = ZoneId.systemDefault().id
                     val r = suggestions.read(moment)
                     r to Decision(
-                        taken, trigger, commit = "", zone, moment, asked.at, asked.lastOnBoard, bolusesOn = s.boluses, tuningRound = round, worked = r.worked,
+                        moment.now, taken, trigger, commit = "", zone, moment, asked.at, asked.lastOnBoard, bolusesOn = s.boluses, tuningRound = round, worked = r.worked,
                         suggestion = when (val c = r.bolus) { is Change.Started -> c.live; is Change.Updated -> c.live; else -> null }
                             ?.let { Decision.Offer(it.runId, it.id, it.dismissed, it.quiet) },
                         carbsNeeded = when (val c = r.carbs) { is CarbsChange.Started -> c.live; is CarbsChange.Updated -> c.live; else -> null }
@@ -460,7 +460,7 @@ object HarmonicSuggestions {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            keep(app, Decision(taken, trigger, commit = "", zone, error = e.toString()))
+            keep(app, Decision(outside.now(), taken, trigger, commit = "", ZoneId.systemDefault().id, error = e.toString()))
             throw e
         }
         try { settled(app, reading) } finally { keep(app, decision) }
@@ -536,13 +536,14 @@ object HarmonicSuggestions {
         if (!asking.isLocked) settled(app, lock.withLock { suggestions.expire(outside.now(), outside.pump.connected) })
     }
 
-    /** What was known at a reading, or a look: the pump was asked [at] that time, and [lastOnBoard] is its last figure by then, new or not. */
-    private class Asked(val moment: Moment, val at: Instant, val lastOnBoard: Decision.OnBoard?)
+    /** What was known at a reading, or a look: the pump was asked [at] that time, null when it was not connected, and [lastOnBoard] is its last figure by then, new or not. */
+    private class Asked(val moment: Moment, val at: Instant?, val lastOnBoard: Decision.OnBoard?)
 
     /** The pump asked, then what [Suggestions] needs to know: read from the store only when it would be used. */
     private suspend fun moment(app: Context): Asked {
         val settings = Settings.of(app).settings
         val startsBefore = suggestions.bolusesStarted
+        val canAsk = outside.pump.connected
         val asked = outside.now().toEpochMilli()
         askPump(app, asked)
         val now = outside.now()
@@ -579,7 +580,7 @@ object HarmonicSuggestions {
             withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }
                 .fold({ m.copy(inputs = it.copy(stop = stop)) }, { m.copy(unread = it.message ?: NO_HISTORY) })
         }
-        return Asked(moment, Instant.ofEpochMilli(asked), board?.let { (units, at) -> Decision.OnBoard(units, Instant.ofEpochMilli(at)) })
+        return Asked(moment, Instant.ofEpochMilli(asked).takeIf { canAsk }, board?.let { (units, at) -> Decision.OnBoard(units, Instant.ofEpochMilli(at)) })
     }
 
     /**

@@ -1416,6 +1416,9 @@ class HarmonicSuggestionsTest {
         assertNull(all.last().moment)
         assertTrue(all.last().error!!.contains("made up"))
         assertEquals(now.toEpochMilli(), all.last().reading.toEpochMilli())
+        whileStoreRead = {}; pump.connected = false
+        later(5); feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        assertEquals("PUMP_NOT_CONNECTED" to null, decisions(4).last().run { silence to pumpAsked })
     }
 
     @Test fun `a rejected reading worked out again leaves a decision that says so`() {
