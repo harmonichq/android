@@ -21,7 +21,7 @@ The rise comes off because it is already in Lowest: without that the same insuli
 | How long it stands | Readings in the first 15 minutes after resuming. An offer lasts as any does, 10 minutes after its reading at most | Later the rise shows in the readings. |
 | Once | Any bolus after resuming uses it up, whoever gave it. Not sent does not. Kept through a restart | The pump's own last bolus and history say so; the app keeps no note of its own. |
 | Two stops | Each on its own. A new stop drops what was left of the last | Adding them up guesses at what happened between. |
-| Dismiss, Sleep | As for any suggestion. In Sleep it is on Now with no notification, so it may pass unseen | |
+| Dismiss, Mute | As for any suggestion. While muted it is on Now with no notification, so it may pass unseen | |
 
 ## When it adds nothing
 The normal suggestion then comes as ever, if there is one.

@@ -1,11 +1,11 @@
 package com.harmonichq.android
 
 import com.harmonichq.ui.insights.TuningReading
-import java.time.DayOfWeek
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import kotlin.math.abs
 import kotlin.math.max
@@ -24,11 +24,11 @@ internal object OvernightBasal {
     val COUNTS_WITH: Duration = Duration.ofHours(3)
     /** The glucose, mg/dL, a round is offered at. */
     val GLUCOSE = 70..180
-    /** Bedtime is this either side of the Sleep schedule's start. */
+    /** Bedtime is this either side of the time he goes to bed. */
     private const val EITHER_SIDE = 60
-    /** Bedtime with no Sleep schedule tonight: 10 PM to midnight. */
-    private val NO_SCHEDULE = 22 * 60..DAY
-    /** A Sleep schedule that starts from 6 PM on, or by 3 AM, is tonight's. */
+    /** Bedtime when that is not known: 10 PM to midnight. */
+    private val NOT_KNOWN = 22 * 60..DAY
+    /** From 6 PM on, or by a round's latest start, he goes to bed for the night. */
     private const val EVENING = 18 * 60
     /** Longer than this with no reading, at either end too, is no reading. */
     private val NO_READING_AFTER: Duration = Duration.ofMinutes(30)
@@ -43,28 +43,19 @@ internal object OvernightBasal {
     /** The most a drift can be, mg/dL per hour either way, for the basal to hold. */
     private const val SMALL_DRIFT = 2.5
 
-    /** One of the pump's Sleep schedules: when it starts, in minutes after midnight, and on which days. */
-    data class Sleep(val startMin: Int, val days: Set<DayOfWeek>)
-
     /** A night as real moments: when bedtime [opens] and [closes], and its midnight and morning. [evening] is the day it began on, and [lastStart] the latest a round can start. */
     data class Night(val evening: LocalDate, val opens: Instant, val closes: Instant, val midnight: Instant, val morning: Instant, val lastStart: Instant)
 
     /**
-     * The night it is [now], or the next one by day, when the pump's clock reads [wall]. Of several schedules that start tonight, the last counts. A round that
+     * The night it is [now], or the next one by day, when the pump's clock reads [wall] and he goes to bed at [bedtime] on it; null when that is not known. A round that
      * [needs] so long of the night starts no later than that before morning, and none sooner than [soonest] before midnight.
      */
-    fun night(now: Instant, wall: LocalDateTime, schedules: List<Sleep>, needs: Duration = COUNTS_WITH, soonest: Duration = Duration.ofHours(12)): Night {
+    fun night(now: Instant, wall: LocalDateTime, bedtime: LocalTime?, needs: Duration = COUNTS_WITH, soonest: Duration = Duration.ofHours(12)): Night {
         val evening = wall.minusHours(12).toLocalDate()
         fun at(minute: Int) = now + Duration.between(wall, evening.atStartOfDay().plusMinutes(minute.toLong()))
         val latest = DAY + MORNING - needs.toMinutes().toInt()
-        val asleep = schedules.mapNotNull { s ->
-            when {
-                s.startMin >= EVENING && evening.dayOfWeek in s.days -> s.startMin
-                s.startMin + DAY <= latest && evening.plusDays(1).dayOfWeek in s.days -> s.startMin + DAY
-                else -> null
-            }
-        }.maxOrNull()
-        val (from, until) = if (asleep == null) NO_SCHEDULE.first to NO_SCHEDULE.last else asleep - EITHER_SIDE to min(asleep + EITHER_SIDE, latest)
+        val asleep = bedtime?.let { it.toSecondOfDay() / 60 }?.let { if (it >= EVENING) it else it + DAY }?.takeIf { it <= latest }
+        val (from, until) = if (asleep == null) NOT_KNOWN.first to NOT_KNOWN.last else asleep - EITHER_SIDE to min(asleep + EITHER_SIDE, latest)
         return Night(evening, at(max(from, DAY - soonest.toMinutes().toInt())), at(min(until, latest)), at(DAY), at(DAY + MORNING), at(latest))
     }
 

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseFeed
@@ -52,6 +53,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
@@ -150,7 +152,7 @@ class OvernightBasalRoundTest {
         evenings()
         newProcess()
         answers()
-        sleeps()
+        mutedFrom(null)
         lowAlert()
         reads(118)
     }
@@ -206,11 +208,8 @@ class OvernightBasalRoundTest {
         controlIq.onPumpMessage(ControlIQInfoV2Response(on, 150, 1, 40, 0, 0, 0, 0, 0, 0, 0, 0))
     }
 
-    /** The pump's Sleep schedules, each from a minute of the day on some days: Monday 1, Tuesday 2 to Sunday 64. */
-    private fun sleeps(vararg from: Pair<Int, Int>) {
-        fun schedule(i: Int) = from.getOrNull(i)?.let { (start, days) -> SleepSchedule(1, days, start, 7 * 60) } ?: SleepSchedule(0, 0, 0, 0)
-        pump.onPumpMessage(ControlIQSleepScheduleResponse(schedule(0), schedule(1), schedule(2), schedule(3)))
-    }
+    /** Mute's Start, on the phone's clock; null for Mute off. */
+    private fun mutedFrom(start: LocalTime?) = HarmonicSuggestions.settings(app).run { turnMute(start != null); if (start != null) muteFrom(start) }
 
     private fun lowAlert(on: Boolean = true, reading: Boolean = true) {
         pump.onPumpMessage(CGMGlucoseAlertSettingsResponse(200, 1, 60, 0, 70, if (on) 1 else 0, 30, 0))
@@ -330,7 +329,7 @@ class OvernightBasalRoundTest {
     // Bedtime, and the offer
 
     @Test
-    fun `with no Sleep schedule bedtime is 10 PM to midnight, by the pump's clock`() {
+    fun `with Mute off bedtime is 10 PM to midnight, by the pump's clock`() {
         now = at(21, 40); asks()
         assertNull(offer)
         assertEquals("the phone wakes for it", at(22), woken())
@@ -350,32 +349,52 @@ class OvernightBasalRoundTest {
     }
 
     @Test
-    fun `bedtime is an hour either side of tonight's Sleep schedule, and of several the last`() {
-        fun window(vararg from: Pair<Int, Int>) = sleeps(*from).let {
+    fun `bedtime is an hour either side of Mute's start`() {
+        // His pump's Sleep is another time, which says nothing here (#377).
+        val nine = SleepSchedule(1, 127, 21 * 60, 7 * 60)
+        pump.onPumpMessage(ControlIQSleepScheduleResponse(nine, nine, nine, nine))
+        fun window(start: LocalTime?) = mutedFrom(start).let {
             val bedtime = (0..15 * 4).map { at(16) + Duration.ofMinutes(15L * it) }.filter { t -> now = t; reads(118); answers(); lowAlert(); inTheWay()?.label != "Bedtime" }
             bedtime.first() to bedtime.last()
         }
-        val everyDay = 127
-        val (thursday, friday) = 8 to 16
-        assertEquals(at(22) to at(0), window(23 * 60 to everyDay))
-        assertEquals("the other days' are not tonight's", at(22) to at(0), window(20 * 60 to everyDay - thursday))
-        assertEquals("the last to start", at(22, 30) to at(0, 30), window(21 * 60 to everyDay, 23 * 60 + 30 to thursday))
-        assertEquals("after midnight is by the day it starts on", at(0) to at(2), window(60 to friday))
-        assertEquals("a nap is none of the night", at(22) to at(0), window(14 * 60 to everyDay))
-        assertEquals("not past 3 AM", at(1, 30) to at(3), window(2 * 60 + 30 to everyDay))
+        assertEquals(at(22, 30) to at(0, 30), window(LocalTime.of(23, 30)))
+        assertEquals("after midnight", at(0) to at(2), window(LocalTime.of(1, 0)))
+        assertEquals("not past 3 AM", at(1, 30) to at(3), window(LocalTime.of(2, 30)))
+        assertEquals("no time for the night", at(22) to at(0), window(LocalTime.of(14, 0)))
+        assertEquals("Mute off", at(22) to at(0), window(null))
+        assertTrue("ControlIQSleepScheduleRequest" !in asked)
+    }
+
+    /** A phone taken two time zones west: he goes to bed by it, and the pump's settings change by the pump's. */
+    @Test
+    fun `bedtime follows the phone's clock, and midnight the pump's`() {
+        val ahead = PumpClock.unmeasured(ZoneOffset.UTC).measured(pumpTime(now) + 2 * 3600, now)
+        fun tonight(clock: PumpClock) = BedtimeOffer(app, BedtimeOffer.Kind("made up", 1, OvernightBasal.COUNTS_WITH, Duration.ofHours(12), ""), RoundNotices(app, OvernightBasalRound.Actions::class.java), pump, { clock }, { emptyList() }).tonight(now)
+        mutedFrom(LocalTime.of(23, 15))
+        val night = tonight(ahead)!!
+        assertEquals(at(22, 15) to at(0, 15), night.opens to night.closes)
+        assertEquals(at(22) to at(4), night.midnight to night.morning)
+        // Seconds between the clocks take no time that he can set out of the night.
+        fun drifted(seconds: Long) = tonight(PumpClock.unmeasured(ZoneOffset.UTC).measured(pumpTime(now) + seconds, now))!!.run { opens.plusSeconds(seconds) to closes.plusSeconds(seconds) }
+        mutedFrom(LocalTime.of(3, 0))
+        assertEquals(at(2) to at(3), drifted(150))
+        mutedFrom(LocalTime.of(18, 0))
+        assertEquals(at(17) to at(19), drifted(-150))
+        assertNull("the pump's clock was never read", tonight(PumpClock.unmeasured(ZoneOffset.UTC)))
     }
 
     @Test
-    fun `it is not offered while the switch is off, or the pump never said when he sleeps`() {
+    fun `it is not offered while the switch is off`() {
         did { night.askAtBedtime(false) }
         assertNull(offer)
         assertTrue("nor is the pump asked anything", asked.isEmpty())
-        app.getSharedPreferences("harmonic-tuning", 0).edit().remove("sleep schedules").commit()
-        newProcess(); answers(); lowAlert(); asks()
-        assertNull(offer)
-        assertTrue("ControlIQSleepScheduleRequest" in asked)
-        sleeps(); look()
-        assertNotNull(offer)
+    }
+
+    @Test
+    fun `an offer asks the pump for its low alert, and never for its Sleep schedules`() {
+        newProcess(); answers(); asks()
+        assertTrue("CGMGlucoseAlertSettingsRequest" in asked)
+        assertTrue("ControlIQSleepScheduleRequest" !in asked)
     }
 
     @Test
@@ -1009,7 +1028,7 @@ class OvernightBasalRoundTest {
     @Test
     fun `the switch is on Basal's page, off, and nothing is offered until he turns it on`() {
         app.getSharedPreferences("harmonic-tuning", 0).edit().clear().commit()
-        newProcess(); sleeps(); answers(); lowAlert(); look()
+        newProcess(); answers(); lowAlert(); look()
         inApp {
             assertNull(offer); assertFalse(night.state.offered)
             rule.onNodeWithContentDescription("Insights").performClick()

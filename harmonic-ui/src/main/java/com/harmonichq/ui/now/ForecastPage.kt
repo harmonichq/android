@@ -47,8 +47,7 @@ internal fun ForecastPage(link: NowLink, panels: NowPanels, onBack: () -> Unit) 
         ) {
             Said(shown, panels)
             val a = shown.answer ?: return@Column
-            // Carbs needed notifies in Sleep too.
-            if (a.quiet && a.carbsNeeded == 0) HarmonicCard { CardRow("Notifications", onClick = null, value = "Off for Sleep") }
+            if (a.mutedUntil != null) HarmonicCard { CardRow("Notification", onClick = null, value = "Muted until ${NowModel.at12(a.mutedUntil)}") }
             Used(a, shown.bloodSugar)
         }
     }

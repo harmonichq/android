@@ -70,7 +70,9 @@ import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.builders.ControlIQInfoRequestBuilder
 import com.jwoglom.pumpx2.pump.messages.builders.LastBolusStatusRequestBuilder
 import com.jwoglom.pumpx2.pump.messages.models.InsulinUnit
+import com.jwoglom.pumpx2.pump.messages.models.MinsTime
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQIOBRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.ControlIQSleepScheduleRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRequest
 import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HomeScreenMirrorRequest
@@ -79,6 +81,7 @@ import com.jwoglom.pumpx2.pump.messages.response.control.BolusPermissionResponse
 import com.jwoglom.pumpx2.pump.messages.response.control.InitiateBolusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoAbstractResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQIOBResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQSleepScheduleResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HomeScreenMirrorResponse
@@ -101,6 +104,7 @@ import java.io.File
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -109,15 +113,15 @@ import kotlin.math.roundToInt
 /**
  * Suggested boluses on the phone, for as long as CommService runs: CommService starts it, hands it
  * every pump message, and stops it. At each new Dexcom reading it asks the pump whether Control-IQ's
- * Sleep or Exercise is on, for its last bolus, its On board, its clock, whether a bolus is running and whether insulin is stopped, then works
+ * Exercise is on, for its last bolus, its On board, its clock, whether a bolus is running and whether insulin is stopped, then works
  * Carbs needed and the bolus out from Harmonic's own forecast ([Suggestions] decides what that does). A bolus
  * starting, from any source, withdraws the live suggestion at once (issue #85), and its reading is
  * worked out again when the pump turns out to have rejected it ([historyStored], issue #177). Insulin
  * stopped on the pump ends it too, and none starts until the first reading after it is back (#379). So does Control-IQ's Exercise (#376). The
  * live suggestion shows on Now ([shown]) and in a notification that alerts once when it starts,
- * updates silently, and goes when it ends or is dismissed. While Control-IQ's Sleep is on it shows on
- * Now only, with no notification (so nothing reaches the watch); if Sleep ends during its run, the
- * notification comes then, alerting once. Garmin Connect copies it to the watch, except while an older
+ * updates silently, and goes when it ends or is dismissed. While he has it muted (#377) it shows on
+ * Now only, with no notification (so nothing reaches the watch); at the first reading after that, the
+ * notification comes, alerting if it has not before. Garmin Connect copies it to the watch, except while an older
  * watch app posts its own ([WristAlerts], #316). Every run is kept in [SuggestionRecord], and
  * what each reading was decided from, offered or not, in [DecisionRecord] (#386).
  *
@@ -127,7 +131,7 @@ import kotlin.math.roundToInt
  *
  * Carbs needed rides on the same readings ([shownCarbs]): the carbs to eat while Harmonic's forecast goes
  * low within 45 minutes, on Now and in its own notification on the same channel, which alerts once
- * when it starts. Dismiss hides it until a reading asks for none, or for well over that; it doses nothing.
+ * when it starts, and has a mute of its own. Dismiss hides it until a reading asks for none, or for well over that; it doses nothing.
  *
  * Both are worked out whatever the two switches say: a switch gates its own card and notification alone
  * (#166). What was last worked out stands for its row and page on Now ([standing]). An answer, and both
@@ -169,7 +173,7 @@ object HarmonicSuggestions {
 
     /** The forecast that stands, as Now's chart has it: null while a bolus or the pump away pauses it, and once its reading is old. */
     internal fun forecastNow(app: Context): ForecastNow.Answer? {
-        val said = asNowShowsIt(suggestions.standing, Settings.of(app).settings.boluses) as? ForecastNow.Answer ?: return null
+        val said = asNowShowsIt(suggestions.standing, Settings.of(app).settings) as? ForecastNow.Answer ?: return null
         val old = outside.now().toEpochMilli() - said.readingMs > ForecastNow.GOOD_FOR_MS
         return said.takeIf { !old && outside.pump.connected && !busy(app) }
     }
@@ -196,6 +200,8 @@ object HarmonicSuggestions {
         val carbWrites: StateFlow<Long> = HarmonicData.carbWrites,
         /** Opens the watch app on what it asks: [WatchLink.SUGGESTION] or [WatchLink.CARBS_NEEDED]. */
         val openWatch: (String) -> Unit = HarmonicWatch::open,
+        /** Whether it is a muted time, by the phone's clock (#377). */
+        val quiet: (SuggestionSettings, Instant) -> Boolean = { s, at -> s.mutedAt(at.atZone(ZoneId.systemDefault()).toLocalTime()) },
     )
 
     private var outside = Sources()
@@ -212,7 +218,6 @@ object HarmonicSuggestions {
         outside = sources
         suggestions = suggestions()
         asking = Mutex() // what was stopped may never run again to let go of it
-        sleep = null
         lastBolus = null
         pumpBolusing = null
         onBoard = null
@@ -220,6 +225,7 @@ object HarmonicSuggestions {
         exercising = null
         newestRecord = null
         notifiedRun = null
+        notifiedCarbsRun = null
         wrist = null
         Settings.forget()
     }
@@ -227,8 +233,6 @@ object HarmonicSuggestions {
     /** Held while an answer is being worked out, so [standing] never works one out beside a reading. */
     private var asking = Mutex()
 
-    /** The last Sleep answer from the pump, and when it came. */
-    @Volatile private var sleep: Pair<Boolean, Long>? = null
     /** The pump's last bolus as it dates it (null for none that delivered insulin), and when it answered. */
     @Volatile private var lastBolus: Pair<PumpBolus?, Long>? = null
     /** Whether the pump is delivering or setting up a bolus from any source, and when it answered. */
@@ -287,9 +291,9 @@ object HarmonicSuggestions {
         when (message) {
             is ControlIQInfoAbstractResponse -> {
                 exercising = message.currentUserModeType?.let { it == ControlIQInfoAbstractResponse.UserModeType.EXERCISE } to outside.now().toEpochMilli()
-                sleep = (message.currentUserModeType == ControlIQInfoAbstractResponse.UserModeType.SLEEP) to outside.now().toEpochMilli()
                 if (exercising?.first == true) appContext?.let { app -> end(app) { Reading(suggestions.exerciseStarted(), CarbsChange.Nothing) } }
             }
+            is ControlIQSleepScheduleResponse -> scope?.launch { appContext?.let { Settings.of(it).startMute(message) } }
             is HistoryLogStatusResponse -> newestRecord = message.lastSequenceNum to outside.now().toEpochMilli()
             is LastBolusStatusAbstractResponse -> lastBolus = message.takeIf { it.timestamp > 0 && it.deliveredVolume > 0 }
                 ?.let { PumpBolus(it.timestamp, it.deliveredVolume / 1000.0, it.bolusId) } to outside.now().toEpochMilli()
@@ -443,7 +447,7 @@ object HarmonicSuggestions {
     /** The reading [taken] then, worked out, shown and kept. */
     private suspend fun onReading(app: Context, taken: Instant, trigger: Decision.Trigger) {
         val (reading, decision) = try {
-            val asked = moment(app)
+            val asked = moment(app, atReading = true)
             lock.withLock {
                 // The switches as they stand now: one turned off while the pump was asked has ended its run.
                 val s = Settings.of(app).settings
@@ -457,7 +461,7 @@ object HarmonicSuggestions {
                         suggestion = when (val c = r.bolus) { is Change.Started -> c.live; is Change.Updated -> c.live; else -> null }
                             ?.let { Decision.Offer(it.runId, it.id, it.dismissed, it.quiet) },
                         carbsNeeded = when (val c = r.carbs) { is CarbsChange.Started -> c.live; is CarbsChange.Updated -> c.live; else -> null }
-                            ?.let { Decision.Offer(it.runId, it.id, it.dismissed) },
+                            ?.let { Decision.Offer(it.runId, it.id, it.dismissed, it.quiet) },
                     )
                 }
             }
@@ -544,13 +548,16 @@ object HarmonicSuggestions {
     private class Asked(val moment: Moment, val at: Instant?, val lastOnBoard: Decision.OnBoard?)
 
     /** The pump asked, then what [Suggestions] needs to know: read from the store only when it would be used. */
-    private suspend fun moment(app: Context): Asked {
+    private suspend fun moment(app: Context, atReading: Boolean = false): Asked {
         val settings = Settings.of(app).settings
         val startsBefore = suggestions.bolusesStarted
         val canAsk = outside.pump.connected
         val asked = outside.now().toEpochMilli()
-        askPump(app, asked)
+        askPump(app, asked, startsMute = atReading && !Settings.of(app).muteSettled)
         val now = outside.now()
+        // As it stands now: the pump may just have started it.
+        val mute = Settings.of(app).settings
+        val muted = outside.quiet(mute, now)
         val clock = clock(app, asked)
         val last = lastBolusSince(app, asked, clock, now)
         val running = pumpBolusing?.takeIf { it.second >= asked }?.first
@@ -559,7 +566,7 @@ object HarmonicSuggestions {
             now = now,
             boluses = settings.boluses,
             carbs = settings.carbs,
-            sleep = sleep?.takeIf { now.toEpochMilli() - it.second <= SLEEP_GOOD_FOR_MS }?.first,
+            quiet = muted && mute.muteBoluses,
             pumpConnected = outside.pump.connected,
             // Requested through delivered, from any source.
             bolusBusy = busy(app) || running == true,
@@ -577,6 +584,7 @@ object HarmonicSuggestions {
             onBoard = board?.takeIf { it.second >= asked }?.first,
             pumpStopped = pumpStopped?.takeIf { it.second >= asked }?.first,
             exercising = exercising?.takeIf { it.second >= asked }?.first,
+            carbsQuiet = muted && mute.muteCarbs,
         ).let { m ->
             // The store is read only when its inputs would be used: a bolus or a pre-bolus stops the forecast, and not carbs on board.
             if (!m.heard || clock == null) return@let m
@@ -604,7 +612,7 @@ object HarmonicSuggestions {
         if (last == LastBolus.Unknown) return Comparison.Failed(NO_LAST_BOLUS)
         val inputs = withContext(Dispatchers.IO) { outside.inputs(app, now, settings, clock) }.getOrElse { return Comparison.Failed(it.message ?: NO_HISTORY) }
         val moment = Moment(
-            now, settings.boluses, settings.carbs, sleep = false, pumpConnected = outside.pump.connected, bolusBusy = false,
+            now, settings.boluses, settings.carbs, quiet = false, pumpConnected = outside.pump.connected, bolusBusy = false,
             lastBolus = last, inputs = inputs, onBoard = onBoardSince(asked),
         )
         val pumpId = preBolus?.let { outside.requests(app)?.pumpBolusId(it) }
@@ -639,19 +647,23 @@ object HarmonicSuggestions {
     /**
      * Asks the pump for Control-IQ's mode, its last bolus, its On board, its clock, whether a bolus
      * is running and whether insulin is stopped, and gives it a few seconds to answer all six. Then its last bolus's record is there, too, if it can be ([fetchLastBolus]).
+     * With [startsMute] it is asked for its Sleep schedules as well (#377), and given the same few seconds. Nothing else waits on that answer.
      */
-    private suspend fun askPump(app: Context, asked: Long) {
+    private suspend fun askPump(app: Context, asked: Long, startsMute: Boolean = false) {
         if (!outside.pump.connected) return
         val api = outside.pump.apiVersion
         outside.askPump(
             app,
-            listOf(ControlIQInfoRequestBuilder.create(api), LastBolusStatusRequestBuilder.create(api), ControlIQIOBRequest(), TimeSinceResetRequest(), CurrentBolusStatusRequest(), HomeScreenMirrorRequest()),
+            listOf(ControlIQInfoRequestBuilder.create(api), LastBolusStatusRequestBuilder.create(api), ControlIQIOBRequest(), TimeSinceResetRequest(), CurrentBolusStatusRequest(), HomeScreenMirrorRequest()) +
+                listOfNotNull(ControlIQSleepScheduleRequest().takeIf { startsMute }),
         )
-        repeat(10) {
-            val answered = listOf(sleep?.second, lastBolus?.second, onBoard?.second, HarmonicData.pumpClock(app).measuredAt?.toEpochMilli(), pumpBolusing?.second, pumpStopped?.second)
-            if (answered.all { (it ?: 0) >= asked }) return fetchLastBolus(app)
+        fun answered() = listOf(exercising?.second, lastBolus?.second, onBoard?.second, HarmonicData.pumpClock(app).measuredAt?.toEpochMilli(), pumpBolusing?.second, pumpStopped?.second)
+            .all { (it ?: 0) >= asked }
+        for (i in 1..10) {
+            if (answered() && (!startsMute || Settings.of(app).muteSettled)) break
             delay(500)
         }
+        if (answered()) fetchLastBolus(app)
     }
 
     /**
@@ -726,8 +738,10 @@ object HarmonicSuggestions {
     /** The watch app has posted its own notification for [run]. */
     internal fun watchPosted(app: Context, run: String) { CoroutineScope(Dispatchers.Main).launch { wrist(app).posted(run) } }
 
-    /** The run whose notification has been posted, so one that was quiet alerts when Sleep ends. */
+    /** The run whose notification has been posted, so one that was muted alerts when it no longer is. */
     @Volatile private var notifiedRun: String? = null
+    /** The same for Carbs needed. */
+    @Volatile private var notifiedCarbsRun: String? = null
 
     /**
      * Shows the live suggestion on Now and in the notification, or takes both away; a dismissed one
@@ -842,7 +856,7 @@ object HarmonicSuggestions {
     /** What a reading did to Carbs needed, kept and shown as a suggestion is. */
     private fun carbs(app: Context, change: CarbsChange) {
         when (change) {
-            is CarbsChange.Started -> { recordCarbs(app, "offered", change.live); showCarbs(app, alert = true) }
+            is CarbsChange.Started -> { recordCarbs(app, "offered", change.live); showCarbs(app) }
             is CarbsChange.Updated -> { recordCarbs(app, "offered", change.live); showCarbs(app) }
             is CarbsChange.Ended -> { recordCarbs(app, "lapsed", change.live); showCarbs(app) }
             CarbsChange.Nothing -> {}
@@ -850,13 +864,15 @@ object HarmonicSuggestions {
     }
 
     /** Shows the live Carbs needed on Now and in its notification, or takes both away, as [show] does. */
-    private fun showCarbs(app: Context, alert: Boolean = false) {
+    private fun showCarbs(app: Context) {
         val live = suggestions.carbs
         val current = live?.let { CarbsNeeded(it.id, it.grams, it.needed.lowest.roundToInt(), it.needed.lowInMinutes) }
         val c = current?.takeIf { !live.dismissed }
         drawnCurrentCarbs = current?.takeIf { !live.answered }
         drawnCarbs = c
-        if (c == null) return StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
+        if (c == null || live.quiet) return StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
+        val alert = notifiedCarbsRun != live.runId
+        notifiedCarbsRun = live.runId
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         // As the suggestion's: one that is to alert must be new.
         if (alert) StandsAlone.cancel(app, CARBS_NOTIFICATION_ID)
@@ -970,10 +986,13 @@ object HarmonicSuggestions {
 
     /**
      * The switches and their values, in the app's preferences. Off until he turns them on; Boluses and
-     * Carbs start as the one switch they replace ("on", #166) was left.
+     * Carbs start as the one switch they replace ("on", #166) was left. Mute starts from the pump's Sleep schedule, once ([startMute]).
      */
     internal class Settings(private val app: Context) : SuggestionsLink {
         private val prefs = app.getSharedPreferences("harmonic-suggestions", Context.MODE_PRIVATE)
+        private fun time(name: String, before: LocalTime) = LocalTime.MIDNIGHT.plusMinutes(prefs.getInt(name, minutes(before)).toLong())
+        private fun minutes(time: LocalTime) = time.toSecondOfDay() / 60
+
         override var settings by mutableStateOf(
             SuggestionSettings(
                 boluses = prefs.getBoolean("boluses", prefs.getBoolean("on", false)),
@@ -981,7 +1000,15 @@ object HarmonicSuggestions {
                 maxOnBoardHundredths = prefs.getInt("maxOnBoardHundredths", 1_000),
                 largestMinutes = prefs.getInt("largestMinutes", 30),
                 forecast = prefs.getBoolean("forecast", false),
-            ),
+            ).let {
+                it.copy(
+                    mute = prefs.getBoolean("mute", it.mute),
+                    muteStart = time("muteStart", it.muteStart),
+                    muteEnd = time("muteEnd", it.muteEnd),
+                    muteBoluses = prefs.getBoolean("muteBoluses", it.muteBoluses),
+                    muteCarbs = prefs.getBoolean("muteCarbs", it.muteCarbs),
+                )
+            },
         )
             private set
 
@@ -1002,7 +1029,42 @@ object HarmonicSuggestions {
             settings = settings.copy(forecast = on)
         }
 
+        override fun turnMute(on: Boolean) = mute(settings.turningMute(on))
+        override fun turnMuteBoluses(on: Boolean) = mute(settings.muting(boluses = on))
+        override fun turnMuteCarbs(on: Boolean) = mute(settings.muting(carbs = on))
+        override fun muteFrom(start: LocalTime) = mute(settings.copy(muteStart = start))
+        override fun muteUntil(end: LocalTime) = mute(settings.copy(muteEnd = end))
+
+        private fun mute(to: SuggestionSettings) {
+            prefs.edit().putBoolean("mute", to.mute).putInt("muteStart", minutes(to.muteStart)).putInt("muteEnd", minutes(to.muteEnd))
+                .putBoolean("muteBoluses", to.muteBoluses).putBoolean("muteCarbs", to.muteCarbs).putBoolean("muteSettled", true).apply()
+            settings = to
+        }
+
+        /** He has set Mute, or it has started from the pump: no answer of the pump's moves it from then on. */
+        val muteSettled get() = prefs.getBoolean("muteSettled", false)
+
+        /**
+         * Mute's one start (#377), so that an update leaves his nights as quiet as the pump's Sleep had them: on, with the times of the schedule that is on
+         * and starts last in the night, whatever its days. One that starts by day, or lasts longer than a night, does not count; with none, Mute stays off.
+         */
+        fun startMute(pump: ControlIQSleepScheduleResponse) {
+            if (muteSettled) return
+            fun MinsTime.minute() = hour() * 60 + min()
+            val night = listOf(pump.schedule0, pump.schedule1, pump.schedule2, pump.schedule3).filter { it.enabled != 0 }.map { it.startTime().minute() to it.endTime().minute() }
+                .filter { (start, end) -> (start >= EVENING || start <= LATEST_START) && Math.floorMod(end - start, DAY) in 1..LONGEST_NIGHT }
+                .maxByOrNull { (start, _) -> if (start >= EVENING) start else start + DAY }
+            fun at(minute: Int) = LocalTime.MIDNIGHT.plusMinutes(minute.toLong())
+            mute(if (night == null) settings else settings.turningMute(true).copy(muteStart = at(night.first), muteEnd = at(night.second)))
+        }
+
         companion object {
+            /** In minutes, as the pump has its schedules. */
+            private const val DAY = 24 * 60
+            private const val EVENING = 18 * 60
+            private const val LATEST_START = 3 * 60
+            private const val LONGEST_NIGHT = 12 * 60
+
             private var instance: Settings? = null
             /** From the main thread and the watch link's: they must share one. */
             @Synchronized fun of(app: Context) = instance ?: Settings(app).also { instance = it }
@@ -1026,6 +1088,4 @@ object HarmonicSuggestions {
     private const val FROM_NOT_SENT = "from-not-sent"
     /** A bolus that ended this long ago has been in a regular fetch of the pump's history, or will not come sooner for being asked for. */
     private val JUST_ENDED: Duration = Duration.ofMinutes(10)
-    /** A Sleep answer older than this counts as none. */
-    private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
 }

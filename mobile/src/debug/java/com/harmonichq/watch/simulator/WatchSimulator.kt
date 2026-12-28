@@ -74,12 +74,12 @@ object WatchSimulator {
         Timber.tag(SimulatedPump.TAG).i("started: tethered Connect IQ on port 7381, simulated pump, made-up readings")
     }
 
-    /** Asks him for [what] from a reading taken now, with the amount and the pump's Sleep as last given. */
-    fun ask(what: MadeUpAdvice.Asks?, hundredths: Int?, grams: Int?, sleep: Boolean?) = running?.run {
+    /** Asks him for [what] from a reading taken now, with the amount, and whether it is a muted time, as last given. */
+    fun ask(what: MadeUpAdvice.Asks?, hundredths: Int?, grams: Int?, quiet: Boolean?) = running?.run {
         what?.let { advice.asks = it }
         hundredths?.let { advice.hundredths = it }
         grams?.let { advice.grams = it }
-        sleep?.let { pump.sleep = it }
+        quiet?.let { advice.quiet = it }
         glucose.now()
     }
 

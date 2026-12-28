@@ -24,10 +24,8 @@ import com.jwoglom.controlx2.Prefs
 import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.db.historylog.itemLruCache
-import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQSleepScheduleResponse.SleepSchedule
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CGMGlucoseAlertSettingsResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQInfoV2Response
-import com.jwoglom.pumpx2.pump.messages.response.currentStatus.ControlIQSleepScheduleResponse
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusCompletedHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
@@ -116,6 +114,7 @@ class OneRoundAtATimeTest {
             it.execSQL("create table carb_entries (id integer primary key, t text not null, grams real, certainty text not null, source text not null, note text, created_at text not null)")
         }
         app.getSharedPreferences("harmonic-tuning", 0).edit().putBoolean("ask at bedtime", true).putBoolean("ask at bedtime correction", true).commit()
+        HarmonicSuggestions.settings(app).turnMute(false)
         newProcess()
     }
 
@@ -156,8 +155,6 @@ class OneRoundAtATimeTest {
             ),
         ) { now }
         for (round in listOf(rise, night, ratio, correction)) field(round.javaClass, "instance").set(null, round)
-        val none = SleepSchedule(0, 0, 0, 0)
-        pump.onPumpMessage(ControlIQSleepScheduleResponse(none, none, none, none))
         moment()
     }
 

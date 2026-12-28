@@ -8,6 +8,7 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.ui.pump.DeliveredBolus
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.time.LocalTime
 
 /**
  * Now as its screens see it: glucose, and the bolus and carbs requests. What the pump last
@@ -233,7 +234,7 @@ sealed interface ForecastNow {
      * [bolusInsulinActing] are hundredths. The last two are null when a bolus could not be worked out, [lowest] too when no carbs are needed.
      * It used [bloodSugar] and [target], mg/dL, and [correctionFactor], mg/dL per unit. [carbsOnBoard]
      * is in grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
-     * the wait after a bolus. [quiet] is Control-IQ's Sleep with Boluses on: its notifications are off.
+     * the wait after a bolus. [mutedUntil] is when his notifications come back, while what it asks for is muted (#377).
      * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
      * [checked] is that the reading could be used and carbs were worked out from it: without it, no bolus and no carbs
      * do not mean that none are needed. [missedBasal] is the part of [stillNeeded] that is basal missed while the pump was stopped, hundredths; null with none (#378).
@@ -255,7 +256,7 @@ sealed interface ForecastNow {
         val carbsOnBoard: Int? = null,
         val maxOnBoardReached: Boolean = false,
         val bolusJustGiven: Boolean = false,
-        val quiet: Boolean = false,
+        val mutedUntil: LocalTime? = null,
         val line: List<Int>? = null,
         val checked: Boolean = false,
         val missedBasal: Int? = null,

@@ -29,6 +29,8 @@ class MadeUpAdvice(private val pump: SimulatedPump, private val glucose: MadeUpG
     @Volatile var hundredths = 30
     /** The grams of Carbs needed. */
     @Volatile var grams = 5
+    /** Whether it is a muted time, whatever the clock says. */
+    @Volatile var quiet = false
 
     internal fun sources() = HarmonicSuggestions.Sources(
         feed = { glucose },
@@ -59,6 +61,7 @@ class MadeUpAdvice(private val pump: SimulatedPump, private val glucose: MadeUpG
         },
         roundRuns = { false },
         carbWrites = MutableStateFlow(0L),
+        quiet = { _, _ -> quiet },
     )
 
     /** From the reading in a straight line to [lowest] in an hour, then up a little. */

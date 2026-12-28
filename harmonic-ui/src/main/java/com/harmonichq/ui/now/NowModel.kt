@@ -15,6 +15,7 @@ import com.harmonichq.ui.tuning.SlotRound
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
@@ -280,6 +281,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         private val clock12: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US)
 
         fun at12(ms: Long, state: NowState): String = clock12.format(Instant.ofEpochMilli(ms).atZone(state.zone))
+        fun at12(time: LocalTime): String = clock12.format(time)
     }
 }
 

@@ -62,7 +62,7 @@ Everything about the carb-rise test's card, X and its dialog, badge, restart, Co
 ### Asked at bedtime: Overnight basal and Overnight correction
 - **Where:** a notification, and a card on Now, "Test tonight", with Start and X. (Connor: bedtime offer) Start on either opens the start panel; nothing starts from the notification. (design)
 - **When, all of these:** the setting's switch is on; it is bedtime; nothing darkens Start, a low alert that is off or Unknown apart; no round, unanswered report, pre-bolus or running bolus. Overnight basal: glucose 70 to 180. Overnight correction: over 180, not falling, and Overnight basal is known to hold. (design) It is known to hold when the two latest counted Test nights each had a small drift (the amount is #225's to set before it is built), and every overnight rate on the pump inside the whole-night range. (coordinator)
-- **Bedtime** is an hour either side of the start of the pump's Sleep schedule tonight, and 10 PM to midnight with none. An offer, and Start on its panel, stop when too little of the night is left: 1 AM for the Overnight correction, which needs 5 hours, 3 AM for Overnight basal, which needs 3. (design)
+- **Bedtime** is an hour either side of Mute's Start, and 10 PM to midnight with Mute off (amended 2026-12-28, #377: [oref0-on-now.md](oref0-on-now.md#amendments); it was the start of the pump's Sleep schedule tonight). An offer, and Start on its panel, stop when too little of the night is left: 1 AM for the Overnight correction, which needs 5 hours, 3 AM for Overnight basal, which needs 3. (design)
 - The notification: "Test tonight"; the round's name, glucose and On board; "Control-IQ off overnight"; the low alert, for the Overnight correction; Start and Dismiss. (design)
 - It alerts once a night, goes when a condition stops holding, and comes back silently. Dismiss, X, or a delivered suggestion ends it for that night only. (design)
 - Carbs needed: the offer waits. (design) A Suggested bolus: it stands in full and the offer is the line under it. (coordinator, 2026-12-22, #223: this was the other way round) Any delivered suggestion ends the offer for that night. (coordinator)
@@ -382,7 +382,7 @@ All 2026-12-22 or 23, relayed by the coordinator.
   - **A small drift** is up to 2.5 mg/dL an hour, either way. (design)
   - **Not steady:** any half hour's mean over 15 mg/dL from the night's straight line. **No reading:** over 30 minutes without one, or a LOW or HIGH. (design)
   - **No correction factor,** measured or on the pump: the night is Spoiled, "No correction factor". (design)
-  - **Several Sleep schedules:** of those that start tonight, between 6 PM and 3 AM, the last. While the pump never said what they are, or its clock is not known, there is no offer. Bedtime never runs past 3 AM. (design)
+  - **Several Sleep schedules:** of those that start tonight, between 6 PM and 3 AM, the last. While the pump never said what they are, or its clock is not known, there is no offer. Bedtime never runs past 3 AM. (design) Amended 2026-12-28, #377: Mute's Start counts in their place, when it is between 6 PM and 3 AM, and the pump is not asked for its schedules.
   - **A Test night counts** as a carb-rise test does, ±34 % alone, and history's figure for as many of them as its own ± is worth. A night that is in both is one of the Test nights, and lowers what history counts for by its share of the nights; history's own figure still has it, so this is approximate. The suggestions stay the engine's. (design)
   - **The low alert** keeps Start dark for Overnight basal too: off, "Off on pump"; not answered in 11 minutes, or the pump has no current reading of its own, "Unknown". It stands in amber where On board stands. The offer still shows. (design)
   - **Swiping the offer away** is Dismiss. After a Start there is no other offer that night. (design)
@@ -460,7 +460,7 @@ Depends on: (a), and now.md.
 
 Does not exist yet:
 - **A round on screen that is not the carb-rise test.** The part that runs and records rounds takes every kind, and has names for all four. The card, the steps, the notification, its 15-minute repeat and the report are written for the carb-rise test alone.
-- **The pump's Sleep schedule, for bedtime.** The app asks the pump for it only while it uploads to Tandem Source. It has to be read and kept for this.
+- **The pump's Sleep schedule, for bedtime.** The app asks the pump for it only while it uploads to Tandem Source. It has to be read and kept for this. (Not since 2026-12-28, #377: bedtime is Mute's Start.)
 - **Waking at bedtime and at 6 AM.** The carb-rise test wakes the phone for its own steps only, while one runs.
 - **A silent notification,** and noticing the first bolus or carbs after a night's round went or reached 6 AM, from the phone, the watch or the pump.
 - **When the app was last open on screen or its notification tapped,** kept for 15 minutes; and the pump watched for 30 minutes after a round goes with Control-IQ on.

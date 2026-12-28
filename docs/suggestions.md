@@ -144,8 +144,12 @@ runs them while CommService runs.
   phone asks the pump for its history and waits up to 3 seconds more. Its carbs then count with its insulin, in the forecast, Carbs needed,
   carbs on board and the compare step. If the record does not come in time, the insulin counts alone: carbs on board has the carbs
   as soon as the record is fetched, and the rest at the next reading or compare step.
-- While Control-IQ's Sleep is on, a suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
-  still notifies. A reading at which the pump does not say its activity has no suggestion at all, not a quiet one (#376; "Exercise", below). If Sleep ends during a suggestion, its notification comes then, alerting once.
+- While it is muted (Settings → Suggestions → Mute), a suggestion shows on Now with no notification, so nothing reaches the watch. Carbs needed
+  still notifies, unless Mute carb notifications is on too. Mute runs from Start up to End by the phone's clock, and the pump's Sleep has no part in it (#377).
+  A suggestion that still stands at the first reading after End notifies then. It alerts then if it has not before. So does Carbs needed.
+- After the update to Mute, the phone asks the pump at each reading for its Sleep schedules until it answers, or until he sets Mute himself. Mute then starts once
+  from the one that is on and starts last between 6 PM and 3 AM, if it lasts 12 hours or less: on, with its times. With none it stays off. Later changes on the pump do not move it.
+- A reading at which the pump does not say its activity has no suggestion at all, not a muted one (#376; "Exercise", below).
 - Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
   notification alone, and ends a live one; both are still worked out, for Lowest on Now's chart (#166).
 - Neither is worked out while the pump is not connected, a bolus is requested and
@@ -301,10 +305,11 @@ A decision has:
 - when the pump was asked, unless it was not connected, and its last On board with the time it gave it. One from before the pump was asked was not used, and `moment.onBoard` is then missing;
 - the Boluses switch and whether a tuning round was running;
 - both answers whole, or why nothing was worked out, and whether a bolus had started before or meanwhile;
-- the ids of the suggestion and Carbs needed that came of it, and whether each was dismissed or quiet;
+- the ids of the suggestion and Carbs needed that came of it, and whether each was dismissed or muted (`quiet`);
 - or, when something threw first, only the times and the error.
 
-`Decision.silence` gives the one reason no bolus was suggested. In Exercise it is `EXERCISE`, or `EXERCISE_UNKNOWN` when the pump did not say its
+`Decision.silence` gives the one reason no bolus was notified. A suggested bolus that was muted has `MUTED`. In a decision of version 1, from before Mute,
+one held back by Control-IQ's Sleep has `SLEEP`. In Exercise it is `EXERCISE`, or `EXERCISE_UNKNOWN` when the pump did not say its
 activity, when there was an amount to hold back. Otherwise it is the reason there was none, and `moment.exercising` still has what the pump said.
 
 **To copy them off the phone.** A release build does not let its files be read. Put a debug build of the installed commit over it first, then copy, outside the repository:
@@ -331,8 +336,8 @@ dismissed it before, a line of its own kind, `answered`, has them.
 ## What Harmonic cannot see
 
 - **A pump taken off but left running**: its history has basal he never got, so nothing is made up for it.
-- **Temp targets**: Tandem has none that Harmonic reads. Control-IQ's sleep and exercise
-  activities change its own targets, not the profile's.
+- **Temp targets**: Tandem has none that Harmonic reads. Control-IQ's Sleep and Exercise
+  change its own targets, not the profile's.
 - **Profile changes between captures**: the store captures the profile about hourly, so a
   change is seen up to an hour late.
 

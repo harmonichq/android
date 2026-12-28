@@ -23,7 +23,7 @@ Harmonic's debug build can talk to the Garmin watch app running in Connect IQ's 
     `--es asks carbs` and `--es asks nothing` do the others. Each also works while something is up, from another reading taken at once:
 
     - `--ei units 45` changes the suggested bolus to 0.45 U, and `--ei grams 8` Carbs needed to 8 g. The amount stays for the next ones.
-    - `--ez quiet true` puts the simulated pump in Sleep, which makes a suggested bolus quiet. `--ez quiet false` ends it.
+    - `--ez quiet true` mutes a suggested bolus, as Mute in Settings does, whatever the time. `--ez quiet false` ends it.
 
      Pre-boluses are the app's own too.
 

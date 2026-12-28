@@ -56,8 +56,11 @@ data class Decision(
     /** Carbs needed, the same. */
     val carbsNeeded: Offer? = null,
     val error: String? = null,
-    /** Of this format. A new one is needed when a line of before no longer reads as it was meant: a field it lacks reads as null, zero or false, whatever its default is. */
-    val version: Int = 1,
+    /**
+     * Of this format. A new one is needed when a line of before no longer reads as it was meant: a field it lacks reads as null, zero or false, whatever its default is.
+     * Version 2 has what was muted (#377), where version 1 had Control-IQ's Sleep.
+     */
+    val version: Int = 2,
 ) {
     enum class Trigger {
         NEW_READING,
@@ -72,7 +75,7 @@ data class Decision(
     data class Offer(val run: String, val id: String, val dismissed: Boolean, val quiet: Boolean = false)
 
     /**
-     * Why no bolus was suggested; null when one was. One of the names below, of [ForecastAnswer.Stop] or of
+     * Why no bolus was suggested, or why one was on Now alone; null when one was suggested aloud. One of the names below, of [ForecastAnswer.Stop] or of
      * [ForecastAnswer.Cause], with what could not be read after [UNREAD].
      */
     val silence: String? get() {
@@ -87,9 +90,9 @@ data class Decision(
                 is ForecastAnswer.NoAnswer -> forecast.cause.name
                 is ForecastAnswer.Amount -> when {
                     worked.startedDuring -> BOLUS_STARTED
-                    m.boluses -> null
-                    !bolusesOn -> BOLUSES_OFF
-                    else -> TUNING_ROUND
+                    !m.boluses -> if (bolusesOn) TUNING_ROUND else BOLUSES_OFF
+                    m.quiet -> if (version == 1) SLEEP else MUTED
+                    else -> null
                 }
             }
         }
@@ -108,6 +111,9 @@ data class Decision(
         /** These two: there was an amount. */
         const val BOLUSES_OFF = "BOLUSES_OFF"
         const val TUNING_ROUND = "TUNING_ROUND"
+        /** These two: a bolus was suggested, on Now alone. Version 1 was quiet while Control-IQ's Sleep was on, or not known to be off. */
+        const val MUTED = "MUTED"
+        const val SLEEP = "SLEEP"
     }
 }
 
@@ -133,10 +139,24 @@ class DecisionRecord(private val folder: File) {
     fun read(each: (Decision) -> Unit): Int = synchronized(LOCK) {
         var unreadable = 0
         for (day in days()) for (line in lines(day)) {
-            val decision = runCatching { json.fromJson(line, Decision::class.java) }.getOrNull()
+            val decision = runCatching { decision(line) }.getOrNull()
             if (decision == null) unreadable++ else each(decision)
         }
         unreadable
+    }
+
+    private fun decision(line: String): Decision? {
+        val saved = JsonParser.parseString(line).asJsonObject
+        if (saved["version"].asInt == 1) saved.muted()
+        return json.fromJson(saved, Decision::class.java)
+    }
+
+    /** A line of version 1, with what was quiet then: a suggested bolus, unless the pump had said that its Sleep was off. */
+    private fun JsonObject.muted() {
+        val moment = getAsJsonObject("moment") ?: return
+        val quiet = moment["sleep"]?.asBoolean != false
+        val said = getAsJsonObject("worked")?.getAsJsonObject("said")?.takeIf { it["is"].asString == Standing.Answered::class.java.simpleName }
+        listOfNotNull(moment, said?.getAsJsonObject("value")).forEach { it.addProperty("quiet", quiet) }
     }
 
     private fun plain(day: LocalDate) = File(folder, "$day$PLAIN")
@@ -214,6 +234,7 @@ class DecisionRecord(private val folder: File) {
                     compare("said", tree(saved.said), tree(again.worked?.said))
                     compare("suggestion.quiet", tree(decision.suggestion?.quiet), tree(suggestion?.quiet))
                     compare("carbsNeeded", tree(decision.carbsNeeded != null), tree(carbs != null))
+                    compare("carbsNeeded.quiet", tree(decision.carbsNeeded?.quiet), tree(carbs?.quiet))
                 }
             } catch (e: Exception) {
                 listOf("it threw: $e")

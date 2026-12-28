@@ -40,6 +40,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalTime
 
 /**
  * The Forecast on Now (#166, #177) in every state docs/design/oref0-on-now.md locks, drawn by the app
@@ -58,6 +59,7 @@ class ForecastOnNowPictureTests {
     /** The basal of the lock's pictures: 0.30 U is half an hour of it. */
     private val on = connected().copy(basal = 0.60)
     private val off = LockedNow.notConnectedPump
+    private val nine = LocalTime.of(9, 0)
 
     // Lowest on Now, or the word in its place, with the forecast off the chart.
     @Test fun now_noBolus() = picture(inRange())
@@ -108,7 +110,8 @@ class ForecastOnNowPictureTests {
     /** Boluses, or Carbs, off in Settings; Log also goes once carbs are logged. */
     @Test fun page_suggested_bolusesOff() = page(dose)
     @Test fun page_carbsNeeded_carbsOff() = page(low)
-    @Test fun page_sleep() = page(inRange().copy(forecast = noBolus().copy(quiet = true)))
+    /** A suggested bolus while Mute bolus notifications holds (#377). */
+    @Test fun page_muted() = page(dose.copy(forecast = suggesting().copy(mutedUntil = nine), currentSuggestion = suggested()))
     @Test fun page_paused() = page(inRange(), connected = false)
     /** The page is open when the bolus turns out to have no answer. */
     @Test fun page_paused_bolusNotAnswered() = picture(inRange()) { link ->
@@ -130,6 +133,13 @@ class ForecastOnNowPictureTests {
     @Test fun settings_bolusesOnly() = settings(SuggestionSettings(boluses = true))
     @Test fun settings_carbsOnly_forecastOn() = settings(SuggestionSettings(carbs = true, forecast = true))
     @Test fun settings_bothOff() = settings(SuggestionSettings())
+    @Test fun settings_muteOn() = settings(muted)
+    // Its Mute page (#377), and Android's time picker over it.
+    private val muted = SuggestionSettings(boluses = true, carbs = true, mute = true, muteEnd = nine)
+    @Test fun settings_mute() = mute(muted)
+    @Test fun settings_muteOff() = mute(muted.copy(mute = false))
+    @Test fun settings_muteStart() = mute(muted, "Start")
+    @Test fun settings_muteEnd() = mute(muted, "End")
 
     private val running get() = inRange().copy(bolus = CurrentBolus("b1", 450, 45, Outcome.SENT, running = true))
 
@@ -140,11 +150,16 @@ class ForecastOnNowPictureTests {
         rule.mainClock.advanceTimeBy(1_000)
     }
 
-    private fun settings(s: SuggestionSettings) = picture(inRange(), suggestions = FakeSuggestions(s)) {
+    private fun mute(s: SuggestionSettings, open: String? = null) = settings(s, screen = open != null) {
+        listOfNotNull("Mute", open).forEach { rule.onNodeWithText(it).performClick(); rule.mainClock.advanceTimeBy(1_000) }
+    }
+
+    private fun settings(s: SuggestionSettings, screen: Boolean = false, then: () -> Unit = {}) = picture(inRange(), suggestions = FakeSuggestions(s), screen = screen) {
         rule.onNodeWithContentDescription("Settings").performClick()
         rule.mainClock.advanceTimeBy(1_000)
         rule.onNodeWithText("Suggestions").performClick()
         rule.mainClock.advanceTimeBy(1_000)
+        then()
     }
 
     /** The clock is stopped for the turning ring. */
@@ -152,6 +167,8 @@ class ForecastOnNowPictureTests {
         state: NowState,
         connected: Boolean = true,
         suggestions: FakeSuggestions? = null,
+        /** With a dialog over it. */
+        screen: Boolean = false,
         then: (FakeNow) -> Unit = {},
     ) {
         rule.mainClock.autoAdvance = false
@@ -160,9 +177,11 @@ class ForecastOnNowPictureTests {
         rule.mainClock.advanceTimeBy(500)
         then(link)
         rule.mainClock.advanceTimeBy(500)
+        // A dialog's window is drawn only once the clock runs.
+        if (screen) { rule.mainClock.autoAdvance = true; rule.waitForIdle() }
         val name = Throwable().stackTrace.first { it.className == javaClass.name && it.methodName.contains('_') }.methodName
         val path = "src/test/snapshots/roborazzi/ForecastOnNowPictureTests/$name.png"
         File(path).parentFile?.mkdirs()
-        rule.picture(path)
+        rule.picture(path, screen = screen)
     }
 }

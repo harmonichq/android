@@ -597,7 +597,7 @@ class OvernightCorrectionRound internal constructor(
     private fun lost(): Night? = rounds.record.value.rounds.lastOrNull { it.kind == RoundKind.OVERNIGHT_CORRECTION }
         ?.takeIf { it.ending == null || it.controlIqBackOn == null || it.verdict == null && it.ending.at > it.startedAt }?.let { r ->
             val clock = outside.round.pumpClock()
-            val that = OvernightBasal.night(r.since, LocalDateTime.ofInstant(r.since + (clock.aheadOfPhone(r.since) ?: Duration.ZERO), clock.zone), emptyList())
+            val that = OvernightBasal.night(r.since, LocalDateTime.ofInstant(r.since + (clock.aheadOfPhone(r.since) ?: Duration.ZERO), clock.zone), bedtime = null)
             Night(r.since, that.midnight, that.morning, bolus = r.bolus, given = true, bolused = true, roundId = r.id)
         }
 

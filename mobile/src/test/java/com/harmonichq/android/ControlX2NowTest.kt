@@ -40,6 +40,7 @@ import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.After
@@ -518,27 +519,60 @@ class ControlX2NowTest {
         bloodSugar = 187.7, target = 100.0, correctionFactor = 39.6, atMaxOnBoard = false, bolusWait = false,
     )
 
-    private fun answered(f: ForecastAnswer, carbs: CarbsAnswer = CarbsAnswer.None(12.4), sleep: Boolean = false) =
-        Instant.ofEpochMilli(clockMs).let { Standing.Answered(it, it.minusSeconds(60), f, carbs, sleep) }
+    private fun answered(f: ForecastAnswer, carbs: CarbsAnswer = CarbsAnswer.None(12.4), quiet: Boolean = false, carbsQuiet: Boolean = false) =
+        Instant.ofEpochMilli(clockMs).let { Standing.Answered(it, it.minusSeconds(60), f, carbs, quiet, carbsQuiet = carbsQuiet) }
 
     /** The figures are the forecast's and Harmonic's carbs on board, rounded for the screen. */
     @Test
     fun theForecastsFiguresReachNow() {
         val boluses = HarmonicSuggestions.settings(context)
         boluses.turnBoluses(true)
-        val shown = standsAs(answered(ForecastAnswer.Amount(30, figures), sleep = true))
+        val shown = standsAs(answered(ForecastAnswer.Amount(30, figures)))
         assertEquals(
             ForecastNow.Answer(
                 ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, lowest = 164, lowestInMinutes = 120, stillNeeded = 90, bolusInsulinActing = 70,
-                bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, quiet = true, line = List(23) { 230 - it } + 164, checked = true,
+                bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, line = List(23) { 230 - it } + 164, checked = true,
             ),
             shown,
         )
         now.refresh()
         assertSame("the same answer is not worked out again each second", shown, now.state.forecast)
-        boluses.turnBoluses(false)
-        now.refresh()
-        assertFalse("Boluses off has no notifications for Sleep to stop", (now.state.forecast as ForecastNow.Answer).quiet)
+    }
+
+    /** The page's time (#377): there while what it asks for is muted and its switch is on, and worked out again when he changes a setting. */
+    @Test
+    fun whatIsMutedSaysUntilWhen() {
+        val nine = LocalTime.of(9, 0)
+        val settings = HarmonicSuggestions.settings(context).apply { turnBoluses(true); turnCarbs(true); turnMute(true); muteUntil(nine) }
+        fun until(): LocalTime? { now.refresh(); return (now.state.forecast as ForecastNow.Answer).mutedUntil }
+        val needed = CarbsAnswer.Needed(15, 25, 90.0, 7.6, figures.line, 75.0, 40.0, 8.0)
+        val noBolus = ForecastAnswer.None(ForecastAnswer.Stop.CARBS_ASKED, figures)
+
+        standing = answered(ForecastAnswer.Amount(30, figures), quiet = true)
+        assertEquals(nine, until())
+        settings.muteUntil(LocalTime.of(8, 0))
+        assertEquals("a new End", LocalTime.of(8, 0), until())
+        settings.muteUntil(nine)
+        settings.turnBoluses(false)
+        assertNull("Boluses off has no notification to mute", until())
+        settings.turnBoluses(true)
+        roundRuns = true
+        assertNull("nor has an amount that a tuning round hides", until())
+        roundRuns = false
+        standing = answered(ForecastAnswer.Amount(30, figures), carbsQuiet = true)
+        assertNull("boluses are not muted", until())
+        standing = answered(ForecastAnswer.None(ForecastAnswer.Stop.TOO_SMALL, figures), quiet = true, carbsQuiet = true)
+        assertNull("nothing suggested", until())
+
+        standing = answered(noBolus, needed, quiet = true)
+        assertNull("carbs are not muted", until())
+        standing = answered(noBolus, needed, quiet = true, carbsQuiet = true)
+        assertEquals(nine, until())
+        standing = answered(noBolus, needed, carbsQuiet = true)
+        assertEquals("carbs alone", nine, until())
+        settings.turnCarbs(false)
+        assertNull("Carbs off", until())
+        settings.turnMute(false)
     }
 
     /** Only the Bolus panel's comparison goes under zero (#243). */

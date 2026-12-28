@@ -13,13 +13,14 @@ import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
+import kotlin.math.roundToLong
 
 /**
  * "Test tonight" for one overnight round (docs/design/tuning-rounds.md, "Asked at bedtime"): his switch, when it is bedtime, whether the offer is over for the
  * night, and its notification, which alerts once a night and comes back silently. What else the round asks of a Start is its own.
  */
 internal class BedtimeOffer(
-    context: Context,
+    private val context: Context,
     private val kind: Kind,
     private val notices: RoundNotices,
     private val pump: BedtimePump,
@@ -42,11 +43,14 @@ internal class BedtimeOffer(
         get() = prefs.getBoolean(kind.key(ASKS), false)
         set(on) = prefs.edit().putBoolean(kind.key(ASKS), on).apply()
 
-    /** The night it is, by the pump's clock; null while that, or its Sleep schedules, was never read. */
+    /** The night it is, by the pump's clock; null while that was never read. He goes to bed when Mute starts (#377), which is on the phone's clock. */
     fun tonight(now: Instant): OvernightBasal.Night? {
         val clock = pumpClock()
         val ahead = clock.aheadOfPhone(now) ?: return null
-        return OvernightBasal.night(now, LocalDateTime.ofInstant(now + ahead, clock.zone), pump.schedules ?: return null, kind.needs, kind.soonest)
+        // By whole quarter hours, as time zones differ: the minutes that a clock drifts would take his 3 AM past the last start.
+        val zones = Duration.ofMinutes((ahead.toSeconds() / (15 * 60.0)).roundToLong() * 15)
+        val bedtime = HarmonicSuggestions.settings(context).settings.run { muteStart.takeIf { mute } }?.plus(zones)
+        return OvernightBasal.night(now, LocalDateTime.ofInstant(now + ahead, clock.zone), bedtime, kind.needs, kind.soonest)
     }
 
     /** The offer is over for this night alone. */
@@ -69,10 +73,9 @@ internal class BedtimeOffer(
         }
     }
 
-    /** Whether the offer stands, for a round whose Start is [clear] but for the pump's low alert. It asks the pump, when [connected], what it needs for that while it is bedtime. */
+    /** Whether the offer stands, for a round whose Start is [clear] but for the pump's low alert. It asks the pump, when [connected], for that while it is bedtime. */
     suspend fun stands(now: Instant, connected: Boolean, clear: suspend () -> Boolean): Boolean {
         if (!asks) return false
-        if (connected) pump.askSchedules()
         val tonight = tonight(now)?.takeIf { now in it.opens..it.closes } ?: return false
         if (over(tonight, now)) { notTonight(now); return false }
         if (connected) pump.askLowAlert()

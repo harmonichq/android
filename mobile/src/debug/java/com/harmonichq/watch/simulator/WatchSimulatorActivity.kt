@@ -20,7 +20,7 @@ import java.util.Locale
  *
  * Add `--es asks bolus` or `--es asks carbs` to have a suggested bolus or Carbs needed, `--es asks nothing`
  * for neither, `--ei units 45` or `--ei grams 8` for another amount (units in hundredths), `--ez quiet true`
- * for the pump's Sleep, and `--ez stop true` to stop the link. The garmin repo's
+ * for a muted time, and `--ez stop true` to stop the link. The garmin repo's
  * `tools/simulator-link.sh` does all of this.
  */
 class WatchSimulatorActivity : Activity() {

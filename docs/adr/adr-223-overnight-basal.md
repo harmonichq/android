@@ -26,6 +26,8 @@ A wrong number costs a wrong overnight basal or a night for nothing. The first i
 
 **Bedtime** is an hour either side of the Sleep schedule that starts tonight, between 6 PM and 3 AM; of several, the last to start, so that he is not asked too early. With none tonight it is 10 PM to midnight. It never runs past 3 AM. While the pump never said what its Sleep schedules are, or its clock was never read, there is no offer.
 
+Changed 2026-12-28 (#377): bedtime is an hour either side of Mute's Start, the time Harmonic stops notifying him, when that is between 6 PM and 3 AM. With Mute off, or a Start at another time, it is 10 PM to midnight. The pump's Sleep schedules are not asked for. Start is on the phone's clock and is moved onto the pump's by the nearest quarter hour, as time zones differ by those and a clock drifts by less (7.5 minutes off or more would count as another quarter hour), whose midnight and 6 AM the night still goes by. While the pump's clock was never read there is still no offer.
+
 **The offer is over for the night** after Dismiss, X, a swipe, a Start, or a suggested bolus delivered since bedtime began. Start looks at that again at the tap, and at whether the switch is still on, with every other condition.
 
 **When a night goes before it has begun to measure,** the pump is asked afresh and has 10 seconds. On, and nothing is asked of him, but it is watched: the watch ends only at an answer given 30 minutes or more after. Anything else, and Turn Control-IQ on stands. It sounds at once for what he did, or if the app was on screen in the 15 minutes before; otherwise from his first bolus or carbs on. Control-IQ first found off after 3 AM is a lapse too, not a round.

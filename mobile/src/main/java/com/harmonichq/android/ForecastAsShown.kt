@@ -4,17 +4,18 @@ import com.harmonichq.suggestions.CarbsAnswer
 import com.harmonichq.suggestions.ForecastAnswer
 import com.harmonichq.suggestions.Standing
 import com.harmonichq.ui.now.ForecastNow
+import com.harmonichq.ui.settings.SuggestionSettings
 import kotlin.math.roundToInt
 
-/** What was last worked out, as Now and the watch show it, with [boluses] on or off in Settings. */
-internal fun asNowShowsIt(s: Standing, boluses: Boolean): ForecastNow = when (s) {
+/** What was last worked out, as Now and the watch show it, with his [settings] as they are now. */
+internal fun asNowShowsIt(s: Standing, settings: SuggestionSettings): ForecastNow = when (s) {
     Standing.None -> ForecastNow.Working
     Standing.BolusRunning -> ForecastNow.Paused(ForecastNow.Cause.BolusRunning)
     is Standing.Failed -> ForecastNow.NoAnswer(s.at.toEpochMilli(), s.at.toEpochMilli(), s.why)
-    is Standing.Answered -> answered(s, boluses)
+    is Standing.Answered -> answered(s, settings)
 }
 
-private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
+private fun answered(s: Standing.Answered, settings: SuggestionSettings): ForecastNow {
     val f = s.forecast
     val asks = s.carbs as? CarbsAnswer.Needed
     // Carbs needed stands without a forecast: its card is up, and opens the page.
@@ -50,7 +51,7 @@ private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
         exercise = (f as? ForecastAnswer.None)?.stop == ForecastAnswer.Stop.EXERCISE,
         maxOnBoardReached = used?.atMaxOnBoard == true,
         bolusJustGiven = used?.bolusWait == true,
-        quiet = s.sleep && boluses,
+        mutedUntil = settings.muteEnd.takeIf { if (asks != null) s.carbsQuiet && settings.carbs else f is ForecastAnswer.Amount && s.quiet && settings.boluses },
         line = line?.map { it.roundToInt() },
         checked = !s.rejected && (f as? ForecastAnswer.None)?.stop !in UNUSABLE && s.carbs !is CarbsAnswer.NoAnswer,
     )

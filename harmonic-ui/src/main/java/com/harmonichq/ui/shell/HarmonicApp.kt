@@ -96,6 +96,7 @@ import com.harmonichq.ui.settings.GlossaryPage
 import com.harmonichq.ui.settings.SettingsPage
 import com.harmonichq.ui.settings.PreBolusTargetLink
 import com.harmonichq.ui.settings.SuggestionsPage
+import com.harmonichq.ui.settings.MutePage
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.harmonichq.ui.settings.SettingsStatus
 import com.harmonichq.ui.tandemsource.TandemSourceLink
@@ -140,6 +141,7 @@ private const val EVENT_DAY = "insights-day"
 private const val EVENT_CHART = "insights-day-chart"
 private const val TANDEM_SOURCE = "tandem-source"
 private const val SUGGESTIONS = "suggestions"
+private const val MUTE = "suggestions-mute"
 private const val FORECAST = "forecast"
 
 /**
@@ -371,7 +373,10 @@ fun HarmonicApp(
                             }
                             if (suggestions != null) {
                                 page(SUGGESTIONS) {
-                                    SuggestionsPage(suggestions, onBack = { navController.popBackStack() })
+                                    SuggestionsPage(suggestions, onMute = { navController.navigate(MUTE) }, onBack = { navController.popBackStack() })
+                                }
+                                page(MUTE) {
+                                    MutePage(suggestions, onBack = { navController.popBackStack() })
                                 }
                             }
                             page(DAY_CHART) {

@@ -39,7 +39,7 @@ class SuggestionsTest {
     private fun moment(
         boluses: Boolean = true,
         carbs: Boolean = true,
-        sleep: Boolean? = false,
+        quiet: Boolean = false,
         connected: Boolean = true,
         busy: Boolean = false,
         lastBolus: LastBolus = LastBolus.None,
@@ -51,7 +51,8 @@ class SuggestionsTest {
         onBoard: Double? = 2.5,
         pumpStopped: Boolean? = false,
         exercising: Boolean? = false,
-    ) = Moment(now, boluses, carbs, sleep, connected, busy, lastBolus, inputs, preBolus, unread, started, onBoard, pumpStopped, exercising)
+        carbsQuiet: Boolean = false,
+    ) = Moment(now, boluses, carbs, quiet, connected, busy, lastBolus, inputs, preBolus, unread, started, onBoard, pumpStopped, exercising, carbsQuiet)
 
     private fun at(m: Moment = moment()) = read(m).bolus
 
@@ -231,7 +232,7 @@ class SuggestionsTest {
 
     @Test fun aBolusStartingWhileItIsWorkedOutDropsTheAnswer() {
         forecast = { s.bolusStarted(); amount(30) }
-        val answer = Standing.Answered(now, now.minusSeconds(60), amount(30), noCarbs, sleep = false)
+        val answer = Standing.Answered(now, now.minusSeconds(60), amount(30), noCarbs, quiet = false)
         assertEquals(Reading(Change.Nothing, CarbsChange.Nothing, worked = WorkedOut(answer, startedBefore = false, startedDuring = true)), read())
         assertNull(s.live)
     }
@@ -292,18 +293,15 @@ class SuggestionsTest {
         assertEquals(0, readings)
     }
 
-    /**
-     * Control-IQ's Sleep: a bolus is still suggested, shown on Now, but quietly, with no notification
-     * (amended 2026-12-18); the same run is no longer quiet once Sleep ends.
-     */
-    @Test fun duringSleepASuggestionIsQuiet() {
-        val asleep = (at(moment(sleep = true)) as Change.Started).live
-        assertTrue(asleep.quiet)
-        assertEquals(30, asleep.hundredths)
-        val awake = (at() as Change.Updated).live
-        assertEquals(asleep.runId, awake.runId)
-        assertTrue(!awake.quiet)
-        assertTrue((at(moment(sleep = true)) as Change.Updated).live.quiet)
+    /** Muted (#377), a bolus is still suggested, shown on Now, but quietly, with no notification; the same run is no longer quiet once it is not. */
+    @Test fun whenMutedASuggestionIsQuiet() {
+        val muted = (at(moment(quiet = true)) as Change.Started).live
+        assertTrue(muted.quiet)
+        assertEquals(30, muted.hundredths)
+        val after = (at() as Change.Updated).live
+        assertEquals(muted.runId, after.runId)
+        assertTrue(!after.quiet)
+        assertTrue((at(moment(quiet = true)) as Change.Updated).live.quiet)
     }
 
     /** #381: the next reading asks again, as a new one, which alerts, with its own amount. Dismissed again, it waits again. */
@@ -333,9 +331,9 @@ class SuggestionsTest {
             assertEquals("no answer", Change.Nothing, at(readingAt(15)))
             forecast = worksOut
         }
-        val asleep = (at(readingAt(20).copy(sleep = true)) as Change.Started).live
-        assertTrue("Sleep", asleep.quiet && !asleep.dismissed)
-        assertTrue("Sleep over, it alerts once", (at(readingAt(25)) as Change.Updated).live.let { !it.quiet && it.runId == asleep.runId })
+        val muted = (at(readingAt(20).copy(quiet = true)) as Change.Started).live
+        assertTrue("muted", muted.quiet && !muted.dismissed)
+        assertTrue("no longer muted, it alerts once", (at(readingAt(25)) as Change.Updated).live.let { !it.quiet && it.runId == muted.runId })
     }
 
     private fun later(minutes: Long) = now.plusSeconds(60 * minutes)
@@ -684,12 +682,16 @@ class SuggestionsTest {
         assertNull(s.carbs)
     }
 
-    /** Control-IQ's Sleep does not pause Carbs needed. */
-    @Test fun carbsNeededGoesOnDuringSleep() {
+    /** Muting suggested boluses leaves Carbs needed alone (#377). */
+    @Test fun carbsNeededIsQuietOnlyWhenSaid() {
         units = 0.0
         carbs = needed(15)
-        assertTrue(read(moment(sleep = true)).carbs is CarbsChange.Started)
-        assertTrue(read(moment(sleep = true)).carbs is CarbsChange.Updated)
+        assertFalse((read(moment(quiet = true)).carbs as CarbsChange.Started).live.quiet)
+        val muted = (read(moment(carbsQuiet = true)).carbs as CarbsChange.Updated).live
+        assertTrue(muted.quiet)
+        val after = (read(moment()).carbs as CarbsChange.Updated).live
+        assertEquals(muted.runId, after.runId)
+        assertFalse(after.quiet)
     }
 
     @Test fun dismissHidesCarbsNeededUntilItEnds() {
@@ -887,7 +889,7 @@ class SuggestionsTest {
     }
 
     /**
-     * It answers whatever the switch, Sleep, a busy bolus or a pending pre-bolus say, with the pump's
+     * It answers whatever the switch, Mute, a busy bolus or a pending pre-bolus say, with the pump's
      * last bolus counted and its On board given, and leaves everything that stands as it was.
      */
     @Test fun theCompareStepAnswersWhateverTheSwitchSays() {
@@ -895,7 +897,7 @@ class SuggestionsTest {
         val standing = s.standing
         carbs = needed(15)
         val delivered = Bolus(now.minusSeconds(90), 0.3)
-        compared(moment(boluses = false, carbs = false, sleep = true, busy = true, preBolus = true, lastBolus = LastBolus.Delivered(delivered), inputs = priced))
+        compared(moment(boluses = false, carbs = false, quiet = true, busy = true, preBolus = true, lastBolus = LastBolus.Delivered(delivered), inputs = priced))
         assertEquals(Triple(priced.copy(boluses = listOf(delivered)), 2.5, true), workedOut.last())
         assertEquals(live, s.live)
         assertEquals(standing, s.standing)
@@ -1302,13 +1304,10 @@ class SuggestionsTest {
         assertFalse(s.good(later(11)))
     }
 
-    @Test fun anAnswerSaysWhetherSleepWasOn() {
-        read(moment(sleep = true))
-        assertTrue(answered().sleep)
-        read(moment(sleep = false))
-        assertFalse(answered().sleep)
-        read(moment(sleep = null))
-        assertFalse("the pump has not said", answered().sleep)
-        assertTrue("but nothing notifies until it does", s.live!!.quiet)
+    @Test fun anAnswerSaysWhatWasMuted() {
+        for ((boluses, carbs) in listOf(true to false, false to true, false to false)) {
+            read(moment(quiet = boluses, carbsQuiet = carbs))
+            assertEquals(boluses to carbs, answered().run { quiet to carbsQuiet })
+        }
     }
 }
