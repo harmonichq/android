@@ -69,14 +69,17 @@ Approve work orders yourself as they come in, and tell the session so: he never 
   result alone is insufficient. Use the reviewed worktree. Merge one at a time with
   `python3 scripts/verify.py merge PR REVIEWED_SHA small` or `risky` per AGENTS.md.
   Only merge when authorized. Never bypass a refusal with a direct merge.
-- Preview from clean current main with `python3 scripts/verify.py install SERIAL`. Ask Connor
+- Preview from clean current main with `python3 scripts/verify.py install SERIAL`, with the phone
+  connected. It refuses when the signing keys differ; never uninstall the app to get past that. Ask Connor
   for this specific device and build. Only after approval repeat with the printed `--approved` value.
   If no matching full pass exists, run `scripts/full-suite.sh` once there. Report the original
   tested revision too when reusing an identical squash. The install refuses a build made without
   the sensor keys, so use a worktree that has `harmonic-g7/g7-keys.txt` for both.
 - Follow AGENTS.md for an unknown or divergent installed build. Stop for explicit resolution.
   The command runs the record checks before and after and compiles the app. On a new gap or a
-  failed check, explain it before proceeding. Say if the update already happened.
+  failed check, explain it before proceeding. Say which build the command found on the phone.
+  It cannot check the records of a build that is not a debug build, and says `NOT CHECKED`. Tell
+  Connor so when you ask him, and do not report them as checked.
 
 ## Starting sessions
 

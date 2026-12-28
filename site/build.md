@@ -43,7 +43,7 @@ Reading a G7 directly needs three key values that are not in the repository. [`d
 
 runs the forecast and suggestion tests on any machine, with no phone. `scripts/full-suite.sh` builds the release APK and checks the modules, Python engine, screen pictures and local workflow.
 
-For a reviewed change, follow the [local verification steps](https://github.com/harmonichq/harmonic-diabetes/blob/main/AGENTS.md#running--testing). A small change can use targeted tests to merge. A verified phone update always needs a full local pass for the combined code. If a squash preserves the tree and local inputs, the original tested APK can be reused. The verified update refuses a build made without the G7 key values.
+For a reviewed change, follow the [local verification steps](https://github.com/harmonichq/harmonic-diabetes/blob/main/AGENTS.md#running--testing). A small change can use targeted tests to merge. A verified phone update always needs a full local pass for the combined code. If a squash preserves the tree and local inputs, the original tested APK can be reused. The verified update refuses a build made without the G7 key values, or one signed with another key than the app on the phone. It cannot check the records of a build that is not a debug build, and says so.
 
 ## This site
 

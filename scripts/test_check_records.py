@@ -414,6 +414,30 @@ class CheckRecords(unittest.TestCase):
             self.assertEqual(check_records.main(["--last-run", self.phone.path("last.json")]), 0)
         self.assertEqual(set(asked), {"ls", "stat", "cat"})
 
+    def refused_by_the_phone(self, answer):
+        """The no-folder mode with an `adb` that answers every read the way `adb exec-out` passes on what
+        `run-as` refuses: as ordinary output, with exit status 0."""
+        folder = self.phone.path("bin")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "adb"), "w") as f:
+            f.write(f"#!/bin/sh\necho '{answer}'\n")
+        os.chmod(f.name, 0o755)
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, PATH=folder + ":/usr/bin:/bin"), contextlib.redirect_stderr(err):
+            status = check_records.main(["--last-run", self.phone.path("last.json")])
+        self.assertFalse(os.path.exists(self.phone.path("last.json")))
+        return status, err.getvalue()
+
+    def test_a_build_android_lets_nobody_read_is_told_apart(self):
+        status, said = self.refused_by_the_phone("run-as: package not debuggable: com.harmonichq.android")
+        self.assertEqual(status, 3, said)
+        self.assertIn("NOT CHECKED: the app on the phone is not a debug build", said)
+
+    def test_any_other_refusal_is_a_check_that_could_not_be_made(self):
+        status, said = self.refused_by_the_phone("run-as: unknown package: com.harmonichq.android")
+        self.assertEqual(status, 2, said)
+        self.assertIn("unknown package", said)
+
 
 if __name__ == "__main__":
     unittest.main()
