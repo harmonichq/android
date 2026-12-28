@@ -23,7 +23,8 @@ class ControlX2QuotesTest {
     private val asked = mutableListOf<Message>()
     private var clockMs = 1_000_000L
     private var lastBolus: Answer? = null
-    private val quotes = ControlX2Quotes(ds, { _, messages -> asked += messages }, { lastBolus }, { clockMs }, waitMs = 1_000)
+    private var onAsk = {}
+    private val quotes = ControlX2Quotes(ds, { _, messages -> asked += messages; onAsk() }, { lastBolus }, { clockMs }, waitMs = 1_000)
 
     /** The pump's bolus settings: 1 U per 10 g, target 110, 1 U per 34 mg/dL, [onBoard] milliunits on board. */
     private fun pumpAnswers(onBoard: Long = 800, carbRatio: Long = 10_000) {
@@ -46,6 +47,17 @@ class ControlX2QuotesTest {
             pumpAnswers(onBoard = 1_100)
             assertEquals(640, quotes.quote(45, 212)!!.hundredths)
         }
+    }
+
+    @Test
+    fun aBolusThatEndsWhileTheSettingsComeInHasThemAskedForAgain() = runTest {
+        val running = Answer("s1", Outcome.SENT, running = true)
+        lastBolus = running
+        onAsk = {
+            pumpAnswers(onBoard = if (lastBolus == running) 800 else 1_100)
+            lastBolus = running.copy(running = false)
+        }
+        assertEquals(640, quotes.quote(45, 212)!!.hundredths)
     }
 
     /** Carbs plus correction minus on board, as the recap shows them, and the dose. */

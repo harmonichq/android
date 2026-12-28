@@ -1908,6 +1908,26 @@ class HarmonicSuggestionsTest {
         }
     }
 
+    /** Some of it can have gone in: nothing is known to take off, but a Finish from before it is out of date. */
+    @Test fun `a suggestion canceled with no word of how much went in is still one since`() {
+        history = straight(100.0, 112.0)
+        onBoard = 0
+        withPreBolus(minutesAgo = 5) { preBoluses ->
+            reading()
+            press(dose!!, "Deliver")
+            until("written down") { lines().any { it.optString("kind") == "delivered" } }
+            val id = lines().single { it.optString("kind") == "delivered" }.getString("bolusId")
+            pump.connected = false
+            assertEquals(Outcome.CANCEL_NO_ANSWER, runBlocking { requests.cancel("x1", now.epochSecond, id) }.outcome)
+            assertEquals(setOf(id), preBoluses.waiting()!!.suggested.keys)
+            assertEquals(0, preBoluses.toTakeOff())
+            pump.connected = true
+            last = LastBolusStatusV2Response(1, 200, pumpTime() + 5, 0, 3, 0, 0, 0, 400)
+            runBlocking { requests.check("c1", now.epochSecond, id) }
+            assertEquals("the pump says nothing went in", emptySet<String>(), preBoluses.waiting()!!.suggested.keys)
+        }
+    }
+
     @Test fun `a suggestion delivered after the lower target ended is not taken off`() {
         history = straight(150.0, 250.0)
         onBoard = 0

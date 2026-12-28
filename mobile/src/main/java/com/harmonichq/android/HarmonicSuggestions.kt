@@ -653,13 +653,18 @@ object HarmonicSuggestions {
 
     /**
      * The suggested boluses delivered while the pre-bolus [id] was pending, by bolus id, with what each put below the usual target, for its Finish to take off (#399).
-     * Only one the pump is known to have is there, as a pre-bolus waits only once the pump has it. What it did not deliver of one is the part that went below.
+     * One the pump is not known to have, or delivered nothing of, is not there, as a pre-bolus waits only once the pump has it. What it did not deliver of one is the part that went below:
+     * of one he canceled, all of it until the pump says how much went in.
      */
     fun suggestedSince(context: Context, id: String): Map<String, SuggestedBolus> = PreBolusRecord.suggested(context, id).mapNotNull { s ->
         val bolus = outside.requests(context.applicationContext)?.answered(s.bolusId) ?: return@mapNotNull null
+        if (bolus.outcome in UNCONFIRMED || bolus.deliveredMilliunits == 0L) return@mapNotNull null
         val delivered = bolus.deliveredMilliunits?.let { (it / 10.0).roundToInt() } ?: if (bolus.outcome == Outcome.SENT) s.hundredths else 0
-        if (delivered == 0) null else s.bolusId to SuggestedBolus(maxOf(0, s.belowTarget - maxOf(0, s.hundredths - delivered)), bolus.running)
+        s.bolusId to SuggestedBolus(maxOf(0, s.belowTarget - maxOf(0, s.hundredths - delivered)), bolus.running)
     }.toMap()
+
+    /** What a bolus is answered while the pump is not known to have it. */
+    private val UNCONFIRMED = setOf(Outcome.NOT_SENT, Outcome.SENDING, Outcome.NO_ANSWER)
 
     /**
      * This moment with the pre-bolus that is pending now (#399), and with insulin stopped, or Exercise on, if the pump has said so since: call it holding [lock], which any of them later waits for.

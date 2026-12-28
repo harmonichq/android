@@ -52,10 +52,14 @@ class ControlX2Quotes(
     }
 
     override suspend fun quote(carbs: Int, bloodSugar: Int?): Quote? {
-        if (!fresh()) {
-            sendPumpCommands(SendType.STANDARD, listOf(ControlIQIOBRequest(), BolusCalcDataSnapshotRequest(), LastBGRequest()))
-            withTimeoutOrNull(waitMs) { while (!fresh()) delay(100) } ?: return null
-        }
+        withTimeoutOrNull(waitMs) {
+            while (!fresh()) {
+                val asOf = lastBolus()
+                sendPumpCommands(SendType.STANDARD, listOf(ControlIQIOBRequest(), BolusCalcDataSnapshotRequest(), LastBGRequest()))
+                // A bolus sent or ended meanwhile: what comes can be from before it, so it is asked for again.
+                while (!fresh() && lastBolus() == asOf) delay(100)
+            }
+        } ?: return null
         val settings = ds.bolusCalcDataSnapshot.value ?: return null
         val calculator = buildBolusCalculator(settings, ds.bolusCalcLastBG.value?.takeIf { bloodSugar != null }, carbs, bloodSugar)
         val units = bolusCalcDecision(calculator).units ?: return null
