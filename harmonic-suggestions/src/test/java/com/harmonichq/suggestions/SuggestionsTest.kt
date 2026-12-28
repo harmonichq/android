@@ -231,8 +231,17 @@ class SuggestionsTest {
 
     @Test fun aBolusStartingWhileItIsWorkedOutDropsTheAnswer() {
         forecast = { s.bolusStarted(); amount(30) }
-        assertEquals(Reading(Change.Nothing, CarbsChange.Nothing), read())
+        val answer = Standing.Answered(now, now.minusSeconds(60), amount(30), noCarbs, sleep = false)
+        assertEquals(Reading(Change.Nothing, CarbsChange.Nothing, worked = WorkedOut(answer, startedBefore = false, startedDuring = true)), read())
         assertNull(s.live)
+    }
+
+    /** The count of boluses goes on for as long as the app runs: only one since the moment began to be read matters. */
+    @Test fun aReadingSaysWhetherABolusHadStarted() {
+        s.bolusStarted()
+        assertEquals(false to false, read(moment(started = 1)).worked!!.run { startedBefore to startedDuring })
+        s.bolusStarted()
+        assertEquals(WorkedOut(Standing.BolusRunning, startedBefore = true, startedDuring = false), read(moment(started = 1)).worked)
     }
 
     /** Worked out again from one reading, whatever that gives, he is not asked again (#381). */
@@ -1065,7 +1074,7 @@ class SuggestionsTest {
     @Test fun withBothSwitchesOffAnAnswerStandsAndNothingIsSuggested() {
         carbs = needed(15)
         val r = read(moment(boluses = false, carbs = false))
-        assertEquals(Reading(Change.Nothing, CarbsChange.Nothing, amount(30)), r)
+        assertEquals(Reading(Change.Nothing, CarbsChange.Nothing, amount(30), WorkedOut(s.standing, startedBefore = false, startedDuring = false)), r)
         assertEquals(1, readings)
         assertEquals(amount(30), answered().forecast)
         assertEquals(now.minusSeconds(60), answered().reading)

@@ -115,9 +115,19 @@ sealed interface Standing {
 
 /**
  * What one reading did to the suggestion and to Carbs needed. [forecast] is what the suggestion was
- * settled by; null when nothing was worked out, or it was thrown away.
+ * settled by; null when nothing was worked out, or it was thrown away. [worked] is what a new reading was
+ * worked out to either way ([Suggestions.read]), for [DecisionRecord]; null for anything else.
  */
-data class Reading(val bolus: Change, val carbs: CarbsChange, val forecast: ForecastAnswer? = null)
+data class Reading(val bolus: Change, val carbs: CarbsChange, val forecast: ForecastAnswer? = null, val worked: WorkedOut? = null)
+
+/** What [Suggestions.read] [said] at a reading. */
+data class WorkedOut(
+    val said: Standing,
+    /** A bolus had started since the pump was asked ([Moment.bolusesStarted]), so [said] is that one is running, unless something came before that. */
+    val startedBefore: Boolean,
+    /** A bolus started while it was worked out, so [said] was thrown away. */
+    val startedDuring: Boolean,
+)
 
 /** The [grams] of carbs still to absorb, worked out from the readings to [reading]. */
 data class CarbsLeft(val grams: Double, val reading: Instant)
@@ -257,7 +267,8 @@ class Suggestions(
     /** A new reading: the suggestion's change and Carbs needed's. */
     fun read(moment: Moment): Reading {
         val started = bolusStarts.get()
-        val said = say(moment)
+        val startedBefore = moment.startedBefore(started)
+        val said = say(moment, startedBefore)
         val left = carbsLeft(moment)
         val insulin = insulinLeft(moment)
         return synchronized(this) {
@@ -268,7 +279,9 @@ class Suggestions(
             val before = lapsed ?: reading?.let { Lapsed(live?.runId, carbs?.runId, it) }
             val goesOn = before?.takeIf { answered != null && Duration.between(it.reading, answered.reading) <= ONE_MISSED }
             lapsed = null
-            if (bolusStarts.get() != started) return Reading(Change.Nothing, CarbsChange.Nothing)
+            val startedDuring = bolusStarts.get() != started
+            val worked = WorkedOut(said, startedBefore, startedDuring)
+            if (startedDuring) return Reading(Change.Nothing, CarbsChange.Nothing, worked = worked)
             standing = said
             reading = answered?.reading
             // The same reading can come twice, from two sources that date it apart.
@@ -278,6 +291,7 @@ class Suggestions(
                 settle(answered?.forecast, moment.boluses, quiet = moment.sleep != false, goesOn?.bolusRun.takeUnless { asksAgain }),
                 settleCarbs(answered?.carbs, moment.carbs, goesOn?.carbsRun, takenBack = moment.inputs?.let(::takenBack) == true),
                 answered?.forecast,
+                worked,
             )
         }
     }
@@ -302,7 +316,7 @@ class Suggestions(
         val started = bolusStarts.get()
         fun gaveWay() = bolusStarts.get() != started || standing is Standing.Answered || standing is Standing.Failed
         if (gaveWay()) return CarbsChange.Nothing
-        val said = say(moment)
+        val said = say(moment, moment.startedBefore(started))
         val left = carbsLeft(moment)
         val insulin = insulinLeft(moment)
         return synchronized(this) {
@@ -316,10 +330,13 @@ class Suggestions(
         }
     }
 
+    /** Whether a bolus had started since this moment began to be read, by the count of them [now]. */
+    private fun Moment.startedBefore(now: Int) = bolusesStarted?.let { it != now } == true
+
     /** What is worked out at [m], or why nothing was. */
-    private fun say(m: Moment): Standing {
+    private fun say(m: Moment, startedBefore: Boolean): Standing {
         if (!m.pumpConnected || m.preBolus) return Standing.None
-        if (m.bolusBusy || m.bolusesStarted?.let { it != bolusStarts.get() } == true) return Standing.BolusRunning
+        if (m.bolusBusy || startedBefore) return Standing.BolusRunning
         val inputs = m.inputs
         if (!m.clear || inputs == null) return Standing.Failed(m.now, m.unread ?: NO_HISTORY)
         return workedOut(m, inputs) ?: Standing.Failed(m.now, NO_READING)
