@@ -69,7 +69,8 @@ for:
 - Preview from clean current main with `python3 scripts/verify.py install SERIAL`. Ask Connor
   for this specific device and build. Only after approval repeat with the printed `--approved` value.
   If no matching full pass exists, run `scripts/full-suite.sh` once there. Report the original
-  tested revision too when reusing an identical squash.
+  tested revision too when reusing an identical squash. The install refuses a build made without
+  the sensor keys, so use a worktree that has `harmonic-g7/g7-keys.txt` for both.
 - Follow AGENTS.md for an unknown or divergent installed build. Stop for explicit resolution.
   The command runs the record checks before and after and compiles the app. On a new gap or a
   failed check, explain it before proceeding. Say if the update already happened.

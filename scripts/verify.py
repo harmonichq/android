@@ -17,6 +17,7 @@ PACKAGE = "com.harmonichq.android"
 APK = Path("mobile/build/outputs/apk/release/mobile-release.apk")
 FULL = [":mobile:assembleRelease", "testDebugUnitTest", ":harmonic-ui:verifyRoborazziDebug"]
 LOCAL = Path("local.properties")
+G7_KEYS = Path("harmonic-g7/g7-keys.txt")
 
 
 def require(condition, message):
@@ -51,7 +52,7 @@ def optional(path):
 def inputs():
     require(os.getenv("GITHUB_ACTIONS") != "true", "Local verification only.")
     properties = Path(os.getenv("GRADLE_USER_HOME", Path.home() / ".gradle")) / "gradle.properties"
-    files = [optional(path) for path in (LOCAL, properties, Path("harmonic-g7/g7-keys.txt"))]
+    files = [optional(path) for path in (LOCAL, properties, G7_KEYS)]
     opts = [os.getenv(key, "") for key in
             ("GRADLE_OPTS", "JAVA_OPTS", "_JAVA_OPTIONS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS")]
     # PumpX2 can come from outside the tested tree through either Java system
@@ -215,6 +216,9 @@ def installed_digest(adb):
 
 def install(args, store):
     require(args.serial.strip(), "Specify the approved serial.")
+    # The full pass must match these inputs, so a key file here was in its build too.
+    require(G7_KEYS.exists(), "This build has no sensor keys, so it cannot read the G7 directly. "
+            f"Run the full suite and the install from a worktree that has {G7_KEYS}.")
     current = snapshot()
     main = current["commit"]
     require(main == remote_main(), "Expected current remote main.")

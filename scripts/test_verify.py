@@ -187,6 +187,12 @@ if os.environ.get("BLOCK") == step:
                     path.write_bytes(previous)
         self.assertNotIn("merge ", self.actions())
 
+    def keys(self):
+        path = self.repo / "harmonic-g7/g7-keys.txt"
+        path.parent.mkdir(exist_ok=True)
+        path.write_text("made-up, not a key\n")
+        return path
+
     def publish(self):
         self.git("push", "origin", "HEAD:main")
 
@@ -202,11 +208,13 @@ if os.environ.get("BLOCK") == step:
         return ("--resolve", hashlib.sha256(self.installed.read_bytes()).hexdigest())
 
     def test_identical_squash_in_second_worktree_uses_exact_apk(self):
+        self.keys()
         self.command("full")
         tested = self.head
         other = self.home / "combined"
         self.git("worktree", "add", "--detach", str(other), "origin/main")
         self.repo = other
+        self.keys()
         self.git("merge", "--squash", tested)
         self.commit("squash")
         self.publish()
@@ -230,7 +238,27 @@ if os.environ.get("BLOCK") == step:
         self.install()  # known previous squash, same Android version
         self.assertEqual(self.installed.read_text().strip(), self.head)
 
+    def test_build_without_sensor_keys_is_never_installed(self):
+        keys = self.keys()
+        self.command("full")
+        self.publish()
+        self.preview()
+        keys.unlink()
+        self.command("full")  # same fixture APK, so the approval value still matches
+        for args in ((), ("--approved", self.approval, *self.resolution())):
+            with self.subTest(args=args):
+                refusal = self.command("install", "phone", *args, ok=False)
+                self.assertIn("This build has no sensor keys", refusal)
+                self.assertNotIn("--approved", refusal)
+        self.assertNotIn("install", self.actions())
+        self.keys()
+        self.command("full")
+        self.preview()
+        self.install(*self.resolution())
+        self.assertIn("install", self.actions())
+
     def test_wrong_approval_or_corrupt_apk_stops_installation(self):
+        self.keys()
         self.command("full")
         self.publish()
         self.preview()
@@ -243,6 +271,7 @@ if os.environ.get("BLOCK") == step:
         self.assertNotIn("install", self.actions())
 
     def test_approval_pins_candidate_bytes_and_device(self):
+        self.keys()
         self.command("full")
         self.publish()
         self.preview()
@@ -256,6 +285,7 @@ if os.environ.get("BLOCK") == step:
         self.assertNotIn("install", self.actions())
 
     def test_divergent_installed_build_needs_explicit_resolution(self):
+        self.keys()
         self.command("full")
         self.installed.write_text(self.head + "\n")
         self.git("switch", "-c", "other", "origin/main")
@@ -270,6 +300,7 @@ if os.environ.get("BLOCK") == step:
         self.assertEqual(self.installed.read_text().strip(), self.head)
 
     def test_record_checks_distinguish_pre_and_post_failure(self):
+        self.keys()
         self.command("full")
         self.publish()
         self.preview()
