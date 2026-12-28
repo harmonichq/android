@@ -1,12 +1,14 @@
 package com.jwoglom.controlx2
 
 import android.os.Looper
+import com.harmonichq.data.HarmonicData
 import com.jwoglom.controlx2.messaging.MessageBusFactory
 import com.jwoglom.controlx2.shared.MessagePaths
 import com.jwoglom.controlx2.testutil.RecordingMessageBus
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -61,5 +63,21 @@ class MainActivityPumpConnectionTest {
         } finally {
             activity.pause().stop().destroy()
         }
+    }
+
+    /** Harmonic (#403): a tap on the notification opens a second screen over the first, which stops after the second has started. */
+    @Test
+    fun aSecondScreenOverTheFirstIsStillOnScreen() {
+        val first = Robolectric.buildActivity(MainActivity::class.java).setup()
+        assertTrue(HarmonicData.onScreen.value)
+        first.pause()
+        val second = Robolectric.buildActivity(MainActivity::class.java).setup()
+        first.stop()
+        assertTrue("the second is open", HarmonicData.onScreen.value)
+
+        second.pause().stop()
+        assertFalse("both are away", HarmonicData.onScreen.value)
+        second.destroy()
+        first.destroy()
     }
 }
