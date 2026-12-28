@@ -53,6 +53,9 @@ for:
 - a change that has to be tried on his own pump before it merges
 - closing an issue he has not called done or irrelevant
 
+Approve work orders yourself as they come in, and tell the session so: he never reviews them (Connor,
+2026-12-28). An order that needs one of the four things above still stops for that one thing.
+
 ## Order of work
 
 1. Data that is wrong or misleading comes before new features.
