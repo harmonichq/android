@@ -62,17 +62,18 @@ for:
 
 ## Merging
 
-- Merge one at a time, by squash, pinned to the commit that was reviewed and tested
-  (`gh pr merge <n> --squash --match-head-commit <sha>`).
-- Before merging, read the pull request: an independent review with nothing blocking, what was tested
-  and on which commit, and no question left for Connor.
-- GitHub runs no tests on a merge. If a change merged without the full suite, run it on `main` before
-  an install.
-- Before an install, compare what is on the phone with what you would install, so nothing he already
-  has is taken off.
-- Run `scripts/check-records.py` before an install, and again after. It copies the phone's data, checks
-  that what was recorded reached what uses it, and deletes the copy. On "NEW GAP" or "NOT CHECKED", do
-  not install until it is explained.
+- Check the independent review, unresolved questions, risk and actual test selection. A pasted
+  result alone is insufficient. Use the reviewed worktree. Merge one at a time with
+  `python3 scripts/verify.py merge PR REVIEWED_SHA small` or `risky` per AGENTS.md.
+  Only merge when authorized. Never bypass a refusal with a direct merge.
+- Preview from clean current main with `python3 scripts/verify.py install SERIAL`. Ask Connor
+  for this specific device and build. Only after approval repeat with the printed `--approved` value.
+  If no matching full pass exists, run `scripts/full-suite.sh` once there. Report the original
+  tested revision too when reusing an identical squash. The install refuses a build made without
+  the sensor keys, so use a worktree that has `harmonic-g7/g7-keys.txt` for both.
+- Follow AGENTS.md for an unknown or divergent installed build. Stop for explicit resolution.
+  The command runs the record checks before and after and compiles the app. On a new gap or a
+  failed check, explain it before proceeding. Say if the update already happened.
 
 ## Starting sessions
 
@@ -89,6 +90,7 @@ like, the files to stay out of, and these rules:
   ```
 
 - Build with `--no-daemon --max-workers=2`, and run only the tests the change touches.
+  For a small change use AGENTS.md’s targeted command on the final commit to record the result.
 - Do not run the full suite, merge, install, or start an emulator without the coordinator.
 - You may copy and read Connor's data from the phone without asking (Connor, 2026-12-23). Copy it read
   only, keep it on this Mac outside the repository, and delete the copy when you are done.
