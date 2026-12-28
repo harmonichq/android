@@ -535,9 +535,25 @@ class HarmonicSuggestionsTest {
             until("given up on") { ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS); workedOut.get() > before }
             drawn()
             assertNull("$unsaid", dose); assertNull("$unsaid", HarmonicSuggestions.current); assertNotNull("$unsaid", carbs)
-            assertNull("the page does not say Exercise", (asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer).reason?.words?.takeIf { it == "Exercise on" })
             later(5)
         }
+    }
+
+    /** Exercise may have ended since: nothing is suggested, and the page does not say it is on. */
+    @Test fun `after Exercise, a pump that does not say its activity gives no reason`() {
+        fun page() = asNowShowsIt(HarmonicSuggestions.standing(app), boluses = true) as ForecastNow.Answer
+        grams = 0
+        activity = 2
+        reading()
+        assertEquals("Exercise on", page().reason?.words)
+        activity = null
+        later(5)
+        val before = workedOut.get()
+        feed.changes.value = GlucoseReading(now.toEpochMilli(), 200, Trend.FLAT)
+        until("given up on") { ShadowLooper.idleMainLooper(1, TimeUnit.SECONDS); workedOut.get() > before }
+        drawn()
+        assertNull(HarmonicSuggestions.current)
+        assertEquals(now.toEpochMilli() to null, page().run { ranMs to reason })
     }
 
     /** The clocks agree to within ten seconds, so a bolus that just ended can be dated a few seconds ahead (#181). */

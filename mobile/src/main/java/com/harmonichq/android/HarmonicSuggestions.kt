@@ -555,10 +555,13 @@ object HarmonicSuggestions {
         return lock.withLock { withContext(Dispatchers.Default) { suggestions.compare(moment, grams, target, pumpId) } }
     }
 
-    /** This moment with insulin stopped, or Exercise on, if the pump has said so since: call it holding [lock], which either starting later waits for. */
+    /**
+     * This moment with insulin stopped, or Exercise on, if the pump has said so since: call it holding [lock], which either starting later waits for.
+     * Where the pump did not say its activity at this reading, an Exercise from before it is not carried on: there is no bolus either way, and the page would say it is on.
+     */
     private fun Moment.asPumpIsNow() = copy(
         pumpStopped = if (this@HarmonicSuggestions.pumpStopped?.first == true) true else pumpStopped,
-        exercising = if (this@HarmonicSuggestions.exercising?.first == true) true else exercising,
+        exercising = if (this@HarmonicSuggestions.exercising?.let { (on, at) -> on == true && (exercising != null || at >= now.toEpochMilli()) } == true) true else exercising,
     )
 
     /** The pump's own On board, as it answered since [asked]; null without an answer. */
@@ -966,6 +969,6 @@ object HarmonicSuggestions {
     private const val FROM_NOT_SENT = "from-not-sent"
     /** A bolus that ended this long ago has been in a regular fetch of the pump's history, or will not come sooner for being asked for. */
     private val JUST_ENDED: Duration = Duration.ofMinutes(10)
-    /** A Sleep answer older than this counts as none: with no answer, a suggestion is quiet. */
+    /** A Sleep answer older than this counts as none. */
     private const val SLEEP_GOOD_FOR_MS = 15 * 60_000L
 }
