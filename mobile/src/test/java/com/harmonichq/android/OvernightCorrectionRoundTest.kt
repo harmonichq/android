@@ -1160,6 +1160,7 @@ class OvernightCorrectionRoundTest {
 
     @Test
     fun `whatever makes the rounds first in a new process, there is one of this kind and it keeps its notification and alarm`() {
+        app.getSharedPreferences("harmonic-tuning", 0).edit().putBoolean("ask at bedtime correction", false).commit() // these rounds go by the phone's clock, and bedtime's own alarm at 22:00 may come first
         inApp { }
         coldStart("this round") { OvernightCorrectionRound.of(app) }
         coldStart("the overnight basal") { OvernightBasalRound.of(app) }
