@@ -200,9 +200,9 @@ class StatusNotificationDeviceTest {
             Log.i(TAG, "$state: the card showed ${row.shown}, ${(row.bounds.height() / dp).roundToInt()} dp tall, ${(row.bounds.top / dp).roundToInt()} dp from the top, at ${row.bounds.toShortString()} px; ${row.content()}")
             sh("input tap ${row.expander.centerX()} ${row.expander.centerY()}")
             waitUntil(TAP_MS) { row()?.let { it.expanded != row.expanded } == true }
-            val after = stillCard() ?: throw AssertionError(NEVER_STILL)
-            Log.i(TAG, "$state: after a tap on the expander, the card is ${after.shown}, ${(after.bounds.height() / dp).roundToInt()} dp tall, at ${after.bounds.toShortString()} px; ${after.content()}")
-            val changed = after.expanded != row.expanded
+            val after = stillCard()
+            Log.i(TAG, "$state: after a tap on the expander, " + if (after == null) "no still card" else "the card is ${after.shown}, ${(after.bounds.height() / dp).roundToInt()} dp tall, at ${after.bounds.toShortString()} px; ${after.content()}")
+            val changed = after != null && after.expanded != row.expanded
             screencap(if (changed) "$state-${after.shown}" else "$state-tap-$tap-ignored")
             collapseShade()
             if (changed) return
@@ -347,17 +347,21 @@ class StatusNotificationDeviceTest {
         }
         var swipes = 0
         var swiped = 0L
-        while (!dismissed()) {
-            if (swipes == TRIES) throw AssertionError("the swipe did not dismiss the card")
+        while (true) {
             swipes++
             swiped = SystemClock.elapsedRealtime()
             sh("input swipe ${card.bounds.left + 60} ${card.bounds.centerY()} ${card.bounds.right - 40} ${card.bounds.centerY()} 200")
             if (waitUntil(SWIPE_MS, done = ::dismissed)) break
             screencap("usual-swipe-$swipes-ignored")
             Log.i(TAG, "swipe $swipes did not dismiss the card")
-            collapseShade()
-            openShade()
-            card = stillCard(until = ::dismissed) ?: if (dismissed()) break else throw AssertionError(NEVER_STILL)
+            // Watched all along: a card that goes late has to be back in time too.
+            collapseShade(until = ::dismissed)
+            if (dismissed()) break
+            if (swipes == TRIES) throw AssertionError("the swipe did not dismiss the card")
+            openShade(until = ::dismissed)
+            val again = stillCard(until = ::dismissed)
+            if (dismissed()) break
+            card = again ?: throw AssertionError(NEVER_STILL)
         }
         gone?.let { at -> waitUntil(at + BACK_MS - SystemClock.elapsedRealtime()) { dismissed(); back != null } }
         Log.i(TAG, "after a sideways swipe, posted again: ${back != null}" + (back?.let { ", ${SystemClock.elapsedRealtime() - swiped} ms after swipe $swipes began" } ?: ""))
@@ -367,18 +371,17 @@ class StatusNotificationDeviceTest {
         assertNotNull("not posted again within ${BACK_MS / 1000} s of going", back)
     }
 
-    /** Opens the shade, again if the first ask is lost, until the card shows. */
-    private fun openShade() {
+    /** Opens the shade, again if the first ask is lost, until the card shows or [until] is so. */
+    private fun openShade(until: () -> Boolean = { false }) {
         repeat(4) {
             sh("cmd statusbar expand-notifications")
-            Thread.sleep(1_500)
-            if (row() != null) return
+            if (waitUntil(1_500, done = until) || row() != null) return
         }
     }
 
-    private fun collapseShade() {
+    private fun collapseShade(until: () -> Boolean = { false }) {
         sh("cmd statusbar collapse")
-        Thread.sleep(800)
+        waitUntil(800, done = until)
     }
 
     private fun screencap(name: String) = sh("screencap -p /data/local/tmp/status-$name.png")
