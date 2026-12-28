@@ -76,7 +76,7 @@ Rules carried over, because they are about safety and not layout:
 ## Settled by default, not put to Connor
 - With Boluses or Carbs switched off in Settings, or after a dismiss, there is no card. The Forecast page still states the amount, after a dismiss with Deliver or Log under it (amended 2026-12-25, #366), and Lowest on the chart still shows a low forecast in red.
 - On board's bolus and basal are Harmonic's, worked out from the pump's records and made to add up to the pump's figure (#388). Only Now has them: the notification, the watch, the Bolus panel and the tuning rounds keep the pump's one figure. Bolus insulin acting stays on the Forecast page. It is on a faster curve, so it differs from bolus here.
-- The two are not known when the pump has not given its figure, when they were worked out over 10 minutes ago, or when together they are over 0.50 U from the pump's figure (#388).
+- The two are not known when the pump has not given its figure, when they were worked out over 10 minutes ago, or when together they are over 0.50 U from the pump's figure (#388). Added at the build, 2026-12-28, the builder's call: nor when they are dated over a minute ahead of the phone's clock, which has then been set back.
 - Control-IQ is not shown on Now outside a round, as today.
 - The Forecast page itself is not redrawn here. Its Deliver and Log are in [oref0-on-now.md](oref0-on-now.md).
 

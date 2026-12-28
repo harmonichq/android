@@ -64,7 +64,7 @@ glucose reading. It is only shown: nothing that sizes or sends a dose uses it.
 - **They add up to the pump's figure** as Now writes them: bolus is Harmonic's, and basal is the rest. While the pump shows 0.00, basal is
   Harmonic's own, but at least as far under zero as bolus is over it.
 - **A last bolus the pump has reported** and the two do not count yet joins bolus in full.
-- **Not known:** the pump has given no figure, the two were worked out over 10 minutes ago or are dated ahead of the phone's clock, or they are over 0.50 U from the pump's
+- **Not known:** the pump has given no figure, the two were worked out over 10 minutes ago or are dated over a minute ahead of the phone's clock, or they are over 0.50 U from the pump's
   figure (`NowModel.insulin`). Now then shows the pump's one figure.
 
 ## The inputs

@@ -175,7 +175,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
     /**
      * That figure told apart as bolus and basal (#388), which add up to it as they are written. The pump never shows less than
      * 0, so while it shows that, basal is Harmonic's own, but at least as far under zero as bolus is over it. Null, not known,
-     * without the pump's figure, with Harmonic's over 10 minutes old or dated ahead of the clock, or with the two further from
+     * without the pump's figure, with Harmonic's over 10 minutes old or over a minute ahead of the clock, or with the two further from
      * the pump than [APART_AT_MOST].
      */
     val insulin: Insulin? = run {
