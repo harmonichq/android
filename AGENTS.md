@@ -136,7 +136,7 @@ Then use the standard commands documented in the "Running & testing" section abo
 - This is an Android-only project — there is no web frontend, backend server, or Docker dependency. The "hello world" verification is a successful `assembleDebug` producing APK files, since running the app requires an Android device or emulator.
 - `compileSdk` is 36; ensure platform 36 is installed (the current `.codex/setup.sh` handles this automatically).
 - The root `build.gradle` reads `local.properties` eagerly at configuration time. If `local.properties` is missing, Gradle will fail immediately. Always run `.codex/setup.sh` first.
-- Roborazzi screenshot tests: record with `./gradlew :harmonic-ui:recordRoborazziDebug`, verify alone with `./gradlew :harmonic-ui:verifyRoborazziDebug`. Golden images are stored in `harmonic-ui/src/test/snapshots`.
+- Roborazzi screenshot tests: record with `./gradlew :harmonic-ui:recordRoborazziDebug`, verify alone with `./gradlew :harmonic-ui:verifyRoborazziDebug`. Golden images are stored in `harmonic-ui/src/test/snapshots`. The check passes over color differences too small to see, so that the Mac and GitHub agree on the same goldens.
 - The docs site shows some of those pictures, drawn from real cases. After a redesign, redo them as `docs/site-pictures.md` says.
 
 ## Claude Code cloud sandbox specific instructions

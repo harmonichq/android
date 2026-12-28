@@ -26,6 +26,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.bolus.Quote
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
@@ -124,6 +125,15 @@ class BolusCompareTest {
         rule.onNodeWithText("Next").performClick()
         settle()
         assertEquals("the carbs left behind on Back are dropped", listOf(45, 45, 30), link.asked)
+    }
+
+    /** Both columns aim at the target the pump's calculator gave for the quote on show (#376). */
+    @Test
+    fun harmonicIsAskedWithTheQuotesTarget() {
+        val link = open()
+        link.calculator = { carbs, bloodSugar -> Quote.of(carbs, bloodSugar, 5.52, 4.5, 1.82, 10_000, 150, 34) }
+        compare()
+        assertEquals(listOf(150), link.askedTargets)
     }
 
     @Test

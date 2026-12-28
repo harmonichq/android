@@ -47,6 +47,7 @@ private fun answered(s: Standing.Answered, boluses: Boolean): ForecastNow {
             is CarbsAnswer.None -> c.carbsOnBoard.roundToInt()
             is CarbsAnswer.NoAnswer -> null
         },
+        exercise = (f as? ForecastAnswer.None)?.stop == ForecastAnswer.Stop.EXERCISE,
         maxOnBoardReached = used?.atMaxOnBoard == true,
         bolusJustGiven = used?.bolusWait == true,
         quiet = s.sleep && boluses,

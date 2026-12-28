@@ -363,8 +363,8 @@ class ForecastOnNowTest {
     /** The lock's short reasons, the first that fits: each case also fits those after it. */
     @Test
     fun theShortReasonIsTheFirstThatFits() {
-        val words = listOf("Heading low", "Heading below target", "Heading above target", "Max on board reached", "Bolus just given", "Nothing needed")
-        val all = noBolus().copy(carbsNeeded = 15, lowest = 99, suggested = 5, maxOnBoardReached = true, bolusJustGiven = true, stillNeeded = 0)
+        val words = listOf("Heading low", "Heading below target", "Heading above target", "Exercise on", "Max on board reached", "Bolus just given", "Nothing needed")
+        val all = noBolus().copy(carbsNeeded = 15, lowest = 99, suggested = 5, exercise = true, maxOnBoardReached = true, bolusJustGiven = true, stillNeeded = 0)
         open()
         openPage()
         for ((answer, reason) in listOf(
@@ -374,8 +374,9 @@ class ForecastOnNowTest {
             noBolus().copy(lowest = 85, target = 100, stillNeeded = 0) to words[1],
             all.copy(carbsNeeded = 0, lowest = 100) to words[2],
             all.copy(carbsNeeded = 0, lowest = 100, suggested = 0) to words[3],
-            all.copy(carbsNeeded = 0, lowest = 100, suggested = 0, maxOnBoardReached = false) to words[4],
-            noBolus() to words[5],
+            all.copy(carbsNeeded = 0, lowest = 100, suggested = 0, exercise = false) to words[4],
+            all.copy(carbsNeeded = 0, lowest = 100, suggested = 0, exercise = false, maxOnBoardReached = false) to words[5],
+            noBolus() to words[6],
             noBolus().copy(stillNeeded = 4) to null,
             noBolus().copy(lowest = null, stillNeeded = null) to null,
         )) {

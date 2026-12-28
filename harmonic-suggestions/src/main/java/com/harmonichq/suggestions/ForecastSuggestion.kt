@@ -52,6 +52,8 @@ sealed interface ForecastAnswer {
         GLUCOSE_LOW, FORECAST_LOW, OVER_MAX_ON_BOARD, JUST_BOLUSED, TOO_SMALL,
         /** Not [ForecastSuggestion]'s: there is an amount, and insulin is stopped on the pump, or it did not say ([Suggestions]). */
         PUMP_STOPPED,
+        /** Nor these: there is an amount, and the pump says Control-IQ's Exercise is on, or did not say its activity ([Suggestions], #376). */
+        EXERCISE, EXERCISE_UNKNOWN,
     }
 
     enum class Cause {

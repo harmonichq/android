@@ -21,7 +21,8 @@ At each reading, in this order:
 
 On the Bolus panel's compare step: the carbs entered over the carb ratio in force, plus a correction, worked out
 afresh with the pump's On board asked for as the step opens. The correction is what the forecast's lowest point calls
-for, less only the bolus insulin acting that carbs on board do not need (#295). It has no floor, so it goes under zero
+for, less only the bolus insulin acting that carbs on board do not need (#295). It aims at the target the pump's
+calculator gave for the quote on show, not the profile's (#376). It has no floor, so it goes under zero
 when more comes off than the lowest point calls for (#243). Connor's words, 2026-12-23: "Let it go negative".
 
 Each gives an answer, an answer of none, or no answer with its cause. Settings → Suggestions gives Max on board
@@ -128,9 +129,8 @@ runs them while CommService runs.
   phone asks the pump for its history and waits up to 3 seconds more. Its carbs then count with its insulin, in the forecast, Carbs needed,
   carbs on board and the compare step. If the record does not come in time, the insulin counts alone: carbs on board has the carbs
   as soon as the record is fetched, and the rest at the next reading or compare step.
-- While Control-IQ's Sleep is on, or the pump has given no Sleep answer in 15 minutes, a
-  suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
-  still notifies. If Sleep ends during a suggestion, its notification comes then, alerting once.
+- While Control-IQ's Sleep is on, a suggestion shows on Now with no notification, so nothing reaches the watch; Carbs needed
+  still notifies. A reading at which the pump does not say its activity has no suggestion at all, not a quiet one (#376; "Exercise", below). If Sleep ends during a suggestion, its notification comes then, alerting once.
 - Settings → Suggestions has a switch each for Boluses and Carbs. Off stops that card and its
   notification alone, and ends a live one; both are still worked out, for Lowest on Now's chart (#166).
 - Neither is worked out while the pump is not connected, a bolus is requested and
@@ -142,6 +142,7 @@ runs them while CommService runs.
   neither while the forecast is not warmed up: about 7.5 hours after a gap of over three hours in the readings. When Carbs needed
   cannot be worked out, for this or any other reason, no bolus is worked out either. Nor is one offered while carbs are needed, dismissed or not.
 - While insulin is stopped on the pump no bolus is suggested, and Carbs needed goes on (#379; "A stopped pump", below).
+- While Control-IQ's Exercise is on no bolus is suggested, and Carbs needed goes on (#376; "Exercise", below).
 - Lowest on Now's chart reads No answer, and the Forecast page No answer with the cause, when the readings or the history could not be read, or
   Carbs needed or the forecast could not be worked out. Unchanged glucose, a jump and the other refusals of `ForecastSuggestion` are No bolus.
 - An answer, the suggestion, Carbs needed and both notifications end ten minutes after the reading
@@ -202,7 +203,7 @@ runs them while CommService runs.
   `carbsOnBoard`, `line`, `lowThreshold`, `correctionFactor` and `carbRatio`.
 - The Bolus panel's compare step (#123, #190, #243) shows Harmonic's own figure beside the pump's, worked out afresh with
   the pump's On board asked for as the step opens: the carbs entered over the carb ratio in force, plus Harmonic's correction,
-  (Lowest less target) over the correction factor, less the uncovered insulin: the bolus insulin acting, less carbs on board
+  (Lowest less the target of the pump's calculator, #376) over the correction factor, less the uncovered insulin: the bolus insulin acting, less carbs on board
   over the carb ratio, never under zero (#295). With carbs on board not known, all the acting insulin comes off. The carbs of a
   bolus stopped partway count here by the share delivered, since he may be entering the rest now; Now's carbs on board has them in full. A Finish always
   takes off what is still acting of its own pre-bolus, and only the other insulin is set against carbs on board. Still needed
@@ -256,6 +257,21 @@ suggestion with one Deliver, and nothing is sent without his tap. The rule, when
   the end of a stop the phone asks for the newest records at the reading, and waits up to three seconds. While one is missing, nothing is added.
 - The Forecast page says Missed basal and how much. The offer's line in `runs.jsonl` has `missedBasal`, in units, and
   `withoutMissedBasal`, the hundredths it would have suggested, so that real outcomes can be reviewed.
+
+## Exercise
+
+While Control-IQ's Exercise is on, Control-IQ aims higher than the profile's target, which a suggested bolus aims at. So none is suggested (#376).
+
+- The pump gives its activity in its Control-IQ answer, which the phone asks for at each reading, in its refresh every five minutes, and
+  when the pump says its home screen or Control-IQ changed. An answer of Exercise ends a live suggestion at once, and from then Deliver
+  sends nothing, on the phone or the watch. Whether the pump says so by itself when Exercise starts has not been seen. If it does not, a
+  suggestion can stay up, and be delivered, until the next refresh or reading.
+- Suggestions come back at the first reading after Exercise ends, alerting anew.
+- Carbs needed, its alerts, the forecast, carbs on board and the Bolus panel go on. The forecast was fitted on no Exercise session, and
+  Carbs needed uses it.
+- **When the pump does not say** its activity at a reading, by no answer or a number PumpX2 does not know, no bolus is suggested at that reading.
+- The Forecast page reads No bolus and "Exercise on", with the figures, only when the pump said that Exercise is on and there was an
+  amount to hold back. The reason stands until the next reading. When the pump did not say, there is no reason. Now shows nothing.
 
 ## What Harmonic cannot see
 
