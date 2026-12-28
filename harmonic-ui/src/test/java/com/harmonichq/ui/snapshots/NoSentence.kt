@@ -6,13 +6,21 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onRoot
+import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
+import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Assert.assertTrue
 
 /** A word ending a sentence: a letter, then ".", "!" or "?", then a space or the end. */
 private val SentenceEnd = Regex("""\p{L}[.!?](\s|$)""")
+
+/**
+ * How far a pixel's color may be from the golden's: 2 of 255 levels on every channel, or 5 on one. GitHub's
+ * machine draws the soft edges of shapes up to 2 levels differently from the Mac's (#336).
+ */
+private val Compared = RoborazziOptions(compareOptions = RoborazziOptions.CompareOptions(imageComparator = SimpleImageComparator(maxDistance = 0.02f)))
 
 /**
  * Pictures the screen at [path], once it is checked for sentences: no microcopy, the title, the
@@ -27,7 +35,7 @@ internal fun ComposeTestRule.picture(path: String, definitions: Boolean = false,
         val sentences = roots.flatMap { it.texts() }.filter { SentenceEnd.containsMatchIn(it) }
         assertTrue("no microcopy, but $path shows: $sentences", sentences.isEmpty())
     }
-    if (screen) captureScreenRoboImage(path) else onRoot().captureRoboImage(filePath = path)
+    if (screen) captureScreenRoboImage(path, Compared) else onRoot().captureRoboImage(filePath = path, roborazziOptions = Compared)
 }
 
 private fun SemanticsNode.texts(): List<String> =
