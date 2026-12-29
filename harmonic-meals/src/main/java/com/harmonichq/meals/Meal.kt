@@ -29,10 +29,14 @@ data class Exact(val calories: Double, val carbs: Double, val protein: Double, v
 /** A food SparkyFitness already has, by its ids there. [earlier]: the figures were read from the diary or a search, and the food may have changed since. */
 data class KnownFood(val foodId: String, val variantId: String, val earlier: Boolean = false)
 
+/** So much of a unit. */
+data class Measure(val amount: Double, val unit: String)
+
 /**
  * One ingredient as eaten: [portion] in words, [amount] in [unit], its [macros]. [unsure] is the model's own low
  * confidence. [others] are its other nutrients by SparkyFitness's names, for the diary only. [known] is the food
  * in SparkyFitness that [macros] come from; none once he has changed a figure. [exact] is [macros] before rounding.
+ * [weighs] is what [amount] comes to, when it is counted and the label gives both: 1 bar, 40 g.
  */
 data class Ingredient(
     val name: String,
@@ -44,6 +48,7 @@ data class Ingredient(
     val known: KnownFood? = null,
     val unit: String = GRAMS,
     val exact: Exact = macros.run { Exact(calories.toDouble(), carbs.toDouble(), protein.toDouble(), fat.toDouble()) },
+    val weighs: Measure? = null,
 ) {
     /** With the figures he typed. The food they came from no longer has them. One he left alone stays as exact as it was. */
     fun with(typed: Macros): Ingredient {
@@ -53,7 +58,7 @@ data class Ingredient(
             figure(typed.calories, macros.calories, exact.calories), figure(typed.carbs, macros.carbs, exact.carbs),
             figure(typed.protein, macros.protein, exact.protein), figure(typed.fat, macros.fat, exact.fat),
         )
-        return Ingredient(name, portion, amount, typed, others = others, unit = unit, exact = kept)
+        return Ingredient(name, portion, amount, typed, others = others, unit = unit, exact = kept, weighs = weighs)
     }
 
     /** Under the [name] he gave it. SparkyFitness logs a food of its own by that food's name, so this is no longer one. */
@@ -63,17 +68,56 @@ data class Ingredient(
     fun scaled(amount: Double): Ingredient {
         val by = amount / this.amount
         val exact = exact * by
-        return copy(portion = portion(amount, unit), amount = amount, macros = exact.shown, others = others.mapValues { it.value * by }, exact = exact)
+        val weighs = weighs?.run { copy(amount = this.amount * by) }
+        return copy(portion = portion(amount, unit, weighs), amount = amount, macros = exact.shown, others = others.mapValues { it.value * by }, exact = exact, weighs = weighs)
     }
 
     companion object {
         const val GRAMS = "g"
 
-        /** An amount as he reads it: "150 g", "0.5 cup". */
-        fun portion(amount: Double, unit: String) = "${number(amount)} $unit"
+        /** An amount as he reads it: "150 g", "0.5 cup", "1 bar, 40 g". */
+        fun portion(amount: Double, unit: String, weighs: Measure? = null): String =
+            "${number(amount)} $unit" + weighs?.let { ", " + portion(it.amount, it.unit) }.orEmpty()
 
         /** To two decimals, with none that say nothing. */
         fun number(amount: Double): String = BigDecimal(amount).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    }
+}
+
+/**
+ * A packaged food, by its barcode: calories, and grams of carbs, protein and fat, for [per] [unit] of it, each null when it is
+ * not listed. [serving] is one serving in [unit], null when the product states none. [known] is the food, when it is one of his.
+ * [weighs] is what [per] comes to, when [unit] is counted.
+ */
+data class Product(
+    val name: String,
+    val per: Double,
+    val unit: String,
+    val serving: Double?,
+    val figures: List<Double?>,
+    val others: Map<String, Double> = emptyMap(),
+    val known: KnownFood? = null,
+    val weighs: Measure? = null,
+) {
+    /** What keeps it from being a [food], the carbs first. */
+    val lacks: MealFailure? get() = when {
+        figures[1] == null -> MealFailure.NoCarbs
+        null in figures -> MealFailure.Failed
+        serving == null -> MealFailure.NoAmount
+        else -> null
+    }
+
+    /** One serving, or null while something [lacks]. */
+    val food: Ingredient? get() = if (lacks == null) basis.scaled(serving!!) else null
+
+    /**
+     * What another amount is worked out from. It has 0 for a figure that is not listed, so it is for no one to see or save
+     * without asking [figures] first.
+     */
+    val basis: Ingredient get() {
+        val (calories, carbs, protein, fat) = figures.map { it ?: 0.0 }
+        val exact = Exact(calories, carbs, protein, fat)
+        return Ingredient(name, Ingredient.portion(per, unit, weighs), per, exact.shown, others = others, known = known.takeIf { null !in figures }, unit = unit, exact = exact, weighs = weighs)
     }
 }
 
@@ -117,6 +161,9 @@ enum class MealFailure(val words: String) {
     NoModel("No AI provider set up in SparkyFitness"),
     TooSlow("SparkyFitness took too long"),
     NoFood("No food found"),
+    NotFound("Not found"),
+    NoCarbs("No carbs listed"),
+    NoAmount("No amount"),
     Failed("SparkyFitness couldn't do it"),
 }
 

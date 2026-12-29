@@ -13,9 +13,12 @@ import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.PastMeal
+import com.harmonichq.meals.Product
 import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.ui.meals.MealAccount
+import com.harmonichq.ui.meals.BarcodeScanner
 import com.harmonichq.ui.meals.MealLink
+import com.harmonichq.ui.meals.Scan
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -31,8 +34,9 @@ import kotlin.math.abs
 
 /**
  * Meal (#419), opened from Bolus and Log carbs: the foods he puts together, each something he has eaten before, words SparkyFitness
- * estimates or his own figures, and his approval of all of them. The order is fixed: no food gives carbs to anyone; [save] saves the
- * meal in SparkyFitness, and only once it is saved are its carbs handed on, to the panel's Carbs. It has no way to the pump.
+ * estimates, a product by its barcode or his own figures, and his approval of all of them. The order is fixed: no food gives carbs
+ * to anyone; [save] saves the meal in SparkyFitness, and only once it is saved are its carbs handed on, to the panel's Carbs. It has
+ * no way to the pump.
  */
 @Stable
 internal class MealEntry(private val link: MealLink, private val scope: CoroutineScope, private val zone: () -> ZoneId, private val nowMs: () -> Long) {
@@ -44,12 +48,15 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     }
 
     /**
-     * One food of the meal. With no [food] it has no figures: SparkyFitness is still estimating [words], or [failure] says why it did not.
+     * One food of the meal. With no [food] it has no figures: SparkyFitness is still estimating [words] or looking up [barcode], or
+     * [failure] says why it did not. Of a [product] it found, [failure] is what is not listed, and he fills that in.
      * [from] is where the figures are from, and [part] the past meal it came with.
      */
-    data class Row(val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: String = "", val part: Part? = null) {
-        val name get() = food?.name ?: words
+    data class Row(val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: String = "", val part: Part? = null, val barcode: String = "", val product: Product? = null) {
+        val name get() = food?.name ?: product?.name ?: if (barcode.isEmpty()) words else "Barcode $barcode"
         val waiting get() = food == null && failure == null
+        /** Asking again could bring its figures. */
+        val again get() = failure != null && product == null && failure != MealFailure.NotFound
     }
 
     /** A past meal among the rows: its [name] stands for its foods while all [size] of them do. */
@@ -83,6 +90,9 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     var attempt by mutableStateOf<Attempt?>(null)
         private set
     var asking by mutableStateOf<Asking?>(null)
+        private set
+    /** The scanner could not open. The mark tries it again, and the digits can be typed. */
+    var scannerNotReady by mutableStateOf(false)
         private set
     /** Why the meals he has eaten are not here. */
     var pastFailure by mutableStateOf<MealFailure?>(null)
@@ -177,6 +187,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     fun open(carbs: String) {
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
         openedMs = nowMs()
+        scannerNotReady = false
         // A food may have changed since the last search.
         foods = emptyList()
         read()
@@ -216,6 +227,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     private fun leaveBox() {
         adding = false
         words = ""
+        scannerNotReady = false
     }
 
     fun type(text: String) {
@@ -229,21 +241,57 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         failing { link.foods(typed).let { if (typed == words.trim()) foods = it } }
     }
 
-    /** Add: his words are a row, which SparkyFitness estimates. That costs him a call of its model, but not for words of this meal already answered. */
+    /** Opens [scanner]. The code it reads is a row, and words he has not added stay in the box. Closing it changes nothing. */
+    fun scan(scanner: BarcodeScanner) {
+        val mine = estimates
+        scannerNotReady = false
+        scanner.scan { scan ->
+            // It is for the meal it was opened on, as long as that takes foods.
+            if (mine === estimates && attempt == null) when (scan) {
+                is Scan.Code -> { adding = false; addBarcode(scan.digits) }
+                Scan.Closed -> Unit
+                Scan.NotReady -> scannerNotReady = true
+            }
+        }
+    }
+
+    private fun addBarcode(digits: String) {
+        val row = Row(++lastId, barcode = digits)
+        rows = rows + row
+        look(row)
+    }
+
+    /** Looks up the barcode of [row], which costs nothing. The answer is for that row alone, while it waits. */
+    private fun look(row: Row) {
+        scope.launch {
+            var found: Product? = null
+            val why = failing { found = link.product(row.barcode) }
+            rows = rows.map { if (it.id == row.id && it.waiting) it.copy(food = found?.food, failure = why ?: found?.lacks, product = found) else it }
+        }
+    }
+
+    /**
+     * Add: his words are a row, which SparkyFitness estimates. That costs him a call of its model, but not for words of this meal already answered.
+     * The digits of a barcode are looked up instead.
+     */
     fun add() {
         val typed = words.trim()
         if (!adding || typed.isEmpty()) return
+        if (BARCODE.matches(typed)) {
+            leaveBox()
+            return addBarcode(typed)
+        }
         rows = rows + Row(++lastId, typed)
         leaveBox()
         estimate(typed)
     }
 
-    /** The same words again, for a row that got no answer. */
+    /** The same words or barcode again, for a row that got no answer. */
     fun retry(id: Int) {
-        val row = rows.find { it.id == id && it.failure != null } ?: return
+        val row = rows.find { it.id == id && it.again } ?: return
         rows = rows.map { if (it.id == id) it.copy(failure = null) else it }
         stage = Stage.Table
-        estimate(row.words)
+        if (row.barcode.isEmpty()) estimate(row.words) else look(row)
     }
 
     /** Every row waiting for [typed] gets the answer: one estimate for the same words. */
@@ -383,6 +431,9 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         /** Carbs takes three digits. */
         const val MAX_GRAMS = 999
         private const val SAVED_FOOD = "Saved food"
+
+        /** A barcode's digits and nothing else: EAN-8, UPC-A, EAN-13 or GTIN-14. Any other number is words. */
+        private val BARCODE = Regex("[0-9]{8}|[0-9]{12,14}")
 
         /** What makes two meals the same to him. */
         private fun key(meal: Meal): Pair<String, Macros> = meal.name.lowercase() to meal.total

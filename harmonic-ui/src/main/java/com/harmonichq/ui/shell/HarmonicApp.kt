@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,6 +100,8 @@ import com.harmonichq.ui.settings.SuggestionsPage
 import com.harmonichq.ui.settings.MutePage
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.harmonichq.ui.settings.SettingsStatus
+import com.harmonichq.ui.meals.BarcodeScanner
+import com.harmonichq.ui.meals.LocalBarcodeScanner
 import com.harmonichq.ui.meals.MealLink
 import com.harmonichq.ui.meals.SparkyFitnessPage
 import com.harmonichq.ui.meals.settingsState
@@ -191,7 +194,7 @@ private const val FORECAST = "forecast"
  * Settings reads [settings] when it opens and each time the app comes back to it. Its Dexcom Share
  * row, first and shown with [dexcom], reads Share's newest reading's age or the account's state and
  * opens the Dexcom Share page. Its Tandem Source
- * row follows [tandemSource] the same way, its SparkyFitness row [meals], which Bolus and Log carbs describe a meal through, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
+ * row follows [tandemSource] the same way, its SparkyFitness row [meals], which Bolus and Log carbs put a meal together through, with [scanner] for its barcodes, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
  * [onProblemReport]. [onTab] hears which tab is on screen (the Day chart counts as Day; a page of
  * no tab, such as Settings, is null).
  *
@@ -213,6 +216,7 @@ fun HarmonicApp(
     glucose: GlucoseLink = GlucoseLink.None,
     tandemSource: TandemSourceLink? = null,
     meals: MealLink? = null,
+    scanner: BarcodeScanner = LocalBarcodeScanner.current,
     suggestions: SuggestionsLink? = null,
     preBolusTarget: PreBolusTargetLink? = null,
     rounds: RoundLink = RoundLink.None,
@@ -430,7 +434,7 @@ fun HarmonicApp(
                     if (tab != null && !wide) BottomBar(selected = tab, badges = shown, onSelect = onSelect)
                 }
             }
-            NowPanelHost(panels, now, onForecast = { navController.navigate(FORECAST) })
+            CompositionLocalProvider(LocalBarcodeScanner provides scanner) { NowPanelHost(panels, now, onForecast = { navController.navigate(FORECAST) }) }
             // A test started from Tuning goes back there once its report is answered.
             val onStarted = { startedInTuning = tab == Tab.Insights; navController.selectTab(Tab.Now) }
             val onOver = { if (startedInTuning && tab == Tab.Now) navController.selectTab(Tab.Insights); startedInTuning = false }

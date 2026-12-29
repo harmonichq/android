@@ -117,6 +117,7 @@ dependencies {
     // Falls back to LocalMessageBus for phone-only mode when no watch is present
     implementation 'com.google.android.gms:play-services-wearable:18.0.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3'
+    implementation 'com.google.android.gms:play-services-code-scanner:16.1.0' // Harmonic: the barcode scanner on Meal (#419)
 
     implementation 'com.google.code.gson:gson:2.11.0'
 

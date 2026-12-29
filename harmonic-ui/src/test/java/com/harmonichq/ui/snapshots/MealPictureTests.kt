@@ -14,7 +14,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.ui.meals.FakeMeals
+import com.harmonichq.ui.meals.FakeScanner
 import com.harmonichq.ui.meals.MealAccount
+import com.harmonichq.ui.meals.Scan
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.day
@@ -39,6 +41,7 @@ class MealPictureTests {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val meals = FakeMeals()
+    private val scanner = FakeScanner()
 
     @Test fun open() = picture("open") { meal() }
     @Test fun empty() = picture("empty") { tap("Meal") }
@@ -50,10 +53,32 @@ class MealPictureTests {
     @Test fun ice() = picture("ice") { meal(); type("mil") }
     @Test fun waiting() = picture("wait") { tap("Meal"); meals.hold = CompletableDeferred(); add("two scrambled eggs and a banana") }
     @Test fun eggs() = picture("eggs") { addEggs() }
+    @Test fun scannerNotReady() = picture("scannerNotReady") { meal(); scan(Scan.NotReady) }
+    @Test fun bar() = picture("bar") {
+        tap("Meal")
+        val estimating = CompletableDeferred<Unit>()
+        meals.hold = estimating
+        add("two scrambled eggs and a banana")
+        meals.hold = null
+        scan(Scan.Code(FakeMeals.BAR_CODE))
+    }
+    @Test fun lookingUp() = picture("lookingUp") { addLatte(); meals.hold = CompletableDeferred(); scan(Scan.Code(FakeMeals.BAR_CODE)) }
+    @Test fun mixed() = picture("mixed") { addEggs(); scan(Scan.Code(FakeMeals.BAR_CODE)) }
+    @Test fun row() = picture("row") { addEggs(); scan(Scan.Code(FakeMeals.BAR_CODE)); pick("Oat crunch bar") }
+    @Test fun label() = picture("label") { tap("Meal"); scan(Scan.Code(FakeMeals.BITES_CODE)); pick("Granola bites") }
+    @Test fun noAmount() = picture("noAmount") { tap("Meal"); scan(Scan.Code(FakeMeals.OATS_CODE)); pick("Rolled oats") }
+    @Test fun notfound() = picture("notfound") { tap("Meal"); scan(Scan.Code(FakeMeals.NOBODYS_CODE)); pick("Barcode ") }
     @Test fun fix() = picture("fix") { addLatte(); pick("Whole milk"); rule.mainClock.advanceTimeBy(600); field("Amount").performTextReplacement("120") }
     @Test fun own() = picture("own") { tap("Meal"); type("Protein shake"); tap("Enter figures") }
     @Test fun pie() = picture("pie") { addLatte(); noAnswer(); pick("a slice of my mom's pie") }
-    @Test fun trouble() = picture("trouble") { addLatte(); noAnswer() }
+    @Test fun trouble() = picture("trouble") {
+        tap("Meal")
+        meals.meal = FakeMeals.EGGS
+        add("two scrambled eggs")
+        noAnswer()
+        meals.failure = null
+        for (code in listOf(FakeMeals.BITES_CODE, FakeMeals.OATS_CODE, FakeMeals.NOBODYS_CODE)) scan(Scan.Code(code))
+    }
     @Test fun many() = picture("many") { tap("Meal"); meals.meal = FakeMeals.DINNER; add("dinner") }
     @Test fun saving() = picture("saving") { addLatte(); meals.hold = CompletableDeferred(); tap("Save, use 13 g") }
     @Test fun unsaved() = picture("unsaved") { addLatte(); meals.failure = MealFailure.CantReach; tap("Save, use 13 g") }
@@ -115,6 +140,14 @@ class MealPictureTests {
         tap("Meal")
     }
 
+    private fun scan(ends: Scan) {
+        rule.mainClock.advanceTimeBy(600)
+        scanner.next = ends
+        rule.onNodeWithContentDescription("Barcode").performClick()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(300)
+    }
+
     private fun addLatte() {
         meal()
         pick("Milk Coffee")
@@ -142,7 +175,7 @@ class MealPictureTests {
     }
 
     private fun picture(name: String, panel: String = "Bolus", steps: () -> Unit) {
-        rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = FakeNow(inRange().copy(readings = day(212))), meals = meals) }
+        rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = FakeNow(inRange().copy(readings = day(212))), meals = meals, scanner = scanner) }
         tap(panel)
         // An answer still to come leaves its ring turning, which never settles.
         rule.mainClock.autoAdvance = false

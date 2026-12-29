@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -47,10 +48,11 @@ class MealTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val now = FakeNow(inRange())
+    private val scanner = FakeScanner()
     private val today get() = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
 
     private fun open(meals: MealLink?, panel: String = "Bolus") {
-        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals) }
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals, scanner = scanner) }
         tap(panel)
     }
 
@@ -375,6 +377,265 @@ class MealTest {
         tap("Meal")
         add("a cookie")
         assertEquals(2, meals.asked.size)
+    }
+
+    // Barcodes
+
+    private fun scan(ends: Scan?) {
+        stand()
+        scanner.next = ends
+        rule.onNodeWithContentDescription("Barcode").performClick()
+        rule.waitForIdle()
+    }
+
+    private fun scan(digits: String) = scan(Scan.Code(digits))
+    private fun typedIn(name: String) = field(name).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    @Test
+    fun aScannedProductIsCorrectedAndSavedWithTheRestInBolus() = scanned("Bolus")
+
+    @Test
+    fun aScannedProductIsCorrectedAndSavedWithTheRestInLogCarbs() = scanned("Log carbs")
+
+    private fun scanned(panel: String) {
+        val meals = eaten()
+        meal(meals, panel)
+        pick("Milk Coffee")
+        scan(FakeMeals.BAR_CODE)
+        assertTrue(shows("Oat crunch bar") && shows("1 bar, 40 g") && shows("29") && shows("Save, use 42 g"))
+        pick("Oat crunch bar")
+        assertTrue("Amount says it", typedIn("Amount") == "1" && !shows("1 bar, 40 g"))
+        field("Amount").performTextReplacement("2")
+        assertEquals("58", typedIn("Carbs"))
+        tap("Done")
+        assertTrue(shows("2 bar, 80 g"))
+        tap("Save, use 71 g")
+        assertEquals("71", carbs())
+        val saved = meals.saved.single().first
+        assertEquals("Milk Coffee, oat crunch bar", saved.name)
+        assertEquals(2.0 to Macros(380, 58, 6, 14), saved.ingredients.last().let { it.amount to it.macros })
+        assertEquals("a barcode is no description", "iced latte", saved.words)
+        assertTrue("no model was asked, and nothing went to the pump", meals.asked.isEmpty() && now.sent.isEmpty())
+    }
+
+    @Test
+    fun theDigitsOfABarcodeAreLookedUpAndOtherNumbersAreWords() {
+        val meals = FakeMeals()
+        meal(meals)
+        val barcodes = listOf(FakeMeals.BITES_CODE, FakeMeals.NOBODYS_CODE, FakeMeals.BAR_CODE, FakeMeals.OATS_CODE)
+        val words = listOf("1234567", "123456789", "12345678901", "123456789012345", "12345670 g", "1234 5670")
+        (barcodes + words).forEach(::add)
+        assertEquals(barcodes, meals.lookedUp)
+        assertEquals(words, meals.asked)
+    }
+
+    @Test
+    fun saveIsDarkForAProductWithSomethingNotListed() {
+        val meals = eaten()
+        meal(meals)
+        pick("Milk Coffee")
+        for ((digits, why) in listOf(FakeMeals.BITES_CODE to "No carbs listed", FakeMeals.OATS_CODE to "No amount", FakeMeals.NOBODYS_CODE to "Not found")) {
+            scan(digits)
+            assertTrue(why, shows(why))
+            assertEquals(4, rule.onAllNodesWithText("–").fetchSemanticsNodes().size)
+            dark("Save")
+            pick(why)
+            assertTrue("asking again changes nothing", !shows("Try again"))
+            dark("Done")
+            tap("Remove")
+        }
+        assertTrue(shows("Save, use 13 g"))
+    }
+
+    @Test
+    fun aFigureThatIsNotListedIsEmptyUntilHeFillsItIn() {
+        val meals = FakeMeals()
+        meal(meals)
+        scan(FakeMeals.BITES_CODE)
+        pick("Granola bites")
+        assertEquals(listOf("30", "140", "", "3", "6"), listOf("Amount", "Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+        field("Amount").performTextReplacement("60")
+        assertEquals(listOf("280", "", "6", "12"), listOf("Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+        dark("Done")
+        // Right for 60 g, so half of it for 30.
+        field("Carbs").performTextReplacement("40")
+        field("Amount").performTextReplacement("30")
+        assertEquals("20", typedIn("Carbs"))
+        tap("Done")
+        tap("Save, use 20 g")
+        assertEquals(Macros(140, 20, 3, 6), meals.saved.single().first.ingredients.single().macros)
+    }
+
+    @Test
+    fun aCarbFigureOf0ThatHeTypesIsHis() {
+        val meals = FakeMeals()
+        meal(meals)
+        scan(FakeMeals.BITES_CODE)
+        pick("Granola bites")
+        field("Carbs").performTextReplacement("0")
+        tap("Done")
+        tap("Save, use 0 g")
+        assertEquals(0, meals.saved.single().first.total.carbs)
+    }
+
+    @Test
+    fun aProductKnownPer100gGetsItsFiguresFromTheAmount() {
+        val meals = FakeMeals()
+        meal(meals)
+        scan(FakeMeals.OATS_CODE)
+        pick("Rolled oats")
+        assertEquals(List(5) { "" }, listOf("Amount", "Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+        // Key by key, and back to nothing, which is not 100 g again.
+        for (amount in listOf("4", "")) field("Amount").performTextReplacement(amount)
+        assertEquals("2", typedIn("Carbs"))
+        for (amount in listOf("4", "40")) field("Amount").performTextReplacement(amount)
+        assertEquals(listOf("152", "24", "5", "3"), listOf("Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+        field("Amount").performTextReplacement("")
+        dark("Done")
+        field("Amount").performTextReplacement("40")
+        tap("Done")
+        assertTrue(shows("40 g"))
+        tap("Save, use 24 g")
+        assertEquals(40.0 to Macros(152, 24, 5, 3), meals.saved.single().first.ingredients.single().let { it.amount to it.macros })
+    }
+
+    @Test
+    fun aFigureTypedBeforeTheAmountStands() {
+        val meals = FakeMeals()
+        meal(meals)
+        scan(FakeMeals.OATS_CODE)
+        pick("Rolled oats")
+        field("Carbs").performTextReplacement("30")
+        field("Amount").performTextReplacement("4")
+        field("Amount").performTextReplacement("40")
+        assertEquals("152" to "30", typedIn("Calories") to typedIn("Carbs"))
+    }
+
+    @Test
+    fun aFigureTypedBeforeTheAmountGoesWithTheNextOne() {
+        // 80 over a marked 40, and 80 once he has been elsewhere: each is another amount.
+        val ways = listOf(listOf("80"), listOf(null, "4", "", "8", "80"), listOf(null, "408", "40", "4", "80"))
+        meal(eaten())
+        pick("Milk Coffee")
+        for (way in ways) {
+            scan(FakeMeals.OATS_CODE)
+            pick("Rolled oats")
+            field("Carbs").performTextReplacement("30")
+            field("Amount").requestFocus()
+            // A slip of a key on the way to 40 is none.
+            for (amount in listOf("5", "", "4", "45", "4", "40")) field("Amount").performTextReplacement(amount)
+            assertEquals("$way", listOf("152", "30", "5", "3"), listOf("Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+            for (amount in way) if (amount == null) { field("Fat").requestFocus(); field("Amount").requestFocus() } else field("Amount").performTextReplacement(amount)
+            assertEquals("$way", listOf("304", "60", "10", "6"), listOf("Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+            tap("Done")
+            assertTrue("$way", shows("80 g") && shows("Save, use 73 g"))
+            pick("Rolled oats")
+            tap("Remove")
+        }
+    }
+
+    @Test
+    fun aSecondTapOnTryAgainDoesNotOpenTheScanner() {
+        val meals = FakeMeals()
+        meal(meals)
+        meals.failure = MealFailure.CantReach
+        scan(FakeMeals.BAR_CODE)
+        pick("Barcode ")
+        meals.failure = null
+        tap("Try again")
+        scanner.next = Scan.Code(FakeMeals.OATS_CODE)
+        rule.onNodeWithContentDescription("Barcode").performClick()
+        rule.waitForIdle()
+        assertTrue(shows("Oat crunch bar") && !shows("Rolled oats"))
+        scan(FakeMeals.OATS_CODE)
+        assertTrue(shows("Rolled oats"))
+    }
+
+    @Test
+    fun aBarcodeNobodyKnowsIsFilledInByHand() {
+        val meals = FakeMeals()
+        meal(meals)
+        scan(FakeMeals.NOBODYS_CODE)
+        pick("Barcode 012345678905")
+        assertEquals("a barcode is no name", "", rule.onNodeWithContentDescription("Name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        listOf("Calories", "Carbs", "Protein", "Fat").forEach { field(it).performTextReplacement("5") }
+        dark("Done")
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Corner shop bar")
+        tap("Done")
+        tap("Save, use 5 g")
+        assertEquals("Corner shop bar", meals.saved.single().first.name)
+    }
+
+    @Test
+    fun aLookupWithNoAnswerIsTriedAgain() {
+        val meals = FakeMeals().apply { failure = MealFailure.CantReach }
+        meal(meals)
+        scan(FakeMeals.BAR_CODE)
+        pick("Can't reach SparkyFitness")
+        meals.failure = null
+        tap("Try again")
+        assertTrue(shows("Save, use 29 g"))
+        assertEquals(List(2) { FakeMeals.BAR_CODE }, meals.lookedUp)
+    }
+
+    @Test
+    fun aScanAnsweredAfterItsRowIsGoneAddsNothing() {
+        val meals = eaten().apply { hold = CompletableDeferred() }
+        meal(meals)
+        pick("Milk Coffee")
+        scan(FakeMeals.BAR_CODE)
+        assertTrue(shows("Looking up barcode"))
+        dark("Save")
+        pick("Barcode ${FakeMeals.BAR_CODE}")
+        tap("Remove")
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        assertTrue(shows("Save, use 13 g") && !has("Oat crunch bar"))
+    }
+
+    @Test
+    fun aCodeReadAfterTheMealIsGoneAddsNothing() {
+        val meals = FakeMeals()
+        meal(meals)
+        scan(null)
+        close()
+        tap("Bolus")
+        tap("Meal")
+        rule.runOnIdle { scanner.last(Scan.Code(FakeMeals.BAR_CODE)) }
+        assertTrue(meals.lookedUp.isEmpty() && !has("Oat crunch bar"))
+    }
+
+    @Test
+    fun closingTheScannerChangesNothing() {
+        val meals = eaten()
+        meal(meals)
+        type("two eggs")
+        scan(Scan.Closed)
+        assertEquals("two eggs", box().fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+        assertTrue(shows("Add") && !shows("Scanner not ready") && meals.lookedUp.isEmpty())
+    }
+
+    @Test
+    fun wordsNotAddedYetStayThroughAScan() {
+        val meals = FakeMeals()
+        meal(meals)
+        type("two eggs")
+        scan(FakeMeals.BAR_CODE)
+        assertTrue(shows("Oat crunch bar"))
+        assertEquals("two eggs", box().fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+    }
+
+    @Test
+    fun aScannerThatCannotOpenSaysSoAndTheDigitsCanBeTyped() {
+        val meals = FakeMeals()
+        meal(meals)
+        scan(Scan.NotReady)
+        assertTrue(shows("Scanner not ready"))
+        add(FakeMeals.BAR_CODE)
+        assertTrue(shows("Oat crunch bar") && !shows("Scanner not ready"))
+        scan(Scan.NotReady)
+        scan(FakeMeals.BITES_CODE)
+        assertTrue(shows("Granola bites") && !shows("Scanner not ready"))
+        assertEquals(3, scanner.opened)
     }
 
     // The list
