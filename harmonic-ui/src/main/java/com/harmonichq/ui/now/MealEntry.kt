@@ -189,7 +189,8 @@ internal class MealEntry(
     /** The saved meals whose carbs he did not use, for the head of the list: only while no other meal is begun. */
     val waiting: List<Saved> get() = if (rows.isEmpty() && words.isBlank()) unused.filter(::offers) else emptyList()
 
-    private fun recent(ms: Long) = nowMs() - ms < KEPT_MS
+    /** Not one from later than now either: the clock was set back, and what was recorded since cannot be told by it. */
+    private fun recent(ms: Long) = nowMs() - ms in 0 until KEPT_MS
 
     /** Whether [save] has something to do with [carbs] in Carbs. One he [Attempt.left] puts nothing there. */
     fun saves(carbs: String) = attempt?.left == true || total(carbs) != null && rows.size <= SparkyFitness.MAX_FOODS
@@ -204,7 +205,9 @@ internal class MealEntry(
         val now = local(openedMs)
         val often = past.filter { it.time?.let { t -> near(t, now.toLocalTime()) } == true }.groupingBy { key(it.meal) }.eachCount()
         val here = rows.mapNotNull { it.part?.name }.toSet()
-        val eaten = past.map { offered(it, now.toLocalDate()) }
+        // At the head of the list already, where a tap does not save it again.
+        val first = waiting.map { key(it.meal) }.toSet()
+        val eaten = past.filter { key(it.meal) !in first }.map { offered(it, now.toLocalDate()) }
             .filter { o -> if (typed.isEmpty()) o.meal.name !in here else has(typed, listOf(o.meal.name, o.under) + o.meal.ingredients.map { it.name }) }
             .distinctBy { key(it.meal) }
             .sortedByDescending { often[key(it.meal)] ?: 0 }
@@ -221,7 +224,7 @@ internal class MealEntry(
         stage = Stage.Table
         leaveBox()
         attempt = attempt?.copy(left = true)
-        reopened = startedMs.takeIf { attempt == null && rows.isNotEmpty() }
+        if (attempt == null && rows.isEmpty()) reset() else reopened = startedMs.takeIf { attempt == null }
     }
 
     /** Meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
@@ -443,14 +446,17 @@ internal class MealEntry(
     fun remove() {
         val at = stage as? Stage.Fix ?: return
         rows = rows.filter { it.id != at.id }
-        if (rows.isEmpty()) called = ""
+        if (rows.isEmpty()) {
+            called = ""
+            reopened = null
+        }
         stage = Stage.Table
     }
 
     /**
      * He approved the figures: the meal is saved in SparkyFitness, and once it is, [use] gets what Carbs, now [carbs], is to hold.
      * With no [use], when he has left the meal by then, which [here] tells, or opened the panel afresh, it is [saved] on show instead.
-     * A try again looks in the diary first.
+     * A try again looks in the diary first, and [use] then waits, as after a slow save, until it is known that nothing was recorded since the first.
      */
     fun save(carbs: String, here: () -> Boolean, use: ((Int) -> Unit)?) {
         val before = attempt
@@ -463,12 +469,14 @@ internal class MealEntry(
             val a = attempt ?: return@launch
             when {
                 why != null -> { asking = null; attempt = a.copy(failed = why) }
-                use != null && !a.left && here() && total(carbs) != null -> {
+                use == null || a.left || !here() || total(carbs) == null -> say(a, here)
+                // Its answer to the tap itself: no time for a bolus in between.
+                before == null && nowMs() - a.at in 0 until AT_ONCE_MS -> {
                     asking = null
                     reset()
                     fill(landed(a), carbs, use)
                 }
-                else -> say(a, here)
+                else -> say(a, here) { meal -> total(meal, carbs)?.let { fill(meal, carbs, use) } }
             }
         }
     }
@@ -476,13 +484,14 @@ internal class MealEntry(
     /** SparkyFitness has [a], whose carbs he has not used yet. */
     private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at).also { unused = unused + it }
 
-    /** SparkyFitness has [a]: it is on show once it is known whether its carbs can still be used, and Saving stands until then. */
-    private fun say(a: Attempt, here: () -> Boolean) {
+    /** SparkyFitness has [a]: once it is known whether its carbs can still be used, [use] gets it if they can, or it is on show. Saving stands until then. */
+    private fun say(a: Attempt, here: () -> Boolean, use: ((Saved) -> Unit)? = null) {
         val meal = landed(a)
         asking = Asking.Saving
         check {
             asking = null
             reset()
+            if (use != null && here() && offers(meal)) return@check use(meal)
             saved = meal
             said = here()
         }
@@ -542,6 +551,8 @@ internal class MealEntry(
         const val MAX_GRAMS = 999
         /** How long a meal he left, and the carbs of a saved one, are kept for him. */
         private const val KEPT_MS = 2 * 3_600_000L
+        /** How soon SparkyFitness has to have a meal for its carbs to be used with no look at what was recorded. */
+        private const val AT_ONCE_MS = 60_000L
         private const val SAVED_FOOD = "Saved food"
 
         /** What makes two meals the same to him. */

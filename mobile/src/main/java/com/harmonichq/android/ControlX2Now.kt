@@ -334,7 +334,7 @@ class ControlX2Now(
         }
     }
 
-    /** Whether carbs were entered in Harmonic's store since [since], for whatever time. The clock can have gone back since, so an entry's own moment counts too. */
+    /** Whether carbs were entered in Harmonic's store since [since], for whatever time. created_at is the time on the wall, which a new time zone can put back, so an entry's own moment counts too. */
     private fun carbsEntered(since: Instant): Boolean = StoreReads.read(context) { store ->
         store.rows(
             "select 1 from carb_entries c left join lived_records r on r.kind = 'carb' and r.id = c.id where c.created_at >= ? or r.moment >= ${since.epochSecond} limit 1",

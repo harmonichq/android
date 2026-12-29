@@ -646,6 +646,7 @@ class MealTest {
         rule.onNodeWithText("Teriyaki sauce", substring = true).assertIsNotEnabled()
         rule.onNodeWithContentDescription("Add food").assertDoesNotExist()
         meals.failure = null
+        now.recorded = { false }
         tap("Try again")
         assertEquals(1, meals.saved.toSet().size)
         assertEquals(1, meals.diary.size)
@@ -659,10 +660,60 @@ class MealTest {
         meals.keepsAnyway = true
         tap("Save, use 62 g")
         meals.failure = null
+        now.recorded = { false }
         tap("Try again")
         assertEquals("62", carbs())
         assertEquals("not a second time", 1, meals.saved.size)
         assertEquals(1, meals.diary.size)
+    }
+
+    @Test
+    fun aTryAgainAfterABolusOrCarbsPutsNothingInCarbs() = triedAgain(recorded = true)
+
+    @Test
+    fun aTryAgainWithItNotKnownPutsNothingInCarbs() = triedAgain(recorded = null)
+
+    /** The panel stays open between the two, so he has not left the meal. */
+    private fun triedAgain(recorded: Boolean?) {
+        val meals = bowl()
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        meals.failure = null
+        now.recorded = { recorded }
+        tap("Try again")
+        seen()
+        assertEquals("", carbs())
+        assertEquals(1, meals.diary.size)
+    }
+
+    @Test
+    fun aTryAgainAfterTwoHoursPutsNothingInCarbs() {
+        val meals = bowl()
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        meals.failure = null
+        now.recorded = { false }
+        rule.runOnIdle { now.state = now.state.copy(nowMs = now.state.nowMs + 2 * 3_600_000L) }
+        tap("Try again")
+        // The clock's mealtime is another by now.
+        assertTrue(shows("Saved in SparkyFitness") && !shows("Next"))
+        tap("Done")
+        back()
+        assertEquals("", carbs())
+    }
+
+    @Test
+    fun aSaveThatTookAMinuteIsAskedAboutToo() {
+        val meals = bowl()
+        now.recorded = { true }
+        meals.hold = CompletableDeferred()
+        tap("Save, use 62 g")
+        rule.runOnIdle {
+            now.state = now.state.copy(nowMs = now.state.nowMs + 60_000L)
+            meals.hold!!.complete(Unit)
+        }
+        seen()
+        assertEquals("", carbs())
     }
 
     @Test
@@ -1028,7 +1079,7 @@ class MealTest {
     }
 
     @Test
-    fun aBolusSentWhileItIsAskedDropsTheAnswer() {
+    fun closingWhileItIsAskedUsesNothing() {
         coffee()
         now.recordedHold = CompletableDeferred()
         tap("Bolus")
@@ -1179,6 +1230,56 @@ class MealTest {
         at(10, 11)
         tap("Meal")
         assertTrue(!has("Started") && !has("Whole milk"))
+    }
+
+    @Test
+    fun withTheClockSetBackNothingIsOffered() {
+        coffee()
+        close()
+        at(8, 0)
+        assertTrue(!listed())
+        // Nor once it has caught up: what was recorded meanwhile has a time from before the save.
+        at(8, 30)
+        assertTrue(!listed())
+    }
+
+    @Test
+    fun aMealtimeHePickedForNothingIsNotKept() {
+        coffee()
+        close()
+        tap("Meal")
+        tap("Breakfast")
+        tap("Dinner")
+        assertTrue(shows("Dinner"))
+        close()
+        tap("Meal")
+        assertTrue(shows("Breakfast") && !shows("Dinner"))
+    }
+
+    @Test
+    fun startedGoesWithTheLastFood() {
+        coffee(save = false)
+        close()
+        tap("Meal")
+        assertTrue(has("Started"))
+        // By their amounts, since the title has a food's name too.
+        listOf("60 g · ", "240 g · ").forEach { pick(it); stand(); tap("Remove") }
+        assertTrue(!has("Started") && !shows("Clear"))
+    }
+
+    @Test
+    fun aSavedMealIsListedOnceWhileItsCarbsAreNotUsed() {
+        coffee()
+        close()
+        tap("Meal")
+        stand()
+        assertEquals(1, rule.onAllNodes(hasText("Milk Coffee") and hasClickAction()).fetchSemanticsNodes().size)
+        close()
+        now.recorded = { true }
+        tap("Meal")
+        stand()
+        assertEquals("what he has eaten is still there", 1, rule.onAllNodes(hasText("Milk Coffee") and hasClickAction()).fetchSemanticsNodes().size)
+        assertTrue(!has(unused))
     }
 
     @Test

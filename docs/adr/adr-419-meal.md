@@ -16,6 +16,7 @@ Describe meal took one description or one past meal at a time. What Connor eats 
    - The phone's own list of boluses was not enough. The pump's history can be behind, and a bolus given on the pump would then be missed.
    - The offer ends at the tap on Deliver or Log, not at the answer, since a bolus with no answer may be running. Only NOT_SENT and NOT_LOGGED bring it back. A later Check again does not.
    - Any Deliver ends every offer, also when the bolus had nothing to do with the meal. He then types the carbs, which is the safe side.
+   - A Try again in the same visit goes by it too. The panel can have stood open while he dosed on the pump. Only a first save that is answered within a minute puts the carbs in without asking.
    - It lasts 2 hours.
 6. **Try again says only that.** ADR 410 had every button that fills Carbs say with what. The locked page has the meal's figures standing above Try again, and Carbs cannot have changed since he approved them: if it has, the meal is only seen through.
 
