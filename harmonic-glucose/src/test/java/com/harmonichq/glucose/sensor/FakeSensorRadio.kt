@@ -39,6 +39,7 @@ internal class FakeSensorRadio : SensorRadio {
     /** How many of the next scan starts fail. */
     var scansToFail = 0
 
+    /** When each scan started and stopped, on the elapsed-time clock, which runs while the phone sleeps. */
     val scanStarts = ArrayList<Long>()
     val scanStops = ArrayList<Long>()
     val connects = ArrayList<String>()
@@ -89,7 +90,7 @@ internal class FakeSensorRadio : SensorRadio {
 
     private fun startScan(found: (address: String, name: String?) -> Unit, failed: () -> Unit) {
         if (!allowed) throw SecurityException("no BLUETOOTH_SCAN")
-        scanStarts += SystemClock.uptimeMillis()
+        scanStarts += SystemClock.elapsedRealtime()
         val thisScan = ++scan
         if (scansToFail > 0) {
             scansToFail--
@@ -119,7 +120,7 @@ internal class FakeSensorRadio : SensorRadio {
     }
 
     override fun stopScan() {
-        scanStops += SystemClock.uptimeMillis()
+        scanStops += SystemClock.elapsedRealtime()
         scanning = false
         scan++
     }

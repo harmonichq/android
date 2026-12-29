@@ -552,7 +552,7 @@ class CommService : Service(), CommServiceCallbacks {
         com.harmonichq.android.OvernightBasalRound.of(applicationContext).onPumpMessage(message) // Harmonic (#223), after the first two
         com.harmonichq.android.CarbRatioRound.of(applicationContext).onPumpMessage(message) // Harmonic (#224), after the first two
         com.harmonichq.android.OvernightCorrectionRound.of(applicationContext).onPumpMessage(message) // Harmonic (#225), after the first two and the night, which hears the pump's schedules and low alert for both
-        com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, message)) // Harmonic (#124)
+        com.harmonichq.glucose.Glucose.fromPump(applicationContext, com.harmonichq.android.PumpGlucose.readings(applicationContext, message), isReply = message is com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentEGVGuiDataResponse) // Harmonic (#124, #408)
     }
 
     override fun isHarmonicReply(message: com.jwoglom.pumpx2.pump.messages.Message) = HarmonicBolus.isMarkedReply(message) // Harmonic (#7)
