@@ -379,7 +379,7 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     val called = if (row != null && given == null && product == null && row.barcode.isNotEmpty()) "" else title
     val food = given ?: product?.run { basis.scaled(serving ?: per) } ?: Ingredient(called, "", 0.0, Macros.ZERO)
     // Amount says it when it is one.
-    if (food.portion.isNotBlank() && food.portion != Ingredient.portion(food.amount, food.unit)) Text(food.portion, style = HarmonicType.Secondary)
+    if (food.portion.isNotBlank() && food.portion != Ingredient.portion(food.amount, food.unit, food.weighs)) Text(food.portion, style = HarmonicType.Secondary)
     var name by remember { mutableStateOf(called) }
     val had = remember { if (food.amount > 0 && (product == null || product.serving != null)) Ingredient.number(food.amount) else "" }
     var amount by remember { mutableStateOf(had) }

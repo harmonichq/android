@@ -64,6 +64,7 @@ class MealPictureTests {
     }
     @Test fun lookingUp() = picture("lookingUp") { addLatte(); meals.hold = CompletableDeferred(); scan(Scan.Code(FakeMeals.BAR_CODE)) }
     @Test fun mixed() = picture("mixed") { addEggs(); scan(Scan.Code(FakeMeals.BAR_CODE)) }
+    @Test fun row() = picture("row") { addEggs(); scan(Scan.Code(FakeMeals.BAR_CODE)); pick("Oat crunch bar") }
     @Test fun label() = picture("label") { tap("Meal"); scan(Scan.Code(FakeMeals.BITES_CODE)); pick("Granola bites") }
     @Test fun noAmount() = picture("noAmount") { tap("Meal"); scan(Scan.Code(FakeMeals.OATS_CODE)); pick("Rolled oats") }
     @Test fun notfound() = picture("notfound") { tap("Meal"); scan(Scan.Code(FakeMeals.NOBODYS_CODE)); pick("Barcode ") }

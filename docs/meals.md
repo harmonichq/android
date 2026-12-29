@@ -55,7 +55,7 @@ SparkyFitness answers 0 for a figure it does not have, so its answer is not take
 - **From any other outside source,** carbs of 0 count as not listed. A food that truly has none, such as water, then needs his 0. Those sources' other figures are not checked.
 - **From his own foods,** the figures are as he saved them.
 - **A figure that is not listed** leaves the row with no figures: "No carbs listed", or for another figure "SparkyFitness couldn't do it". Its panel has the others in and that one empty.
-- **The amount** is the product's serving, in g or ml. One that states none says "No amount": its figures are for 100 g or ml, and are worked out from the amount he gives.
+- **The amount** is the product's serving, in g or ml. When Open Food Facts also counts it, the row says both, "1 bar, 40 g", and the panel's Amount is in bars. It is saved as 1 bar. A unit of more than 16 letters is left out, and the amount is then in g or ml. One that states none says "No amount": its figures are for 100 g or ml, and are worked out from the amount he gives.
 - **UK and EU products have their fiber added to the carbs** by SparkyFitness, since labels there leave it out. So the carbs can be over the label's.
 
 ## "Same as lunch yesterday" (#416)
