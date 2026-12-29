@@ -1,0 +1,215 @@
+package com.harmonichq.ui.meals
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.meals.Macros
+import com.harmonichq.meals.MealFailure
+import com.harmonichq.ui.now.FakeNow
+import com.harmonichq.ui.now.connected
+import com.harmonichq.ui.now.inRange
+import com.harmonichq.ui.pump.FakePump
+import com.harmonichq.ui.shell.HarmonicApp
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** Describe meal (#410), driven as he would use it, against a fake SparkyFitness and a fake pump. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
+class DescribeMealTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val now = FakeNow(inRange())
+
+    private fun open(meals: MealLink?, panel: String = "Bolus") {
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals) }
+        tap(panel)
+    }
+
+    private fun tap(words: String) = rule.onNode(hasText(words) and hasClickAction()).performClick()
+    private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
+    private fun carbs() = rule.onNode(hasSetTextAction() and hasText("Carbs")).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    private fun describe(words: String = FakeMeals.WORDS) {
+        tap("Describe meal")
+        rule.onNodeWithContentDescription("Meal").performTextInput(words)
+        tap("Estimate")
+    }
+
+    @Test
+    fun nothingIsAddedWithoutSparkyFitness() {
+        open(FakeMeals(MealAccount.NotConnected()))
+        assertTrue(shows("Carbs") && !shows("Describe meal"))
+    }
+
+    @Test
+    fun hisApprovalSavesTheMealAndOnlyThenFillsCarbs() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        assertEquals(listOf(FakeMeals.WORDS), meals.asked)
+        // Every figure of every ingredient, and the meal's.
+        for (figure in listOf("Chicken Rice Bowl", "518", "62", "36", "12", "205", "45", "210", "26", "11", "48", "9", "55")) assertTrue(figure, shows(figure))
+        assertTrue(meals.saved.isEmpty())
+
+        meals.hold = CompletableDeferred()
+        tap("Save, use 62 g")
+        assertTrue(shows("Saving") && !shows("Next"))
+        assertEquals(FakeMeals.BOWL, meals.saved.single().first)
+        assertEquals(now.state.nowMs, meals.saved.single().second)
+
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        assertEquals("62", carbs())
+        assertTrue(shows("Next") && shows("Chicken Rice Bowl"))
+        assertTrue("nothing went to the pump", now.sent.isEmpty())
+    }
+
+    @Test
+    fun aMealThatIsNotSavedGivesNoCarbs() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        assertTrue(shows("Meal not saved · Can't reach SparkyFitness"))
+        // Its figures stay as they were sent, and a try again is for the same meal at the same time.
+        rule.onNodeWithText("Teriyaki sauce", substring = true).assertIsNotEnabled()
+        meals.failure = null
+        tap("Try again")
+        assertEquals(listOf(false, true), meals.saved.map { it.third })
+        assertEquals(1, meals.saved.map { it.first to it.second }.toSet().size)
+        assertEquals("62", carbs())
+    }
+
+    @Test
+    fun backFromAMealNotSavedLeavesCarbsToHim() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        repeat(2) { rule.onNodeWithContentDescription("Back").performClick() }
+        assertEquals("", carbs())
+        assertTrue(shows("Describe meal"))
+    }
+
+    @Test
+    fun aFigureHeCorrectsIsTheOneSavedAndUsed() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        rule.onNodeWithText("Teriyaki sauce", substring = true).performClick()
+        rule.onNode(hasSetTextAction() and hasText("Carbs")).performTextReplacement("14")
+        tap("Done")
+        rule.onNodeWithText("Steamed broccoli", substring = true).performClick()
+        tap("Remove")
+        tap("Save, use 59 g")
+        assertEquals(listOf(Macros(205, 45, 4, 0), Macros(210, 0, 26, 11), Macros(48, 14, 2, 0)), meals.saved.single().first.ingredients.map { it.macros })
+        assertEquals("59", carbs())
+    }
+
+    @Test
+    fun aFailedEstimateSaysWhyAndTheSameEstimateIsNotPaidForTwice() {
+        val meals = FakeMeals().apply { failure = MealFailure.NoModel }
+        open(meals)
+        describe()
+        assertTrue(shows("No AI provider set up in SparkyFitness"))
+        meals.failure = null
+        tap("Try again")
+        assertTrue(shows("Save, use 62 g"))
+        rule.onNodeWithContentDescription("Back").performClick()
+        tap("Estimate")
+        assertTrue(shows("Save, use 62 g"))
+        assertEquals(2, meals.asked.size)
+    }
+
+    @Test
+    fun anEstimateHeLeftIsNotShown() {
+        val meals = FakeMeals().apply { hold = CompletableDeferred() }
+        open(meals)
+        describe()
+        assertTrue(shows("Estimating"))
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        assertTrue(shows("Next") && !shows("Save, use 62 g"))
+        assertEquals("", carbs())
+    }
+
+    @Test
+    fun oneMoreMealAddsToTheFirstUntilHeTypesOverIt() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        tap("Save, use 62 g")
+        meals.meal = FakeMeals.COOKIE
+        describe("a cookie")
+        tap("Save, add 28 g")
+        assertEquals("90", carbs())
+        assertTrue(shows("Chicken Rice Bowl, Chocolate Chip Cookie"))
+        rule.onNode(hasSetTextAction() and hasText("Carbs")).performTextReplacement("70")
+        assertTrue(!shows("Chicken Rice Bowl, Chocolate Chip Cookie"))
+        describe("a cookie")
+        assertTrue(shows("Save, use 28 g"))
+    }
+
+    @Test
+    fun logCarbsTakesAMealTooAndLogsOnlyOnLog() {
+        val meals = FakeMeals()
+        open(meals, "Log carbs")
+        describe()
+        tap("Save, use 62 g")
+        assertEquals("62", carbs())
+        assertTrue(now.sent.isEmpty())
+        tap("Log")
+        assertEquals(1, now.sent.count { it.startsWith("log 62 ") })
+    }
+
+    @Test
+    fun theNextBolusStartsWithNoMeal() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        tap("Save, use 62 g")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        tap("Bolus")
+        assertEquals("", carbs())
+        assertTrue(!shows("Chicken Rice Bowl"))
+    }
+
+    @Test
+    fun settingsConnectsTheServer() {
+        val meals = FakeMeals(MealAccount.NotConnected())
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals) }
+        rule.onNodeWithContentDescription("Settings").performClick()
+        assertTrue(shows("Not set up"))
+        rule.onNodeWithText("SparkyFitness").performClick()
+        rule.onNodeWithContentDescription("Server address").performTextInput("food.example.com")
+        rule.onNodeWithContentDescription("API key").performTextInput("made-up-key")
+        tap("Connect")
+        assertEquals(listOf("food.example.com" to "made-up-key"), meals.connects)
+        rule.runOnIdle { meals.account = MealAccount.NotConnected("food.example.com", "API key refused") }
+        assertTrue(shows("API key refused"))
+        assertEquals("made-up-key".length, rule.onNodeWithContentDescription("API key").fetchSemanticsNode().config[SemanticsProperties.EditableText].length)
+        rule.runOnIdle { meals.account = MealAccount.Connected("food.example.com") }
+        tap("Disconnect")
+        assertEquals(MealAccount.NotConnected(), meals.account)
+    }
+}

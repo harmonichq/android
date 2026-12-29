@@ -1,0 +1,220 @@
+package com.harmonichq.meals
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import fi.iki.elonen.NanoHTTPD
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+/** SparkyFitness as v1.14.1's source has it, faked. Every food and figure is made up. */
+class SparkyFitnessTest {
+    private val asked = mutableListOf<Triple<String, String?, String>>()
+    private var answer: (String) -> Pair<Int, String> = { 200 to "[]" }
+    private var slowMs = 0L
+    private var location: String? = null
+
+    private val server = object : NanoHTTPD("127.0.0.1", 0) {
+        override fun serve(session: IHTTPSession): Response {
+            val body = HashMap<String, String>()
+            if (session.method == Method.POST) session.parseBody(body)
+            asked += Triple("${session.method} ${session.uri}", session.headers["x-api-key"], body["postData"].orEmpty())
+            Thread.sleep(slowMs)
+            val (status, text) = answer("${session.method} ${session.uri}")
+            val code = object : Response.IStatus { override fun getDescription() = "$status made-up"; override fun getRequestStatus() = status }
+            return newFixedLengthResponse(code, "application/json", text).also { r -> location?.let { r.addHeader("Location", it) } }
+        }
+    }
+
+    private val noon = LocalDateTime.of(2026, 3, 14, 12, 5, 9, 123_000_000)
+
+    @Before fun start() = server.start()
+    @After fun stop() = server.stop()
+
+    private fun sparky(estimateMs: Int = 5_000) = SparkyFitness("http://127.0.0.1:${server.listeningPort}", KEY, estimateMs, 5_000)
+    private fun failure(call: () -> Unit) = assertThrows(MealException::class.java) { call() }.failure
+    private fun sent(): JsonObject = JsonParser.parseString(asked.last().third).asJsonObject
+
+    @Test fun `the words go with the key, and every ingredient comes back with its macros`() {
+        answer = { 200 to ESTIMATE }
+        val meal = sparky().estimate("  a bowl of rice with chicken ")
+        assertEquals("POST /api/foods/estimate-food-photo", asked.single().first)
+        assertEquals(KEY, asked.single().second)
+        assertEquals("""{"description":"a bowl of rice with chicken"}""", asked.single().third)
+        assertEquals("Chicken Rice Bowl", meal.name)
+        assertEquals(listOf("White Rice" to Macros(206, 45, 4, 0), "Chicken Thigh" to Macros(210, 1, 26, 11)), meal.ingredients.map { it.name to it.macros })
+        assertEquals(listOf(false, true), meal.ingredients.map { it.unsure })
+        assertEquals("1 cup cooked", meal.ingredients[0].portion)
+    }
+
+    @Test fun `the total is the sum of what is shown, not the model's own`() {
+        answer = { 200 to ESTIMATE } // its totals say 999
+        assertEquals(Macros(416, 46, 30, 11), sparky().estimate("rice").total)
+    }
+
+    @Test fun `a food of his by the same name gives its own figures, and is logged as that food`() {
+        answer = { 200 to estimateOf(item("Oats", 30.0, """,${match("g")},"preselect_match":true""")) }
+        val meal = sparky().estimate("oats")
+        assertEquals("His Oats" to Macros(150, 27, 5, 3), meal.ingredients.single().let { it.name to it.macros })
+        answer = { 201 to "{}" }
+        sparky().add(meal, noon)
+        val logged = sent().getAsJsonArray("items")[0].asJsonObject
+        assertEquals("existing", logged["source"].asString)
+        assertEquals("f1", logged["food_id"].asString)
+        assertEquals("v1", logged["variant_id"].asString)
+        assertEquals(40.0, logged["quantity"].asDouble, 0.0)
+        assertFalse(logged.has("food"))
+    }
+
+    @Test fun `a match not chosen, or not kept in grams, changes nothing`() {
+        for (extra in listOf("""${match("g")},"preselect_match":false""", """${match("cup")},"preselect_match":true""")) {
+            answer = { 200 to estimateOf(item("Oats", 30.0, ",$extra")) }
+            val i = sparky().estimate("oats").ingredients.single()
+            assertEquals("Oats", i.name)
+            assertEquals(30, i.macros.carbs)
+            assertNull(i.known)
+        }
+    }
+
+    @Test fun `a figure he changed is logged as he left it, as a new food`() {
+        val his = Ingredient("His Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3), known = KnownFood("f1", "v1")).with(Macros(150, 32, 5, 3))
+        answer = { 201 to "{}" }
+        sparky().add(Meal("Oats", listOf(his)), noon)
+        val logged = sent().getAsJsonArray("items")[0].asJsonObject
+        assertEquals("new", logged["source"].asString)
+        assertEquals(80.0, logged.getAsJsonObject("food")["carbs"].asDouble, 1e-9) // 32 g in 40 g
+    }
+
+    @Test fun `the meal is kept in one call, its foods per 100 g and at the time he ate`() {
+        answer = { 200 to ESTIMATE }
+        val meal = sparky().estimate("rice")
+        answer = { 201 to "{}" }
+        sparky().add(meal, noon)
+        assertEquals("POST /api/food-entry-meals/from-photo-estimate", asked.last().first)
+        val body = sent()
+        assertEquals("grouped", body["mode"].asString)
+        assertEquals("2026-03-14", body["entry_date"].asString)
+        assertEquals("12:05:09", body["entry_time"].asString)
+        assertEquals("lunch", body["meal_type"].asString)
+        assertEquals("Chicken Rice Bowl", body["name"].asString)
+        val rice = body.getAsJsonArray("items")[0].asJsonObject
+        assertEquals(150.0, rice["quantity"].asDouble, 0.0)
+        val food = rice.getAsJsonObject("food")
+        assertEquals(30.0, food["carbs"].asDouble, 1e-9)
+        assertEquals(100, food["serving_size"].asInt)
+        assertEquals(0.4, food["dietary_fiber"].asDouble, 1e-9)
+        // The server refuses any name it does not know.
+        assertTrue(food.keySet().all { it in FOOD_FIELDS })
+        assertEquals(setOf("mode", "entry_date", "entry_time", "meal_type", "name", "items"), body.keySet())
+    }
+
+    @Test fun `trying again adds nothing when the first try was kept after all`() {
+        val meal = Meal("Oats", listOf(Ingredient("Oats", "", 0.0, Macros(1, 2, 3, 4))))
+        answer = { 200 to """[{"name":"Oats","entry_time":"12:05:09"}]""" }
+        sparky().add(meal, noon, again = true)
+        assertEquals(listOf("GET /api/food-entry-meals/by-date/2026-03-14"), asked.map { it.first })
+        // The same dish at another time is another meal.
+        answer = { if (it.startsWith("GET")) 200 to """[{"name":"Oats","entry_time":"08:00:00"},{"name":"Oats","entry_time":null}]""" else 201 to "{}" }
+        sparky().add(meal, noon, again = true)
+        assertEquals("POST /api/food-entry-meals/from-photo-estimate", asked.last().first)
+    }
+
+    @Test fun `each refusal has its words`() {
+        val expected = listOf(
+            Triple(401, """{"error":"Authentication required."}""", MealFailure.KeyRefused),
+            Triple(403, """{"error":"This API key is read-only."}""", MealFailure.ReadOnlyKey),
+            Triple(403, """{"error":"API key is disabled."}""", MealFailure.KeyRefused),
+            Triple(422, """{"error":"x","code":"NO_AI_CONFIGURED"}""", MealFailure.NoModel),
+            Triple(422, """{"error":"x","code":"PARSE_ERROR"}""", MealFailure.Failed),
+            Triple(504, """{"error":"x","code":"TIMEOUT"}""", MealFailure.TooSlow),
+            Triple(502, "<html>", MealFailure.CantReach),
+            Triple(500, "", MealFailure.Failed),
+        )
+        for ((status, text, failure) in expected) {
+            answer = { status to text }
+            assertEquals("$status $text", failure, failure { sparky().estimate("rice") })
+        }
+    }
+
+    @Test fun `an answer with no food, a missing carb figure or another shape is no estimate`() {
+        answer = { 200 to estimateOf("") }
+        assertEquals(MealFailure.NoFood, failure { sparky().estimate("hello") })
+        for (bad in listOf("<html>", "", "[]", "{}", estimateOf(item("Rice", 1.0).replace(""""carbs_g":1.0,""", "")), estimateOf(item("Rice", -5.0)))) {
+            answer = { 200 to bad }
+            assertEquals(bad, MealFailure.Failed, failure { sparky().estimate("rice") })
+        }
+    }
+
+    @Test fun `the key is tried on a request for no estimate, which costs nothing`() {
+        answer = { 400 to """{"error":"Send an image, or a description of the meal.","code":"INVALID_REQUEST"}""" }
+        sparky().check()
+        assertEquals("POST /api/foods/estimate-food-photo", asked.single().first)
+        assertEquals("""{"description":""}""", asked.single().third)
+        answer = { 403 to """{"error":"This API key is read-only."}""" }
+        assertEquals(MealFailure.ReadOnlyKey, failure { sparky().check() })
+        answer = { 200 to "<html>" }
+        assertEquals(MealFailure.Failed, failure { sparky().check() })
+    }
+
+    @Test fun `a slow server and one that is not there are told apart`() {
+        slowMs = 600
+        assertEquals(MealFailure.TooSlow, failure { sparky(estimateMs = 100).estimate("rice") })
+        val gone = sparky()
+        server.stop()
+        assertEquals(MealFailure.CantReach, failure { gone.check() })
+    }
+
+    @Test fun `a redirect is not followed, so the key goes nowhere else`() {
+        location = "http://127.0.0.1:${server.listeningPort}/elsewhere"
+        answer = { 302 to "" }
+        assertEquals(MealFailure.CantReach, failure { sparky().check() })
+        assertEquals(1, asked.size)
+    }
+
+    @Test fun `a failure carries neither the key nor the address`() {
+        answer = { 401 to """{"error":"$KEY"}""" }
+        val e = assertThrows(MealException::class.java) { sparky().check() }
+        assertFalse(KEY in e.stackTraceToString())
+        assertFalse("127.0.0.1" in e.stackTraceToString())
+    }
+
+    @Test fun `the address is https, whatever way he types it`() {
+        for (typed in listOf("https://food.example.com", " food.example.com ", "https://food.example.com/", "https://food.example.com/api/", "HTTPS://food.example.com/api"))
+            assertEquals(typed, "https://food.example.com", SparkyFitness.address(typed))
+        assertEquals("https://example.com:8443/food", SparkyFitness.address("example.com:8443/food/"))
+        for (typed in listOf("", "http://food.example.com", "https://", "two words", "https://a:b@food.example.com")) assertNull(typed, SparkyFitness.address(typed))
+    }
+
+    @Test fun `the meal goes by the clock`() {
+        val at = { h: Int -> SparkyFitness.mealType(LocalTime.of(h, 0)) }
+        assertEquals(listOf("snacks", "breakfast", "breakfast", "lunch", "lunch", "dinner", "dinner", "snacks"), listOf(3, 4, 10, 11, 15, 16, 21, 22).map(at))
+    }
+
+    private companion object {
+        const val KEY = "made-up-key-0123456789"
+        val FOOD_FIELDS = setOf(
+            "name", "brand", "serving_size", "serving_unit", "calories", "protein", "carbs", "fat", "dietary_fiber", "sugars", "saturated_fat", "polyunsaturated_fat",
+            "monounsaturated_fat", "trans_fat", "cholesterol", "sodium", "potassium", "calcium", "iron", "vitamin_a", "vitamin_c", "ai_confidence",
+        )
+
+        fun item(name: String, carbs: Double, extra: String = "") =
+            """{"name":"$name","portion_description":"1 bowl","estimated_grams":40,"preparation":"","calories_kcal":160,"carbs_g":$carbs,"protein_g":5,"fat_g":3,"fiber_g":4,"sugar_g":1,"item_confidence":"high","assumptions":[]$extra}"""
+
+        fun match(unit: String) =
+            """"match":{"food_id":"f1","variant_id":"v1","food_name":"His Oats","brand":null,"serving_size":40,"serving_unit":"$unit","match_score":1,"scaled":{"calories_kcal":150,"carbs_g":27,"protein_g":5,"fat_g":3,"fiber_g":4,"sugar_g":1}}"""
+
+        fun estimateOf(items: String) = """{"meal_summary":"Oats","overall_confidence":"high","items":[$items],"totals":{"carbs_g":999}}"""
+
+        val ESTIMATE = """{"meal_summary":"Chicken Rice Bowl","overall_confidence":"medium","confidence_reason":"","items":[
+            {"name":"White Rice","portion_description":"1 cup cooked","estimated_grams":150,"preparation":"","calories_kcal":205.7,"carbs_g":44.6,"protein_g":4.2,"fat_g":0.4,"fiber_g":0.6,"sugar_g":0.1,"sodium_mg":2,"item_confidence":"high","assumptions":[]},
+            {"name":"Chicken Thigh","portion_description":"1 medium","estimated_grams":116,"preparation":"grilled","calories_kcal":210,"carbs_g":0.5,"protein_g":26,"fat_g":10.9,"fiber_g":0,"sugar_g":0,"item_confidence":"low","assumptions":[]}],
+            "totals":{"calories_kcal":999,"carbs_g":999,"protein_g":999,"fat_g":999},"clarifying_questions":[]}"""
+    }
+}

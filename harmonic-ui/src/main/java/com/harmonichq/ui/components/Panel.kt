@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -135,7 +136,7 @@ fun BoxScope.HarmonicPanel(
                             }
                         }
                         val from = Modifier.offset(x = if (onBack != null) (-20).dp else 0.dp)
-                        Text(title, style = HarmonicType.PanelTitle, modifier = from)
+                        Text(title, style = HarmonicType.PanelTitle, modifier = from, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (note != null) Text(note, style = HarmonicType.Secondary, modifier = from.padding(start = 10.dp))
                         if (warning != null) Text(
                             warning, style = HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber, textAlign = TextAlign.End),

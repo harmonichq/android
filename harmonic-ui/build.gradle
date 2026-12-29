@@ -66,6 +66,8 @@ dependencies {
     // Now reads glucose from harmonic-glucose and works through harmonic-bolus's requests and quotes.
     api project(path: ':harmonic-glucose')
     api project(path: ':harmonic-bolus')
+    // A meal he describes, and SparkyFitness's estimate of it (#410).
+    api project(path: ':harmonic-meals')
     // Compiled against the Compose the phone app runs (compose_bom in the root build.gradle).
     implementation platform(compose_bom)
     implementation 'androidx.activity:activity-compose:1.10.1'

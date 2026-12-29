@@ -12,3 +12,4 @@
 - tuning-by-time · shipped 2026-12-23 · #283 · docs/design/tuning-by-time.md · pictures not in the repository, they show real data
 - pattern-details · shipped 2026-12-25 · #367 · docs/design/pattern-details.md · mockups/patterns/1-insights.png to 7-missed-meal.png, b1-insights-rows.png
 - missed-basal · locked 2026-12-26, built · #378 · docs/design/missed-basal.md · mockups/now/tu1-missed-basal.png
+- describe-meal · built 2026-12-29 without a lock, as Connor asked · #410 · docs/design/describe-meal.md · mockups/now/ml1-directions.png (A), ml2-flow-*.png, ml3-*.png, ml4-settings.png
