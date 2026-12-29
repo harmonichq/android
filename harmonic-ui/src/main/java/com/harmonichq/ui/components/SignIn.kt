@@ -39,7 +39,8 @@ import com.harmonichq.ui.theme.HarmonicType
  * the service refused the last sign-in, its amber [refused] words sit over the boxes, the name is
  * kept, and the password is emptied and its box highlighted. [name] is what the name box starts
  * with. Sign in sends the trimmed name and the password, once both are filled and no sign-in is
- * under way.
+ * under way. Another service's form has its own [secretLabel], [action] and [nameKeyboard], and with
+ * [keepsSecret] a refusal leaves both boxes as they were.
  */
 @Composable
 fun SignInForm(
@@ -48,6 +49,10 @@ fun SignInForm(
     refused: String?,
     signingIn: Boolean,
     onSignIn: (name: String, password: String) -> Unit,
+    secretLabel: String = "Password",
+    action: String = "Sign in",
+    nameKeyboard: KeyboardType = KeyboardType.Email,
+    keepsSecret: Boolean = false,
 ) {
     val stopped = refused != null
     // Neither is saved into the activity's state: what he types lives only as long as this page.
@@ -59,7 +64,7 @@ fun SignInForm(
     var sent by remember { mutableStateOf(false) }
     LaunchedEffect(stopped, signingIn, sent) {
         if (signingIn) return@LaunchedEffect
-        if (stopped) {
+        if (stopped && !keepsSecret) {
             password = ""
             runCatching { passwordFocus.requestFocus() }
         }
@@ -72,9 +77,9 @@ fun SignInForm(
         }
     }
     if (refused != null) AmberWords(refused)
-    Field(nameLabel, typedName, onChange = { typedName = it }, keyboard = KeyboardOptions(keyboardType = KeyboardType.Email, autoCorrectEnabled = false, imeAction = ImeAction.Next))
+    Field(nameLabel, typedName, onChange = { typedName = it }, keyboard = KeyboardOptions(keyboardType = nameKeyboard, autoCorrectEnabled = false, imeAction = ImeAction.Next))
     Field(
-        "Password",
+        secretLabel,
         password,
         onChange = { password = it },
         keyboard = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false, imeAction = ImeAction.Done),
@@ -83,7 +88,7 @@ fun SignInForm(
         highlight = stopped && password.isEmpty(),
         modifier = Modifier.focusRequester(passwordFocus),
     )
-    HarmonicButton("Sign in", onClick = signIn, enabled = !signingIn, modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 20.dp))
+    HarmonicButton(action, onClick = signIn, enabled = !signingIn, modifier = Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 20.dp))
 }
 
 /** Amber words at the top of a page, saying what stopped: a refused sign-in, or a failed upload. */

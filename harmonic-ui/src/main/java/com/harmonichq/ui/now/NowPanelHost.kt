@@ -115,20 +115,22 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
         title = when (shown) {
             Step.Enter, Step.Compare, Step.Recap -> kind.word
             Step.Log -> "Log carbs"
+            Step.Meal -> panels.meal.title
             else -> null
         },
         onClose = panels::close,
-        onBack = if (shown == Step.Recap || shown == Step.Compare) panels::back else null,
+        onBack = if (shown == Step.Recap || shown == Step.Compare || shown == Step.Meal && !panels.meal.saving) panels::back else null,
         onScrim = { if (panels.step === Step.Queue) panels.close() },
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
         warning = round?.warning?.takeIf { !round.running && (shown == Step.Enter || shown == Step.Compare) },
-        note = ENDS_ROUND.takeIf { round != null && if (shown == Step.Log || kind == Kind.PreBolus) round.running else round.bolusEnds },
+        note = ENDS_ROUND.takeIf { round != null && shown != Step.Meal && if (shown == Step.Log || kind == Kind.PreBolus) round.running else round.bolusEnds },
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)
             Step.Compare -> Compare(panels)
             Step.Recap -> Recap(panels)
             Step.Log -> LogCarbs(panels)
+            Step.Meal -> MealPanel(panels)
             Step.Queue -> Queue(panels, link, onForecast)
             is Step.Working -> Working(s)
             is Step.Answered -> Answered(s, panels)
@@ -159,7 +161,7 @@ private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
 }
 
 /**
- * Bolus, first step: the Pre-bolus switch, unless one is pending; Carbs, or for a pre-bolus Target,
+ * Bolus, first step: the Pre-bolus switch, unless one is pending; Carbs, with Describe meal under it (#410), or for a pre-bolus Target,
  * and Blood sugar, a line each; the Correction switch, but not for a pre-bolus (#165); then Next.
  */
 @Composable
@@ -181,7 +183,10 @@ private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
     }
     // Target takes the place of Carbs, and Blood sugar stays where it is.
     if (pre) EntryRow("Target", panels.target, { panels.target = it }, null, Modifier.focusRequester(focus))
-    else EntryRow("Carbs", panels.carbs, { panels.carbs = it }, "g", Modifier.focusRequester(focus))
+    else {
+        EntryRow("Carbs", panels.carbs, { panels.carbs = it }, "g", Modifier.focusRequester(focus), under = panels.meal.behind(panels.carbs)?.name)
+        DescribeMeal(panels)
+    }
     EntryRow(
         "Blood sugar", panels.bloodSugar, panels::typeBloodSugar, null,
         empty = if (reading.bloodSugar == null) "No reading" else null,
@@ -511,7 +516,7 @@ private fun ColumnScope.Recap(panels: NowPanels) {
     Spacer(Modifier.height(16.dp))
 }
 
-/** Log carbs: the carbs, and Log. */
+/** Log carbs: the carbs, and Log; then the saved meal they come from, and Describe meal (#410). */
 @Composable
 private fun ColumnScope.LogCarbs(panels: NowPanels) {
     val focus = remember { FocusRequester() }
@@ -523,6 +528,8 @@ private fun ColumnScope.LogCarbs(panels: NowPanels) {
             modifier = Modifier.weight(1f - AMOUNT),
         )
     }
+    panels.meal.behind(panels.grams)?.let { OneLine(it.name, Under, Modifier.padding(top = 8.dp)) }
+    DescribeMeal(panels)
 }
 
 /** While the pump is asked: a turning ring around the drop or the carbs, the amount, and the word. */
@@ -655,24 +662,31 @@ private fun Line(name: String, how: String?, amount: String, quiet: Boolean = fa
 /** A number he types, and its unit's size beside it. */
 private val Typed = HarmonicType.Body.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
 
+/** What stands under a line's name, or under its field. */
+private val Under = HarmonicType.Secondary.copy(fontSize = 14.sp)
+
 /** How much of its row an [AmountField] takes beside its button. */
 internal const val AMOUNT = 0.7f
 
 /**
- * One number of the first step: its name, with an old reading's [age] under it, and the number in a
+ * One number of the first step: its name, with an old reading's [age] in amber or [under] in grey under it, and the number in a
  * field at the right. All of the line takes the tap. When it is [empty], [empty]'s words stand in the
  * number's place, in amber, until he types.
  */
 @Composable
-private fun EntryRow(name: String, value: String, onValue: (String) -> Unit, unit: String?, modifier: Modifier = Modifier, empty: String? = null, age: String? = null) {
-    NumberField(value, onValue, HarmonicColors.Primary, modifier.padding(top = 4.dp).fillMaxWidth()) { focused, field ->
+internal fun EntryRow(
+    name: String, value: String, onValue: (String) -> Unit, unit: String?, modifier: Modifier = Modifier,
+    empty: String? = null, age: String? = null, under: String? = null, digits: Int = 3, accent: Color = HarmonicColors.Primary,
+) {
+    NumberField(value, onValue, accent, modifier.padding(top = 4.dp).fillMaxWidth(), digits = digits) { focused, field ->
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 OneLine(name, HarmonicType.Body)
-                if (age != null) OneLine(age, HarmonicType.Secondary.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = HarmonicColors.Amber))
+                if (age != null) OneLine(age, Under.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber))
+                if (under != null) OneLine(under, Under)
             }
             Row(
-                Modifier.fieldEdge(focused, HarmonicColors.Primary, 12.dp).widthIn(min = 92.dp).heightIn(min = 42.dp).padding(horizontal = 14.dp, vertical = 4.dp),
+                Modifier.fieldEdge(focused, accent, 12.dp).widthIn(min = 92.dp).heightIn(min = 42.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
             ) {
                 val none = empty.takeIf { value.isEmpty() && !focused }
@@ -722,11 +736,11 @@ private fun Modifier.fieldEdge(focused: Boolean, accent: Color, corner: Dp) = Ro
 }
 
 /**
- * A field for a whole number, or with [insulin] for units in hundredths of a unit on the decimal
+ * A field for a whole number of up to [digits] digits, or with [insulin] for units in hundredths of a unit on the decimal
  * keyboard. [look] draws everything around the number, and is told whether it has focus.
  */
 @Composable
-private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, insulin: Boolean = false, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
+private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, insulin: Boolean = false, digits: Int = 3, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     // A value filled in for him (a reading, the pre-bolus target) puts the caret after it, as in the design.
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -734,7 +748,7 @@ private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color,
     BasicTextField(
         value = field,
         onValueChange = { t ->
-            val v = if (insulin) hundredths(t.text) else t.text.filter(Char::isDigit).take(3)
+            val v = if (insulin) hundredths(t.text) else t.text.filter(Char::isDigit).take(digits)
             // A tap on the name, left of the number, would put the caret before it, and what he types with it.
             val before = t.text == field.text && t.selection == TextRange.Zero
             field = if (v == t.text && !before) t else TextFieldValue(v, TextRange(v.length))

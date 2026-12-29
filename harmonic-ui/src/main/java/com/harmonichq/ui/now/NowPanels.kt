@@ -12,6 +12,7 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.WaitingPreBolus
 import com.harmonichq.bolus.Quote
+import com.harmonichq.ui.meals.MealLink
 import com.harmonichq.ui.pump.PumpLink
 import com.harmonichq.ui.tuning.RoundOnNow
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,8 @@ internal sealed interface Step {
     /** Bolus, third step: the recap, the dose, and Deliver. */
     data object Recap : Step
     data object Log : Step
+    /** Describe meal, from Bolus' first step or Log carbs (#410): [NowPanels.meal] has what it shows. */
+    data object Meal : Step
     /** Everything asked of him and under way, in full (#245). */
     data object Queue : Step
     /** A request is with the pump. [amount] is "6.70 U" or "20 g". */
@@ -68,6 +71,7 @@ internal class NowPanels(
     private val link: NowLink,
     private val pump: PumpLink,
     val rounds: List<RoundOnNow>,
+    private val meals: MealLink,
     private val scope: CoroutineScope,
 ) {
     var step by mutableStateOf<Step?>(null)
@@ -138,6 +142,12 @@ internal class NowPanels(
         private set
     var grams by mutableStateOf("")
 
+    /** Describe meal (#410). */
+    val meal = MealEntry(meals, scope) { link.state.nowMs }
+    /** Describe meal was opened from Log carbs, so its carbs go there and not to Bolus. */
+    var mealIsLogged by mutableStateOf(false)
+        private set
+
     /** What he tapped into the slot's full place on Now, and all there was then; null while it goes by urgency. */
     private var swap by mutableStateOf<Pair<KClass<out Part>, List<KClass<out Part>>>?>(null)
 
@@ -167,6 +177,7 @@ internal class NowPanels(
         preBolusOn = false
         correctionOn = true
         finishing = link.state.preBolus
+        meal.clear()
         show(Step.Enter)
     }
 
@@ -296,8 +307,36 @@ internal class NowPanels(
 
     private fun openLog(filled: String) {
         grams = filled
+        meal.clear()
         show(Step.Log)
     }
+
+    /** Carbs in the panel Describe meal was opened from. */
+    private val mealCarbs get() = if (mealIsLogged) grams else carbs
+    /** Whether the meal's carbs go on top of a saved meal's, which stand in Carbs as they were put there. */
+    val mealAdds get() = meal.behind(mealCarbs) != null
+    /** Whether Carbs can hold the meal's. */
+    val mealFits get() = meal.total(mealCarbs) != null
+
+    fun describeMeal() {
+        // A second tap, or one while the panel slides away.
+        if (step !== Step.Enter && step !== Step.Log) return
+        mealIsLogged = step === Step.Log
+        meal.open(mealCarbs)
+        show(Step.Meal)
+    }
+
+    /** He approved the meal's figures: SparkyFitness saves it, and once it has, its carbs are in Carbs and the panel it came from is back. */
+    fun approveMeal() {
+        // Not while the panel slides away.
+        if (step !== Step.Meal) return
+        meal.save(mealCarbs, here = { step === Step.Meal }) { total ->
+            if (mealIsLogged) grams = "$total" else carbs = "$total"
+            leaveMeal()
+        }
+    }
+
+    private fun leaveMeal() = show(if (mealIsLogged) Step.Log else Step.Enter)
 
     fun typeBloodSugar(text: String) {
         typed = text
@@ -382,8 +421,12 @@ internal class NowPanels(
         }
     }
 
-    /** Back: from the recap to the compare step, from the compare step to the first. */
-    fun back() = if (step === Step.Recap) compare() else show(Step.Enter)
+    /** Back: from the recap to the compare step, from the compare step to the first; from Describe meal's first step to the panel it came from. */
+    fun back() = when (step) {
+        Step.Recap -> compare()
+        Step.Meal -> if (!meal.back()) leaveMeal() else Unit
+        else -> show(Step.Enter)
+    }
 
     fun deliver() {
         if (step !== Step.Recap || outdated()) return
@@ -519,9 +562,9 @@ internal class NowPanels(
 
         private var instance: NowPanels? = null
 
-        /** The process's panels for [link], [pump] and [rounds]: an activity made again gets the same ones. Main thread only. */
-        fun of(link: NowLink, pump: PumpLink, rounds: List<RoundOnNow>): NowPanels =
-            instance?.takeIf { it.link === link && it.pump === pump && it.rounds == rounds }
-                ?: NowPanels(link, pump, rounds, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { instance = it }
+        /** The process's panels for [link], [pump], [rounds] and [meals]: an activity made again gets the same ones. Main thread only. */
+        fun of(link: NowLink, pump: PumpLink, rounds: List<RoundOnNow>, meals: MealLink = MealLink.None): NowPanels =
+            instance?.takeIf { it.link === link && it.pump === pump && it.rounds == rounds && it.meals === meals }
+                ?: NowPanels(link, pump, rounds, meals, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { instance = it }
     }
 }

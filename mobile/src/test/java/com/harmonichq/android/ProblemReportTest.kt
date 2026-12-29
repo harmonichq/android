@@ -32,16 +32,19 @@ class ProblemReportTest {
 
     /** No Tandem Source sign-in, unless a test keeps one. */
     private lateinit var tandemSource: TandemSourceLogin
+    /** No SparkyFitness server, unless a test keeps one. */
+    private lateinit var sparkyFitness: SparkyFitnessLogin
 
     @Before
     fun noTandemSource() {
         tandemSource = TandemSourceLogin(dir.root) { error("no key needed") }
+        sparkyFitness = SparkyFitnessLogin(dir.root) { error("no key needed") }
     }
 
     private fun log(name: String, vararg lines: String) = File(context.filesDir, name).writeText(lines.joinToString("\n"))
 
     private fun report(): String {
-        val zip = ZipFile(problemReport(context, tandemSource))
+        val zip = ZipFile(problemReport(context, tandemSource, sparkyFitness))
         return zip.entries().toList().joinToString("\n") { zip.getInputStream(it).bufferedReader().readText() }
     }
 
@@ -51,8 +54,10 @@ class ProblemReportTest {
         PumpState.setJpakeDerivedSecret(context, "0f0e0d0c0b0a")
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         tandemSource = TandemSourceLogin(dir.root) { key }.apply { save("someone@example.invalid", "made-up-password") }
+        sparkyFitness = SparkyFitnessLogin(dir.root) { key }.apply { save(SparkyFitnessLogin.Login("https://food.example.invalid:8443/sparky", "madeupSparkyKey")) }
         log(
             "debugLog-MUA.txt",
+            "12:00:01 I no answer from food.example.invalid with madeupSparkyKey",
             "12:00:01 I mobile sendMessage: /to-server/set-pairing-code 417256",
             "12:00:02 W invalid-pairing-code with code: 417256",
             "12:00:03 I enterPairingCode: 417256 SHORT_6CHAR",
@@ -64,7 +69,7 @@ class ProblemReportTest {
 
         val text = report()
 
-        listOf("417256", "a1b2c3d4e5f6g7h8", "0f0e0d0c0b0a", "someone@example.invalid", "made-up-password", "madeuptoken123")
+        listOf("417256", "a1b2c3d4e5f6g7h8", "0f0e0d0c0b0a", "someone@example.invalid", "made-up-password", "madeuptoken123", "food.example.invalid", "madeupSparkyKey")
             .forEach { assertFalse("$it is in the report", it in text) }
         assertTrue("12:00:06 I pump connected" in text)
         assertTrue("12:00:08 I cgm reading" in text)

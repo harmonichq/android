@@ -1,0 +1,214 @@
+package com.harmonichq.ui.now
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Macros
+import com.harmonichq.meals.Meal
+import com.harmonichq.meals.MealException
+import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.SparkyFitness
+import com.harmonichq.ui.meals.MealAccount
+import com.harmonichq.ui.meals.MealLink
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/**
+ * Describe meal, inside Bolus and Log carbs (#410): his words, SparkyFitness's estimate of them, and his approval of its
+ * figures. The order is fixed: the estimate gives no carbs to anyone; [save] saves the meal in SparkyFitness, and only
+ * once it is saved are its carbs handed on, to the panel's Carbs. It has no way to the pump.
+ */
+@Stable
+internal class MealEntry(private val link: MealLink, private val scope: CoroutineScope, private val nowMs: () -> Long) {
+    /** What it shows: his words, the estimate, or one ingredient's figures. */
+    sealed interface Stage {
+        data object Words : Stage
+        data object Approve : Stage
+        data class Fix(val index: Int) : Stage
+    }
+
+    /**
+     * A save of [meal] as eaten at [at], approved with [carbs] in Carbs. Once it has [failed] nobody knows whether it was saved, until SparkyFitness is asked and has it: [saved].
+     * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through and never put in Carbs.
+     */
+    data class Attempt(val at: Long, val carbs: String, val failed: MealFailure? = null, val saved: Boolean = false, val left: Boolean = false)
+
+    /** The saved meals whose carbs, [grams] in all, were put in Carbs. */
+    data class Used(val name: String, val grams: Int)
+
+    var stage by mutableStateOf<Stage>(Stage.Words)
+        private set
+    var words by mutableStateOf("")
+        private set
+    var meal by mutableStateOf<Meal?>(null)
+        private set
+    /** SparkyFitness is estimating or saving. */
+    var busy by mutableStateOf(false)
+        private set
+    /** Why there is no estimate. */
+    var failure by mutableStateOf<MealFailure?>(null)
+        private set
+    private var used by mutableStateOf<Used?>(null)
+
+    /** The words [meal] was estimated from. */
+    private var estimated = ""
+    /** The save of [meal], once tried. A try again is for the same meal at the same time, so its figures stay as they were, and the meal stays at hand until SparkyFitness has said whether it has it. */
+    var attempt by mutableStateOf<Attempt?>(null)
+        private set
+    /** Counts what was asked and what was left, so that an answer to something left is never used. */
+    private var asking = 0
+
+    /** Whether SparkyFitness is set up. */
+    val offered get() = link.account is MealAccount.Connected
+    val saving get() = busy && stage == Stage.Approve
+    val fixable get() = !busy && attempt == null
+
+    /** The saved meals behind [carbs], as Carbs has them now: none once he has typed another number. */
+    fun behind(carbs: String) = used?.takeIf { it.grams.toString() == carbs }
+
+    /** What Carbs would hold after [meal], or null when that is more than it takes. */
+    fun total(carbs: String): Int? = meal?.let { it.total.carbs + (behind(carbs)?.grams ?: 0) }?.takeIf { it <= MAX_GRAMS }
+
+    /** The panel opens afresh, but for a meal whose save was tried: that one is shown until he taps Done or describes another. */
+    fun clear() {
+        if (!saving) leave()
+        used = null
+        val a = attempt
+        if (a != null) {
+            attempt = a.copy(left = true)
+            stage = Stage.Approve
+        } else {
+            words = ""
+            reset()
+        }
+    }
+
+    /** Describe meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
+    fun open(carbs: String) {
+        attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
+    }
+
+    /** Done on a meal [Attempt.left] that is saved. Words he typed after it are for another meal, and stay. */
+    fun seen() {
+        if (words.trim() == estimated) words = ""
+        reset()
+    }
+
+    /** Forgets the meal at hand; the one [used] stays. */
+    private fun reset() {
+        stage = Stage.Words
+        meal = null
+        failure = null
+        attempt = null
+    }
+
+    fun type(text: String) {
+        words = text.take(SparkyFitness.MAX_DESCRIPTION)
+        failure = null
+    }
+
+    /** Estimate: asks SparkyFitness, which costs him a call of its model. The same words again bring back the estimate he left. When the meal before may be saved, SparkyFitness is asked first, and one it has is shown for him to use. */
+    fun estimate() {
+        val asked = words.trim()
+        if (busy || asked.isEmpty()) return
+        failure = null
+        if (meal != null && asked == estimated) {
+            stage = Stage.Approve
+            return
+        }
+        val before = attempt?.takeIf { it.failed != null }
+        val n = ++asking
+        busy = true
+        scope.launch {
+            var found: Meal? = null
+            val why = failing { if (before == null || !link.saved(meal!!, before.at)) found = link.estimate(asked) }
+            if (n != asking) return@launch
+            busy = false
+            if (why != null) {
+                failure = why
+                return@launch
+            }
+            if (found == null) attempt = before!!.copy(failed = null, saved = true)
+            else {
+                meal = found
+                estimated = asked
+                attempt = null
+            }
+            stage = Stage.Approve
+        }
+    }
+
+    fun fix(index: Int) {
+        if (fixable) stage = Stage.Fix(index)
+    }
+
+    /** Done on an ingredient's figures. */
+    fun fixed(index: Int, macros: Macros) = change(index) { list -> list.mapIndexed { i, it -> if (i == index) it.with(macros) else it } }
+
+    fun remove(index: Int) = change(index) { list -> list.filterIndexed { i, _ -> i != index } }
+
+    private fun change(index: Int, of: (List<Ingredient>) -> List<Ingredient>) {
+        // A second tap would otherwise change the next ingredient.
+        if (stage != Stage.Fix(index)) return
+        meal = meal?.let { it.copy(ingredients = of(it.ingredients)) }
+        stage = Stage.Approve
+    }
+
+    /**
+     * He approved the figures: the meal is saved in SparkyFitness, and once it is, [use] gets what Carbs, now [carbs], is to hold.
+     * Not when he has left the meal by then, which [here] tells, or opened the panel afresh.
+     */
+    fun save(carbs: String, here: () -> Boolean, use: (Int) -> Unit) {
+        val m = meal ?: return
+        val grams = total(carbs) ?: return
+        if (busy) return
+        val name = listOfNotNull(behind(carbs)?.name, m.name).joinToString(", ")
+        val done = {
+            used = Used(name, grams)
+            seen()
+            use(grams)
+        }
+        val before = attempt
+        if (before?.saved == true) return done()
+        val at = before?.at ?: nowMs()
+        attempt = before?.copy(failed = null) ?: Attempt(at, carbs)
+        busy = true
+        scope.launch {
+            val why = failing { if (before == null || !link.saved(m, at)) link.save(m, at) }
+            busy = false
+            val a = attempt
+            if (why == null && a?.left == false && here()) done()
+            else attempt = a?.copy(failed = why, saved = why == null)
+        }
+    }
+
+    /** One step back; false from the first, which leaves for the panel it came from. A save is not gone back on. */
+    fun back(): Boolean {
+        if (saving) return true
+        val first = stage == Stage.Words
+        leave()
+        failure = null
+        stage = if (stage is Stage.Fix) Stage.Approve else Stage.Words
+        return !first
+    }
+
+    /** What SparkyFitness still answers is not used. */
+    private fun leave() {
+        asking++
+        busy = false
+    }
+
+    private suspend fun failing(request: suspend () -> Unit): MealFailure? = try {
+        request()
+        null
+    } catch (e: MealException) {
+        e.failure
+    }
+
+    companion object {
+        /** Carbs takes three digits. */
+        const val MAX_GRAMS = 999
+    }
+}

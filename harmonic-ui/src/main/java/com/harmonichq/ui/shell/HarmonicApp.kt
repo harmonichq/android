@@ -99,6 +99,9 @@ import com.harmonichq.ui.settings.SuggestionsPage
 import com.harmonichq.ui.settings.MutePage
 import com.harmonichq.ui.settings.SuggestionsLink
 import com.harmonichq.ui.settings.SettingsStatus
+import com.harmonichq.ui.meals.MealLink
+import com.harmonichq.ui.meals.SparkyFitnessPage
+import com.harmonichq.ui.meals.settingsState
 import com.harmonichq.ui.tandemsource.TandemSourceLink
 import com.harmonichq.ui.tandemsource.TandemSourcePage
 import com.harmonichq.ui.tandemsource.settingsState as tandemSourceState
@@ -140,6 +143,7 @@ private const val ALL = "all"
 private const val EVENT_DAY = "insights-day"
 private const val EVENT_CHART = "insights-day-chart"
 private const val TANDEM_SOURCE = "tandem-source"
+private const val SPARKY_FITNESS = "sparky-fitness"
 private const val SUGGESTIONS = "suggestions"
 private const val MUTE = "suggestions-mute"
 private const val FORECAST = "forecast"
@@ -187,7 +191,7 @@ private const val FORECAST = "forecast"
  * Settings reads [settings] when it opens and each time the app comes back to it. Its Dexcom Share
  * row, first and shown with [dexcom], reads Share's newest reading's age or the account's state and
  * opens the Dexcom Share page. Its Tandem Source
- * row follows [tandemSource] the same way, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
+ * row follows [tandemSource] the same way, its SparkyFitness row [meals], which Bolus and Log carbs describe a meal through, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
  * [onProblemReport]. [onTab] hears which tab is on screen (the Day chart counts as Day; a page of
  * no tab, such as Settings, is null).
  *
@@ -208,6 +212,7 @@ fun HarmonicApp(
     dexcom: DexcomLink? = null,
     glucose: GlucoseLink = GlucoseLink.None,
     tandemSource: TandemSourceLink? = null,
+    meals: MealLink? = null,
     suggestions: SuggestionsLink? = null,
     preBolusTarget: PreBolusTargetLink? = null,
     rounds: RoundLink = RoundLink.None,
@@ -257,7 +262,7 @@ fun HarmonicApp(
         // Kept while the app runs, also once Back has left Insights.
         var insightsTab by rememberSaveable { mutableStateOf(InsightsTab.Patterns) }
         var startedInTuning by rememberSaveable { mutableStateOf(false) }
-        val panels = remember(now, pump, roundPanels, overnightPanels, carbRatioPanels, correctionPanels) { NowPanels.of(now, pump, listOf(roundPanels, overnightPanels, carbRatioPanels, correctionPanels)) }
+        val panels = remember(now, pump, roundPanels, overnightPanels, carbRatioPanels, correctionPanels, meals) { NowPanels.of(now, pump, listOf(roundPanels, overnightPanels, carbRatioPanels, correctionPanels), meals ?: MealLink.None) }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
                 if (tab != null && wide) NavRail(selected = tab, badges = shown, onSelect = onSelect)
@@ -338,6 +343,8 @@ fun HarmonicApp(
                                     onDexcomShare = { navController.navigate(DEXCOM) },
                                     tandemSource = tandemSource?.account?.tandemSourceState(Instant.ofEpochMilli(now.state.nowMs)),
                                     onTandemSource = { navController.navigate(TANDEM_SOURCE) },
+                                    sparkyFitness = meals?.account?.settingsState,
+                                    onSparkyFitness = { navController.navigate(SPARKY_FITNESS) },
                                     suggestions = suggestions?.settings,
                                     onSuggestions = { navController.navigate(SUGGESTIONS) },
                                     preBolusTarget = preBolusTarget,
@@ -371,6 +378,7 @@ fun HarmonicApp(
                                     TandemSourcePage(tandemSource, Instant.ofEpochMilli(now.state.nowMs), onBack = { navController.popBackStack() })
                                 }
                             }
+                            if (meals != null) page(SPARKY_FITNESS) { SparkyFitnessPage(meals, onBack = { navController.popBackStack() }) }
                             if (suggestions != null) {
                                 page(SUGGESTIONS) {
                                     SuggestionsPage(suggestions, onMute = { navController.navigate(MUTE) }, onBack = { navController.popBackStack() })
