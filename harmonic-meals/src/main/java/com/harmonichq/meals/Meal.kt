@@ -3,6 +3,7 @@ package com.harmonichq.meals
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
+import java.time.LocalTime
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -55,6 +56,9 @@ data class Ingredient(
         return Ingredient(name, portion, amount, typed, others = others, unit = unit, exact = kept)
     }
 
+    /** Under the [name] he gave it. SparkyFitness logs a food of its own by that food's name, so this is no longer one. */
+    fun named(name: String) = if (name == this.name) this else copy(name = name, known = null)
+
     /** [amount] of the same food instead: every figure goes with it. */
     fun scaled(amount: Double): Ingredient {
         val by = amount / this.amount
@@ -81,8 +85,26 @@ data class Meal(val name: String, val ingredients: List<Ingredient>, val words: 
     val total: Macros get() = ingredients.fold(Macros.ZERO) { sum, i -> sum + i.macros }
 }
 
-/** [meal] as his diary has it on [day]. [type] is its meal there, such as "lunch", and [id] SparkyFitness's own. */
-data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String)
+/** [meal] as his diary has it on [day], at [time] if it says. [type] is its meal there, such as "lunch", and [id] SparkyFitness's own. */
+data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String, val time: LocalTime? = null)
+
+/** The meals of a day in his diary: [type] is SparkyFitness's name for one, and its own name here the one he reads. */
+enum class Mealtime(val type: String) {
+    Breakfast("breakfast"),
+    Lunch("lunch"),
+    Dinner("dinner"),
+    Snack("snacks");
+
+    companion object {
+        /** The one a time of day falls in. */
+        fun at(time: LocalTime) = when (time.hour) {
+            in 4..10 -> Breakfast
+            in 11..15 -> Lunch
+            in 16..21 -> Dinner
+            else -> Snack
+        }
+    }
+}
 
 /** [meals] he has eaten, the last first, and the [failure] that kept some from being read. */
 data class Past(val meals: List<PastMeal>, val failure: MealFailure? = null)

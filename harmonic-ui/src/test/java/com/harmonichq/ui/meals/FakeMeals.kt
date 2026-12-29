@@ -8,10 +8,12 @@ import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
 import kotlinx.coroutines.CompletableDeferred
 import java.time.LocalDate
+import java.time.LocalTime
 
 /** A made-up SparkyFitness server. */
 class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")) : MealLink {
@@ -20,11 +22,14 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     val asked = mutableListOf<String>()
     /** The meals it was told to save, and those it has. */
     val saved = mutableListOf<Pair<Meal, Long>>()
+    val mealtimes = mutableListOf<Mealtime>()
     val diary = mutableListOf<Pair<Meal, Long>>()
     /** It keeps the meal and its answer is lost: [failure] comes after. */
     var keepsAnyway = false
     val connects = mutableListOf<Pair<String, String>>()
+    /** Its estimate of any words, but for those in [estimates]. */
     var meal = BOWL
+    val estimates = mutableMapOf<String, Meal>()
     /** What he has eaten before, and his foods. */
     var past = emptyList<PastMeal>()
     var foods = emptyList<Meal>()
@@ -48,7 +53,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     override suspend fun estimate(words: String): Meal {
         asked += words
         answer()
-        return meal
+        return estimates[words] ?: meal
     }
 
     override suspend fun past(nowMs: Long, kept: List<PastMeal>): Past {
@@ -68,8 +73,9 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         return meal to atMs in diary
     }
 
-    override suspend fun save(meal: Meal, atMs: Long) {
+    override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) {
         saved += meal to atMs
+        mealtimes += mealtime
         if (keepsAnyway) diary += meal to atMs
         answer()
         if (!keepsAnyway) diary += meal to atMs
@@ -94,18 +100,20 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         ))
         /** Everyday meals, the last eaten first; the fake phone's day is [today]. */
         fun eaten(today: LocalDate) = listOf(
-            PastMeal("p1", LATTE, today.minusDays(1), "breakfast"),
-            PastMeal("p2", BOWL, today.minusDays(1), "lunch"),
-            PastMeal("p3", LATTE, today.minusDays(2), "breakfast"),
-            PastMeal("p4", Meal("Turkey Sandwich", listOf(food("Turkey sandwich", "180 g", 390, 41, 26, 13))), today.minusDays(3), "lunch"),
-            PastMeal("p5", Meal("Oatmeal with Banana", listOf(food("Oatmeal", "240 g", 158, 27, 6, 3), food("Banana", "118 g", 105, 27, 1, 0))), today.minusDays(4), "breakfast"),
-            PastMeal("p6", Meal("Spaghetti Bolognese", listOf(food("Spaghetti bolognese", "400 g", 560, 72, 28, 17))), today.minusDays(9), "dinner"),
+            PastMeal("p1", LATTE, today.minusDays(1), "breakfast", LocalTime.of(8, 5)),
+            PastMeal("p2", BOWL, today.minusDays(1), "lunch", LocalTime.of(12, 40)),
+            PastMeal("p3", LATTE, today.minusDays(2), "breakfast", LocalTime.of(7, 50)),
+            PastMeal("p4", Meal("Turkey Sandwich", listOf(food("Turkey sandwich", "180 g", 390, 41, 26, 13))), today.minusDays(3), "lunch", LocalTime.of(12, 15)),
+            PastMeal("p5", Meal("Oatmeal with Banana", listOf(food("Oatmeal", "240 g", 158, 27, 6, 3), food("Banana", "118 g", 105, 27, 1, 0))), today.minusDays(4), "breakfast", LocalTime.of(8, 20)),
+            PastMeal("p6", Meal("Spaghetti Bolognese", listOf(food("Spaghetti bolognese", "400 g", 560, 72, 28, 17))), today.minusDays(9), "dinner", LocalTime.of(19, 10)),
         )
         /** The model named it otherwise than he did. */
         val LATTE = Meal("Milk Coffee", listOf(
             Ingredient("Whole milk", "240 g", 240.0, Macros(146, 12, 8, 8)), Ingredient("Espresso", "60 g", 60.0, Macros(5, 1, 0, 0)),
         ), words = "iced latte")
         val OAT_MILK = Meal("Oat Milk", listOf(food("Oat Milk", "100 g", 48, 7, 1, 2)))
+        val BANANA = Meal("Banana", listOf(food("Banana", "1 medium", 105, 27, 1, 0)))
+        val EGGS = Meal("Scrambled Eggs", listOf(food("Scrambled eggs", "2 large", 180, 2, 12, 13)))
         val COOKIE = Meal("Chocolate Chip Cookie", listOf(food("Chocolate chip cookie", "1 large", 220, 28, 2, 11)))
     }
 }

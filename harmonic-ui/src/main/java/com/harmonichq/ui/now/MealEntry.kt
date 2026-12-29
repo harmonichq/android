@@ -1,7 +1,9 @@
 package com.harmonichq.ui.now
 
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Ingredient
@@ -9,6 +11,7 @@ import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.ui.meals.MealAccount
@@ -18,122 +21,169 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
+import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlin.math.abs
 
 /**
- * Describe meal, inside Bolus and Log carbs (#410): his words, SparkyFitness's estimate of them or a meal he has eaten before (#416),
- * and his approval of its figures. The order is fixed: neither gives carbs to anyone; [save] saves the meal in SparkyFitness, and only
- * once it is saved are its carbs handed on, to the panel's Carbs. It has no way to the pump.
+ * Meal (#419), opened from Bolus and Log carbs: the foods he puts together, each something he has eaten before, words SparkyFitness
+ * estimates or his own figures, and his approval of all of them. The order is fixed: no food gives carbs to anyone; [save] saves the
+ * meal in SparkyFitness, and only once it is saved are its carbs handed on, to the panel's Carbs. It has no way to the pump.
  */
 @Stable
 internal class MealEntry(private val link: MealLink, private val scope: CoroutineScope, private val zone: () -> ZoneId, private val nowMs: () -> Long) {
-    /** What it shows: his words, the estimate, or one ingredient's figures. */
+    /** What it shows: the meal, one row's figures, or an empty row for figures of his own. */
     sealed interface Stage {
-        data object Words : Stage
-        data object Approve : Stage
-        data class Fix(val index: Int) : Stage
+        data object Table : Stage
+        data class Fix(val id: Int) : Stage
+        data class New(val name: String) : Stage
     }
 
     /**
-     * A save of [meal] as eaten at [at], approved with [carbs] in Carbs. Once it has [failed] nobody knows whether it was saved, until SparkyFitness is asked and has it: [saved].
-     * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through and never put in Carbs.
+     * One food of the meal. With no [food] it has no figures: SparkyFitness is still estimating [words], or [failure] says why it did not.
+     * [from] is where the figures are from, and [part] the past meal it came with.
      */
-    data class Attempt(val at: Long, val carbs: String, val failed: MealFailure? = null, val saved: Boolean = false, val left: Boolean = false)
+    data class Row(val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: String = "", val part: Part? = null) {
+        val name get() = food?.name ?: words
+        val waiting get() = food == null && failure == null
+    }
+
+    /** A past meal among the rows: its [name] stands for its foods while all [size] of them do. */
+    class Part(val name: String, val size: Int)
+
+    /**
+     * The save of [meal] as his [mealtime], eaten at [at], approved with [carbs] in Carbs. Its figures stay as they were, and it stays at hand until
+     * SparkyFitness has said whether it has it. Once it has [failed] nobody knows. [saved]: it has, and the carbs were not put in Carbs, and never are.
+     * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through.
+     */
+    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val carbs: String, val failed: MealFailure? = null, val saved: Boolean = false, val left: Boolean = false)
+
+    /** What SparkyFitness is asked about [attempt]. */
+    enum class Asking { Saving, Looking }
 
     /** The saved meals whose carbs, [grams] in all, were put in Carbs. */
     data class Used(val name: String, val grams: Int)
 
-    /** A meal he can take with no estimate; [under] says when he ate it, or how much of the food it is. */
-    data class Offered(val meal: Meal, val under: String)
+    /** A meal he can add with no estimate; [under] says when he ate it, or how much of the food it is, and [from] the same on its rows. */
+    data class Offered(val meal: Meal, val under: String, val from: String)
 
-    var stage by mutableStateOf<Stage>(Stage.Words)
+    var stage by mutableStateOf<Stage>(Stage.Table)
+        private set
+    /** He is in the box: what he can add stands under it, and not the rows. */
+    var adding by mutableStateOf(false)
         private set
     var words by mutableStateOf("")
         private set
-    var meal by mutableStateOf<Meal?>(null)
+    var rows by mutableStateOf<List<Row>>(emptyList())
         private set
-    /** SparkyFitness is estimating, saving, or looking whether the meal before was saved. */
-    var busy by mutableStateOf(false)
+    var attempt by mutableStateOf<Attempt?>(null)
         private set
-    /** Why there is no estimate. */
-    var failure by mutableStateOf<MealFailure?>(null)
-        private set
-    /** [busy] with an estimate, not with a meal he picked. */
-    var estimating by mutableStateOf(false)
+    var asking by mutableStateOf<Asking?>(null)
         private set
     /** Why the meals he has eaten are not here. */
     var pastFailure by mutableStateOf<MealFailure?>(null)
         private set
+    /** His own name for the meal, and the mealtime he picked. */
+    private var called by mutableStateOf("")
+    private var picked by mutableStateOf<Mealtime?>(null)
+
     /** What he has eaten, as SparkyFitness last had it, and the foods its last search found. */
     private var past by mutableStateOf<List<PastMeal>>(emptyList())
     private var foods by mutableStateOf<List<Meal>>(emptyList())
     private var reading: Job? = null
+    /** When Meal was opened: the list goes by it, so that it does not move while he reads it. */
+    private var openedMs by mutableLongStateOf(0L)
     private var used by mutableStateOf<Used?>(null)
 
-    /** The words [meal] came from, and whether as their estimate. */
-    private var asked = ""
-    private var isEstimate = false
-    /** The estimate that [meal] took the place of, by its words: it is paid for. */
-    private var paid: Pair<String, Meal>? = null
-    /** The meal he picked last, which Try again picks again. */
-    private var picked by mutableStateOf<Offered?>(null)
-    /** The meal he picked that [meal] was, before he changed anything. */
-    private var source: Meal? = null
-    /** The save of [meal], once tried. A try again is for the same meal at the same time, so its figures stay as they were, and the meal stays at hand until SparkyFitness has said whether it has it. */
-    var attempt by mutableStateOf<Attempt?>(null)
-        private set
-    /** Counts what was asked and what was left, so that an answer to something left is never used. */
-    private var asking = 0
+    /** The estimates of this meal: those asked for and not yet answered, and those paid for, by their words. */
+    private class Estimates(val asked: MutableSet<String> = mutableSetOf(), val paid: MutableMap<String, Meal> = mutableMapOf())
+    private var estimates = Estimates()
+    private var lastId = 0
+    /** Counts the looks, so that the answer to one he left is not used. */
+    private var looks = 0
 
     /** Whether SparkyFitness is set up. */
     val offered get() = link.account is MealAccount.Connected
-    val saving get() = busy && stage == Stage.Approve
-    val fixable get() = !busy && attempt == null
+    val saving get() = asking == Asking.Saving
 
     /** The saved meals behind [carbs], as Carbs has them now: none once he has typed another number. */
     fun behind(carbs: String) = used?.takeIf { it.grams.toString() == carbs }
 
+    /** The name it is saved under: his own, or made from its foods. Null while a row has no figures and he gave none. */
+    val name: String? get() = attempt?.meal?.name ?: called.trim().ifEmpty { null } ?: made
+
+    private val made: String? get() {
+        if (rows.isEmpty() || rows.any { it.food == null }) return null
+        val whole = rows.mapNotNull { it.part }.distinct().filter { p -> rows.count { it.part === p } == p.size }
+        return rows.map { r -> r.part?.takeIf { it in whole }?.name ?: r.name }.distinctBy(String::lowercase)
+            // "Iced latte, banana", but not "iced latte, bBQ ribs".
+            .mapIndexed { i, n -> if (i > 0 && n.drop(1).none(Char::isUpperCase)) n.replaceFirstChar(Char::lowercase) else n }.joinToString(", ")
+    }
+
+    fun rename(name: String) {
+        if (attempt == null) called = name
+    }
+
+    /** The meal of the day it is saved as: his pick, else the clock's. */
+    val mealtime: Mealtime get() = attempt?.mealtime ?: picked ?: Mealtime.at(local(nowMs()).toLocalTime())
+
+    fun pick(mealtime: Mealtime) {
+        if (attempt == null) picked = mealtime
+    }
+
+    /** The meal as it stands, or null while there is none or a row has no figures: what he does not know is never 0 g. */
+    val meal: Meal? get() = attempt?.meal ?: name?.takeIf { rows.isNotEmpty() && rows.all { it.food != null } }?.let { n ->
+        Meal(n, rows.map { it.food!! }, rows.map { it.words }.filter(String::isNotBlank).distinct().joinToString(", ").take(SparkyFitness.MAX_DESCRIPTION))
+    }
+
     /** What Carbs would hold after [meal], or null when that is more than it takes. */
     fun total(carbs: String): Int? = meal?.let { it.total.carbs + (behind(carbs)?.grams ?: 0) }?.takeIf { it <= MAX_GRAMS }
 
+    /** Whether [save] has something to do with [carbs] in Carbs. One he [Attempt.left] puts nothing there. */
+    fun saves(carbs: String) = attempt?.left == true || total(carbs) != null && rows.size <= SparkyFitness.MAX_FOODS
+
     /**
-     * What he can take with no estimate: with no words, what he ate last; with words, the meals and foods that have them all,
-     * each in its name, its ingredients, the words he once described it with, or when he ate it ("lunch yesterday").
+     * What he can add with no estimate, one line for the same meal: first what he ate most often around this time of day, then the last eaten.
+     * With words, the meals and foods that have them all, each in its name, its ingredients, the words he once described it with, or when he
+     * ate it ("lunch yesterday"). With none, not a meal that is already in this one.
      */
-    val offers: List<Offered> get() {
+    val offers: List<Offered> by derivedStateOf {
         val typed = wordsOf(words)
-        val today = Instant.ofEpochMilli(nowMs()).atZone(zone()).toLocalDate()
-        val eaten = past.map { Offered(it.meal, under(it, today)) }
-            .filter { o -> has(typed, listOf(o.meal.name, o.under) + o.meal.ingredients.map { it.name }) }
-            // The same meal again is one line, the last.
+        val now = local(openedMs)
+        val often = past.filter { it.time?.let { t -> near(t, now.toLocalTime()) } == true }.groupingBy { key(it.meal) }.eachCount()
+        val here = rows.mapNotNull { it.part?.name }.toSet()
+        val eaten = past.map { offered(it, now.toLocalDate()) }
+            .filter { o -> if (typed.isEmpty()) o.meal.name !in here else has(typed, listOf(o.meal.name, o.under) + o.meal.ingredients.map { it.name }) }
             .distinctBy { key(it.meal) }
+            .sortedByDescending { often[key(it.meal)] ?: 0 }
         val names = eaten.map { it.meal.name.lowercase() }.toSet()
-        val others = if (typed.isEmpty()) emptyList() else foods.filter { it.name.lowercase() !in names && has(typed, listOf(it.name)) }.map { Offered(it, "Saved food · ${it.ingredients.first().portion}") }
-        return (eaten + others).take(MAX_OFFERS)
+        val others = if (typed.isEmpty()) emptyList() else foods.filter { it.name.lowercase() !in names && has(typed, listOf(it.name)) }.map { Offered(it, "$SAVED_FOOD · ${it.ingredients.first().portion}", SAVED_FOOD) }
+        eaten + others
     }
 
-    /** The panel opens afresh, but for a meal whose save was tried: that one is shown until he taps Done or describes another. */
+    /** The panel opens afresh, with no meal, but for one whose save was tried: that one is seen through first. */
     fun clear() {
-        if (!saving) leave()
         used = null
+        if (asking == Asking.Looking) stopLooking()
         val a = attempt
-        if (a != null) {
-            attempt = a.copy(left = true)
-            stage = Stage.Approve
-        } else {
-            words = ""
-            reset()
-        }
+        if (a != null) attempt = a.copy(left = true) else reset()
     }
 
-    /** Describe meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
+    /** Meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
     fun open(carbs: String) {
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
+        openedMs = nowMs()
         // A food may have changed since the last search.
         foods = emptyList()
+        read()
+    }
+
+    /** Reads what he has eaten. */
+    fun read() {
         if (reading?.isActive == true) return
         reading = scope.launch {
             var why: MealFailure? = null
@@ -141,24 +191,35 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         }
     }
 
-    /** Done on a meal [Attempt.left] that is saved. Words he typed after it are for another meal, and stay. */
+    /** Done on a meal that is saved: the next one starts. */
     fun seen() {
-        if (words.trim() == asked) words = ""
-        reset()
+        if (attempt?.saved == true) reset()
     }
 
     /** Forgets the meal at hand; the one [used] stays. */
     private fun reset() {
-        stage = Stage.Words
-        meal = null
-        failure = null
+        stage = Stage.Table
+        rows = emptyList()
+        called = ""
+        picked = null
         attempt = null
-        paid = null
+        // An answer still to come is for the meal that is gone.
+        estimates = Estimates()
+        leaveBox()
+    }
+
+    /** He is in the box. */
+    fun enterBox() {
+        if (attempt == null && stage == Stage.Table) adding = true
+    }
+
+    private fun leaveBox() {
+        adding = false
+        words = ""
     }
 
     fun type(text: String) {
         words = text.take(SparkyFitness.MAX_DESCRIPTION)
-        failure = null
     }
 
     /** Looks for his words among his foods, which costs no estimate. Without an answer there are only the meals he has eaten. */
@@ -168,129 +229,148 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         failing { link.foods(typed).let { if (typed == words.trim()) foods = it } }
     }
 
-    /** Whether [go] has something to do. */
-    val canGo get() = words.isNotBlank() || again != null
-    private val again get() = picked?.takeIf { failure != null }
-
-    /** The button under his words: Estimate, or the same again as what failed. */
-    fun go() = again.let { if (it != null) pick(it) else estimate() }
-
-    /** Estimate: asks SparkyFitness, which costs him a call of its model. The same words again bring back the estimate he left. */
-    private fun estimate() {
+    /** Add: his words are a row, which SparkyFitness estimates. That costs him a call of its model, but not for words of this meal already answered. */
+    fun add() {
         val typed = words.trim()
-        if (busy || typed.isEmpty()) return
-        if (meal != null && isEstimate && typed == asked) {
-            failure = null
-            stage = Stage.Approve
-            return
-        }
-        picked = null
-        show(estimate = true) { paid?.takeIf { it.first == typed }?.second ?: link.estimate(typed) }
+        if (!adding || typed.isEmpty()) return
+        rows = rows + Row(++lastId, typed)
+        leaveBox()
+        estimate(typed)
     }
 
-    /** He picked [offered]: its own figures are shown for him to approve, and nothing is estimated. */
-    fun pick(offered: Offered) {
-        if (busy) return
-        // The meal whose save was tried, again: it is that one he sees through, and not a second one for the diary.
-        if (attempt != null && key(offered.meal) in listOfNotNull(meal, source).map(::key)) {
-            failure = null
-            stage = Stage.Approve
-            return
-        }
-        picked = offered
-        show(estimate = false) { offered.meal }
+    /** The same words again, for a row that got no answer. */
+    fun retry(id: Int) {
+        val row = rows.find { it.id == id && it.failure != null } ?: return
+        rows = rows.map { if (it.id == id) it.copy(failure = null) else it }
+        stage = Stage.Table
+        estimate(row.words)
     }
 
-    /** The meal [get] gives, to approve. When the meal before may be saved, SparkyFitness is asked first, and one it has is shown for him to use. */
-    private fun show(estimate: Boolean, get: suspend () -> Meal) {
-        failure = null
-        val typed = words.trim()
-        val before = attempt?.takeIf { it.failed != null }
-        val n = ++asking
-        busy = true
-        estimating = estimate
+    /** Every row waiting for [typed] gets the answer: one estimate for the same words. */
+    private fun estimate(typed: String) {
+        val mine = estimates
+        mine.paid[typed]?.let { return answered(typed, it) }
+        if (!mine.asked.add(typed)) return
         scope.launch {
-            var found: Meal? = null
-            val why = failing { if (before == null || !link.saved(meal!!, before.at)) found = get() }
-            if (n != asking) return@launch
-            busy = false
-            if (why != null) {
-                failure = why
-                return@launch
-            }
-            if (found == null) attempt = before!!.copy(failed = null, saved = true)
-            else {
-                // Not one whose save was tried: it may be in the diary and its carbs dosed, so it does not come back as new.
-                if (isEstimate) paid = meal?.takeIf { attempt == null }?.let { asked to it }
-                meal = found
-                asked = typed
-                isEstimate = estimate
-                source = found.takeIf { !estimate }
-                attempt = null
-            }
-            stage = Stage.Approve
+            val why = failing { mine.paid[typed] = link.estimate(typed) }
+            mine.asked -= typed
+            if (mine !== estimates) return@launch
+            if (why == null) answered(typed, mine.paid.getValue(typed))
+            else rows = rows.map { if (it.waiting && it.words == typed) it.copy(failure = why) else it }
         }
     }
 
-    fun fix(index: Int) {
-        if (fixable) stage = Stage.Fix(index)
+    private fun answered(typed: String, meal: Meal) {
+        rows = rows.flatMap { row -> if (row.waiting && row.words == typed) meal.ingredients.map { Row(++lastId, typed, it, from = "Estimated") } else listOf(row) }
+        // The row he was looking at is these now.
+        (stage as? Stage.Fix)?.let { at -> if (rows.none { it.id == at.id }) stage = Stage.Table }
     }
 
-    /** Done on an ingredient's figures, [changed] as he left it. */
-    fun fixed(index: Int, changed: Ingredient) = change(index) { list -> list.mapIndexed { i, it -> if (i == index) changed else it } }
+    /** He tapped [offered]: its foods are rows, with their own figures. */
+    fun add(offered: Offered) {
+        // The list is gone after the first of two quick taps.
+        if (attempt != null || !adding && rows.isNotEmpty()) return
+        val part = Part(offered.meal.name, offered.meal.ingredients.size)
+        rows = rows + offered.meal.ingredients.map { Row(++lastId, offered.meal.words, it, from = offered.from, part = part) }
+        leaveBox()
+    }
 
-    fun remove(index: Int) = change(index) { list -> list.filterIndexed { i, _ -> i != index } }
+    /** Enter figures: an empty row's panel, with his words as the name. */
+    fun enterFigures() {
+        if (!adding) return
+        stage = Stage.New(words.trim())
+        leaveBox()
+    }
 
-    private fun change(index: Int, of: (List<Ingredient>) -> List<Ingredient>) {
-        // A second tap would otherwise change the next ingredient.
-        if (stage != Stage.Fix(index)) return
-        meal = meal?.let { it.copy(ingredients = of(it.ingredients)) }
-        stage = Stage.Approve
+    fun fix(id: Int) {
+        if (attempt == null && stage == Stage.Table) stage = Stage.Fix(id)
+    }
+
+    /** Done on a row's panel, or on an empty one, with [food] as he left it. A second tap finds the panel gone and does nothing. */
+    fun done(food: Ingredient) {
+        when (val s = stage) {
+            is Stage.New -> rows = rows + Row(++lastId, food = food)
+            is Stage.Fix -> rows = rows.map { r ->
+                // Other figures, for an amount, than it came with are his own.
+                val his = r.food == null || (if (r.food.amount > 0) r.food.scaled(food.amount) else r.food).macros != food.macros
+                if (r.id != s.id) r else r.copy(food = food, failure = null, from = if (his) "" else r.from, part = r.part?.takeIf { food.name == r.name })
+            }
+            Stage.Table -> return
+        }
+        stage = Stage.Table
+    }
+
+    fun remove() {
+        val at = stage as? Stage.Fix ?: return
+        rows = rows.filter { it.id != at.id }
+        if (rows.isEmpty()) called = ""
+        stage = Stage.Table
     }
 
     /**
      * He approved the figures: the meal is saved in SparkyFitness, and once it is, [use] gets what Carbs, now [carbs], is to hold.
-     * Not when he has left the meal by then, which [here] tells, or opened the panel afresh.
+     * Not when he has left the meal by then, which [here] tells, or opened the panel afresh. A try again looks in the diary first.
      */
     fun save(carbs: String, here: () -> Boolean, use: (Int) -> Unit) {
-        val m = meal ?: return
-        val grams = total(carbs) ?: return
-        if (busy) return
-        val name = listOfNotNull(behind(carbs)?.name, m.name).joinToString(", ")
-        val done = {
-            used = Used(name, grams)
-            seen()
-            use(grams)
-        }
         val before = attempt
-        if (before?.saved == true) return done()
-        val at = before?.at ?: nowMs()
-        attempt = before?.copy(failed = null) ?: Attempt(at, carbs)
-        busy = true
+        if (asking != null || stage != Stage.Table || before?.saved == true || !saves(carbs)) return
+        val now = before?.copy(failed = null) ?: Attempt(meal ?: return, mealtime, nowMs(), carbs)
+        attempt = now
+        asking = Asking.Saving
         scope.launch {
-            val why = failing { if (before == null || !link.saved(m, at)) link.save(m, at) }
-            busy = false
-            val a = attempt
-            if (why == null && a?.left == false && here()) done()
-            else attempt = a?.copy(failed = why, saved = why == null)
+            val why = failing { if (before == null || !link.saved(now.meal, now.at)) link.save(now.meal, now.at, now.mealtime) }
+            asking = null
+            val a = attempt ?: return@launch
+            val grams = total(carbs)
+            if (why == null && !a.left && here() && grams != null) {
+                used = Used(listOfNotNull(behind(carbs)?.name, a.meal.name).joinToString(", "), grams)
+                reset()
+                use(grams)
+            } else attempt = a.copy(failed = why, saved = why == null)
         }
     }
 
-    /** One step back; false from the first, which leaves for the panel it came from. A save is not gone back on. */
-    fun back(): Boolean {
-        if (saving) return true
-        val first = stage == Stage.Words
-        leave()
-        failure = null
-        stage = if (stage is Stage.Fix) Stage.Approve else Stage.Words
-        return !first
+    /**
+     * One step back, and from the meal itself [leave], for the panel it came from, where its rows wait. A save is not gone back on.
+     * From one that failed, another meal starts once SparkyFitness has said it does not have this one. When it does not answer, he leaves,
+     * and the meal is still to be seen through. [here] tells whether he still looks at it.
+     */
+    fun back(here: () -> Boolean, leave: () -> Unit) {
+        when {
+            saving -> Unit
+            asking == Asking.Looking -> { stopLooking(); leave() }
+            attempt?.failed != null -> look(here, leave)
+            stage != Stage.Table -> stage = Stage.Table
+            adding -> leaveBox()
+            else -> leave()
+        }
     }
 
-    /** What SparkyFitness still answers is not used. */
-    private fun leave() {
-        asking++
-        busy = false
+    private fun look(here: () -> Boolean, leave: () -> Unit) {
+        val a = attempt ?: return
+        val n = ++looks
+        asking = Asking.Looking
+        scope.launch {
+            var has = false
+            val why = failing { has = link.saved(a.meal, a.at) }
+            if (n != looks) return@launch
+            asking = null
+            when {
+                has -> attempt = a.copy(failed = null, saved = true)
+                // Closed meanwhile, which does not lose it.
+                !here() -> Unit
+                why != null -> { attempt = a.copy(failed = why); leave() }
+                else -> reset()
+            }
+        }
     }
+
+    private fun stopLooking() {
+        looks++
+        asking = null
+    }
+
+    private fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(zone())
 
     private suspend fun failing(request: suspend () -> Unit): MealFailure? = try {
         request()
@@ -302,12 +382,13 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     companion object {
         /** Carbs takes three digits. */
         const val MAX_GRAMS = 999
-
-        /** More than he would look through; his words bring the others. */
-        private const val MAX_OFFERS = 20
+        private const val SAVED_FOOD = "Saved food"
 
         /** What makes two meals the same to him. */
-        private fun key(meal: Meal) = meal.name.lowercase() to meal.total
+        private fun key(meal: Meal): Pair<String, Macros> = meal.name.lowercase() to meal.total
+
+        /** Within 2 hours of each other on the clock, also around midnight. */
+        private fun near(a: LocalTime, b: LocalTime) = abs(ChronoUnit.MINUTES.between(a, b)).let { minOf(it, 24 * 60 - it) } <= 120
 
         private fun wordsOf(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
 
@@ -318,16 +399,17 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         }
 
         /** "Lunch yesterday", "Dinner Monday" or "Breakfast Mar 3", and the words he described it with, since the model may have named it otherwise. */
-        private fun under(past: PastMeal, today: LocalDate): String {
+        private fun offered(past: PastMeal, today: LocalDate): Offered {
             val day = when (val ago = today.toEpochDay() - past.day.toEpochDay()) {
                 0L -> "today"
                 1L -> "yesterday"
                 in 2L..6L -> past.day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
                 else -> DAY.format(past.day)
             }
-            val at = "${past.type} $day".trim().replaceFirstChar(Char::uppercase)
+            val type = Mealtime.entries.find { it.type == past.type }?.name ?: past.type
+            val at = "$type $day".trim().replaceFirstChar(Char::uppercase)
             val words = past.meal.words
-            return if (words.isBlank() || words.equals(past.meal.name, ignoreCase = true)) at else "$at · $words"
+            return Offered(past.meal, if (words.isBlank() || words.equals(past.meal.name, ignoreCase = true)) at else "$at · $words", at)
         }
 
         private val DAY = DateTimeFormatter.ofPattern("MMM d", Locale.US)
