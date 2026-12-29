@@ -45,7 +45,7 @@ Read from SparkyFitness's source at v1.14.1. On 2026-12-29, with Connor's go-ahe
 
 ## Barcodes (#419)
 
-The barcode mark opens Google Play services' own scanner (`play-services-code-scanner`), a screen of theirs. It reads EAN-8, EAN-13, UPC-A, UPC-E and ITF, and gives the app the number and no picture. The app needs no camera permission for it. Google's library sends Google figures about its own use. The manifest asks Google Play to fetch the scanner when the app is installed. An app installed over ADB may get it only at the first tap, which then says Scanner not ready.
+The barcode mark opens Google Play services' own scanner (`play-services-code-scanner`), a screen of theirs. It reads EAN-8, EAN-13, UPC-A, UPC-E and ITF, and gives the app the number and no picture. The app needs no camera permission for it. Google's library sends Google figures about its own use, and adds the permission to see whether the phone is online (`ACCESS_NETWORK_STATE`), which Android grants without asking. The manifest asks Google Play to fetch the scanner when the app is installed. An app installed over ADB may get it only at the first tap, which then says Scanner not ready.
 
 8, 12, 13 or 14 digits typed in the box are looked up too. Any other number is words.
 
