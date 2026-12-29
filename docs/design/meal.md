@@ -1,5 +1,5 @@
 # Meal (#419) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Not built yet: the app has the design before it, whose page is this file at `bd1acd014`
+Status: locked 2026-12-29 by Connor: "Locked". Built, but for what Claude is asked: a recipe, a share, and foods left out or swapped in his own words (Flow 2, Left out, and those parts of `mp3`)
 Embodiment: shipped (revise). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark, normal text size
 Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also writes `build/meal-page.html` to tap through. Every food and figure is made up. Now, Settings and the panels Bolus and Log carbs are as in `mw2-usual-1`, `mw7` and `mw11`
@@ -84,3 +84,4 @@ Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of f
 - 2026-12-29 (#419) A design reviewer scored the first 17 pictures: flow 6, hierarchy 8, type 7, alignment 8, controls 5, wording 7. Fixed after it, and not scored again: a sentence that adds to a past meal keeps every food of that meal; adding more opens an empty box; a scan asks how many, with none chosen; numbers he types himself get Done; Add is plain while there are matches; an unfinished meal has Clear; a long list shows it goes on. The states above that `mp1` to `mp21` do not draw keep their shipped words and behavior. (design)
 - 2026-12-29 (#419) Connor, shown the full set `mp1` to `mp21` and what the review had found: "Locked". The page above describes it. Lines marked (design) are the design's own, for him to overrule.
 - 2026-12-29 (#419) A review of the build orders found ways to a wrong carb figure that the page left open. The page now settles them, and no other screen changes: what a scan counts, what Other takes, that a share tapped again is changed and not added twice, and that Edit replaces whatever way he adds. `mp4` and `mp12` do not show Remove, and `mp20` has no space key. (design)
+- 2026-12-29 (#419) Drawn after it: `mp4-again`, a share tapped again, with Remove and Done, as `mp12` has them too; and the space key in `mp20`.
