@@ -8,7 +8,9 @@ import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.PastMeal
 import kotlinx.coroutines.CompletableDeferred
+import java.time.LocalDate
 
 /** A made-up SparkyFitness server. */
 class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")) : MealLink {
@@ -22,6 +24,11 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     var keepsAnyway = false
     val connects = mutableListOf<Pair<String, String>>()
     var meal = BOWL
+    /** What he has eaten before, and his foods. */
+    var past = emptyList<PastMeal>()
+    var foods = emptyList<Meal>()
+    var pastFailure: MealFailure? = null
+    val searched = mutableListOf<String>()
     var failure: MealFailure? = null
     /** Holds each answer until it is completed. */
     var hold: CompletableDeferred<Unit>? = null
@@ -38,6 +45,13 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         asked += words
         answer()
         return meal
+    }
+
+    override suspend fun past(nowMs: Long, kept: List<PastMeal>): List<PastMeal> = pastFailure?.let { throw MealException(it) } ?: past
+
+    override suspend fun foods(words: String): List<Meal> {
+        searched += words
+        return foods
     }
 
     override suspend fun saved(meal: Meal, atMs: Long): Boolean {
@@ -69,6 +83,20 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         val DINNER = Meal("Teriyaki Chicken Dinner", listOf(food("Homemade sourdough grilled cheese sandwich", "1 sandwich, about 2 slices of bread and butter", 1180, 112, 38, 64)) + BOWL.ingredients + listOf(
             food("Miso soup", "1 bowl", 84, 8, 6, 3), food("Edamame", "1/2 cup", 94, 7, 9, 4), food("Pickled ginger", "1 tbsp", 8, 2, 0, 0), food("Green tea with honey", "1 mug", 64, 17, 0, 0, unsure = true),
         ))
+        /** Everyday meals, the last eaten first; the fake phone's day is [today]. */
+        fun eaten(today: LocalDate) = listOf(
+            PastMeal("p1", LATTE, today.minusDays(1), "breakfast"),
+            PastMeal("p2", BOWL, today.minusDays(1), "lunch"),
+            PastMeal("p3", LATTE, today.minusDays(2), "breakfast"),
+            PastMeal("p4", Meal("Turkey Sandwich", listOf(food("Turkey sandwich", "180 g", 390, 41, 26, 13))), today.minusDays(3), "lunch"),
+            PastMeal("p5", Meal("Oatmeal with Banana", listOf(food("Oatmeal", "240 g", 158, 27, 6, 3), food("Banana", "118 g", 105, 27, 1, 0))), today.minusDays(4), "breakfast"),
+            PastMeal("p6", Meal("Spaghetti Bolognese", listOf(food("Spaghetti bolognese", "400 g", 560, 72, 28, 17))), today.minusDays(9), "dinner"),
+        )
+        /** The model named it otherwise than he did. */
+        val LATTE = Meal("Milk Coffee", listOf(
+            Ingredient("Whole milk", "240 g", 240.0, Macros(146, 12, 8, 8)), Ingredient("Espresso", "60 g", 60.0, Macros(5, 1, 0, 0)),
+        ), words = "iced latte")
+        val OAT_MILK = Meal("Oat Milk", listOf(food("Oat Milk", "100 g", 48, 7, 1, 2)))
         val COOKIE = Meal("Chocolate Chip Cookie", listOf(food("Chocolate chip cookie", "1 large", 220, 28, 2, 11)))
     }
 }

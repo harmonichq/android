@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
+import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.ui.meals.MealAccount
 import fi.iki.elonen.NanoHTTPD
@@ -39,12 +40,14 @@ class SparkyFitnessLinkTest {
     private var answer = """{"error":"Send an image, or a description of the meal.","code":"INVALID_REQUEST"}"""
     private val keys = mutableListOf<String?>()
     private var body = ""
+    private var path = ""
 
     private val server = object : NanoHTTPD("127.0.0.1", 0) {
         override fun serve(session: IHTTPSession): Response {
             val files = HashMap<String, String>()
             session.parseBody(files)
             body = files["postData"].orEmpty()
+            path = session.uri
             keys += session.headers["x-api-key"]
             val code = object : Response.IStatus { override fun getDescription() = "$status made-up"; override fun getRequestStatus() = status }
             return newFixedLengthResponse(code, "application/json", answer)
@@ -98,6 +101,19 @@ class SparkyFitnessLinkTest {
         link.disconnect()
         assertEquals(MealAccount.NotConnected(), link.account)
         assertNull(login.read())
+    }
+
+    @Test
+    fun whatHeAteIsAskedForUpToThePhonesDay() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 200
+        answer = "[]"
+        assertEquals(emptyList<PastMeal>(), runBlocking { link.past(Instant.parse("2026-03-15T02:30:00Z").toEpochMilli(), emptyList()) })
+        assertEquals("/api/food-entries/range/2026-02-13/2026-03-14", path)
+        answer = """{"searchResults":[]}"""
+        assertEquals(emptyList<Meal>(), runBlocking { link.foods("oats") })
+        assertEquals("/api/foods", path)
     }
 
     @Test

@@ -1,5 +1,11 @@
 package com.harmonichq.meals
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+import java.time.LocalDate
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
 /** Calories in kcal, and grams of carbs, protein and fat, whole as he sees and approves them. */
 data class Macros(val calories: Int, val carbs: Int, val protein: Int, val fat: Int) {
     operator fun plus(o: Macros) = Macros(calories + o.calories, carbs + o.carbs, protein + o.protein, fat + o.fat)
@@ -9,31 +15,66 @@ data class Macros(val calories: Int, val carbs: Int, val protein: Int, val fat: 
     }
 }
 
-/** A food SparkyFitness already has, by its ids there. */
-data class KnownFood(val foodId: String, val variantId: String)
+/** The four figures as SparkyFitness has them, not rounded, so that another amount of a food is worked out from what it is. */
+data class Exact(val calories: Double, val carbs: Double, val protein: Double, val fat: Double) {
+    operator fun times(by: Double) = Exact(calories * by, carbs * by, protein * by, fat * by)
+
+    val shown get() = Macros(calories.roundToInt(), carbs.roundToInt(), protein.roundToInt(), fat.roundToInt())
+
+    /** Whether [o] is the same but for how the two were worked out. */
+    internal fun near(o: Exact) = listOf(calories - o.calories, carbs - o.carbs, protein - o.protein, fat - o.fat).all { abs(it) < 0.01 }
+}
+
+/** A food SparkyFitness already has, by its ids there. [eaten]: the figures are a past entry's, and the food may have changed since. */
+data class KnownFood(val foodId: String, val variantId: String, val eaten: Boolean = false)
 
 /**
- * One ingredient as eaten: [portion] in words, [grams] by weight, its [macros]. [unsure] is the model's own low
+ * One ingredient as eaten: [portion] in words, [amount] in [unit], its [macros]. [unsure] is the model's own low
  * confidence. [others] are its other nutrients by SparkyFitness's names, for the diary only. [known] is the food
- * in SparkyFitness that [macros] come from; none once he has changed a figure.
+ * in SparkyFitness that [macros] come from; none once he has changed a figure. [exact] is [macros] before rounding.
  */
 data class Ingredient(
     val name: String,
     val portion: String,
-    val grams: Double,
+    val amount: Double,
     val macros: Macros,
     val unsure: Boolean = false,
     val others: Map<String, Double> = emptyMap(),
     val known: KnownFood? = null,
+    val unit: String = GRAMS,
+    val exact: Exact = macros.run { Exact(calories.toDouble(), carbs.toDouble(), protein.toDouble(), fat.toDouble()) },
 ) {
     /** With the figures he typed. The food they came from no longer has them. */
-    fun with(typed: Macros) = if (typed == macros) this else copy(macros = typed, unsure = false, known = null)
+    fun with(typed: Macros) = if (typed == macros) this else Ingredient(name, portion, amount, typed, others = others, unit = unit)
+
+    /** [amount] of the same food instead: every figure goes with it. */
+    fun scaled(amount: Double): Ingredient {
+        val by = amount / this.amount
+        val exact = exact * by
+        return copy(portion = portion(amount, unit), amount = amount, macros = exact.shown, others = others.mapValues { it.value * by }, exact = exact)
+    }
+
+    companion object {
+        const val GRAMS = "g"
+
+        /** An amount as he reads it: "150 g", "0.5 cup". */
+        fun portion(amount: Double, unit: String) = "${number(amount)} $unit"
+
+        /** To two decimals, with none that say nothing. */
+        fun number(amount: Double): String = BigDecimal(amount).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    }
 }
 
-/** A meal and its ingredients. Its [total] is always the sum of the figures shown, never the model's own total. */
-data class Meal(val name: String, val ingredients: List<Ingredient>) {
+/**
+ * A meal and its ingredients. Its [total] is always the sum of the figures shown, never the model's own total.
+ * [words] are the ones he described it with, which the diary keeps, so that the same words find it again.
+ */
+data class Meal(val name: String, val ingredients: List<Ingredient>, val words: String = "") {
     val total: Macros get() = ingredients.fold(Macros.ZERO) { sum, i -> sum + i.macros }
 }
+
+/** [meal] as his diary has it on [day]. [type] is its meal there, such as "lunch", and [id] SparkyFitness's own. */
+data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String)
 
 /** Why SparkyFitness did not do what was asked, in the words the screens show. */
 enum class MealFailure(val words: String) {

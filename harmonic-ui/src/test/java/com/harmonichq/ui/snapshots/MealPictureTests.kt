@@ -2,12 +2,14 @@ package com.harmonichq.ui.snapshots
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.ui.meals.FakeMeals
@@ -25,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Instant
 
 /** Describe meal (#410) in every state docs/design/describe-meal.md lists. Every food and figure is made up. */
 @RunWith(AndroidJUnit4::class)
@@ -38,6 +41,18 @@ class MealPictureTests {
 
     @Test fun bolus() = picture("bolus") {}
     @Test fun words() = picture("words") { type() }
+    @Test fun eaten() = picture("eaten") { eatenBefore(); tap("Describe meal") }
+    @Test fun eatenFound() = picture("eatenFound") { find("milk") }
+    @Test fun eatenApprove() = picture("eatenApprove") { find("iced latte"); pick("Milk Coffee") }
+    @Test fun eatenNoAnswer() = picture("eatenNoAnswer") { meals.pastFailure = MealFailure.CantReach; tap("Describe meal") }
+    @Test fun fixAmount() = picture("fixAmount") {
+        find("iced latte")
+        pick("Milk Coffee")
+        pick("Whole milk")
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNode(hasSetTextAction() and hasText("Amount")).performTextReplacement("120")
+    }
+    @Test fun logEaten() = picture("logEaten", "Log carbs") { eatenBefore(); tap("Describe meal") }
     @Test fun estimating() = picture("estimating") { meals.hold = CompletableDeferred(); describe() }
     @Test fun noAnswer() = picture("noAnswer") { meals.failure = MealFailure.CantReach; describe() }
     @Test fun approve() = picture("approve") { describe() }
@@ -73,6 +88,24 @@ class MealPictureTests {
     private fun tap(words: String) {
         rule.mainClock.advanceTimeBy(600)
         rule.onNode(hasText(words) and hasClickAction()).performClick()
+        rule.mainClock.advanceTimeBy(300)
+    }
+
+    private fun eatenBefore() {
+        meals.past = FakeMeals.eaten(Instant.ofEpochMilli(inRange().nowMs).atZone(inRange().zone).toLocalDate())
+        meals.foods = listOf(FakeMeals.OAT_MILK)
+    }
+
+    private fun find(words: String) {
+        eatenBefore()
+        tap("Describe meal")
+        rule.onNodeWithContentDescription("Meal").performTextInput(words)
+        rule.mainClock.advanceTimeBy(600)
+    }
+
+    private fun pick(name: String) {
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNode(hasText(name, substring = true) and hasClickAction()).performClick()
         rule.mainClock.advanceTimeBy(300)
     }
 

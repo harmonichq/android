@@ -3,6 +3,7 @@ package com.harmonichq.ui.meals
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.PastMeal
 
 /**
  * His SparkyFitness server as Harmonic's screens see it: whether it is set up, and what it does with a meal.
@@ -24,6 +25,12 @@ interface MealLink {
     /** The meal [words] say, as SparkyFitness estimates it, or a [MealException]. It keeps nothing there. */
     suspend fun estimate(words: String): Meal
 
+    /** What he has eaten in the days up to [nowMs], the last first, or a [MealException]. It asks no model. [kept] is its last answer, which saves it calls. */
+    suspend fun past(nowMs: Long, kept: List<PastMeal>): List<PastMeal>
+
+    /** His foods in SparkyFitness with all of [words] in their name, each as a meal of one serving, or a [MealException]. It asks no model. */
+    suspend fun foods(words: String): List<Meal>
+
     /** Saves [meal] in SparkyFitness as eaten at [atMs], or throws a [MealException], after which it may be saved all the same. */
     suspend fun save(meal: Meal, atMs: Long)
 
@@ -37,6 +44,8 @@ interface MealLink {
         override fun connect(address: String, key: String) = Unit
         override fun disconnect() = Unit
         override suspend fun estimate(words: String): Meal = throw MealException(MealFailure.CantReach)
+        override suspend fun past(nowMs: Long, kept: List<PastMeal>): List<PastMeal> = throw MealException(MealFailure.CantReach)
+        override suspend fun foods(words: String): List<Meal> = throw MealException(MealFailure.CantReach)
         override suspend fun save(meal: Meal, atMs: Long) = throw MealException(MealFailure.CantReach)
         override suspend fun saved(meal: Meal, atMs: Long): Boolean = throw MealException(MealFailure.CantReach)
     }
