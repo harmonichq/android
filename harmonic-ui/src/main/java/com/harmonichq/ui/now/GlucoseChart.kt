@@ -87,7 +87,7 @@ internal fun GlucoseChart(model: NowModel, hours: Int, onForecast: () -> Unit, m
     val text = rememberTextMeasurer()
     BoxWithConstraints(modifier) {
         val word = (model.ahead as? Ahead.None)?.let { text.measure(it.word, WordStyle).size.width } ?: 0
-        val plot = Plot(model, hours, Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), LocalDensity.current.density, word)
+        val plot = Plot(model, hours, Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()), LocalDensity.current.density, word, (model.ahead as? Ahead.Lowest)?.let { text.measure(lowestWords(it.mgdl), LowestStyle).size.width } ?: 0)
         val says = chartDescription(hours) + if (plot.forecast.isEmpty()) "" else ", $PUMPS and $HARMONICS" + (model.ahead as? Ahead.Lowest)?.let { ", ${lowestText(it.mgdl)}" }.orEmpty()
         Canvas(Modifier.fillMaxSize().semantics { contentDescription = says }) {
             glucose(plot, text)
@@ -112,10 +112,19 @@ private val TRACK = 72.dp
 /** The word where Lowest would be. */
 private val WordStyle = HarmonicType.Body.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Amber)
 
+/** Lowest's words, and "Forecast". */
+private val LowestStyle = HarmonicType.Label.copy(lineHeight = 16.sp)
+
+/** Lowest beside its mark on the forecast. */
+private fun lowestWords(mgdl: Int) = buildAnnotatedString {
+    append("Lowest ")
+    withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = lowestColor(mgdl))) { append(mgdlText(mgdl)) }
+}
+
 private val LabelStyle = TextStyle(fontFamily = Inter, fontSize = 12.sp, color = HarmonicColors.Meta, fontFeatureSettings = "tnum")
 
-/** Where everything on the chart sits, in pixels: [size] at [dp] pixels to the dp, with room at the right edge for a word [wordWidth] wide. */
-private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Float, wordWidth: Int) {
+/** Where everything on the chart sits, in pixels: [size] at [dp] pixels to the dp, with room at the right edge for a word [wordWidth] wide. Lowest's own words are [lowestWidth] wide. */
+private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Float, wordWidth: Int, lowestWidth: Int) {
     private val state = model.state
     val now = state.nowMs
     val start = now - hours * 3_600_000L
@@ -139,14 +148,14 @@ private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Floa
     private val trackTop = bolusY - 9 * dp
 
     private val range = chartRange(state.readings, start, now)
-    private val ahead = forecast.map { it.second } + listOfNotNull(lowest)
-    private val lo = minOf(range.first, (ahead.minOrNull() ?: Int.MAX_VALUE) - 10f)
-    private val hi = maxOf(range.second, (ahead.maxOrNull() ?: 0) + 10f)
+    private val ahead = forecast.map { it.second.toFloat() } + listOfNotNull(lowest?.toFloat())
+    private val lo = minOf(range.first, (ahead.minOrNull() ?: Float.MAX_VALUE) - 10)
+    private val hi = maxOf(range.second, (ahead.maxOrNull() ?: 0f) + 10)
     private val y0 = 14 * dp
 
     /** Where the plot must end for [room] under [g], before the track begins. */
-    private fun endFor(g: Int, room: Float): Float {
-        val up = (g - lo) / (hi - lo)
+    private fun endFor(g: Number, room: Float): Float {
+        val up = (g.toFloat() - lo) / (hi - lo)
         return (trackTop - room - up * y0) / (1 - up)
     }
 
@@ -173,7 +182,25 @@ private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Floa
 
     fun x(t: Long) = x1 * (t - start) / (end - start).toFloat()
     fun y(g: Number) = y1 - (g.toFloat() - lo) / (hi - lo) * (y1 - y0)
-    fun placed(points: List<Pair<Long, Int>>) = points.map { (t, g) -> Offset(x(t), y(g)) }
+    fun placed(points: List<Pair<Long, Double>>) = points.map { (t, g) -> Offset(x(t), y(g)) }
+
+    /** The left of Lowest's words where a line points from them, 14 dp right of the place, or less where the chart ends. */
+    val pointedLeft = lowestPoint?.let { (t, _) -> minOf(x(t) + 14 * dp, size.width - lowestWidth - CHEVRON * dp) } ?: 0f
+
+    /**
+     * The line from Lowest's words towards [at], where the forecast has it. It stops short of the forecast's line and of
+     * any dot in its way, so that it covers neither; there is none where that leaves nothing of it.
+     */
+    fun pointer(at: Offset): Pair<Offset, Offset>? {
+        // Beside the words, or over them where they reach well back under the place.
+        val beside = pointedLeft - 4 * dp
+        val from = if (beside > at.x - 8 * dp) Offset(beside, at.y + POINTED * dp) else Offset(at.x, at.y + (POINTED - 11) * dp)
+        val dots = placed(forecast.filter { it.first in dotTimes }).map { it to DOT } +
+            listOfNotNull(model.latest?.let { Offset(x(it.timeMs), y(chartValue(it))) to HALO })
+        return (0 until STEPS).map { at + (from - at) * (it / STEPS.toFloat()) }
+            .firstOrNull { p -> p.y >= at.y + 4 * dp && dots.all { (dot, r) -> (p - dot).getDistance() >= (r + 2.5f) * dp } }
+            ?.let { from to it }
+    }
 
     /**
      * The boluses' marks, oldest first: each bolus alone, or with its neighbours where their dots would run
@@ -221,11 +248,20 @@ private class Plot(val model: NowModel, hours: Int, val size: Size, val dp: Floa
             .minByOrNull { abs(it - middle) } ?: middle
     }
 
-    private companion object {
+    companion object {
+        /** The radius of a dot at 15 and at 30 minutes, and of the latest reading's with its halo, dp. */
+        const val DOT = 4
+        const val HALO = 10
+        /** How far under its point the middle of Lowest's words is when a line points there, dp. */
+        const val POINTED = 24
+        /** The chevron after Lowest's words, with the space before it, dp. */
+        const val CHEVRON = 14
+        /** How finely the line pointing at Lowest is cut short. */
+        private const val STEPS = 48
         /** The height of the two lines at the right edge, dp. */
-        const val EDGE_WORDS = 32
+        private const val EDGE_WORDS = 32
         /** Boluses with their dots' middles nearer than this, dp, are one mark. */
-        const val TOGETHER = 12
+        private const val TOGETHER = 12
     }
 }
 
@@ -267,21 +303,24 @@ private fun DrawScope.glucose(plot: Plot, text: TextMeasurer) = with(plot) {
 
     // The forecast: as far as the pump's own goes, then on from there.
     if (forecast.isNotEmpty()) {
-        clipRect(right = x1) { drawPath(smooth(placed(forecast.filter { it.first >= dotTimes.last() })), HarmonicColors.Ink.copy(alpha = 0.55f), style = forecastStroke(dp)) }
-        drawPath(smooth(placed(forecast.filter { it.first <= dotTimes.last() })), HarmonicColors.Primary, style = Stroke(2.5f * dp, cap = StrokeCap.Round))
-        placed(forecast.filter { it.first in dotTimes }).forEach { drawCircle(HarmonicColors.Primary, 4 * dp, it) }
+        // One curve in two parts, so that it does not bend where they meet.
+        val line = placed(forecast)
+        val joint = forecast.indexOfFirst { it.first == dotTimes.last() }.let { if (it < 0) line.lastIndex else it }
+        clipRect(right = x1) { drawPath(smooth(line, from = joint), HarmonicColors.Ink.copy(alpha = 0.55f), style = forecastStroke(dp)) }
+        drawPath(smooth(line, to = joint), HarmonicColors.Primary, style = Stroke(2.5f * dp, cap = StrokeCap.Round))
+        placed(forecast.filter { it.first in dotTimes }).forEach { drawCircle(HarmonicColors.Primary, Plot.DOT * dp, it) }
     }
 
     // Lowest's mark; its words are [AheadLabel]'s. The reading's dot is drawn over it.
     val drawn = lowestPoint
     val lowest = model.ahead as? Ahead.Lowest
-    if (drawn != null) {
+    if (drawn != null && lowest != null) {
         val at = Offset(x(drawn.first), y(drawn.second))
         if (pointed) {
-            drawLine(lowestColor(drawn.second), at, at + Offset(10 * dp, 24 * dp), strokeWidth = 1.5f * dp, cap = StrokeCap.Round)
+            pointer(at)?.let { (from, to) -> drawLine(lowestColor(lowest.mgdl), from, to, strokeWidth = 1.5f * dp, cap = StrokeCap.Round) }
         } else {
             drawCircle(HarmonicColors.Canvas, 5 * dp, at)
-            drawCircle(lowestColor(drawn.second), 5 * dp, at, style = Stroke(2 * dp))
+            drawCircle(lowestColor(lowest.mgdl), 5 * dp, at, style = Stroke(2 * dp))
         }
     } else if (lowest != null) {
         drawCircle(lowestColor(lowest.mgdl), 4.5f * dp, Offset(x1 + 15 * dp, y(lowest.mgdl)), style = Stroke(2 * dp))
@@ -302,7 +341,7 @@ private fun DrawScope.glucose(plot: Plot, text: TextMeasurer) = with(plot) {
             }
             drawCircle(HarmonicColors.Meta, 5.5f * dp, Offset(xNow, p.y), style = Stroke(2.5f * dp))
         } else {
-            drawCircle(c.copy(alpha = 0.28f), 10 * dp, p)
+            drawCircle(c.copy(alpha = 0.28f), Plot.HALO * dp, p)
             drawCircle(Color.White, 5.5f * dp, p)
             drawCircle(c, 5.5f * dp, p, style = Stroke(3 * dp))
         }
@@ -385,8 +424,8 @@ private fun AheadLabel(ahead: Ahead, plot: Plot, onForecast: () -> Unit) {
     val place: (IntSize) -> Offset = { box ->
         if (ahead is Ahead.Lowest && drawn != null) {
             val at = Offset(plot.x(drawn.first), plot.y(drawn.second))
-            val left = if (plot.pointed) at.x + 14 * dp else maxOf(at.x - box.width / 2f, plot.xNow + 4 * dp)
-            Offset(left.coerceAtMost(plot.size.width - box.width), at.y + (if (plot.pointed) 24 else 16) * dp - box.height / 2f)
+            val left = if (plot.pointed) plot.pointedLeft else maxOf(at.x - box.width / 2f, plot.xNow + 4 * dp)
+            Offset(left.coerceAtMost(plot.size.width - box.width), at.y + (if (plot.pointed) Plot.POINTED else 16) * dp - box.height / 2f)
         } else {
             val middle = when {
                 ahead is Ahead.Lowest -> plot.edgeWords(ahead.mgdl)
@@ -406,18 +445,12 @@ private fun AheadLabel(ahead: Ahead, plot: Plot, onForecast: () -> Unit) {
             .clickable(onClickLabel = "Forecast", role = Role.Button, onClick = onForecast),
         contentAlignment = if (plot.runsOn) Alignment.CenterStart else Alignment.CenterEnd,
     ) {
-        val word = HarmonicType.Label.copy(lineHeight = 16.sp)
+        val word = LowestStyle
         if (ahead is Ahead.Lowest) {
             val color = lowestColor(ahead.mgdl)
             if (drawn != null) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        buildAnnotatedString {
-                            append("Lowest ")
-                            withStyle(SpanStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = color)) { append(mgdlText(ahead.mgdl)) }
-                        },
-                        style = word, maxLines = 1,
-                    )
+                    Text(lowestWords(ahead.mgdl), style = LowestStyle, maxLines = 1)
                     Chevron(12.dp)
                 }
             } else {
@@ -456,12 +489,12 @@ private const val AHEAD_MS = 2 * 3_600_000L
 private const val STEP_MS = 5 * 60_000L
 
 /** The forecast's line in time: from the reading it used, a value every [STEP_MS]. */
-private fun ForecastNow.Answer.points(): List<Pair<Long, Int>> =
-    listOfNotNull(bloodSugar?.let { readingMs to it }) + line.orEmpty().mapIndexed { i, g -> readingMs + (i + 1) * STEP_MS to g }
+private fun ForecastNow.Answer.points(): List<Pair<Long, Double>> =
+    listOfNotNull(bloodSugar?.let { readingMs to it.toDouble() }) + line.orEmpty().mapIndexed { i, g -> readingMs + (i + 1) * STEP_MS to g }
 
-/** Where the forecast has its [ForecastNow.Answer.lowest], the figure Now's words give. */
-private fun ForecastNow.Answer.lowestPoint(): Pair<Long, Int>? =
-    lowest?.let { g -> lowestInMinutes?.let { readingMs + it * 60_000L to g } }
+/** Where the forecast has its [ForecastNow.Answer.lowest], the figure Now's words give, on its line. */
+private fun ForecastNow.Answer.lowestPoint(): Pair<Long, Double>? =
+    lowest?.let { g -> lowestInMinutes?.let { m -> (readingMs + m * 60_000L).let { t -> t to (points().firstOrNull { it.first == t }?.second ?: g.toDouble()) } } }
 
 private fun lowestText(mgdl: Int) = "Lowest ${mgdlText(mgdl)}"
 
@@ -469,9 +502,9 @@ private fun lowestText(mgdl: Int) = "Lowest ${mgdlText(mgdl)}"
 private const val PUMPS = "Pump's forecast"
 private const val HARMONICS = "Harmonic's forecast"
 
-/** How the forecast's line is drawn, never filled. */
+/** How the forecast's line is drawn, never filled. It starts under the 30-minute dot, and its first whole dash at that dot's edge. */
 private fun forecastStroke(dp: Float) =
-    Stroke(2 * dp, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5 * dp, 5 * dp)))
+    Stroke(2 * dp, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(5 * dp, 5 * dp), phase = (10 - Plot.DOT) * dp))
 
 /** Where a reading sits on the chart; Dexcom's bounds sit at 40 and 400. */
 internal fun chartValue(r: GlucoseReading) = r.mgdl ?: if (r.bound == Bound.BELOW) 40 else 400
@@ -497,10 +530,13 @@ internal fun rangeColor(r: GlucoseReading, palette: CardPalette = CardPalette.No
 /** What a screen reader says for the chart. */
 internal fun chartDescription(hours: Int) = "Glucose, $hours hours"
 
-/** The line through [p], smoothed as the pictures smooth it; appended to [path] with a line to its start when [join]. */
-internal fun smooth(p: List<Offset>, path: Path = Path(), join: Boolean = false) = path.apply {
-    if (join) lineTo(p[0].x, p[0].y) else moveTo(p[0].x, p[0].y)
-    for (i in 0 until p.size - 1) {
+/**
+ * The line through [p], smoothed as the pictures smooth it; appended to [path] with a line to its start when [join].
+ * Only its part between the points [from] and [to], bent as the whole line is.
+ */
+internal fun smooth(p: List<Offset>, path: Path = Path(), join: Boolean = false, from: Int = 0, to: Int = p.lastIndex) = path.apply {
+    if (join) lineTo(p[from].x, p[from].y) else moveTo(p[from].x, p[from].y)
+    for (i in from until to) {
         val a = p[maxOf(i - 1, 0)]
         val b = p[i]
         val c = p[i + 1]

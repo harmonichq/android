@@ -52,7 +52,7 @@ private fun answered(s: Standing.Answered, settings: SuggestionSettings): Foreca
         maxOnBoardReached = used?.atMaxOnBoard == true,
         bolusJustGiven = used?.bolusWait == true,
         mutedUntil = settings.muteEnd.takeIf { if (asks != null) s.carbsQuiet && settings.carbs else f is ForecastAnswer.Amount && s.quiet && settings.boluses },
-        line = line?.map { it.roundToInt() },
+        line = line,
         checked = !s.rejected && (f as? ForecastAnswer.None)?.stop !in UNUSABLE && s.carbs !is CarbsAnswer.NoAnswer,
     )
 }
