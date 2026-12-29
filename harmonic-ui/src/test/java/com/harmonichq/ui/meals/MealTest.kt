@@ -29,6 +29,7 @@ import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.PastMeal
+import com.harmonichq.meals.Said
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
@@ -37,7 +38,10 @@ import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -57,10 +61,11 @@ class MealTest {
     private val now = FakeNow(inRange())
     private val pump = FakePump(connected())
     private val scanner = FakeScanner()
+    private var claude: FakeClaude? = null
     private val today get() = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
 
     private fun open(meals: MealLink?, panel: String = "Bolus") {
-        rule.setContent { HarmonicApp(pump = pump, now = now, meals = meals, scanner = scanner) }
+        rule.setContent { HarmonicApp(pump = pump, now = now, meals = meals, scanner = scanner, claude = claude) }
         tap(panel)
     }
 
@@ -648,6 +653,320 @@ class MealTest {
         scan(FakeMeals.BITES_CODE)
         assertTrue(shows("Granola bites") && !shows("Scanner not ready"))
         assertEquals(3, scanner.opened)
+    }
+
+    // A meal he has eaten before, from his words
+
+    private val sandwich = Meal("Turkey Sandwich", FakeMeals.eaten(LocalDate.EPOCH)[3].meal.ingredients, words = "the usual")
+
+    /** Claude finds [found] in "same as lunch yesterday and two eggs", which was lunch yesterday with SparkyFitness. */
+    private fun said(vararg found: (PastMeal) -> Said) = FakeClaude().also { c ->
+        claude = c
+        c.parts = { given -> found.map { it(given.single { m -> m.meal.name == sandwich.name }) } }
+    }
+
+    private fun lunches() = FakeMeals().apply {
+        past = listOf(PastMeal("p1", sandwich, today.minusDays(1), "lunch", LocalTime.of(12, 40)), PastMeal("p2", FakeMeals.LATTE, today.minusDays(1), "breakfast", LocalTime.of(8, 5)))
+        estimates["two eggs"] = FakeMeals.EGGS
+        // No other words are to be estimated.
+        meal = FakeMeals.FEAST
+    }
+
+    private val same: (PastMeal) -> Said = { Said.Eaten("same as lunch yesterday", listOf(it), otherAmount = false) }
+    private val eggs: (PastMeal) -> Said = { Said.Food("two eggs") }
+
+    @Test
+    fun aSentenceIsAPastMealWithTheDiarysFiguresAndOneEstimate() {
+        val claude = said(same, eggs)
+        val meals = lunches()
+        meal(meals)
+        add(SAME_AND_EGGS)
+        assertEquals(listOf(SAME_AND_EGGS), claude.asked)
+        assertEquals(meals.past, claude.given)
+        assertEquals("only the eggs", listOf("two eggs"), meals.asked)
+        assertTrue(has("Lunch yesterday") && has("2 large · Estimated"))
+        assertTrue("nothing before he approves", meals.saved.isEmpty())
+        tap("Save, use 43 g")
+        val saved = meals.saved.single().first
+        assertEquals(sandwich.ingredients + FakeMeals.EGGS.ingredients, saved.ingredients)
+        assertEquals("Turkey Sandwich, scrambled eggs", saved.name)
+        assertEquals("the usual, two eggs", saved.words)
+        assertEquals("43", carbs())
+        assertTrue("nothing went to the pump", now.sent.isEmpty())
+    }
+
+    @Test
+    fun aLunchLoggedFoodByFoodIsAllOfIt() {
+        claude = FakeClaude().apply { parts = { given -> listOf(Said.Other("dinner today was"), Said.Eaten("the same as lunch yesterday", given.filter { it.type == "lunch" }, otherAmount = false)) } }
+        val apple = PastMeal("p3", FakeMeals.COOKIE, today.minusDays(1), "lunch", LocalTime.of(12, 45))
+        val meals = lunches().apply { past = listOf(apple) + past }
+        meal(meals)
+        add("dinner today was the same as lunch yesterday")
+        assertEquals(2, rule.onAllNodes(hasText("Lunch yesterday", substring = true)).fetchSemanticsNodes().size)
+        tap("Save, use ${sandwich.total.carbs + FakeMeals.COOKIE.total.carbs} g")
+        assertEquals(FakeMeals.COOKIE.ingredients + sandwich.ingredients, meals.saved.single().first.ingredients)
+        assertTrue("words that name no food are not estimated", meals.asked.isEmpty())
+    }
+
+    @Test
+    fun allThereIsToEstimateIsOneEstimate() {
+        said({ Said.Food("toast") }, same, { Said.Food("jam") })
+        val meals = lunches()
+        meals.estimates["toast, jam"] = FakeMeals.COOKIE
+        meal(meals)
+        add("toast, same as lunch yesterday and jam")
+        assertEquals(listOf("toast, jam"), meals.asked)
+        order("Chocolate chip cookie", "Turkey sandwich")
+    }
+
+    @Test
+    fun wordsWithNoPastMealGoToTheEstimateAsHeTypedThem() {
+        claude = FakeClaude().apply { parts = { listOf(Said.Food("two eggs"), Said.Food("toast")) } }
+        val meals = lunches()
+        meal(meals)
+        add("two eggs on toast")
+        assertEquals(listOf("two eggs on toast"), meals.asked)
+    }
+
+    @Test
+    fun wordsThatNameNoFoodAreNotEstimated() {
+        claude = FakeClaude().apply { parts = { listOf(Said.Other("dinner today was"), Said.Food("two eggs")) } }
+        val meals = lunches()
+        meal(meals)
+        add("dinner today was two eggs")
+        assertEquals(listOf("two eggs"), meals.asked)
+    }
+
+    @Test
+    fun aPastMealNotFoundIsARowOfItsOwnAndNeverEstimated() {
+        said({ Said.NotFound("same as lunch yesterday") }, eggs)
+        val meals = lunches()
+        meal(meals)
+        add(SAME_AND_EGGS)
+        assertEquals(listOf("two eggs"), meals.asked)
+        assertTrue(shows("same as lunch yesterday") && shows("Not found"))
+        dark("Save")
+        pick("same as lunch yesterday")
+        assertTrue("asking again finds no more", !shows("Try again"))
+        listOf("Calories", "Carbs", "Protein", "Fat").forEach { field(it).performTextReplacement("5") }
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Leftovers")
+        tap("Done")
+        tap("Save, use 7 g")
+        assertEquals("words that found nothing do not go with the meal", "two eggs", meals.saved.single().first.words)
+    }
+
+    @Test
+    fun aPastMealInAnotherAmountHasNoFiguresUntilHeGivesOne() {
+        said({ Said.Eaten("half of yesterday's lunch", listOf(it), otherAmount = true) })
+        val meals = lunches()
+        meal(meals)
+        add("half of yesterday's lunch")
+        assertTrue(shows("No amount") && shows("–"))
+        dark("Save")
+        pick("Turkey sandwich")
+        assertTrue(shows("100 g · Lunch yesterday"))
+        assertEquals(List(5) { "" }, listOf("Amount", "Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+        dark("Done")
+        field("Amount").performTextReplacement("50")
+        assertEquals(listOf("195", "21", "13", "7"), listOf("Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+        tap("Done")
+        assertTrue(shows("50 g · Lunch yesterday"))
+        tap("Save, use 21 g")
+        assertEquals(50.0, meals.saved.single().first.ingredients.single().amount, 0.0)
+        assertTrue("nothing was estimated", meals.asked.isEmpty())
+    }
+
+    @Test
+    fun noAnswerFromClaudeIsOneRowAndNoEstimate() {
+        for (why in listOf(MealFailure.CantReachClaude, MealFailure.ClaudeRefusedKey)) assertTrue(why.words, "Claude" in why.words)
+        val claude = said(same, eggs).apply { failure = MealFailure.CantReachClaude }
+        val meals = lunches()
+        meal(meals)
+        add(SAME_AND_EGGS)
+        assertTrue(shows(SAME_AND_EGGS) && shows("Can't reach Claude"))
+        dark("Save")
+        assertTrue(meals.asked.isEmpty())
+        assertEquals("not asked again unasked", 1, claude.asked.size)
+        claude.failure = null
+        pick("Can't reach Claude")
+        tap("Try again")
+        assertEquals(2, claude.asked.size)
+        assertTrue(shows("Save, use 43 g"))
+    }
+
+    @Test
+    fun theSameWordsTwiceAskClaudeOnce() {
+        val claude = said(same).apply { hold = CompletableDeferred() }
+        val meals = lunches()
+        meal(meals)
+        repeat(2) { add("same as lunch yesterday") }
+        assertEquals(2, rule.onAllNodesWithText("Looking in your diary").fetchSemanticsNodes().size)
+        rule.runOnIdle { claude.hold!!.complete(Unit) }
+        assertTrue(shows("Save, use 82 g"))
+        add("same as lunch yesterday")
+        assertTrue(shows("Save, use 123 g"))
+        assertEquals(1, claude.asked.size)
+    }
+
+    @Test
+    fun anAnswerAfterItsRowIsGoneAddsNothing() {
+        val claude = said(same, eggs).apply { hold = CompletableDeferred(); mealtime = Mealtime.Snack }
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(18, 0))
+        add(SAME_AND_EGGS)
+        pick(SAME_AND_EGGS)
+        assertTrue(shows("Looking in your diary"))
+        tap("Remove")
+        rule.runOnIdle { claude.hold!!.complete(Unit) }
+        assertTrue(meals.asked.isEmpty() && shows("Dinner") && !has("Turkey sandwich"))
+    }
+
+    @Test
+    fun aRowRemovedBeforeTheDiaryIsReadSendsNothing() {
+        val claude = said(same)
+        val meals = lunches().apply { holdLists = CompletableDeferred() }
+        meal(meals)
+        add("same as lunch yesterday")
+        pick("same as lunch yesterday")
+        tap("Remove")
+        rule.runOnIdle { meals.holdLists!!.complete(Unit) }
+        assertTrue(claude.asked.isEmpty())
+    }
+
+    @Test
+    fun theSameWordsOnAnotherDayAskAgain() {
+        val claude = said(same)
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(23, 50))
+        val weekday = today.minusDays(1).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
+        add("same as lunch yesterday")
+        now.state = now.state.copy(nowMs = now.state.nowMs + 20 * 60_000)
+        add("same as lunch yesterday")
+        assertEquals(2, claude.asked.size)
+        // By the day it was asked on, not the day Meal was opened.
+        assertTrue(has("Lunch yesterday") && has("Lunch $weekday"))
+    }
+
+    @Test
+    fun theSameWordsAfterMidnightWaitForTheirOwnAnswer() {
+        val claude = said(same).apply { hold = CompletableDeferred() }
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(23, 59))
+        add("same as lunch yesterday")
+        now.state = now.state.copy(nowMs = now.state.nowMs + 2 * 60_000)
+        add("same as lunch yesterday")
+        rule.runOnIdle { claude.hold!!.complete(Unit) }
+        assertEquals(2, claude.asked.size)
+        assertTrue(has("Lunch yesterday") && has("Lunch ${today.minusDays(2).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)}"))
+    }
+
+    @Test
+    fun tryAgainWithTheKeyTakenOutIsAnEstimate() {
+        val claude = said(same).apply { failure = MealFailure.ClaudeRefusedKey }
+        val meals = lunches()
+        meal(meals)
+        add("two eggs")
+        claude.disconnect()
+        pick("Claude refused the key")
+        tap("Try again")
+        assertEquals(listOf("two eggs"), meals.asked)
+        assertEquals(1, claude.asked.size)
+    }
+
+    @Test
+    fun aSentenceClaudeDidNotAnswerIsNoName() {
+        said(same).failure = MealFailure.CantReachClaude
+        val meals = lunches()
+        meal(meals)
+        add("same as lunch yesterday")
+        pick("Can't reach Claude")
+        listOf("Calories", "Carbs", "Protein", "Fat").forEach { field(it).performTextReplacement("5") }
+        dark("Done")
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Leftovers")
+        tap("Done")
+        tap("Save, use 5 g")
+        assertEquals("tomorrow the words would point at this meal", "Leftovers" to "", meals.saved.single().first.run { name to words })
+    }
+
+    @Test
+    fun aMealtimeGoesWithTheRowsThatNamedIt() {
+        said(same).mealtime = Mealtime.Dinner
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(12, 10))
+        enter("Tea", 1, 1, 1, 1)
+        add("dinner today was the same as lunch yesterday")
+        assertTrue(shows("Dinner"))
+        pick("Turkey sandwich")
+        tap("Remove")
+        assertTrue(shows("Lunch") && !shows("Dinner"))
+    }
+
+    @Test
+    fun withNoKeyHisWordsAreEstimated() {
+        claude = FakeClaude(ClaudeAccount.NotConnected())
+        val meals = lunches()
+        meal(meals)
+        add("two eggs")
+        assertEquals(listOf("two eggs"), meals.asked)
+        assertTrue(claude!!.asked.isEmpty() && has("2 large · Estimated"))
+    }
+
+    @Test
+    fun aDiaryThatWasNotReadIsSaidAndNothingIsAsked() {
+        val claude = said(same)
+        val meals = lunches().apply { pastFailure = MealFailure.CantReach }
+        meal(meals)
+        add("same as lunch yesterday")
+        assertTrue(shows("same as lunch yesterday") && shows("Can't reach SparkyFitness"))
+        assertTrue(claude.asked.isEmpty() && meals.asked.isEmpty())
+        meals.pastFailure = null
+        pick("Can't reach SparkyFitness")
+        tap("Try again")
+        assertTrue(shows("Save, use 41 g"))
+    }
+
+    @Test
+    fun wordsWaitForTheDiaryToBeRead() {
+        val claude = said(same)
+        val meals = lunches().apply { holdLists = CompletableDeferred() }
+        meal(meals)
+        add("same as lunch yesterday")
+        assertTrue(claude.asked.isEmpty() && shows("Looking in your diary"))
+        rule.runOnIdle { meals.holdLists!!.complete(Unit) }
+        assertTrue(shows("Save, use 41 g"))
+    }
+
+    @Test
+    fun theMealtimeHisWordsNameIsSaved() {
+        said(same).mealtime = Mealtime.Dinner
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(12, 10))
+        add("dinner today was the same as lunch yesterday")
+        tap("Save, use 41 g")
+        assertEquals(listOf(Mealtime.Dinner), meals.mealtimes)
+    }
+
+    @Test
+    fun theMealtimeHePickedWinsOverHisWords() {
+        said(same).mealtime = Mealtime.Dinner
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(12, 10))
+        rule.onNode(hasText("Lunch") and hasClickAction()).performClick()
+        tap("Snack")
+        add("dinner today was the same as lunch yesterday")
+        tap("Save, use 41 g")
+        assertEquals(listOf(Mealtime.Snack), meals.mealtimes)
+    }
+
+    @Test
+    fun theNextMealGoesByTheClockAgain() {
+        said(same).mealtime = Mealtime.Snack
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(12, 10))
+        add("a snack, the same as lunch yesterday")
+        pick("Turkey sandwich")
+        tap("Remove")
+        assertTrue(shows("Lunch") && !shows("Snack"))
     }
 
     // The list
@@ -1662,5 +1981,9 @@ class MealTest {
         rule.runOnIdle { meals.account = MealAccount.Connected("food.example.com") }
         tap("Disconnect")
         assertEquals(MealAccount.NotConnected(), meals.account)
+    }
+
+    private companion object {
+        const val SAME_AND_EGGS = "same as lunch yesterday and two eggs"
     }
 }

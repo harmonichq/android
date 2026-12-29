@@ -12,6 +12,7 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.WaitingPreBolus
 import com.harmonichq.bolus.Quote
+import com.harmonichq.ui.meals.ClaudeLink
 import com.harmonichq.ui.meals.MealLink
 import com.harmonichq.ui.pump.PumpLink
 import com.harmonichq.ui.tuning.RoundOnNow
@@ -72,6 +73,7 @@ internal class NowPanels(
     private val pump: PumpLink,
     val rounds: List<RoundOnNow>,
     private val meals: MealLink,
+    private val claude: ClaudeLink,
     private val scope: CoroutineScope,
 ) {
     var step by mutableStateOf<Step?>(null)
@@ -143,7 +145,7 @@ internal class NowPanels(
     var grams by mutableStateOf("")
 
     /** Meal (#419). */
-    val meal = MealEntry(meals, scope, { link.state.zone }, { link.state.nowMs }, { pump.status.connected }, link::recordedSince)
+    val meal = MealEntry(meals, claude, scope, { link.state.zone }, { link.state.nowMs }, { pump.status.connected }, link::recordedSince)
     /** Where Meal was opened: its carbs go to that panel. From Now he says which, once it is saved. */
     private var mealFrom by mutableStateOf<Step?>(null)
     val mealIsLogged get() = mealFrom === Step.Log
@@ -604,9 +606,9 @@ internal class NowPanels(
 
         private var instance: NowPanels? = null
 
-        /** The process's panels for [link], [pump], [rounds] and [meals]: an activity made again gets the same ones. Main thread only. */
-        fun of(link: NowLink, pump: PumpLink, rounds: List<RoundOnNow>, meals: MealLink = MealLink.None): NowPanels =
-            instance?.takeIf { it.link === link && it.pump === pump && it.rounds == rounds && it.meals === meals }
-                ?: NowPanels(link, pump, rounds, meals, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { instance = it }
+        /** The process's panels for [link], [pump], [rounds], [meals] and [claude]: an activity made again gets the same ones. Main thread only. */
+        fun of(link: NowLink, pump: PumpLink, rounds: List<RoundOnNow>, meals: MealLink = MealLink.None, claude: ClaudeLink = ClaudeLink.None): NowPanels =
+            instance?.takeIf { it.link === link && it.pump === pump && it.rounds == rounds && it.meals === meals && it.claude === claude }
+                ?: NowPanels(link, pump, rounds, meals, claude, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { instance = it }
     }
 }

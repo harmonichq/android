@@ -5,12 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
-import java.io.IOException
-import java.net.HttpRetryException
-import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
 import java.net.URI
-import java.net.URL
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -57,7 +52,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
         val entries = parsed { call("GET", "/api/food-entries/range/$from/$today", null, timeoutMs).asJsonArray.map { it.asJsonObject } }
         val named = kept.associate { it.id to it.meal }.toMutableMap()
         // Only those with every figure, so that a day is never asked for a meal that is not offered.
-        val eaten = entries.groupBy { it.text("food_entry_meal_id") ?: it.text("id").orEmpty() }.filterValues { foods -> foods.all { eaten(it) != null } }
+        val logged = entries.groupBy { it.text("food_entry_meal_id") ?: it.text("id").orEmpty() }
+        val eaten = logged.filterValues { foods -> foods.all { eaten(it) != null } }
         val unnamed = eaten.values.map { it.first() }.filter { it.text("food_entry_meal_id").let { id -> id != null && id !in named } }.mapNotNull { it.day() }.distinct()
         val failure = try {
             // His words are the description, or the notes when they are long.
@@ -74,7 +70,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
             else named[id]?.takeIf { it.name.isNotBlank() }?.copy(ingredients = ingredients) ?: return@mapNotNull null
             PastMeal(id, meal, day, first.text("meal_type").orEmpty(), first.time())
         }.sortedWith(compareByDescending<PastMeal> { it.day }.thenByDescending { it.time ?: LocalTime.MIN })
-        return Past(meals, failure)
+        val gone = (logged - meals.map { it.id }.toSet()).values.flatten().map { it.day() to it.text("meal_type").orEmpty() }.toSet()
+        return Past(meals.map { it.copy(partly = it.day to it.type in gone) }, failure)
     }
 
     /** His foods with all of [words] in their name, each as one serving of it. SparkyFitness sends as many as he has set there. */
@@ -127,48 +124,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         call("GET", "/api/food-entry-meals/by-date/$day", null, timeoutMs).asJsonArray.map { it.asJsonObject }
     }
 
-    private fun call(method: String, path: String, body: JsonObject?, readMs: Int): JsonElement {
-        val connection = try {
-            URL(address + path).openConnection() as HttpURLConnection
-        } catch (e: IOException) {
-            throw MealException(MealFailure.CantReach)
-        }
-        try {
-            connection.setRequestProperty("X-API-Key", key)
-        } catch (e: IllegalArgumentException) {
-            // No header can hold it, so it is no key. The exception has the key in it and goes no further.
-            throw MealException(MealFailure.KeyRefused)
-        }
-        try {
-            connection.requestMethod = method
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = CONNECT_MS
-            connection.readTimeout = readMs
-            connection.setRequestProperty("Accept", "application/json")
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                val bytes = body.toString().toByteArray()
-                // Sent once: without this a lost connection has the body sent again unasked, a second estimate paid for or a second meal kept.
-                connection.setFixedLengthStreamingMode(bytes.size)
-                connection.outputStream.use { it.write(bytes) }
-            }
-            val status = connection.responseCode
-            val stream = if (status < 400) connection.inputStream else connection.errorStream
-            val text = stream?.use { it.readBytes().toString(Charsets.UTF_8) }.orEmpty()
-            if (status !in 200..299) throw failure(status, text)
-            return parsed { JsonParser.parseString(text) }
-        } catch (e: SocketTimeoutException) {
-            throw MealException(if (e.message?.contains("connect", ignoreCase = true) == true) MealFailure.CantReach else MealFailure.TooSlow)
-        } catch (e: HttpRetryException) {
-            // How a 401 comes back when the body is sent once.
-            throw failure(e.responseCode(), "")
-        } catch (e: IOException) {
-            throw MealException(MealFailure.CantReach)
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun call(method: String, path: String, body: JsonObject?, readMs: Int): JsonElement = request(method, address + path, mapOf("X-API-Key" to key), body, readMs, ::failure)
 
     /** SparkyFitness's answer to words that are none. */
     private class Empty : MealException(MealFailure.Failed)
@@ -330,7 +286,6 @@ class SparkyFitness(private val address: String, private val key: String, privat
         private const val MAX_COUNTED = 16
         private val METRIC = setOf("g", "ml", "kg", "l", "oz")
         private val LIQUID = setOf("ml", "cl", "dl", "l", "fl oz")
-        private const val CONNECT_MS = 10_000
         private val CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")
 
         /** What else an estimate has of an ingredient, and what a food in SparkyFitness calls it. */
@@ -350,18 +305,6 @@ class SparkyFitness(private val address: String, private val key: String, privat
             if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrEmpty() || uri.port > 65_535 || uri.userInfo != null || uri.query != null || uri.fragment != null) return null
             return "https://${uri.authority}${uri.path.orEmpty().trimEnd('/').removeSuffix("/api").trimEnd('/')}"
         }
-
-        /** What [read] makes of an answer; one of another shape than SparkyFitness's is a failure. */
-        private fun <T> parsed(read: () -> T): T = try {
-            read()
-        } catch (e: MealException) {
-            throw e
-        } catch (e: RuntimeException) {
-            throw MealException(MealFailure.Failed)
-        }
-
-        private fun JsonObject.child(name: String) = get(name)?.takeIf { it.isJsonObject }?.asJsonObject
-        private fun JsonObject.text(name: String) = get(name)?.takeIf { it.isJsonPrimitive }?.asString
 
         /** An amount, which can be neither missing, negative nor endless: a carb figure is never guessed as 0. */
         private fun JsonObject.number(name: String): Double = get(name).asDouble.also { require(it.isFinite() && it in 0.0..100_000.0) }

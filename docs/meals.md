@@ -1,10 +1,10 @@
 # Meals from SparkyFitness (#410, #416, #419)
 
-Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
+Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
 
 ## The order
 
-1. He adds rows, from `estimate`, `past`, `foods`, `product` or his own figures. Nothing is kept in SparkyFitness, and no carbs go anywhere. While a row has no figures the meal cannot be saved.
+1. He adds rows, from `estimate`, `past`, `foods`, `product`, `Claude.sort` or his own figures. Nothing is kept in SparkyFitness, and no carbs go anywhere. While a row has no figures the meal cannot be saved.
 2. He approves the figures. `add` saves all rows as one meal in his diary, at the mealtime he sees.
 3. Once SparkyFitness says it is saved, the carbs are in Carbs, or from Now he says what they are for: Bolus, Log carbs or Done. If it is not saved, they are not, and he types them himself.
 4. Next and Deliver, or Log, are the panels' own steps, as before. `MealEntry` has no way to the pump.
@@ -41,17 +41,17 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 
 - Figures are whole numbers, as he sees them, and the meal's is their sum. What is saved is what he approved.
 - An ingredient the server chose from his own foods by the same name, kept in grams, uses that food's figures and is saved as that food. Any other is saved as a new food, per 100 g or, in another unit, per amount eaten.
-- Every description he typed is saved with the meal, within 1000 characters, as its description (SparkyFitness puts long ones in its notes). The words that found a past meal are not; those the past meal was saved with are. So the same words find it again, whatever the model named it.
+- Every description he typed is saved with the meal, within 1000 characters, as its description (SparkyFitness puts long ones in its notes). The words that found a past meal are not, nor those for one that was not found, nor those Claude gave no answer for and he filled in himself: tomorrow "same as lunch yesterday" would find this meal by them. Those the past meal was saved with are. So the same words find it again, whatever the model named it.
 - The list has the last 30 days, with one line for the same meal: the same name and the same figures. First is what he ate most often within 2 hours of the present time of day, also across midnight, then the last eaten. A meal the diary has no time for counts only as last eaten.
-- The same words, added again before the meal is saved, bring back the answer already paid for.
+- The same words, added again before the meal is saved, bring back the answer already paid for. Claude's is used again only on the same day and while his diary is the same.
 - A meal has 25 foods at most, SparkyFitness's own limit.
-- A past meal is found by its name, its ingredients, those words, or when he ate it ("lunch yesterday"). Every word he types must start one of them. This is not a reading of the sentence: "same as lunch yesterday" finds nothing.
+- A past meal is found by its name, its ingredients, those words, or when he ate it ("lunch yesterday"). Every word he types must start one of them. This is not a reading of the sentence: "same as lunch yesterday" finds nothing in the list. Add gives it to Claude, below.
 - SparkyFitness logs a food with the figures it has now. When a food from the diary has changed or is gone, the figures he approved are saved as a new food.
 - A past entry with a figure missing is not offered. Nor is one whose amount is in another unit than its serving, such as 2 cups by a serving of 100 g, which SparkyFitness can keep: its source has no way to compare them, and the figures would be wrong.
 - When a day's names cannot be read, the days after it are not asked for. The meals read by then are offered, with why the others are not.
 - An API key may make 100 calls a minute, SparkyFitness's own limit.
 - Carbs are total carbs: fiber is not taken off.
-- The mealtime is his pick, else the phone's clock's: 4 to 11 breakfast, 11 to 16 lunch, 16 to 22 dinner, else snack.
+- The mealtime is his pick, else the one his words named to Claude, else the phone's clock's: 4 to 11 breakfast, 11 to 16 lunch, 16 to 22 dinner, else snack.
 - An answer with a figure missing is no estimate. Nothing is taken as 0 g.
 
 Read from SparkyFitness's source at v1.14.1. On 2026-12-29, with Connor's go-ahead, these calls were made once on the real server with a made-up meal: the key check, one estimate (7 s), one save, and the look before a second save, which found the first. That save had no description, and each of its foods was new, in grams and per 100 g.
@@ -82,8 +82,36 @@ What SparkyFitness offers for a sentence that points at a past meal, read from i
 - **Its chat can read the diary**, with tools for the diary and for food search (`POST /api/chat`). It answers in prose, not in figures by ingredient, and the same tools can write to the diary, before he approves anything. So it does not fit Meal.
 - **Its diary can be read by day**, with each meal's type, name and figures and no model. That is enough for picking lunch yesterday from the list, or finding it with the words "lunch yesterday". It is what the app does.
 
-To take the whole sentence, something has to turn it into a day and a meal. That is either fixed rules for a few phrasings, or a model call of Harmonic's own. Connor chose the second ("AI call", 2026-12-29). It is locked in [design/meal.md](design/meal.md) and not built yet.
+To take the whole sentence, something has to turn it into a day and a meal. That is either fixed rules for a few phrasings, or a model call of Harmonic's own. Connor chose the second ("AI call", 2026-12-29).
 
-## The address and key
+## Claude (#419)
 
-`SparkyFitnessLogin` keeps both in `sparky-fitness-login.bin` in the app's no-backup folder, encrypted with a key in the Android Keystore (`SealedFile`). They go neither to a backup nor to a new phone. Neither is logged, and a problem report removes both.
+With a Claude API key in Settings, Add sends his words to Claude first (`Claude.sort`). It says which part of them is a meal he has eaten before, and gives no figure:
+
+- **A past meal** becomes rows with the diary's own figures. "Lunch yesterday" is all he had at that mealtime, also when he logged it food by food. "The soup from Monday" is that alone.
+- **A past meal in another amount** ("half of yesterday's lunch") becomes rows that say No amount. Each panel shows how much it was then. Its figures are worked out from the amount he gives.
+- **A past meal that is not there** is a row that says Not found. It is never estimated. So is a whole mealtime when something he had then is not offered, since a figure or a name of it is missing: the rest would look like all of it.
+- **Other food** goes to SparkyFitness, in one estimate.
+- **Words that name no food,** such as "dinner today was", are left out.
+- **The mealtime of today**, when his words name it, is used unless he has picked one.
+
+With no key, all words go to SparkyFitness, as before.
+
+**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. An added barcode or a tap in the list sends nothing.
+
+**What the app checks.** The parts of the answer have to be separate stretches of his words, in his order. Between them only punctuation, "+" and joining words such as "and" may be left over, and no past meal may be in two of them. A past meal has to have numbers that were sent, or it is Not found. Any other fault is a failed answer, as is one that stopped early or was refused. A failed answer is a row that says "Can't reach Claude" or "Claude refused the key", with Try again. Nothing is asked twice unless he taps, and his words are not estimated instead. When the diary cannot be read, Claude is not asked and the row says why.
+
+**What the app cannot check** is what Claude took his words for: whether it picked the right meal, took words that point at one for new food, which is then estimated, or for words that name no food, which are left out. Nor can it check that Claude gave the number of a whole mealtime where he meant all of it. Each row says which meal it is from, or its panel while it has no amount, and he approves the rows.
+
+| Call | For | Costs |
+| --- | --- | --- |
+| `GET /v1/models/claude-opus-5-6` | Connect: whether the key is taken | nothing |
+| `POST /v1/messages` | sorting his words | tokens: $4 per million in, $20 per million out |
+
+Both go to `https://api.anthropic.com` alone, with the key in the `x-api-key` header, and redirects are not followed. The request asks for effort low, at most 8000 tokens and an answer by a JSON schema, and waits 60 s. If Claude's safety check stops it, Anthropic may have another model answer (`fallbacks`, a beta). It does not for every reason: never for `general_harms` or `reasoning_extraction`, and a request with a schema may get none. A request that stays stopped is a failed answer. Confirmed in Anthropic's documentation on 2026-12-29: the model, its prices, the headers, that thinking cannot be turned off, and that the model needs an account whose data may be kept for 30 days. An account without that is refused, and the row says Can't reach Claude. Whether Connect already refuses it is not known.
+
+**Not measured:** the tokens and the time of a real call, and how well Claude picks. No real call has been made, so it is not confirmed either that Anthropic takes this exact request, or that the call for Connect may carry the header of the `fallbacks` beta.
+
+## The address and keys
+
+`SparkyFitnessLogin` keeps both in `sparky-fitness-login.bin` in the app's no-backup folder, encrypted with a key in the Android Keystore (`SealedFile`). They go neither to a backup nor to a new phone. Neither is logged, and a problem report removes both. `ClaudeKey` keeps the Claude key in the same way, in `claude-key.bin`.

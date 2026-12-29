@@ -1,5 +1,5 @@
 # Meal (#419) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Built in part (#419): Meal on Now and in Bolus and Log carbs, with past meals, estimates, barcodes and his own figures, what follows a save, and a meal left before Save. Not yet: Claude
+Status: locked 2026-12-29 by Connor: "Locked". Shipped (#419)
 Embodiment: shipped (revise). This page replaces [describe-meal.md](describe-meal.md). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark
 Pictures: `mockups/now/mw*.png`, drawn by `mockups/meal_flow.py`, which also writes `build/meal-flow.html` to tap through. Every food and figure is made up
@@ -90,3 +90,4 @@ The pictures and this page changed after these scores and were not scored again.
 - 2026-12-29 (#419) Connor, shown this page, the pictures to tap through, the reviews' scores and what they changed: "Locked".
 - 2026-12-29 (#419) Connor, asked whether Bolus on Saved in SparkyFitness stays dark while the pump cannot take one, as on Now, with Done alone when the pump is not connected: "yeah that's fine". This page had said that Bolus opens and says so, which is not what Now does.
 - 2026-12-29 (#419) Connor, asked whether a scanner that cannot open says "Scanner not ready" in amber under the box, while the digits can still be typed and a later tap tries again: "sure I guess".
+- 2026-12-29 The build's own call, not Connor's (#419), for him to overrule: "The same words bring back the answer already paid for" holds for Claude's answer only on the same day and while the diary is the same. "Same as lunch yesterday" typed on Monday and again on Tuesday would else bring back Sunday's lunch.

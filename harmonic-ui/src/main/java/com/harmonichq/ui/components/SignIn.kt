@@ -39,12 +39,12 @@ import com.harmonichq.ui.theme.HarmonicType
  * the service refused the last sign-in, its amber [refused] words sit over the boxes, the name is
  * kept, and the password is emptied and its box highlighted. [name] is what the name box starts
  * with. Sign in sends the trimmed name and the password, once both are filled and no sign-in is
- * under way. Another service's form has its own [secretLabel], [action] and [nameKeyboard], and with
+ * under way. Without a [nameLabel] there is only the secret, and [onSignIn] gets no name. Another service's form has its own [secretLabel], [action] and [nameKeyboard], and with
  * [keepsSecret] a refusal leaves both boxes as they were.
  */
 @Composable
 fun SignInForm(
-    nameLabel: String,
+    nameLabel: String?,
     name: String,
     refused: String?,
     signingIn: Boolean,
@@ -71,13 +71,13 @@ fun SignInForm(
         sent = false
     }
     val signIn = {
-        if (typedName.isNotBlank() && password.isNotEmpty() && !signingIn) {
+        if ((nameLabel == null || typedName.isNotBlank()) && password.isNotEmpty() && !signingIn) {
             onSignIn(typedName.trim(), password)
             sent = true
         }
     }
     if (refused != null) AmberWords(refused)
-    Field(nameLabel, typedName, onChange = { typedName = it }, keyboard = KeyboardOptions(keyboardType = nameKeyboard, autoCorrectEnabled = false, imeAction = ImeAction.Next))
+    if (nameLabel != null) Field(nameLabel, typedName, onChange = { typedName = it }, keyboard = KeyboardOptions(keyboardType = nameKeyboard, autoCorrectEnabled = false, imeAction = ImeAction.Next))
     Field(
         secretLabel,
         password,

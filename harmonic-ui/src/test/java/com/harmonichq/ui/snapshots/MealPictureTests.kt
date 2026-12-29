@@ -14,6 +14,10 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.Mealtime
+import com.harmonichq.meals.Said
+import com.harmonichq.ui.meals.ClaudeAccount
+import com.harmonichq.ui.meals.FakeClaude
 import com.harmonichq.ui.meals.FakeMeals
 import com.harmonichq.ui.meals.FakeScanner
 import com.harmonichq.ui.meals.MealAccount
@@ -44,6 +48,7 @@ class MealPictureTests {
 
     private val meals = FakeMeals()
     private val scanner = FakeScanner()
+    private var claude: FakeClaude? = null
 
     @Test fun open() = picture("open") { meal() }
     @Test fun empty() = picture("empty") { tap("Meal") }
@@ -81,6 +86,15 @@ class MealPictureTests {
         meals.failure = null
         for (code in listOf(FakeMeals.BITES_CODE, FakeMeals.OATS_CODE, FakeMeals.NOBODYS_CODE)) scan(Scan.Code(code))
     }
+    // From Now, at 18:10: his words, which Claude looks for in his diary.
+    @Test fun same() = picture("same", null) { evening(); type(SAME) }
+    @Test fun looking() = picture("looking", null) { evening(); claude!!.hold = CompletableDeferred(); add(SAME) }
+    @Test fun sameadded() = picture("sameadded", null) { evening(); add(SAME) }
+    @Test fun noclaude() = picture("noclaude", null) { evening(); claude!!.failure = MealFailure.CantReachClaude; add(SAME) }
+    @Test fun claudepanel() = picture("claudepanel", null) { evening(); claude!!.failure = MealFailure.CantReachClaude; add(SAME); pick("Can't reach Claude") }
+    @Test fun half() = picture("half", null) { evening(otherAmount = true); add("half of yesterday's lunch"); pick("White rice, cooked") }
+    @Test fun halfRows() = picture("halfRows", null) { evening(otherAmount = true); add("half of yesterday's lunch") }
+    @Test fun pastNotFound() = picture("pastNotFound", null) { evening(); claude!!.parts = { listOf(Said.NotFound("same as brunch last week")) }; add("same as brunch last week") }
     @Test fun many() = picture("many") { tap("Meal"); meals.meal = FakeMeals.DINNER; add("dinner") }
     @Test fun saving() = picture("saving") { addLatte(); meals.hold = CompletableDeferred(); tap("Save, use 13 g") }
     @Test fun unsaved() = picture("unsaved") { addLatte(); meals.failure = MealFailure.CantReach; tap("Save, use 13 g") }
@@ -203,10 +217,11 @@ class MealPictureTests {
 
     private val now = FakeNow(inRange().copy(readings = day(212))).apply { recorded = { false } }
 
-    /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10. */
+    /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude. */
     private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
-        if (panel == null) now.state = now.state.let { s -> (s.nowMs - at(8, 10)).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
-        rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner) }
+        claude = FakeClaude().takeIf { name in WITH_CLAUDE }
+        if (panel == null) now.state = now.state.let { s -> (s.nowMs - (if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
+        rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner, claude = claude) }
         if (panel != null) tap(panel)
         // An answer still to come leaves its ring turning, which never settles.
         rule.mainClock.autoAdvance = false
@@ -214,6 +229,26 @@ class MealPictureTests {
         steps()
         rule.mainClock.advanceTimeBy(600)
         shot(name)
+    }
+
+    @Test fun claude() = claude("claude", ClaudeAccount.NotConnected(), typed = "made-up-key")
+    @Test fun claudeRefused() = claude("claudeRefused", ClaudeAccount.NotConnected("Claude refused the key"))
+    @Test fun claudeon() = claude("claudeon", ClaudeAccount.Connected)
+    @Test fun settingsClaude() = claude("settingsClaude", ClaudeAccount.NotConnected(), page = false)
+
+    private fun claude(name: String, account: ClaudeAccount, typed: String? = null, page: Boolean = true) {
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = FakeNow(inRange()), meals = meals, claude = FakeClaude(account)) }
+        rule.onNodeWithContentDescription("Settings").performClick()
+        if (page) rule.onNodeWithText("Claude").performClick()
+        if (typed != null) rule.onNodeWithContentDescription("API key").performTextInput(typed)
+        shot(name)
+    }
+
+    /** Meal at dinner time, with Claude, which finds yesterday's lunch in what he types. */
+    private fun evening(otherAmount: Boolean = false) {
+        claude!!.mealtime = Mealtime.Dinner
+        claude!!.parts = { past -> listOf(Said.Eaten("lunch yesterday", listOf(past.first { it.type == "lunch" }), otherAmount)) }
+        meal()
     }
 
     private fun settings(name: String, account: MealAccount, page: Boolean = true) {
@@ -228,5 +263,10 @@ class MealPictureTests {
         val path = "src/test/snapshots/roborazzi/MealPictureTests/$name.png"
         File(path).parentFile?.mkdirs()
         rule.picture(path)
+    }
+
+    private companion object {
+        const val SAME = "dinner today was the same as lunch yesterday"
+        val WITH_CLAUDE = setOf("same", "looking", "sameadded", "noclaude", "claudepanel", "half", "halfRows", "pastNotFound")
     }
 }

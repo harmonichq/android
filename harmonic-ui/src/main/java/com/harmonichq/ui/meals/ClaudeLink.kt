@@ -1,0 +1,43 @@
+package com.harmonichq.ui.meals
+
+import com.harmonichq.meals.MealException
+import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.PastMeal
+import com.harmonichq.meals.Sorted
+
+/**
+ * Claude as Harmonic's screens see it: whether his API key is set up, and which part of his words is a meal he has eaten before (#419).
+ * The app's implementation keeps the key encrypted; the screens never hold it once it is taken.
+ * [account] and [connecting] are read during composition, so an implementation backs them with Compose state.
+ */
+interface ClaudeLink {
+    val account: ClaudeAccount
+
+    /** The key is being tried and Claude has not answered yet. */
+    val connecting: Boolean
+
+    /** Tries [key], and keeps it once Claude takes it. */
+    fun connect(key: String)
+
+    /** Forgets the key. */
+    fun disconnect()
+
+    /** His [words], typed at [nowMs], sorted by the [meals] of his diary, or a [MealException]. One request, and none of it is estimated. */
+    suspend fun sort(words: String, meals: List<PastMeal>, nowMs: Long): Sorted
+
+    /** No key is set up: SparkyFitness estimates all he types. */
+    object None : ClaudeLink {
+        override val account = ClaudeAccount.NotConnected()
+        override val connecting = false
+        override fun connect(key: String) = Unit
+        override fun disconnect() = Unit
+        override suspend fun sort(words: String, meals: List<PastMeal>, nowMs: Long): Sorted = throw MealException(MealFailure.CantReachClaude)
+    }
+}
+
+/** Where the Claude key stands. */
+sealed interface ClaudeAccount {
+    /** None is set up; [refused] says why the last try did not go through. */
+    data class NotConnected(val refused: String? = null) : ClaudeAccount
+    data object Connected : ClaudeAccount
+}

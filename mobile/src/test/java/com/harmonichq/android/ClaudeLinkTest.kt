@@ -1,0 +1,102 @@
+package com.harmonichq.android
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.meals.Claude
+import com.harmonichq.meals.MealException
+import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.Said
+import com.harmonichq.meals.Sorted
+import com.harmonichq.ui.meals.ClaudeAccount
+import fi.iki.elonen.NanoHTTPD
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.ZoneId
+import javax.crypto.KeyGenerator
+
+/** The app's link to Claude, over a fake one and the encrypted file. The key is made up. */
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [34])
+class ClaudeLinkTest {
+    @get:Rule
+    val dir = TemporaryFolder()
+
+    private val sealing = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    private val kept by lazy { ClaudeKey(dir.root) { sealing } }
+    private var status = 200
+    private var answer = "{}"
+    private val keys = mutableListOf<String?>()
+    private var body = ""
+
+    private val server = object : NanoHTTPD("127.0.0.1", 0) {
+        override fun serve(session: IHTTPSession): Response {
+            val files = HashMap<String, String>()
+            if (session.method == Method.POST) session.parseBody(files)
+            body = files["postData"].orEmpty()
+            keys += session.headers["x-api-key"]
+            val code = object : Response.IStatus { override fun getDescription() = "$status made-up"; override fun getRequestStatus() = status }
+            return newFixedLengthResponse(code, "application/json", answer)
+        }
+    }
+
+    @Before fun start() = server.start()
+    @After fun stop() = server.stop()
+
+    private fun link() = HarmonicClaude(kept, { Claude(it, "http://127.0.0.1:${server.listeningPort}") }, CoroutineScope(Dispatchers.Unconfined), { it() }, { ZoneId.of("America/Phoenix") })
+
+    @Test
+    fun aKeyClaudeTakesIsKeptAndNotInTheClear() {
+        val link = link()
+        assertEquals(ClaudeAccount.NotConnected(), link.account)
+        link.connect(" made-up-claude-key ")
+        assertEquals(ClaudeAccount.Connected, link.account)
+        assertEquals(listOf<String?>("made-up-claude-key"), keys)
+        // Another process finds it.
+        assertEquals(ClaudeAccount.Connected, link().account)
+        val file = dir.root.listFiles()!!.single()
+        assertEquals(ClaudeKey.FILE, file.name)
+        assertFalse("made-up-claude-key" in file.readBytes().toString(Charsets.ISO_8859_1))
+        link.disconnect()
+        assertEquals(ClaudeAccount.NotConnected(), link.account)
+        assertNull(kept.read())
+    }
+
+    @Test
+    fun aRefusedKeyIsNotKept() {
+        status = 401
+        val link = link()
+        link.connect("made-up-claude-key")
+        assertEquals(ClaudeAccount.NotConnected("Claude refused the key"), link.account)
+        assertNull(kept.read())
+        assertFalse(link.connecting)
+    }
+
+    @Test
+    fun hisWordsGoWithThePhonesTime() {
+        val link = link()
+        link.connect("made-up-claude-key")
+        answer = """{"content":[{"type":"text","text":"{\"parts\":[{\"words\":\"two eggs\",\"kind\":\"food\",\"meal\":null,\"other_amount\":false}],\"mealtime\":null}"}],"stop_reason":"end_turn"}"""
+        assertEquals(Sorted(listOf(Said.Food("two eggs")), null), runBlocking { link.sort("two eggs", emptyList(), Instant.parse("2026-03-15T02:30:00Z").toEpochMilli()) })
+        assertTrue("Saturday 2026-03-14" in body && "19:30" in body)
+    }
+
+    @Test
+    fun withNoKeyNothingIsSent() {
+        val e = assertThrows(MealException::class.java) { runBlocking { link().sort("two eggs", emptyList(), 0) } }
+        assertEquals(MealFailure.ClaudeRefusedKey, e.failure)
+        assertTrue(keys.isEmpty())
+    }
+}

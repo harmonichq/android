@@ -129,8 +129,11 @@ data class Meal(val name: String, val ingredients: List<Ingredient>, val words: 
     val total: Macros get() = ingredients.fold(Macros.ZERO) { sum, i -> sum + i.macros }
 }
 
-/** [meal] as his diary has it on [day], at [time] if it says. [type] is its meal there, such as "lunch", and [id] SparkyFitness's own. */
-data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String, val time: LocalTime? = null)
+/**
+ * [meal] as his diary has it on [day], at [time] if it says. [type] is its meal there, such as "lunch", and [id] SparkyFitness's own.
+ * [partly]: he had more that day at that mealtime, which is not offered since a figure or a name of it is missing.
+ */
+data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String, val time: LocalTime? = null, val partly: Boolean = false)
 
 /** The meals of a day in his diary: [type] is SparkyFitness's name for one, and its own name here the one he reads. */
 enum class Mealtime(val type: String) {
@@ -153,7 +156,7 @@ enum class Mealtime(val type: String) {
 /** [meals] he has eaten, the last first, and the [failure] that kept some from being read. */
 data class Past(val meals: List<PastMeal>, val failure: MealFailure? = null)
 
-/** Why SparkyFitness did not do what was asked, in the words the screens show. */
+/** Why SparkyFitness, or Claude, did not do what was asked, in the words the screens show. */
 enum class MealFailure(val words: String) {
     CantReach("Can't reach SparkyFitness"),
     KeyRefused("API key refused"),
@@ -164,6 +167,8 @@ enum class MealFailure(val words: String) {
     NotFound("Not found"),
     NoCarbs("No carbs listed"),
     NoAmount("No amount"),
+    CantReachClaude("Can't reach Claude"),
+    ClaudeRefusedKey("Claude refused the key"),
     Failed("SparkyFitness couldn't do it"),
 }
 
