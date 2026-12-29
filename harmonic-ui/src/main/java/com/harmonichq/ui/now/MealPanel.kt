@@ -116,9 +116,12 @@ internal val MealEntry.title: String? get() = if (isSaved) "Saved" else when (va
     MealEntry.Stage.Cooked -> COOKED
     MealEntry.Stage.Name -> "Meal name"
     is MealEntry.Stage.HowMuch -> s.what.name
-    is MealEntry.Stage.Fix -> rows.find { it.id == s.id }?.name.orEmpty()
+    is MealEntry.Stage.Fix -> rows.find { it.id == s.id }?.title.orEmpty()
     is MealEntry.Stage.New -> s.name.ifEmpty { ENTER_NUMBERS }
 }
+
+/** Its name, or the words that wait for one, to stand alone. */
+private val MealEntry.Row.title get() = name.replaceFirstChar(Char::uppercase)
 
 /** The meal and the lists reach up to the screen's title; the others are as tall as what they ask. */
 internal val MealEntry.isTall get() = !isSaved && (stage == MealEntry.Stage.Table || stage == MealEntry.Stage.Cooked)
@@ -297,7 +300,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     Total(entry.meal?.total, when {
         lacking == null -> null
         lacking.waiting -> "Waiting for ${lacking.name.within()}"
-        else -> "${lacking.name.replaceFirstChar(Char::uppercase)} needs ${if (lacking.failure == MealFailure.NoAmount) "an amount" else "carbs"}"
+        else -> "${lacking.title} needs ${if (lacking.failure == MealFailure.NoAmount) "an amount" else "carbs"}"
     }, Modifier.padding(top = 6.dp))
     val list = rememberLazyListState()
     HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
@@ -429,10 +432,10 @@ private fun OfferedRow(name: String, under: String, onClear: (() -> Unit)? = nul
     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
 }
 
-/** The last of it fades out while there is [more] below. */
+/** The last of it fades out, a row cut or not, while there is [more] below. */
 private fun Modifier.fadesDown(more: () -> Boolean) = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
-    if (more()) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - 28.dp.toPx()), blendMode = BlendMode.DstIn)
+    if (more()) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - 72.dp.toPx()), blendMode = BlendMode.DstIn)
 }
 
 /** One food of the meal: its amount and where that is from, or why it has no figures; and its carbs. */
@@ -441,7 +444,7 @@ private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
     val food = row.food
     Row(Modifier.fillMaxWidth().clickable(enabled = fixable, onClickLabel = "Change", role = Role.Button, onClick = onFix).heightIn(min = 61.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 12.dp)) {
-            Text(row.name, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(row.title, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (food != null) Text(buildAnnotatedString {
                 append(listOfNotNull(food.portion.ifBlank { null }, row.from?.words?.takeIf { !food.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase))
                 if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(if (food.portion.isBlank()) "Unsure" else ", unsure") }

@@ -162,6 +162,22 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         private fun recipe(name: String, servings: Double, day: LocalDate, zone: ZoneId, vararg foods: Pair<String, Macros>) =
             Recipe(name, foods.map { (food, figures) -> Ingredient(food, "500 g", 500.0, figures) }, servings, day.atTime(18, 0).atZone(zone).toInstant())
 
+        /** Ten lunches, the last eaten first, as docs/design/meal.md draws them. */
+        fun lunches(today: LocalDate): List<PastMeal> {
+            val sandwich = Meal("Turkey sandwich", listOf(cup("Sourdough bread", 2.0, "slices", 220, 42, 8, 2), cup("Turkey breast", 4.0, "oz", 118, 2, 24, 1)))
+            val chicken = Meal("Chicken rice bowl", BOWL.ingredients)
+            val burger = Meal("Burger and fries", listOf(food("Cheeseburger", "1 burger", 540, 40, 28, 29), food("Fries", "1/2 order", 180, 24, 2, 8)), words = "burger, half the sweet potato fries")
+            return listOf(LUNCH, sandwich, chicken, burger, chicken, EGGS, chicken, BANANA, chicken, OAT_MILK).mapIndexed { i, it -> PastMeal("l$i", it, today.minusDays(i + 1L), "lunch", LocalTime.of(12, 30)) }
+        }
+        private fun cup(name: String, amount: Double, unit: String, calories: Int, carbs: Int, protein: Int, fat: Int) = Ingredient(name, Ingredient.portion(amount, unit), amount, Macros(calories, carbs, protein, fat), unit = unit)
+        val LUNCH = Meal("Turkey, rice, sweet potatoes, tomatoes", listOf(
+            cup("Sweet potatoes", 150.0, "g", 135, 26, 3, 0), cup("Brown rice", 0.5, "cup", 109, 23, 2, 1), cup("Turkey breast", 4.0, "oz", 118, 2, 24, 1), cup("Cherry tomatoes", 50.0, "g", 9, 2, 0, 0),
+        ))
+        val ZUCCHINI = Meal("Grilled zucchini", listOf(food("Grilled zucchini", "150 g", 32, 5, 2, 1)))
+        val TACOS = Meal("Taco night", listOf(
+            food("Beef tacos", "2 tacos", 380, 30, 20, 20), food("Black beans", "1/2 cup", 114, 20, 8, 0), food("Mexican rice", "1/2 cup", 130, 24, 3, 3), food("Tortilla chips", "1 oz", 140, 19, 2, 7),
+            food("Guacamole", "2 tbsp", 45, 2, 1, 4), food("Salsa", "2 tbsp", 10, 2, 0, 0), food("Beer", "12 oz", 153, 13, 2, 0),
+        ))
         val COOKIE = Meal("Chocolate Chip Cookie", listOf(food("Chocolate chip cookie", "1 large", 220, 28, 2, 11)))
     }
 }

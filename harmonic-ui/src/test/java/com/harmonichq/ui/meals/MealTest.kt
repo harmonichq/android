@@ -328,10 +328,10 @@ class MealTest {
         meal(meals)
         had("Milk Coffee")
         add("a cookie")
-        assertTrue(has("a cookie"))
+        assertTrue(has("A cookie"))
         assertTrue(has("No AI provider set up in SparkyFitness") && rows("–") == 2)
         dark("Save")
-        tap("a cookie")
+        tap("A cookie")
         dark("Done")
         tap("Remove")
         meals.failure = null
@@ -345,14 +345,14 @@ class MealTest {
         val meals = FakeMeals().apply { failure = MealFailure.CantReach }
         meal(meals)
         add("a cookie")
-        tap("a cookie")
+        tap("A cookie")
         meals.failure = null
         meals.meal = FakeMeals.COOKIE
         tap("Try again")
         assertTrue(shows("Save, use 28 g"))
         meals.failure = MealFailure.CantReach
         add("pie")
-        tap("pie")
+        tap("Pie")
         listOf("Calories", "Carbs", "Protein").forEach { field(it).performTextReplacement("30") }
         dark("Done")
         field("Fat").performTextReplacement("0")
@@ -367,7 +367,7 @@ class MealTest {
         meal(meals)
         had("Milk Coffee")
         add("a cookie")
-        tap("a cookie")
+        tap("A cookie")
         tap("Remove")
         rule.runOnIdle { meals.hold!!.complete(Unit) }
         assertTrue(shows("Save, use 13 g") && !has("White rice"))
@@ -770,9 +770,9 @@ class MealTest {
         meal(meals)
         add(SAME_AND_EGGS)
         assertEquals(listOf("two eggs"), meals.asked)
-        assertTrue(shows("same as lunch yesterday") && shows("Not found. Tap to fix"))
+        assertTrue(shows("Same as lunch yesterday") && shows("Not found. Tap to fix"))
         dark("Save")
-        tap("same as lunch yesterday")
+        tap("Same as lunch yesterday")
         assertTrue("asking again finds no more", !shows("Try again"))
         listOf("Calories", "Carbs", "Protein", "Fat").forEach { field(it).performTextReplacement("5") }
         rule.onNodeWithContentDescription("Name").performTextReplacement("Leftovers")
@@ -809,7 +809,7 @@ class MealTest {
         val meals = lunches()
         meal(meals)
         add(SAME_AND_EGGS)
-        assertTrue(shows(SAME_AND_EGGS) && shows("Can't reach Claude"))
+        assertTrue(shows(SAME_AND_EGGS.replaceFirstChar(Char::uppercase)) && shows("Can't reach Claude"))
         dark("Save")
         assertTrue(meals.asked.isEmpty())
         assertEquals("not asked again unasked", 1, claude.asked.size)
@@ -840,7 +840,7 @@ class MealTest {
         val meals = lunches()
         meal(meals, time = LocalTime.of(18, 0))
         add(SAME_AND_EGGS)
-        tap(SAME_AND_EGGS)
+        tap(SAME_AND_EGGS.replaceFirstChar(Char::uppercase))
         assertTrue(shows("Looking in your diary…"))
         tap("Remove")
         rule.runOnIdle { claude.hold!!.complete(Unit) }
@@ -853,7 +853,7 @@ class MealTest {
         val meals = lunches().apply { holdLists = CompletableDeferred() }
         meal(meals)
         add("same as lunch yesterday")
-        tap("same as lunch yesterday")
+        tap("Same as lunch yesterday")
         tap("Remove")
         rule.runOnIdle { meals.holdLists!!.complete(Unit) }
         assertTrue(claude.asked.isEmpty())
@@ -943,7 +943,7 @@ class MealTest {
         val meals = lunches().apply { pastFailure = MealFailure.CantReach }
         meal(meals)
         add("same as lunch yesterday")
-        assertTrue(shows("same as lunch yesterday") && shows("Can't reach SparkyFitness"))
+        assertTrue(shows("Same as lunch yesterday") && shows("Can't reach SparkyFitness"))
         assertTrue(claude.asked.isEmpty() && meals.asked.isEmpty())
         meals.pastFailure = null
         pick("Can't reach SparkyFitness")
@@ -1045,6 +1045,21 @@ class MealTest {
         back()
         type("apple")
         assertTrue(shows("Apple pie"))
+    }
+
+    /** Matches: what he eats around this hour is first, also across midnight, then the last eaten. A meal with no time is only last eaten. */
+    @Test
+    fun matchesStartWithWhatHeEatsAroundThisHour() {
+        val meals = FakeMeals().apply {
+            past = listOf(
+                PastMeal("a", FakeMeals.EGGS.copy(name = "Toast and eggs"), today.minusDays(2), "lunch", LocalTime.of(12, 30)),
+                PastMeal("b", FakeMeals.BANANA.copy(name = "Toast and banana"), today.minusDays(11), "snacks"),
+                PastMeal("c", FakeMeals.COOKIE.copy(name = "Toast and cookie"), today.minusDays(12), "snacks", LocalTime.of(23, 30)),
+            )
+        }
+        meal(meals, time = LocalTime.of(0, 30))
+        type("toast")
+        order("Toast and cookie", "Toast and eggs", "Toast and banana")
     }
 
     @Test
@@ -1353,7 +1368,7 @@ class MealTest {
         meal(meals)
         add("same as lunch yesterday and banana bread from Sunday")
         assertTrue(shows("Banana bread from Sunday needs carbs") && meals.asked.isEmpty())
-        order("banana bread from Sunday", "Turkey sandwich")
+        order("Banana bread from Sunday", "Turkey sandwich")
         pick("Not found")
         assertTrue(shows("Not found in your meals or recipes. Fill in the numbers, or have it estimated."))
         assertTrue(meals.asked.isEmpty())
@@ -1369,7 +1384,7 @@ class MealTest {
         val meals = eaten()
         meal(meals, "Log carbs")
         type("lunch yesterday")
-        assertTrue(has("Chicken Rice Bowl") && !has("Milk Coffee") && !has("Turkey Sandwich"))
+        assertTrue(shows("Yesterday’s lunch") && has("White rice, cooked, grilled") && !has("Milk Coffee") && !has("Turkey Sandwich"))
         type("iced latte")
         assertTrue(has("Milk Coffee") && has("Yesterday, “iced latte”") && !has("Chicken Rice Bowl"))
         had("Milk Coffee")

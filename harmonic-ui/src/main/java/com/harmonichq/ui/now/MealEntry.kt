@@ -335,7 +335,7 @@ internal class MealEntry(
     /**
      * What has all the words he types, one line for the same meal: his recipes, then what he has eaten, first what he ate most often around this time of day,
      * then the last eaten, and his foods. A meal has them in its name, its ingredients, the words he once described it with, or when he
-     * ate it ("lunch yesterday"), and the line says which. What he had yesterday in several parts is there whole too.
+     * ate it ("lunch yesterday"), and the line says which. Yesterday's are there by their mealtime, whole, where that and their foods have the words.
      */
     val matches: List<Offered> by derivedStateOf {
         val typed = wordsOf(words)
@@ -343,13 +343,14 @@ internal class MealEntry(
         val now = local(openedMs)
         val today = now.toLocalDate()
         val made = recipes.sortedByDescending { it.entered }.map { Offered.Cooked(it, "Cooked ${cookedOn(it)}") }.filter { o -> has(typed, listOf(o.name, o.under) + o.recipe.foods.map { it.name }) }
-        val yesterday = past.filter { it.day == today.minusDays(1) }.groupBy { it.type }.values.filter { m -> m.size > 1 && m.none { it.partly } }.map { whole(it, today) }.filter { has(typed, listOf(it.name, it.under)) }
+        val yesterday = past.filter { it.day == today.minusDays(1) }.groupBy { it.type }.values.filter { m -> m.none { it.partly } }.map { it to whole(it, today) }.filter { (_, o) -> has(typed, listOf(o.name, o.under)) }
+        val there = yesterday.mapNotNull { (meals, _) -> meals.singleOrNull() }.map { key(it.meal) }
         val often = past.filter { it.time?.let { t -> near(t, now.toLocalTime()) } == true }.groupingBy { key(it.meal) }.eachCount()
-        val eaten = past.mapNotNull { p -> p.having(typed, today)?.let { p to Offered.Eaten(p.meal.name, it, listOf(p.meal to p.from(today))) } }
+        val eaten = past.filter { key(it.meal) !in there }.mapNotNull { p -> p.having(typed, today)?.let { p to Offered.Eaten(p.meal.name, it, listOf(p.meal to p.from(today))) } }
             .distinctBy { (p, _) -> key(p.meal) }.sortedByDescending { (p, _) -> often[key(p.meal)] ?: 0 }.map { it.second }
         val names = eaten.map { it.name.lowercase() }.toSet()
         val others = foods.filter { it.name.lowercase() !in names && has(typed, listOf(it.name)) }.map { Offered.Eaten(it.name, "Saved food, ${it.ingredients.first().portion}", listOf(it to From.SavedFood)) }
-        made + yesterday + eaten + others
+        made + yesterday.map { it.second } + eaten + others
     }
 
     /** The panel opens afresh, with nothing of a meal in Carbs. One whose save was tried is seen through first, and one he left is still there. */
