@@ -326,8 +326,10 @@ internal class NowPanels(
     }
 
     /** He approved the meal's figures: SparkyFitness saves it, and once it has, its carbs are in Carbs and the panel it came from is back. */
-    fun approveMeal() = meal.save(mealCarbs) { total ->
-        if (step === Step.Meal) {
+    fun approveMeal() {
+        // Not while the panel slides away.
+        if (step !== Step.Meal) return
+        meal.save(mealCarbs, here = { step === Step.Meal }) { total ->
             if (mealIsLogged) grams = "$total" else carbs = "$total"
             leaveMeal()
         }

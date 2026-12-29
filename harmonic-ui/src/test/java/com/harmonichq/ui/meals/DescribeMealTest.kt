@@ -14,8 +14,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.MealFailure
@@ -106,22 +104,47 @@ class DescribeMealTest {
     }
 
     @Test
-    fun thePanelStaysUntilTheSaveIsAnswered() {
+    fun closingDuringASaveLosesNeitherTheMealNorHisWayToCancel() {
         val meals = FakeMeals()
         open(meals)
         describe()
         meals.hold = CompletableDeferred()
         tap("Save, use 62 g")
         close()
-        rule.onNodeWithText("Chicken Rice Bowl").performTouchInput { swipeDown(startY = 0f, endY = 900f) }
         rule.mainClock.advanceTimeBy(600)
+        assertTrue("the server does not hold him", !shows("Saving"))
+        // Opened again before the answer: the same save, not a second.
+        tap("Bolus")
+        tap("Describe meal")
         assertTrue(shows("Saving"))
         rule.runOnIdle { meals.hold!!.complete(Unit) }
-        assertEquals("62", carbs())
+        assertTrue(rule.onAllNodesWithText("Meal saved · ", substring = true).fetchSemanticsNodes().isNotEmpty())
+        tap("Done")
+        assertTrue(shows("Estimate"))
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals("", carbs())
+        assertEquals(1, meals.diary.size)
     }
 
     @Test
-    fun aMealThatMayBeSavedIsStillThereWhenThePanelIsOpenedAgain() {
+    fun aMealSavedAfterThePanelClosedIsSaidNextTime() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        meals.hold = CompletableDeferred()
+        tap("Save, use 62 g")
+        close()
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        rule.waitForIdle()
+        assertTrue(!shows("Next"))
+        tap("Bolus")
+        assertEquals("", carbs())
+        tap("Describe meal")
+        assertTrue(rule.onAllNodesWithText("Meal saved · ", substring = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun aMealLeftFromBeforeIsSavedButNeverPutInTheNextBolus() {
         val meals = FakeMeals()
         open(meals)
         describe()
@@ -131,12 +154,14 @@ class DescribeMealTest {
         close()
         meals.failure = null
         tap("Bolus")
-        assertEquals("", carbs())
         tap("Describe meal")
-        assertTrue(shows("Meal not saved · SparkyFitness took too long"))
+        assertTrue(rule.onAllNodesWithText("SparkyFitness took too long", substring = true).fetchSemanticsNodes().isNotEmpty())
         tap("Try again")
-        assertEquals("62", carbs())
+        assertTrue(!shows("Use 62 g"))
         assertEquals("not a second time", 1, meals.diary.size)
+        tap("Done")
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals("", carbs())
     }
 
     @Test

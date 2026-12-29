@@ -55,6 +55,8 @@ class MealPictureTests {
         rule.onNodeWithContentDescription("Meal").performTextInput(" and rice")
         tap("Estimate")
     }
+    @Test fun leftNotSaved() = picture("leftNotSaved") { leave() }
+    @Test fun leftSaved() = picture("leftSaved") { leave(); meals.failure = null; tap("Try again") }
     @Test fun tooMany() = picture("tooMany") { meals.meal = FakeMeals.FEAST; describe() }
     @Test fun fix() = picture("fix") { describe(); rule.onNodeWithText("Teriyaki sauce", substring = true).performClick(); rule.mainClock.advanceTimeBy(300) }
     @Test fun saved() = picture("saved") { describe(); tap("Save, use 62 g") }
@@ -72,6 +74,17 @@ class MealPictureTests {
         rule.mainClock.advanceTimeBy(600)
         rule.onNode(hasText(words) and hasClickAction()).performClick()
         rule.mainClock.advanceTimeBy(300)
+    }
+
+    /** A save that failed, and Bolus opened again after it. */
+    private fun leave() {
+        describe()
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        tap("Bolus")
+        tap("Describe meal")
     }
 
     private fun type() {

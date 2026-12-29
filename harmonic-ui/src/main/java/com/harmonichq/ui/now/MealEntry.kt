@@ -29,8 +29,11 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         data class Fix(val index: Int) : Stage
     }
 
-    /** A save of [meal] as eaten at [at]. Once it has [failed] nobody knows whether it was saved, until SparkyFitness is asked and has it: [saved]. */
-    data class Attempt(val at: Long, val failed: MealFailure? = null, val saved: Boolean = false)
+    /**
+     * A save of [meal] as eaten at [at]. Once it has [failed] nobody knows whether it was saved, until SparkyFitness is asked and has it: [saved].
+     * [left] is one from before the panel was opened: its carbs may be dosed by now, so it is only seen through and never put in Carbs.
+     */
+    data class Attempt(val at: Long, val failed: MealFailure? = null, val saved: Boolean = false, val left: Boolean = false)
 
     /** The saved meals whose carbs, [grams] in all, were put in Carbs. */
     data class Used(val name: String, val grams: Int)
@@ -68,15 +71,23 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     /** What Carbs would hold after [meal], or null when that is more than it takes. */
     fun total(carbs: String): Int? = meal?.let { it.total.carbs + (behind(carbs)?.grams ?: 0) }?.takeIf { it <= MAX_GRAMS }
 
-    /** The panel opens afresh, but for a meal that may be saved. */
+    /** The panel opens afresh, but for a meal that may be saved, or was once the panel had closed: that one is shown until he has seen it saved. */
     fun clear() {
-        leave()
+        if (!saving) leave()
         used = null
-        if (attempt?.failed != null) {
+        val a = attempt
+        if (a != null && !(a.saved && a.left)) {
+            attempt = a.copy(left = true)
             stage = Stage.Approve
-            return
+        } else {
+            words = ""
+            reset()
         }
-        words = ""
+    }
+
+    /** Done on a meal [Attempt.left] that is saved. Words he typed after it are for another meal, and stay. */
+    fun seen() {
+        if (words.trim() == estimated) words = ""
         reset()
     }
 
@@ -103,10 +114,20 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
             return
         }
         val before = attempt?.takeIf { it.failed != null }
-        ask({ if (before != null && link.saved(meal!!, before.at)) null else link.estimate(asked) }, { failure = it }) {
-            if (it == null) attempt = Attempt(before!!.at, saved = true)
+        val n = ++asking
+        busy = true
+        scope.launch {
+            var found: Meal? = null
+            val why = failing { if (before == null || !link.saved(meal!!, before.at)) found = link.estimate(asked) }
+            if (n != asking) return@launch
+            busy = false
+            if (why != null) {
+                failure = why
+                return@launch
+            }
+            if (found == null) attempt = before!!.copy(failed = null, saved = true)
             else {
-                meal = it
+                meal = found
                 estimated = asked
                 attempt = null
             }
@@ -130,24 +151,32 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         stage = Stage.Approve
     }
 
-    /** He approved the figures: the meal is saved in SparkyFitness, and once it is, [use] gets what Carbs, now [carbs], is to hold. */
-    fun save(carbs: String, use: (Int) -> Unit) {
+    /**
+     * He approved the figures: the meal is saved in SparkyFitness, and once it is, [use] gets what Carbs, now [carbs], is to hold.
+     * Not when he has left the meal by then, which [here] tells, or opened the panel afresh.
+     */
+    fun save(carbs: String, here: () -> Boolean, use: (Int) -> Unit) {
         val m = meal ?: return
         val grams = total(carbs) ?: return
         if (busy) return
-        val before = attempt
         val name = listOfNotNull(behind(carbs)?.name, m.name).joinToString(", ")
         val done = {
             used = Used(name, grams)
-            // Words he typed after it are for another meal.
-            if (words.trim() == estimated) words = ""
-            reset()
+            seen()
             use(grams)
         }
+        val before = attempt
         if (before?.saved == true) return done()
         val at = before?.at ?: nowMs()
-        attempt = Attempt(at)
-        ask({ if (before == null || !link.saved(m, at)) link.save(m, at) }, { attempt = Attempt(at, failed = it) }) { done() }
+        attempt = before?.copy(failed = null) ?: Attempt(at)
+        busy = true
+        scope.launch {
+            val why = failing { if (before == null || !link.saved(m, at)) link.save(m, at) }
+            busy = false
+            val a = attempt
+            if (why == null && a?.left == false && here()) done()
+            else attempt = a?.copy(failed = why, saved = why == null)
+        }
     }
 
     /** One step back; false from the first, which leaves for the panel it came from. A save is not gone back on. */
@@ -166,19 +195,11 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         busy = false
     }
 
-    private fun <T> ask(request: suspend () -> T, failed: (MealFailure) -> Unit, then: (T) -> Unit) {
-        busy = true
-        val n = ++asking
-        scope.launch {
-            val answer = try {
-                Result.success(request())
-            } catch (e: MealException) {
-                Result.failure(e)
-            }
-            if (n != asking) return@launch
-            busy = false
-            answer.fold(then) { failed((it as MealException).failure) }
-        }
+    private suspend fun failing(request: suspend () -> Unit): MealFailure? = try {
+        request()
+        null
+    } catch (e: MealException) {
+        e.failure
     }
 
     companion object {

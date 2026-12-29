@@ -68,7 +68,7 @@ private fun titleHeight() = with(LocalDensity.current) { max(32.dp, HarmonicType
  * Put it last in a [Box] that fills the screen. [title] names the job, and [note] beside it what the job also does; a result has neither. [spokenTitle] is one a
  * screen reader says and the panel does not show.
  * With [onBack], a Back arrow before the title returns to the step before. The panel rises
- * above the keyboard. While it is not to be closed, [closes] is false and it stays.
+ * above the keyboard.
  */
 @Composable
 fun BoxScope.HarmonicPanel(
@@ -80,12 +80,9 @@ fun BoxScope.HarmonicPanel(
     spokenTitle: String? = null,
     warning: String? = null,
     note: String? = null,
-    closes: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // Kept while it stays, so that Back does not leave the app instead.
-    val close = { if (closes) onClose() }
-    BackHandler(enabled = visible, onBack = close)
+    BackHandler(enabled = visible, onBack = onClose)
     AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
         Box(
             Modifier
@@ -114,11 +111,11 @@ fun BoxScope.HarmonicPanel(
                     orientation = Orientation.Vertical,
                     state = rememberDraggableState { delta -> scope.launch { drag.snapTo((drag.value + delta).coerceAtLeast(0f)) } },
                     onDragStopped = { velocity ->
-                        if (closes && (drag.value > 120f || velocity > 1500f)) onClose() else drag.animateTo(0f)
+                        if (drag.value > 120f || velocity > 1500f) onClose() else drag.animateTo(0f)
                     },
                 )
                 .semantics {
-                    customActions = listOf(CustomAccessibilityAction("Close") { close(); closes })
+                    customActions = listOf(CustomAccessibilityAction("Close") { onClose(); true })
                     if (spokenTitle != null) paneTitle = spokenTitle
                 }
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
