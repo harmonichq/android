@@ -364,18 +364,23 @@ class SparkyFitnessTest {
         for (count in listOf(2.0, 1.01, 0.0, -1.0)) assertNull("$count", made.of(count))
     }
 
-    @Test fun `a recipe with something not known is not offered`() {
-        val whole = recipe("Whole", soup)
-        val bad = mapOf(
-            "a figure is missing" to recipe("Bad", listOf(soup[0], soup[1].replace(""""carbs":10.0""", """"carbs":null"""))),
-            "an amount in another unit" to recipe("Bad", listOf(soup[0], soup[1].replace(""""unit":"g","serving_size"""", """"unit":"cup","serving_size""""))),
-            "makes 0 servings" to recipe("Bad", soup, servings = "0"),
-            "does not say how many it makes" to recipe("Bad", soup, servings = "null"),
-            "a recipe inside it" to recipe("Bad", listOf(soup[0], soup[1].replace(""""child_meal_id":null""", """"child_meal_id":"r2""""))),
-            "no foods" to recipe("Bad", emptyList()),
-        )
-        for ((why, it) in bad) assertEquals(why, listOf("Whole"), recipes(it, whole).map { it.name })
-    }
+    /** Any but the whole one is left out: a share of it would be of the wrong whole. */
+    private fun notOffered(bad: String) = assertEquals(listOf("Whole"), recipes(bad, recipe("Whole", soup)).map { it.name })
+
+    @Test fun `a recipe with a figure missing is not offered`() =
+        notOffered(recipe("Bad", listOf(soup[0], soup[1].replace(""""carbs":10.0""", """"carbs":null"""))))
+
+    @Test fun `a recipe with an amount in another unit is not offered`() =
+        notOffered(recipe("Bad", listOf(soup[0], soup[1].replace(""""unit":"g","serving_size"""", """"unit":"cup","serving_size""""))))
+
+    @Test fun `a recipe that makes 0 servings is not offered`() = notOffered(recipe("Bad", soup, servings = "0"))
+
+    @Test fun `a recipe that does not say how many servings it makes is not offered`() = notOffered(recipe("Bad", soup, servings = "null"))
+
+    @Test fun `a recipe with a recipe inside it is not offered`() =
+        notOffered(recipe("Bad", listOf(soup[0], soup[1].replace(""""child_meal_id":null""", """"child_meal_id":"r2""""))))
+
+    @Test fun `a recipe with no foods is not offered`() = notOffered(recipe("Bad", emptyList()))
 
     @Test fun `a nutrient not every food lists is not given for the whole`() {
         assertEquals(emptyMap<String, Double>(), recipes(recipe("Soup", listOf(soup[0], soup[1].replace(""""sodium":10""", """"sodium":null""")))).single().of(1.0)!!.others)
