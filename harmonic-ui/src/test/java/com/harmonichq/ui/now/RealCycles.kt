@@ -6,7 +6,7 @@ import com.harmonichq.glucose.Trend
 /**
  * Three real cycles of Connor's, for the pictures of Now's forecast chart (#205), by his say-so of 2026-12-22
  * (docs/HARMONIC.md): [readings] every five minutes up to the cycle's, and Harmonic's
- * [line] from it, lowest [lowestInMinutes] on. They hold values only: every time is a made-up one of [NOW_MS]'s.
+ * [line] from it, kept in whole numbers, so it has steps the phone's does not (#421), lowest [lowestInMinutes] on. They hold values only: every time is a made-up one of [NOW_MS]'s.
  */
 class RealCycle(private val readings: List<Int>, private val line: List<Int>, private val lowestInMinutes: Int) {
     /** Now with this cycle on its chart, and everything else as [inRange] makes it up. */
@@ -16,7 +16,7 @@ class RealCycle(private val readings: List<Int>, private val line: List<Int>, pr
             readings = readings.mapIndexed { i, g -> GlucoseReading(at - (readings.size - 1 - i) * 5 * 60_000L, g, Trend.FLAT) },
             forecastOnChart = true,
             forecast = noBolus().copy(
-                bloodSugar = readings.last(), lowest = line.min(), lowestInMinutes = lowestInMinutes, line = line,
+                bloodSugar = readings.last(), lowest = line.min(), lowestInMinutes = lowestInMinutes, line = line.map { it.toDouble() },
             ),
         )
     }
