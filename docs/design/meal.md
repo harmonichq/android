@@ -1,5 +1,5 @@
 # Meal (#419) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Built in part (#419): Meal on Now and in Bolus and Log carbs, with past meals, estimates and his own figures, what follows a save, and a meal left before Save. Not yet: barcodes, and Claude
+Status: locked 2026-12-29 by Connor: "Locked". Built in part (#419): Meal on Now and in Bolus and Log carbs, with past meals, estimates, barcodes and his own figures, what follows a save, and a meal left before Save. Not yet: Claude
 Embodiment: shipped (revise). This page replaces [describe-meal.md](describe-meal.md). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark
 Pictures: `mockups/now/mw*.png`, drawn by `mockups/meal_flow.py`, which also writes `build/meal-flow.html` to tap through. Every food and figure is made up
@@ -34,6 +34,7 @@ From Bolus or Log carbs, Meal has one button, "Save, use 13 g", and goes straigh
 - **List:** nothing eaten yet, the box alone; not read, why in amber and Try again; more than fit, it scrolls. (`mw8`)
 - **A row with no figures** says why: Looking in your diary, Estimating, Looking up barcode, No carbs listed, No amount, Not found, or the reason there was no answer. Save is dark and the total is dashes until he fills it in, tries again or removes it. One still working opens with Remove. Nothing is taken as 0 g. (`mw3`, `mw6`)
 - **A product with no serving size** says No amount and has no figures until he gives one, since SparkyFitness then answers for 100 g.
+- **The scanner cannot open:** "Scanner not ready", in amber under the box. The digits can still be typed, and a later tap on the mark tries again.
 - **Claude does not answer:** "Can't reach Claude", or "Claude refused the key", with Try again in the row's panel. His words are not estimated instead. (`mw8`, `mw13`)
 - **No Claude key:** Add sends the words to SparkyFitness to estimate, as shipped. The row says Estimated.
 - **Many rows:** they scroll; the box, the total and Save stay. 25 at most, SparkyFitness's own limit. (`mw8`)
@@ -47,7 +48,7 @@ From Bolus or Log carbs, Meal has one button, "Save, use 13 g", and goes straigh
 - **Saved, and the pump cannot take a bolus now:** Bolus is dark, as on Now. With the pump not connected, Done alone.
 
 ## Words
-Meal, Add food, Add, Enter figures, Save, use, add, not, Started, Clear, Done, Remove, Try again, Name, Amount, Total, Calories, Carbs, Protein, Fat, Estimated, Unsure, Breakfast, Lunch, Dinner, Snack, today, yesterday and the days of the week, g carbs, Saved food, Looking in your diary, Estimating, Looking up barcode, No carbs listed, No amount, Not found, Saving, Meal not saved, Saved in SparkyFitness, Saved, carbs not used, Carbs over 999 g, Can't reach Claude, Claude refused the key, Claude, API key, Connect, Connected, Disconnect, Not set up, and the reasons in `MealFailure`.
+Meal, Add food, Add, Enter figures, Save, use, add, not, Started, Clear, Done, Remove, Try again, Name, Amount, Total, Calories, Carbs, Protein, Fat, Estimated, Unsure, Breakfast, Lunch, Dinner, Snack, today, yesterday and the days of the week, g carbs, Saved food, Looking in your diary, Estimating, Looking up barcode, No carbs listed, No amount, Not found, Scanner not ready, Saving, Meal not saved, Saved in SparkyFitness, Saved, carbs not used, Carbs over 999 g, Can't reach Claude, Claude refused the key, Claude, API key, Connect, Connected, Disconnect, Not set up, and the reasons in `MealFailure`.
 
 Gone: Describe meal, Estimate, Checking, Meal saved, save only, Carbs unchanged. Their states stay, in the words above.
 
@@ -88,3 +89,4 @@ The pictures and this page changed after these scores and were not scored again.
 - 2026-12-29 (#419) Connor, on the order of Now's buttons: "move meal next to bolus, log carbs goes on the right. otherwise good."
 - 2026-12-29 (#419) Connor, shown this page, the pictures to tap through, the reviews' scores and what they changed: "Locked".
 - 2026-12-29 (#419) Connor, asked whether Bolus on Saved in SparkyFitness stays dark while the pump cannot take one, as on Now, with Done alone when the pump is not connected: "yeah that's fine". This page had said that Bolus opens and says so, which is not what Now does.
+- 2026-12-29 (#419) Connor, asked whether a scanner that cannot open says "Scanner not ready" in amber under the box, while the digits can still be typed and a later tap tries again: "sure I guess".

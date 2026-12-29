@@ -116,6 +116,8 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun foods(words: String) = asking { it.foods(words) }
 
+    override suspend fun product(digits: String) = asking { it.product(digits) }
+
     override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = asking { it.add(meal, eaten(atMs), mealtime) }
 
     override suspend fun saved(meal: Meal, atMs: Long): Boolean = asking { it.has(meal, eaten(atMs)) }

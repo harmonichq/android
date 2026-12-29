@@ -1,10 +1,10 @@
 # Meals from SparkyFitness (#410, #416, #419)
 
-Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, words his own SparkyFitness server estimates, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
+Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
 
 ## The order
 
-1. He adds rows, from `estimate`, `past`, `foods` or his own figures. Nothing is kept in SparkyFitness, and no carbs go anywhere. While a row has no figures the meal cannot be saved.
+1. He adds rows, from `estimate`, `past`, `foods`, `product` or his own figures. Nothing is kept in SparkyFitness, and no carbs go anywhere. While a row has no figures the meal cannot be saved.
 2. He approves the figures. `add` saves all rows as one meal in his diary, at the mealtime he sees.
 3. Once SparkyFitness says it is saved, the carbs are in Carbs, or from Now he says what they are for: Bolus, Log carbs or Done. If it is not saved, they are not, and he types them himself.
 4. Next and Deliver, or Log, are the panels' own steps, as before. `MealEntry` has no way to the pump.
@@ -35,6 +35,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `GET /api/food-entries/range/{from}/{to}` | what he ate in the last 30 days, with each entry's own figures | nothing |
 | `GET /api/foods?broadMatch=true&name=` | his foods with the words he types, 0.4 s after he stops | nothing |
 | `GET /api/foods/food-variants/{id}` | before a food from the diary or a search is saved: whether it still has the figures he approved | nothing |
+| `GET /api/foods/barcode/{digits}` | the product with a barcode, from his own foods, the barcode provider he set there, or Open Food Facts. At most 60 a minute, SparkyFitness's own limit | nothing |
 | `POST /api/food-entry-meals/from-photo-estimate` | saves the meal and its foods, all or none | nothing |
 | `GET /api/food-entry-meals/by-date/{day}` | after a save that failed, before it is tried again or another meal is started: whether the first one was kept after all. Also the names of past meals: a day is asked for while it has a meal to offer with no name yet, so once while the app runs, or again when its call failed | nothing |
 
@@ -55,7 +56,22 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 
 Read from SparkyFitness's source at v1.14.1. On 2026-12-29, with Connor's go-ahead, these calls were made once on the real server with a made-up meal: the key check, one estimate (7 s), one save, and the look before a second save, which found the first. That save had no description, and each of its foods was new, in grams and per 100 g.
 
-**Not tried on the real server**, only read from the source and tested against a fake one: a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
+**Not tried on the real server**, only read from the source and tested against a fake one: the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
+
+## Barcodes (#419)
+
+The barcode mark opens Google Play services' own scanner (`play-services-code-scanner`), a screen of theirs. It reads EAN-8, EAN-13, UPC-A, UPC-E and ITF, and gives the app the number and no picture. The app needs no camera permission for it. Google's library sends Google figures about its own use, and adds the permission to see whether the phone is online (`ACCESS_NETWORK_STATE`), which Android grants without asking. The manifest asks Google Play to fetch the scanner when the app is installed. An app installed over ADB may get it only at the first tap, which then says Scanner not ready.
+
+8, 12, 13 or 14 digits typed in the box are looked up too. Any other number is words.
+
+SparkyFitness answers 0 for a figure it does not have, so its answer is not taken as it stands (`SparkyFitness.product`):
+
+- **From Open Food Facts,** a figure counts only when the product itself, which comes with the answer, lists it per 100 g, or per serving with the serving's size. Calories may be listed in kJ.
+- **From any other outside source,** carbs of 0 count as not listed. A food that truly has none, such as water, then needs his 0. Those sources' other figures are not checked.
+- **From his own foods,** the figures are as he saved them.
+- **A figure that is not listed** leaves the row with no figures: "No carbs listed", or for another figure "SparkyFitness couldn't do it". Its panel has the others in and that one empty.
+- **The amount** is the product's serving, in g or ml. One that states none says "No amount": its figures are for 100 g or ml, and are worked out from the amount he gives.
+- **UK and EU products have their fiber added to the carbs** by SparkyFitness, since labels there leave it out. So the carbs can be over the label's.
 
 ## "Same as lunch yesterday" (#416)
 

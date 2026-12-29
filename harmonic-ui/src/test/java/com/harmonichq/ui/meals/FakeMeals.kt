@@ -11,6 +11,7 @@ import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
+import com.harmonichq.meals.Product
 import kotlinx.coroutines.CompletableDeferred
 import java.time.LocalDate
 import java.time.LocalTime
@@ -35,6 +36,9 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     var foods = emptyList<Meal>()
     var pastFailure: MealFailure? = null
     val searched = mutableListOf<String>()
+    /** The products by their barcodes, and those it was asked for. */
+    val products = mutableMapOf(BAR_CODE to BAR, BITES_CODE to BITES, OATS_CODE to OATS)
+    val lookedUp = mutableListOf<String>()
     var failure: MealFailure? = null
     /** Holds each answer until it is completed. */
     var hold: CompletableDeferred<Unit>? = null
@@ -66,6 +70,12 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         val found = foods
         holdLists?.await()
         return found
+    }
+
+    override suspend fun product(digits: String): Product {
+        lookedUp += digits
+        answer()
+        return products[digits] ?: throw MealException(MealFailure.NotFound)
     }
 
     override suspend fun saved(meal: Meal, atMs: Long): Boolean {
@@ -114,6 +124,14 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         val OAT_MILK = Meal("Oat Milk", listOf(food("Oat Milk", "100 g", 48, 7, 1, 2)))
         val BANANA = Meal("Banana", listOf(food("Banana", "1 medium", 105, 27, 1, 0)))
         val EGGS = Meal("Scrambled Eggs", listOf(food("Scrambled eggs", "2 large", 180, 2, 12, 13)))
+        const val BAR_CODE = "0012345678905"
+        const val BITES_CODE = "12345670"
+        const val OATS_CODE = "10012345678902"
+        const val NOBODYS_CODE = "012345678905"
+        val BAR = Product("Oat crunch bar", 40.0, "g", 40.0, listOf(190.0, 29.0, 3.0, 7.0))
+        /** One with no carbs listed, and one with no serving size, whose figures are for 100 g. */
+        val BITES = Product("Granola bites", 30.0, "g", 30.0, listOf(140.0, null, 3.0, 6.0))
+        val OATS = Product("Rolled oats", 100.0, "g", null, listOf(380.0, 60.0, 13.0, 7.0))
         val COOKIE = Meal("Chocolate Chip Cookie", listOf(food("Chocolate chip cookie", "1 large", 220, 28, 2, 11)))
     }
 }

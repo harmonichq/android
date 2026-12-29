@@ -4,6 +4,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
+import com.harmonichq.meals.MealException
+import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.SparkyFitness
@@ -17,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -115,6 +118,16 @@ class SparkyFitnessLinkTest {
         answer = """{"searchResults":[]}"""
         assertEquals(emptyList<Meal>(), runBlocking { link.foods("oats") })
         assertEquals("/api/foods", path)
+    }
+
+    @Test
+    fun aBarcodeIsLookedUp() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 200
+        answer = """{"source":"not_found","food":null}"""
+        val e = assertThrows(MealException::class.java) { runBlocking { link.product("012345678905") } }
+        assertEquals("/api/foods/barcode/012345678905" to MealFailure.NotFound, path to e.failure)
     }
 
     @Test

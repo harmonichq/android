@@ -19,10 +19,13 @@ Describe meal took one description or one past meal at a time. What Connor eats 
    - A Try again in the same visit goes by it too. The panel can have stood open while he dosed on the pump. Only a first save that is answered within a minute puts the carbs in without asking.
    - It lasts 2 hours.
 6. **Try again says only that.** ADR 410 had every button that fills Carbs say with what. The locked page has the meal's figures standing above Try again, and Carbs cannot have changed since he approved them: if it has, the meal is only seen through.
+7. **A barcode is read by Google's scanner and looked up by SparkyFitness.** Connor chose live scanning only, with no photos. The scanner is a screen of Google Play services, so the app has no camera permission and no scanner of its own. `harmonic-ui` sees only `BarcodeScanner`; the app's own is `GoogleBarcodeScanner`.
+8. **A product's figure counts only when something shows that it is listed.** SparkyFitness gives 0 for one it does not have, which would be a wrong dose. For Open Food Facts the product's own record decides. Other outside sources have no such record that was checked, so there carbs of 0 are not listed. This asks him now and then for a 0 that was right, and never takes an unknown for one.
 
 ## Consequences
 
 - The meal's name is made from its foods, or is his own. The model's name for a whole estimate is not shown.
 - A correction makes the row's figures his, and the row no longer says where they were from.
 - A renamed food is saved as a new food. SparkyFitness would log its own under its old name.
+- The scanner needs Google Play services and adds Google's libraries to the app. Without them, or before Google Play has fetched it, the digits can be typed.
 - The meal at hand is still only in memory, as ADR 410 has it.

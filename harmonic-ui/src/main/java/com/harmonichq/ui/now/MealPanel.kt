@@ -70,6 +70,7 @@ import com.harmonichq.meals.Mealtime
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.noAutofill
+import com.harmonichq.ui.meals.LocalBarcodeScanner
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
@@ -168,7 +169,7 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
     // So has each row of the list: they move when more are found, or when a line says why they were not.
-    val settled = settled(listOf(entry.stage, entry.adding, entry.rows, entry.attempt, entry.asking, entry.offers, entry.pastFailure, entry.waiting, entry.reopened, entry.saved, entry.saved?.let(entry::offers)))
+    val settled = settled(listOf(entry.stage, entry.adding, entry.rows, entry.attempt, entry.asking, entry.offers, entry.pastFailure, entry.scannerNotReady, entry.waiting, entry.reopened, entry.saved, entry.saved?.let(entry::offers)))
     entry.saved?.takeIf { entry.isSaved }?.let { return Saved(panels, it, kind, settled) }
     Column(settled.watches.weight(1f)) {
         when (val s = entry.stage) {
@@ -207,10 +208,11 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     }
 }
 
-/** The box. It has the keys only once he taps it. */
+/** The box, with the barcode mark in it. It has the keys only once he taps it. */
 @Composable
 private fun AddFood(entry: MealEntry, kind: ButtonKind) {
     val focus = LocalFocusManager.current
+    val scanner = LocalBarcodeScanner.current
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(entry.adding) { if (!entry.adding && focused) focus.clearFocus() }
     BasicTextField(
@@ -221,16 +223,22 @@ private fun AddFood(entry: MealEntry, kind: ButtonKind) {
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
         modifier = Modifier.padding(top = 10.dp).fillMaxWidth().noAutofill().onFocusChanged { focused = it.isFocused; if (it.isFocused) entry.enterBox() }.semantics { contentDescription = ADD_FOOD },
         decorationBox = { inner ->
-            Box(
+            Row(
                 Modifier.fillMaxWidth().fieldEdge(entry.adding, kind.container, 16.dp)
-                    .heightIn(min = 56.dp, max = 118.dp).padding(horizontal = 14.dp, vertical = 4.dp),
-                contentAlignment = Alignment.CenterStart,
+                    .heightIn(min = 56.dp, max = 118.dp).padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!entry.adding && entry.words.isEmpty()) Text(ADD_FOOD, style = HarmonicType.Body.copy(color = HarmonicColors.Meta))
-                inner()
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (!entry.adding && entry.words.isEmpty()) Text(ADD_FOOD, style = HarmonicType.Body.copy(color = HarmonicColors.Meta))
+                    inner()
+                }
+                Box(Modifier.size(48.dp).clickable(role = Role.Button) { entry.scan(scanner) }, contentAlignment = Alignment.Center) {
+                    Icon(HarmonicIcons.Scan, contentDescription = "Barcode", tint = HarmonicColors.Ink, modifier = Modifier.size(24.dp))
+                }
             }
         },
     )
+    if (entry.scannerNotReady) Text(SCANNER_NOT_READY, style = Warning, modifier = Modifier.padding(top = 10.dp))
     // As he stops typing: a key takes 100 calls a minute.
     LaunchedEffect(entry.words) {
         delay(400)
@@ -303,7 +311,7 @@ private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
         }
         Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             when {
-                row.waiting -> Working("Estimating", HarmonicType.Label, HarmonicColors.Primary)
+                row.waiting -> Working(row.work, HarmonicType.Label, HarmonicColors.Primary)
                 food == null -> Text(row.failure?.words.orEmpty(), style = Warned)
                 else -> {
                     val from = if (food.unsure) "" else row.from
@@ -383,6 +391,8 @@ private val Warned = HarmonicType.Label.copy(color = HarmonicColors.Amber, fontW
 private val Warning = HarmonicType.Secondary.copy(color = HarmonicColors.Amber, fontWeight = FontWeight.Medium)
 private const val ADD_FOOD = "Add food"
 private const val ENTER_FIGURES = "Enter figures"
+private const val SCANNER_NOT_READY = "Scanner not ready"
+private val MealEntry.Row.work get() = if (barcode.isEmpty()) "Estimating" else "Looking up barcode"
 private val MACROS = listOf("Calories", "Carbs", "Protein", "Fat")
 private const val CARBS = 1
 private val Macros.all get() = listOf(calories, carbs, protein, fat)
@@ -395,53 +405,70 @@ private fun RowScope.Figures(figures: List<String>, style: TextStyle) = figures.
 
 /**
  * One food's name, its amount, which its figures go with, and its four figures, to correct; Remove, for a [row] he has. With no figures yet
- * all are empty, under why. One still working can only be removed.
+ * all are empty, under why. A product has those that are listed, once it has an amount. One still working can only be removed.
  */
 @Composable
 private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: String, kind: ButtonKind, settled: Settled) {
     val buttons = Modifier.padding(top = 12.dp, bottom = 16.dp)
     if (row?.waiting == true) {
-        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { Working("Estimating", HarmonicType.Secondary, kind.container) }
+        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { Working(row.work, HarmonicType.Secondary, kind.container) }
         Spacer(Modifier.weight(1f))
         HarmonicButton("Remove", onClick = { if (settled()) entry.remove() }, kind = ButtonKind.Secondary, modifier = buttons.fillMaxWidth())
         return
     }
-    row?.failure?.let { Failed(it.words) { entry.retry(row.id) } }
+    row?.failure?.let { if (row.again) Failed(it.words) { entry.retry(row.id) } else Text(it.words, style = Warning, modifier = Modifier.padding(top = 4.dp)) }
     val given = row?.food
-    val food = given ?: Ingredient(title, "", 0.0, Macros.ZERO)
+    // One with something not listed. Its basis has 0 for that, which is never drawn: the field is empty until he fills it in.
+    val product = row?.product?.takeIf { given == null }
+    val unlisted = product?.figures?.map { it == null } ?: List(MACROS.size) { false }
+    // A barcode is no name.
+    val called = if (row != null && given == null && product == null && row.barcode.isNotEmpty()) "" else title
+    val food = given ?: product?.run { basis.scaled(serving ?: per) } ?: Ingredient(called, "", 0.0, Macros.ZERO)
     // Amount says it when it is one.
     if (food.portion.isNotBlank() && food.portion != Ingredient.portion(food.amount, food.unit)) Text(food.portion, style = HarmonicType.Secondary)
-    var name by remember { mutableStateOf(title) }
-    val had = remember { if (food.amount > 0) Ingredient.number(food.amount) else "" }
+    var name by remember { mutableStateOf(called) }
+    val had = remember { if (food.amount > 0 && (product == null || product.serving != null)) Ingredient.number(food.amount) else "" }
     var amount by remember { mutableStateOf(had) }
     // The food with what he corrected, and the last amount he typed that is one.
     var corrected by remember { mutableStateOf(food) }
     var at by remember { mutableStateOf(food.amount) }
     // Worked out at each key: a second one can come before this is drawn again.
     fun now() = if (at == corrected.amount) corrected else corrected.scaled(at)
-    var typed by remember { mutableStateOf(given?.macros?.all?.map(Int::toString) ?: List(MACROS.size) { "" }) }
+    var typed by remember {
+        mutableStateOf(if (had.isEmpty() && product != null || given == null && product == null) List(MACROS.size) { "" } else food.macros.all.mapIndexed { i, n -> if (unlisted[i]) "" else "$n" })
+    }
+    // Typed before a product with no amount was given one: they are for whatever he gives, and do not change with it.
+    var fixed by remember { mutableStateOf(emptySet<Int>()) }
     val focus = remember { FocusRequester() }
+    // Where he starts: the name if there is none, a figure that is not listed, else the amount.
+    val first = if (called.isEmpty()) -2 else if (had.isEmpty()) -1 else unlisted.indexOf(true)
+    fun Modifier.starts(at: Int) = if (first == at) focusRequester(focus) else this
     LaunchedEffect(Unit) { focus.requestFocus() }
     // They scroll, so that the buttons stay over the keyboard.
     Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-        NameRow(name, { name = it }, kind.container, if (title.isEmpty()) Modifier.focusRequester(focus) else Modifier)
+        NameRow(name, { name = it }, kind.container, Modifier.starts(-2))
         EntryRow("Amount", amount, { v ->
             // The field also says when only its caret moved, and figures he corrected stand then.
             if (v != amount) {
                 amount = v
                 // Figures that came with no amount do not go with one.
-                if (food.amount > 0) (if (v == had) food.amount else v.toDoubleOrNull())?.takeIf { it > 0 }?.let { to ->
+                if (food.amount > 0) (if (v == had && v.isNotEmpty()) food.amount else v.toDoubleOrNull())?.takeIf { it > 0 }?.let { to ->
                     // A figure he corrected is right for the amount it stood by, and goes with the new one from there.
                     val before = now()
-                    val figures = before.macros.all.mapIndexed { i, had -> typed[i].toIntOrNull() ?: had }
+                    val figures = before.macros.all.mapIndexed { i, had -> typed[i].toIntOrNull().takeIf { i !in fixed } ?: had }
                     if (figures != before.macros.all) corrected = before.with(Macros(figures[0], figures[1], figures[2], figures[3]))
                     at = to
-                    typed = now().macros.all.map(Int::toString)
+                    typed = now().macros.all.mapIndexed { i, n -> if (i in fixed || unlisted[i] && typed[i].isEmpty()) typed[i] else "$n" }
                 }
             }
-        }, food.unit, if (title.isEmpty()) Modifier else Modifier.focusRequester(focus), digits = 4, accent = kind.container, decimals = true)
+        }, food.unit, Modifier.starts(-1), digits = 4, accent = kind.container, decimals = true)
         MACROS.forEachIndexed { i, macro ->
-            EntryRow(macro, typed[i], { v -> typed = typed.toMutableList().also { it[i] = v } }, if (i == 0) null else "g", digits = if (i == 0) 4 else 3, accent = kind.container)
+            EntryRow(macro, typed[i], { v ->
+                if (v != typed[i]) {
+                    if (product != null) fixed = if (amount.isEmpty()) fixed + i else fixed - i
+                    typed = typed.toMutableList().also { it[i] = v }
+                }
+            }, if (i == 0) null else "g", Modifier.starts(i), digits = if (i == 0) 4 else 3, accent = kind.container)
         }
     }
     val figures = typed.map { it.toIntOrNull() }
