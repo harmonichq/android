@@ -207,7 +207,8 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
             }
             if (found == null) attempt = before!!.copy(failed = null, saved = true)
             else {
-                if (isEstimate) meal?.let { paid = asked to it }
+                // Not one whose save was tried: it may be in the diary and its carbs dosed, so it does not come back as new.
+                if (isEstimate) paid = meal?.takeIf { attempt == null }?.let { asked to it }
                 meal = found
                 asked = typed
                 isEstimate = estimate

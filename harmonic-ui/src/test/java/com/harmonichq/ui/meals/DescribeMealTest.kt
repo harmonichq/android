@@ -550,6 +550,26 @@ class DescribeMealTest {
     }
 
     @Test
+    fun anEstimateAlreadySavedDoesNotComeBackAsNewAfterAPick() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
+        open(meals)
+        describe("iced latte")
+        // He picks another to compare first, so that this estimate is one that came back.
+        rule.onNodeWithContentDescription("Back").performClick()
+        pick("Milk Coffee")
+        rule.onNodeWithContentDescription("Back").performClick()
+        tap("Estimate")
+        failThenType(meals, "Save, use 62 g", "72")
+        tap("Try again, save only")
+        assertTrue(has("Carbs unchanged"))
+        rule.onNodeWithContentDescription("Back").performClick()
+        pick("Milk Coffee")
+        rule.onNodeWithContentDescription("Back").performClick()
+        tap("Estimate")
+        assertEquals("estimated afresh", listOf("iced latte", "iced latte"), meals.asked)
+    }
+
+    @Test
     fun tryAgainAfterAPickThatFailedPicksItAgainAndEstimatesNothing() {
         val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
         open(meals)
