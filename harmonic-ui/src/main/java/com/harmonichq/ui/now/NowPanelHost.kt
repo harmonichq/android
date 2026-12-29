@@ -676,9 +676,9 @@ internal const val AMOUNT = 0.7f
 @Composable
 internal fun EntryRow(
     name: String, value: String, onValue: (String) -> Unit, unit: String?, modifier: Modifier = Modifier,
-    empty: String? = null, age: String? = null, under: String? = null, digits: Int = 3, accent: Color = HarmonicColors.Primary,
+    empty: String? = null, age: String? = null, under: String? = null, digits: Int = 3, accent: Color = HarmonicColors.Primary, decimals: Boolean = false,
 ) {
-    NumberField(value, onValue, accent, modifier.padding(top = 4.dp).fillMaxWidth(), digits = digits) { focused, field ->
+    NumberField(value, onValue, accent, modifier.padding(top = 4.dp).fillMaxWidth(), decimals, digits) { focused, field ->
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 OneLine(name, HarmonicType.Body)
@@ -701,7 +701,7 @@ internal fun EntryRow(
 /** An amount beside the button that takes it, as tall as the button: its name, the number and its unit. */
 @Composable
 internal fun AmountField(name: String, value: String, onValue: (String) -> Unit, unit: String, accent: Color, modifier: Modifier, insulin: Boolean = false) {
-    NumberField(value, onValue, accent, modifier, insulin) { focused, field ->
+    NumberField(value, onValue, accent, modifier, insulin, if (insulin) 2 else 3) { focused, field ->
         Row(
             Modifier.fillMaxWidth().fieldEdge(focused, accent, 16.dp).heightIn(min = 56.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -740,7 +740,7 @@ private fun Modifier.fieldEdge(focused: Boolean, accent: Color, corner: Dp) = Ro
  * keyboard. [look] draws everything around the number, and is told whether it has focus.
  */
 @Composable
-private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, insulin: Boolean = false, digits: Int = 3, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
+private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, decimals: Boolean = false, digits: Int = 3, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     // A value filled in for him (a reading, the pre-bolus target) puts the caret after it, as in the design.
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -748,7 +748,7 @@ private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color,
     BasicTextField(
         value = field,
         onValueChange = { t ->
-            val v = if (insulin) hundredths(t.text) else t.text.filter(Char::isDigit).take(digits)
+            val v = if (decimals) hundredths(t.text, digits) else t.text.filter(Char::isDigit).take(digits)
             // A tap on the name, left of the number, would put the caret before it, and what he types with it.
             val before = t.text == field.text && t.selection == TextRange.Zero
             field = if (v == t.text && !before) t else TextFieldValue(v, TextRange(v.length))
@@ -758,15 +758,15 @@ private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color,
         textStyle = Typed,
         cursorBrush = SolidColor(accent),
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = if (insulin) KeyboardType.Decimal else KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(keyboardType = if (decimals) KeyboardType.Decimal else KeyboardType.NumberPassword, imeAction = ImeAction.Done),
         decorationBox = { look(focused, it) },
     )
 }
 
-/** Units as typed, kept to two digits each side of the point; a comma is the point. */
-private fun hundredths(text: String): String {
+/** An amount as typed, kept to [digits] before the point and two after it; a comma is the point. */
+private fun hundredths(text: String, digits: Int): String {
     val t = text.replace(',', '.').filter { it.isDigit() || it == '.' }
-    val whole = t.substringBefore('.').take(2)
+    val whole = t.substringBefore('.').take(digits)
     return if ('.' in t) whole + "." + t.substringAfter('.').filter(Char::isDigit).take(2) else whole
 }
 

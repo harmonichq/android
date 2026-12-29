@@ -15,7 +15,15 @@ Connor describes a meal, and the model his SparkyFitness server uses estimates i
 5. **https only.** The key is sent with every call, so an http address is refused and no redirect is followed.
 6. **The address and key are typed on the phone** and kept encrypted, in neither a backup nor a transfer nor a problem report.
 
+## Added 2026-12-29 (#416): a meal eaten before
+
+7. **A meal or food he has eaten before is picked, not estimated**, and goes through the same approval and the same save. Connor rejected setting up saved meals, so his diary is the list: there is nothing to maintain.
+8. **What is saved is what he approved, also for a past meal.** SparkyFitness logs a food with its figures of today, which may have changed since he ate it, or since a search found it. The food is looked up before the save, and the approved figures become a new food when they differ.
+9. **Estimate stays a tap of its own.** Words that match a past meal do not turn it into that meal: the match may be another portion or another dish, and he sees both.
+
 ## Consequences
+
+- Meals are offered from the last 30 days. An older one is estimated again, or found as a food by its name.
 
 - The meal at hand is only in memory. When the app is killed during a save or after one that failed, it is gone without a word. It fills no carbs, and nobody has asked whether it was saved.
 - A second entry is still possible when the server has not finished the first save by the time he taps Try again, when the app was killed and he describes the meal again, or when the phone's time zone changed in between, since the diary is searched by the time of day. He removes it in SparkyFitness.

@@ -44,6 +44,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.meals.Ingredient
@@ -56,6 +57,7 @@ import com.harmonichq.ui.components.noAutofill
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
+import kotlinx.coroutines.delay
 
 internal const val DESCRIBE_MEAL = "Describe meal"
 
@@ -79,17 +81,19 @@ internal val MealEntry.title: String get() = when (val s = stage) {
     is MealEntry.Stage.Fix -> meal?.ingredients?.getOrNull(s.index)?.name.orEmpty()
 }
 
-/** Describe meal (docs/design/describe-meal.md): his words, then the pop-up with every figure he approves, or one ingredient's figures. */
+/** Describe meal (docs/design/describe-meal.md): his words or a meal he has eaten before, then the pop-up with every figure he approves, or one ingredient's figures. */
 @Composable
 internal fun MealPanel(panels: NowPanels) {
     val entry = panels.meal
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     val meal = entry.meal
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
-    val settled = settled(listOf(entry.stage, entry.busy, entry.attempt))
+    // So has each past meal: the rows move when more are found, or when a line says why they were not.
+    val offers = if (entry.stage == MealEntry.Stage.Words) entry.offers else emptyList()
+    val settled = settled(listOf(entry.stage, entry.busy, entry.attempt, offers, entry.failure, entry.pastFailure))
     Column(settled.watches) {
         when (val s = entry.stage) {
-            MealEntry.Stage.Words -> Words(entry, kind, settled)
+            MealEntry.Stage.Words -> Words(entry, offers, kind, settled)
             MealEntry.Stage.Approve -> if (meal != null) Approve(panels, meal, kind, settled)
             is MealEntry.Stage.Fix -> meal?.ingredients?.getOrNull(s.index)?.let { Fix(entry, s.index, it, alone = meal.ingredients.size == 1, kind) }
         }
@@ -97,7 +101,7 @@ internal fun MealPanel(panels: NowPanels) {
 }
 
 @Composable
-private fun Words(entry: MealEntry, kind: ButtonKind, settled: Settled) {
+private fun ColumnScope.Words(entry: MealEntry, offers: List<MealEntry.Offered>, kind: ButtonKind, settled: Settled) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     var focused by remember { mutableStateOf(false) }
@@ -114,14 +118,36 @@ private fun Words(entry: MealEntry, kind: ButtonKind, settled: Settled) {
             val on = focused && !entry.busy
             Box(
                 Modifier.fillMaxWidth().background(HarmonicColors.Rail, shape).border(if (on) 2.dp else 1.dp, if (on) kind.container else HarmonicColors.Handle, shape)
-                    .heightIn(min = 112.dp, max = 204.dp).padding(horizontal = 14.dp, vertical = 12.dp),
+                    .heightIn(min = 72.dp, max = 204.dp).padding(horizontal = 14.dp, vertical = 12.dp),
             ) { inner() }
         },
     )
-    entry.failure?.let { Failed(it.words) }
-    if (entry.busy) Busy("Estimating", kind)
-    else HarmonicButton(if (entry.failure == null) "Estimate" else "Try again", onClick = { if (settled()) entry.estimate() }, kind = kind, enabled = entry.words.isNotBlank(), modifier = Modifier.padding(top = 14.dp).fillMaxWidth())
+    // As he stops typing: a key takes 100 calls a minute.
+    LaunchedEffect(entry.words) {
+        delay(400)
+        entry.search()
+    }
+    if (offers.isNotEmpty()) Column(Modifier.padding(top = 4.dp).weight(1f, fill = false).heightIn(max = 248.dp).verticalScroll(rememberScrollState())) {
+        offers.forEach { OfferedRow(it, !entry.busy) { if (settled()) entry.pick(it) } }
+    }
+    (entry.failure ?: entry.pastFailure)?.let { Failed(it.words) }
+    if (entry.busy) Busy(if (entry.estimating) "Estimating" else "Checking", kind)
+    else HarmonicButton(if (entry.failure == null) "Estimate" else "Try again", onClick = { if (settled()) entry.go() }, kind = kind, enabled = entry.canGo, modifier = Modifier.padding(top = 14.dp).fillMaxWidth())
     Spacer(Modifier.height(16.dp))
+}
+
+/** A meal he has eaten, or a food of his: its name, when or how much, and its carbs. */
+@Composable
+private fun OfferedRow(offered: MealEntry.Offered, on: Boolean, onPick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = on, role = Role.Button, onClick = onPick).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(offered.meal.name, style = Figure.copy(lineHeight = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(offered.under, style = HarmonicType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+        }
+        Text("${offered.meal.total.carbs}", style = Figure.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.alignByBaseline())
+        Text(" g carbs", style = HarmonicType.Label, modifier = Modifier.alignByBaseline())
+    }
+    HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
 }
 
 /** The columns' widths: calories, carbs, protein and fat. A name has the rest. */
@@ -194,23 +220,49 @@ private fun RowScope.Figures(m: Macros, style: TextStyle) = m.all.forEachIndexed
     Text("$n", style = if (i == CARBS) style.copy(fontWeight = FontWeight.SemiBold) else style, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.width(Columns[i]).alignByBaseline())
 }
 
-/** One ingredient's four figures, to correct, or Remove, unless it is the only one. */
+/** One ingredient's amount, which its figures go with, and its four figures, to correct, or Remove, unless it is the only one. */
 @Composable
-private fun Fix(entry: MealEntry, index: Int, ingredient: Ingredient, alone: Boolean, kind: ButtonKind) {
-    if (ingredient.portion.isNotBlank()) Text(ingredient.portion, style = HarmonicType.Secondary)
+private fun ColumnScope.Fix(entry: MealEntry, index: Int, ingredient: Ingredient, alone: Boolean, kind: ButtonKind) {
+    // Amount says it when it is one.
+    if (ingredient.portion.isNotBlank() && ingredient.portion != Ingredient.portion(ingredient.amount, ingredient.unit)) Text(ingredient.portion, style = HarmonicType.Secondary)
+    val had = remember(index) { Ingredient.number(ingredient.amount) }
+    var amount by remember(index) { mutableStateOf(had) }
+    // The food with what he corrected, and the last amount he typed that is one.
+    var corrected by remember(index) { mutableStateOf(ingredient) }
+    var at by remember(index) { mutableStateOf(ingredient.amount) }
+    // Worked out at each key: a second one can come before this is drawn again.
+    fun food() = if (at == corrected.amount) corrected else corrected.scaled(at)
     var typed by remember(index) { mutableStateOf(ingredient.macros.all.map(Int::toString)) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    MACROS.forEachIndexed { i, name ->
-        EntryRow(
-            name, typed[i], { v -> typed = typed.toMutableList().also { it[i] = v } }, if (i == 0) null else "g",
-            if (i == CARBS) Modifier.focusRequester(focus) else Modifier, digits = if (i == 0) 4 else 3, accent = kind.container,
-        )
+    // They scroll, so that the buttons stay over the keyboard.
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        // With no amount there is nothing to go by.
+        if (ingredient.amount > 0) EntryRow("Amount", amount, { v ->
+            // The field also says when only its caret moved, and figures he corrected stand then.
+            if (v != amount) {
+                amount = v
+                (if (v == had) ingredient.amount else v.toDoubleOrNull())?.takeIf { it > 0 }?.let { to ->
+                    // A figure he corrected is right for the amount it stood by, and goes with the new one from there.
+                    val before = food()
+                    val now = before.macros.all.mapIndexed { i, had -> typed[i].toIntOrNull() ?: had }
+                    if (now != before.macros.all) corrected = before.with(Macros(now[0], now[1], now[2], now[3]))
+                    at = to
+                    typed = food().macros.all.map(Int::toString)
+                }
+            }
+        }, ingredient.unit, digits = 4, accent = kind.container, decimals = true)
+        MACROS.forEachIndexed { i, name ->
+            EntryRow(
+                name, typed[i], { v -> typed = typed.toMutableList().also { it[i] = v } }, if (i == 0) null else "g",
+                if (i == CARBS) Modifier.focusRequester(focus) else Modifier, digits = if (i == 0) 4 else 3, accent = kind.container,
+            )
+        }
     }
     val figures = typed.map { it.toIntOrNull() }
     Row(Modifier.padding(top = 12.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!alone) HarmonicButton("Remove", onClick = { entry.remove(index) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
-        HarmonicButton("Done", onClick = { entry.fixed(index, Macros(figures[0]!!, figures[1]!!, figures[2]!!, figures[3]!!)) }, kind = kind, enabled = null !in figures, modifier = Modifier.weight(1f))
+        HarmonicButton("Done", onClick = { entry.fixed(index, food().with(Macros(figures[0]!!, figures[1]!!, figures[2]!!, figures[3]!!))) }, kind = kind, enabled = null !in figures && (ingredient.amount <= 0 || (amount.toDoubleOrNull() ?: 0.0) > 0), modifier = Modifier.weight(1f))
     }
 }
 
