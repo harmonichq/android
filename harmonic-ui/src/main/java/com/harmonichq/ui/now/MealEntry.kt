@@ -65,14 +65,14 @@ internal class MealEntry(
     /**
      * One food of the meal. With no [food] it has no figures: SparkyFitness is still estimating [words] or looking up [barcode], or
      * [failure] says why it did not. Of a [product] it found, [failure] is what is not listed, and he fills that in. A food of a past meal
-     * in another amount is one too, whose amount is not known. While [sorting], Claude has yet to say what the words are.
+     * in another amount is one too, whose amount is not known. With [asked], the day he asked on, Claude has yet to say what the words are.
      * [mealtime] is the one his words named.
      * [from] is where the figures are from, and [part] the past meal it came with.
      */
-    data class Row(val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: String = "", val part: Part? = null, val barcode: String = "", val product: Product? = null, val sorting: Boolean = false, val mealtime: Mealtime? = null) {
+    data class Row(val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: String = "", val part: Part? = null, val barcode: String = "", val product: Product? = null, val asked: LocalDate? = null, val mealtime: Mealtime? = null) {
         val name get() = food?.name ?: product?.name ?: if (barcode.isEmpty()) words else "Barcode $barcode"
-        /** It has only a barcode, or words that point at another meal: neither is a food's name. */
-        val unnamed get() = food == null && product == null && (barcode.isNotEmpty() || sorting || failure == MealFailure.NotFound)
+        /** It has only a barcode, or words that point at another meal, or may: none is a food's name. */
+        val unnamed get() = food == null && product == null && (barcode.isNotEmpty() || asked != null || failure == MealFailure.NotFound)
         val waiting get() = food == null && failure == null
         /** Asking again could bring its figures. */
         val again get() = failure != null && product == null && failure != MealFailure.NotFound
@@ -161,7 +161,7 @@ internal class MealEntry(
     /** The answers for this meal, by the words they are for: the estimates, and what Claude [sorted]. Those asked for and not yet answered, and those paid for. */
     private class Estimates(
         val asked: MutableSet<String> = mutableSetOf(), val paid: MutableMap<String, Meal> = mutableMapOf(),
-        val sorting: MutableSet<String> = mutableSetOf(), val sorted: MutableMap<Asked, Sorted> = mutableMapOf(),
+        val sorting: MutableSet<Pair<String, LocalDate>> = mutableSetOf(), val sorted: MutableMap<Asked, Sorted> = mutableMapOf(),
     )
     private var estimates = Estimates()
     private var lastId = 0
@@ -429,7 +429,7 @@ internal class MealEntry(
 
     /**
      * Add: his words are a row. Claude says which of them is a meal he has eaten before, and SparkyFitness estimates the rest, or all of them
-     * with no key for Claude. Each costs him a call of a model, but not for words of this meal already answered.
+     * with no key for Claude. Each costs him a call of a model, but not for words of this meal already answered, by Claude on the same day and with the same diary.
      * The digits of a barcode are looked up instead.
      */
     fun add() {
@@ -439,10 +439,10 @@ internal class MealEntry(
             leaveBox()
             return addBarcode(typed)
         }
-        val sorts = claude.account is ClaudeAccount.Connected
-        put(listOf(Row(++lastId, typed, sorting = sorts)))
+        val row = Row(++lastId, typed).asking(claude.account is ClaudeAccount.Connected)
+        put(listOf(row))
         leaveBox()
-        if (sorts) sort(typed) else estimate(typed)
+        ask(row)
     }
 
     private fun put(more: List<Row>) {
@@ -457,34 +457,39 @@ internal class MealEntry(
     fun retry(id: Int) {
         val at = rows.find { it.id == id && it.again } ?: return
         // He may have taken Claude's key out since.
-        val row = at.copy(failure = null, sorting = at.sorting && claude.account is ClaudeAccount.Connected)
+        val row = at.copy(failure = null).asking(at.asked != null && claude.account is ClaudeAccount.Connected)
         rows = rows.map { if (it.id == id) row else it }
         stage = Stage.Table
-        if (row.barcode.isNotEmpty()) look(row) else if (row.sorting) sort(row.words) else estimate(row.words)
+        if (row.barcode.isNotEmpty()) look(row) else ask(row)
     }
 
+    /** This row for Claude, as of now, or for the estimate. */
+    private fun Row.asking(claude: Boolean) = copy(asked = if (claude) local(nowMs()).toLocalDate() else null)
+
+    private fun ask(row: Row) = if (row.asked != null) sort(row.words, row.asked) else estimate(row.words)
+
     /**
-     * Asks Claude what [typed] is, with the meals of his diary. When that was not read it is read again, and when it still is not nothing is
+     * Asks Claude what [typed], added on [day], is, with the meals of his diary. When that was not read it is read again, and when it still is not nothing is
      * asked: a meal he points at could not be found. Nor is it when its row is gone by then. An answer that fails is not made up for by an estimate.
      */
-    private fun sort(typed: String) {
+    private fun sort(typed: String, day: LocalDate) {
         val mine = estimates
-        if (!mine.sorting.add(typed)) return
+        val at = nowMs()
+        if (!mine.sorting.add(typed to day)) return
         scope.launch {
             if (pastFailure != null) read()
             reading?.join()
-            val at = nowMs()
-            val asked = Asked(typed, local(at).toLocalDate(), past)
-            val wanted = mine === estimates && rows.any { it.sorts(typed) }
+            val asked = Asked(typed, day, past)
+            val wanted = mine === estimates && rows.any { it.sorts(typed, day) }
             val why = pastFailure ?: if (!wanted || asked in mine.sorted) null else failing { mine.sorted[asked] = claude.sort(typed, past, at) }
-            mine.sorting -= typed
+            mine.sorting -= typed to day
             if (!wanted || mine !== estimates) return@launch
-            if (why == null) place(typed, asked.day, mine.sorted.getValue(asked))
-            else rows = rows.map { if (it.sorts(typed)) it.copy(failure = why) else it }
+            if (why == null) place(typed, day, mine.sorted.getValue(asked))
+            else rows = rows.map { if (it.sorts(typed, day)) it.copy(failure = why) else it }
         }
     }
 
-    private fun Row.sorts(typed: String) = waiting && sorting && words == typed
+    private fun Row.sorts(typed: String, day: LocalDate) = waiting && asked == day && words == typed
 
     /** The rows of [typed] become what [sorted], asked on [day], says: past meals with the diary's figures, and one row for all there is to estimate, where the first of it stood. */
     private fun place(typed: String, day: LocalDate, sorted: Sorted) {
@@ -493,7 +498,7 @@ internal class MealEntry(
         val estimated = if (foods.size == sorted.parts.size) typed else foods.joinToString(", ") { it.words }
         var placed = false
         rows = rows.flatMap { row ->
-            if (!row.sorts(typed)) return@flatMap listOf(row)
+            if (!row.sorts(typed, day)) return@flatMap listOf(row)
             placed = true
             sorted.parts.flatMap { said ->
                 when (said) {
@@ -528,12 +533,12 @@ internal class MealEntry(
             mine.asked -= typed
             if (mine !== estimates) return@launch
             if (why == null) answered(typed, mine.paid.getValue(typed))
-            else rows = rows.map { if (it.waiting && !it.sorting && it.words == typed) it.copy(failure = why) else it }
+            else rows = rows.map { if (it.waiting && it.asked == null && it.words == typed) it.copy(failure = why) else it }
         }
     }
 
     private fun answered(typed: String, meal: Meal) {
-        rows = rows.flatMap { row -> if (row.waiting && !row.sorting && row.words == typed) meal.ingredients.map { Row(++lastId, typed, it, from = "Estimated", mealtime = row.mealtime) } else listOf(row) }
+        rows = rows.flatMap { row -> if (row.waiting && row.asked == null && row.words == typed) meal.ingredients.map { Row(++lastId, typed, it, from = "Estimated", mealtime = row.mealtime) } else listOf(row) }
         leaveGone()
     }
 
@@ -569,8 +574,8 @@ internal class MealEntry(
                 // Other figures, for an amount, than it came with are his own.
                 val had = r.food ?: r.product?.basis
                 val his = had == null || (if (had.amount > 0) had.scaled(food.amount) else had).macros != food.macros
-                // Words that point at another meal would not find this one again.
-                if (r.id != s.id) r else r.copy(words = if (r.unnamed) "" else r.words, food = food, failure = null, sorting = false, from = if (his) "" else r.from, part = r.part?.takeIf { food.name == r.name })
+                // Words that pointed at another meal are not this one's.
+                if (r.id != s.id) r else r.copy(words = if (r.failure == MealFailure.NotFound) "" else r.words, food = food, failure = null, asked = null, from = if (his) "" else r.from, part = r.part?.takeIf { food.name == r.name })
             }
             Stage.Table -> return
         }

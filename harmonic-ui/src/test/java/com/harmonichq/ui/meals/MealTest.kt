@@ -783,6 +783,19 @@ class MealTest {
     }
 
     @Test
+    fun theSameWordsAfterMidnightWaitForTheirOwnAnswer() {
+        val claude = said(same).apply { hold = CompletableDeferred() }
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(23, 59))
+        add("same as lunch yesterday")
+        now.state = now.state.copy(nowMs = now.state.nowMs + 2 * 60_000)
+        add("same as lunch yesterday")
+        rule.runOnIdle { claude.hold!!.complete(Unit) }
+        assertEquals(2, claude.asked.size)
+        assertTrue(has("Lunch yesterday") && has("Lunch ${today.minusDays(2).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)}"))
+    }
+
+    @Test
     fun tryAgainWithTheKeyTakenOutIsAnEstimate() {
         val claude = said(same).apply { failure = MealFailure.ClaudeRefusedKey }
         val meals = lunches()
@@ -807,7 +820,7 @@ class MealTest {
         rule.onNodeWithContentDescription("Name").performTextReplacement("Leftovers")
         tap("Done")
         tap("Save, use 5 g")
-        assertEquals("Leftovers" to "", meals.saved.single().first.run { name to words })
+        assertEquals("the words stay with the meal, as its description", "Leftovers" to "same as lunch yesterday", meals.saved.single().first.run { name to words })
     }
 
     @Test

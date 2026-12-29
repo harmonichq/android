@@ -392,7 +392,7 @@ private val Warning = HarmonicType.Secondary.copy(color = HarmonicColors.Amber, 
 private const val ADD_FOOD = "Add food"
 private const val ENTER_FIGURES = "Enter figures"
 private const val SCANNER_NOT_READY = "Scanner not ready"
-private val MealEntry.Row.work get() = if (sorting) "Looking in your diary" else if (barcode.isEmpty()) "Estimating" else "Looking up barcode"
+private val MealEntry.Row.work get() = if (asked != null) "Looking in your diary" else if (barcode.isEmpty()) "Estimating" else "Looking up barcode"
 private val MACROS = listOf("Calories", "Carbs", "Protein", "Fat")
 private const val CARBS = 1
 private val Macros.all get() = listOf(calories, carbs, protein, fat)

@@ -41,7 +41,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 
 - Figures are whole numbers, as he sees them, and the meal's is their sum. What is saved is what he approved.
 - An ingredient the server chose from his own foods by the same name, kept in grams, uses that food's figures and is saved as that food. Any other is saved as a new food, per 100 g or, in another unit, per amount eaten.
-- Every description he typed is saved with the meal, within 1000 characters, as its description (SparkyFitness puts long ones in its notes). The words that found a past meal are not; those the past meal was saved with are. So the same words find it again, whatever the model named it.
+- Every description he typed is saved with the meal, within 1000 characters, as its description (SparkyFitness puts long ones in its notes). The words that found a past meal are not, nor those for one that was not found; those the past meal was saved with are. So the same words find it again, whatever the model named it.
 - The list has the last 30 days, with one line for the same meal: the same name and the same figures. First is what he ate most often within 2 hours of the present time of day, also across midnight, then the last eaten. A meal the diary has no time for counts only as last eaten.
 - The same words, added again before the meal is saved, bring back the answer already paid for. Claude's is used again only on the same day and while his diary is the same.
 - A meal has 25 foods at most, SparkyFitness's own limit.
