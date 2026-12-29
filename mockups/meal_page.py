@@ -56,7 +56,7 @@ const total=v=>`<div class="n">${v[1]}<u>g carbs</u></div><div class="m" style="
 const row=(n,s,g,to,u)=>`<div class="r" data-go="${to}"><div><em>${n}</em><small>${s}</small></div>${num(g,u)}</div>`;
 const typing=(t,to,under)=>head("Meal",1)+`<div class="say on"><p style="min-height:69px">${t}<s class="caret"></s></p><div class="tools"><span class="t" data-go="sand">${IC.scan}</span><span class="t">Enter numbers</span><span class="t go" data-go="${to}">Add</span></div></div>${under}<div class="keys">${["qwertyuiop","asdfghjkl","zxcvbnm"].map(l=>`<div>${[...l].map(c=>`<span>${c}</span>`).join("")}</div>`).join("")}<div><span style="width:200px"></span></div></div>`;
 const S={
- open:()=>head("Meal",1)+`<div class="say line" data-go="type"><div><p>Type what you’re eating</p><p>“Same lunch as yesterday, no tomatoes”</p></div><span class="sc" data-go="sand">${IC.scan}</span></div>
+ open:()=>head("Meal",1)+`<div class="say line" data-go="type"><div><p>Type what you’re eating</p><p>“Same lunch as yesterday,<br>no tomatoes”</p></div><span class="sc" data-go="sand">${IC.scan}</span></div>
   <h4>Cooked this week</h4><div>${Object.entries(REC).map(([k,r])=>row(r[0],r[1].replace("Cooked ","").replace(/^y/,"Y"),r[2][1],"share:"+k,"g in all")).join("")}</div>
   <h4>Lunch again</h4><div>${row("Yesterday’s lunch","Turkey, rice, sweet potatoes, tomatoes",53,"same")}${row("Chicken rice bowl","4 of your last 10 lunches",62,"")}${row("Iced latte","Most days",13,"latte")}</div>`,
  type:()=>typing(MEALS.swap.say,"swap",""),
@@ -64,7 +64,7 @@ const S={
  meal:k=>{if(k==="shared"){const q=REC[rec];F.shared=[q[0],`${fr==="All"?"Whole recipe":fr+" of the recipe"} (${q[2][1]} g in all), ${q[1].toLowerCase()}`,q[2].map(x=>Math.round(x*FR[fr]))]}const m=MEALS[k],l=m.foods.map(f=>F[f]),v=sum(l.map(f=>f[2]));
   return head("Meal",1)+total(v)+(m.say?`<div class="q" data-go="type"><span>“${m.say}”</span>${IC.pen}</div>`:'<div style="height:12px"></div>')
   +`<div class="foods" style="border-top:1px solid var(--rule)">${l.map(f=>`<div class="r"><div><em>${f[0]}</em><small>${f[1]}</small></div>${num(f[2][1])}</div>`).join("")}</div>`
-  +(m.gone?`<div class="m" style="font-size:14px;line-height:20px;text-wrap:balance;padding-top:10px;border-top:1px solid var(--rule)">Left out: ${m.gone.map(g=>F[g][0].toLowerCase()+" "+F[g][2][1]+" g").join(", ")}</div>`:"")
+  +(m.gone?`<div class="m" style="font-size:14px;line-height:20px;padding-top:10px;border-top:1px solid var(--rule)">Left out: ${m.gone.map(g=>(F[g][0].toLowerCase()+" "+F[g][2][1]+" g").replace(/ /g,"\u00a0")).join(", ")}</div>`:"")
   +`<div class="end"><div class="more" data-go="type">Type anything else<i>${IC.scan}</i></div><div class="save">Save</div></div>`},
  share:k=>{if(k){const[a,b]=k.split("=");rec=a;fr=b||""}const r=REC[rec],v=fr?r[2].map(x=>Math.round(x*FR[fr])):["–","–","–","–"];
   return head(r[0],1).replace(/<i>.*<\\/i>/,"")+`<div class="m" style="font-size:14px">${r[1]} · ${r[2][1]} g carbs in all</div><div class="n" style="margin-top:14px">${v[1]}<u>g carbs</u></div><div class="m" style="font-size:14px;margin-top:4px">${fr?line(v):"&nbsp;"}</div>`
