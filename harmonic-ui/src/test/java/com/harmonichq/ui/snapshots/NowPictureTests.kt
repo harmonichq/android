@@ -86,9 +86,24 @@ class NowPictureTests {
         LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs <= NOW_MS - 150 * 60_000L } + listOf(BasalStep(NOW_MS - 150 * 60_000L, null), BasalStep(NOW_MS - 30 * 60_000L, 1.4), BasalStep(NOW_MS - 3 * 60_000L, 1.4))), LockedNow.pump,
     )
     @Test @Config(qualifiers = LOCKED) fun lock_quietBasalStopped() = now(LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs < NOW_MS - 60 * 60_000L }), LockedNow.pump)
-    // ob1-c.png and ob1-c-hard.png: basal over the profile's, the pump at 0.00, and the two not known.
-    @Test @Config(qualifiers = LOCKED) fun onBoard_basalMore() = now(LockedNow.quiet.copy(insulinOnBoard = LockedNow.told(3.37, 0.28)), connected(onBoard = 3.65))
-    @Test @Config(qualifiers = LOCKED) fun onBoard_pumpAtZero() = now(LockedNow.quiet.copy(insulinOnBoard = LockedNow.told(0.20, -0.45)), connected(onBoard = 0.0))
+    // On board (#409). Closed is every other picture here. Open is ob1-c.png and ob1-c-hard.png: basal held back, over the profile's,
+    // the pump at 0.00, and the two not known, which no tap opens. Then on its way open, and what a finger on it looks like.
+    @Test @Config(qualifiers = LOCKED) fun onBoard_open() = now(LockedNow.quiet, LockedNow.pump) { openOnBoard() }
+    @Test @Config(qualifiers = LOCKED) fun onBoard_opening() = now(LockedNow.quiet, LockedNow.pump) {
+        rule.mainClock.autoAdvance = false
+        openOnBoard()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(130)
+    }
+    @Test @Config(qualifiers = LOCKED) fun onBoard_pressed() = now(LockedNow.quiet, LockedNow.pump) {
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithText("On board").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(200)
+    }
+    @Test @Config(qualifiers = LOCKED) fun onBoard_basalMore() = now(LockedNow.quiet.copy(insulinOnBoard = LockedNow.told(3.37, 0.28)), connected(onBoard = 3.65)) { openOnBoard() }
+    @Test @Config(qualifiers = LOCKED) fun onBoard_pumpAtZero() = now(LockedNow.quiet.copy(insulinOnBoard = LockedNow.told(0.20, -0.45)), connected(onBoard = 0.0)) { openOnBoard() }
     @Test @Config(qualifiers = LOCKED) fun onBoard_notKnown() = now(LockedNow.quiet.copy(insulinOnBoard = null), connected(onBoard = 2.95))
     // lock-d.png's boluses, minutes apart: one mark each time, and at 24 hours.
     @Test @Config(qualifiers = LOCKED) fun lock_bolusesTogether() = now(LockedNow.bolusesTogether, LockedNow.bolusesTogetherPump)
@@ -108,6 +123,7 @@ class NowPictureTests {
     @Test @Config(qualifiers = LOCKED) fun lock_suggestedOverPreBolusSwapped() = now(LockedNow.suggestedOverPreBolus, LockedNow.suggestedPump) { rule.onNodeWithText("2.10 U").performClick() }
     // The phone's larger text sizes: every figure and button in the slot stays whole.
     @Test @Config(qualifiers = LOCKED) fun large_quiet130() = now(LockedNow.quiet, LockedNow.pump, fontScale = 1.3f)
+    @Test @Config(qualifiers = LOCKED) fun large_onBoardOpen130() = now(LockedNow.quiet, LockedNow.pump, fontScale = 1.3f) { openOnBoard() }
     @Test @Config(qualifiers = LOCKED) fun large_twoSwapped115() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.15f) { rule.onNodeWithText("4.50 U").performClick() }
     @Test @Config(qualifiers = LOCKED) fun large_twoSwapped130() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.3f) { rule.onNodeWithText("4.50 U").performClick() }
     @Test @Config(qualifiers = LOCKED) fun large_two130() = now(LockedNow.two, LockedNow.carbsNeededPump, fontScale = 1.3f)
@@ -320,6 +336,8 @@ class NowPictureTests {
     private fun pendingNow() = inRange().copy(preBolus = pending(), boluses = listOf(delivered(15, 3_080), delivered(150, 2_100), delivered(7 * 60, 4_000)))
     /** The pre-bolus's 3.08 U given 15 minutes ago: 3.40 U on board. */
     private val pumpPending = connected(onBoard = 3.40).copy(lastBolus = delivered(15, 3_080))
+
+    private fun openOnBoard() = rule.onNodeWithText("On board").performClick()
 
     private fun preBolus() {
         rule.onNodeWithText("Bolus").performClick()

@@ -4,6 +4,7 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -46,6 +47,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -73,10 +75,12 @@ import androidx.compose.ui.node.invalidateDraw
 import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -108,6 +112,7 @@ import com.harmonichq.ui.tuning.color
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** The chart's hours. */
 private val HOURS = listOf(3, 6, 12, 24)
@@ -142,12 +147,13 @@ internal fun NowPage(link: NowLink, pump: PumpLink, panels: NowPanels, onSetting
     val reportDue = model.reportDue?.takeIf { panels.step == null && panels.rounds.none { it.up } }
     LaunchedEffect(reportDue) { if (reportDue != null) { reportDue.openReport(); reportDue.reportShown() } }
     var hours by rememberSaveable { mutableIntStateOf(3) }
+    var apart by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         TopBar("Now", onSettings)
         Column(Modifier.weight(1f).padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Reading(model, onDevices, Modifier.weight(1f, fill = false))
-                if (model.pump.connected) OnBoard(model) else NotConnected(onDevices)
+                if (model.pump.connected) OnBoard(model, apart) { apart = !apart } else NotConnected(onDevices)
             }
             GlucoseChart(model, hours, onForecast, Modifier.padding(top = 6.dp).fillMaxWidth().weight(1f))
             HoursPicker(hours) { hours = it }
@@ -545,7 +551,7 @@ private val EndedBar = Color(0xFF3A3430)
 @Composable
 private fun Reading(model: NowModel, onDevices: () -> Unit, modifier: Modifier) {
     Column(
-        modifier.clickable(interactionSource = null, indication = ReadingIndication, onClickLabel = "Devices", role = Role.Button, onClick = onDevices),
+        modifier.clickable(interactionSource = null, indication = BlockIndication, onClickLabel = "Devices", role = Role.Button, onClick = onDevices),
     ) { ReadingContent(model) }
 }
 
@@ -583,10 +589,10 @@ private fun ReadingContent(model: NowModel) {
 }
 
 /**
- * Now's reading as a button (gs2-now): a light tint behind it while pressed and a Primary outline while
- * focused, each drawn just outside it, so the reading itself never moves.
+ * Now's reading (gs2-now) and On board as buttons: a light tint behind each while pressed and a Primary outline while
+ * focused, drawn just outside it, so the figures themselves never move.
  */
-private object ReadingIndication : IndicationNodeFactory {
+private object BlockIndication : IndicationNodeFactory {
     override fun create(interactionSource: InteractionSource): DelegatableNode = Node(interactionSource)
     override fun equals(other: Any?) = other === this
     override fun hashCode() = javaClass.hashCode()
@@ -626,39 +632,80 @@ private object ReadingIndication : IndicationNodeFactory {
     }
 }
 
-/** Insulin and carbs on board, beside the reading: the pump's figure, told apart as bolus and basal while that is known, and Harmonic's carbs. */
+/**
+ * Insulin and carbs on board, beside the reading: the pump's figure and Harmonic's carbs. While the figure can be told apart, the
+ * whole block is one button, [onTap]: [apart], the figure gives way to bolus, basal slides out from under it, and carbs move
+ * down to make room.
+ */
 @Composable
-private fun OnBoard(model: NowModel) {
-    Column(Modifier.padding(top = 2.dp).width(112.dp)) {
+private fun OnBoard(model: NowModel, apart: Boolean, onTap: () -> Unit) {
+    val insulin = model.insulin
+    val open = apart && insulin != null
+    val slide = animateFloatAsState(if (apart) 1f else 0f, tween(APART_MS), label = "apart")
+    val tap = if (insulin == null) Modifier else Modifier
+        .clickable(interactionSource = null, indication = BlockIndication, onClickLabel = if (open) "Show total" else "Show bolus and basal", role = Role.Button, onClick = onTap)
+        .semantics { stateDescription = if (open) "Bolus and basal" else "Total" }
+    // Closed it keeps the room it needs open, so the chart under it stays where it is.
+    val room = if (insulin == null) Modifier else Modifier.heightIn(min = 100.dp).wrapContentHeight(Alignment.Top)
+    Column(room.padding(top = 2.dp).width(112.dp).then(tap)) {
         Text("On board", style = HarmonicType.Label.copy(lineHeight = 14.sp), modifier = Modifier.height(18.dp), maxLines = 1)
-        val insulin = model.insulin
         if (insulin == null) Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.onBoard, "U")
         else {
-            // Its word is long: a row too wide for the block draws past it, whole.
-            Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, NowModel.hundredths(insulin.bolus), "bolus", Modifier.wrapContentWidth(Alignment.Start, unbounded = true))
-            HeldBasal(insulin.basal)
+            // Both are there only on the way from one to the other. A screen reader has the one it is on its way to.
+            val total by remember { derivedStateOf { slide.value < TOTAL_GOES.endInclusive } }
+            val parts by remember { derivedStateOf { slide.value > 0f } }
+            Box {
+                if (total || !open) Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.onBoard, "U", Modifier.graphicsLayer { alpha = 1 - done(TOTAL_GOES, slide.value) }, spoken = !open)
+                // Its word is long: a row too wide for the block draws past it, whole.
+                if (parts || open) Held(
+                    HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, NowModel.hundredths(insulin.bolus), "bolus",
+                    Modifier.graphicsLayer { alpha = done(BOLUS_COMES, slide.value) }.wrapContentWidth(Alignment.Start, unbounded = true), spoken = open,
+                )
+            }
+            if (parts || open) HeldBasal(insulin.basal, spoken = open) { slide.value }
         }
         Held(HarmonicIcons.Carbs, "Carbs", HarmonicColors.Meal, model.carbsOnBoard?.toString(), "g")
     }
 }
 
-/** One line of On board: its mark, read out as [name], and its figure; a dash while that is not known. */
+/** How long On board takes to open or close. */
+private const val APART_MS = 300
+/** The part of the way on which each figure comes or goes. Basal shows only once it has slid clear of bolus, so no two figures are read as one. */
+private val TOTAL_GOES = 0f..0.35f
+private val BOLUS_COMES = 0.2f..0.6f
+private val BASAL_COMES = 0.45f..0.85f
+
+/** How much of [part] of the way is done at [slide]. */
+private fun done(part: ClosedFloatingPointRange<Float>, slide: Float) = ((slide - part.start) / (part.endInclusive - part.start)).coerceIn(0f, 1f)
+
+/** One line of On board: its mark, read out as [name], and its figure; a dash while that is not known. Not [spoken], a screen reader passes it by. */
 @Composable
-private fun Held(mark: ImageVector, name: String, tint: Color, value: String?, unit: String, figure: Modifier = Modifier) {
-    Row(Modifier.height(28.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Held(mark: ImageVector, name: String, tint: Color, value: String?, unit: String, figure: Modifier = Modifier, spoken: Boolean = true) {
+    val heard = if (spoken) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {}
+    Row(Modifier.height(28.dp).then(heard), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(mark, contentDescription = name, tint = tint, modifier = Modifier.size(16.dp))
         if (value != null) Amount(value, unit, 20, 13, figure, gap = 20) else Amount("–", "", 20, 13, color = HarmonicColors.Meta)
     }
 }
 
-/** Basal on board, in [hundredths], under the bolus line: its digits stand under the digits there and its sign hangs to their left. */
+/**
+ * Basal on board, in [hundredths], under the bolus line: its digits stand under the digits there and its sign hangs to their left.
+ * At 0 of [slide] it takes no room and stands on the bolus line, at 1 it stands in full under it.
+ */
 @Composable
-private fun HeldBasal(hundredths: Int) {
+private fun HeldBasal(hundredths: Int, spoken: Boolean, slide: () -> Float) {
     val sign = if (hundredths < 0) "\u2212" else if (hundredths > 0) "+" else ""
     val figure = NowModel.hundredths(abs(hundredths))
     Box(
-        Modifier.height(24.dp).padding(start = 24.dp).wrapContentHeight(Alignment.Top, unbounded = true)
-            .clearAndSetSemantics { text = AnnotatedString("$sign$figure basal") },
+        Modifier
+            .layout { measurable, constraints ->
+                val row = measurable.measure(constraints)
+                val room = (row.height * slide()).roundToInt()
+                layout(row.width, room) { row.place(0, room - row.height) }
+            }
+            .graphicsLayer { alpha = done(BASAL_COMES, slide()) }
+            .height(24.dp).padding(start = 24.dp).wrapContentHeight(Alignment.Top, unbounded = true)
+            .clearAndSetSemantics { if (spoken) text = AnnotatedString("$sign$figure basal") },
     ) {
         Box(Modifier.width(0.dp).wrapContentWidth(Alignment.End, unbounded = true)) { Amount(sign, "", 20, 13) }
         Amount(figure, "basal", 20, 13, Modifier.wrapContentWidth(Alignment.Start, unbounded = true), gap = 20)

@@ -65,7 +65,8 @@ glucose reading. It is only shown: nothing that sizes or sends a dose uses it.
   Harmonic's own, but at least as far under zero as bolus is over it.
 - **A last bolus the pump has reported** and the two do not count yet joins bolus in full.
 - **Not known:** the pump has given no figure, the two were worked out over 10 minutes ago or are dated over a minute ahead of the phone's clock, or they are over 0.50 U from the pump's
-  figure (`NowModel.insulin`). Now then shows the pump's one figure.
+  figure (`NowModel.insulin`).
+- **Where it shows:** Now shows the pump's one figure until a tap on On board opens the two, and always while they are not known (#409).
 
 ## The inputs
 
