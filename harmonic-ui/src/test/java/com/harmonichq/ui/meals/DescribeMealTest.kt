@@ -570,6 +570,94 @@ class DescribeMealTest {
     }
 
     @Test
+    fun aRowThatMovedUnderHisFingerIsNotPicked() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today); holdLists = CompletableDeferred() }
+        open(meals)
+        tap("Describe meal")
+        meals.holdLists!!.complete(Unit)
+        rule.waitForIdle()
+        rule.onNode(hasText("Milk Coffee", substring = true) and hasClickAction()).performClick()
+        assertTrue("the past came late", !shows("Save, use 13 g"))
+        meals.holdLists = CompletableDeferred()
+        meals.foods = listOf(FakeMeals.OAT_MILK)
+        type("milk")
+        meals.holdLists!!.complete(Unit)
+        rule.waitForIdle()
+        rule.onNode(hasText("Oat Milk", substring = true) and hasClickAction()).performClick()
+        assertTrue("the foods came late", !shows("Save, use 7 g"))
+        pick("Oat Milk")
+        assertTrue(shows("Save, use 7 g"))
+    }
+
+    @Test
+    fun foodsFoundForWordsHeHasChangedAreNotOffered() {
+        val meals = FakeMeals().apply { foods = listOf(FakeMeals.OAT_MILK); holdLists = CompletableDeferred() }
+        open(meals)
+        tap("Describe meal")
+        type("oat")
+        meals.foods = emptyList()
+        type("oat m")
+        meals.holdLists!!.complete(Unit)
+        rule.waitForIdle()
+        assertEquals(listOf("oat", "oat m"), meals.searched)
+        assertTrue(!has("Oat Milk"))
+    }
+
+    @Test
+    fun aPickedMealWhoseSaveFailedIsSavedOnce() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
+        open(meals)
+        tap("Describe meal")
+        pick("Milk Coffee")
+        meals.failure = MealFailure.TooSlow
+        meals.keepsAnyway = true
+        tap("Save, use 13 g")
+        meals.failure = null
+        // Another first: SparkyFitness has the one before, and shows it.
+        rule.onNodeWithContentDescription("Back").performClick()
+        pick("Chicken Rice Bowl")
+        assertTrue(shows("Meal saved") && shows("Use 13 g"))
+        rule.onNodeWithContentDescription("Back").performClick()
+        pick("Milk Coffee")
+        assertTrue(shows("Meal saved"))
+        tap("Use 13 g")
+        assertEquals("13", carbs())
+        assertEquals(1, meals.diary.size)
+        assertEquals(1, meals.saved.size)
+    }
+
+    @Test
+    fun tryAgainSavesAPickedMealThatFailed() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
+        open(meals)
+        tap("Describe meal")
+        pick("Milk Coffee")
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 13 g")
+        assertEquals(0, meals.diary.size)
+        meals.failure = null
+        tap("Try again, use 13 g")
+        assertEquals("13", carbs())
+        assertEquals(FakeMeals.LATTE to now.state.nowMs, meals.diary.single())
+    }
+
+    @Test
+    fun aCorrectedFigureGoesWithTheAmount() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
+        open(meals)
+        tap("Describe meal")
+        pick("Milk Coffee")
+        pick("Whole milk")
+        rule.onNode(hasSetTextAction() and hasText("Carbs")).performTextReplacement("20")
+        // As he types it, a key at a time.
+        for (key in listOf("", "1", "12", "120")) rule.onNode(hasSetTextAction() and hasText("Amount")).performTextReplacement(key)
+        tap("Done")
+        assertTrue(shows("120 g"))
+        tap("Save, use 11 g")
+        assertEquals(Macros(78, 11, 4, 4), meals.saved.single().first.total)
+    }
+
+    @Test
     fun tryAgainAfterAPickThatFailedPicksItAgainAndEstimatesNothing() {
         val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
         open(meals)

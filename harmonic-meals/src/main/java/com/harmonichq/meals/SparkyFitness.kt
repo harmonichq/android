@@ -49,18 +49,23 @@ class SparkyFitness(private val address: String, private val key: String, privat
     /**
      * What the diary has of the [DAYS] days up to [today], the last eaten first: each meal, and each food entered on its own.
      * One with a figure missing is left out. A meal's name takes a call for its day, so those in [kept] are not asked for again.
+     * When one of those calls fails the rest are not made, and the meals named by then come with why.
      */
-    fun past(today: LocalDate, kept: List<PastMeal> = emptyList()): List<PastMeal> {
+    fun past(today: LocalDate, kept: List<PastMeal> = emptyList()): Past {
         val from = today.minusDays(DAYS - 1L)
         val entries = parsed { call("GET", "/api/food-entries/range/$from/$today", null, timeoutMs).asJsonArray.map { it.asJsonObject } }
         val named = kept.associate { it.id to it.meal }.toMutableMap()
         // Only those with every figure, so that a day is never asked for a meal that is not offered.
         val eaten = entries.groupBy { it.text("food_entry_meal_id") ?: it.text("id").orEmpty() }.filterValues { foods -> foods.all { eaten(it) != null } }
-        eaten.values.map { it.first() }.filter { it.text("food_entry_meal_id").let { id -> id != null && id !in named } }.mapNotNull { it.day() }.distinct().forEach { day ->
+        val unnamed = eaten.values.map { it.first() }.filter { it.text("food_entry_meal_id").let { id -> id != null && id !in named } }.mapNotNull { it.day() }.distinct()
+        val failure = try {
             // His words are the description, or the notes when they are long.
-            meals(day).forEach { m -> named[m.text("id").orEmpty()] = Meal(m.text("name").orEmpty(), emptyList(), m.text("description") ?: m.text("notes").orEmpty()) }
+            unnamed.forEach { day -> meals(day).forEach { m -> named[m.text("id").orEmpty()] = Meal(m.text("name").orEmpty(), emptyList(), m.text("description") ?: m.text("notes").orEmpty()) } }
+            null
+        } catch (e: MealException) {
+            e.failure
         }
-        return eaten.mapNotNull { (id, foods) ->
+        val meals = eaten.mapNotNull { (id, foods) ->
             val first = foods.first()
             val ingredients = foods.mapNotNull(::eaten)
             val day = first.day() ?: return@mapNotNull null
@@ -68,6 +73,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             else named[id]?.takeIf { it.name.isNotBlank() }?.copy(ingredients = ingredients) ?: return@mapNotNull null
             first.text("entry_time").orEmpty() to PastMeal(id, meal, day, first.text("meal_type").orEmpty())
         }.sortedWith(compareByDescending<Pair<String, PastMeal>> { it.second.day }.thenByDescending { it.first }).map { it.second }
+        return Past(meals, failure)
     }
 
     /** His foods with all of [words] in their name, each as one serving of it. SparkyFitness sends as many as he has set there. */
@@ -205,9 +211,14 @@ class SparkyFitness(private val address: String, private val key: String, privat
         )
     }
 
-    /** A diary entry as it was eaten, or null with a figure missing. Its figures are for a serving, which it carries. */
+    /**
+     * A diary entry as it was eaten, or null with a figure missing. Its figures are for a serving, which it carries. SparkyFitness can
+     * keep an amount in another unit than the serving's, 2 cups by a serving of 100 g, and nothing there says how the two compare: null too.
+     */
     private fun eaten(entry: JsonObject): Ingredient? = runCatching {
-        entry.portion(entry.text("food_name")!!, entry.number("quantity"), (entry.text("unit") ?: entry.text("serving_unit"))!!, known(entry.text("food_id"), entry.text("variant_id")))
+        val unit = entry.text("serving_unit")!!
+        require((entry.text("unit") ?: unit).equals(unit, ignoreCase = true))
+        entry.portion(entry.text("food_name")!!, entry.number("quantity"), unit, known(entry.text("food_id"), entry.text("variant_id")))
     }.getOrNull()
 
     /** A food from his own as one serving, or null with a figure missing. */

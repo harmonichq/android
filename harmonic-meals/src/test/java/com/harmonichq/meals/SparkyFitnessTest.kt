@@ -157,7 +157,7 @@ class SparkyFitnessTest {
 
     @Test fun `what he ate before comes with its own figures, and no model is asked`() {
         diary(latte + entry("e3", "2026-03-14", "07:30:00", "Banana", 1.0, 27.0, size = 1.0, unit = "medium", type = "snacks"), latteName)
-        val past = sparky().past(today)
+        val past = sparky().past(today).meals
         assertEquals(listOf("Banana", "Milk Coffee"), past.map { it.meal.name })
         assertEquals("iced latte", past[1].meal.words)
         assertEquals("breakfast" to LocalDate.of(2026, 3, 13), past[1].type to past[1].day)
@@ -170,9 +170,9 @@ class SparkyFitnessTest {
 
     @Test fun `a meal's name is asked for once`() {
         diary(latte, latteName)
-        val first = sparky().past(today)
+        val first = sparky().past(today).meals
         asked.clear()
-        assertEquals(first, sparky().past(today, first))
+        assertEquals(first, sparky().past(today, first).meals)
         assertEquals(1, asked.size)
     }
 
@@ -181,15 +181,39 @@ class SparkyFitnessTest {
             val name = bad.substringBefore(':')
             diary(listOf(latte[0], latte[1].replace(Regex("$name:[0-9.]+"), bad)), latteName)
             asked.clear()
-            assertEquals(bad, emptyList<PastMeal>(), sparky().past(today))
+            assertEquals(bad, emptyList<PastMeal>(), sparky().past(today).meals)
             assertEquals("its name is not asked for", 1, asked.size)
         }
+    }
+
+    @Test fun `an amount in another unit than its serving is not offered`() {
+        diary(listOf(latte[0].replace(""""unit":"g"""", """"unit":"cup""""), latte[1]), latteName)
+        assertEquals(emptyList<PastMeal>(), sparky().past(today).meals)
+    }
+
+    @Test fun `a day that cannot be read keeps the meals of the others, and is the only one asked for again`() {
+        diary(latte + entry("e3", "2026-03-12", "08:05:00", "Rice", 100.0, 28.0, meal = "m2"), latteName)
+        val works = answer
+        answer = { if (it.endsWith("2026-03-12")) 500 to "" else works(it) }
+        val first = sparky().past(today)
+        assertEquals(listOf("Milk Coffee") to MealFailure.Failed, first.meals.map { it.meal.name } to first.failure)
+        asked.clear()
+        answer = works
+        diary(latte + entry("e3", "2026-03-12", "08:05:00", "Rice", 100.0, 28.0, meal = "m2"), latteName + ("2026-03-12" to """{"id":"m2","name":"Rice Bowl"}"""))
+        val second = sparky().past(today, first.meals)
+        assertEquals(listOf("Milk Coffee", "Rice Bowl") to null, second.meals.map { it.meal.name } to second.failure)
+        assertEquals(listOf("2026-03-12"), asked.map { it.first.substringAfterLast('/') }.drop(1))
+    }
+
+    @Test fun `a figure he left alone stays exact when another is corrected`() {
+        val food = Ingredient("Syrup", "5 g", 5.0, Macros(13, 1, 0, 0), exact = Exact(13.0, 1.4, 0.0, 0.0))
+        assertEquals(14, food.with(food.macros.copy(protein = 1)).scaled(50.0).macros.carbs)
     }
 
     @Test fun `a meal eaten again is logged as the same foods, with the words that find it`() {
         val foods = mapOf("v1" to serving(4.8), "v2" to serving(1.7))
         diary(latte, latteName, foods)
-        sparky().add(sparky().past(today).single().meal, noon)
+        sparky().add(sparky().past(today).meals.single().meal, noon)
         val items = sent().getAsJsonArray("items").map { it.asJsonObject }
         assertEquals(listOf("existing" to 240.0, "existing" to 60.0), items.map { it["source"].asString to it["quantity"].asDouble })
         assertEquals("iced latte", sent()["description"].asString)
@@ -197,7 +221,7 @@ class SparkyFitnessTest {
 
     @Test fun `a food changed or deleted since is logged with the figures he approved`() {
         diary(latte, latteName, mapOf("v1" to serving(9.6)))
-        sparky().add(sparky().past(today).single().meal, noon)
+        sparky().add(sparky().past(today).meals.single().meal, noon)
         val items = sent().getAsJsonArray("items").map { it.asJsonObject }
         assertEquals(listOf("new", "new"), items.map { it["source"].asString })
         assertEquals(5.0, items[0].getAsJsonObject("food")["carbs"].asDouble, 1e-9) // 12 g in 240 g
@@ -205,7 +229,7 @@ class SparkyFitnessTest {
 
     @Test fun `when a food cannot be looked up the meal is not saved`() {
         diary(latte, latteName)
-        val meal = sparky().past(today).single().meal
+        val meal = sparky().past(today).meals.single().meal
         asked.clear()
         answer = { 500 to "" }
         assertEquals(MealFailure.Failed, failure { sparky().add(meal, noon) })
@@ -214,7 +238,7 @@ class SparkyFitnessTest {
 
     @Test fun `another amount takes its figures with it, from what they are and not as rounded`() {
         diary(listOf(entry("e1", "2026-03-13", "08:05:00", "Syrup", 5.0, 68.0, variant = "v1")), foods = mapOf("v1" to serving(68.0)))
-        val syrup = sparky().past(today).single().meal.ingredients.single()
+        val syrup = sparky().past(today).meals.single().meal.ingredients.single()
         assertEquals(3, syrup.macros.carbs)
         val more = syrup.scaled(50.0)
         assertEquals("50 g" to 34, more.portion to more.macros.carbs)
@@ -225,7 +249,7 @@ class SparkyFitnessTest {
 
     @Test fun `a changed figure of a food not kept in grams is logged for the amount eaten`() {
         diary(listOf(entry("e1", "2026-03-13", "08:05:00", "Banana", 2.0, 27.0, size = 1.0, unit = "medium")))
-        val banana = sparky().past(today).single().meal.ingredients.single()
+        val banana = sparky().past(today).meals.single().meal.ingredients.single()
         sparky().add(Meal("Banana", listOf(banana.with(banana.macros.copy(carbs = 50)))), noon)
         val item = sent().getAsJsonArray("items")[0].asJsonObject
         assertEquals("medium" to 2.0, item["unit"].asString to item["quantity"].asDouble)

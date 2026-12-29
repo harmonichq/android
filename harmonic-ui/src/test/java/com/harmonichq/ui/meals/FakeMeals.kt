@@ -8,6 +8,7 @@ import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
 import kotlinx.coroutines.CompletableDeferred
 import java.time.LocalDate
@@ -33,6 +34,9 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     /** Holds each answer until it is completed. */
     var hold: CompletableDeferred<Unit>? = null
 
+    /** The same for what he has eaten and his foods. */
+    var holdLists: CompletableDeferred<Unit>? = null
+
     override fun connect(address: String, key: String) {
         connects += address to key
     }
@@ -47,11 +51,16 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         return meal
     }
 
-    override suspend fun past(nowMs: Long, kept: List<PastMeal>): List<PastMeal> = pastFailure?.let { throw MealException(it) } ?: past
+    override suspend fun past(nowMs: Long, kept: List<PastMeal>): Past {
+        holdLists?.await()
+        return Past(past, pastFailure)
+    }
 
     override suspend fun foods(words: String): List<Meal> {
         searched += words
-        return foods
+        val found = foods
+        holdLists?.await()
+        return found
     }
 
     override suspend fun saved(meal: Meal, atMs: Long): Boolean {

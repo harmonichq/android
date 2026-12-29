@@ -44,8 +44,16 @@ data class Ingredient(
     val unit: String = GRAMS,
     val exact: Exact = macros.run { Exact(calories.toDouble(), carbs.toDouble(), protein.toDouble(), fat.toDouble()) },
 ) {
-    /** With the figures he typed. The food they came from no longer has them. */
-    fun with(typed: Macros) = if (typed == macros) this else Ingredient(name, portion, amount, typed, others = others, unit = unit)
+    /** With the figures he typed. The food they came from no longer has them. One he left alone stays as exact as it was. */
+    fun with(typed: Macros): Ingredient {
+        if (typed == macros) return this
+        fun figure(typed: Int, shown: Int, exact: Double) = if (typed == shown) exact else typed.toDouble()
+        val kept = Exact(
+            figure(typed.calories, macros.calories, exact.calories), figure(typed.carbs, macros.carbs, exact.carbs),
+            figure(typed.protein, macros.protein, exact.protein), figure(typed.fat, macros.fat, exact.fat),
+        )
+        return Ingredient(name, portion, amount, typed, others = others, unit = unit, exact = kept)
+    }
 
     /** [amount] of the same food instead: every figure goes with it. */
     fun scaled(amount: Double): Ingredient {
@@ -75,6 +83,9 @@ data class Meal(val name: String, val ingredients: List<Ingredient>, val words: 
 
 /** [meal] as his diary has it on [day]. [type] is its meal there, such as "lunch", and [id] SparkyFitness's own. */
 data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String)
+
+/** [meals] he has eaten, the last first, and the [failure] that kept some from being read. */
+data class Past(val meals: List<PastMeal>, val failure: MealFailure? = null)
 
 /** Why SparkyFitness did not do what was asked, in the words the screens show. */
 enum class MealFailure(val words: String) {

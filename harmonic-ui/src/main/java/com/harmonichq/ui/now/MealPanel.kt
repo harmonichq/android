@@ -88,10 +88,12 @@ internal fun MealPanel(panels: NowPanels) {
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     val meal = entry.meal
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
-    val settled = settled(listOf(entry.stage, entry.busy, entry.attempt))
+    // So has each past meal: the rows move when more are found, or when a line says why they were not.
+    val offers = if (entry.stage == MealEntry.Stage.Words) entry.offers else emptyList()
+    val settled = settled(listOf(entry.stage, entry.busy, entry.attempt, offers, entry.failure, entry.pastFailure))
     Column(settled.watches) {
         when (val s = entry.stage) {
-            MealEntry.Stage.Words -> Words(entry, kind, settled)
+            MealEntry.Stage.Words -> Words(entry, offers, kind, settled)
             MealEntry.Stage.Approve -> if (meal != null) Approve(panels, meal, kind, settled)
             is MealEntry.Stage.Fix -> meal?.ingredients?.getOrNull(s.index)?.let { Fix(entry, s.index, it, alone = meal.ingredients.size == 1, kind) }
         }
@@ -99,7 +101,7 @@ internal fun MealPanel(panels: NowPanels) {
 }
 
 @Composable
-private fun ColumnScope.Words(entry: MealEntry, kind: ButtonKind, settled: Settled) {
+private fun ColumnScope.Words(entry: MealEntry, offers: List<MealEntry.Offered>, kind: ButtonKind, settled: Settled) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     var focused by remember { mutableStateOf(false) }
@@ -125,7 +127,6 @@ private fun ColumnScope.Words(entry: MealEntry, kind: ButtonKind, settled: Settl
         delay(400)
         entry.search()
     }
-    val offers = entry.offers
     if (offers.isNotEmpty()) Column(Modifier.padding(top = 4.dp).weight(1f, fill = false).heightIn(max = 248.dp).verticalScroll(rememberScrollState())) {
         offers.forEach { OfferedRow(it, !entry.busy) { if (settled()) entry.pick(it) } }
     }
@@ -226,8 +227,10 @@ private fun ColumnScope.Fix(entry: MealEntry, index: Int, ingredient: Ingredient
     if (ingredient.portion.isNotBlank() && ingredient.portion != Ingredient.portion(ingredient.amount, ingredient.unit)) Text(ingredient.portion, style = HarmonicType.Secondary)
     val had = remember(index) { Ingredient.number(ingredient.amount) }
     var amount by remember(index) { mutableStateOf(had) }
-    // The food at the amount typed; the one he had while that is no amount.
-    val food = amount.toDoubleOrNull()?.takeIf { amount != had && it > 0 }?.let(ingredient::scaled) ?: ingredient
+    // The food with what he corrected, and the last amount he typed that is one.
+    var corrected by remember(index) { mutableStateOf(ingredient) }
+    var at by remember(index) { mutableStateOf(ingredient.amount) }
+    val food = if (at == corrected.amount) corrected else corrected.scaled(at)
     var typed by remember(index) { mutableStateOf(ingredient.macros.all.map(Int::toString)) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -238,7 +241,13 @@ private fun ColumnScope.Fix(entry: MealEntry, index: Int, ingredient: Ingredient
             // The field also says when only its caret moved, and figures he corrected stand then.
             if (v != amount) {
                 amount = v
-                v.toDoubleOrNull()?.takeIf { it > 0 }?.let { typed = (if (v == had) ingredient else ingredient.scaled(it)).macros.all.map(Int::toString) }
+                (if (v == had) ingredient.amount else v.toDoubleOrNull())?.takeIf { it > 0 }?.let { to ->
+                    // A figure he corrected is right for the amount it stood by, and goes with the new one from there.
+                    val now = food.macros.all.mapIndexed { i, had -> typed[i].toIntOrNull() ?: had }
+                    if (now != food.macros.all) corrected = food.with(Macros(now[0], now[1], now[2], now[3]))
+                    at = to
+                    typed = (if (to == corrected.amount) corrected else corrected.scaled(to)).macros.all.map(Int::toString)
+                }
             }
         }, ingredient.unit, digits = 4, accent = kind.container, decimals = true)
         MACROS.forEachIndexed { i, name ->

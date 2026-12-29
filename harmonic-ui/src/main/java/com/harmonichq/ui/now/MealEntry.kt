@@ -80,6 +80,8 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     private var paid: Pair<String, Meal>? = null
     /** The meal he picked last, which Try again picks again. */
     private var picked by mutableStateOf<Offered?>(null)
+    /** The meal he picked that [meal] was, before he changed anything. */
+    private var source: Meal? = null
     /** The save of [meal], once tried. A try again is for the same meal at the same time, so its figures stay as they were, and the meal stays at hand until SparkyFitness has said whether it has it. */
     var attempt by mutableStateOf<Attempt?>(null)
         private set
@@ -107,7 +109,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         val eaten = past.map { Offered(it.meal, under(it, today)) }
             .filter { o -> has(typed, listOf(o.meal.name, o.under) + o.meal.ingredients.map { it.name }) }
             // The same meal again is one line, the last.
-            .distinctBy { it.meal.name.lowercase() to it.meal.total }
+            .distinctBy { key(it.meal) }
         val names = eaten.map { it.meal.name.lowercase() }.toSet()
         val others = if (typed.isEmpty()) emptyList() else foods.filter { it.name.lowercase() !in names && has(typed, listOf(it.name)) }.map { Offered(it, "Saved food · ${it.ingredients.first().portion}") }
         return (eaten + others).take(MAX_OFFERS)
@@ -130,8 +132,13 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     /** Describe meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
     fun open(carbs: String) {
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
+        // A food may have changed since the last search.
+        foods = emptyList()
         if (reading?.isActive == true) return
-        reading = scope.launch { pastFailure = failing { past = link.past(nowMs(), past) } }
+        reading = scope.launch {
+            var why: MealFailure? = null
+            pastFailure = failing { link.past(nowMs(), past).let { past = it.meals; why = it.failure } } ?: why
+        }
     }
 
     /** Done on a meal [Attempt.left] that is saved. Words he typed after it are for another meal, and stay. */
@@ -184,6 +191,12 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     /** He picked [offered]: its own figures are shown for him to approve, and nothing is estimated. */
     fun pick(offered: Offered) {
         if (busy) return
+        // The meal whose save was tried, again: it is that one he sees through, and not a second one for the diary.
+        if (attempt != null && key(offered.meal) in listOfNotNull(meal, source).map(::key)) {
+            failure = null
+            stage = Stage.Approve
+            return
+        }
         picked = offered
         show(estimate = false) { offered.meal }
     }
@@ -212,6 +225,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
                 meal = found
                 asked = typed
                 isEstimate = estimate
+                source = found.takeIf { !estimate }
                 attempt = null
             }
             stage = Stage.Approve
@@ -291,6 +305,9 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
 
         /** More than he would look through; his words bring the others. */
         private const val MAX_OFFERS = 20
+
+        /** What makes two meals the same to him. */
+        private fun key(meal: Meal) = meal.name.lowercase() to meal.total
 
         private fun wordsOf(text: String) = text.lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
 

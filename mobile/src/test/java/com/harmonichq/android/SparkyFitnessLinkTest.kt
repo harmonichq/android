@@ -4,7 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
-import com.harmonichq.meals.PastMeal
+import com.harmonichq.meals.Past
 import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.ui.meals.MealAccount
 import fi.iki.elonen.NanoHTTPD
@@ -109,7 +109,7 @@ class SparkyFitnessLinkTest {
         link.connect("food.example.invalid", "made-up-key")
         status = 200
         answer = "[]"
-        assertEquals(emptyList<PastMeal>(), runBlocking { link.past(Instant.parse("2026-03-15T02:30:00Z").toEpochMilli(), emptyList()) })
+        assertEquals(Past(emptyList()), runBlocking { link.past(Instant.parse("2026-03-15T02:30:00Z").toEpochMilli(), emptyList()) })
         assertEquals("/api/food-entries/range/2026-02-13/2026-03-14", path)
         answer = """{"searchResults":[]}"""
         assertEquals(emptyList<Meal>(), runBlocking { link.foods("oats") })
