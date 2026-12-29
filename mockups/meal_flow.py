@@ -54,9 +54,9 @@ def table(rows, known=True):
     if not known: total = ("–",)*4
     out = f'<div style="display:flex;margin-top:10px;flex:none"><span style="flex:1"></span>{head()}</div><div style="display:flex;align-items:center;min-height:44px;border-bottom:1px solid {META};flex:none">{S("Total", 17, 600, INK, "flex:1")}{cells(total, 17)}</div>'
     for n, p, v, note in rows:
-        tag = {"wait": f'<span style="display:flex;align-items:center;gap:8px;margin-top:3px">{SPIN}{S("Estimating", 12, 400, META)}</span>', "": f'<span style="display:flex;align-items:center;gap:4px;margin-top:2px">{S(p, 12, 400, META)}{CHEV()}</span>',
+        tag = {"wait": f'<span style="display:flex;align-items:center;gap:8px;margin-top:3px">{SPIN}{S("Estimating", 12, 400, META)}</span>', "look": f'<span style="display:flex;align-items:center;gap:8px;margin-top:3px">{SPIN}{S("Looking in your diary", 12, 400, META)}</span>', "": f'<span style="display:flex;align-items:center;gap:4px;margin-top:2px">{S(p, 12, 400, META)}{CHEV()}</span>',
                "unsure": f'<span style="display:flex;align-items:center;gap:4px;margin-top:2px">{S(p + " ·", 12, 400, META)}{S("Unsure", 12, 500, AMBER)}{CHEV()}</span>'}.get(note) or f'<span style="display:flex;align-items:center;gap:4px;margin-top:2px">{S(note, 12, 500, AMBER)}{CHEV()}</span>'
-        to = {"No carbs listed": "label", "Not found": "notfound", "Can't reach SparkyFitness": "pie", "wait": "", "": "fix"}.get(note, "fix")
+        to = {"No carbs listed": "label", "Not found": "notfound", "Can't reach SparkyFitness": "pie", "wait": "", "look": "", "": "fix"}.get(note, "fix")
         out += go(to, f'<div style="display:flex;align-items:baseline;padding:10px 0;border-bottom:1px solid {RULE}"><span style="flex:1;min-width:0;padding-right:4px">{S(n, 15, 400, INK, "display:block;line-height:19px")}{tag}</span>{cells(v, 15) if v else ""}</div>')
     return out
 SPACE = '<div style="flex:1"></div>'
@@ -70,8 +70,8 @@ EGGS = [("Scrambled eggs", "2 large", (182, 2, 12, 13), ""), ("Banana", "1 mediu
 WORDS = "two scrambled eggs and a banana"
 BOWL = [("White rice, cooked", "1 cup", (205, 45, 4, 0), ""), ("Grilled chicken thigh", "1 medium", (210, 0, 26, 11), ""), ("Teriyaki sauce", "2 tbsp", (48, 9, 2, 0), ""), ("Steamed broccoli", "1 cup", (55, 8, 4, 1), "")]
 def two(a, b): return f'<div style="display:flex;gap:12px;flex:none"><div style="flex:1;display:grid">{a}</div><div style="flex:1;display:grid">{b}</div></div>'
-def typing(text, rows, to, est="wait", back="open", name="", what="Breakfast", found=""):
-    end = f'<div style="flex:none">{go(to, button(found, "p", 8))}</div>' if found else two(go("own", button("Enter figures", "q", 8)), go(est, button("Estimate", "p", 8))) if text else ""
+def typing(text, rows, to, est="wait", back="open", name="", what="Breakfast"):
+    end = two(go("own", button("Enter figures", "q", 8)), go(est, button("Add", "p", 8))) if text else ""
     return sheet(top(what, back, name) + add(text, True) + listed(rows, to) + SPACE + end, keys=True)
 
 def saved(name, total, first="Bolus", when="Breakfast · 8:10"):
@@ -107,15 +107,9 @@ def chat():
     it = lambda t, rows: f'<div style="align-self:flex-start;width:270px;background:{RAIL};border-radius:16px;padding:10px 14px;margin-top:12px;font-size:15px;line-height:22px">{t}' + "".join(f'<div style="display:flex;justify-content:space-between">{S(n, 15)}{S(str(v) + " g", 15, 600)}</div>' for n, v in rows) + '</div>'
     return sheet(top() + f'<div style="display:flex;flex-direction:column;flex:1">{me(WORDS)}{it("", [("Scrambled eggs", 2), ("Banana", 27)])}{me("Barcode 0 12345 67890 5")}{it("", [("Oat crunch bar", 29)])}{me("only half the banana")}{it("", [("Banana", 14), ("Total", 45)])}</div>' + add() + button("Save, 45 g carbs"), tall=True)
 
-# The watch's Log carbs while he is low, in the shape its Carbs needed has.
-def watch():
-    rnd = lambda t: f'<div style="width:56px;height:56px;border-radius:28px;background:#2b2e34;display:grid;place-items:center;font-size:30px">{t}</div>'
-    return (f'<div class="ph" style="background:none;justify-content:center;align-items:center"><div style="width:320px;height:320px;border-radius:160px;background:radial-gradient(260px 150px at 50% 0,#7a1f1a,transparent) #000;display:flex;flex-direction:column;align-items:center;padding-top:34px;color:{INK}">'
-            f'{S("Glucose tabs", 21, 400, INK, "margin-top:28px")}<div style="display:flex;gap:16px;align-items:center;margin-top:24px">{rnd("−")}<div style="width:120px;height:64px;border-radius:14px;background:#17191d;border:1px solid #444;display:grid;place-items:center;font-size:36px">16 g</div>{rnd("+")}</div>'
-            f'<div style="margin-top:30px;width:180px;height:52px;border-radius:26px;background:{MEAL};color:#071c1c;display:grid;place-items:center;font-size:20px">Log carbs</div></div></div>')
-
 NAME = "Scrambled eggs, banana, oat crunch bar"
 MIX = EGGS + [BAR]
+SAME = "dinner today was the same as lunch yesterday"
 wait = [(WORDS, "", None, "wait")]
 STUCK = f'<div style="flex:none">{button("Save", "off")}</div>'
 P = {
@@ -139,8 +133,9 @@ P = {
  "bolusfull": ("Bolus, carbs in", bolus("58", NAME)), "logfull": ("Log carbs, carbs in", log("58", NAME)),
  "bolus": ("Bolus, started first", bolus()), "log": ("Log carbs, started first", log()),
  "frombolus": ("Meal, from Bolus", meal(LATTE, "Save, use 13 g", to="bolusfulllatte", back="bolus", name="Iced latte")),
- "same": ("Said as a sentence", typing("dinner today was the same as lunch yesterday", [("Turkey sandwich", "Lunch yesterday", 41)], "sameadded", what="Dinner", found="Add 41 g carbs")),
- "sameadded": ("It goes in Dinner", meal([("Turkey sandwich", "1 sandwich", (380, 41, 26, 13), "")], what="Dinner", name="Turkey sandwich")),
+ "same": ("Said as a sentence", typing(SAME, [], "sameadded", est="looking")),
+ "looking": ("Finding it in the diary", meal([(SAME, "", None, "look")], known=False, tail=STUCK)),
+ "sameadded": ("Found, and it goes in Dinner", meal([("Turkey sandwich", "Lunch yesterday", (380, 41, 26, 13), "")], what="Dinner", name="Turkey sandwich")),
  "ice": ("A few letters", typing("ice", [("Iced latte", "Breakfast yesterday", 13), ("Rice pudding", "Snack Sunday", 38), ("Ice cream", "Saved food", 24)], "latte")),
  "trouble": ("Rows with no carbs yet", meal([EGGS[0], ("a slice of my mom's pie", "", None, "Can't reach SparkyFitness"), ("Granola bites", "", None, "No carbs listed"), ("Barcode 012345678905", "", None, "Not found")], known=False, tail=STUCK)),
  "label": ("No carbs listed", figures("Granola bites", (140, "", 3, 6), "g", "30", 2, say="No carbs listed", done=False)),
@@ -148,20 +143,20 @@ P = {
  "eggs": ("Words in", meal(EGGS, name="Scrambled eggs, banana").replace('data-go="scan"', 'data-go="mixed"')),
  "notfound": ("A barcode nobody knows", figures("Barcode 012345678905", ("", "", "", ""), "g", "", -1, called="", say="Not found", done=False)),
  "unsaved": ("Not saved", meal(LATTE, name="Iced latte", stands=True, tail=f'<div style="flex:none">{words("Meal not saved · Can&apos;t reach SparkyFitness")}{button("Try again", "p", 12)}</div>')),
- "a": ("A. The meal comes first", meal(MIX, name=NAME)), "b": ("B. More ways in, under Carbs", inside()), "c": ("C. A chat", chat()), "watch": ("Watch, below 70", watch()),
+ "a": ("A. The meal comes first", meal(MIX, name=NAME)), "b": ("B. More ways in, under Carbs", inside()), "c": ("C. A chat", chat()),
 }
-sheets = {"mw1-directions": "a b c", "mw2-usual-1": "now open latte", "mw2-usual-2": "savedlatte bolusfulllatte logfulllatte", "mw3-mixed-1": "type wait scan", "mw3-mixed-2": "bar mixed saved", "mw4-find": "ice same sameadded", "mw9-more": "more both waiting", "mw10-running": "now running",
-          "mw5-correct": "fix own label", "mw6-trouble-1": "trouble pie notfound", "mw6-trouble-2": "unsaved", "mw7-from-bolus": "bolus frombolus bolusfulllatte", "mw8-watch": "watch"}
+sheets = {"mw1-directions": "a b c", "mw2-usual-1": "now open latte", "mw2-usual-2": "savedlatte bolusfulllatte logfulllatte", "mw3-mixed-1": "type wait scan", "mw3-mixed-2": "bar mixed saved", "mw4-find": "ice same looking sameadded", "mw9-more": "more both waiting", "mw10-running": "now running",
+          "mw5-correct": "fix own label", "mw6-trouble-1": "trouble pie notfound", "mw6-trouble-2": "unsaved", "mw7-from-bolus": "bolus frombolus bolusfulllatte"}
 for name, ids in sheets.items(): shoot(name, [P[i] for i in ids.split()])
 
 uri = lambda m: f'url(data:{"image/png" if m[1].endswith("png") else "font/woff2"};base64,{base64.b64encode(open(m[1], "rb").read()).decode()})'
 css = re.sub(r"""url\(['"]?file://([^)'"]+)['"]?\)""", uri, M["W"]["CSS"])
 shot = lambda n: uri({1: f"{SHOTS}/{n}.png"})
-pages = "".join(f'<section id="{k}"><div class="cap">{c}</div>{b}</section>' for k, (c, b) in P.items() if k not in "a b c watch running".split())
+pages = "".join(f'<section id="{k}"><div class="cap">{c}</div>{b}</section>' for k, (c, b) in P.items() if k not in "a b c running".split())
 pages = pages.replace(f"url(file://{SHOTS}/now_high.png)", "var(--now)")
 os.makedirs(f"{HERE}/../build", exist_ok=True)
 open(f"{HERE}/../build/meal-flow.html", "w").write(f"""<!doctype html><meta charset="utf-8"><title>Meal</title><style>{css}:root{{--now:{shot("now_high")}}}
 section{{zoom:var(--z,1)}}body{{display:grid;place-items:center;min-height:100vh}}section{{display:none}}section.on{{display:block}}[data-go]:not([data-go=""]){{cursor:pointer}}.jump{{position:fixed;left:16px;top:16px;display:flex;flex-direction:column;gap:6px}}.jump a{{color:#2a2c31;font-size:14px;cursor:pointer}}</style>
 <div class="jump">{"".join(f'<a data-go="{k}">{t}</a>' for k, t in (("now", "Start"), ("same", "Same as lunch yesterday"), ("ice", "A few letters"), ("trouble", "Rows with no carbs yet"), ("unsaved", "Not saved"), ("waiting", "Saved, carbs not used yet")))}</div>{pages}
-<script>const show=i=>{{document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===i));if(i==="wait")setTimeout(()=>document.getElementById("wait").classList.contains("on")&&show("eggs"),2500);if(i==="bar")setTimeout(()=>document.getElementById("bar").classList.contains("on")&&show("mixed"),2500)}};
+<script>const show=i=>{{document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===i));if(i==="wait")setTimeout(()=>document.getElementById("wait").classList.contains("on")&&show("eggs"),2500);if(i==="looking")setTimeout(()=>document.getElementById("looking").classList.contains("on")&&show("sameadded"),2500);if(i==="bar")setTimeout(()=>document.getElementById("bar").classList.contains("on")&&show("mixed"),2500)}};
 document.addEventListener("click",e=>{{const t=e.target.closest("[data-go]");if(t&&t.dataset.go)show(t.dataset.go)}});const fit=()=>document.documentElement.style.setProperty("--z",Math.min(1.4,innerHeight/830));addEventListener("resize",fit);fit();show("now")</script>""")
