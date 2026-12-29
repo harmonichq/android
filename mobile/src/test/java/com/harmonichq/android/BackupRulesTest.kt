@@ -50,7 +50,7 @@ class BackupRulesTest {
         listOf("harmonic-data", "harmonic-history", "harmonic-suggestions", "harmonic-prebolus", "harmonic-tuning", "WearX2", "PumpState").map(::preferences)
 
     private val stays = listOf("", "-journal", "-wal", "-shm").map { database("harmonic-glucose.db$it") } +
-        listOf("dexcom-share-login.bin", "g7-sensor.bin", "tandem-source-password.bin", "tandem-source-account.json", "sparky-fitness-login.bin").map { File(context.noBackupFilesDir, it) } +
+        listOf("dexcom-share-login.bin", "g7-sensor.bin", "tandem-source-password.bin", "tandem-source-account.json", "sparky-fitness-login.bin", "claude-key.bin").map { File(context.noBackupFilesDir, it) } +
         listOf(PumpForecastRecord.file(context), file("harmonic-control-iq/confirmed"), file("harmonic-problem-report.zip")) +
         // The activity's and the service's logs (setupTimber), and the copy each is trimmed through.
         listOf("MUA", "MUA-pumpx2L", "MWC", "MWC-pumpx2L").flatMap { listOf(file("debugLog-$it.txt"), file("debugLog-$it.txt.tmp")) } +

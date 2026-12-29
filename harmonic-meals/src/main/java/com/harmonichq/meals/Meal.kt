@@ -144,7 +144,7 @@ enum class Mealtime(val type: String) {
 /** [meals] he has eaten, the last first, and the [failure] that kept some from being read. */
 data class Past(val meals: List<PastMeal>, val failure: MealFailure? = null)
 
-/** Why SparkyFitness did not do what was asked, in the words the screens show. */
+/** Why SparkyFitness, or Claude, did not do what was asked, in the words the screens show. */
 enum class MealFailure(val words: String) {
     CantReach("Can't reach SparkyFitness"),
     KeyRefused("API key refused"),
@@ -155,6 +155,8 @@ enum class MealFailure(val words: String) {
     NotFound("Not found"),
     NoCarbs("No carbs listed"),
     NoAmount("No amount"),
+    CantReachClaude("Can't reach Claude"),
+    ClaudeRefusedKey("Claude refused the key"),
     Failed("SparkyFitness couldn't do it"),
 }
 

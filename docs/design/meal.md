@@ -1,5 +1,5 @@
 # Meal (#419) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Built in part (#419): Meal on Now and in Bolus and Log carbs, with past meals, estimates, barcodes and his own figures, what follows a save, and a meal left before Save. Not yet: Claude
+Status: locked 2026-12-29 by Connor: "Locked". Shipped (#419)
 Embodiment: shipped (revise). This page replaces [describe-meal.md](describe-meal.md). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark
 Pictures: `mockups/now/mw*.png`, drawn by `mockups/meal_flow.py`, which also writes `build/meal-flow.html` to tap through. Every food and figure is made up

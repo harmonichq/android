@@ -25,6 +25,7 @@
         <exclude domain="root" path="no_backup/tandem-source-password.bin"/>
         <exclude domain="root" path="no_backup/tandem-source-account.json"/>
         <exclude domain="root" path="no_backup/sparky-fitness-login.bin"/>
+        <exclude domain="root" path="no_backup/claude-key.bin"/>
         <!-- The phone's glucose readings, and the mark of how far they were handed to the engine. Android adds the -wal and -journal files itself, not the -shm. -->
         <exclude domain="database" path="harmonic-glucose.db"/>
         <exclude domain="database" path="harmonic-glucose.db-shm"/>
