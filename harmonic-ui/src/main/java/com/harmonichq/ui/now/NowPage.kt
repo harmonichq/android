@@ -662,9 +662,9 @@ private fun OnBoard(model: NowModel, apart: Boolean, onTap: () -> Unit) {
             val shared = figure.commonPrefixWith(model.onBoard.orEmpty()).length
             Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary) {
                 Box {
-                    if (total || !apart) Rolling(model.onBoard.orEmpty(), "U", shared, spoken = !apart, leads = { slide.value == 0f }) { slide.value }
+                    if (total || !apart) Rolling(model.onBoard.orEmpty(), "U", shared, spoken = !apart) { slide.value }
                     // Its word is long: a row too wide for the block draws past it, whole.
-                    if (parts || apart) Rolling(figure, "bolus", shared, spoken = apart, leads = { slide.value > 0f }, Modifier.wrapContentWidth(Alignment.Start, unbounded = true)) { slide.value - 1 }
+                    if (parts || apart) Rolling(figure, "bolus", shared, spoken = apart, Modifier.wrapContentWidth(Alignment.Start, unbounded = true)) { slide.value - 1 }
                 }
             }
             if (parts || apart) HeldBasal(insulin.basal, spoken = apart) { slide.value }
@@ -692,11 +692,11 @@ private fun Held(mark: ImageVector, name: String, tint: Color, figure: @Composab
 
 /**
  * One of two figures in one place, which give way to each other as a counter does, at full strength: its first [shared] characters
- * stand still, drawn by the one that [leads], and the rest rolls down by [rolled] of its height, 0 in place and 1 or -1 out of
- * sight. The rest rolls as one, so no third figure is ever made of the two. Not [spoken], a screen reader passes it by.
+ * stand still, and the rest rolls down by [rolled] of its height: 0 is in place, 1 out of sight below and -1 above. The one coming
+ * from above draws what they share. The rest rolls as one, so no third figure is ever made of the two. Not [spoken], a screen reader passes it by.
  */
 @Composable
-private fun Rolling(value: String, unit: String, shared: Int, spoken: Boolean, leads: () -> Boolean, modifier: Modifier = Modifier, rolled: () -> Float) {
+private fun Rolling(value: String, unit: String, shared: Int, spoken: Boolean, modifier: Modifier = Modifier, rolled: () -> Float) {
     var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
     val roll = Modifier.drawWithContent {
         val text = laid
@@ -706,7 +706,7 @@ private fun Rolling(value: String, unit: String, shared: Int, spoken: Boolean, l
         val em = 20.sp.toPx()
         val top = text.firstBaseline - 0.78f * em
         val bottom = text.firstBaseline + 0.04f * em
-        if (leads()) clipRect(right = split) { this@drawWithContent.drawContent() }
+        if (rolled() < 0f && rolled() > -1f) clipRect(right = split) { this@drawWithContent.drawContent() }
         clipRect(split, top, size.width, bottom) { translate(top = rolled() * (bottom - top)) { this@drawWithContent.drawContent() } }
     }
     Amount(value, unit, 20, 13, modifier.then(roll).then(if (spoken) Modifier else Modifier.clearAndSetSemantics {}), gap = 20) { laid = it }
