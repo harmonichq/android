@@ -44,7 +44,7 @@ From Bolus or Log carbs, Meal has one button, "Save, use 13 g", and goes straigh
 - **Saved, carbs not used:** first in the list for 2 hours, only while it is known that no bolus or carbs have been recorded since. A tap offers Bolus and Log carbs again, with no second save. Opened from Bolus or Log carbs, it says "Use 13 g" or "Add 13 g". It is not listed while a meal has rows. (`mw9`) (design)
 - **Saved, but a bolus or carbs were recorded since, or that is not known:** Done alone. (`mw12`)
 - **A tap on Deliver or Log ends the offer,** before anything is recorded. It returns only if that is known to have failed.
-- **Saved, and the pump cannot take a bolus now:** Bolus opens and says so, as it does from Now.
+- **Saved, and the pump cannot take a bolus now:** Bolus is dark, as on Now. With the pump not connected, Done alone.
 
 ## Words
 Meal, Add food, Add, Enter figures, Save, use, add, not, Started, Clear, Done, Remove, Try again, Name, Amount, Total, Calories, Carbs, Protein, Fat, Estimated, Unsure, Breakfast, Lunch, Dinner, Snack, today, yesterday and the days of the week, g carbs, Saved food, Looking in your diary, Estimating, Looking up barcode, No carbs listed, No amount, Not found, Saving, Meal not saved, Saved in SparkyFitness, Saved, carbs not used, Carbs over 999 g, Can't reach Claude, Claude refused the key, Claude, API key, Connect, Connected, Disconnect, Not set up, and the reasons in `MealFailure`.
@@ -87,3 +87,4 @@ The pictures and this page changed after these scores and were not scored again.
 - 2026-12-29 (#419) Connor, asked for a third button on Now: "Add Meal to Now". On barcodes: "Live scanning only". On sentences about past meals: "AI call", with the "Same provider" as SparkyFitness: "it's Claude Code with an API key." On lows on the watch: "Leave the watch". On the whole: "Structure approved".
 - 2026-12-29 (#419) Connor, on the order of Now's buttons: "move meal next to bolus, log carbs goes on the right. otherwise good."
 - 2026-12-29 (#419) Connor, shown this page, the pictures to tap through, the reviews' scores and what they changed: "Locked".
+- 2026-12-29 (#419) Connor, asked whether Bolus on Saved in SparkyFitness stays dark while the pump cannot take one, as on Now, with Done alone when the pump is not connected: "yeah that's fine". This page had said that Bolus opens and says so, which is not what Now does.
