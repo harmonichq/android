@@ -131,7 +131,7 @@ private fun ColumnScope.Words(entry: MealEntry, kind: ButtonKind, settled: Settl
     }
     (entry.failure ?: entry.pastFailure)?.let { Failed(it.words) }
     if (entry.busy) Busy(if (entry.estimating) "Estimating" else "Checking", kind)
-    else HarmonicButton(if (entry.failure == null) "Estimate" else "Try again", onClick = { if (settled()) entry.estimate() }, kind = kind, enabled = entry.words.isNotBlank(), modifier = Modifier.padding(top = 14.dp).fillMaxWidth())
+    else HarmonicButton(if (entry.failure == null) "Estimate" else "Try again", onClick = { if (settled()) entry.go() }, kind = kind, enabled = entry.canGo, modifier = Modifier.padding(top = 14.dp).fillMaxWidth())
     Spacer(Modifier.height(16.dp))
 }
 
@@ -235,8 +235,11 @@ private fun ColumnScope.Fix(entry: MealEntry, index: Int, ingredient: Ingredient
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         // With no amount there is nothing to go by.
         if (ingredient.amount > 0) EntryRow("Amount", amount, { v ->
-            amount = v
-            v.toDoubleOrNull()?.takeIf { it > 0 }?.let { typed = (if (v == had) ingredient else ingredient.scaled(it)).macros.all.map(Int::toString) }
+            // The field also says when only its caret moved, and figures he corrected stand then.
+            if (v != amount) {
+                amount = v
+                v.toDoubleOrNull()?.takeIf { it > 0 }?.let { typed = (if (v == had) ingredient else ingredient.scaled(it)).macros.all.map(Int::toString) }
+            }
         }, ingredient.unit, digits = 4, accent = kind.container, decimals = true)
         MACROS.forEachIndexed { i, name ->
             EntryRow(

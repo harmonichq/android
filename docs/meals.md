@@ -19,7 +19,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | the same with his words | the estimate | one call of the model he set up |
 | `GET /api/food-entries/range/{from}/{to}` | what he ate in the last 30 days, with each entry's own figures | nothing |
 | `GET /api/foods?broadMatch=true&name=` | his foods with the words he types, 0.4 s after he stops | nothing |
-| `GET /api/foods/food-variants/{id}` | before a food from the diary is saved again: whether it still has the figures he approved | nothing |
+| `GET /api/foods/food-variants/{id}` | before a food from the diary or a search is saved: whether it still has the figures he approved | nothing |
 | `POST /api/food-entry-meals/from-photo-estimate` | saves the meal and its foods, all or none | nothing |
 | `GET /api/food-entry-meals/by-date/{day}` | after a save that failed, before it is tried again or other words are estimated: whether the first one was kept after all. Also the names of past meals, once for each day while the app runs | nothing |
 

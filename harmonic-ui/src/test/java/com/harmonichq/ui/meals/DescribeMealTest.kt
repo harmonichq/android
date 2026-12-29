@@ -13,7 +13,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
@@ -455,6 +457,10 @@ class DescribeMealTest {
         pick("Milk Coffee")
         for (figure in listOf("Whole milk", "Espresso", "146", "151", "13")) assertTrue(figure, has(figure))
         assertTrue("nothing before he approves", meals.saved.isEmpty())
+        repeat(2) { rule.onNodeWithContentDescription("Back").performClick() }
+        assertEquals("nor in Carbs", "", carbs())
+        tap("Describe meal")
+        pick("Milk Coffee")
         tap("Save, use 13 g")
         assertEquals("13", carbs())
         assertEquals(FakeMeals.LATTE to now.state.nowMs, meals.saved.single())
@@ -481,7 +487,7 @@ class DescribeMealTest {
         tap("Describe meal")
         type("oat")
         assertEquals(listOf("oat"), meals.searched)
-        pick("Oat Milk")
+        pick("Saved food · 100 g")
         pick("100 g")
         rule.onNode(hasSetTextAction() and hasText("Amount")).performTextReplacement("250")
         tap("Done")
@@ -514,6 +520,50 @@ class DescribeMealTest {
         tap("Estimate")
         assertEquals(listOf("iced latte"), meals.asked)
         assertTrue(shows("Save, use 62 g"))
+    }
+
+    @Test
+    fun aCorrectedFigureStandsWhenAmountIsOnlyTouched() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        pick("White rice")
+        rule.onNode(hasSetTextAction() and hasText("Carbs")).performTextReplacement("60")
+        rule.onNode(hasSetTextAction() and hasText("Amount")).performTextInputSelection(TextRange(0))
+        tap("Done")
+        tap("Save, use 77 g")
+        assertEquals("77", carbs())
+    }
+
+    @Test
+    fun theEstimateIsStillThereAfterAMealHePickedToCompare() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
+        open(meals)
+        describe("iced latte")
+        rule.onNodeWithContentDescription("Back").performClick()
+        pick("Milk Coffee")
+        assertTrue(shows("Save, use 13 g"))
+        rule.onNodeWithContentDescription("Back").performClick()
+        tap("Estimate")
+        assertTrue(shows("Save, use 62 g"))
+        assertEquals("paid for once", listOf("iced latte"), meals.asked)
+    }
+
+    @Test
+    fun tryAgainAfterAPickThatFailedPicksItAgainAndEstimatesNothing() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
+        open(meals)
+        describe()
+        meals.failure = MealFailure.TooSlow
+        tap("Save, use 62 g")
+        rule.onNodeWithContentDescription("Back").performClick()
+        type("")
+        pick("Milk Coffee")
+        assertTrue(shows("SparkyFitness took too long"))
+        meals.failure = null
+        tap("Try again")
+        assertTrue(shows("Save, use 13 g"))
+        assertEquals(listOf(FakeMeals.WORDS), meals.asked)
     }
 
     @Test

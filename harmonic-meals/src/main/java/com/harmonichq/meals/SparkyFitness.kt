@@ -54,14 +54,15 @@ class SparkyFitness(private val address: String, private val key: String, privat
         val from = today.minusDays(DAYS - 1L)
         val entries = parsed { call("GET", "/api/food-entries/range/$from/$today", null, timeoutMs).asJsonArray.map { it.asJsonObject } }
         val named = kept.associate { it.id to it.meal }.toMutableMap()
-        val eaten = entries.groupBy { it.text("food_entry_meal_id") ?: it.text("id").orEmpty() }
+        // Only those with every figure, so that a day is never asked for a meal that is not offered.
+        val eaten = entries.groupBy { it.text("food_entry_meal_id") ?: it.text("id").orEmpty() }.filterValues { foods -> foods.all { eaten(it) != null } }
         eaten.values.map { it.first() }.filter { it.text("food_entry_meal_id").let { id -> id != null && id !in named } }.mapNotNull { it.day() }.distinct().forEach { day ->
             // His words are the description, or the notes when they are long.
             meals(day).forEach { m -> named[m.text("id").orEmpty()] = Meal(m.text("name").orEmpty(), emptyList(), m.text("description") ?: m.text("notes").orEmpty()) }
         }
         return eaten.mapNotNull { (id, foods) ->
             val first = foods.first()
-            val ingredients = foods.map { eaten(it) ?: return@mapNotNull null }
+            val ingredients = foods.mapNotNull(::eaten)
             val day = first.day() ?: return@mapNotNull null
             val meal = if (first.text("food_entry_meal_id") == null) Meal(ingredients.first().name, ingredients)
             else named[id]?.takeIf { it.name.isNotBlank() }?.copy(ingredients = ingredients) ?: return@mapNotNull null
@@ -87,7 +88,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             addProperty("meal_type", mealType(time.toLocalTime()))
             addProperty("name", meal.name.take(MAX_NAME))
             if (meal.words.isNotEmpty()) addProperty("description", meal.words.take(MAX_DESCRIPTION))
-            add("items", JsonArray().apply { meal.ingredients.forEach { add(item(if (it.known?.eaten == true && !unchanged(it)) it.copy(known = null) else it)) } })
+            add("items", JsonArray().apply { meal.ingredients.forEach { add(item(if (it.known?.earlier == true && !unchanged(it)) it.copy(known = null) else it)) } })
         }
         // Kept only when SparkyFitness says so with the entry: an empty answer is not one.
         parsed { call("POST", "/api/food-entry-meals/from-photo-estimate", body, timeoutMs).asJsonObject }
@@ -97,7 +98,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
     fun has(meal: Meal, at: LocalDateTime): Boolean =
         meals(at.toLocalDate()).any { it.text("name") == meal.name.take(MAX_NAME) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }
 
-    /** Whether the food [i] was eaten as still has its figures: SparkyFitness would log it with the food's own, not with those he approved. */
+    /** Whether the food [i] is of still has its figures: SparkyFitness would log it with the food's own, not with those he approved. */
     private fun unchanged(i: Ingredient): Boolean {
         val food = try {
             call("GET", "/api/foods/food-variants/${i.known!!.variantId}", null, timeoutMs)
@@ -206,14 +207,14 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
     /** A diary entry as it was eaten, or null with a figure missing. Its figures are for a serving, which it carries. */
     private fun eaten(entry: JsonObject): Ingredient? = runCatching {
-        entry.portion(entry.text("food_name")!!, entry.number("quantity"), (entry.text("unit") ?: entry.text("serving_unit"))!!, known(entry.text("food_id"), entry.text("variant_id"), eaten = true))
+        entry.portion(entry.text("food_name")!!, entry.number("quantity"), (entry.text("unit") ?: entry.text("serving_unit"))!!, known(entry.text("food_id"), entry.text("variant_id")))
     }.getOrNull()
 
     /** A food from his own as one serving, or null with a figure missing. */
     private fun food(food: JsonObject): Meal? = runCatching {
         val serving = food.child("default_variant")!!
         val name = food.text("name")!!
-        Meal(name, listOf(serving.portion(name, serving.servingSize(), serving.text("serving_unit")!!, known(food.text("id"), serving.text("id"), eaten = false))))
+        Meal(name, listOf(serving.portion(name, serving.servingSize(), serving.text("serving_unit")!!, known(food.text("id"), serving.text("id")))))
     }.getOrNull()
 
     private fun item(i: Ingredient) = JsonObject().apply {
@@ -299,7 +300,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         private fun JsonObject.servingSize() = number("serving_size").also { require(it > 0) }
         private fun JsonObject.exact() = Exact(number("calories"), number("carbs"), number("protein"), number("fat"))
         private fun JsonObject.day() = runCatching { LocalDate.parse(text("entry_date")!!.take(10)) }.getOrNull()
-        private fun known(food: String?, variant: String?, eaten: Boolean) = if (food != null && variant != null) KnownFood(food, variant, eaten) else null
+        private fun known(food: String?, variant: String?) = if (food != null && variant != null) KnownFood(food, variant, earlier = true) else null
         private fun JsonObject.portion(name: String, amount: Double, unit: String, known: KnownFood?): Ingredient {
             require(amount > 0)
             val by = amount / servingSize()

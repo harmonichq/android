@@ -18,7 +18,7 @@ Connor describes a meal, and the model his SparkyFitness server uses estimates i
 ## Added 2026-12-29 (#416): a meal eaten before
 
 7. **A meal or food he has eaten before is picked, not estimated**, and goes through the same approval and the same save. Connor rejected setting up saved meals, so his diary is the list: there is nothing to maintain.
-8. **What is saved is what he approved, also for a past meal.** SparkyFitness logs a food with its figures of today, which may have changed since he ate it. The food is looked up before the save, and the approved figures become a new food when they differ.
+8. **What is saved is what he approved, also for a past meal.** SparkyFitness logs a food with its figures of today, which may have changed since he ate it, or since a search found it. The food is looked up before the save, and the approved figures become a new food when they differ.
 9. **Estimate stays a tap of its own.** Words that match a past meal do not turn it into that meal: the match may be another portion or another dish, and he sees both.
 
 ## Consequences

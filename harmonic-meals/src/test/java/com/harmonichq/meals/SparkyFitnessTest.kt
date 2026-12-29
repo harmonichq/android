@@ -180,7 +180,9 @@ class SparkyFitnessTest {
         for (bad in listOf(""""carbs":null""", """"carbs":-1""", """"serving_size":0""")) {
             val name = bad.substringBefore(':')
             diary(listOf(latte[0], latte[1].replace(Regex("$name:[0-9.]+"), bad)), latteName)
+            asked.clear()
             assertEquals(bad, emptyList<PastMeal>(), sparky().past(today))
+            assertEquals("its name is not asked for", 1, asked.size)
         }
     }
 
@@ -238,7 +240,16 @@ class SparkyFitnessTest {
         assertEquals("broadMatch=true&name=oat+%26+milk", query)
         assertEquals("Oat Milk" to 7, milk.name to milk.total.carbs)
         assertEquals("100 g", milk.ingredients.single().portion)
-        assertEquals(KnownFood("f1", "v1"), milk.ingredients.single().known)
+        assertEquals(KnownFood("f1", "v1", earlier = true), milk.ingredients.single().known)
+    }
+
+    @Test fun `a food found and changed before the save is logged with the figures he approved`() {
+        answer = { 200 to """{"searchResults":[{"id":"f1","name":"Oat Milk","default_variant":${serving(7.0)}}]}""" }
+        val milk = sparky().foods("oat").single()
+        diary(emptyList(), foods = mapOf("v1" to serving(14.0)))
+        sparky().add(milk, noon)
+        val item = sent().getAsJsonArray("items")[0].asJsonObject
+        assertEquals("new" to 7.0, item["source"].asString to item.getAsJsonObject("food")["carbs"].asDouble)
     }
 
     @Test fun `each refusal has its words`() {

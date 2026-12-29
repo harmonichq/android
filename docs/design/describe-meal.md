@@ -24,7 +24,7 @@ The rest is the design's own choice. (design)
 
 ## Flow
 1. **Describe meal** is a line under Carbs in Bolus, and under the field in Log carbs. It stands only while SparkyFitness is set up, and not for a pre-bolus, which has no carbs.
-2. One text box. Under it stand the meals he has eaten, the last first, and once he types, those and his foods that have his words. Each has its name, when he ate it and the words he used, or how much it is, and its carbs. A tap shows it for approval, with nothing estimated. (#416)
+2. One text box. Under it stand the meals he has eaten, the last first, and once he types, those and his foods that have his words. Each has its name, when he ate it and the words he used, or "Saved food" and how much it is, and its carbs. A tap shows it for approval, with nothing estimated. (#416)
    Under them, Estimate. This is the only step that costs a call of the model. Going back and tapping Estimate on the same words shows the estimate already paid for.
 3. **The pop-up:** calories, carbs, protein and fat for the meal and for every ingredient, with its portion. The meal's row is the sum of the rows under it, not the model's own total. "Unsure" is the model's own low confidence. A tap on an ingredient opens its amount, which its four figures go with, the figures, to correct, and Remove.
 4. **"Save, use 62 g"** is the approval. The meal is saved in SparkyFitness first. Only once it is saved are the carbs in Carbs, with the meal's name under them, and Next as today. Deliver and Log are taps of their own, and nothing here reaches the pump.
@@ -40,7 +40,7 @@ The rest is the design's own choice. (design)
 - Settings, SparkyFitness: Not set up, Connected, or why the last try was refused. Server address, API key, Connect; then the server and Disconnect.
 
 ## Words
-Describe meal, Estimate, Estimating, Checking, Amount, today, yesterday, Meal, Calories, Carbs, Protein, Fat, Unsure, Save, use, add, Saving, Meal not saved, Meal saved, Carbs over 999 g, Remove, Done, Try again, save only, Carbs unchanged, SparkyFitness, Server address, API key, Connect, Server, Disconnect, Connected, Not set up, and the reasons in `MealFailure`.
+Describe meal, Estimate, Estimating, Checking, Saved food, Amount, today, yesterday, Meal, Calories, Carbs, Protein, Fat, Unsure, Save, use, add, Saving, Meal not saved, Meal saved, Carbs over 999 g, Remove, Done, Try again, save only, Carbs unchanged, SparkyFitness, Server address, API key, Connect, Server, Disconnect, Connected, Not set up, and the reasons in `MealFailure`.
 
 ## The directions
 - **A, a table** (taken): four columns that add up to the meal's row. All four figures of every ingredient stand together, and the carbs are the heavier column.
@@ -57,6 +57,10 @@ The drawings changed after these scores and were not scored again.
 
 - **Fixed:** a button that used the carbs without saving is gone; ingredients have an arrow; the portion stands on the ingredient's own panel; the ingredients scroll under a fixed total; wider names; the carbs column is the heavy one; "Meal not saved" with its reason; figures level with the name's first line; only "Unsure" is amber; Describe meal stays after a meal is saved, and the meal's name goes when he types over its carbs; Log carbs drawn in its own color.
 - **Left:** an Undo for Remove (Estimate on the same words does not bring it back; new words do); naming the diary on the Save button (he set the server up himself).
+
+**Newcomer, on the past meals and Amount (#416), 2026-12-29:** flow 8, hierarchy 8, type 7, alignment 8, controls 7, drill-downs 6, wording 7.
+- **Fixed:** a food he has not eaten lately says "Saved food" before its amount.
+- **Left:** "Save, use 13 g" and Remove, which are locked words; the amount before the change (Back leaves it as it was); a hint in the empty box (the panel's title says what goes there); an ingredient's arrow beside its portion, as shipped (the whole row takes the tap).
 
 ## Amendments
 - 2026-12-29 (#410) Connor, with the build on his phone, relayed by the coordinator: "I'm satisfied with it and the estimate meal stuff". The coordinator took it as the lock. He had said before the build that he would not have to approve or lock anything.

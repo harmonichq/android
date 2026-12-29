@@ -25,8 +25,8 @@ data class Exact(val calories: Double, val carbs: Double, val protein: Double, v
     internal fun near(o: Exact) = listOf(calories - o.calories, carbs - o.carbs, protein - o.protein, fat - o.fat).all { abs(it) < 0.01 }
 }
 
-/** A food SparkyFitness already has, by its ids there. [eaten]: the figures are a past entry's, and the food may have changed since. */
-data class KnownFood(val foodId: String, val variantId: String, val eaten: Boolean = false)
+/** A food SparkyFitness already has, by its ids there. [earlier]: the figures were read from the diary or a search, and the food may have changed since. */
+data class KnownFood(val foodId: String, val variantId: String, val earlier: Boolean = false)
 
 /**
  * One ingredient as eaten: [portion] in words, [amount] in [unit], its [macros]. [unsure] is the model's own low

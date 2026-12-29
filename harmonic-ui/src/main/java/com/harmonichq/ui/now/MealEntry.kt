@@ -76,6 +76,10 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     /** The words [meal] came from, and whether as their estimate. */
     private var asked = ""
     private var isEstimate = false
+    /** The estimate that [meal] took the place of, by its words: it is paid for. */
+    private var paid: Pair<String, Meal>? = null
+    /** The meal he picked last, which Try again picks again. */
+    private var picked by mutableStateOf<Offered?>(null)
     /** The save of [meal], once tried. A try again is for the same meal at the same time, so its figures stay as they were, and the meal stays at hand until SparkyFitness has said whether it has it. */
     var attempt by mutableStateOf<Attempt?>(null)
         private set
@@ -105,7 +109,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
             // The same meal again is one line, the last.
             .distinctBy { it.meal.name.lowercase() to it.meal.total }
         val names = eaten.map { it.meal.name.lowercase() }.toSet()
-        val others = if (typed.isEmpty()) emptyList() else foods.filter { it.name.lowercase() !in names && has(typed, listOf(it.name)) }.map { Offered(it, it.ingredients.first().portion) }
+        val others = if (typed.isEmpty()) emptyList() else foods.filter { it.name.lowercase() !in names && has(typed, listOf(it.name)) }.map { Offered(it, "Saved food · ${it.ingredients.first().portion}") }
         return (eaten + others).take(MAX_OFFERS)
     }
 
@@ -142,6 +146,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         meal = null
         failure = null
         attempt = null
+        paid = null
     }
 
     fun type(text: String) {
@@ -156,8 +161,15 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         failing { link.foods(typed).let { if (typed == words.trim()) foods = it } }
     }
 
+    /** Whether [go] has something to do. */
+    val canGo get() = words.isNotBlank() || again != null
+    private val again get() = picked?.takeIf { failure != null }
+
+    /** The button under his words: Estimate, or the same again as what failed. */
+    fun go() = again.let { if (it != null) pick(it) else estimate() }
+
     /** Estimate: asks SparkyFitness, which costs him a call of its model. The same words again bring back the estimate he left. */
-    fun estimate() {
+    private fun estimate() {
         val typed = words.trim()
         if (busy || typed.isEmpty()) return
         if (meal != null && isEstimate && typed == asked) {
@@ -165,12 +177,15 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
             stage = Stage.Approve
             return
         }
-        show(estimate = true) { link.estimate(typed) }
+        picked = null
+        show(estimate = true) { paid?.takeIf { it.first == typed }?.second ?: link.estimate(typed) }
     }
 
     /** He picked [offered]: its own figures are shown for him to approve, and nothing is estimated. */
     fun pick(offered: Offered) {
-        if (!busy) show(estimate = false) { offered.meal }
+        if (busy) return
+        picked = offered
+        show(estimate = false) { offered.meal }
     }
 
     /** The meal [get] gives, to approve. When the meal before may be saved, SparkyFitness is asked first, and one it has is shown for him to use. */
@@ -192,6 +207,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
             }
             if (found == null) attempt = before!!.copy(failed = null, saved = true)
             else {
+                if (isEstimate) meal?.let { paid = asked to it }
                 meal = found
                 asked = typed
                 isEstimate = estimate
