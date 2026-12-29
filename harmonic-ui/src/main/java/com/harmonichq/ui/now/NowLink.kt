@@ -39,6 +39,12 @@ interface NowLink : BolusQuotes {
     suspend fun logCarbs(grams: Int): Answer
 
     /**
+     * Whether a bolus or carbs were recorded since [sinceMs], one given on the pump itself included, but no automatic bolus (#419). Null when that is
+     * not known. It asks the pump, which can take 3 seconds, and changes nothing.
+     */
+    suspend fun recordedSince(sinceMs: Long): Boolean?
+
+    /**
      * Harmonic's own answer now, for the Bolus panel's compare step (#123): worked out fresh, whatever the
      * Suggestions switch says and also while a pre-bolus is pending, with the panel's [carbs] at the
      * carb ratio, a correction down to [target], the one of the quote on show, mg/dL (#376), and for a Finish the pre-bolus it is [finishing]. It never throws: when it cannot be worked out, the answer carries the error.
@@ -91,6 +97,7 @@ interface NowLink : BolusQuotes {
         override suspend fun check(bolusId: String) = error("no pump")
         override suspend fun cancel(bolusId: String) = error("no pump")
         override suspend fun logCarbs(grams: Int) = error("no pump")
+        override suspend fun recordedSince(sinceMs: Long): Boolean? = null
         override suspend fun askHarmonic(carbs: Int, target: Int, finishing: PreBolus?) = HarmonicAnswer("none", error = "No pump")
         override suspend fun deliver(suggestion: Suggestion, alsoDismissed: Boolean): Answer? = null
         override fun dismiss(suggestion: Suggestion) {}

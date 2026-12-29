@@ -27,7 +27,7 @@ Every fact on Now is one of four kinds. Each kind gets one home. Who says it is 
 3. **Asked of him now.** Carbs needed [Harmonic]; a suggested bolus [Harmonic]; a round's step that needs him: "Turn Control-IQ off", "Eat 15 g now", "Turn Control-IQ on" [round]. With nothing asked, this kind is absent.
 4. **Under way.** A bolus going out [pump]; a pre-bolus counting its minutes; a round waiting ("Wait for flat", "Wait to level off").
 
-Then his own actions: Bolus and Log carbs.
+Then his own actions: Bolus and Log carbs, with Meal between them once SparkyFitness is set up (#419).
 
 ## What this changes from today
 - Today kinds 3 and 4, and Lowest, share one slot under the insulin row, by precedence: the pre-bolus card, else Carbs needed, else Suggested, else the Forecast row. The round would be a fifth, with a one-line form for when the slot is taken.
@@ -79,7 +79,7 @@ Rules carried over, because they are about safety and not layout:
    - A test offered at bedtime (#223, #225), after a suggested bolus and before a round: "Test tonight", Start, which opens its start panel, and X; under the Overnight correction's, the pump's low alert. It waits for Carbs needed, a pre-bolus and a bolus going out.
    - A round, after a bolus going out: "Carb-rise test · Step 2 of 5 · 12 of 30 min", then the step. A step that waits has a 4 dp bar. A step for the pump is tagged "On pump", and one done with a bolus "Bolus". A step he answers has Done. X ends the round, through tuning.md's End round dialog.
    - Sending, Canceling and No answer (amber) stand on the bolus card in the delivered figure's place, with no bar.
-7. **Bolus and Log carbs,** then the tabs.
+7. **Bolus and Log carbs,** then the tabs. With SparkyFitness set up, Meal is between them while they read just that and no round runs (#419).
 
 ## Settled by default, not put to Connor
 - With Boluses or Carbs switched off in Settings, or after a dismiss, there is no card. The Forecast page still states the amount, after a dismiss with Deliver or Log under it (amended 2026-12-25, #366), and Lowest on the chart still shows a low forecast in red.
@@ -154,4 +154,4 @@ Behavior, not layout.
 - 2026-12-29 Connor, on his phone with the lowest point beside the reading (#421): "the forecast lines be looking mad silly dog", then "the issue is the little dotted segments point in weird ways and are curved kinda silly." The line was drawn from whole mg/dL, so a gentle slope was small stairs. It is now drawn from the forecast's exact values; every figure in words is rounded as before.
 - 2026-12-29 The design's own calls, not Connor's (#421), for him to overrule from the pictures: the line pointing at Lowest keeps its slant and stops 2.5 dp short of a dot; it meets the words where the chart's edge moves them, and where they reach well back under the place, as at 6h with large text, it is a short upright mark over them; the first dash starts at the 30-minute dot. The two blue dots, the pump's 15 and 30 minutes, stay however close they are to the reading. Pictures: `forecast_*` in `harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowPictureTests`.
 - 2026-12-29 Connor, shown a cropped before and after of `forecast_3h_lowestBetweenDots` (#421): "yep looks good lock and build please". That locks the forecast's line and the slanted pointer at Lowest.
-- 2026-12-29 (#419) Connor, on a third button: "Add Meal to Now", and "move meal next to bolus, log carbs goes on the right. otherwise good." Bolus, Meal, Log carbs, only while SparkyFitness is set up and the two shipped buttons read Bolus and Log carbs with nothing over them. [meal.md](meal.md) has it. Not built yet.
+- 2026-12-29 (#419) Connor, on a third button: "Add Meal to Now", and "move meal next to bolus, log carbs goes on the right. otherwise good." Bolus, Meal, Log carbs, only while SparkyFitness is set up and the two shipped buttons read Bolus and Log carbs with nothing over them. [meal.md](meal.md) has it.

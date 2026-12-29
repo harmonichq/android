@@ -1,5 +1,6 @@
 package com.harmonichq.android
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,7 +9,9 @@ import com.harmonichq.clock.PumpClock
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.bolus.PumpLink
 import com.harmonichq.bolus.Quote
+import com.harmonichq.data.HarmonicData
 import com.harmonichq.data.PreBolusRecord
+import com.harmonichq.history.BadHistory
 import com.harmonichq.suggestions.Bolus
 import com.harmonichq.suggestions.CarbsAnswer
 import com.harmonichq.suggestions.CarbsLeft
@@ -28,21 +31,32 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.harmonichq.ui.now.PreBolus
 import com.jwoglom.controlx2.Prefs
+import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
+import com.jwoglom.controlx2.db.historylog.itemLruCache
 import com.jwoglom.controlx2.shared.util.pumpTimeToLocalTz
 import com.jwoglom.pumpx2.pump.messages.Message
 import com.jwoglom.pumpx2.pump.messages.helpers.Dates
 import com.jwoglom.pumpx2.pump.messages.models.ApiVersion
 import com.jwoglom.pumpx2.pump.messages.models.KnownApiVersion
 import com.jwoglom.pumpx2.pump.messages.request.control.InitiateBolusRequest
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.TimeZone
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,6 +97,7 @@ class ControlX2NowTest {
     private var requests: BolusRequests? = null
     private val carbLog = mutableListOf<Pair<Long, Int>>()
     private var carbLogFails = false
+    private var logHold: CompletableDeferred<Unit>? = null
 
     private var harmonic: suspend () -> Comparison = { answer }
     private var standing: Standing = Standing.None
@@ -104,9 +119,10 @@ class ControlX2NowTest {
 
     private val now by lazy {
         ControlX2Now(context, history, quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { clockMs },
-            carbLog = { timeMs, grams -> if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
+            carbLog = { timeMs, grams -> logHold?.await(); if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
             harmonic = { grams, target, preBolus -> askedGrams += grams; askedTargets += target; askedPreBolus += preBolus; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
-            roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, insulinLeft = { insulinLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) })
+            roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, insulinLeft = { insulinLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) },
+            pump = ControlX2Now.Asked({ connected }, { pumpAsked++; pumpAnswers() }, { newest }, { running }))
     }
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and a correction of 1.00 U, from 212 going down to 168, with 1.12 U acting, 0.72 U of it over what 4 g on board need. */
@@ -719,5 +735,232 @@ class ControlX2NowTest {
 
         assertEquals(listOf(DeliveredBolus(7, 3_200, bolus.toEpochMilli())), now.state.boluses)
         assertEquals(listOf(BasalStep(basal.toEpochMilli(), 0.8)), now.state.basal)
+    }
+
+    // --- Whether a bolus or carbs were recorded since a meal was saved (#419) ---
+
+    private var connected = true
+    private var pumpAsked = 0
+    private var newest: HistoryLogStatusResponse? = null
+    private var running: CurrentBolusStatusResponse? = null
+    /** What the pump answers when asked: its newest record's number, and no bolus running. */
+    private var pumpAnswers: () -> Unit = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2); running = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0) }
+
+    /** The meal was saved between the pump's records [SAVED_AT] and the next: they come five minutes apart, and the pump keeps UTC. */
+    private val savedMs get() = clockMs - 10 * 60_000L
+
+    /** Basal records up to now, stored on the phone, with nothing else recorded; [requests] and the store can be read. */
+    private fun recorded(vararg others: HistoryLogItem, lacks: Long? = null) {
+        BadHistory.newProcess()
+        itemLruCache.evictAll()
+        StoreOnAndroid.use()
+        TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+        Prefs(context).setCurrentPumpSid(SID)
+        pumpClock = (24L downTo 0L).map { clockMs - it * 10 * 60_000L }.fold(PumpClock.unmeasured(ZoneId.of("UTC"))) { clock, ms -> clock.measured(pumpTime(ms), Instant.ofEpochMilli(ms)) }
+        requests = BolusRequests.open(folder.newFolder(), Pump)
+        val basal = (SAVED_AT - 20..SAVED_AT + 2).map { seq -> stored(seq, clockMs - (SAVED_AT + 2 - seq) * 5 * 60_000L - 2 * 60_000L, basalLog(0, 850)) }
+        runBlocking { (basal.filter { b -> others.none { it.seqId == b.seqId } } + others).filter { it.seqId != lacks }.forEach { HistoryLogDatabase.getDatabase(context).historyLogDao().insert(it) } }
+        HarmonicData.storeFile(context).parentFile!!.mkdirs()
+        SQLiteDatabase.openOrCreateDatabase(HarmonicData.storeFile(context), null).use {
+            it.execSQL("create table carb_entries (id integer primary key, t text not null, grams real, certainty text not null, source text not null, note text, created_at text not null)")
+            it.execSQL("create table lived_records (kind text, id integer, moment integer not null, primary key (kind, id))")
+        }
+    }
+
+    private fun pumpTime(ms: Long) = ms / 1000 - Dates.JANUARY_1_2008_UNIX_EPOCH
+
+    /** [log] as the pump's record [seq], from [ms]. */
+    private fun stored(seq: Long, ms: Long, log: HistoryLogItem) = HistoryLogItem(seq, SID, log.typeId, log.cargo, pumpTime(ms), LocalDateTime.now())
+
+    private fun bolusFrom(source: BolusDeliveryHistoryLog.BolusSource, ms: Long = clockMs - 60_000L, seq: Long = SAVED_AT + 2) = stored(seq, ms, HistoryLogItem(
+        BolusDeliveryHistoryLog(0, 0, 9, 0, setOf(BolusDeliveryHistoryLog.BolusType.CORRECTION), source, 0, 1_300, 0, 0, 0, 1_300),
+    ))
+
+    /** Carbs in the store, entered at [ms]; [moment] is what the store keeps beside an entry he logged. */
+    private fun entered(ms: Long, moment: Long? = ms) = SQLiteDatabase.openDatabase(HarmonicData.storeFile(context).path, null, SQLiteDatabase.OPEN_READWRITE).use {
+        val wall = LocalDateTime.ofInstant(Instant.ofEpochMilli(ms), ZoneId.systemDefault()).toString().replace('T', ' ').take(19)
+        it.execSQL("insert into carb_entries (id, t, grams, certainty, source, created_at) values (1, '$wall', 13, 'exact', 'manual', '$wall')")
+        if (moment != null) it.execSQL("insert into lived_records values ('carb', 1, ${moment / 1000})")
+    }
+
+    /** The answer. The test's clock runs ahead of the real one, but leaves the reads of the files their time. */
+    private fun since(ms: Long = savedMs): Boolean? {
+        var said: Result<Boolean?>? = null
+        CoroutineScope(Dispatchers.Main).launch { said = Result.success(now.recordedSince(ms)) }
+        val until = System.currentTimeMillis() + 10_000
+        while (said == null && System.currentTimeMillis() < until) { ShadowLooper.idleMainLooper(100, TimeUnit.MILLISECONDS); Thread.sleep(40) }
+        return said!!.getOrThrow()
+    }
+
+    @Test
+    fun nothingWasRecordedSinceWhenThePumpAndTheStoreHaveNothing() {
+        recorded()
+        entered(savedMs - 60_000L)
+        assertEquals(false, since())
+        assertEquals(1, pumpAsked)
+    }
+
+    @Test
+    fun anAutomaticBolusAloneIsNotOneHeGave() {
+        recorded(bolusFrom(BolusDeliveryHistoryLog.BolusSource.CONTROL_IQ_AUTO_BOLUS))
+        assertEquals(false, since())
+    }
+
+    @Test
+    fun aBolusGivenOnThePumpSinceIsRecorded() {
+        recorded(bolusFrom(BolusDeliveryHistoryLog.BolusSource.GUI))
+        assertEquals(true, since())
+    }
+
+    @Test
+    fun aBolusHarmonicGaveSinceIsRecorded() {
+        recorded(bolusFrom(BolusDeliveryHistoryLog.BolusSource.BLUETOOTH_REMOTE_BOLUS))
+        assertEquals(true, since())
+    }
+
+    @Test
+    fun aBolusFromBeforeIsNotSince() {
+        recorded(bolusFrom(BolusDeliveryHistoryLog.BolusSource.GUI, savedMs - 6 * 60_000L, SAVED_AT))
+        assertEquals(false, since())
+    }
+
+    /** The phone's clock and the pump's can be read a minute apart: one that close before counts. */
+    @Test
+    fun aBolusInTheMinuteBeforeCountsAsSince() {
+        recorded(bolusFrom(BolusDeliveryHistoryLog.BolusSource.GUI, savedMs - 30_000L, SAVED_AT + 1))
+        assertEquals(true, since())
+    }
+
+    @Test
+    fun aBolusRunningOnThePumpIsRecorded() {
+        recorded()
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2); running = CurrentBolusStatusResponse(1, 9, 0, 1_300, BolusDeliveryHistoryLog.BolusSource.GUI.id(), 0) }
+        assertEquals(true, since())
+    }
+
+    /** It may be over before the next look, so nothing is offered while it runs; but it is not his. */
+    @Test
+    fun anAutomaticBolusRunningIsNotKnown() {
+        recorded()
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2); running = CurrentBolusStatusResponse(1, 9, 0, 1_300, BolusDeliveryHistoryLog.BolusSource.CONTROL_IQ_AUTO_BOLUS.id(), 0) }
+        assertNull(since())
+    }
+
+    @Test
+    fun carbsLoggedSinceAreRecorded() {
+        recorded()
+        entered(savedMs + 60_000L, moment = null)
+        assertEquals(true, since())
+    }
+
+    /** The phone's clock went back an hour after the meal: the entry's wall-clock time is from before it. */
+    @Test
+    fun carbsLoggedAfterTheClockWentBackAreRecorded() {
+        recorded()
+        entered(savedMs - 50 * 60_000L, moment = savedMs + 5 * 60_000L)
+        assertEquals(true, since())
+    }
+
+    /** The bolus layer has the watch's carbs before the store does. */
+    @Test
+    fun carbsLoggedOnTheWatchSinceAreRecorded() {
+        // The layer takes carbs only by the phone's own clock.
+        clockMs = System.currentTimeMillis()
+        recorded()
+        assertEquals(false, since())
+        runBlocking { assertEquals(Outcome.LOGGED, requests!!.logCarbs("watch-1", clockMs / 1000, 13).outcome) }
+        assertEquals(true, since())
+    }
+
+    @Test
+    fun itIsNotKnownWithThePumpNotConnected() {
+        recorded()
+        connected = false
+        assertNull(since())
+        assertEquals("nor is it asked", 0, pumpAsked)
+    }
+
+    @Test
+    fun itIsNotKnownWithoutAnAnswerInTime() {
+        recorded()
+        // From an earlier look.
+        pumpAnswers()
+        pumpAnswers = {}
+        assertNull(since())
+    }
+
+    @Test
+    fun itIsNotKnownWithOnlyOneOfTheTwoAnswers() {
+        recorded()
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 2) }
+        assertNull(since())
+    }
+
+    @Test
+    fun itIsNotKnownWithThePhoneBehindThePumpsHistory() {
+        recorded()
+        pumpAnswers = { newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 3); running = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0) }
+        assertNull(since())
+    }
+
+    @Test
+    fun itIsNotKnownWithAHoleInThePumpsHistory() {
+        recorded(lacks = SAVED_AT + 1)
+        assertNull(since())
+    }
+
+    @Test
+    fun itIsNotKnownWithNoRecordFromBefore() {
+        recorded()
+        assertNull(since(clockMs - 5 * 3_600_000L))
+    }
+
+    /** The phone fetches the pump's newest records only once it has said how many there are. */
+    @Test
+    fun aRecordThatComesWhileItWaitsIsCounted() {
+        recorded()
+        pumpAnswers = {
+            newest = HistoryLogStatusResponse(100, 1, SAVED_AT + 3)
+            running = CurrentBolusStatusResponse(0, 0, 0, 0, 0, 0)
+            CoroutineScope(Dispatchers.Main).launch {
+                delay(1_000)
+                HistoryLogDatabase.getDatabase(context).historyLogDao().insert(bolusFrom(BolusDeliveryHistoryLog.BolusSource.GUI, seq = SAVED_AT + 3))
+            }
+        }
+        assertEquals(true, since())
+    }
+
+    @Test
+    fun itIsNotKnownWithAStoreThatCannotBeRead() {
+        recorded()
+        SQLiteDatabase.openDatabase(HarmonicData.storeFile(context).path, null, SQLiteDatabase.OPEN_READWRITE).use { it.execSQL("drop table carb_entries") }
+        assertNull(since())
+    }
+
+    @Test
+    fun itIsNotKnownWithoutTheBolusLayer() {
+        recorded()
+        requests = null
+        assertNull(since())
+    }
+
+    /** From the tap on Log until the store has them, and from Deliver until the bolus has an answer. */
+    @Test
+    fun itIsNotKnownWhileARequestOfHisIsUnderWay() {
+        recorded()
+        assertEquals(false, since())
+        logHold = CompletableDeferred()
+        CoroutineScope(Dispatchers.Main).launch { now.logCarbs(13) }
+        ShadowLooper.idleMainLooper()
+        assertNull(since())
+        logHold!!.complete(Unit)
+        ShadowLooper.idleMainLooper()
+        assertEquals(false, since())
+    }
+
+    private companion object {
+        const val SID = 164
+        /** The pump's last record before the meal was saved. */
+        const val SAVED_AT = 60L
     }
 }

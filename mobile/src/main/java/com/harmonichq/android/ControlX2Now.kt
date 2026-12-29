@@ -16,6 +16,7 @@ import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.bolus.SuggestedBolus
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.data.HarmonicData
+import com.harmonichq.data.StoreReads
 import com.harmonichq.data.SuggestionRecord
 import com.harmonichq.suggestions.CarbsLeft
 import com.harmonichq.suggestions.Comparison
@@ -39,22 +40,38 @@ import com.harmonichq.ui.now.Suggestion
 import com.harmonichq.ui.pump.DeliveredBolus
 import com.harmonichq.ui.settings.SuggestionSettings
 import com.jwoglom.controlx2.Prefs
+import com.jwoglom.controlx2.db.historylog.HistoryLogDatabase
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
 import com.jwoglom.controlx2.DataStore
+import com.jwoglom.controlx2.shared.util.SendType
+import com.jwoglom.pumpx2.pump.messages.helpers.Dates
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.CurrentBolusStatusRequest
+import com.jwoglom.pumpx2.pump.messages.request.currentStatus.HistoryLogStatusRequest
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse.CurrentBolusStatus
+import com.jwoglom.pumpx2.pump.messages.response.currentStatus.HistoryLogStatusResponse
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BasalDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import timber.log.Timber
+import java.time.Duration
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 
 /**
@@ -72,7 +89,8 @@ import kotlin.math.roundToInt
  * each bolus the panel sends keeps that whole answer, the pump's quote and the typed dose in the
  * suggestions' record ([keep], #123). What was last worked out, for Lowest and the Forecast page, is [standing] (#166),
  * and carbs on board, which no bolus pauses, are [carbsLeft]; the bolus and basal in
- * the pump's On board are [insulinLeft].
+ * the pump's On board are [insulinLeft]. Whether a saved meal's carbs may still be offered (#419) is read from the pump, asked through [pump], its
+ * history on the phone, the bolus layer and the store together ([recordedSince]).
  *
  * Build it on the main thread.
  */
@@ -93,6 +111,7 @@ class ControlX2Now(
     private val carbsLeft: () -> CarbsLeft? = { HarmonicSuggestions.carbsLeft },
     private val insulinLeft: () -> InsulinLeft? = { HarmonicSuggestions.insulinLeft },
     private val pumpClock: () -> PumpClock = { HarmonicData.pumpClock(context) },
+    private val pump: Asked = Asked({ false }, {}, { null }, { null }),
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
         private set
@@ -234,19 +253,93 @@ class ControlX2Now(
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
     override suspend fun cancel(bolusId: String) = send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.cancel(id, at, bolusId) }
     /** Logs [grams] eaten now in Harmonic's carb log, which answers a Carbs needed that is up; nothing is logged for none. */
-    override suspend fun logCarbs(grams: Int): Answer {
+    override suspend fun logCarbs(grams: Int): Answer = underWay {
         val id = UUID.randomUUID().toString()
-        if (grams <= 0) return Answer(id, Outcome.NOT_LOGGED)
+        if (grams <= 0) return@underWay Answer(id, Outcome.NOT_LOGGED)
         val at = clockMs()
         try {
             carbLog(at, grams)
         } catch (e: Exception) {
             Timber.e(e, "Harmonic: the carbs were not logged")
-            return Answer(id, Outcome.NOT_LOGGED)
+            return@underWay Answer(id, Outcome.NOT_LOGGED)
         }
         HarmonicSuggestions.carbsAnswered(context, Instant.ofEpochMilli(at), grams, stored = true)
         refresh()
-        return Answer(id, Outcome.LOGGED)
+        Answer(id, Outcome.LOGGED)
+    }
+
+    /** His requests for a bolus or carbs from the tap until they are answered: what they record may be nowhere yet. */
+    private val underWay = AtomicInteger()
+
+    private suspend fun <T> underWay(request: suspend () -> T): T {
+        underWay.incrementAndGet()
+        return try { request() } finally { underWay.decrementAndGet() }
+    }
+
+    /** The phone may be behind the pump, whose newest records come only once it is asked, so they are given [ASKED_FOR_MS]. */
+    override suspend fun recordedSince(sinceMs: Long): Boolean? = try {
+        val (history, bolus) = pump.history() to pump.bolus()
+        if (!pump.connected()) null else {
+            pump.ask()
+            withTimeoutOrNull(ASKED_FOR_MS) {
+                var said: Boolean? = null
+                while (said == null) {
+                    delay(250)
+                    // Only what the pump said since it was asked.
+                    val newest = pump.history()?.takeIf { it !== history } ?: continue
+                    val current = pump.bolus()?.takeIf { it !== bolus } ?: continue
+                    said = withContext(Dispatchers.IO) { recorded(Instant.ofEpochMilli(sinceMs), newest.lastSequenceNum, current) }
+                }
+                said
+            }
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.e(e, "Harmonic: whether a bolus or carbs were recorded is not known")
+        null
+    }
+
+    /** False only when each place one can be recorded in was read and has none. */
+    private suspend fun recorded(since: Instant, newest: Long, running: CurrentBolusStatusResponse): Boolean? {
+        val requests = requests() ?: return null
+        val mine = requests.current()
+        val runs = running.status in RUNS
+        val given = given(since, newest)
+        return when {
+            mine?.running == true || runs && running.bolusSource != AUTOMATIC || given == true -> true
+            requests.loggedCarbs().any { it.time >= since.epochSecond } || carbsEntered(since) -> true
+            mine != null || runs || given == null || underWay.get() > 0 -> null
+            else -> false
+        }
+    }
+
+    /**
+     * Whether the pump recorded a bolus since [since] that was not an automatic one. Null when the phone lacks a record between the last one from before and
+     * the pump's [newest]. One from less than [CLOCKS_DIFFER] before counts, as the two clocks are not read closer than that.
+     */
+    private suspend fun given(since: Instant, newest: Long): Boolean? {
+        val dao = HistoryLogDatabase.getDatabase(context).historyLogDao()
+        val pump = Prefs(context).currentPumpSid()
+        val items = dao.getItemsForTypesSince(pump, listOf(BOLUS, BASAL), (since - LOOKBACK).epochSecond - Dates.JANUARY_1_2008_UNIX_EPOCH).first().sortedBy { it.seqId }
+        val dates = pumpClock().inSequence(items.map { it.pumpTimeSec }, Instant.ofEpochMilli(clockMs()))
+        val before = items.zip(dates).lastOrNull { (_, date) -> date != null && date.latest <= since - CLOCKS_DIFFER }?.first?.seqId ?: return null
+        // Its numbers are read before its records: one that is stored between the two is then missing, not passed over.
+        val here = dao.getAllIds(pump, before, newest).toSet()
+        val boluses = dao.getRangeForType(pump, BOLUS, before + 1, Long.MAX_VALUE).first().map { it.parse() as? BolusDeliveryHistoryLog }
+        return when {
+            boluses.any { it != null && it.bolusSource != AUTOMATIC } -> true
+            null in boluses || newest < before || !(before..newest).all(here::contains) -> null
+            else -> false
+        }
+    }
+
+    /** Whether carbs were entered in Harmonic's store since [since], for whatever time. created_at is the time on the wall, which a new time zone can put back, so an entry's own moment counts too. */
+    private fun carbsEntered(since: Instant): Boolean = StoreReads.read(context) { store ->
+        store.rows(
+            "select 1 from carb_entries c left join lived_records r on r.kind = 'carb' and r.id = c.id where c.created_at >= ? or r.moment >= ${since.epochSecond} limit 1",
+            listOf(LocalDateTime.ofInstant(since, ZoneId.systemDefault()).format(WALL_CLOCK)),
+        ).isNotEmpty()
     }
 
     /** Deliver on Now's card or the Forecast page: [HarmonicSuggestions] sends it only while it is still the live amount. */
@@ -265,10 +358,10 @@ class ControlX2Now(
      * Sends one new request, [cannot] when the bolus layer's log cannot be read, then reads the
      * bolus in progress again so Now shows what it became.
      */
-    private suspend fun send(cannot: Outcome, request: suspend (BolusRequests, String, Long) -> Answer): Answer {
+    private suspend fun send(cannot: Outcome, request: suspend (BolusRequests, String, Long) -> Answer): Answer = underWay {
         val id = UUID.randomUUID().toString()
-        val requests = requests() ?: return Answer(id, cannot)
-        return withContext(Dispatchers.IO) { request(requests, id, clockMs() / 1000) }.also { refresh() }
+        val requests = requests() ?: return@underWay Answer(id, cannot)
+        withContext(Dispatchers.IO) { request(requests, id, clockMs() / 1000) }.also { refresh() }
     }
 
     /** A pre-bolus or Finish, sent while it [stands]: written down once the pump takes it, now or at a later check. */
@@ -300,6 +393,9 @@ class ControlX2Now(
         return if (known.lastOrNull() == day.lastOrNull()) known else known + day.last()
     }
 
+    /** The pump, as [recordedSince] asks it: whether it is [connected], the [ask] itself, and its last answers, a new one each time it gives one. */
+    class Asked(val connected: () -> Boolean, val ask: () -> Unit, val history: () -> HistoryLogStatusResponse?, val bolus: () -> CurrentBolusStatusResponse?)
+
     companion object {
         private var instance: ControlX2Now? = null
 
@@ -309,8 +405,27 @@ class ControlX2Now(
         /** The process's one Now, with quotes from ControlX2's calculator over [ds] and ControlX2's message bus. */
         fun of(context: Context, ds: DataStore, history: LiveData<List<HistoryLogItem>>) = of {
             val app = context.applicationContext
-            ControlX2Now(app, history, ControlX2Quotes(ds, pumpCommands(app), { HarmonicBolus.requests(app)?.lastBolus() }), preBoluses = HarmonicPreBolus.of(app))
+            ControlX2Now(app, history, ControlX2Quotes(ds, pumpCommands(app), { HarmonicBolus.requests(app)?.lastBolus() }), preBoluses = HarmonicPreBolus.of(app), pump = asks(app, ds))
         }
+
+        /** The two reads of the pump, and [ds], where its answers come in. */
+        private fun asks(app: Context, ds: DataStore) = Asked(
+            { ds.pumpConnected.value == true },
+            { pumpCommands(app)(SendType.BUST_CACHE, listOf(HistoryLogStatusRequest(), CurrentBolusStatusRequest())) },
+            { ds.historyLogStatus.value }, { ds.bolusCurrentResponse.value },
+        )
+
+        private const val ASKED_FOR_MS = 3_000L
+        private val CLOCKS_DIFFER = Duration.ofMinutes(1)
+        /** Far enough to have a record from before, whatever zone the pump's clock is in: it writes one every five minutes. */
+        private val LOOKBACK = Duration.ofDays(1)
+        private val RUNS = setOf(CurrentBolusStatus.REQUESTING, CurrentBolusStatus.DELIVERING)
+        private val AUTOMATIC = BolusDeliveryHistoryLog.BolusSource.CONTROL_IQ_AUTO_BOLUS
+        /** The pump's type ids. */
+        private const val BOLUS = 280
+        private const val BASAL = 279
+        /** A time as Harmonic's store writes it. */
+        private val WALL_CLOCK = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
         const val DAY_MS = 24 * 60 * 60_000L
         /** Harmonic's answers kept for the compare step: enough for the openings of one bolus. */

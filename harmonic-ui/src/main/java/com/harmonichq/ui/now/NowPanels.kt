@@ -41,7 +41,7 @@ internal sealed interface Step {
     /** Bolus, third step: the recap, the dose, and Deliver. */
     data object Recap : Step
     data object Log : Step
-    /** Meal, from Bolus' first step or Log carbs (#410): [NowPanels.meal] has what it shows. */
+    /** Meal, from Now, Bolus' first step or Log carbs (#419): [NowPanels.meal] has what it shows. */
     data object Meal : Step
     /** Everything asked of him and under way, in full (#245). */
     data object Queue : Step
@@ -143,10 +143,11 @@ internal class NowPanels(
     var grams by mutableStateOf("")
 
     /** Meal (#419). */
-    val meal = MealEntry(meals, scope, { link.state.zone }) { link.state.nowMs }
-    /** Meal was opened from Log carbs, so its carbs go there and not to Bolus. */
-    var mealIsLogged by mutableStateOf(false)
-        private set
+    val meal = MealEntry(meals, scope, { link.state.zone }, { link.state.nowMs }, { pump.status.connected }, link::recordedSince)
+    /** Where Meal was opened: its carbs go to that panel. From Now he says which, once it is saved. */
+    private var mealFrom by mutableStateOf<Step?>(null)
+    val mealIsLogged get() = mealFrom === Step.Log
+    val mealIsOnNow get() = mealFrom == null
 
     /** What he tapped into the slot's full place on Now, and all there was then; null while it goes by urgency. */
     private var swap by mutableStateOf<Pair<KClass<out Part>, List<KClass<out Part>>>?>(null)
@@ -169,6 +170,11 @@ internal class NowPanels(
     val bloodSugar get() = typed ?: model.bloodSugarText.orEmpty()
 
     fun openBolus() {
+        meal.clear()
+        startBolus()
+    }
+
+    private fun startBolus() {
         carbs = ""
         typed = null
         typedDose = null
@@ -177,7 +183,6 @@ internal class NowPanels(
         preBolusOn = false
         correctionOn = true
         finishing = link.state.preBolus
-        meal.clear()
         show(Step.Enter)
     }
 
@@ -306,33 +311,67 @@ internal class NowPanels(
     fun openLog(carbs: CarbsNeeded) = openLog(carbs.grams.toString())
 
     private fun openLog(filled: String) {
-        grams = filled
         meal.clear()
+        startLog(filled)
+    }
+
+    private fun startLog(filled: String) {
+        grams = filled
         show(Step.Log)
     }
 
-    /** Carbs in the panel Meal was opened from. */
-    val mealCarbs get() = if (mealIsLogged) grams else carbs
+    /** Carbs in the panel Meal was opened from; empty on Now. */
+    val mealCarbs get() = when (mealFrom) {
+        Step.Log -> grams
+        Step.Enter -> carbs
+        else -> ""
+    }
+
+    /** Meal on Now. */
+    fun openMealOnNow() {
+        if (step != null) return
+        mealFrom = null
+        meal.clear()
+        meal.open("")
+        show(Step.Meal)
+    }
 
     fun openMeal() {
         // A second tap, or one while the panel slides away.
         if (step !== Step.Enter && step !== Step.Log) return
-        mealIsLogged = step === Step.Log
+        mealFrom = step
         meal.open(mealCarbs)
         show(Step.Meal)
     }
 
-    /** He approved the meal's figures: SparkyFitness saves it, and once it has, its carbs are in Carbs and the panel it came from is back. */
+    /** He approved the meal's figures: SparkyFitness saves it, and once it has, its carbs are in Carbs and the panel it came from is back, unless they may be used already. From Now, he says what they are for. */
     fun approveMeal() {
         // Not while the panel slides away.
         if (step !== Step.Meal) return
-        meal.save(mealCarbs, here = { step === Step.Meal }) { total ->
-            if (mealIsLogged) grams = "$total" else carbs = "$total"
-            leaveMeal()
-        }
+        meal.save(mealCarbs, here = { step === Step.Meal }, use = if (mealIsOnNow) null else ::fillFromMeal)
     }
 
-    private fun leaveMeal() = show(if (mealIsLogged) Step.Log else Step.Enter)
+    /** Use, or Add, on a saved meal: its carbs are in the panel Meal was opened from. */
+    fun useMeal() = meal.use(mealCarbs, here = { step === Step.Meal }, use = ::fillFromMeal)
+
+    /** Bolus or Log carbs on a saved meal, from Now: that panel opens with its carbs in. */
+    fun openWithMeal(log: Boolean) = meal.use("", here = { step === Step.Meal && (log || model.deliverable) }) { total ->
+        if (log) startLog("$total") else { startBolus(); carbs = "$total" }
+    }
+
+    /** Done on a saved meal. */
+    fun mealSeen() {
+        if (step !== Step.Meal) return
+        meal.seen()
+        if (mealIsOnNow) close()
+    }
+
+    private fun fillFromMeal(total: Int) {
+        if (mealIsLogged) grams = "$total" else carbs = "$total"
+        leaveMeal()
+    }
+
+    private fun leaveMeal() = show(mealFrom)
 
     fun typeBloodSugar(text: String) {
         typed = text
@@ -474,8 +513,10 @@ internal class NowPanels(
         val amount = units(suggestion.hundredths)
         val working = Step.Working(Wait.Sending, amount)
         show(working)
+        val held = meal.hold()
         scope.launch {
             val answer = link.deliver(suggestion, alsoDismissed)
+            if (answer == null || answer.outcome == Outcome.NOT_SENT) meal.release(held)
             if (step !== working) return@launch
             if (answer == null) show(null) else {
                 bolusId = answer.id
@@ -487,7 +528,7 @@ internal class NowPanels(
     fun log() {
         val g = grams.toIntOrNull() ?: return
         if (g <= 0) return
-        run(Wait.Logging, "$g g", 0, g) { link.logCarbs(g) }
+        run(Wait.Logging, "$g g", 0, g, endingOffers(Outcome.NOT_LOGGED) { link.logCarbs(g) })
     }
 
     /** Check again, from Now or a result: asks the pump about [bolus]; it never sends one. */
@@ -528,9 +569,14 @@ internal class NowPanels(
     private fun send(hundredths: Int, carbs: Int, request: suspend () -> Answer) {
         suggested = null
         resend = { send(hundredths, carbs, request) }
-        val now = model
-        if (now.offer != Offer.Bolus || !now.pump.connected || !now.state.bolusAllowed) return close()
-        run(Wait.Sending, units(hundredths), hundredths, carbs) { request().also { bolusId = it.id } }
+        if (!model.deliverable) return close()
+        run(Wait.Sending, units(hundredths), hundredths, carbs, endingOffers(Outcome.NOT_SENT) { request().also { bolusId = it.id } })
+    }
+
+    /** [request], a bolus or carbs. From now on no saved meal's carbs are offered, unless it ends in [nothing], when it is known that none were recorded. */
+    private fun endingOffers(nothing: Outcome, request: suspend () -> Answer): suspend () -> Answer {
+        val held = meal.hold()
+        return { request().also { if (it.outcome == nothing) meal.release(held) } }
     }
 
     private fun run(wait: Wait, amount: String, hundredths: Int, carbs: Int, request: suspend () -> Answer) {
