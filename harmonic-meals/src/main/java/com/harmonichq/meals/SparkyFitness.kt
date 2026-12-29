@@ -71,8 +71,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
             val day = first.day() ?: return@mapNotNull null
             val meal = if (first.text("food_entry_meal_id") == null) Meal(ingredients.first().name, ingredients)
             else named[id]?.takeIf { it.name.isNotBlank() }?.copy(ingredients = ingredients) ?: return@mapNotNull null
-            first.text("entry_time").orEmpty() to PastMeal(id, meal, day, first.text("meal_type").orEmpty())
-        }.sortedWith(compareByDescending<Pair<String, PastMeal>> { it.second.day }.thenByDescending { it.first }).map { it.second }
+            PastMeal(id, meal, day, first.text("meal_type").orEmpty(), first.time())
+        }.sortedWith(compareByDescending<PastMeal> { it.day }.thenByDescending { it.time ?: LocalTime.MIN })
         return Past(meals, failure)
     }
 
@@ -82,16 +82,16 @@ class SparkyFitness(private val address: String, private val key: String, privat
     }
 
     /**
-     * Keeps [meal] in the diary as eaten at [at], all its ingredients or none. One that fails may have been kept with
+     * Keeps [meal] in the diary as his [mealtime], eaten at [at], all its ingredients or none. One that fails may have been kept with
      * its answer lost, and SparkyFitness takes no id here to know a second try by: ask [has] before trying again.
      */
-    fun add(meal: Meal, at: LocalDateTime) {
+    fun add(meal: Meal, at: LocalDateTime, mealtime: Mealtime) {
         val time = at.truncatedTo(ChronoUnit.SECONDS)
         val body = JsonObject().apply {
             addProperty("mode", "grouped")
             addProperty("entry_date", DateTimeFormatter.ISO_LOCAL_DATE.format(time))
             addProperty("entry_time", CLOCK.format(time))
-            addProperty("meal_type", mealType(time.toLocalTime()))
+            addProperty("meal_type", mealtime.type)
             addProperty("name", meal.name.take(MAX_NAME))
             if (meal.words.isNotEmpty()) addProperty("description", meal.words.take(MAX_DESCRIPTION))
             add("items", JsonArray().apply { meal.ingredients.forEach { add(item(if (it.known?.earlier == true && !unchanged(it)) it.copy(known = null) else it)) } })
@@ -259,6 +259,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
         /** SparkyFitness's longest description, and its longest name of a food or meal. */
         const val MAX_DESCRIPTION = 1000
 
+        /** The most foods SparkyFitness takes in one meal. */
+        const val MAX_FOODS = 25
+
         /** How far back [past] looks. A key may make 100 calls a minute, and each day with a meal takes one the first time. */
         const val DAYS = 30
         private const val ESTIMATE = "/api/foods/estimate-food-photo"
@@ -284,14 +287,6 @@ class SparkyFitness(private val address: String, private val key: String, privat
             return "https://${uri.authority}${uri.path.orEmpty().trimEnd('/').removeSuffix("/api").trimEnd('/')}"
         }
 
-        /** The SparkyFitness meal a time of day falls in. */
-        internal fun mealType(at: LocalTime) = when (at.hour) {
-            in 4..10 -> "breakfast"
-            in 11..15 -> "lunch"
-            in 16..21 -> "dinner"
-            else -> "snacks"
-        }
-
         /** What [read] makes of an answer; one of another shape than SparkyFitness's is a failure. */
         private fun <T> parsed(read: () -> T): T = try {
             read()
@@ -311,6 +306,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         private fun JsonObject.servingSize() = number("serving_size").also { require(it > 0) }
         private fun JsonObject.exact() = Exact(number("calories"), number("carbs"), number("protein"), number("fat"))
         private fun JsonObject.day() = runCatching { LocalDate.parse(text("entry_date")!!.take(10)) }.getOrNull()
+        private fun JsonObject.time() = runCatching { LocalTime.parse(text("entry_time")!!) }.getOrNull()
         private fun known(food: String?, variant: String?) = if (food != null && variant != null) KnownFood(food, variant, earlier = true) else null
         private fun JsonObject.portion(name: String, amount: Double, unit: String, known: KnownFood?): Ingredient {
             require(amount > 0)

@@ -41,7 +41,7 @@ internal sealed interface Step {
     /** Bolus, third step: the recap, the dose, and Deliver. */
     data object Recap : Step
     data object Log : Step
-    /** Describe meal, from Bolus' first step or Log carbs (#410): [NowPanels.meal] has what it shows. */
+    /** Meal, from Bolus' first step or Log carbs (#410): [NowPanels.meal] has what it shows. */
     data object Meal : Step
     /** Everything asked of him and under way, in full (#245). */
     data object Queue : Step
@@ -142,9 +142,9 @@ internal class NowPanels(
         private set
     var grams by mutableStateOf("")
 
-    /** Describe meal (#410). */
+    /** Meal (#419). */
     val meal = MealEntry(meals, scope, { link.state.zone }) { link.state.nowMs }
-    /** Describe meal was opened from Log carbs, so its carbs go there and not to Bolus. */
+    /** Meal was opened from Log carbs, so its carbs go there and not to Bolus. */
     var mealIsLogged by mutableStateOf(false)
         private set
 
@@ -311,14 +311,10 @@ internal class NowPanels(
         show(Step.Log)
     }
 
-    /** Carbs in the panel Describe meal was opened from. */
-    private val mealCarbs get() = if (mealIsLogged) grams else carbs
-    /** Whether the meal's carbs go on top of a saved meal's, which stand in Carbs as they were put there. */
-    val mealAdds get() = meal.behind(mealCarbs) != null
-    /** Whether Carbs can hold the meal's. */
-    val mealFits get() = meal.total(mealCarbs) != null
+    /** Carbs in the panel Meal was opened from. */
+    val mealCarbs get() = if (mealIsLogged) grams else carbs
 
-    fun describeMeal() {
+    fun openMeal() {
         // A second tap, or one while the panel slides away.
         if (step !== Step.Enter && step !== Step.Log) return
         mealIsLogged = step === Step.Log
@@ -421,10 +417,10 @@ internal class NowPanels(
         }
     }
 
-    /** Back: from the recap to the compare step, from the compare step to the first; from Describe meal's first step to the panel it came from. */
+    /** Back: from the recap to the compare step, from the compare step to the first; from Meal to the panel it came from. */
     fun back() = when (step) {
         Step.Recap -> compare()
-        Step.Meal -> if (!meal.back()) leaveMeal() else Unit
+        Step.Meal -> meal.back(here = { step === Step.Meal }, leave = ::leaveMeal)
         else -> show(Step.Enter)
     }
 

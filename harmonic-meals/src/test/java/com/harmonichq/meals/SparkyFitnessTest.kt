@@ -67,7 +67,7 @@ class SparkyFitnessTest {
         val meal = sparky().estimate("oats")
         assertEquals("His Oats" to Macros(150, 27, 5, 3), meal.ingredients.single().let { it.name to it.macros })
         answer = { 201 to "{}" }
-        sparky().add(meal, noon)
+        sparky().add(meal, noon, Mealtime.Lunch)
         val logged = sent().getAsJsonArray("items")[0].asJsonObject
         assertEquals("existing", logged["source"].asString)
         assertEquals("f1", logged["food_id"].asString)
@@ -94,7 +94,7 @@ class SparkyFitnessTest {
     @Test fun `a figure he changed is logged as he left it, as a new food`() {
         val his = Ingredient("His Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3), known = KnownFood("f1", "v1")).with(Macros(150, 32, 5, 3))
         answer = { 201 to "{}" }
-        sparky().add(Meal("Oats", listOf(his)), noon)
+        sparky().add(Meal("Oats", listOf(his)), noon, Mealtime.Lunch)
         val logged = sent().getAsJsonArray("items")[0].asJsonObject
         assertEquals("new", logged["source"].asString)
         assertEquals(80.0, logged.getAsJsonObject("food")["carbs"].asDouble, 1e-9) // 32 g in 40 g
@@ -104,7 +104,7 @@ class SparkyFitnessTest {
         answer = { 200 to ESTIMATE }
         val meal = sparky().estimate("rice")
         answer = { 201 to "{}" }
-        sparky().add(meal, noon)
+        sparky().add(meal, noon, Mealtime.Lunch)
         assertEquals("POST /api/food-entry-meals/from-photo-estimate", asked.last().first)
         val body = sent()
         assertEquals("grouped", body["mode"].asString)
@@ -161,11 +161,32 @@ class SparkyFitnessTest {
         assertEquals(listOf("Banana", "Milk Coffee"), past.map { it.meal.name })
         assertEquals("iced latte", past[1].meal.words)
         assertEquals("breakfast" to LocalDate.of(2026, 3, 13), past[1].type to past[1].day)
+        assertEquals(listOf(LocalTime.of(7, 30), LocalTime.of(8, 5)), past.map { it.time })
         assertEquals(listOf(12, 1), past[1].meal.ingredients.map { it.macros.carbs })
         assertEquals(listOf("240 g", "60 g"), past[1].meal.ingredients.map { it.portion })
         assertEquals("1 medium", past[0].meal.ingredients.single().portion)
         assertEquals(listOf("GET /api/food-entries/range/2026-02-13/2026-03-14", "GET /api/food-entry-meals/by-date/2026-03-13"), asked.map { it.first })
         assertTrue(asked.all { it.second == KEY })
+    }
+
+    @Test fun `a meal the diary has no time of day for says so`() {
+        diary(latte.map { it.replace(""""08:05:00"""", "null") }, latteName)
+        assertNull(sparky().past(today).meals.single().time)
+    }
+
+    @Test fun `the mealtime he sees is the one saved, whatever the clock says`() {
+        answer = { 201 to "{}" }
+        sparky().add(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), noon, Mealtime.Snack)
+        assertEquals("snacks" to "12:05:09", sent()["meal_type"].asString to sent()["entry_time"].asString)
+    }
+
+    @Test fun `a food he renamed is saved under his name, as a new one`() {
+        answer = { 201 to "{}" }
+        val his = Ingredient("His Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3), known = KnownFood("f1", "v1"))
+        assertEquals(his, his.named("His Oats"))
+        sparky().add(Meal("Oats", listOf(his.named("Overnight oats"))), noon, Mealtime.Lunch)
+        val logged = sent().getAsJsonArray("items")[0].asJsonObject
+        assertEquals("new" to "Overnight oats", logged["source"].asString to logged.getAsJsonObject("food")["name"].asString)
     }
 
     @Test fun `a meal's name is asked for once`() {
@@ -213,7 +234,7 @@ class SparkyFitnessTest {
     @Test fun `a meal eaten again is logged as the same foods, with the words that find it`() {
         val foods = mapOf("v1" to serving(4.8), "v2" to serving(1.7))
         diary(latte, latteName, foods)
-        sparky().add(sparky().past(today).meals.single().meal, noon)
+        sparky().add(sparky().past(today).meals.single().meal, noon, Mealtime.Lunch)
         val items = sent().getAsJsonArray("items").map { it.asJsonObject }
         assertEquals(listOf("existing" to 240.0, "existing" to 60.0), items.map { it["source"].asString to it["quantity"].asDouble })
         assertEquals("iced latte", sent()["description"].asString)
@@ -221,7 +242,7 @@ class SparkyFitnessTest {
 
     @Test fun `a food changed or deleted since is logged with the figures he approved`() {
         diary(latte, latteName, mapOf("v1" to serving(9.6)))
-        sparky().add(sparky().past(today).meals.single().meal, noon)
+        sparky().add(sparky().past(today).meals.single().meal, noon, Mealtime.Lunch)
         val items = sent().getAsJsonArray("items").map { it.asJsonObject }
         assertEquals(listOf("new", "new"), items.map { it["source"].asString })
         assertEquals(5.0, items[0].getAsJsonObject("food")["carbs"].asDouble, 1e-9) // 12 g in 240 g
@@ -232,7 +253,7 @@ class SparkyFitnessTest {
         val meal = sparky().past(today).meals.single().meal
         asked.clear()
         answer = { 500 to "" }
-        assertEquals(MealFailure.Failed, failure { sparky().add(meal, noon) })
+        assertEquals(MealFailure.Failed, failure { sparky().add(meal, noon, Mealtime.Lunch) })
         assertTrue(asked.none { it.first.startsWith("POST") })
     }
 
@@ -242,7 +263,7 @@ class SparkyFitnessTest {
         assertEquals(3, syrup.macros.carbs)
         val more = syrup.scaled(50.0)
         assertEquals("50 g" to 34, more.portion to more.macros.carbs)
-        sparky().add(Meal("Syrup", listOf(more)), noon)
+        sparky().add(Meal("Syrup", listOf(more)), noon, Mealtime.Lunch)
         val item = sent().getAsJsonArray("items")[0].asJsonObject
         assertEquals("existing" to 50.0, item["source"].asString to item["quantity"].asDouble)
     }
@@ -250,7 +271,7 @@ class SparkyFitnessTest {
     @Test fun `a changed figure of a food not kept in grams is logged for the amount eaten`() {
         diary(listOf(entry("e1", "2026-03-13", "08:05:00", "Banana", 2.0, 27.0, size = 1.0, unit = "medium")))
         val banana = sparky().past(today).meals.single().meal.ingredients.single()
-        sparky().add(Meal("Banana", listOf(banana.with(banana.macros.copy(carbs = 50)))), noon)
+        sparky().add(Meal("Banana", listOf(banana.with(banana.macros.copy(carbs = 50)))), noon, Mealtime.Lunch)
         val item = sent().getAsJsonArray("items")[0].asJsonObject
         assertEquals("medium" to 2.0, item["unit"].asString to item["quantity"].asDouble)
         val food = item.getAsJsonObject("food")
@@ -271,7 +292,7 @@ class SparkyFitnessTest {
         answer = { 200 to """{"searchResults":[{"id":"f1","name":"Oat Milk","default_variant":${serving(7.0)}}]}""" }
         val milk = sparky().foods("oat").single()
         diary(emptyList(), foods = mapOf("v1" to serving(14.0)))
-        sparky().add(milk, noon)
+        sparky().add(milk, noon, Mealtime.Lunch)
         val item = sent().getAsJsonArray("items")[0].asJsonObject
         assertEquals("new" to 7.0, item["source"].asString to item.getAsJsonObject("food")["carbs"].asDouble)
     }
@@ -344,7 +365,7 @@ class SparkyFitnessTest {
 
     @Test fun `an empty answer to a save is not a meal kept`() {
         answer = { 200 to "" }
-        assertEquals(MealFailure.Failed, failure { sparky().add(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), noon) })
+        assertEquals(MealFailure.Failed, failure { sparky().add(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), noon, Mealtime.Lunch) })
     }
 
     @Test fun `a nutrient left blank does not lose the estimate`() {
@@ -362,8 +383,8 @@ class SparkyFitnessTest {
     }
 
     @Test fun `the meal goes by the clock`() {
-        val at = { h: Int -> SparkyFitness.mealType(LocalTime.of(h, 0)) }
-        assertEquals(listOf("snacks", "breakfast", "breakfast", "lunch", "lunch", "dinner", "dinner", "snacks"), listOf(3, 4, 10, 11, 15, 16, 21, 22).map(at))
+        val at = { h: Int -> Mealtime.at(LocalTime.of(h, 0)) }
+        assertEquals(listOf(Mealtime.Snack, Mealtime.Breakfast, Mealtime.Breakfast, Mealtime.Lunch, Mealtime.Lunch, Mealtime.Dinner, Mealtime.Dinner, Mealtime.Snack), listOf(3, 4, 10, 11, 15, 16, 21, 22).map(at))
     }
 
     private companion object {

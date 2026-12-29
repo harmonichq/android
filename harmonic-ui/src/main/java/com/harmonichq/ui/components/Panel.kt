@@ -16,10 +16,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
@@ -28,6 +30,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -39,6 +42,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -47,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -60,6 +65,13 @@ import kotlin.math.roundToInt
 @Composable
 private fun titleHeight() = with(LocalDensity.current) { max(32.dp, HarmonicType.PanelTitle.fontSize.toDp() * 1.25f) }
 
+/** Starts [x] from where it stands and still ends there. */
+private fun Modifier.from(x: Dp) = layout { measurable, constraints ->
+    val wide = constraints.maxWidth - x.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
+    layout(constraints.maxWidth, placeable.height) { placeable.place(x.roundToPx(), 0) }
+}
+
 /**
  * The panel that slides up over a screen, as Bolus and Log carbs use it.
  *
@@ -68,7 +80,8 @@ private fun titleHeight() = with(LocalDensity.current) { max(32.dp, HarmonicType
  * Put it last in a [Box] that fills the screen. [title] names the job, and [note] beside it what the job also does; a result has neither. [spokenTitle] is one a
  * screen reader says and the panel does not show.
  * With [onBack], a Back arrow before the title returns to the step before. The panel rises
- * above the keyboard.
+ * above the keyboard. [heading] stands in the title's place, for one that can be changed. A [tall] panel
+ * reaches up to the screen's title, whatever it holds.
  */
 @Composable
 fun BoxScope.HarmonicPanel(
@@ -80,6 +93,8 @@ fun BoxScope.HarmonicPanel(
     spokenTitle: String? = null,
     warning: String? = null,
     note: String? = null,
+    heading: (@Composable RowScope.() -> Unit)? = null,
+    tall: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     BackHandler(enabled = visible, onBack = onClose)
@@ -103,6 +118,7 @@ fun BoxScope.HarmonicPanel(
         val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Column(
             Modifier
+                .then(if (tall) Modifier.statusBarsPadding().padding(top = 44.dp).fillMaxHeight() else Modifier)
                 .fillMaxWidth()
                 .offset { IntOffset(0, drag.value.roundToInt()) }
                 .shadow(30.dp, shape)
@@ -127,8 +143,8 @@ fun BoxScope.HarmonicPanel(
                     .background(HarmonicColors.Handle, RoundedCornerShape(2.dp))
                     .align(Alignment.CenterHorizontally),
             )
-            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp)) {
-                if (title != null) {
+            Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 18.dp).then(if (tall) Modifier.weight(1f) else Modifier)) {
+                if (title != null || heading != null) {
                     Row(Modifier.height(titleHeight()), verticalAlignment = Alignment.CenterVertically) {
                         if (onBack != null) {
                             IconButton(onClick = onBack, modifier = Modifier.offset(x = (-14).dp).size(48.dp)) {
@@ -136,7 +152,8 @@ fun BoxScope.HarmonicPanel(
                             }
                         }
                         val from = Modifier.offset(x = if (onBack != null) (-20).dp else 0.dp)
-                        Text(title, style = HarmonicType.PanelTitle, modifier = from, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (heading != null) Row(Modifier.weight(1f).fillMaxHeight().from(if (onBack != null) (-20).dp else 0.dp), verticalAlignment = Alignment.CenterVertically, content = heading)
+                        else if (title != null) Text(title, style = HarmonicType.PanelTitle, modifier = from, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (note != null) Text(note, style = HarmonicType.Secondary, modifier = from.padding(start = 10.dp))
                         if (warning != null) Text(
                             warning, style = HarmonicType.Secondary.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber, textAlign = TextAlign.End),

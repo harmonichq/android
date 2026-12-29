@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.ui.meals.FakeMeals
 import com.harmonichq.ui.meals.MealAccount
@@ -29,7 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.time.Instant
 
-/** Describe meal (#410) in every state docs/design/describe-meal.md lists. Every food and figure is made up. */
+/** Meal (#419) in the states docs/design/meal.md lists, as far as it is built. Every food and figure is made up. */
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
@@ -39,46 +40,45 @@ class MealPictureTests {
 
     private val meals = FakeMeals()
 
-    @Test fun bolus() = picture("bolus") {}
-    @Test fun words() = picture("words") { type() }
-    @Test fun eaten() = picture("eaten") { eatenBefore(); tap("Describe meal") }
-    @Test fun eatenFound() = picture("eatenFound") { find("milk") }
-    @Test fun eatenApprove() = picture("eatenApprove") { find("iced latte"); pick("Milk Coffee") }
-    @Test fun eatenNoAnswer() = picture("eatenNoAnswer") { meals.pastFailure = MealFailure.CantReach; tap("Describe meal") }
-    @Test fun fixAmount() = picture("fixAmount") {
-        find("iced latte")
-        pick("Milk Coffee")
-        pick("Whole milk")
-        rule.mainClock.advanceTimeBy(600)
-        rule.onNode(hasSetTextAction() and hasText("Amount")).performTextReplacement("120")
-    }
-    @Test fun logEaten() = picture("logEaten", "Log carbs") { eatenBefore(); tap("Describe meal") }
-    @Test fun estimating() = picture("estimating") { meals.hold = CompletableDeferred(); describe() }
-    @Test fun noAnswer() = picture("noAnswer") { meals.failure = MealFailure.CantReach; describe() }
-    @Test fun approve() = picture("approve") { describe() }
-    @Test fun approveNine() = picture("approveNine") { meals.meal = FakeMeals.DINNER; describe() }
-    @Test fun saving() = picture("saving") { describe(); meals.hold = CompletableDeferred(); tap("Save, use 62 g") }
-    @Test fun notSaved() = picture("notSaved") { describe(); meals.failure = MealFailure.CantReach; tap("Save, use 62 g") }
-    @Test fun savedAfterAll() = picture("savedAfterAll") {
-        describe()
+    @Test fun open() = picture("open") { meal() }
+    @Test fun empty() = picture("empty") { tap("Meal") }
+    @Test fun unread() = picture("unread") { meals.pastFailure = MealFailure.CantReach; tap("Meal") }
+    @Test fun latte() = picture("latte", "Log carbs") { addLatte() }
+    @Test fun more() = picture("more") { addLatte(); tapBox() }
+    @Test fun both() = picture("both") { addLatte(); tapBox(); pick("Oatmeal with Banana") }
+    @Test fun type() = picture("type") { tap("Meal"); type("two scrambled eggs and a banana") }
+    @Test fun ice() = picture("ice") { meal(); type("mil") }
+    @Test fun waiting() = picture("wait") { tap("Meal"); meals.hold = CompletableDeferred(); add("two scrambled eggs and a banana") }
+    @Test fun eggs() = picture("eggs") { addEggs() }
+    @Test fun fix() = picture("fix") { addLatte(); pick("Whole milk"); rule.mainClock.advanceTimeBy(600); field("Amount").performTextReplacement("120") }
+    @Test fun own() = picture("own") { tap("Meal"); type("Protein shake"); tap("Enter figures") }
+    @Test fun pie() = picture("pie") { addLatte(); noAnswer(); pick("a slice of my mom's pie") }
+    @Test fun trouble() = picture("trouble") { addLatte(); noAnswer() }
+    @Test fun many() = picture("many") { tap("Meal"); meals.meal = FakeMeals.DINNER; add("dinner") }
+    @Test fun saving() = picture("saving") { addLatte(); meals.hold = CompletableDeferred(); tap("Save, use 13 g") }
+    @Test fun unsaved() = picture("unsaved") { addLatte(); meals.failure = MealFailure.CantReach; tap("Save, use 13 g") }
+    @Test fun savedonly() = picture("savedonly") {
+        addLatte()
         meals.failure = MealFailure.TooSlow
         meals.keepsAnyway = true
-        tap("Save, use 62 g")
+        tap("Save, use 13 g")
         meals.failure = null
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.mainClock.advanceTimeBy(300)
-        rule.onNodeWithContentDescription("Meal").performTextInput(" and rice")
-        tap("Estimate")
+        rule.waitForIdle()
     }
-    @Test fun leftNotSaved() = picture("leftNotSaved") { leave() }
-    @Test fun leftSaved() = picture("leftSaved") { leave(); meals.failure = null; tap("Try again, save only") }
-    @Test fun tooMany() = picture("tooMany") { meals.meal = FakeMeals.FEAST; describe() }
-    @Test fun fix() = picture("fix") { describe(); rule.onNodeWithText("Teriyaki sauce", substring = true).performClick(); rule.mainClock.advanceTimeBy(300) }
-    @Test fun saved() = picture("saved") { describe(); tap("Save, use 62 g") }
-    @Test fun addsOne() = picture("addsOne") { describe(); tap("Save, use 62 g"); meals.meal = FakeMeals.COOKIE; describe() }
+    @Test fun bolus() = picture("bolus") {}
     @Test fun log() = picture("log", "Log carbs") {}
-    @Test fun logApprove() = picture("logApprove", "Log carbs") { meals.meal = FakeMeals.COOKIE; describe() }
-    @Test fun logSaved() = picture("logSaved", "Log carbs") { meals.meal = FakeMeals.COOKIE; describe(); tap("Save, use 28 g") }
+    @Test fun frombolus() = picture("frombolus") { addLatte() }
+    @Test fun bolusfulladdLatte() = picture("bolusfulllatte") { addLatte(); tap("Save, use 13 g") }
+    @Test fun logfulladdLatte() = picture("logfulllatte", "Log carbs") { addLatte(); tap("Save, use 13 g") }
+    @Test fun second() = picture("second") {
+        addLatte()
+        tap("Save, use 13 g")
+        tap("Meal")
+        meals.meal = FakeMeals.COOKIE
+        add("a cookie")
+    }
+    @Test fun typed() = picture("typed") { field("Carbs").performTextReplacement("30"); addLatte() }
     @Test fun settings() = settings("settings", MealAccount.Connected("food.example.com"), page = false)
     @Test fun settingsConnect() = settings("settingsConnect", MealAccount.NotConnected())
     @Test fun settingsRefused() = settings("settingsRefused", MealAccount.NotConnected("food.example.com", "API key refused"))
@@ -88,47 +88,57 @@ class MealPictureTests {
     private fun tap(words: String) {
         rule.mainClock.advanceTimeBy(600)
         rule.onNode(hasText(words) and hasClickAction()).performClick()
+        // What the tap changed is drawn only once the app is idle, and stands from then.
+        rule.waitForIdle()
         rule.mainClock.advanceTimeBy(300)
-    }
-
-    private fun eatenBefore() {
-        meals.past = FakeMeals.eaten(Instant.ofEpochMilli(inRange().nowMs).atZone(inRange().zone).toLocalDate())
-        meals.foods = listOf(FakeMeals.OAT_MILK)
-    }
-
-    private fun find(words: String) {
-        eatenBefore()
-        tap("Describe meal")
-        rule.onNodeWithContentDescription("Meal").performTextInput(words)
-        rule.mainClock.advanceTimeBy(600)
     }
 
     private fun pick(name: String) {
         rule.mainClock.advanceTimeBy(600)
-        rule.onNode(hasText(name, substring = true) and hasClickAction()).performClick()
-        rule.mainClock.advanceTimeBy(300)
-    }
-
-    /** A save that failed, and Bolus opened again after it. */
-    private fun leave() {
-        describe()
-        meals.failure = MealFailure.CantReach
-        tap("Save, use 62 g")
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.onNode(hasText(name, substring = true) and hasClickAction() and !hasSetTextAction()).performClick()
         rule.waitForIdle()
-        tap("Bolus")
-        tap("Describe meal")
-    }
-
-    private fun type() {
-        tap("Describe meal")
-        rule.onNodeWithContentDescription("Meal").performTextInput(FakeMeals.WORDS)
         rule.mainClock.advanceTimeBy(300)
     }
 
-    private fun describe() {
-        type()
-        tap("Estimate")
+    private fun field(name: String) = rule.onNode(hasSetTextAction() and hasText(name))
+    private fun tapBox() {
+        box().performClick()
+        rule.waitForIdle()
+    }
+
+    private fun box() = rule.onNodeWithContentDescription("Add food")
+
+    /** Meal, with what he has eaten before. */
+    private fun meal() {
+        meals.past = FakeMeals.eaten(Instant.ofEpochMilli(inRange().nowMs).atZone(inRange().zone).toLocalDate())
+        meals.foods = listOf(FakeMeals.OAT_MILK)
+        tap("Meal")
+    }
+
+    private fun addLatte() {
+        meal()
+        pick("Milk Coffee")
+    }
+
+    private fun type(words: String) {
+        box().performTextInput(words)
+        rule.mainClock.advanceTimeBy(600)
+    }
+
+    private fun add(words: String) {
+        type(words)
+        tap("Add")
+    }
+
+    private fun addEggs() {
+        tap("Meal")
+        meals.meal = Meal("Eggs and Banana", FakeMeals.EGGS.ingredients + FakeMeals.BANANA.ingredients.map { it.copy(unsure = true) })
+        add("two scrambled eggs and a banana")
+    }
+
+    private fun noAnswer() {
+        meals.failure = MealFailure.CantReach
+        add("a slice of my mom's pie")
     }
 
     private fun picture(name: String, panel: String = "Bolus", steps: () -> Unit) {
