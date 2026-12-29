@@ -11,5 +11,8 @@
         <receiver
             android:name="com.harmonichq.glucose.PollReceiver"
             android:exported="false" />
+        <receiver
+            android:name="com.harmonichq.glucose.sensor.SensorAlarmReceiver"
+            android:exported="false" />
     </application>
 </manifest>

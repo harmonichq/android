@@ -1342,6 +1342,42 @@ class CommServiceIntegrationTest {
         )
     }
 
+    // Harmonic (#408): a made-up reading six minutes old, so that the pump is due to be asked for the next.
+    @Test
+    fun connectedPump_onReceiveMessage_repeatedCgmResponse_letsThePhoneSleep() {
+        startServiceAndConnectPump()
+        // The pump's clock is right, and was measured an hour ago: a reading from before that is not kept.
+        val zone = com.harmonichq.data.HarmonicData.pumpClock(context).zone
+        fun pumpTime(at: Instant) = java.time.LocalDateTime.ofInstant(at, zone).toEpochSecond(java.time.ZoneOffset.UTC) - 1199145600L
+        val measured = Instant.now().minusSeconds(3600)
+        com.harmonichq.data.HarmonicData.pumpClockRead(context, pumpTime(measured), measured)
+        try {
+            val response = CurrentEGVGuiDataResponse(pumpTime(Instant.now().minusSeconds(360)), 123, 1, 2)
+            capturedPump!!.onReceiveMessage(mockPeripheral, response)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("The first answer is kept", 123, com.harmonichq.glucose.Glucose.feed(context).latest()?.mgdl)
+
+            // The lock is taken just before the pump is asked. The field is internal to harmonic-glucose.
+            val hold = com.harmonichq.glucose.Glucose::class.java.getDeclaredField("pumpHold").apply { isAccessible = true }
+            val asked = java.util.concurrent.CompletableFuture<android.os.PowerManager.WakeLock>()
+            com.harmonichq.glucose.Glucose.usePump(context) { asked.complete(hold.get(null) as android.os.PowerManager.WakeLock); true }
+            com.harmonichq.glucose.PollReceiver().onReceive(context, android.content.Intent())
+            val lock = asked.get(10, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue("Awake for the pump's answer", lock.isHeld)
+
+            capturedPump!!.onReceiveMessage(mockPeripheral, ApiVersionResponse(2, 5))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Another message is not the answer", lock.isHeld)
+
+            capturedPump!!.onReceiveMessage(mockPeripheral, response)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse("The answer repeats the reading kept", lock.isHeld)
+        } finally {
+            // Kept for the process, as the reading store is (setup).
+            com.harmonichq.data.HarmonicData::class.java.getDeclaredField("pumpClock").apply { isAccessible = true }.set(null, null)
+        }
+    }
+
     @Test
     fun connectedPump_onReceiveMessage_otherResponse_notForwardedToWear() {
         startServiceAndConnectPump()

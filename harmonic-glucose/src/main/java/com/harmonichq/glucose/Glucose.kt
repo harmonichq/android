@@ -11,6 +11,7 @@ import android.os.SystemClock
 import com.harmonichq.g7.G7Keys
 import com.harmonichq.g7.keks.util.Log
 import com.harmonichq.glucose.sensor.BlessedSensorRadio
+import com.harmonichq.glucose.sensor.ExactSensorAlarm
 import com.harmonichq.glucose.sensor.SensorDirect
 import com.harmonichq.glucose.sensor.SensorState
 import com.harmonichq.glucose.sensor.SensorStore
@@ -42,6 +43,9 @@ object Glucose {
 
     /** Asks the pump for its current reading; false when no pump is connected. Null when none is registered. */
     @Volatile private var pump: (() -> Boolean)? = null
+
+    /** The lock held while the pump's answer is awaited; null before the first ask and once a new reading came. */
+    @Volatile private var pumpHold: PowerManager.WakeLock? = null
 
     /** What the pump's last ask answered, or true once a pump reading is kept: false when no pump was connected. */
     @Volatile private var pumpConnected = true
@@ -157,6 +161,7 @@ object Glucose {
                     radio = BlessedSensorRadio(app),
                     wakeLock = app.getSystemService(PowerManager::class.java)
                         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:g7"),
+                    alarm = ExactSensorAlarm(app),
                     keep = { fromSensor(app, it) },
                     readingsSince = feed(app)::since,
                 )
@@ -196,6 +201,7 @@ object Glucose {
         sensorSeen = false
         sensorKeptAt = null
         pump = null
+        pumpHold = null
         pumpWait = null
         shareNotBefore = null
         plannedAt = null
@@ -204,20 +210,31 @@ object Glucose {
     /**
      * Keeps readings the pump sent, its current one or ones from its history. A new newest reading
      * moves the next ask to just after the one after it is due. Never throws: it runs inside the
-     * pump's message handling and its history fetch.
+     * pump's message handling and its history fetch. [isReply] marks the pump's reply to an ask for
+     * its current reading: with nothing new in it the phone may sleep at once. A new reading during the
+     * wait, from the reply or the history, keeps it awake for the rest of [PUMP_REPLY_WAKE_LOCK_MS],
+     * for what follows from that reading.
      */
-    fun fromPump(context: Context, readings: List<GlucoseReading>) = keep(context, readings, ReadingStore.Source.PUMP)
+    fun fromPump(context: Context, readings: List<GlucoseReading>, isReply: Boolean = false) {
+        val nothingNew = keep(context, readings, ReadingStore.Source.PUMP)
+        // With a new reading the hold is let go of, to run out by itself: a reply that repeats the reading cannot end it.
+        if (!nothingNew) pumpHold = null else if (isReply) pumpHold?.release()
+    }
 
     /** Keeps readings the paired sensor sent, as [fromPump] keeps the pump's. */
-    internal fun fromSensor(context: Context, readings: List<GlucoseReading>) = keep(context, readings, ReadingStore.Source.SENSOR)
+    internal fun fromSensor(context: Context, readings: List<GlucoseReading>) {
+        keep(context, readings, ReadingStore.Source.SENSOR)
+    }
 
-    private fun keep(context: Context, readings: List<GlucoseReading>, source: ReadingStore.Source) {
-        if (readings.isEmpty()) return
+    /** Whether [readings] held nothing new; false when they could not be kept. */
+    private fun keep(context: Context, readings: List<GlucoseReading>, source: ReadingStore.Source): Boolean {
+        if (readings.isEmpty()) return true
         try {
             val app = context.applicationContext
             val store = readings(app)
             val before = store.latest()
-            if (store.addAll(readings, source).isNotEmpty()) {
+            val added = store.addAll(readings, source).isNotEmpty()
+            if (added) {
                 // A pump that sends readings is connected, whatever its last ask answered. A sensor reading
                 // kept is a success for any call made before it: noted on the worker, which alone reads it.
                 if (source == ReadingStore.Source.PUMP) {
@@ -228,9 +245,11 @@ object Glucose {
                 }
             }
             if (pump != null && store.latest() != before) worker.execute { if (pump != null) reschedule(app, pumpFirstPlan(app)) }
+            return !added
         } catch (e: Exception) {
             // A failed write to the phone's store. Never the readings themselves: only how many.
             Timber.e("Glucose: the %s's readings were not kept (%d, %s)", source.name.lowercase(), readings.size, e.javaClass.simpleName)
+            return false
         }
     }
 
@@ -361,7 +380,11 @@ object Glucose {
                 if (!pumpConnected && !pumpAsked) askPump(app, pump, at, store.latest())
                 if (at >= sensorCallAt(store, at)) {
                     val before = sensor.state.value
-                    sensor.fetch()
+                    // This ask's own lock can end before the sensor's thread has run: another covers the hand-over.
+                    val hold = app.getSystemService(PowerManager::class.java)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:glucose-sensor")
+                        .apply { acquire(WAKE_LOCK_TIMEOUT_MS) }
+                    sensor.fetch { if (hold.isHeld) hold.release() }
                     sensorCall = SensorCall(at, before)
                     Timber.i("Glucose: asked the sensor (misses %d)", sensorMisses)
                 }
@@ -379,9 +402,11 @@ object Glucose {
 
     /** Asks the pump for its current reading, and keeps the phone awake for it when connected. */
     private fun askPump(app: Context, pump: () -> Boolean, at: Long, newest: GlucoseReading?) {
+        // Held before the ask, so that no answer comes before it.
+        val hold = holdForPumpReply(app)
         pumpConnected = pump()
+        if (!pumpConnected) hold.release()
         pumpWait = PumpWait(at + ShareFeed.nextAsk(newest?.timeMs, clock()), newest?.timeMs)
-        if (pumpConnected) holdForPumpReply(app)
         Timber.i("Glucose: asked the pump, %s", if (pumpConnected) "connected" else "not connected")
     }
 
@@ -509,11 +534,15 @@ object Glucose {
         }
     }
 
-    /** Keeps the phone awake a little, so the pump's answer arrives and is kept. */
-    private fun holdForPumpReply(app: Context) =
-        app.getSystemService(PowerManager::class.java)
+    /** Keeps the phone awake a little, so the pump's answer arrives and is kept: until [fromPump] has it, or the time is up. */
+    private fun holdForPumpReply(app: Context): PowerManager.WakeLock {
+        val hold = pumpHold ?: app.getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:glucose-pump")
-            .acquire(PUMP_REPLY_WAKE_LOCK_MS)
+            .apply { setReferenceCounted(false) }
+            .also { pumpHold = it }
+        hold.acquire(PUMP_REPLY_WAKE_LOCK_MS)
+        return hold
+    }
 
     /** Whether exact wake-up alarms are allowed; without them Android may delay asks by many minutes. */
     fun exactAlarmsAllowed(context: Context): Boolean =
@@ -561,13 +590,16 @@ object Glucose {
     /** A window stays open this long after an expected reading: the read's own scan tail (piece 4c). */
     private const val SENSOR_WINDOW_TAIL_MS = SensorDirect.SCAN_TAIL_MS
 
-    /** A fetch has ended by then: its wake lock, the 11-min search and 2 min for an open link (SensorDirect). */
+    /**
+     * A fetch has ended by then, the 11-min search and 2 min for an open link (SensorDirect), unless its
+     * alarm never came: the next call then starts a new one.
+     */
     private const val SENSOR_FETCH_MAX_MS = SensorDirect.FETCH_WAKE_LOCK_MS
 
     /** Rest after 0, 1, 2, and 3 or more misses: every fetch after a miss scans 11 min without a break. */
     private val SENSOR_REST_MS = listOf(0L, 15 * 60_000L, 30 * 60_000L, 60 * 60_000L)
 
-    /** How long the phone stays awake after asking the pump, for its answer. */
+    /** The longest the phone stays awake after asking the pump, for its answer. */
     internal const val PUMP_REPLY_WAKE_LOCK_MS = 10_000L
 
     /** Outlasts the longest ask: every request in it timing out, plus a minute to spare. */

@@ -87,6 +87,8 @@ class SensorDirect internal constructor(
     private val store: SensorStore,
     private val radio: SensorRadio,
     private val wakeLock: PowerManager.WakeLock,
+    /** Wakes the phone at the end of a fetch's wait, so that it sleeps meanwhile. */
+    private val alarm: SensorAlarm,
     /** Keeps readings from the sensor in the phone's store. */
     private val keep: (List<GlucoseReading>) -> Unit,
     /** The stored readings of every source from a time on, oldest first. */
@@ -137,6 +139,8 @@ class SensorDirect internal constructor(
 
     private var scanning = false
     private var scanPending = false
+
+    /** On the elapsed-time clock, which runs while the phone sleeps between a fetch's windows. */
     private var lastScanStart: Long? = null
     private var lastScanFailed = false
 
@@ -191,10 +195,14 @@ class SensorDirect internal constructor(
      * Reads the paired sensor once: finds it, takes its current reading and any missing from the last
      * 24 hours, keeps them as the sensor's, and hangs up. A running fetch is joined; while a pairing
      * runs, or its reading window is open, it does nothing. [state] reads PAIRED while it runs and its
-     * outcome after.
+     * outcome after. [taken] runs on the radio's thread once the read holds its own wake lock, or needs
+     * none: the caller keeps the phone awake until then.
      */
-    fun fetch() {
-        handler.post { startFetch() }
+    fun fetch(taken: () -> Unit = {}) {
+        handler.post {
+            startFetch()
+            taken()
+        }
     }
 
     /** Works out [state] again, and starts a pairing held for permission once it is granted. Call it when the Pair sensor page resumes. */
@@ -279,7 +287,7 @@ class SensorDirect internal constructor(
     // under Android's five in 30 s for the pump's.
     private fun scan() {
         if (scanning || scanPending) return
-        val wait = lastScanStart?.let { it + SCAN_GAP_MS - SystemClock.uptimeMillis() } ?: 0L
+        val wait = lastScanStart?.let { it + SCAN_GAP_MS - SystemClock.elapsedRealtime() } ?: 0L
         if (wait > 0) {
             scanPending = true
             handler.postDelayed(startScan, wait)
@@ -294,7 +302,7 @@ class SensorDirect internal constructor(
     }
 
     private fun startScanNow() {
-        lastScanStart = SystemClock.uptimeMillis()
+        lastScanStart = SystemClock.elapsedRealtime()
         lastScanFailed = false
         scanning = true
         if (fetch != null) radio.scanFor(paired!!.address, ::foundPaired, ::scanFailed) else radio.scanForG7(::found, ::scanFailed)
@@ -599,6 +607,8 @@ class SensorDirect internal constructor(
     }
 
     private fun startFetch() {
+        // Its alarm never came: that search is over, and this call starts its own.
+        fetch?.let { if (it.asleep && SystemClock.elapsedRealtime() >= it.deadlineAt) search() }
         updateState()
         val sensor = paired
         // No keys, nothing paired, no permission or Bluetooth off: the state says which, and the radio is left alone.
@@ -618,7 +628,7 @@ class SensorDirect internal constructor(
         }
         val now = clock()
         val wake = sensor.lastReadingAtMs?.takeIf { it <= now && now - it < DAY_MS && sensor.condition != SensorState.NOT_FOUND }
-        fetch = Fetch(wake)
+        fetch = Fetch(wake, SystemClock.elapsedRealtime() + FETCH_SEARCH_MS)
         Timber.i("G7 fetch: %s", if (wake != null) "scanning around the sensor's next wake" else "scanning until found")
         wakeLock.acquire(FETCH_WAKE_LOCK_MS)
         handler.postDelayed(fetchDeadline, FETCH_SEARCH_MS)
@@ -628,13 +638,21 @@ class SensorDirect internal constructor(
 
     /**
      * With the sensor's wake known, scans from [SCAN_LEAD_MS] before each of its five-minute steps to
-     * [SCAN_TAIL_MS] after, with the radio off between; otherwise scans without a break. Past the
-     * deadline, ends the fetch. A key cleared during the fetch ends it too: a fetch never signs on without one.
+     * [SCAN_TAIL_MS] after, with the radio off and the phone let sleep between; otherwise scans without a
+     * break. Past the deadline, ends the fetch. A key cleared during the fetch ends it too: a fetch never signs on without one.
      */
     private fun search() {
         val fetch = fetch ?: return
         handler.removeCallbacks(windowOpens)
         handler.removeCallbacks(windowCloses)
+        if (fetch.asleep) {
+            fetch.asleep = false
+            alarm.cancel()
+            // The handler's clock stood still while the phone slept.
+            val left = fetch.deadlineAt - SystemClock.elapsedRealtime()
+            handler.removeCallbacks(fetchDeadline)
+            if (left > 0) handler.postDelayed(fetchDeadline, left) else fetch.pastDeadline = true
+        }
         if (fetch.pastDeadline) {
             return endFetch(record = true, if (fetch.reachedReady) SensorState.COULD_NOT_CONNECT else SensorState.NOT_FOUND)
         }
@@ -644,10 +662,38 @@ class SensorDirect internal constructor(
         // The first step k ≥ 1 whose window has not closed.
         val step = wake + maxOf(1L, Math.floorDiv(now - wake - SCAN_TAIL_MS, PERIOD_MS) + 1) * PERIOD_MS
         if (now < step - SCAN_LEAD_MS) {
-            handler.postDelayed(windowOpens, step - SCAN_LEAD_MS - now)
+            waitFor(fetch, step - SCAN_LEAD_MS - now)
         } else {
             scan()
             handler.postDelayed(windowCloses, step + SCAN_TAIL_MS - now)
+        }
+    }
+
+    /**
+     * Waits [ms] for the next window with the wake lock released, until the alarm for it or for the
+     * deadline, whichever is first. With no alarm to rely on, or for a short wait, the lock stays held.
+     */
+    private fun waitFor(fetch: Fetch, ms: Long) {
+        val now = SystemClock.elapsedRealtime()
+        val sleep = minOf(ms, fetch.deadlineAt - now)
+        if (sleep < MIN_SLEEP_MS || !alarm.set(now + sleep, ::alarmFired)) {
+            handler.postDelayed(windowOpens, ms)
+            return
+        }
+        fetch.asleep = true
+        Timber.i("G7 fetch: the phone may sleep for %d s", sleep / 1000)
+        releaseWakeLock()
+    }
+
+    /**
+     * The alarm for the end of a wait, on the main thread: takes the lock before Android may sleep
+     * again, then goes on searching. One that comes after its fetch has ended gives the lock back,
+     * unless a pairing or its reading window is using it.
+     */
+    private fun alarmFired() {
+        wakeLock.acquire(FETCH_WAKE_LOCK_MS)
+        handler.post {
+            if (fetch?.asleep == true) search() else if (fetch == null && !running && connection == null) releaseWakeLock()
         }
     }
 
@@ -683,8 +729,9 @@ class SensorDirect internal constructor(
      * pair(), forgetSensor() and Bluetooth turning off, nothing is stored.
      */
     private fun endFetch(record: Boolean, condition: SensorState? = null) {
-        if (fetch == null) return
+        val ended = fetch ?: return
         fetch = null
+        if (ended.asleep) alarm.cancel()
         stopScanning()
         handler.removeCallbacks(fetchDeadline)
         handler.removeCallbacks(windowOpens)
@@ -766,9 +813,15 @@ class SensorDirect internal constructor(
         }
     }
 
-    /** A running fetch: the wake it scans around (null: without a break), and how far it has got. */
-    private class Fetch(val wakeMs: Long?) {
+    /**
+     * A running fetch: the wake it scans around (null: without a break), when its search ends, on the
+     * elapsed-time clock, and how far it has got.
+     */
+    private class Fetch(val wakeMs: Long?, val deadlineAt: Long) {
         var pastDeadline = false
+
+        /** Waiting for the alarm, with the wake lock released. */
+        var asleep = false
 
         /** A link reached ready(): past the deadline the fetch ends COULD_NOT_CONNECT, not NOT_FOUND. */
         var reachedReady = false
@@ -954,6 +1007,9 @@ class SensorDirect internal constructor(
         /** xDrip wakes 15 s before the expected reading (Ob1G5CollectionService 1037); 45 s after it is a guess. */
         const val SCAN_LEAD_MS = 15_000L
         const val SCAN_TAIL_MS = 45_000L
+
+        /** A shorter wait keeps the phone awake: Android may put off an alarm set only seconds ahead. */
+        const val MIN_SLEEP_MS = 10_000L
         const val BACKFILL_QUIET_MS = 500L
         const val BACKFILL_CAP_MS = 15_000L
 
