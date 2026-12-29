@@ -44,9 +44,9 @@ Today's Suggested boluses page, renamed because it covers carbs too. **Boluses**
 **Forecast on chart** is a switch on Settings → Suggestions: off until he turns it on, then remembered. On, the 3h and 6h charts run two hours past now, whose time label turns bright. 12h and 24h never change. With no current answer the chart is today's.
 - **The pump's forecast (#205, #209):** Harmonic's line as far as 30 minutes, solid and blue, with a dot at 15 and at 30 minutes. The dots are Harmonic's model of the pump's forecast, not the pump's own values, so they show at once and whenever the line shows.
 - **How close they run:** on Connor's phone, over 290 cycles, the model was 0.08 mg/dL from the pump's own forecast in the median case and 0.42 at nine in ten. It can be further off: in one of the three cycles pictured, the pump's 30-minute forecast was 137 and the dot is at 134.
-- **Harmonic's forecast:** one dashed line, fainter, from the 30-minute dot to two hours.
+- **Harmonic's forecast:** one dashed line, fainter, from the 30-minute dot to two hours, going on in the blue line's own direction and drawn from the forecast's exact values, not whole mg/dL (#421).
 - Both are named above the plot: Pump's forecast, and Harmonic's forecast.
-- **Lowest (#205):** a ring on the line where Harmonic's forecast is lowest, with "Lowest 132" under it: the Forecast row's figure, never worked out again. Under 40 it reads "Lowest <40". Where the reading's dot or one of the two blue ones is in the ring's way, there is no ring: a thin line points to that place from the label, set below and to the right.
+- **Lowest (#205):** a ring on the line where Harmonic's forecast is lowest, with "Lowest 132" under it: the Forecast row's figure, never worked out again. Under 40 it reads "Lowest <40". Where the reading's dot or one of the two blue ones is in the ring's way, there is no ring: a thin line points to that place from the label, set below and to the right, and stops short of the forecast's line and dots (amended 2026-12-29, #421).
 Left out: every oref0 line.
 
 ## Must survive
