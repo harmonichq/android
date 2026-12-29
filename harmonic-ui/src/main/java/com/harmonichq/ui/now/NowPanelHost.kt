@@ -115,14 +115,16 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
         title = when (shown) {
             Step.Enter, Step.Compare, Step.Recap -> kind.word
             Step.Log -> "Log carbs"
-            Step.Meal -> panels.meal.title
+            Step.Meal -> panels.meal.rowTitle
             else -> null
         },
         onClose = panels::close,
-        onBack = if (shown == Step.Recap || shown == Step.Compare || shown == Step.Meal && !panels.meal.saving) panels::back else null,
+        onBack = if (shown == Step.Recap || shown == Step.Compare || shown == Step.Meal && panels.meal.goesBack) panels::back else null,
         onScrim = { if (panels.step === Step.Queue) panels.close() },
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
         warning = round?.warning?.takeIf { !round.running && (shown == Step.Enter || shown == Step.Compare) },
+        heading = if (shown == Step.Meal && panels.meal.stage == MealEntry.Stage.Table) ({ MealHeading(panels.meal) }) else null,
+        tall = shown == Step.Meal && !panels.meal.isSaved,
         note = ENDS_ROUND.takeIf { round != null && shown != Step.Meal && if (shown == Step.Log || kind == Kind.PreBolus) round.running else round.bolusEnds },
     ) {
         when (val s = shown) {
@@ -161,7 +163,7 @@ private fun Queue(panels: NowPanels, link: NowLink, onForecast: () -> Unit) {
 }
 
 /**
- * Bolus, first step: the Pre-bolus switch, unless one is pending; Carbs, with Describe meal under it (#410), or for a pre-bolus Target,
+ * Bolus, first step: the Pre-bolus switch, unless one is pending; Carbs, with Meal under it (#419), or for a pre-bolus Target,
  * and Blood sugar, a line each; the Correction switch, but not for a pre-bolus (#165); then Next.
  */
 @Composable
@@ -185,7 +187,7 @@ private fun ColumnScope.Enter(panels: NowPanels, link: NowLink) {
     if (pre) EntryRow("Target", panels.target, { panels.target = it }, null, Modifier.focusRequester(focus))
     else {
         EntryRow("Carbs", panels.carbs, { panels.carbs = it }, "g", Modifier.focusRequester(focus), under = panels.meal.behind(panels.carbs)?.name)
-        DescribeMeal(panels)
+        MealLine(panels)
     }
     EntryRow(
         "Blood sugar", panels.bloodSugar, panels::typeBloodSugar, null,
@@ -516,7 +518,7 @@ private fun ColumnScope.Recap(panels: NowPanels) {
     Spacer(Modifier.height(16.dp))
 }
 
-/** Log carbs: the carbs, and Log; then the saved meal they come from, and Describe meal (#410). */
+/** Log carbs: the carbs, and Log; then the saved meal they come from, and Meal (#419). */
 @Composable
 private fun ColumnScope.LogCarbs(panels: NowPanels) {
     val focus = remember { FocusRequester() }
@@ -529,7 +531,7 @@ private fun ColumnScope.LogCarbs(panels: NowPanels) {
         )
     }
     panels.meal.behind(panels.grams)?.let { OneLine(it.name, Under, Modifier.padding(top = 8.dp)) }
-    DescribeMeal(panels)
+    MealLine(panels)
 }
 
 /** While the pump is asked: a turning ring around the drop or the carbs, the amount, and the word. */
@@ -663,7 +665,7 @@ private fun Line(name: String, how: String?, amount: String, quiet: Boolean = fa
 private val Typed = HarmonicType.Body.copy(fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
 
 /** What stands under a line's name, or under its field. */
-private val Under = HarmonicType.Secondary.copy(fontSize = 14.sp)
+internal val Under = HarmonicType.Secondary.copy(fontSize = 14.sp)
 
 /** How much of its row an [AmountField] takes beside its button. */
 internal const val AMOUNT = 0.7f
@@ -731,7 +733,7 @@ private fun Number(unit: String?, field: @Composable () -> Unit, over: @Composab
 }
 
 /** A field's ground and its edge: [accent] while it has the keys, else thin and grey. */
-private fun Modifier.fieldEdge(focused: Boolean, accent: Color, corner: Dp) = RoundedCornerShape(corner).let {
+internal fun Modifier.fieldEdge(focused: Boolean, accent: Color, corner: Dp) = RoundedCornerShape(corner).let {
     background(HarmonicColors.Rail, it).border(if (focused) 2.dp else 1.dp, if (focused) accent else HarmonicColors.Handle, it)
 }
 
