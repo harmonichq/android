@@ -1,7 +1,6 @@
 package com.harmonichq.ui.now
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -39,11 +39,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -159,8 +164,8 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     Column(settled.watches.weight(1f)) {
         when (val s = entry.stage) {
             MealEntry.Stage.Table -> Table(panels, kind, settled)
-            is MealEntry.Stage.Fix -> entry.rows.find { it.id == s.id }?.let { RowPanel(entry, it, it.name, kind) }
-            is MealEntry.Stage.New -> RowPanel(entry, null, s.name, kind)
+            is MealEntry.Stage.Fix -> entry.rows.find { it.id == s.id }?.let { RowPanel(entry, it, it.name, kind, settled) }
+            is MealEntry.Stage.New -> RowPanel(entry, null, s.name, kind, settled)
         }
     }
 }
@@ -192,7 +197,6 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
 /** The box. It has the keys only once he taps it. */
 @Composable
 private fun AddFood(entry: MealEntry, kind: ButtonKind) {
-    val shape = RoundedCornerShape(16.dp)
     val focus = LocalFocusManager.current
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(entry.adding) { if (!entry.adding && focused) focus.clearFocus() }
@@ -205,7 +209,7 @@ private fun AddFood(entry: MealEntry, kind: ButtonKind) {
         modifier = Modifier.padding(top = 10.dp).fillMaxWidth().noAutofill().onFocusChanged { focused = it.isFocused; if (it.isFocused) entry.enterBox() }.semantics { contentDescription = ADD_FOOD },
         decorationBox = { inner ->
             Box(
-                Modifier.fillMaxWidth().background(HarmonicColors.Rail, shape).border(if (entry.adding) 2.dp else 1.dp, if (entry.adding) kind.container else HarmonicColors.Handle, shape)
+                Modifier.fillMaxWidth().fieldEdge(entry.adding, kind.container, 16.dp)
                     .heightIn(min = 56.dp, max = 118.dp).padding(horizontal = 14.dp, vertical = 4.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
@@ -252,9 +256,16 @@ private fun ColumnScope.Rows(entry: MealEntry) {
         Figures(entry.meal?.total?.all?.map(Int::toString) ?: List(MACROS.size) { "–" }, HarmonicType.Body)
     }
     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Meta)
-    LazyColumn(Modifier.weight(1f)) {
+    val list = rememberLazyListState()
+    LazyColumn(Modifier.weight(1f).fadesDown { list.canScrollForward }, list) {
         items(entry.rows, key = { it.id }) { FoodRow(it, entry.attempt == null) { entry.fix(it.id) } }
     }
+}
+
+/** The last of it fades out while there is [more] below. */
+private fun Modifier.fadesDown(more: () -> Boolean) = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+    drawContent()
+    if (more()) drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = size.height - 28.dp.toPx()), blendMode = BlendMode.DstIn)
 }
 
 @Composable
@@ -341,12 +352,12 @@ private fun RowScope.Figures(figures: List<String>, style: TextStyle) = figures.
  * all are empty, under why. One still working can only be removed.
  */
 @Composable
-private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: String, kind: ButtonKind) {
+private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: String, kind: ButtonKind, settled: Settled) {
     val buttons = Modifier.padding(top = 12.dp, bottom = 16.dp)
     if (row?.waiting == true) {
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { Working("Estimating", HarmonicType.Secondary, kind.container) }
         Spacer(Modifier.weight(1f))
-        HarmonicButton("Remove", onClick = entry::remove, kind = ButtonKind.Secondary, modifier = buttons.fillMaxWidth())
+        HarmonicButton("Remove", onClick = { if (settled()) entry.remove() }, kind = ButtonKind.Secondary, modifier = buttons.fillMaxWidth())
         return
     }
     row?.failure?.let { Failed(it.words) { entry.retry(row.id) } }
@@ -391,10 +402,11 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     val much = amount.toDoubleOrNull() ?: 0.0
     val measured = much > 0 || food.amount <= 0 && amount.isEmpty()
     Row(buttons, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (row != null) HarmonicButton("Remove", onClick = entry::remove, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
+        if (row != null) HarmonicButton("Remove", onClick = { if (settled()) entry.remove() }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
         HarmonicButton(
             "Done",
-            onClick = {
+            onClick = tapped@{
+                if (!settled()) return@tapped
                 val his = now().with(Macros(figures[0]!!, figures[1]!!, figures[2]!!, figures[3]!!)).named(name.trim())
                 entry.done(if (food.amount <= 0 && much > 0) his.copy(amount = much, portion = Ingredient.portion(much, his.unit)) else his)
             },

@@ -441,7 +441,7 @@ class MealTest {
         meal(eaten())
         pick("Milk Coffee")
         box().performClick()
-        assertTrue(shows("Enter figures") && shows("Turkey Sandwich") && !shows("Milk Coffee · "))
+        assertTrue(shows("Enter figures") && shows("Turkey Sandwich") && !has("Breakfast yesterday"))
         back()
         assertTrue(shows("Save, use 13 g"))
         back()
@@ -522,6 +522,7 @@ class MealTest {
     fun aSecondTapOnRemoveTakesNothingMore() {
         bowl()
         tap("White rice, cooked")
+        stand()
         val remove = rule.onNode(hasText("Remove") and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         rule.runOnIdle { remove(); remove() }
         assertTrue(shows("Save, use 17 g") && has("Grilled chicken thigh"))
@@ -534,7 +535,7 @@ class MealTest {
         type("Shake")
         tap("Enter figures")
         listOf("Calories", "Carbs", "Protein", "Fat").forEach { field(it).performTextReplacement("9") }
-        rule.waitForIdle()
+        stand()
         val done = rule.onNode(hasText("Done") and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         rule.runOnIdle { done(); done() }
         assertTrue(shows("Save, use 9 g"))
@@ -711,6 +712,45 @@ class MealTest {
         assertEquals("", carbs())
         tap("Meal")
         assertTrue(has("Meal not saved"))
+    }
+
+    /** Back from a meal that was not saved, while the diary is slow to say whether it has it. */
+    private fun looking() = bowl().also {
+        it.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        it.failure = null
+        it.hold = CompletableDeferred()
+        back()
+        assertTrue(shows("Looking in your diary"))
+    }
+
+    @Test
+    fun leavingWhileTheDiaryIsSlowDropsItsLateAnswer() {
+        val meals = looking()
+        back()
+        assertEquals("", carbs())
+        tap("Meal")
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        assertTrue("he is looking at it again", has("Meal not saved") && has("White rice"))
+    }
+
+    @Test
+    fun closingWhileTheDiaryIsSlowDoesNotLoseTheMeal() {
+        val meals = looking()
+        close()
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        tap("Bolus")
+        tap("Meal")
+        assertTrue(has("Meal not saved"))
+    }
+
+    @Test
+    fun aSecondTapInTheListAddsNothingMore() {
+        meal(eaten())
+        stand()
+        val add = rule.onNode(hasText("Milk Coffee", substring = true) and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnIdle { add(); add() }
+        assertTrue(shows("Save, use 13 g"))
     }
 
     @Test

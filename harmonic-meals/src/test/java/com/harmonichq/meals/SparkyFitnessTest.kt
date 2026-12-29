@@ -133,6 +133,10 @@ class SparkyFitnessTest {
         // The same dish at another time is another meal.
         answer = { 200 to """[{"name":"Oats","entry_time":"08:00:00"},{"name":"Oats","entry_time":null}]""" }
         assertFalse(sparky().has(meal, noon))
+        // A long name is cut, here after a space, which the server may not keep.
+        val long = meal.copy(name = "a".repeat(199) + " bowl")
+        answer = { 200 to """[{"name":"${"a".repeat(199)}","entry_time":"12:05:09"}]""" }
+        assertTrue(sparky().has(long, noon))
     }
 
     /** The diary's [entries], the names of the meals on each day, and the foods as they are now, by variant. */

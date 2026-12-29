@@ -268,7 +268,8 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
 
     /** He tapped [offered]: its foods are rows, with their own figures. */
     fun add(offered: Offered) {
-        if (attempt != null) return
+        // The list is gone after the first of two quick taps.
+        if (attempt != null || !adding && rows.isNotEmpty()) return
         val part = Part(offered.meal.name, offered.meal.ingredients.size)
         rows = rows + offered.meal.ingredients.map { Row(++lastId, offered.meal.words, it, from = offered.from, part = part) }
         leaveBox()

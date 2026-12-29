@@ -92,7 +92,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             addProperty("entry_date", DateTimeFormatter.ISO_LOCAL_DATE.format(time))
             addProperty("entry_time", CLOCK.format(time))
             addProperty("meal_type", mealtime.type)
-            addProperty("name", meal.name.take(MAX_NAME))
+            addProperty("name", kept(meal.name))
             if (meal.words.isNotEmpty()) addProperty("description", meal.words.take(MAX_DESCRIPTION))
             add("items", JsonArray().apply { meal.ingredients.forEach { add(item(if (it.known?.earlier == true && !unchanged(it)) it.copy(known = null) else it)) } })
         }
@@ -102,7 +102,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
     /** Whether the diary has [meal] as eaten at [at]. */
     fun has(meal: Meal, at: LocalDateTime): Boolean =
-        meals(at.toLocalDate()).any { it.text("name") == meal.name.take(MAX_NAME) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }
+        meals(at.toLocalDate()).any { it.text("name")?.trim() == kept(meal.name) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }
 
     /** Whether the food [i] is of still has its figures: SparkyFitness would log it with the food's own, not with those he approved. */
     private fun unchanged(i: Ingredient): Boolean {
@@ -242,7 +242,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             add("food", JsonObject().apply {
                 val size = if (i.unit == Ingredient.GRAMS) 100.0 else amount
                 fun perServing(name: String, eaten: Double) = addProperty(name, eaten * size / amount)
-                addProperty("name", i.name.take(MAX_NAME))
+                addProperty("name", kept(i.name))
                 addProperty("serving_size", size)
                 addProperty("serving_unit", i.unit)
                 perServing("calories", i.macros.calories.toDouble())
@@ -266,6 +266,10 @@ class SparkyFitness(private val address: String, private val key: String, privat
         const val DAYS = 30
         private const val ESTIMATE = "/api/foods/estimate-food-photo"
         private const val MAX_NAME = 200
+
+        /** [name] as it is saved, and looked for again: a cut can leave a space at its end, which a server may drop. */
+        private fun kept(name: String) = name.take(MAX_NAME).trim()
+
         private const val CONNECT_MS = 10_000
         private val CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")
 
