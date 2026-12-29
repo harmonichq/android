@@ -371,6 +371,16 @@ class PumpFirstTest {
         assertFalse(lock.isHeld)
     }
 
+    @Test fun `a new reading from the pump's history during the wait keeps the phone awake for its 10 s`() {
+        val lock = askedPump(reading(t0))
+        val new = reading(now)
+        Glucose.fromPump(context, listOf(new))
+        answer(new)
+        assertTrue(lock.isHeld)
+        pass(10 * sec + 1)
+        assertFalse(lock.isHeld)
+    }
+
     @Test fun `readings from the pump's history and other messages do not end the wait for the answer`() {
         val old = reading(t0)
         val lock = askedPump(old)

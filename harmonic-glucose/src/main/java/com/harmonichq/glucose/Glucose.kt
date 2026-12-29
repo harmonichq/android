@@ -211,8 +211,9 @@ object Glucose {
      * Keeps readings the pump sent, its current one or ones from its history. A new newest reading
      * moves the next ask to just after the one after it is due. Never throws: it runs inside the
      * pump's message handling and its history fetch. [isReply] marks the pump's reply to an ask for
-     * its current reading: with nothing new in it the phone may sleep at once, and with a new reading it
-     * stays awake for the rest of [PUMP_REPLY_WAKE_LOCK_MS], for what follows from that reading.
+     * its current reading: with nothing new in it the phone may sleep at once. A new reading during the
+     * wait, from the reply or the history, keeps it awake for the rest of [PUMP_REPLY_WAKE_LOCK_MS],
+     * for what follows from that reading.
      */
     fun fromPump(context: Context, readings: List<GlucoseReading>, isReply: Boolean = false) {
         val nothingNew = keep(context, readings, ReadingStore.Source.PUMP)
