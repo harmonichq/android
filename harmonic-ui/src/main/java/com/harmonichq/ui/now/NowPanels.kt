@@ -143,7 +143,7 @@ internal class NowPanels(
     var grams by mutableStateOf("")
 
     /** Describe meal (#410). */
-    val meal = MealEntry(meals, scope) { link.state.nowMs }
+    val meal = MealEntry(meals, scope, { link.state.zone }) { link.state.nowMs }
     /** Describe meal was opened from Log carbs, so its carbs go there and not to Bolus. */
     var mealIsLogged by mutableStateOf(false)
         private set

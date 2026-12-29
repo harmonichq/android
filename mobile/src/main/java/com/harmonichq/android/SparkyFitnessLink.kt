@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.secrets.SealedFile
 import com.harmonichq.ui.meals.MealAccount
@@ -109,6 +110,10 @@ class SparkyFitnessLink internal constructor(
     }
 
     override suspend fun estimate(words: String): Meal = asking { it.estimate(words) }
+
+    override suspend fun past(nowMs: Long, kept: List<PastMeal>) = asking { it.past(eaten(nowMs).toLocalDate(), kept) }
+
+    override suspend fun foods(words: String) = asking { it.foods(words) }
 
     override suspend fun save(meal: Meal, atMs: Long) = asking { it.add(meal, eaten(atMs)) }
 
