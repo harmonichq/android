@@ -16,7 +16,7 @@ sealed interface Said {
     /** [meals], one at least, which he has eaten before, as they were, or with [otherAmount] as much of them as he is still to say. */
     data class Eaten(override val words: String, val meals: List<PastMeal>, val otherAmount: Boolean) : Said
 
-    /** A meal he has eaten before that is not among those Claude was given. */
+    /** A meal he has eaten before that is not among those Claude was given, or not all of it. */
     data class NotFound(override val words: String) : Said
 
     /** Food to estimate. */
@@ -52,7 +52,9 @@ class Claude(private val key: String, private val address: String = "https://api
         val eaten = JsonArray()
         meals.groupBy { it.day to it.type }.values.forEach { together ->
             // One that is not all here stands for nothing: what is missing would not be seen.
-            eaten.add(numbered(together.takeIf { meals -> meals.none { it.partly } }.orEmpty()).apply {
+            val partly = together.any { it.partly }
+            eaten.add(numbered(if (partly) emptyList() else together).apply {
+                if (partly) addProperty("incomplete", true)
                 addProperty("day", day(together.first().day))
                 addProperty("mealtime", together.first().type)
                 add("meals", JsonArray().apply { together.forEach { add(numbered(listOf(it)).describe(it)) } })
@@ -73,7 +75,7 @@ class Claude(private val key: String, private val address: String = "https://api
                 addProperty("effort", "low")
                 add("format", JsonObject().apply { addProperty("type", "json_schema"); add("schema", SCHEMA) })
             })
-            // Another model answers when this one's safety check stops it.
+            // For some reasons that this model's safety check stops it, another model may answer.
             addProperty("fallbacks", "default")
         }
         val answer = call("POST", "/v1/messages", body).asJsonObject
@@ -85,7 +87,7 @@ class Claude(private val key: String, private val address: String = "https://api
 
     /**
      * Nothing of the [answer] is trusted. Its parts have to be separate stretches of his [words], in his order, with no more between them than
-     * joining words: a part that came twice would be eaten twice, and one left out would be missing. [numbers] has the meals each number sent stands for.
+     * joining words, and no meal in two of them: it would be eaten twice, and a part left out would be missing. [numbers] has the meals each number sent stands for.
      */
     private fun sorted(answer: JsonObject, words: String, numbers: List<List<PastMeal>>): Sorted {
         val typed = plain(words)
@@ -107,6 +109,9 @@ class Claude(private val key: String, private val address: String = "https://api
         }
         joined(typed.length)
         require(parts.any { it !is Said.Other })
+        // "Lunch yesterday, the sandwich and the apple" is one lunch.
+        val eaten = parts.filterIsInstance<Said.Eaten>().flatMap { it.meals }
+        require(eaten.distinct().size == eaten.size)
         return Sorted(parts, answer.text("mealtime")?.let { named -> Mealtime.entries.first { it.name.lowercase() == named } })
     }
 
@@ -135,7 +140,7 @@ class Claude(private val key: String, private val address: String = "https://api
         const val OTHER = "other"
         /** What may stand between two parts. */
         val JOINING = setOf("a", "also", "an", "and", "on", "plus", "the", "then", "with")
-        val NO_WORD = Regex("[^\\p{L}\\p{N}]+")
+        val NO_WORD = Regex("[\\s\\p{P}+]+")
         val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
         val INSTRUCTIONS = """
@@ -147,7 +152,7 @@ class Claude(private val key: String, private val address: String = "https://api
             Answer with "parts", which divide "typed": in its order, not overlapping, and with every word in one of them. Only commas and words such as "and" or "with" may stand between two parts.
             - "words": the part, copied from "typed" exactly, as one unbroken stretch.
             - "kind": "$PAST" when it points at something they had before and that is in the diary; "$NOT_FOUND" when it points at something that is not there, or you cannot tell which it is; "$FOOD" for any other food, with what they say of it, also one they have had before when they do not point back at it; "$OTHER" for words that name no food or meal, such as "dinner today was".
-            - "numbers": for "$PAST" what they mean, else empty. For a whole mealtime, as in "same as lunch yesterday", the number of that mealtime, and not of the meals in it. For one thing they had, as in "the soup from Monday", the number of that meal. When several fit, only the latest of them.
+            - "numbers": for "$PAST" what they mean, else empty. For a whole mealtime, as in "same as lunch yesterday", the number of that mealtime, and not of the meals in it, also when it is "incomplete". For one thing they had, as in "the soup from Monday", the number of that meal. When several fit, only the latest of them. The same meal is never in two parts: words that only list what was in it are of one part with it.
             - "other_amount": true when they are having more or less of it than it was, or only some of the foods of a meal, as in "half of yesterday's lunch"; else false.
 
             Answer with "mealtime": the meal of today they say this is for, or null when they do not say. The mealtime of a past meal is not it.
@@ -167,8 +172,8 @@ class Claude(private val key: String, private val address: String = "https://api
 
         fun day(day: LocalDate) = "${day.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)} $day"
 
-        /** Without the differences in spaces and capitals that a copy may have. */
-        fun plain(text: String) = text.trim().replace(Regex("\\s+"), " ").lowercase()
+        /** Without the differences in spaces, capitals and apostrophes that a copy may have. */
+        fun plain(text: String) = text.trim().replace('\u2019', '\'').replace(Regex("\\s+"), " ").lowercase()
 
         /** Every failure of [ask] in the two reasons he reads. */
         fun <T> reasoned(ask: () -> T): T = try {

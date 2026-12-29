@@ -97,11 +97,11 @@ With a Claude API key in Settings, Add sends his words to Claude first (`Claude.
 
 With no key, all words go to SparkyFitness, as before.
 
-**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. An added barcode or a tap in the list sends nothing.
+**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. An added barcode or a tap in the list sends nothing.
 
-**What the app checks.** The parts of the answer have to be separate stretches of his words, in his order. Between them only commas and joining words such as "and" may be left over, so nothing is counted twice and nothing he typed is dropped unseen. A past meal has to have numbers that were sent, or it is Not found. Any other fault is a failed answer, as is one that stopped early or was refused. A failed answer is a row that says "Can't reach Claude" or "Claude refused the key", with Try again. Nothing is asked twice unless he taps, and his words are not estimated instead. When the diary cannot be read, Claude is not asked and the row says why.
+**What the app checks.** The parts of the answer have to be separate stretches of his words, in his order. Between them only punctuation, "+" and joining words such as "and" may be left over, and no past meal may be in two of them. A past meal has to have numbers that were sent, or it is Not found. Any other fault is a failed answer, as is one that stopped early or was refused. A failed answer is a row that says "Can't reach Claude" or "Claude refused the key", with Try again. Nothing is asked twice unless he taps, and his words are not estimated instead. When the diary cannot be read, Claude is not asked and the row says why.
 
-**What the app cannot check** is whether Claude picked the right meal, or took a food for words that name none. Each row says which meal it is from, or its panel while it has no amount, and he approves the rows.
+**What the app cannot check** is what Claude took his words for: whether it picked the right meal, took words that point at one for new food, which is then estimated, or for words that name no food, which are left out. Nor can it check that Claude gave the number of a whole mealtime where he meant all of it. Each row says which meal it is from, or its panel while it has no amount, and he approves the rows.
 
 | Call | For | Costs |
 | --- | --- | --- |

@@ -112,15 +112,20 @@ class ClaudeTest {
             parts(*listOfNotNull(eggs, part("toast", "food").takeIf { "toast" in typed }).toTypedArray())
             assertEquals(typed, "two eggs", sort(typed).parts.first().words)
         }
-        for (typed in listOf("two eggs, soup", "twenty-two eggs", "1.2 two eggs", "no two eggs", "dinner was two eggs", "two eggs の")) {
+        for (typed in listOf("two eggs, soup", "twenty-two eggs", "1.2 two eggs", "no two eggs", "dinner was two eggs", "two eggs の", "two eggs and 🍌", "two eggs = lunch")) {
             parts(eggs)
             assertEquals(typed, MealFailure.CantReachClaude, failure { sort(typed) })
         }
         parts(eggs, eggs)
         assertEquals("words he typed twice are two parts", 2, sort("two eggs, two eggs").parts.size)
+        parts(part("mom's eggs", "food"))
+        assertEquals("the apostrophe a phone types", 1, sort("Mom’s eggs").parts.size)
         parts(part("dinner was", "other"), eggs)
         assertEquals(listOf(Said.Other("dinner was"), Said.Food("two eggs")), sort("dinner was two eggs").parts)
     }
+
+    /** The mealtimes Claude was last sent. */
+    private fun diary() = JsonParser.parseString(JsonParser.parseString(asked.last().body).asJsonObject.getAsJsonArray("messages")[0].asJsonObject["content"].asString).asJsonObject.getAsJsonArray("mealtimes")
 
     /** Lunch yesterday, logged food by food. */
     private fun lunch(partly: Boolean = false) = listOf("Apple", "Turkey sandwich").mapIndexed { i, name ->
@@ -138,9 +143,16 @@ class ClaudeTest {
         assertEquals(listOf(lunch[1]), meant(3))
         assertEquals("the next mealtime", listOf(PAST[1]), meant(4))
         assertEquals("each once", lunch, meant(1, 2, 3))
-        val sent = JsonParser.parseString(JsonParser.parseString(asked.last().body).asJsonObject.getAsJsonArray("messages")[0].asJsonObject["content"].asString).asJsonObject
-        val first = sent.getAsJsonArray("mealtimes")[0].asJsonObject
+        val first = diary()[0].asJsonObject
+        assertFalse(first.has("incomplete"))
         assertEquals(listOf(1, 2, 3), listOf(first["number"].asInt) + first.getAsJsonArray("meals").map { it.asJsonObject["number"].asInt })
+    }
+
+    @Test fun `a meal in two parts is a failed answer`() {
+        for ((first, second) in listOf(1 to 2, 2 to 1, 2 to 2)) {
+            parts(part("same as lunch yesterday", "past_meal", first), part("two eggs", "past_meal", second))
+            assertEquals("$first $second", MealFailure.CantReachClaude, failure { claude().sort(WORDS, lunch(), NOW) })
+        }
     }
 
     @Test fun `a mealtime with something left out is not found, and a meal in it is`() {
@@ -148,6 +160,7 @@ class ClaudeTest {
         for (there in listOf(lunch, lunch.take(1))) {
             parts(part("same as lunch yesterday", "past_meal", 1), part("two eggs", "food"))
             assertEquals(Said.NotFound("same as lunch yesterday"), claude().sort(WORDS, there, NOW).parts.first())
+            assertTrue("Claude is told", diary()[0].asJsonObject["incomplete"].asBoolean)
             parts(part("same as lunch yesterday", "past_meal", 2), part("two eggs", "food"))
             assertEquals(there.take(1), (claude().sort(WORDS, there, NOW).parts.first() as Said.Eaten).meals)
         }
