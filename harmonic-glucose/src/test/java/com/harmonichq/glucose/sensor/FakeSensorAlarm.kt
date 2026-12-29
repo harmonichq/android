@@ -15,7 +15,9 @@ internal class FakeSensorAlarm : SensorAlarm {
     /** When the alarm is set for, on the elapsed-time clock; null when none is. */
     var at: Long? = null
         private set
-    private var due: (() -> Unit)? = null
+    /** What the alarm calls; a test that keeps it can call it after the alarm is cancelled, as one already on its way does. */
+    var due: (() -> Unit)? = null
+        private set
     private val handler = Handler(Looper.getMainLooper())
     private val fires = Runnable { fire() }
 

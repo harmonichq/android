@@ -670,13 +670,14 @@ class SensorDirect internal constructor(
      * deadline, whichever is first. With no alarm to rely on, or for a short wait, the lock stays held.
      */
     private fun waitFor(fetch: Fetch, ms: Long) {
-        val opensAt = SystemClock.elapsedRealtime() + ms
-        if (ms < MIN_SLEEP_MS || !alarm.set(minOf(opensAt, fetch.deadlineAt), ::alarmFired)) {
+        val now = SystemClock.elapsedRealtime()
+        val sleep = minOf(ms, fetch.deadlineAt - now)
+        if (sleep < MIN_SLEEP_MS || !alarm.set(now + sleep, ::alarmFired)) {
             handler.postDelayed(windowOpens, ms)
             return
         }
         fetch.asleep = true
-        Timber.i("G7 fetch: the phone may sleep %d s until the next scan", ms / 1000)
+        Timber.i("G7 fetch: the phone may sleep for %d s", sleep / 1000)
         releaseWakeLock()
     }
 

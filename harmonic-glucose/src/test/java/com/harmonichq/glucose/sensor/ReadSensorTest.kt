@@ -848,6 +848,21 @@ class ReadSensorTest {
         assertEquals(listOf(c + 9 * sec), radio.scanStarts.drop(from))
     }
 
+    @Test fun `a deadline under 10 s away keeps the lock and sets no alarm`() {
+        val direct = direct()
+        // Windows close at c + 58 s, 5 min 58 s and 10 min 58 s; the search ends at 11 min.
+        val c = pairedWithWake(direct, 4 * min + 47 * sec)
+        direct.fetch()
+        idleFor(10 * min + 58 * sec)
+        assertFalse(radio.scanning)
+        assertNull(alarm.at)
+        assertTrue(wakeLock.isHeld)
+        idleFor(2 * sec)
+        assertEquals(c + 11 * min, uptime())
+        assertEquals(SensorState.NOT_FOUND, direct.state.value)
+        assertFalse(wakeLock.isHeld)
+    }
+
     /** [stop] during the wait cancels the alarm and leaves no lock. */
     private fun assertWaitEnds(stop: (SensorDirect) -> Unit) {
         val direct = direct()
@@ -882,8 +897,11 @@ class ReadSensorTest {
         pairedWithWake(direct, 2 * min)
         direct.fetch()
         idle()
-        direct.forgetSensor() // posted, so the alarm comes first and finds the fetch gone
-        alarm.fire()
+        val onItsWay = alarm.due!!
+        direct.forgetSensor()
+        idle()
+        onItsWay()
+        assertTrue(wakeLock.isHeld)
         idle()
         assertFalse(wakeLock.isHeld)
 

@@ -44,7 +44,7 @@ object Glucose {
     /** Asks the pump for its current reading; false when no pump is connected. Null when none is registered. */
     @Volatile private var pump: (() -> Boolean)? = null
 
-    /** The lock held while the pump's answer is awaited; made at the first ask. */
+    /** The lock held while the pump's answer is awaited; null before the first ask and once a new reading came. */
     @Volatile private var pumpHold: PowerManager.WakeLock? = null
 
     /** What the pump's last ask answered, or true once a pump reading is kept: false when no pump was connected. */
@@ -216,7 +216,8 @@ object Glucose {
      */
     fun fromPump(context: Context, readings: List<GlucoseReading>, isReply: Boolean = false) {
         val nothingNew = keep(context, readings, ReadingStore.Source.PUMP)
-        if (isReply && nothingNew) pumpHold?.release()
+        // With a new reading the hold is let go of, to run out by itself: a reply that repeats the reading cannot end it.
+        if (!nothingNew) pumpHold = null else if (isReply) pumpHold?.release()
     }
 
     /** Keeps readings the paired sensor sent, as [fromPump] keeps the pump's. */
@@ -584,7 +585,10 @@ object Glucose {
     /** A window stays open this long after an expected reading: the read's own scan tail (piece 4c). */
     private const val SENSOR_WINDOW_TAIL_MS = SensorDirect.SCAN_TAIL_MS
 
-    /** A fetch has ended by then: its wake lock, the 11-min search and 2 min for an open link (SensorDirect). */
+    /**
+     * A fetch has ended by then, the 11-min search and 2 min for an open link (SensorDirect), unless its
+     * alarm never came: the next call then starts a new one.
+     */
     private const val SENSOR_FETCH_MAX_MS = SensorDirect.FETCH_WAKE_LOCK_MS
 
     /** Rest after 0, 1, 2, and 3 or more misses: every fetch after a miss scans 11 min without a break. */

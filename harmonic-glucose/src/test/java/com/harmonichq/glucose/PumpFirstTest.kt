@@ -334,12 +334,12 @@ class PumpFirstTest {
     /** Asks the pump with [held] kept: the lock that waits for its answer. */
     private fun askedPump(vararg held: GlucoseReading): PowerManager.WakeLock {
         usePump()
-        val lock = ShadowPowerManager.getLatestWakeLock()
-        assertEquals("harmonic:glucose-pump", shadowOf(lock).tag)
         if (held.isNotEmpty()) {
             Glucose.fromPump(context, held.toList())
             fire()
         }
+        val lock = ShadowPowerManager.getLatestWakeLock()
+        assertEquals("harmonic:glucose-pump", shadowOf(lock).tag)
         assertTrue(lock.isHeld == connected)
         return lock
     }
@@ -361,7 +361,9 @@ class PumpFirstTest {
 
     @Test fun `an answer with a new reading keeps the phone awake for its 10 s`() {
         val lock = askedPump(reading(t0))
-        answer(reading(now))
+        val new = reading(now)
+        answer(new)
+        answer(new) // the pump's handling asks more than once, and the reply repeats the reading
         assertTrue(lock.isHeld)
         pass(10 * sec)
         assertTrue(lock.isHeld) // Robolectric's lock is held through its last millisecond
