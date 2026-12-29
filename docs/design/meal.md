@@ -28,8 +28,8 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
    - **new food,** which SparkyFitness estimates. Nothing else is estimated.
    What cannot be found or worked out is a row that says so.
 3. **While he types** one or two words, his recipes, meals and saved foods that have them stand under Matches, and Add is not the filled button.
-4. **A recipe, tapped,** asks how much of it, with none chosen and Add dark until he has. One with servings asks how many servings. **A scanned product** that states its serving asks how many of those.
-5. **The meal:** "Type anything else" opens an empty box. Edit opens the box on that sentence, and Add then replaces the foods it gave. After a second sentence each stands on its own line with its own Edit. (design) A tap on a food opens its panel; on a share, How much.
+4. **A recipe, tapped,** asks how much of it, with none chosen and Add dark until he has. One with servings asks how many servings. **A scanned product** asks how many of what its label counts, with the carbs of one, such as "How many slices?" for a serving of 2 slices. With no such count it asks how many servings, and says how many g or ml one is. Other takes 1/6, 1 1/2 or 0.75, so its keyboard has a space, and shows the amount as read. More than the whole recipe leaves Add dark.
+5. **The meal:** "Type anything else" opens an empty box. Edit opens the box on that sentence, and Add then replaces the foods it gave. After a second sentence each stands on its own line with its own Edit. (design) Whatever he adds while editing replaces them. A tap on a food opens its panel. A tap on a share opens How much, which then changes that row and has Remove.
 6. **Save** is the approval. The meal is in SparkyFitness before its carbs go anywhere.
 7. **Bolus or Log carbs** opens with the carbs in and the meal's name under them. Next and Deliver, or Log, are taps of their own.
 
@@ -40,7 +40,7 @@ From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back wit
 - **Not found** offers Estimate, his own numbers with Done, or Remove. It is estimated only by that tap. (`mp8`)
 - **Left out:** one line under the foods, by name. (`mp3`)
 - **Many foods:** they scroll, with the last one cut so that it shows; the total and Save stay. 25 at most. (`mp13`)
-- **Left before Save:** first on Meal for 2 hours as "Not finished", with "Started 12:20" and Clear. A tap goes back to it. A new sentence starts another meal, and the one he left is gone. (`mp15`) (design)
+- **Left before Save:** first on Meal for 2 hours as "Not finished", with "Started 12:20" and Clear. A tap goes back to it. Anything he adds from the opening page starts another meal, and the one he left is gone. (`mp15`) (design)
 - **Saved, carbs not used:** first on Meal for 2 hours, only while it is known that no bolus or carbs have been recorded since. (`mp16`)
 - **The lists could not be read:** why, in amber, and Try again, in their place. The box stays.
 - **Nothing eaten or cooked yet:** the box alone.
@@ -83,3 +83,4 @@ Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of f
 - 2026-12-29 (#419) Connor, shown the lighter set: "yeah right weight but drop the carb counts." The lists he picks from have no carbs; the meal itself keeps them. He then asked "and what if we have many meals cooked this week, or whatever, and iced latte isn't a lunch category item". Cooked this week shows the two newest recipes of the last 7 days and "5 more" opens the rest. "Lunch again" has at most three meals, only ones logged as lunch, and follows the meal picked at the top. A latte is found by typing it, or stands under the meal it is logged as. (design)
 - 2026-12-29 (#419) A design reviewer scored the first 17 pictures: flow 6, hierarchy 8, type 7, alignment 8, controls 5, wording 7. Fixed after it, and not scored again: a sentence that adds to a past meal keeps every food of that meal; adding more opens an empty box; a scan asks how many, with none chosen; numbers he types himself get Done; Add is plain while there are matches; an unfinished meal has Clear; a long list shows it goes on. The states above that `mp1` to `mp21` do not draw keep their shipped words and behavior. (design)
 - 2026-12-29 (#419) Connor, shown the full set `mp1` to `mp21` and what the review had found: "Locked". The page above describes it. Lines marked (design) are the design's own, for him to overrule.
+- 2026-12-29 (#419) A review of the build orders found ways to a wrong carb figure that the page left open. The page now settles them, and no other screen changes: what a scan counts, what Other takes, that a share tapped again is changed and not added twice, and that Edit replaces whatever way he adds. `mp4` and `mp12` do not show Remove, and `mp20` has no space key. (design)
