@@ -33,7 +33,7 @@ object LockedNow {
 
     /** [onBoard] is the pump's that it is shown with: 0.42 U of basal held back is in it. */
     private fun now(line: List<Int>, last: Int, trend: Trend, lowest: Int, carbsOnBoard: Int, onBoard: Double): NowState {
-        val ahead = (1..24).map { j -> (if (j <= 10) last + (lowest - last) * sin(PI * j / 20) else lowest + 20 * ((j - 10) / 14.0).pow(1.5)).roundToInt() }
+        val ahead = (1..24).map { j -> if (j <= 10) last + (lowest - last) * sin(PI * j / 20) else lowest + 20 * ((j - 10) / 14.0).pow(1.5) }
         return inRange().copy(
             readings = readings(line, last, trend),
             boluses = listOf(delivered(135, 2_100), delivered(40, 3_150)),

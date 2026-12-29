@@ -13,6 +13,7 @@ Pictures: `mockups/now/lock-a.png` (quiet, forecast on and off, Carbs needed in 
 - Now, trouble: No reading, Pump not connected, Forecast paused · `lock-c.png` · locked 2026-12-22
 - Now, On board as bolus and basal · `ob1-c.png`, `ob1-c-hard.png` · locked 2026-12-28
 - Now, On board closed, and its motion · `lock_quiet`, `onBoard_opening` in the app's own pictures · locked 2026-12-29 (#409)
+- Now, the forecast's line and the pointer at Lowest · `forecast_3h_lowestBetweenDots` in the app's own pictures · locked 2026-12-29 (#421)
 - Now, a suggested bolus over a pre-bolus, and their swap · `ps1.png`, `ps1-swapped.png` · locked 2026-12-28
 
 ## Why
@@ -150,4 +151,7 @@ Behavior, not layout.
 - 2026-12-29 The design's own calls, not Connor's (#409), for him to overrule from the pictures: Now opens with it closed, and it stays as he left it across tabs; a bolus going out changes nothing about it; with the two not known it takes no tap; the whole block is the button, with no chevron; the screen reader's words; the room it keeps while closed, so that the chart stays.
 - 2026-12-29 Connor, relayed by the coordinator, shown the first motion's frames, where the total had faded into bolus before basal came (#409): "no top should transition while bottom slides/fades in." Then: "top should not go empty at all". The roll in place of a fade is the design's own way to do it.
 - 2026-12-29 Connor, relayed by the coordinator, after trying the tap on the phone as built (#409): "it's already built i'm just saying I'm satisfied with it". Then, of this and Describe meal: "yes ffs they're locked." That locks the closed state and the motion. None of the design's own calls above has been overruled.
+- 2026-12-29 Connor, on his phone with the lowest point beside the reading (#421): "the forecast lines be looking mad silly dog", then "the issue is the little dotted segments point in weird ways and are curved kinda silly." The line was drawn from whole mg/dL, so a gentle slope was small stairs. It is now drawn from the forecast's exact values; every figure in words is rounded as before.
+- 2026-12-29 The design's own calls, not Connor's (#421), for him to overrule from the pictures: the line pointing at Lowest keeps its slant and stops 2.5 dp short of a dot; it meets the words where the chart's edge moves them, and where they reach well back under the place, as at 6h with large text, it is a short upright mark over them; the first dash starts at the 30-minute dot. The two blue dots, the pump's 15 and 30 minutes, stay however close they are to the reading. Pictures: `forecast_*` in `harmonic-ui/src/test/snapshots/roborazzi/ForecastOnNowPictureTests`.
+- 2026-12-29 Connor, shown a cropped before and after of `forecast_3h_lowestBetweenDots` (#421): "yep looks good lock and build please". That locks the forecast's line and the slanted pointer at Lowest.
 - 2026-12-29 (#419) Connor, on a third button: "Add Meal to Now", and "move meal next to bolus, log carbs goes on the right. otherwise good." Bolus, Meal, Log carbs, only while SparkyFitness is set up and the two shipped buttons read Bolus and Log carbs with nothing over them. [meal.md](meal.md) has it.

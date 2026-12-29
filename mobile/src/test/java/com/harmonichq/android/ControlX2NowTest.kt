@@ -546,7 +546,7 @@ class ControlX2NowTest {
         assertEquals(
             ForecastNow.Answer(
                 ranMs = clockMs, readingMs = clockMs - 60_000, suggested = 30, lowest = 164, lowestInMinutes = 120, stillNeeded = 90, bolusInsulinActing = 70,
-                bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, line = List(23) { 230 - it } + 164, checked = true,
+                bloodSugar = 188, target = 100, correctionFactor = 40, carbsOnBoard = 12, line = List(23) { 230.4 - it } + 163.6, checked = true,
             ),
             shown,
         )
