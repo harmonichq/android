@@ -11,6 +11,7 @@ import com.harmonichq.g7.FakeG7.Served
 import com.harmonichq.g7.G7Keys
 import com.harmonichq.g7.G7SensorState
 import com.harmonichq.g7.keks.util.Log
+import com.harmonichq.glucose.sensor.FakeSensorAlarm
 import com.harmonichq.glucose.sensor.FakeSensorRadio
 import com.harmonichq.glucose.sensor.FakeSensorRadio.Sensor
 import com.harmonichq.glucose.sensor.PairResult
@@ -24,6 +25,7 @@ import com.harmonichq.glucose.share.ShareFeed
 import com.harmonichq.glucose.share.ShareServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -33,6 +35,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowPowerManager
 import timber.log.Timber
 import java.io.File
 import java.time.Duration
@@ -118,7 +121,7 @@ class SensorFallbackTest {
 
     /** A SensorDirect as the app builds one, over the test's sensor store: a new one is a restart. */
     private fun newDirect(keys: G7Keys? = this.keys) =
-        SensorDirect(keys, sensorStore(), radio, wakeLock, { Glucose.fromSensor(context, it) }, { Glucose.feed(context).since(it) }, ::now)
+        SensorDirect(keys, sensorStore(), radio, wakeLock, FakeSensorAlarm(), { Glucose.fromSensor(context, it) }, { Glucose.feed(context).since(it) }, ::now)
 
     /** Points Glucose at [store], a Share feed on the fake server and [direct], forgetting the rest, as after a restart. */
     private fun useStore(store: ReadingStore) {
@@ -238,6 +241,26 @@ class SensorFallbackTest {
     private fun keptAfterT() = Glucose.feed(context).since(T + 1).map { it.timeMs }
 
     // The pump on time, and late
+
+    @Test fun askingTheSensor_keepsThePhoneAwake_untilItsThreadHasStartedTheRead() {
+        pair()
+        connectedAt = { false }
+        usePump()
+        fun started() = lines.any { it.second.startsWith("G7 fetch:") }
+        // The sensor's work waits on the looper, which stands still from the ask on: its thread has not run yet.
+        while (calls().isEmpty()) {
+            assertTrue(now() < at(15))
+            looper.idleFor(Duration.ofMillis(maxOf(0L, nextAlarmAt()!! - SystemClock.elapsedRealtime())))
+            Glucose.pollNow(context)
+        }
+        val lock = ShadowPowerManager.getLatestWakeLock()
+        assertFalse(started())
+        assertFalse(wakeLock.isHeld)
+        assertTrue("nothing keeps the phone awake for the read", lock.isHeld)
+        looper.idle()
+        assertTrue(started())
+        assertFalse(lock.isHeld)
+    }
 
     @Test fun pumpOnTime_neverAsksTheSensor() {
         pair()

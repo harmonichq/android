@@ -35,6 +35,8 @@ import org.json.JSONObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowAlarmManager
+import org.robolectric.shadows.ShadowSystemClock
 import timber.log.Timber
 import java.io.File
 import java.time.Duration
@@ -58,12 +60,13 @@ class ReadSensorTest {
     private val wakeLock = context.getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:g7-test")
     private val radio = FakeSensorRadio()
+    private val alarm = FakeSensorAlarm()
     private val sec = 1_000L
     private val min = 60_000L
     private val hour = 60 * min
 
     /** The phone's clock: a made-up date, moving with the looper's. */
-    private fun now() = BASE + SystemClock.uptimeMillis()
+    private fun now() = BASE + SystemClock.elapsedRealtime()
 
     private val code = "8395"
     private val otherCode = "6172"
@@ -91,14 +94,14 @@ class ReadSensorTest {
     }
 
     private fun direct(keys: G7Keys? = this.keys, readingsSince: (Long) -> List<GlucoseReading> = feed::since) =
-        SensorDirect(keys, store(), radio, wakeLock, { Glucose.fromSensor(context, it) }, readingsSince, ::now)
+        SensorDirect(keys, store(), radio, wakeLock, alarm, { Glucose.fromSensor(context, it) }, readingsSince, ::now)
 
     private fun store() = SensorStore(file) { key }
     private fun stored() = store().load()
 
     private fun idle() = looper.idle()
     private fun idleFor(ms: Long) = looper.idleFor(Duration.ofMillis(ms))
-    private fun uptime() = SystemClock.uptimeMillis()
+    private fun uptime() = SystemClock.elapsedRealtime()
 
     /**
      * Pairs sensor a and waits for the end; the sensor then goes away. [reading] null: the sensor
@@ -604,7 +607,6 @@ class ReadSensorTest {
         idleFor(2 * min + 45 * sec - 1)
         assertFalse(radio.scanning)
         assertEquals(from, radio.scanStarts.size)
-        assertTrue(wakeLock.isHeld)
         idleFor(1)
         assertTrue(radio.scanning)
         idleFor(min - 1)
@@ -718,6 +720,248 @@ class ReadSensorTest {
         assertEquals(from, radio.scanStarts.size)
         idleFor(1)
         assertEquals(listOf(c + 3 * min + 45 * sec), radio.scanStarts.drop(from))
+    }
+
+    // The phone sleeps while a fetch waits
+
+    @Test fun `the lock is held only while a window is open`() {
+        val direct = direct()
+        pairedWithWake(direct, 2 * min)
+        direct.fetch()
+        idle()
+        assertFalse(wakeLock.isHeld)
+        idleFor(2 * min + 45 * sec - 1)
+        assertFalse(wakeLock.isHeld)
+        idleFor(1)
+        assertTrue(radio.scanning)
+        assertTrue(wakeLock.isHeld)
+        idleFor(min - 1)
+        assertTrue(wakeLock.isHeld)
+        idleFor(1)
+        assertFalse(wakeLock.isHeld)
+        idleFor(4 * min)
+        assertTrue(radio.scanning)
+        assertTrue(wakeLock.isHeld)
+        idleFor(min)
+        assertFalse(wakeLock.isHeld)
+        assertEquals(SensorState.PAIRED, direct.state.value)
+    }
+
+    @Test fun `the lock is held from the window until the link has ended`() {
+        val direct = direct()
+        pairedWithWake(direct, 2 * min)
+        direct.fetch()
+        idleFor(2 * min + 50 * sec)
+        radio.advertise(nearby())
+        assertEquals(listOf(a), radio.openLinks)
+        assertTrue(wakeLock.isHeld)
+        idleFor(min)
+        assertTrue(radio.openLinks.isEmpty())
+        assertEquals(187, feed.latest()?.mgdl)
+        assertFalse(wakeLock.isHeld)
+    }
+
+    /** The phone sleeps until its alarm, which then fires: the looper's clock stands still meanwhile. */
+    private fun sleepToAlarm() {
+        assertFalse("asleep with the lock held", wakeLock.isHeld)
+        ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(alarm.at!! - SystemClock.elapsedRealtime()))
+        alarm.fire()
+        assertTrue("awake without the lock", wakeLock.isHeld)
+        idle()
+    }
+
+    @Test fun `asleep through each wait, the scans and the end come at the same times`() {
+        alarm.byHand = true
+        val direct = direct()
+        val c = pairedWithWake(direct, 2 * min)
+        val from = radio.scanStarts.size
+        direct.fetch()
+        idle()
+        sleepToAlarm()
+        idleFor(min)
+        sleepToAlarm()
+        idleFor(min)
+        assertEquals(c + 11 * min, alarm.at)
+        sleepToAlarm()
+        assertEquals(listOf(c + 2 * min + 45 * sec, c + 7 * min + 45 * sec), radio.scanStarts.drop(from))
+        assertEquals(listOf(c + 3 * min + 45 * sec, c + 8 * min + 45 * sec), radio.scanStops.drop(from))
+        assertEquals(SensorState.NOT_FOUND, direct.state.value)
+        assertFalse(wakeLock.isHeld)
+        assertNull(alarm.at)
+    }
+
+    @Test fun `a deadline that falls in a window ends the search on time after a sleep`() {
+        alarm.byHand = true
+        val direct = direct()
+        val c = pairedWithWake(direct, 4 * min) // windows from c + 45 s, 5 min 45 s and 10 min 45 s
+        direct.fetch()
+        idle()
+        repeat(3) {
+            sleepToAlarm()
+            if (it < 2) idleFor(min)
+        }
+        idleFor(15 * sec)
+        assertEquals(c + 11 * min, radio.scanStops.last())
+        assertEquals(SensorState.NOT_FOUND, direct.state.value)
+        assertFalse(wakeLock.isHeld)
+    }
+
+    @Test fun `an alarm that comes late, inside the window, scans for the rest of it`() {
+        alarm.byHand = true
+        val direct = direct()
+        val c = pairedWithWake(direct, 2 * min)
+        val from = radio.scanStarts.size
+        direct.fetch()
+        idle()
+        ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(3 * min))
+        alarm.fire()
+        idleFor(45 * sec)
+        assertEquals(listOf(c + 3 * min), radio.scanStarts.drop(from))
+        assertEquals(listOf(c + 3 * min + 45 * sec), radio.scanStops.drop(from))
+    }
+
+    @Test fun `with no alarm allowed the lock is held through the wait and the scans are the same`() {
+        alarm.allowed = false
+        val direct = direct()
+        val c = pairedWithWake(direct, 2 * min)
+        val from = radio.scanStarts.size
+        direct.fetch()
+        idleFor(2 * min + 45 * sec - 1)
+        assertTrue(wakeLock.isHeld)
+        idleFor(min + 1)
+        assertTrue(wakeLock.isHeld)
+        idleFor(11 * min - (3 * min + 45 * sec))
+        assertEquals(listOf(c + 2 * min + 45 * sec, c + 7 * min + 45 * sec), radio.scanStarts.drop(from))
+        assertEquals(SensorState.NOT_FOUND, direct.state.value)
+        assertFalse(wakeLock.isHeld)
+    }
+
+    @Test fun `a wait under 10 s keeps the lock and sets no alarm`() {
+        val direct = direct()
+        val c = pairedWithWake(direct, 4 * min + 36 * sec)
+        val from = radio.scanStarts.size
+        direct.fetch()
+        idle()
+        assertTrue(wakeLock.isHeld)
+        assertNull(alarm.at)
+        idleFor(9 * sec)
+        assertEquals(listOf(c + 9 * sec), radio.scanStarts.drop(from))
+    }
+
+    @Test fun `a deadline under 10 s away keeps the lock and sets no alarm`() {
+        val direct = direct()
+        // Windows close at c + 58 s, 5 min 58 s and 10 min 58 s; the search ends at 11 min.
+        val c = pairedWithWake(direct, 4 * min + 47 * sec)
+        direct.fetch()
+        idleFor(10 * min + 58 * sec)
+        assertFalse(radio.scanning)
+        assertNull(alarm.at)
+        assertTrue(wakeLock.isHeld)
+        idleFor(2 * sec)
+        assertEquals(c + 11 * min, uptime())
+        assertEquals(SensorState.NOT_FOUND, direct.state.value)
+        assertFalse(wakeLock.isHeld)
+    }
+
+    /** [stop] during the wait cancels the alarm and leaves no lock. */
+    private fun assertWaitEnds(stop: (SensorDirect) -> Unit) {
+        val direct = direct()
+        pairedWithWake(direct, 2 * min)
+        direct.fetch()
+        idle()
+        assertNotNull(alarm.at)
+        stop(direct)
+        idle()
+        assertNull(alarm.at)
+        assertFalse(wakeLock.isHeld)
+    }
+
+    @Test fun `Bluetooth off during the wait cancels the alarm`() = assertWaitEnds { radio.setAdapter(false) }
+
+    @Test fun `Forget sensor during the wait cancels the alarm`() = assertWaitEnds { it.forgetSensor() }
+
+    @Test fun `a pairing during the wait cancels the alarm and holds its own lock`() {
+        val direct = direct()
+        pairedWithWake(direct, 2 * min)
+        direct.fetch()
+        idle()
+        direct.pair(otherCode)
+        idle()
+        assertNull(alarm.at)
+        assertTrue(wakeLock.isHeld)
+    }
+
+    @Test fun `an alarm already on its way when the fetch ends leaves no lock, and leaves a pairing's`() {
+        alarm.byHand = true
+        val direct = direct()
+        pairedWithWake(direct, 2 * min)
+        direct.fetch()
+        idle()
+        val onItsWay = alarm.due!!
+        direct.forgetSensor()
+        idle()
+        onItsWay()
+        assertTrue(wakeLock.isHeld)
+        idle()
+        assertFalse(wakeLock.isHeld)
+
+        pairedWithWake(direct, 2 * min)
+        direct.fetch()
+        idle()
+        direct.pair(otherCode)
+        alarm.fire()
+        idle()
+        assertEquals(PairingStage.LOOKING, direct.pairing.value?.stage)
+        assertTrue(wakeLock.isHeld)
+    }
+
+    @Test fun `after an alarm that never came, the next fetch past the deadline starts a new search`() {
+        alarm.byHand = true
+        val direct = direct()
+        pairedWithWake(direct, 2 * min)
+        direct.fetch()
+        idle()
+        ShadowSystemClock.simulateDeepSleep(Duration.ofMillis(13 * min))
+        val from = radio.scanStarts.size
+        val c = uptime()
+        direct.fetch()
+        idle()
+        assertEquals(listOf(c), radio.scanStarts.drop(from))
+        assertTrue(wakeLock.isHeld)
+        assertEquals(SensorState.PAIRED, direct.state.value)
+    }
+
+    @Test fun `the app's own alarm wakes the phone at the window, and is not set when Android could hold it back`() {
+        val manager = shadowOf(context.getSystemService(AlarmManager::class.java))
+        val power = shadowOf(context.getSystemService(PowerManager::class.java))
+        val real = ExactSensorAlarm(context)
+        val at = SystemClock.elapsedRealtime() + min
+        var fired = 0
+
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        power.setIgnoringBatteryOptimizations(context.packageName, false)
+        assertFalse(real.set(at) { fired++ })
+        ShadowAlarmManager.setCanScheduleExactAlarms(false)
+        power.setIgnoringBatteryOptimizations(context.packageName, true)
+        assertFalse(real.set(at) { fired++ })
+        assertNull(manager.peekNextScheduledAlarm())
+
+        ShadowAlarmManager.setCanScheduleExactAlarms(true)
+        assertTrue(real.set(at) { fired++ })
+        val alarm = manager.peekNextScheduledAlarm()!!
+        assertEquals(at, alarm.triggerAtMs)
+        assertEquals(AlarmManager.ELAPSED_REALTIME_WAKEUP, alarm.type)
+        alarm.operation!!.send()
+        idle()
+        assertEquals(1, fired)
+
+        assertTrue(real.set(at) { fired++ })
+        val late = manager.peekNextScheduledAlarm()!!.operation!!
+        real.cancel()
+        assertNull(manager.peekNextScheduledAlarm())
+        late.send()
+        idle()
+        assertEquals(1, fired)
     }
 
     // One scan and one link

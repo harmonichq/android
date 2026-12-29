@@ -77,7 +77,7 @@ The account id is kept, so later sign-ins need only request 2.
 - The screens read the username the feed keeps in memory, so showing it never decrypts the stored sign-in.
 
 ## Staying alive with the screen off
-- A wake-up alarm (`setExactAndAllowWhileIdle`) runs each ask. A wake lock is held while it runs, long enough for every request in the ask to time out (about three minutes). After asking the pump, one is held at most 10 seconds for its answer.
+- A wake-up alarm (`setExactAndAllowWhileIdle`) runs each ask. A wake lock is held while it runs, long enough for every request in the ask to time out (about three minutes). After asking the pump, one is held at most 10 seconds for its answer, and released at once when the answer has nothing new, unless a new reading came from the pump during the wait. Asking the paired sensor holds one until the read has started and holds its own.
 - The alarm asks the pump first, while `CommService` has registered it. It keeps running when Share is signed out.
 - Starting the feed again (the service restarting) keeps the ask already planned rather than moving it.
 - A foreground service keeps the process alive. Apps with a running foreground service have network access in Doze. Confirmed: [power details](https://developer.android.com/topic/performance/power/power-details).
@@ -85,8 +85,8 @@ The account id is kept, so later sign-ins need only request 2.
   - Limit: when ControlX2's service is off, or the phone is set as a client of the watch, nothing keeps the feed running.
 - In the test app, a small service of its own (type `specialUse`) does the same. It starts again after a restart. Guess: a sideloaded app may use `specialUse` without review.
 - Exact alarms need "Alarms & reminders" permission. Android 14 leaves it off for a new install unless the app's battery setting is Unrestricted. Confirmed: [Android 14 exact alarms](https://developer.android.com/about/versions/14/changes/schedule-exact-alarms). The test screen shows it, with a button to the page that allows it. Without it, Android may delay asks by many minutes.
-- **Limit:** in deep Doze (phone still, screen off for a while), Android fires these alarms at most about once every nine minutes, whatever the app does. Confirmed: [Doze](https://developer.android.com/training/monitoring-device-state/doze-standby).
-  - So while the phone lies untouched, a reading can reach the phone up to about ten minutes after its time.
+- **Limit:** in deep Doze (phone still, screen off for a while), Android fires these alarms at most about once every nine minutes. Confirmed: [Doze](https://developer.android.com/training/monitoring-device-state/doze-standby). An app the user has exempted from battery optimization has no such limit. Confirmed in Android's source, [AlarmManagerService](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/apex/jobscheduler/service/java/com/android/server/alarm/AlarmManagerService.java) (`isUidPowerSaveUserExempt`); Connor's phone exempts Harmonic (seen 2026-12-29).
+  - So without the exemption, while the phone lies untouched, a reading can reach the phone up to about ten minutes after its time.
   - None is lost: the next ask fetches it with its own time. The test screen counts these as "fetched late".
 - Samsung: apps in "Sleeping apps" have their alarms and foreground services restricted. Apps in "Deep sleeping apps" do not run at all until opened. Confirmed: [Samsung app management](https://developer.samsung.com/mobile/app-management.html).
   - Settings > Battery > Background usage limits > Never sleeping apps exempts an app. dontkillmyapp reports Samsung putting apps back on the sleeping lists after updates. Confirmed that the site says so: [dontkillmyapp](https://dontkillmyapp.com/samsung).
