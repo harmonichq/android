@@ -426,7 +426,7 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     // Of a past meal in another amount: how much it was then, for him to go by.
     if (product != null && row.from.isNotEmpty()) Text("${food.portion} · ${row.from}", style = HarmonicType.Secondary)
     // Amount says it when it is one.
-    if (food.portion.isNotBlank() && food.portion != Ingredient.portion(food.amount, food.unit)) Text(food.portion, style = HarmonicType.Secondary)
+    if (food.portion.isNotBlank() && food.portion != Ingredient.portion(food.amount, food.unit, food.weighs)) Text(food.portion, style = HarmonicType.Secondary)
     var name by remember { mutableStateOf(called) }
     val had = remember { if (food.amount > 0 && (product == null || product.serving != null)) Ingredient.number(food.amount) else "" }
     var amount by remember { mutableStateOf(had) }
