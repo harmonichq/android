@@ -502,9 +502,10 @@ internal class MealEntry(
             placed = true
             sorted.parts.flatMap { said ->
                 when (said) {
-                    is Said.Eaten -> eaten(offered(said.meal, day), said.otherAmount)
+                    is Said.Eaten -> said.meals.flatMap { eaten(offered(it, day), said.otherAmount) }
                     is Said.NotFound -> listOf(Row(++lastId, said.words, failure = MealFailure.NotFound))
                     is Said.Food -> if (said === foods.first()) listOf(Row(++lastId, estimated)) else emptyList()
+                    is Said.Other -> emptyList()
                 }
             }.map { it.copy(mealtime = sorted.mealtime) }
         }
@@ -574,8 +575,8 @@ internal class MealEntry(
                 // Other figures, for an amount, than it came with are his own.
                 val had = r.food ?: r.product?.basis
                 val his = had == null || (if (had.amount > 0) had.scaled(food.amount) else had).macros != food.macros
-                // Words that pointed at another meal are not this one's.
-                if (r.id != s.id) r else r.copy(words = if (r.failure == MealFailure.NotFound) "" else r.words, food = food, failure = null, asked = null, from = if (his) "" else r.from, part = r.part?.takeIf { food.name == r.name })
+                // Words that point at another meal, or may, are not this one's: they would find it for that meal tomorrow.
+                if (r.id != s.id) r else r.copy(words = if (r.failure == MealFailure.NotFound || r.asked != null) "" else r.words, food = food, failure = null, asked = null, from = if (his) "" else r.from, part = r.part?.takeIf { food.name == r.name })
             }
             Stage.Table -> return
         }

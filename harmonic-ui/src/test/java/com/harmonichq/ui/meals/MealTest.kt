@@ -672,7 +672,7 @@ class MealTest {
         meal = FakeMeals.FEAST
     }
 
-    private val same: (PastMeal) -> Said = { Said.Eaten("same as lunch yesterday", it, otherAmount = false) }
+    private val same: (PastMeal) -> Said = { Said.Eaten("same as lunch yesterday", listOf(it), otherAmount = false) }
     private val eggs: (PastMeal) -> Said = { Said.Food("two eggs") }
 
     @Test
@@ -696,6 +696,19 @@ class MealTest {
     }
 
     @Test
+    fun aLunchLoggedFoodByFoodIsAllOfIt() {
+        claude = FakeClaude().apply { parts = { given -> listOf(Said.Other("dinner today was"), Said.Eaten("the same as lunch yesterday", given.filter { it.type == "lunch" }, otherAmount = false)) } }
+        val apple = PastMeal("p3", FakeMeals.COOKIE, today.minusDays(1), "lunch", LocalTime.of(12, 45))
+        val meals = lunches().apply { past = listOf(apple) + past }
+        meal(meals)
+        add("dinner today was the same as lunch yesterday")
+        assertEquals(2, rule.onAllNodes(hasText("Lunch yesterday", substring = true)).fetchSemanticsNodes().size)
+        tap("Save, use ${sandwich.total.carbs + FakeMeals.COOKIE.total.carbs} g")
+        assertEquals(FakeMeals.COOKIE.ingredients + sandwich.ingredients, meals.saved.single().first.ingredients)
+        assertTrue("words that name no food are not estimated", meals.asked.isEmpty())
+    }
+
+    @Test
     fun allThereIsToEstimateIsOneEstimate() {
         said({ Said.Food("toast") }, same, { Said.Food("jam") })
         val meals = lunches()
@@ -713,6 +726,15 @@ class MealTest {
         meal(meals)
         add("two eggs on toast")
         assertEquals(listOf("two eggs on toast"), meals.asked)
+    }
+
+    @Test
+    fun wordsThatNameNoFoodAreNotEstimated() {
+        claude = FakeClaude().apply { parts = { listOf(Said.Other("dinner today was"), Said.Food("two eggs")) } }
+        val meals = lunches()
+        meal(meals)
+        add("dinner today was two eggs")
+        assertEquals(listOf("two eggs"), meals.asked)
     }
 
     @Test
@@ -735,7 +757,7 @@ class MealTest {
 
     @Test
     fun aPastMealInAnotherAmountHasNoFiguresUntilHeGivesOne() {
-        said({ Said.Eaten("half of yesterday's lunch", it, otherAmount = true) })
+        said({ Said.Eaten("half of yesterday's lunch", listOf(it), otherAmount = true) })
         val meals = lunches()
         meal(meals)
         add("half of yesterday's lunch")
@@ -863,7 +885,7 @@ class MealTest {
         rule.onNodeWithContentDescription("Name").performTextReplacement("Leftovers")
         tap("Done")
         tap("Save, use 5 g")
-        assertEquals("the words stay with the meal, as its description", "Leftovers" to "same as lunch yesterday", meals.saved.single().first.run { name to words })
+        assertEquals("tomorrow the words would point at this meal", "Leftovers" to "", meals.saved.single().first.run { name to words })
     }
 
     @Test

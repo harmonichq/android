@@ -129,8 +129,11 @@ data class Meal(val name: String, val ingredients: List<Ingredient>, val words: 
     val total: Macros get() = ingredients.fold(Macros.ZERO) { sum, i -> sum + i.macros }
 }
 
-/** [meal] as his diary has it on [day], at [time] if it says. [type] is its meal there, such as "lunch", and [id] SparkyFitness's own. */
-data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String, val time: LocalTime? = null)
+/**
+ * [meal] as his diary has it on [day], at [time] if it says. [type] is its meal there, such as "lunch", and [id] SparkyFitness's own.
+ * [partly]: he had more that day at that mealtime, which is not offered since a figure or a name of it is missing.
+ */
+data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String, val time: LocalTime? = null, val partly: Boolean = false)
 
 /** The meals of a day in his diary: [type] is SparkyFitness's name for one, and its own name here the one he reads. */
 enum class Mealtime(val type: String) {

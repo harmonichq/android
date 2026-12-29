@@ -216,6 +216,17 @@ class SparkyFitnessTest {
         assertEquals(emptyList<PastMeal>(), sparky().past(today).meals)
     }
 
+    @Test fun `a meal says when he had more at that mealtime than is offered`() {
+        val fruit = listOf(entry("a1", "2026-03-13", "08:00:00", "Banana", 100.0, 27.0), entry("a2", "2026-03-13", "08:10:00", "Honey", 5.0, 80.0).replace(""""carbs":80.0""", """"carbs":null"""), entry("a3", "2026-03-13", "12:10:00", "Apple", 100.0, 14.0, type = "lunch"))
+        fun partly() = sparky().past(today).meals.associate { it.meal.name to it.partly }
+        diary(fruit)
+        assertEquals("a food with no carbs", mapOf("Apple" to false, "Banana" to true), partly())
+        diary(fruit.take(1) + latte)
+        assertEquals("a meal with no name", mapOf("Banana" to true), partly())
+        diary(fruit.take(1) + latte, latteName)
+        assertEquals(mapOf("Banana" to false, "Milk Coffee" to false), partly())
+    }
+
     @Test fun `a day that cannot be read keeps the meals of the others, and is the only one asked for again`() {
         diary(latte + entry("e3", "2026-03-12", "08:05:00", "Rice", 100.0, 28.0, meal = "m2"), latteName)
         val works = answer

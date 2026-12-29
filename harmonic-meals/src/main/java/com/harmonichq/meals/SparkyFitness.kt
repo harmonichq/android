@@ -52,7 +52,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
         val entries = parsed { call("GET", "/api/food-entries/range/$from/$today", null, timeoutMs).asJsonArray.map { it.asJsonObject } }
         val named = kept.associate { it.id to it.meal }.toMutableMap()
         // Only those with every figure, so that a day is never asked for a meal that is not offered.
-        val eaten = entries.groupBy { it.text("food_entry_meal_id") ?: it.text("id").orEmpty() }.filterValues { foods -> foods.all { eaten(it) != null } }
+        val logged = entries.groupBy { it.text("food_entry_meal_id") ?: it.text("id").orEmpty() }
+        val eaten = logged.filterValues { foods -> foods.all { eaten(it) != null } }
         val unnamed = eaten.values.map { it.first() }.filter { it.text("food_entry_meal_id").let { id -> id != null && id !in named } }.mapNotNull { it.day() }.distinct()
         val failure = try {
             // His words are the description, or the notes when they are long.
@@ -69,7 +70,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
             else named[id]?.takeIf { it.name.isNotBlank() }?.copy(ingredients = ingredients) ?: return@mapNotNull null
             PastMeal(id, meal, day, first.text("meal_type").orEmpty(), first.time())
         }.sortedWith(compareByDescending<PastMeal> { it.day }.thenByDescending { it.time ?: LocalTime.MIN })
-        return Past(meals, failure)
+        val gone = (logged - meals.map { it.id }.toSet()).values.flatten().map { it.day() to it.text("meal_type").orEmpty() }.toSet()
+        return Past(meals.map { it.copy(partly = it.day to it.type in gone) }, failure)
     }
 
     /** His foods with all of [words] in their name, each as one serving of it. SparkyFitness sends as many as he has set there. */

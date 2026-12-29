@@ -247,7 +247,7 @@ class MealPictureTests {
     /** Meal at dinner time, with Claude, which finds yesterday's lunch in what he types. */
     private fun evening(otherAmount: Boolean = false) {
         claude!!.mealtime = Mealtime.Dinner
-        claude!!.parts = { past -> listOf(Said.Eaten("lunch yesterday", past.first { it.type == "lunch" }, otherAmount)) }
+        claude!!.parts = { past -> listOf(Said.Eaten("lunch yesterday", listOf(past.first { it.type == "lunch" }), otherAmount)) }
         meal()
     }
 
