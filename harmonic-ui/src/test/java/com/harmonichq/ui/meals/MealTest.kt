@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -525,6 +526,46 @@ class MealTest {
         field("Amount").performTextReplacement("4")
         field("Amount").performTextReplacement("40")
         assertEquals("152" to "30", typedIn("Calories") to typedIn("Carbs"))
+    }
+
+    @Test
+    fun aFigureTypedBeforeTheAmountGoesWithTheNextOne() {
+        // 80 over a marked 40, and 80 once he has been elsewhere: each is another amount.
+        val ways = listOf(listOf("80"), listOf(null, "4", "", "8", "80"), listOf(null, "408", "40", "4", "80"))
+        meal(eaten())
+        pick("Milk Coffee")
+        for (way in ways) {
+            scan(FakeMeals.OATS_CODE)
+            pick("Rolled oats")
+            field("Carbs").performTextReplacement("30")
+            field("Amount").requestFocus()
+            // A slip of a key on the way to 40 is none.
+            for (amount in listOf("5", "", "4", "45", "4", "40")) field("Amount").performTextReplacement(amount)
+            assertEquals("$way", listOf("152", "30", "5", "3"), listOf("Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+            for (amount in way) if (amount == null) { field("Fat").requestFocus(); field("Amount").requestFocus() } else field("Amount").performTextReplacement(amount)
+            assertEquals("$way", listOf("304", "60", "10", "6"), listOf("Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+            tap("Done")
+            assertTrue("$way", shows("80 g") && shows("Save, use 73 g"))
+            pick("Rolled oats")
+            tap("Remove")
+        }
+    }
+
+    @Test
+    fun aSecondTapOnTryAgainDoesNotOpenTheScanner() {
+        val meals = FakeMeals()
+        meal(meals)
+        meals.failure = MealFailure.CantReach
+        scan(FakeMeals.BAR_CODE)
+        pick("Barcode ")
+        meals.failure = null
+        tap("Try again")
+        scanner.next = Scan.Code(FakeMeals.OATS_CODE)
+        rule.onNodeWithContentDescription("Barcode").performClick()
+        rule.waitForIdle()
+        assertTrue(shows("Oat crunch bar") && !shows("Rolled oats"))
+        scan(FakeMeals.OATS_CODE)
+        assertTrue(shows("Rolled oats"))
     }
 
     @Test

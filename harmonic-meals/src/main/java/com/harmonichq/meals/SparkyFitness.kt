@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import java.net.URI
 import java.net.URLEncoder
 import java.time.LocalDate
@@ -193,10 +194,12 @@ class SparkyFitness(private val address: String, private val key: String, privat
     /**
      * A food SparkyFitness found by its barcode in [source]. It has 0 for a figure it did not find, so one from outside counts only
      * when there is more to go by: [raw], the product as Open Food Facts has it, or for carbs from anywhere else that they are not 0.
+     * A saved food can hold such a 0 too, unless he or his family made it by hand.
      */
     private fun product(food: JsonObject, source: String, raw: JsonObject?): Product {
         val variant = food.child("default_variant") ?: JsonObject()
-        val his = source == "local"
+        val saved = source == "local"
+        val byHand = saved && food.get("is_custom") == JsonPrimitive(true) && food.text("provider_type").isNullOrBlank()
         val off = source == "openfoodfacts"
         val size = variant.amount("serving_size")?.takeIf { it > 0 }
         val serving = if (off) raw?.amount("serving_quantity")?.takeIf { it > 0 } else size
@@ -205,7 +208,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         val carbs = variant.amount("carbs")
         val figures = listOf(
             variant.amount("calories").takeIf { !off || listed("energy-kcal", "energy-kj", "energy") },
-            carbs.takeIf { if (off) listed("carbohydrates") else his || carbs != 0.0 },
+            carbs.takeIf { if (off) listed("carbohydrates") else byHand || carbs != 0.0 },
             variant.amount("protein").takeIf { !off || listed("proteins") },
             variant.amount("fat").takeIf { !off || listed("fat") },
         )
@@ -222,8 +225,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
             serving = counted?.amount ?: serving,
             // Figures for an amount nobody knows are none.
             figures = if (size == null) figures.map { null } else figures,
-            others = OTHERS.mapNotNull { (_, theirs) -> variant.amount(theirs)?.takeIf { his || it > 0 }?.let { theirs to it } }.toMap(),
-            known = if (his) known(food.text("id"), variant.text("id")) else null,
+            others = OTHERS.mapNotNull { (_, theirs) -> variant.amount(theirs)?.takeIf { saved || it > 0 }?.let { theirs to it } }.toMap(),
+            known = if (saved) known(food.text("id"), variant.text("id")) else null,
             weighs = counted?.let { Measure(per, metric) },
         )
     }
