@@ -1,6 +1,6 @@
 # Describe a meal — design lock
-Status: built 2026-12-29 without a lock, as Connor asked (below)
-Embodiment: shipped (revise): new panels inside Bolus and Log carbs, a new page in Settings
+Status: locked 2026-12-29, as shipped in pull request #413. Connor had it on his phone and said he was satisfied; the coordinator read that as the lock (Amendments)
+Embodiment: shipped: panels inside Bolus and Log carbs, a new page in Settings
 Stack: Harmonic's Compose components, `harmonic-ui`
 Frames: 360x780
 Canvas: `mockups/now/ml*.png`, drawn by `mockups/meals.py`; every food and figure is made up
@@ -55,3 +55,6 @@ The drawings changed after these scores and were not scored again.
 
 - **Fixed:** a button that used the carbs without saving is gone; ingredients have an arrow; the portion stands on the ingredient's own panel; the ingredients scroll under a fixed total; wider names; the carbs column is the heavy one; "Meal not saved" with its reason; figures level with the name's first line; only "Unsure" is amber; Describe meal stays after a meal is saved, and the meal's name goes when he types over its carbs; Log carbs drawn in its own color.
 - **Left:** a field for the amount that rescales the four figures (he can correct the figures, or describe it again); an Undo for Remove (Estimate on the same words does not bring it back; new words do); naming the diary on the Save button (he set the server up himself).
+
+## Amendments
+- 2026-12-29 (#410) Connor, with the build on his phone, relayed by the coordinator: "I'm satisfied with it and the estimate meal stuff". The coordinator took it as the lock. He had said before the build that he would not have to approve or lock anything.
