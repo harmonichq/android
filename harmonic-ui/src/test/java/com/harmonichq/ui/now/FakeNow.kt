@@ -274,13 +274,13 @@ fun needingCarbs() = noBolus().copy(
 )
 
 /** Two made-up hours of a forecast after the reading at [from], drifting slowly to [to] as real ones do. */
-fun curve(from: Int, to: Int) = (1..24).map { it / 24.0 }.map { (from + (to - from) * it * it * (3 - 2 * it)).roundToInt() }
+fun curve(from: Int, to: Int) = (1..24).map { it / 24.0 }.map { from + (to - from) * it * it * (3 - 2 * it) }
 
 /** Two made-up hours with one gentle bend: from [from] down to [lowest] at step [at], then on to [to]. */
 fun bend(from: Int, lowest: Int, at: Int, to: Int) = (1..24).map {
     val (end, far) = if (it < at) from to (at - it) / at.toDouble() else to to (it - at) / (24.0 - at)
-    (lowest + (end - lowest) * far * far).roundToInt()
+    lowest + (end - lowest) * far * far
 }
 
 /** Two made-up hours that go on rising from [from], slower and slower, to [to]. */
-fun rise(from: Int, to: Int) = (1..24).map { 1 - it / 24.0 }.map { (from + (to - from) * (1 - it * it.pow(0.6))).roundToInt() }
+fun rise(from: Int, to: Int) = (1..24).map { 1 - it / 24.0 }.map { from + (to - from) * (1 - it * it.pow(0.6)) }

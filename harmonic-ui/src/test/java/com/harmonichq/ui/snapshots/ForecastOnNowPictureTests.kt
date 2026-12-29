@@ -94,6 +94,15 @@ class ForecastOnNowPictureTests {
     @Test fun forecast_3h_lowestByPumpsDot() = picture(inRange().copy(readings = day(128, Trend.FLAT), forecast = noBolus().copy(bloodSugar = 128, lowest = 124, lowestInMinutes = 35, line = bend(128, 124, at = 7, 129)), forecastOnChart = true))
     /** Low and rising: the label keeps clear of the times too. */
     @Test fun forecast_3h_lowestFirst_low() = picture(inRange().copy(readings = day(58), forecast = noBolus().copy(bloodSugar = 58, lowest = 60, lowestInMinutes = 5, line = rise(58, 84)), forecastOnChart = true))
+    // Lowest beside the reading and the two blue dots, and a gentle slope (#421).
+    private val betweenDots = inRange().copy(readings = day(122, Trend.FLAT), forecast = noBolus().copy(bloodSugar = 122, lowest = 118, lowestInMinutes = 25, line = bend(122, 118, at = 5, 127)), forecastOnChart = true)
+    @Test fun forecast_3h_lowestBetweenDots() = picture(betweenDots)
+    @Test fun forecast_6h_lowestBetweenDots() = picture(betweenDots) { rule.onNodeWithText("6h").performClick() }
+    @Test @Config(fontScale = 1.3f) fun forecast_3h_lowestBetweenDots_large() = picture(betweenDots)
+    /** The words stop at the chart's edge, and the line still meets them. */
+    @Test @Config(fontScale = 1.3f) fun forecast_6h_lowestByPumpsDot_large() = picture(betweenDots.copy(forecast = noBolus().copy(bloodSugar = 122, lowest = 118, lowestInMinutes = 35, line = bend(122, 118, at = 7, 127)))) { rule.onNodeWithText("6h").performClick() }
+    @Test fun forecast_3h_lowestOnPumpsDot() = picture(inRange().copy(readings = day(128, Trend.FLAT), forecast = noBolus().copy(bloodSugar = 128, lowest = 124, lowestInMinutes = 30, line = bend(128, 124, at = 6, 131)), forecastOnChart = true))
+    @Test fun forecast_3h_flat() = picture(inRange().copy(readings = day(120, Trend.FLAT), forecast = noBolus().copy(bloodSugar = 120, lowest = 120, lowestInMinutes = 5, line = bend(120, 120, at = 12, 120)), forecastOnChart = true))
     /** On, with no answer. */
     @Test fun forecast_noAnswer() = picture(inRange().copy(forecast = failed, forecastOnChart = true))
     @Test fun forecast_suggested() = picture(dose.copy(suggestion = suggested(), forecastOnChart = true))

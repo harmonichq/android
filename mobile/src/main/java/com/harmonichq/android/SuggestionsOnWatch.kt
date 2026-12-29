@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 internal class SuggestionsOnWatch(private val app: Context, private val carbLog: (LoggedCarbs) -> Unit) : WatchAdvice {
     override val forecast get() = HarmonicSuggestions.forecastNow(app)?.let { f ->
         val lowest = f.lowest ?: return@let null
-        val line = f.line ?: return@let null
+        val line = f.line?.map { it.roundToInt() } ?: return@let null
         WatchForecast(f.readingMs, line, lowest, f.readingMs + (f.lowestInMinutes ?: 0) * 60_000L)
     }
 

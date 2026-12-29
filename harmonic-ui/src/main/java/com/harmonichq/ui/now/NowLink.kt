@@ -243,7 +243,8 @@ sealed interface ForecastNow {
      * It used [bloodSugar] and [target], mg/dL, and [correctionFactor], mg/dL per unit. [carbsOnBoard]
      * is in grams. [maxOnBoardReached] is insulin on board at or over Max on board, [bolusJustGiven]
      * the wait after a bolus. [mutedUntil] is when his notifications come back, while what it asks for is muted (#377).
-     * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs].
+     * [line] is the forecast, mg/dL, 24 values 5 minutes apart, the first 5 minutes after [readingMs]. It is not rounded: a gentle slope in whole
+     * numbers is stairs (#421).
      * [checked] is that the reading could be used and carbs were worked out from it: without it, no bolus and no carbs
      * do not mean that none are needed. [missedBasal] is the part of [stillNeeded] that is basal missed while the pump was stopped, hundredths; null with none (#378).
      * [exercise] is that Control-IQ's Exercise held a bolus back (#376).
@@ -265,7 +266,7 @@ sealed interface ForecastNow {
         val maxOnBoardReached: Boolean = false,
         val bolusJustGiven: Boolean = false,
         val mutedUntil: LocalTime? = null,
-        val line: List<Int>? = null,
+        val line: List<Double>? = null,
         val checked: Boolean = false,
         val missedBasal: Int? = null,
         val exercise: Boolean = false,
