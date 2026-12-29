@@ -32,6 +32,8 @@ object HarmonicIcons {
     val Close = line("M6 6l12 12M18 6L6 18")
     /** Bolus: a filled drop. */
     val Drop = line("M12 2.7l5.7 5.7a8 8 0 1 1-11.3 0z", filled = true)
+    /** Meal: a fork and a knife. */
+    val Meal = line("M3 2v7c0 1.1 0.9 2 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6c0 1.1 0.9 2 2 2h3zm0 0v7", width = 2f)
     /** Log carbs. */
     val Carbs = line(
         "M10 7v10.9M14 6.1V17M16 7V3a1 1 0 0 1 1.707-.707 2.5 2.5 0 0 0 2.152.717 1 1 0 0 1 1.131 1.131 2.5 2.5 0 0 0 .717 2.152A1 1 0 0 1 21 8h-4M16.536 7.465a5 5 0 0 0-7.072 0l-2 2a5 5 0 0 0 0 7.07 5 5 0 0 0 7.072 0l2-2a5 5 0 0 0 0-7.07M8 17v4a1 1 0 0 1-1.707.707 2.5 2.5 0 0 0-2.152-.717 1 1 0 0 1-1.131-1.131 2.5 2.5 0 0 0-.717-2.152A1 1 0 0 1 3 16h4"

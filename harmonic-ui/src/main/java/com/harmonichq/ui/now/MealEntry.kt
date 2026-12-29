@@ -30,12 +30,22 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Meal (#419), opened from Bolus and Log carbs: the foods he puts together, each something he has eaten before, words SparkyFitness
+ * Meal (#419), opened from Now, Bolus and Log carbs: the foods he puts together, each something he has eaten before, words SparkyFitness
  * estimates or his own figures, and his approval of all of them. The order is fixed: no food gives carbs to anyone; [save] saves the
- * meal in SparkyFitness, and only once it is saved are its carbs handed on, to the panel's Carbs. It has no way to the pump.
+ * meal in SparkyFitness, and only once it is saved are its carbs handed on, to Bolus or Log carbs. It has no way to the pump.
+ *
+ * A saved meal's carbs are his to use for [KEPT_MS], and only while [recordedSince] says that no bolus or carbs were recorded since; it is asked each
+ * time they are about to be shown or used. Deliver and Log take them away before anything is sent ([hold]).
  */
 @Stable
-internal class MealEntry(private val link: MealLink, private val scope: CoroutineScope, private val zone: () -> ZoneId, private val nowMs: () -> Long) {
+internal class MealEntry(
+    private val link: MealLink,
+    private val scope: CoroutineScope,
+    private val zone: () -> ZoneId,
+    private val nowMs: () -> Long,
+    private val connected: () -> Boolean,
+    private val recordedSince: suspend (Long) -> Boolean?,
+) {
     /** What it shows: the meal, one row's figures, or an empty row for figures of his own. */
     sealed interface Stage {
         data object Table : Stage
@@ -57,16 +67,24 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
 
     /**
      * The save of [meal] as his [mealtime], eaten at [at], approved with [carbs] in Carbs. Its figures stay as they were, and it stays at hand until
-     * SparkyFitness has said whether it has it. Once it has [failed] nobody knows. [saved]: it has, and the carbs were not put in Carbs, and never are.
+     * SparkyFitness has said whether it has it. Once it has [failed] nobody knows.
      * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through.
      */
-    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val carbs: String, val failed: MealFailure? = null, val saved: Boolean = false, val left: Boolean = false)
+    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val carbs: String, val failed: MealFailure? = null, val left: Boolean = false)
+
+    /** A meal SparkyFitness has, which he approved at [at]. */
+    class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long) {
+        val grams get() = meal.total.carbs
+    }
 
     /** What SparkyFitness is asked about [attempt]. */
     enum class Asking { Saving, Looking }
 
-    /** The saved meals whose carbs, [grams] in all, were put in Carbs. */
-    data class Used(val name: String, val grams: Int)
+    /** The saved [meals] whose carbs, [grams] in all, were put in Carbs. */
+    class Used(val meals: List<Saved>) {
+        val name = meals.joinToString(", ") { it.meal.name }
+        val grams = meals.sumOf { it.grams }
+    }
 
     /** A meal he can add with no estimate; [under] says when he ate it, or how much of the food it is, and [from] the same on its rows. */
     data class Offered(val meal: Meal, val under: String, val from: String)
@@ -98,6 +116,25 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     /** When Meal was opened: the list goes by it, so that it does not move while he reads it. */
     private var openedMs by mutableLongStateOf(0L)
     private var used by mutableStateOf<Used?>(null)
+
+    /** The saved meal on show. */
+    var saved by mutableStateOf<Saved?>(null)
+        private set
+    /** He has seen [saved]: opened again, Meal is for the next one. */
+    private var said = false
+    /** The saved meals after which no Deliver or Log was tapped, and those of them after which nothing was recorded, as last asked. */
+    private var unused by mutableStateOf<List<Saved>>(emptyList())
+    private var free by mutableStateOf<List<Saved>>(emptyList())
+    /** It is being asked what was recorded since. */
+    private var checking by mutableStateOf(false)
+    /** Counts what makes an answer still to come worthless: a later question, and a Deliver or Log. */
+    private var checks = 0
+
+    /** When he added the first food of the rows. */
+    private var startedMs = 0L
+    /** When the rows were started, of a meal he left and is back at; null for any other. */
+    var reopened by mutableStateOf<Long?>(null)
+        private set
 
     /** The estimates of this meal: those asked for and not yet answered, and those paid for, by their words. */
     private class Estimates(val asked: MutableSet<String> = mutableSetOf(), val paid: MutableMap<String, Meal> = mutableMapOf())
@@ -143,6 +180,17 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     /** What Carbs would hold after [meal], or null when that is more than it takes. */
     fun total(carbs: String): Int? = meal?.let { it.total.carbs + (behind(carbs)?.grams ?: 0) }?.takeIf { it <= MAX_GRAMS }
 
+    /** Whether the carbs of [meal] can be used: known not to be dosed or logged, and less than 2 hours old. One already in Carbs is never [free]. */
+    fun offers(meal: Saved) = meal in free && recent(meal.at) && connected()
+
+    /** Whether they may be, once it is known what was recorded since. */
+    fun mayOffer(meal: Saved) = checking && meal in unused && recent(meal.at) && connected()
+
+    /** The saved meals whose carbs he did not use, for the head of the list: only while no other meal is begun. */
+    val waiting: List<Saved> get() = if (rows.isEmpty() && words.isBlank()) unused.filter(::offers) else emptyList()
+
+    private fun recent(ms: Long) = nowMs() - ms < KEPT_MS
+
     /** Whether [save] has something to do with [carbs] in Carbs. One he [Attempt.left] puts nothing there. */
     fun saves(carbs: String) = attempt?.left == true || total(carbs) != null && rows.size <= SparkyFitness.MAX_FOODS
 
@@ -165,18 +213,24 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         eaten + others
     }
 
-    /** The panel opens afresh, with no meal, but for one whose save was tried: that one is seen through first. */
+    /** The panel opens afresh, with nothing of a meal in Carbs. One whose save was tried is seen through first, and one he left is still there. */
     fun clear() {
         used = null
         if (asking == Asking.Looking) stopLooking()
-        val a = attempt
-        if (a != null) attempt = a.copy(left = true) else reset()
+        if (said) saved = null
+        stage = Stage.Table
+        leaveBox()
+        attempt = attempt?.copy(left = true)
+        reopened = startedMs.takeIf { attempt == null && rows.isNotEmpty() }
     }
 
     /** Meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
     fun open(carbs: String) {
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
+        if (reopened?.let(::recent) == false) reset()
+        if (saved != null) said = true
         openedMs = nowMs()
+        check()
         // A food may have changed since the last search.
         foods = emptyList()
         read()
@@ -191,15 +245,93 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         }
     }
 
-    /** Done on a meal that is saved: the next one starts. */
+    /** A saved meal in the list, tapped: what its carbs are for. */
+    fun show(meal: Saved) {
+        saved = meal
+        said = true
+        check()
+    }
+
+    /** Done on a meal that is saved. */
     fun seen() {
-        if (attempt?.saved == true) reset()
+        saved = null
+    }
+
+    /**
+     * He tapped Bolus, Log carbs or Use on [saved], with [carbs] in Carbs: once it is known that nothing was recorded since, [use] gets what Carbs is to hold.
+     * Not when he has left it by then, which [here] tells.
+     */
+    fun use(carbs: String, here: () -> Boolean, use: (Int) -> Unit) {
+        val meal = saved ?: return
+        if (checking) return
+        check {
+            val total = total(meal, carbs)
+            if (here() && saved === meal && offers(meal) && total != null) {
+                saved = null
+                fill(meal, carbs, use)
+            }
+        }
+    }
+
+    /** What Carbs would hold after a saved [meal], or null when that is more than it takes. */
+    fun total(meal: Saved, carbs: String): Int? = (meal.grams + (behind(carbs)?.grams ?: 0)).takeIf { it <= MAX_GRAMS }
+
+    private fun fill(meal: Saved, carbs: String, use: (Int) -> Unit) {
+        val all = Used(behind(carbs)?.meals.orEmpty() + meal)
+        used = all
+        use(all.grams)
+    }
+
+    /**
+     * Asks what was recorded since the saved meals whose carbs he did not use, then runs [then]. Nothing since one is nothing since a later one either,
+     * and one after which something was is over for good. A Deliver, a Log or a later question meanwhile makes the answer worthless.
+     */
+    private fun check(then: () -> Unit = {}) {
+        val n = ++checks
+        free = emptyList()
+        unused = unused.filter { recent(it.at) }
+        val asked = unused.filter { it !in used?.meals.orEmpty() }.sortedBy { it.at }
+        checking = asked.isNotEmpty()
+        if (!checking) return then()
+        scope.launch {
+            var over = 0
+            var since: Boolean? = true
+            while (since == true && over < asked.size) {
+                since = recordedSince(asked[over].at)
+                if (since == true) over++
+            }
+            if (n == checks) {
+                unused = unused - asked.take(over).toSet()
+                free = if (since == false) asked.drop(over) else emptyList()
+                checking = false
+            }
+            then()
+        }
+    }
+
+    /** Deliver or Log was tapped: no saved meal's carbs are offered any more. Gives them, for [release] should nothing have been recorded. */
+    fun hold(): List<Saved> {
+        checks++
+        checking = false
+        free = emptyList()
+        return unused.also { unused = emptyList() }
+    }
+
+    /** The pump did not get the bolus, or the carbs were not logged: [held] can be offered again. */
+    fun release(held: List<Saved>) {
+        unused = held + unused
+    }
+
+    /** Clear, on a meal he left. */
+    fun startOver() {
+        if (attempt == null) reset()
     }
 
     /** Forgets the meal at hand; the one [used] stays. */
     private fun reset() {
         stage = Stage.Table
         rows = emptyList()
+        reopened = null
         called = ""
         picked = null
         attempt = null
@@ -233,9 +365,17 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     fun add() {
         val typed = words.trim()
         if (!adding || typed.isEmpty()) return
-        rows = rows + Row(++lastId, typed)
+        put(listOf(Row(++lastId, typed)))
         leaveBox()
         estimate(typed)
+    }
+
+    private fun put(more: List<Row>) {
+        if (rows.isEmpty()) {
+            startedMs = nowMs()
+            reopened = null
+        }
+        rows = rows + more
     }
 
     /** The same words again, for a row that got no answer. */
@@ -271,7 +411,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         // The list is gone after the first of two quick taps.
         if (attempt != null || !adding && rows.isNotEmpty()) return
         val part = Part(offered.meal.name, offered.meal.ingredients.size)
-        rows = rows + offered.meal.ingredients.map { Row(++lastId, offered.meal.words, it, from = offered.from, part = part) }
+        put(offered.meal.ingredients.map { Row(++lastId, offered.meal.words, it, from = offered.from, part = part) })
         leaveBox()
     }
 
@@ -289,7 +429,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     /** Done on a row's panel, or on an empty one, with [food] as he left it. A second tap finds the panel gone and does nothing. */
     fun done(food: Ingredient) {
         when (val s = stage) {
-            is Stage.New -> rows = rows + Row(++lastId, food = food)
+            is Stage.New -> put(listOf(Row(++lastId, food = food)))
             is Stage.Fix -> rows = rows.map { r ->
                 // Other figures, for an amount, than it came with are his own.
                 val his = r.food == null || (if (r.food.amount > 0) r.food.scaled(food.amount) else r.food).macros != food.macros
@@ -309,24 +449,42 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
 
     /**
      * He approved the figures: the meal is saved in SparkyFitness, and once it is, [use] gets what Carbs, now [carbs], is to hold.
-     * Not when he has left the meal by then, which [here] tells, or opened the panel afresh. A try again looks in the diary first.
+     * With no [use], when he has left the meal by then, which [here] tells, or opened the panel afresh, it is [saved] on show instead.
+     * A try again looks in the diary first.
      */
-    fun save(carbs: String, here: () -> Boolean, use: (Int) -> Unit) {
+    fun save(carbs: String, here: () -> Boolean, use: ((Int) -> Unit)?) {
         val before = attempt
-        if (asking != null || stage != Stage.Table || before?.saved == true || !saves(carbs)) return
+        if (asking != null || stage != Stage.Table || !saves(carbs)) return
         val now = before?.copy(failed = null) ?: Attempt(meal ?: return, mealtime, nowMs(), carbs)
         attempt = now
         asking = Asking.Saving
         scope.launch {
             val why = failing { if (before == null || !link.saved(now.meal, now.at)) link.save(now.meal, now.at, now.mealtime) }
-            asking = null
             val a = attempt ?: return@launch
-            val grams = total(carbs)
-            if (why == null && !a.left && here() && grams != null) {
-                used = Used(listOfNotNull(behind(carbs)?.name, a.meal.name).joinToString(", "), grams)
-                reset()
-                use(grams)
-            } else attempt = a.copy(failed = why, saved = why == null)
+            when {
+                why != null -> { asking = null; attempt = a.copy(failed = why) }
+                use != null && !a.left && here() && total(carbs) != null -> {
+                    asking = null
+                    reset()
+                    fill(landed(a), carbs, use)
+                }
+                else -> say(a, here)
+            }
+        }
+    }
+
+    /** SparkyFitness has [a], whose carbs he has not used yet. */
+    private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at).also { unused = unused + it }
+
+    /** SparkyFitness has [a]: it is on show once it is known whether its carbs can still be used, and Saving stands until then. */
+    private fun say(a: Attempt, here: () -> Boolean) {
+        val meal = landed(a)
+        asking = Asking.Saving
+        check {
+            asking = null
+            reset()
+            saved = meal
+            said = here()
         }
     }
 
@@ -356,7 +514,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
             if (n != looks) return@launch
             asking = null
             when {
-                has -> attempt = a.copy(failed = null, saved = true)
+                has -> say(a, here)
                 // Closed meanwhile, which does not lose it.
                 !here() -> Unit
                 why != null -> { attempt = a.copy(failed = why); leave() }
@@ -382,6 +540,8 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     companion object {
         /** Carbs takes three digits. */
         const val MAX_GRAMS = 999
+        /** How long a meal he left, and the carbs of a saved one, are kept for him. */
+        private const val KEPT_MS = 2 * 3_600_000L
         private const val SAVED_FOOD = "Saved food"
 
         /** What makes two meals the same to him. */

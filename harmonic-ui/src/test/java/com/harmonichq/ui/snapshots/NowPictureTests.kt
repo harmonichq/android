@@ -23,6 +23,8 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
+import com.harmonichq.ui.meals.FakeMeals
+import com.harmonichq.ui.meals.MealLink
 import com.harmonichq.ui.now.BasalStep
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.basalSteps
@@ -81,6 +83,11 @@ class NowPictureTests {
     @Test @Config(qualifiers = LOCKED) fun lock_notConnected() = now(LockedNow.quiet, LockedNow.notConnectedPump)
     @Test @Config(qualifiers = LOCKED) fun lock_noAnswer() = now(LockedNow.quiet.copy(forecast = ForecastNow.NoAnswer(NOW_MS, NOW_MS, "made up")), LockedNow.pump)
     @Test @Config(qualifiers = LOCKED) fun lock_forecastPaused() = now(LockedNow.forecastPaused, LockedNow.pump)
+    // Meal, with SparkyFitness set up (#419): beside Bolus and Log carbs, dark or not, and not beside Cancel bolus. Every other picture here is without it.
+    @Test @Config(qualifiers = LOCKED) fun meal_quiet() = now(LockedNow.quiet, LockedNow.pump, meals = FakeMeals())
+    @Test @Config(qualifiers = LOCKED) fun meal_notConnected() = now(LockedNow.quiet, LockedNow.notConnectedPump, meals = FakeMeals())
+    @Test @Config(qualifiers = LOCKED) fun meal_bolusGoingOut() = now(LockedNow.bolusGoingOut, LockedNow.pump, delivering = true, meals = FakeMeals())
+    @Test @Config(qualifiers = LOCKED) fun meal_largeText() = now(LockedNow.quiet, LockedNow.pump, fontScale = 2f, meals = FakeMeals())
     // The quiet screen with two hours missing from the pump's records, and with none for the last hour.
     @Test @Config(qualifiers = LOCKED) fun lock_quietBasalHole() = now(
         LockedNow.quiet.copy(basal = basalSteps().filter { it.timeMs <= NOW_MS - 150 * 60_000L } + listOf(BasalStep(NOW_MS - 150 * 60_000L, null), BasalStep(NOW_MS - 30 * 60_000L, 1.4), BasalStep(NOW_MS - 3 * 60_000L, 1.4))), LockedNow.pump,
@@ -400,11 +407,11 @@ class NowPictureTests {
      * not. Its reading is the button to Devices, as in the app. With a bolus [delivering], the clock is
      * stopped where the bar shows its line.
      */
-    private fun now(state: NowState, pump: PumpStatus = connected(), delivering: Boolean = false, fontScale: Float = 1f, act: (FakeNow) -> Unit = {}) {
+    private fun now(state: NowState, pump: PumpStatus = connected(), delivering: Boolean = false, fontScale: Float = 1f, meals: MealLink? = null, act: (FakeNow) -> Unit = {}) {
         val link = FakeNow(state)
         if (delivering) rule.mainClock.autoAdvance = false
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = FakePump(pump), now = link) }
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { HarmonicApp(pump = FakePump(pump), now = link, meals = meals) }
         }
         if (delivering) rule.mainClock.advanceTimeBy(700)
         act(link)

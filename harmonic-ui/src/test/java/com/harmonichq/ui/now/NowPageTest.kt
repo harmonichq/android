@@ -28,6 +28,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
@@ -53,6 +54,8 @@ import com.harmonichq.bolus.Outcome
 import com.harmonichq.glucose.Bound
 import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
+import com.harmonichq.ui.meals.FakeMeals
+import com.harmonichq.ui.meals.MealAccount
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.PumpStatus
 import com.harmonichq.ui.shell.HarmonicApp
@@ -64,6 +67,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextLayoutResult
+import com.harmonichq.ui.tuning.CarbRatioNow
 import com.harmonichq.ui.tuning.CarbRatioState
 import com.harmonichq.ui.tuning.FakeCarbRatio
 import com.harmonichq.ui.tuning.correctionBolus
@@ -640,6 +644,33 @@ class NowPageTest {
         button("Bolus").assertIsNotEnabled()
         rule.onNodeWithText("6.70 U").assertIsDisplayed()
         moving.assertDoesNotExist()
+    }
+
+    /** Meal (#419) is the third button only while SparkyFitness is set up and the other two are Bolus and Log carbs, with nothing over them. */
+    @Test
+    fun mealStandsBesideBolusAndLogCarbsAlone() {
+        val meals = FakeMeals(MealAccount.NotConnected())
+        val now = FakeNow(inRange())
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, carbRatio = ratio, meals = meals) }
+        fun stands() = rule.onAllNodes(hasText("Meal") and hasClickAction()).fetchSemanticsNodes().size == 1
+        fun given(state: NowState, round: CarbRatioNow? = null): Boolean {
+            rule.runOnIdle { now.state = state; ratio.state = CarbRatioState(round = round) }
+            return stands()
+        }
+        assertTrue("SparkyFitness is not set up", !stands())
+        rule.runOnIdle { meals.account = MealAccount.Connected("food.example.com") }
+        assertTrue(stands())
+        val left = { words: String -> rule.onNode(hasText(words) and hasClickAction()).getBoundsInRoot().left }
+        assertTrue("between the two", left("Bolus") < left("Meal") && left("Meal") < left("Log carbs"))
+        assertTrue("while one is sent, Bolus is dark but there", given(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.SENDING, running = false))))
+        assertTrue("with insulin actions off", given(inRange().copy(bolusAllowed = false)))
+        assertTrue("Cancel bolus", !given(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.SENT, running = true))))
+        assertTrue("canceling", !given(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.CANCELING, running = true))))
+        assertTrue("Check again", !given(inRange().copy(bolus = CurrentBolus("b7", 670, 45, Outcome.NO_ANSWER, running = false))))
+        assertTrue("Finish", !given(inRange().copy(preBolus = PreBolus("p1", inRange().nowMs, 300, 80, 88))))
+        assertTrue("a round that a bolus ends", !given(inRange(), ratioLevel()))
+        assertTrue("and one at its last step", !given(inRange(), ratioOn()))
+        assertTrue(given(inRange()))
     }
 
     @Test

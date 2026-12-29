@@ -825,7 +825,7 @@ internal fun Amount(value: String, unit: String, size: Int, unitSize: Int, modif
 }
 
 /**
- * Bolus and Log carbs. Bolus becomes Cancel bolus while a bolus runs and Check again while one
+ * Bolus and Log carbs, with Meal between them (#419) once SparkyFitness is set up, while nothing else is under way. Bolus becomes Cancel bolus while a bolus runs and Check again while one
  * has no answer. It is dark and cannot be tapped with the pump not connected, with ControlX2's
  * insulin delivery actions off, or while a bolus is still being sent; Cancel bolus is dark while
  * one is being canceled.
@@ -833,16 +833,24 @@ internal fun Amount(value: String, unit: String, size: Int, unitSize: Int, modif
 @Composable
 private fun Actions(model: NowModel, panels: NowPanels) {
     val s = model.state
+    val round = model.round?.round
+    val three = panels.meal.offered && (model.offer == Offer.Bolus || model.offer == Offer.Sending) && s.preBolus == null && round == null
     Row(
         Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (three) 8.dp else 12.dp),
     ) {
+        if (three) {
+            // As wide as their words need.
+            HarmonicButton("Bolus", onClick = panels::openBolus, icon = HarmonicIcons.Drop, enabled = model.deliverable, modifier = Modifier.weight(92f), small = true)
+            HarmonicButton("Meal", onClick = panels::openMealOnNow, kind = ButtonKind.Secondary, icon = HarmonicIcons.Meal, modifier = Modifier.weight(86f), small = true)
+            HarmonicButton("Log carbs", onClick = panels::openLog, kind = ButtonKind.Secondary, icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, modifier = Modifier.weight(126f), small = true)
+            return@Row
+        }
         val wide = Modifier.weight(1f)
-        val round = model.round?.round
         when (model.offer) {
             Offer.Bolus, Offer.Sending -> HarmonicButton(
                 if (s.preBolus != null) "Finish" else "Bolus", onClick = panels::openBolus, icon = HarmonicIcons.Drop,
-                enabled = model.offer == Offer.Bolus && model.pump.connected && s.bolusAllowed, modifier = wide, note = ENDS_ROUND.takeIf { round?.bolusEnds == true },
+                enabled = model.deliverable, modifier = wide, note = ENDS_ROUND.takeIf { round?.bolusEnds == true },
             )
             Offer.CancelBolus, Offer.Canceling -> CancelBolus(model, panels, wide)
             Offer.CheckAgain ->

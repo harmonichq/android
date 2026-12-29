@@ -55,7 +55,7 @@ enum class ButtonKind(internal val container: Color, internal val content: Color
 
 /**
  * Harmonic's button: 56 dp tall, 16 dp corners, Inter 17 semibold, an optional
- * 22 dp icon before the words. A [note] is a small second line for what the job also does. A disabled button goes dark and cannot be tapped.
+ * 22 dp icon before the words. A [small] one has its words at 16 and its icon at 20 dp, for three in a row. A [note] is a small second line for what the job also does. A disabled button goes dark and cannot be tapped.
  */
 @Composable
 fun HarmonicButton(
@@ -67,6 +67,7 @@ fun HarmonicButton(
     iconTint: Color? = null,
     enabled: Boolean = true,
     note: String? = null,
+    small: Boolean = false,
 ) {
     Button(
         onClick = onClick,
@@ -79,19 +80,20 @@ fun HarmonicButton(
             disabledContainerColor = HarmonicColors.Rail,
             disabledContentColor = HarmonicColors.Meta,
         ),
-        contentPadding = PaddingValues(horizontal = 8.dp),
+        contentPadding = PaddingValues(horizontal = if (small) 4.dp else 8.dp),
     ) {
         if (icon != null) {
             Icon(
                 icon,
                 contentDescription = null,
                 tint = if (enabled) iconTint ?: kind.content else HarmonicColors.Meta,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(if (small) 20.dp else 22.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(if (small) 6.dp else 8.dp))
         }
         // With large text two words take two lines rather than lose the second.
-        if (note == null) Text(text, style = HarmonicType.Button, maxLines = 2)
+        if (small) Text(text, style = HarmonicType.Button.copy(fontSize = 16.sp), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 16.sp))
+        else if (note == null) Text(text, style = HarmonicType.Button, maxLines = 2)
         else Column {
             Text(text, style = HarmonicType.Button, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = HarmonicType.Button.fontSize))
             Text(note, style = HarmonicType.Label.copy(color = Color.Unspecified, lineHeight = 14.sp), maxLines = 1)

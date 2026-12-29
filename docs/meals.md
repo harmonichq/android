@@ -1,13 +1,26 @@
 # Meals from SparkyFitness (#410, #416, #419)
 
-Meal, in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, words his own SparkyFitness server estimates, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
+Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, words his own SparkyFitness server estimates, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
 
 ## The order
 
 1. He adds rows, from `estimate`, `past`, `foods` or his own figures. Nothing is kept in SparkyFitness, and no carbs go anywhere. While a row has no figures the meal cannot be saved.
 2. He approves the figures. `add` saves all rows as one meal in his diary, at the mealtime he sees.
-3. Once SparkyFitness says it is saved, the carbs are in Carbs. If it is not saved, they are not, and he types them himself.
+3. Once SparkyFitness says it is saved, the carbs are in Carbs, or from Now he says what they are for: Bolus, Log carbs or Done. If it is not saved, they are not, and he types them himself.
 4. Next and Deliver, or Log, are the panels' own steps, as before. `MealEntry` has no way to the pump.
+
+## When a saved meal's carbs are offered (#419)
+
+A saved meal whose carbs he has not used is first in Meal's list. It is offered only while all of these hold:
+
+- He saved it less than 2 hours ago.
+- He has not tapped Deliver or Log since, for any bolus, a suggested one included. The offer ends at the tap. It comes back only when the answer is that nothing was sent or logged.
+- It is known that no bolus and no carbs were recorded since. An automatic bolus does not count. One given on the pump itself does.
+- The pump is connected.
+
+`NowLink.recordedSince` is that third line, and is asked again each time the carbs are about to be shown or used. It sends the pump two reads, its history status and its current bolus, and waits up to 3 seconds. It says no only when the pump answered, the phone has every pump record from before the save up to the newest one, no bolus or request is running, and the carb log could be read. A record up to a minute from before the save counts as since, because the two clocks are not read closer than that. Anything else is not known, and then Meal shows Done alone and he types the carbs.
+
+A meal he left before Save opens again for 2 hours from its first food. All of this is in memory only, so it is gone when the app is killed.
 
 ## The calls
 

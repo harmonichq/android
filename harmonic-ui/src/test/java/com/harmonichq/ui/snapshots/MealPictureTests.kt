@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,14 +22,15 @@ import com.harmonichq.ui.now.day
 import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
+import java.io.File
+import java.time.Instant
+import java.time.LocalTime
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.time.Instant
 
 /** Meal (#419) in the states docs/design/meal.md lists, as far as it is built. Every food and figure is made up. */
 @RunWith(AndroidJUnit4::class)
@@ -48,7 +50,7 @@ class MealPictureTests {
     @Test fun both() = picture("both") { addLatte(); tapBox(); pick("Oatmeal with Banana") }
     @Test fun type() = picture("type") { tap("Meal"); type("two scrambled eggs and a banana") }
     @Test fun ice() = picture("ice") { meal(); type("mil") }
-    @Test fun waiting() = picture("wait") { tap("Meal"); meals.hold = CompletableDeferred(); add("two scrambled eggs and a banana") }
+    @Test fun estimating() = picture("wait") { tap("Meal"); meals.hold = CompletableDeferred(); add("two scrambled eggs and a banana") }
     @Test fun eggs() = picture("eggs") { addEggs() }
     @Test fun fix() = picture("fix") { addLatte(); pick("Whole milk"); rule.mainClock.advanceTimeBy(600); field("Amount").performTextReplacement("120") }
     @Test fun own() = picture("own") { tap("Meal"); type("Protein shake"); tap("Enter figures") }
@@ -57,20 +59,20 @@ class MealPictureTests {
     @Test fun many() = picture("many") { tap("Meal"); meals.meal = FakeMeals.DINNER; add("dinner") }
     @Test fun saving() = picture("saving") { addLatte(); meals.hold = CompletableDeferred(); tap("Save, use 13 g") }
     @Test fun unsaved() = picture("unsaved") { addLatte(); meals.failure = MealFailure.CantReach; tap("Save, use 13 g") }
-    @Test fun savedonly() = picture("savedonly") {
-        addLatte()
-        meals.failure = MealFailure.TooSlow
-        meals.keepsAnyway = true
-        tap("Save, use 13 g")
-        meals.failure = null
-        rule.onNodeWithContentDescription("Back").performClick()
-        rule.waitForIdle()
-    }
+    // From Now, at 8:10, over the reading that stands in every picture here.
+    @Test fun saved() = picture("saved", null) { mixed(); tap("Save") }
+    @Test fun savedlatte() = picture("savedlatte", null) { addLatte(); tap("Save") }
+    @Test fun savedchecking() = picture("savedchecking", null) { addLatte(); tap("Save"); now.recordedHold = CompletableDeferred(); tap("Bolus") }
+    @Test fun savednobolus() = picture("savednobolus", null) { addLatte(); tap("Save"); now.state = now.state.copy(bolusAllowed = false) }
+    @Test fun saveduse() = picture("saveduse", "Log carbs") { putAway(); pick("Saved, carbs not used") }
+    @Test fun bolusfulllatte() = picture("bolusfulllatte", null) { addLatte(); tap("Save"); tap("Bolus") }
+    @Test fun logfulllatte() = picture("logfulllatte", null) { addLatte(); tap("Save"); tap("Log carbs") }
+    @Test fun waiting() = picture("waiting", null) { addLatte(); tap("Save"); tap("Done"); tap("Meal") }
+    @Test fun savedonly() = picture("savedonly", null) { addLatte(); now.recorded = { true }; tap("Save") }
+    @Test fun reopened() = picture("reopened", null) { now.state = now.state.copy(nowMs = at(7, 20)); addLatte(); close(); now.state = now.state.copy(nowMs = at(8, 10)); tap("Meal") }
     @Test fun bolus() = picture("bolus") {}
     @Test fun log() = picture("log", "Log carbs") {}
     @Test fun frombolus() = picture("frombolus") { addLatte() }
-    @Test fun bolusfulladdLatte() = picture("bolusfulllatte") { addLatte(); tap("Save, use 13 g") }
-    @Test fun logfulladdLatte() = picture("logfulllatte", "Log carbs") { addLatte(); tap("Save, use 13 g") }
     @Test fun second() = picture("second") {
         addLatte()
         tap("Save, use 13 g")
@@ -87,7 +89,7 @@ class MealPictureTests {
     /** A tap once what he reads has stood a moment. */
     private fun tap(words: String) {
         rule.mainClock.advanceTimeBy(600)
-        rule.onNode(hasText(words) and hasClickAction()).performClick()
+        rule.onAllNodes(hasText(words) and hasClickAction()).onLast().performClick()
         // What the tap changed is drawn only once the app is idle, and stands from then.
         rule.waitForIdle()
         rule.mainClock.advanceTimeBy(300)
@@ -141,9 +143,38 @@ class MealPictureTests {
         add("a slice of my mom's pie")
     }
 
-    private fun picture(name: String, panel: String = "Bolus", steps: () -> Unit) {
-        rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = FakeNow(inRange().copy(readings = day(212))), meals = meals) }
-        tap(panel)
+    private fun mixed() {
+        addEggs()
+        type("Protein shake")
+        tap("Enter figures")
+        listOf("Calories" to 160, "Carbs" to 9, "Protein" to 30, "Fat" to 2).forEach { (f, n) -> field(f).performTextReplacement("$n") }
+        tap("Done")
+    }
+
+    /** A meal whose carbs went into the panel, which was closed with no Deliver or Log; Meal is open from that panel again. */
+    private fun putAway() {
+        addLatte()
+        tap("Save, use 13 g")
+        close()
+        tap("Log carbs")
+        tap("Meal")
+    }
+
+    private fun close() {
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+    }
+
+    private fun at(hour: Int, minute: Int) = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).with(LocalTime.of(hour, minute)).toInstant().toEpochMilli()
+
+    private val now = FakeNow(inRange().copy(readings = day(212))).apply { recorded = { false } }
+
+    /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10. */
+    private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
+        if (panel == null) now.state = now.state.let { s -> (s.nowMs - at(8, 10)).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
+        rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals) }
+        if (panel != null) tap(panel)
         // An answer still to come leaves its ring turning, which never settles.
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(600)

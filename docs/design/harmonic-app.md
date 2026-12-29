@@ -27,6 +27,7 @@ Frames: 360 x 780 dp (Samsung S22), dark theme. The pictures are the dark theme;
 
 - Bolus — a panel that slides up over Now, in two steps. Owns: working out and delivering a bolus. Its title and its button name the job.
 - Log carbs — a panel that slides up over Now. Owns: recording carbs eaten without a bolus. Its title and its button name the job.
+- Meal — a panel that slides up over Now, from the button between Bolus and Log carbs, or from a line in either (#419). Owns: the food, its figures and its save in SparkyFitness. [meal.md](meal.md)
 
 ## Bans
 - No microcopy: the title, the fields and the button say what a screen does. No sentence explains it, reassures, or says what it will not do.

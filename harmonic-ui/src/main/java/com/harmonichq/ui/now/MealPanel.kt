@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
+import com.harmonichq.meals.Meal
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.HarmonicButton
@@ -89,8 +90,8 @@ internal fun MealLine(panels: NowPanels) {
     }
 }
 
-/** SparkyFitness has the meal, and its carbs are not put in Carbs. */
-internal val MealEntry.isSaved get() = attempt?.saved == true
+/** What is on show is a meal SparkyFitness has. */
+internal val MealEntry.isSaved get() = saved != null && asking == null
 internal val MealEntry.goesBack get() = !saving && !isSaved
 
 /** The title of a row's panel, by the row; the meal's own is [MealHeading]. */
@@ -102,10 +103,18 @@ internal val MealEntry.rowTitle: String? get() = when (val s = stage) {
 
 /** The meal's name, which a tap changes, and the mealtime it goes in, which is a menu. Both stand still once it is being saved. */
 @Composable
-internal fun RowScope.MealHeading(entry: MealEntry) {
-    if (entry.isSaved) {
+internal fun RowScope.MealHeading(panels: NowPanels) {
+    val entry = panels.meal
+    val saved = entry.saved
+    if (saved != null && entry.isSaved) {
         Icon(NowIcons.Check, contentDescription = null, tint = HarmonicColors.Ink, modifier = Modifier.padding(end = 8.dp).size(22.dp))
-        Text("Saved in SparkyFitness", style = HarmonicType.PanelTitle, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("Saved in SparkyFitness", style = HarmonicType.PanelTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        // Alone, Done is the button below.
+        if (entry.offers(saved) || entry.mayOffer(saved)) {
+            Box(Modifier.fillMaxHeight().clickable(role = Role.Button, onClick = panels::mealSeen).padding(start = 12.dp), contentAlignment = Alignment.Center) {
+                Text("Done", style = HarmonicType.Button.copy(color = HarmonicColors.Primary), maxLines = 1)
+            }
+        }
         return
     }
     val stands = entry.attempt != null
@@ -159,8 +168,8 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
     // So has each row of the list: they move when more are found, or when a line says why they were not.
-    val settled = settled(listOf(entry.stage, entry.adding, entry.rows, entry.attempt, entry.asking, entry.offers, entry.pastFailure))
-    if (entry.isSaved) return Saved(panels, kind, settled)
+    val settled = settled(listOf(entry.stage, entry.adding, entry.rows, entry.attempt, entry.asking, entry.offers, entry.pastFailure, entry.waiting, entry.reopened, entry.saved, entry.saved?.let(entry::offers)))
+    entry.saved?.takeIf { entry.isSaved }?.let { return Saved(panels, it, kind, settled) }
     Column(settled.watches.weight(1f)) {
         when (val s = entry.stage) {
             MealEntry.Stage.Table -> Table(panels, kind, settled)
@@ -174,12 +183,16 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
 private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Settled) {
     val entry = panels.meal
     val stands = entry.attempt != null
-    if (!stands) AddFood(entry, kind)
+    if (!stands) {
+        AddFood(entry, kind)
+        entry.reopened?.let { Started(NowModel.at(it, panels.model.state)) { if (settled()) entry.startOver() } }
+    }
     val listed = !stands && (entry.adding || entry.rows.isEmpty())
     if (listed) {
         entry.pastFailure?.let { Failed(it.words, entry::read) }
         LazyColumn(Modifier.padding(top = 6.dp).weight(1f)) {
-            items(entry.offers) { OfferedRow(it) { if (settled()) entry.add(it) } }
+            items(entry.waiting) { OfferedRow(it.meal, "${it.mealtime.name} ${NowModel.at(it.at, panels.model.state)} · Saved, carbs not used") { if (settled()) entry.show(it) } }
+            items(entry.offers) { OfferedRow(it.meal, it.under) { if (settled()) entry.add(it) } }
         }
     } else Rows(entry)
     when {
@@ -225,16 +238,27 @@ private fun AddFood(entry: MealEntry, kind: ButtonKind) {
     }
 }
 
+/** A meal he left before Save, begun at [time]; Clear starts another. */
+@Composable
+private fun Started(time: String, onClear: () -> Unit) {
+    Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Started $time", style = HarmonicType.Secondary, modifier = Modifier.weight(1f))
+        Box(Modifier.fillMaxHeight().clickable(role = Role.Button, onClick = onClear).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
+            Text("Clear", style = HarmonicType.Secondary.copy(color = HarmonicColors.Primary, fontWeight = FontWeight.SemiBold))
+        }
+    }
+}
+
 /** A meal he has eaten, or a food of his: its name, when or how much, and its carbs. */
 @Composable
-private fun OfferedRow(offered: MealEntry.Offered, onAdd: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAdd).heightIn(min = 53.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun OfferedRow(meal: Meal, under: String, onTap: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTap).heightIn(min = 53.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(offered.meal.name, style = Figure.copy(lineHeight = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(offered.under, style = HarmonicType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            Text(meal.name, style = Figure.copy(lineHeight = 19.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(under, style = HarmonicType.Label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
         }
         Row {
-            Text("${offered.meal.total.carbs}", style = Figure.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.alignByBaseline())
+            Text("${meal.total.carbs}", style = Figure.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.alignByBaseline())
             Text(" g carbs", style = HarmonicType.Label, modifier = Modifier.alignByBaseline())
         }
     }
@@ -247,7 +271,8 @@ private val Columns = listOf(50.dp, 44.dp, 48.dp, 34.dp)
 /** The meal's figures over its foods', whose columns add up to it. The foods scroll; the total stays. */
 @Composable
 private fun ColumnScope.Rows(entry: MealEntry) {
-    Row(Modifier.padding(top = 10.dp).fillMaxWidth()) {
+    // Closer under Started, which has its own room.
+    Row(Modifier.padding(top = if (entry.reopened == null) 10.dp else 0.dp).fillMaxWidth()) {
         Spacer(Modifier.weight(1f))
         MACROS.forEachIndexed { i, name -> Text(name, style = HarmonicType.Label.copy(color = if (i == CARBS) HarmonicColors.Ink else HarmonicColors.Meta), textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(Columns[i])) }
     }
@@ -306,14 +331,11 @@ private fun Save(panels: NowPanels, kind: ButtonKind, settled: Settled) {
         MealEntry.Asking.Saving -> Busy("Saving", kind, button)
         MealEntry.Asking.Looking -> Busy("Looking in your diary", kind, button)
         null -> {
-            val typed = carbs.toIntOrNull()?.takeIf { it > 0 && it != grams }
             HarmonicButton(
                 when {
                     failed != null -> "Try again"
-                    grams == null -> "Save"
-                    entry.behind(carbs) != null -> "Save, add $grams g"
-                    typed != null -> "Save, use $grams g, not $typed g"
-                    else -> "Save, use $grams g"
+                    grams == null || panels.mealIsOnNow -> "Save"
+                    else -> "Save, ${entry.using(grams, carbs).lowercase()}"
                 },
                 onClick = { if (settled()) panels.approveMeal() }, kind = kind, enabled = entry.saves(carbs), modifier = button,
             )
@@ -321,14 +343,38 @@ private fun Save(panels: NowPanels, kind: ButtonKind, settled: Settled) {
     }
 }
 
-/** The meal is in his diary, and its carbs stay out of Carbs: he may have dosed them, or typed others. */
+/** What a button that puts [grams] in Carbs says, as Carbs stands now: on top of other meals', or in place of a number he typed. */
+private fun MealEntry.using(grams: Int, carbs: String): String {
+    val typed = carbs.toIntOrNull()?.takeIf { it > 0 && it != grams }
+    return if (behind(carbs) != null) "Add $grams g" else if (typed != null) "Use $grams g, not $typed g" else "Use $grams g"
+}
+
+/** The meal is in his diary: what its carbs are for. Done alone when he may have used them, or that is not known. */
 @Composable
-private fun Saved(panels: NowPanels, kind: ButtonKind, settled: Settled) {
-    val saved = panels.meal.attempt ?: return
+private fun Saved(panels: NowPanels, saved: MealEntry.Saved, kind: ButtonKind, settled: Settled) {
+    val entry = panels.meal
+    val offers = entry.offers(saved)
     Column(settled.watches) {
         Text(saved.meal.name, style = HarmonicType.Body, modifier = Modifier.padding(top = 12.dp))
-        Text("${saved.mealtime.name} · ${NowModel.at12(saved.at, panels.model.state)}", style = Under, modifier = Modifier.padding(top = 2.dp))
-        HarmonicButton("Done", onClick = { if (settled()) panels.meal.seen() }, kind = kind, modifier = Modifier.padding(top = 20.dp, bottom = 16.dp).fillMaxWidth())
+        Text("${saved.mealtime.name} · ${NowModel.at(saved.at, panels.model.state)}", style = Under, modifier = Modifier.padding(top = 2.dp))
+        val buttons = Modifier.padding(top = 20.dp, bottom = 16.dp).fillMaxWidth()
+        if (!offers && !entry.mayOffer(saved)) return@Column HarmonicButton("Done", onClick = { if (settled()) panels.mealSeen() }, kind = kind, modifier = buttons)
+        Row(Modifier.padding(top = 14.dp)) {
+            saved.meal.total.all.forEachIndexed { i, n ->
+                Column(Modifier.weight(1f)) {
+                    Text("$n", style = HarmonicType.Body.copy(fontSize = 22.sp, lineHeight = 26.sp, fontWeight = if (i == CARBS) FontWeight.SemiBold else FontWeight.Normal), maxLines = 1)
+                    Text(MACROS[i], style = HarmonicType.Label.copy(color = if (i == CARBS) HarmonicColors.Ink else HarmonicColors.Meta), maxLines = 1)
+                }
+            }
+        }
+        if (panels.mealIsOnNow) Row(buttons, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            HarmonicButton("Bolus", onClick = { if (settled()) panels.openWithMeal(log = false) }, icon = HarmonicIcons.Drop, enabled = offers && panels.model.deliverable, modifier = Modifier.weight(1f))
+            HarmonicButton("Log carbs", onClick = { if (settled()) panels.openWithMeal(log = true) }, kind = ButtonKind.Secondary, icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, enabled = offers, modifier = Modifier.weight(1f))
+        } else {
+            val fits = entry.total(saved, panels.mealCarbs) != null
+            if (!fits) Text("Carbs over ${MealEntry.MAX_GRAMS} g", style = Warning, modifier = Modifier.padding(top = 10.dp))
+            HarmonicButton(entry.using(saved.grams, panels.mealCarbs), onClick = { if (settled()) panels.useMeal() }, kind = kind, enabled = offers && fits, modifier = buttons)
+        }
     }
 }
 

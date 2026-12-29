@@ -123,7 +123,7 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
         onScrim = { if (panels.step === Step.Queue) panels.close() },
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
         warning = round?.warning?.takeIf { !round.running && (shown == Step.Enter || shown == Step.Compare) },
-        heading = if (shown == Step.Meal && panels.meal.stage == MealEntry.Stage.Table) ({ MealHeading(panels.meal) }) else null,
+        heading = if (shown == Step.Meal && panels.meal.stage == MealEntry.Stage.Table) ({ MealHeading(panels) }) else null,
         tall = shown == Step.Meal && !panels.meal.isSaved,
         note = ENDS_ROUND.takeIf { round != null && shown != Step.Meal && if (shown == Step.Log || kind == Kind.PreBolus) round.running else round.bolusEnds },
     ) {

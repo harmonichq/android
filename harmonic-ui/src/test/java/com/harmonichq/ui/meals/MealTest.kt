@@ -10,6 +10,8 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,6 +21,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.bolus.Answer
+import com.harmonichq.bolus.Outcome
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
@@ -27,6 +31,7 @@ import com.harmonichq.meals.PastMeal
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
+import com.harmonichq.ui.now.suggested
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
 import kotlinx.coroutines.CompletableDeferred
@@ -47,10 +52,11 @@ class MealTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val now = FakeNow(inRange())
+    private val pump = FakePump(connected())
     private val today get() = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
 
     private fun open(meals: MealLink?, panel: String = "Bolus") {
-        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals) }
+        rule.setContent { HarmonicApp(pump = pump, now = now, meals = meals) }
         tap(panel)
     }
 
@@ -77,7 +83,10 @@ class MealTest {
         tapAtOnce(words)
     }
 
-    private fun tapAtOnce(words: String) = rule.onNode(hasText(words) and hasClickAction()).performClick()
+    /** Now stands behind a panel, with some of the same words. */
+    private fun button(words: String) = rule.onAllNodes(hasText(words) and hasClickAction()).onLast()
+
+    private fun tapAtOnce(words: String) = button(words).performClick()
 
     /** A tap on the row or the line that has [name]. */
     private fun pick(name: String) {
@@ -102,7 +111,7 @@ class MealTest {
     private fun field(name: String) = rule.onNode(hasSetTextAction() and hasText(name))
     private fun carbs() = field("Carbs").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
     private fun box() = rule.onNodeWithContentDescription("Add food")
-    private fun dark(button: String) = rule.onNode(hasText(button) and hasClickAction()).assertIsNotEnabled()
+    private fun dark(words: String) = button(words).assertIsNotEnabled()
 
     private fun type(words: String) {
         box().performTextReplacement(words)
@@ -348,6 +357,7 @@ class MealTest {
         close()
         tap("Bolus")
         tap("Meal")
+        tap("Clear")
         val before = meals.hold!!
         meals.hold = CompletableDeferred()
         add("a cookie")
@@ -825,6 +835,402 @@ class MealTest {
         assertEquals("", carbs())
         tap("Meal")
         seen()
+    }
+
+    // From Now, and what the carbs are for
+
+    /** Meal from Now at 8:10, with the coffee in it, 13 g; saved, unless [save] is false. The pump says no more than [recorded] of a bolus or carbs since. */
+    private fun coffee(recorded: Boolean? = false, save: Boolean = true) = eaten().also {
+        now.recorded = { recorded }
+        now.state = now.state.copy(nowMs = time(8, 10))
+        open(it, "Meal")
+        pick("Milk Coffee")
+        if (save) tap("Save")
+    }
+
+    private fun time(hour: Int, minute: Int, days: Long = 0) = today.plusDays(days).atTime(hour, minute).atZone(now.state.zone).toInstant().toEpochMilli()
+
+    private fun at(hour: Int, minute: Int, days: Long = 0) = rule.runOnIdle { now.state = now.state.copy(nowMs = time(hour, minute, days)) }
+
+    /** Saved in SparkyFitness, and whether its carbs are still his to use. */
+    private fun offered(): Boolean {
+        stand()
+        assertTrue(shows("Saved in SparkyFitness") && has("Breakfast · 8:10") && shows("Done"))
+        val figures = shows("13") && shows("151")
+        assertEquals(figures, !has("Next") && rule.onAllNodes(hasText("Log carbs") and hasClickAction()).fetchSemanticsNodes().size == 2)
+        return figures
+    }
+
+    private val unused = "Saved, carbs not used"
+
+    /** Whether Meal, opened from [panel], has the coffee first in its list; closed again. */
+    private fun listed(panel: String? = null): Boolean {
+        if (panel != null) tap(panel)
+        tap("Meal")
+        stand()
+        return has(unused).also { close() }
+    }
+
+    @Test
+    fun fromNowAMealIsSavedAndItsCarbsReachBolusOnce() {
+        val meals = coffee()
+        assertTrue(offered())
+        assertEquals("nothing is asked about before it is saved", listOf(time(8, 10)), now.recordedAsked)
+        tap("Bolus")
+        assertEquals("asked again as it is used", 2, now.recordedAsked.size)
+        assertEquals("13", carbs())
+        assertTrue("its name under them", shows("Milk Coffee"))
+        assertTrue(now.sent.isEmpty())
+        deliver()
+        assertTrue(now.sent.single().startsWith("bolus "))
+        // Whatever the read says after that.
+        assertTrue(!listed() && !listed("Log carbs"))
+        assertEquals(1, meals.saved.size)
+    }
+
+    @Test
+    fun fromNowItsCarbsReachLogCarbsOnce() {
+        coffee()
+        tap("Log carbs")
+        assertEquals("13", carbs())
+        assertTrue(shows("Milk Coffee"))
+        tap("Log")
+        assertTrue(now.sent.single().startsWith("log 13 "))
+        close()
+        assertTrue(!listed() && !listed("Bolus"))
+    }
+
+    /** From Bolus's first step, to the end. */
+    private fun deliver() {
+        tap("Next")
+        tap("Next")
+        tap("Deliver")
+        rule.waitForIdle()
+        close()
+        rule.runOnIdle { now.state = now.state.copy(bolus = null) }
+    }
+
+    @Test
+    fun onlyABolusKnownNotToBeSentBringsTheOfferBack() {
+        coffee()
+        close()
+        for (outcome in Outcome.entries - Outcome.NOT_SENT + Outcome.NOT_SENT) {
+            now.answer = { _, id -> Answer(id, outcome) }
+            tap("Bolus")
+            tap("Meal")
+            pick(unused)
+            tap("Use 13 g")
+            deliver()
+            assertEquals("$outcome", outcome == Outcome.NOT_SENT, listed())
+            if (outcome != Outcome.NOT_SENT) again()
+        }
+    }
+
+    @Test
+    fun onlyCarbsKnownNotToBeLoggedBringTheOfferBack() {
+        coffee()
+        close()
+        for (outcome in Outcome.entries - Outcome.NOT_LOGGED + Outcome.NOT_LOGGED) {
+            now.answer = { _, id -> Answer(id, outcome) }
+            tap("Log carbs")
+            tap("Meal")
+            pick(unused)
+            tap("Use 13 g")
+            tap("Log")
+            close()
+            assertEquals("$outcome", outcome == Outcome.NOT_LOGGED, listed())
+            if (outcome != Outcome.NOT_LOGGED) again()
+        }
+    }
+
+    /** The same coffee, saved again from Now. */
+    private fun again() {
+        tap("Meal")
+        rule.onAllNodes(hasText("Milk Coffee", substring = true) and hasClickAction()).onLast().performClick()
+        tap("Save")
+        close()
+    }
+
+    /** From the tap on Deliver, before the pump has answered. */
+    @Test
+    fun theOfferIsGoneWhileTheBolusIsBeingSent() {
+        coffee()
+        tap("Bolus")
+        now.hold = CompletableDeferred()
+        tap("Next")
+        tap("Next")
+        rule.mainClock.autoAdvance = false
+        rule.mainClock.advanceTimeBy(600)
+        tapAtOnce("Deliver")
+        rule.mainClock.advanceTimeBy(600)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.mainClock.advanceTimeBy(600)
+        tapAtOnce("Log carbs")
+        rule.mainClock.advanceTimeBy(600)
+        tapAtOnce("Meal")
+        rule.mainClock.advanceTimeBy(600)
+        assertTrue(shows("Milk Coffee") && !has(unused))
+    }
+
+    @Test
+    fun aSuggestionDeliveredEndsTheOfferToo() {
+        coffee()
+        close()
+        rule.runOnIdle { now.state = now.state.copy(suggestion = suggested()) }
+        tap("Deliver")
+        close()
+        rule.runOnIdle { now.state = now.state.copy(bolus = null) }
+        assertTrue(!listed())
+    }
+
+    @Test
+    fun aMealAfterWhichABolusOrCarbsWereRecordedIsOnlySaid() {
+        coffee(recorded = true)
+        assertTrue(!offered())
+        tap("Done")
+        assertTrue("back on Now", !has("Saved in") && !shows("Calories"))
+        now.recorded = { false }
+        assertTrue("and never offered again", !listed())
+    }
+
+    @Test
+    fun aMealIsOnlySaidWhileItIsNotKnownWhatWasRecordedSince() {
+        coffee(recorded = null)
+        assertTrue(!offered())
+        close()
+        assertTrue(!listed())
+        now.recorded = { false }
+        assertTrue("once it is known that nothing was", listed())
+    }
+
+    @Test
+    fun savingStandsUntilItIsKnownWhatWasRecordedSince() {
+        coffee(save = false)
+        now.recordedHold = CompletableDeferred()
+        tap("Save")
+        assertTrue(shows("Saving") && !has("Saved in"))
+        rule.onNodeWithContentDescription("Back").assertDoesNotExist()
+        rule.runOnIdle { now.recordedHold!!.complete(Unit) }
+        assertTrue(offered())
+    }
+
+    @Test
+    fun aBolusGivenOnThePumpBeforeTheTapLeavesDoneAlone() {
+        for (use in listOf("Bolus", "Log carbs")) {
+            if (use == "Bolus") coffee() else { now.recorded = { false }; tap("Meal"); pick("Milk Coffee"); tap("Save") }
+            assertTrue(offered())
+            now.recorded = { true }
+            tap(use)
+            assertTrue(!offered())
+            tap("Done")
+        }
+        assertTrue(now.sent.isEmpty())
+    }
+
+    @Test
+    fun aBolusSentWhileItIsAskedDropsTheAnswer() {
+        coffee()
+        now.recordedHold = CompletableDeferred()
+        tap("Bolus")
+        dark("Bolus")
+        dark("Log carbs")
+        close()
+        rule.runOnIdle { now.recordedHold!!.complete(Unit) }
+        rule.waitForIdle()
+        assertTrue("he closed it: Bolus does not open", !shows("Next"))
+        assertTrue("and nothing is lost", listed())
+    }
+
+    @Test
+    fun theOfferEndsAtTwoHours() {
+        coffee()
+        close()
+        at(10, 9)
+        assertTrue(listed())
+        at(10, 10)
+        assertTrue(!listed())
+    }
+
+    @Test
+    fun theOfferEndsAtTwoHoursWhereItStands() {
+        coffee()
+        at(10, 10)
+        assertTrue(!offered())
+    }
+
+    @Test
+    fun withThePumpNotConnectedDoneStandsAlone() {
+        coffee()
+        assertTrue(offered())
+        rule.runOnIdle { pump.status = pump.status.copy(connected = false) }
+        assertTrue(!offered())
+    }
+
+    @Test
+    fun bolusIsDarkWhileThePumpCannotTakeOne() {
+        coffee()
+        rule.runOnIdle { now.state = now.state.copy(bolusAllowed = false) }
+        dark("Bolus")
+        tap("Log carbs")
+        assertEquals("13", carbs())
+    }
+
+    @Test
+    fun useFromBolusSavesNothingAgain() = useFrom("Bolus")
+
+    @Test
+    fun useFromLogCarbsSavesNothingAgain() = useFrom("Log carbs")
+
+    private fun useFrom(panel: String) {
+        val meals = coffee()
+        tap("Done")
+        tap(panel)
+        field("Carbs").performTextReplacement("30")
+        tap("Meal")
+        // First, over what he eats most at this hour.
+        assertTrue(has("Breakfast 8:10 · $unused"))
+        pick(unused)
+        assertTrue(shows("Saved in SparkyFitness") && has("Breakfast · 8:10"))
+        tap("Use 13 g, not 30 g")
+        assertEquals("13", carbs())
+        assertTrue(shows("Milk Coffee"))
+        assertEquals(1, meals.saved.size)
+        // In Carbs already, so not there to be added to itself.
+        tap("Meal")
+        stand()
+        assertTrue(!has(unused))
+    }
+
+    @Test
+    fun twoSavedMealsAddUp() {
+        val meals = coffee()
+        tap("Done")
+        tap("Meal")
+        pick("Oatmeal with Banana")
+        tap("Save")
+        tap("Done")
+        tap("Bolus")
+        tap("Meal")
+        stand()
+        rule.onAllNodes(hasText(unused, substring = true) and hasClickAction()).onFirst().performClick()
+        rule.waitForIdle()
+        val first = if (shows("Use 13 g")) 13 else 54
+        tap("Use $first g")
+        tap("Meal")
+        pick(unused)
+        tap("Add ${67 - first} g")
+        assertEquals("67", carbs())
+        assertEquals(2, meals.saved.size)
+        deliver()
+        assertTrue(!listed())
+    }
+
+    @Test
+    fun aMealPutInBolusAndNotDeliveredIsStillHisToUse() {
+        now.recorded = { false }
+        meal(eaten())
+        pick("Milk Coffee")
+        tap("Save, use 13 g")
+        close()
+        assertTrue(listed())
+    }
+
+    /** A bolus between two meals is for the first alone. */
+    @Test
+    fun aBolusBetweenTwoMealsEndsTheFirstOffer() {
+        coffee()
+        close()
+        at(8, 30)
+        tap("Meal")
+        pick("Oatmeal with Banana")
+        tap("Save")
+        close()
+        now.recorded = { since -> since < time(8, 20) }
+        tap("Meal")
+        stand()
+        assertEquals(1, rule.onAllNodesWithText(unused, substring = true).fetchSemanticsNodes().size)
+        assertTrue(has("Breakfast 8:30 · $unused"))
+    }
+
+    @Test
+    fun itIsNotListedWhileAMealHasRows() {
+        coffee()
+        tap("Done")
+        tap("Meal")
+        assertTrue(has(unused))
+        pick("Oatmeal with Banana")
+        box().performClick()
+        stand()
+        assertTrue(has("Turkey Sandwich") && !has(unused))
+    }
+
+    // A meal left before Save
+
+    @Test
+    fun aMealLeftBeforeSaveIsBackForTwoHoursFromItsStart() {
+        coffee(save = false)
+        at(8, 40)
+        add("two eggs")
+        close()
+        at(10, 9)
+        tap("Meal")
+        assertTrue(shows("Started 8:10") && has("Whole milk") && has("White rice") && shows("Save"))
+        close()
+        at(10, 11)
+        tap("Meal")
+        assertTrue(!has("Started") && !has("Whole milk"))
+    }
+
+    @Test
+    fun clearStartsAnotherMeal() {
+        val meals = coffee(save = false)
+        assertTrue("not on a meal he has not left", !has("Started"))
+        close()
+        tap("Bolus")
+        tap("Meal")
+        tap("Clear")
+        assertTrue(!has("Started") && !has("Whole milk") && has("Milk Coffee"))
+        pick("Oatmeal with Banana")
+        assertTrue(!has("Started"))
+        tap("Save, use 54 g")
+        assertEquals("Oatmeal with Banana", meals.saved.single().first.name)
+    }
+
+    @Test
+    fun aSaveWithNoAnswerIsStillThereTheNextDay() {
+        val meals = coffee(save = false)
+        meals.failure = MealFailure.CantReach
+        tap("Save")
+        close()
+        at(9, 0, days = 1)
+        meals.failure = null
+        tap("Meal")
+        assertTrue(has("Meal not saved") && !has("Started"))
+        tap("Try again")
+        assertTrue("its two hours are over", !offered())
+        assertEquals(listOf(time(8, 10, days = -1)), meals.diary.map { it.second })
+    }
+
+    @Test
+    fun backFromMealOnNowClosesIt() {
+        coffee(save = false)
+        back()
+        rule.mainClock.advanceTimeBy(600)
+        assertTrue(!shows("Calories") && !shows("Next"))
+    }
+
+    @Test
+    fun aMealSavedAfterItWasClosedOnNowIsSaidNextTime() {
+        val meals = coffee(save = false)
+        meals.hold = CompletableDeferred()
+        tap("Save")
+        close()
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        tap("Meal")
+        assertTrue(offered())
+        close()
+        tap("Meal")
+        assertTrue("once", !has("Saved in") && has(unused))
     }
 
     @Test
