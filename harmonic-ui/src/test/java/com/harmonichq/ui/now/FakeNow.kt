@@ -131,6 +131,17 @@ class FakeNow(state: NowState) : NowLink {
     override suspend fun cancel(bolusId: String) = ask("cancel", bolusId)
     override suspend fun logCarbs(grams: Int) = ask("log $grams", "c${++ids}").also { if (it.outcome == Outcome.LOGGED) state = state.copy(carbsNeeded = null, currentCarbs = null) }
 
+    /** Whether a bolus or carbs were recorded since a time, asked at [recordedAsked]; it answers once [recordedHold] lets it. Not known unless a test says. */
+    var recorded: (sinceMs: Long) -> Boolean? = { null }
+    var recordedHold: CompletableDeferred<Unit>? = null
+    val recordedAsked = mutableListOf<Long>()
+
+    override suspend fun recordedSince(sinceMs: Long): Boolean? {
+        recordedAsked += sinceMs
+        recordedHold?.await()
+        return recorded(sinceMs)
+    }
+
     /** A new reading came before Deliver: the suggestion is [changedTo], and nothing is sent. */
     var changedTo: Suggestion? = null
 
