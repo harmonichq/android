@@ -49,7 +49,7 @@ private val DECIMAL = Regex("[0-9]{1,3}(\\.[0-9]{1,3})?|\\.[0-9]{1,3}")
 private val FRACTION = Regex("(?:([0-9]{1,3}) +)?([0-9]{1,3})/([0-9]{1,3})")
 
 /** [amount] as he would say it: "1/8", "1 1/2", or "0.37" where it is no simple fraction. */
-private fun fraction(amount: Double): String {
+fun fraction(amount: Double): String {
     val whole = floor(amount + NEAR).toInt()
     val rest = amount - whole
     if (abs(rest) < NEAR) return "$whole"
