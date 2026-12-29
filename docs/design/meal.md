@@ -1,6 +1,6 @@
 # Meal (#419) — design lock
-Status: draft. Structure approved 2026-12-29; not locked, and nothing is built from it before it is
-Embodiment: shipped (revise). Once locked, this page replaces [describe-meal.md](describe-meal.md), and its line on Now's buttons amends [now.md](now.md)
+Status: locked 2026-12-29 by Connor: "Locked". Not built yet
+Embodiment: shipped (revise). Once built, this page replaces [describe-meal.md](describe-meal.md). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark
 Pictures: `mockups/now/mw*.png`, drawn by `mockups/meal_flow.py`, which also writes `build/meal-flow.html` to tap through. Every food and figure is made up
 
@@ -86,3 +86,4 @@ The pictures and this page changed after these scores and were not scored again.
 ## Amendments
 - 2026-12-29 (#419) Connor, asked for a third button on Now: "Add Meal to Now". On barcodes: "Live scanning only". On sentences about past meals: "AI call", with the "Same provider" as SparkyFitness: "it's Claude Code with an API key." On lows on the watch: "Leave the watch". On the whole: "Structure approved".
 - 2026-12-29 (#419) Connor, on the order of Now's buttons: "move meal next to bolus, log carbs goes on the right. otherwise good."
+- 2026-12-29 (#419) Connor, shown this page, the pictures to tap through, the reviews' scores and what they changed: "Locked".

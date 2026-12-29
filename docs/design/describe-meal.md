@@ -1,4 +1,5 @@
 # Describe a meal — design lock
+Replaced by [meal.md](meal.md), locked 2026-12-29 (#419), once that is built. Until then this page describes the app.
 Status: locked 2026-12-29, as shipped in pull request #413. Connor had it on his phone and said he was satisfied; the coordinator read that as the lock (Amendments)
 Embodiment: shipped: panels inside Bolus and Log carbs, a new page in Settings
 Stack: Harmonic's Compose components, `harmonic-ui`
