@@ -380,7 +380,11 @@ object Glucose {
                 if (!pumpConnected && !pumpAsked) askPump(app, pump, at, store.latest())
                 if (at >= sensorCallAt(store, at)) {
                     val before = sensor.state.value
-                    sensor.fetch()
+                    // This ask's own lock can end before the sensor's thread has run: another covers the hand-over.
+                    val hold = app.getSystemService(PowerManager::class.java)
+                        .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:glucose-sensor")
+                        .apply { acquire(WAKE_LOCK_TIMEOUT_MS) }
+                    sensor.fetch { if (hold.isHeld) hold.release() }
                     sensorCall = SensorCall(at, before)
                     Timber.i("Glucose: asked the sensor (misses %d)", sensorMisses)
                 }

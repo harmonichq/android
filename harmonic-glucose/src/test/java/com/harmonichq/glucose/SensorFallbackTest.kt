@@ -25,6 +25,7 @@ import com.harmonichq.glucose.share.ShareFeed
 import com.harmonichq.glucose.share.ShareServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -34,6 +35,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowPowerManager
 import timber.log.Timber
 import java.io.File
 import java.time.Duration
@@ -239,6 +241,26 @@ class SensorFallbackTest {
     private fun keptAfterT() = Glucose.feed(context).since(T + 1).map { it.timeMs }
 
     // The pump on time, and late
+
+    @Test fun askingTheSensor_keepsThePhoneAwake_untilItsThreadHasStartedTheRead() {
+        pair()
+        connectedAt = { false }
+        usePump()
+        fun started() = lines.any { it.second.startsWith("G7 fetch:") }
+        // The sensor's work waits on the looper, which stands still from the ask on: its thread has not run yet.
+        while (calls().isEmpty()) {
+            assertTrue(now() < at(15))
+            looper.idleFor(Duration.ofMillis(maxOf(0L, nextAlarmAt()!! - SystemClock.elapsedRealtime())))
+            Glucose.pollNow(context)
+        }
+        val lock = ShadowPowerManager.getLatestWakeLock()
+        assertFalse(started())
+        assertFalse(wakeLock.isHeld)
+        assertTrue("nothing keeps the phone awake for the read", lock.isHeld)
+        looper.idle()
+        assertTrue(started())
+        assertFalse(lock.isHeld)
+    }
 
     @Test fun pumpOnTime_neverAsksTheSensor() {
         pair()

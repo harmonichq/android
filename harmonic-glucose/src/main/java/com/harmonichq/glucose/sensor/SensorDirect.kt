@@ -195,10 +195,14 @@ class SensorDirect internal constructor(
      * Reads the paired sensor once: finds it, takes its current reading and any missing from the last
      * 24 hours, keeps them as the sensor's, and hangs up. A running fetch is joined; while a pairing
      * runs, or its reading window is open, it does nothing. [state] reads PAIRED while it runs and its
-     * outcome after.
+     * outcome after. [taken] runs on the radio's thread once the read holds its own wake lock, or needs
+     * none: the caller keeps the phone awake until then.
      */
-    fun fetch() {
-        handler.post { startFetch() }
+    fun fetch(taken: () -> Unit = {}) {
+        handler.post {
+            startFetch()
+            taken()
+        }
     }
 
     /** Works out [state] again, and starts a pairing held for permission once it is granted. Call it when the Pair sensor page resumes. */
