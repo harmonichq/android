@@ -1,5 +1,6 @@
 package com.harmonichq.ui.now
 
+import android.os.SystemClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -35,7 +36,7 @@ import kotlin.math.abs
  * meal in SparkyFitness, and only once it is saved are its carbs handed on, to Bolus or Log carbs. It has no way to the pump.
  *
  * A saved meal's carbs are his to use for [KEPT_MS], and only while [recordedSince] says that no bolus or carbs were recorded since; it is asked each
- * time they are about to be shown or used. Deliver and Log take them away before anything is sent ([hold]).
+ * time they are about to be shown or used, but for a [save] that is answered at once and goes on into Carbs. Deliver and Log take them away before anything is sent ([hold]).
  */
 @Stable
 internal class MealEntry(
@@ -224,13 +225,14 @@ internal class MealEntry(
         stage = Stage.Table
         leaveBox()
         attempt = attempt?.copy(left = true)
-        if (attempt == null && rows.isEmpty()) reset() else reopened = startedMs.takeIf { attempt == null }
+        if (attempt == null && rows.isEmpty()) picked = null
+        reopened = startedMs.takeIf { attempt == null && rows.isNotEmpty() }
     }
 
     /** Meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
     fun open(carbs: String) {
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
-        if (reopened?.let(::recent) == false) reset()
+        if (reopened?.let { nowMs() - it >= KEPT_MS } == true) reset()
         if (saved != null) said = true
         openedMs = nowMs()
         check()
@@ -464,6 +466,8 @@ internal class MealEntry(
         val now = before?.copy(failed = null) ?: Attempt(meal ?: return, mealtime, nowMs(), carbs)
         attempt = now
         asking = Asking.Saving
+        // Not by [nowMs], which stands still while the app is away.
+        val tapped = SystemClock.elapsedRealtime()
         scope.launch {
             val why = failing { if (before == null || !link.saved(now.meal, now.at)) link.save(now.meal, now.at, now.mealtime) }
             val a = attempt ?: return@launch
@@ -471,7 +475,7 @@ internal class MealEntry(
                 why != null -> { asking = null; attempt = a.copy(failed = why) }
                 use == null || a.left || !here() || total(carbs) == null -> say(a, here)
                 // Its answer to the tap itself: no time for a bolus in between.
-                before == null && nowMs() - a.at in 0 until AT_ONCE_MS -> {
+                before == null && SystemClock.elapsedRealtime() - tapped < AT_ONCE_MS -> {
                     asking = null
                     reset()
                     fill(landed(a), carbs, use)
@@ -490,8 +494,10 @@ internal class MealEntry(
         asking = Asking.Saving
         check {
             asking = null
+            // He can have left it, or typed other Carbs, while it was asked.
+            val left = attempt?.left != false
             reset()
-            if (use != null && here() && offers(meal)) return@check use(meal)
+            if (use != null && !left && here() && offers(meal)) return@check use(meal)
             saved = meal
             said = here()
         }

@@ -344,7 +344,7 @@ internal class NowPanels(
         show(Step.Meal)
     }
 
-    /** He approved the meal's figures: SparkyFitness saves it, and once it has, its carbs are in Carbs and the panel it came from is back. From Now, he says what they are for. */
+    /** He approved the meal's figures: SparkyFitness saves it, and once it has, its carbs are in Carbs and the panel it came from is back, unless they may be used already. From Now, he says what they are for. */
     fun approveMeal() {
         // Not while the panel slides away.
         if (step !== Step.Meal) return

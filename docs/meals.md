@@ -18,7 +18,7 @@ A saved meal whose carbs he has not used is first in Meal's list. It is offered 
 - It is known that no bolus and no carbs were recorded since. An automatic bolus does not count. One given on the pump itself does.
 - The pump is connected.
 
-`NowLink.recordedSince` is that third line, and is asked again each time the carbs are about to be shown or used. It sends the pump two reads, its history status and its current bolus, and waits up to 3 seconds. It says no only when the pump answered, the phone has every pump record from before the save up to the newest one, no bolus or request is running, and the carb log could be read. A record up to a minute from before the save counts as since, because the two clocks are not read closer than that. Anything else is not known, and then Meal shows Done alone and he types the carbs.
+`NowLink.recordedSince` is that third line, and is asked again each time the carbs are about to be shown or used, with the one exception below. It sends the pump two reads, its history status and its current bolus, and waits up to 3 seconds. It says no only when the pump answered, the phone has every pump record from before the save up to the newest one, no bolus or request is running, and the carb log could be read. A record up to a minute from before the save counts as since, because the two clocks are not read closer than that. Anything else is not known, and then Meal shows Done alone and he types the carbs.
 
 From Bolus or Log carbs, the first save puts the carbs in Carbs at once, without asking, if SparkyFitness answers within a minute. After a later answer, or a Try again, the same conditions hold: he may have dosed on the pump in between. If they do not hold, Meal shows Done alone.
 

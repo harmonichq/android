@@ -34,6 +34,9 @@ import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.now.suggested
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalTime
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -41,8 +44,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import java.time.Instant
-import java.time.LocalTime
+import org.robolectric.shadows.ShadowSystemClock
 
 /** Meal (#419), driven as he would use it, against a fake SparkyFitness and a fake pump. */
 @RunWith(AndroidJUnit4::class)
@@ -709,11 +711,35 @@ class MealTest {
         meals.hold = CompletableDeferred()
         tap("Save, use 62 g")
         rule.runOnIdle {
-            now.state = now.state.copy(nowMs = now.state.nowMs + 60_000L)
+            // Now's own clock stands still while the app is away, as it does here.
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(1))
             meals.hold!!.complete(Unit)
         }
         seen()
         assertEquals("", carbs())
+    }
+
+    @Test
+    fun carbsHeTypesWhileATryAgainIsAskedAboutStand() {
+        val meals = bowl()
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        meals.failure = null
+        now.recorded = { false }
+        val first = CompletableDeferred<Unit>()
+        now.recordedHold = first
+        tap("Try again")
+        close()
+        now.recordedHold = null
+        tap("Bolus")
+        field("Carbs").performTextReplacement("30")
+        tap("Meal")
+        rule.runOnIdle { first.complete(Unit) }
+        rule.waitForIdle()
+        assertTrue(shows("Saved in SparkyFitness") && !shows("Next"))
+        tap("Done")
+        back()
+        assertEquals("30", carbs())
     }
 
     @Test
@@ -1254,6 +1280,30 @@ class MealTest {
         close()
         tap("Meal")
         assertTrue(shows("Breakfast") && !shows("Dinner"))
+    }
+
+    @Test
+    fun aMealHeLeftIsStillThereWithTheClockSetBack() {
+        coffee(save = false)
+        close()
+        at(7, 0)
+        tap("Meal")
+        assertTrue(has("Started") && has("Whole milk"))
+    }
+
+    @Test
+    fun wordsAskedAboutBeforeHeClosedAreNotPaidForAgain() {
+        val meals = coffee(save = false)
+        listOf("60 g · ", "240 g · ").forEach { pick(it); stand(); tap("Remove") }
+        meals.meal = FakeMeals.COOKIE
+        add("a cookie")
+        pick("Estimated")
+        stand()
+        tap("Remove")
+        close()
+        tap("Meal")
+        add("a cookie")
+        assertEquals(1, meals.asked.size)
     }
 
     @Test
