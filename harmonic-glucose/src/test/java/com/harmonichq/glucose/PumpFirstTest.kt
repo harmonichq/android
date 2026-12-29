@@ -3,6 +3,7 @@ package com.harmonichq.glucose
 import android.app.AlarmManager
 import android.content.Context
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
 import com.harmonichq.glucose.share.LoginStore
@@ -11,6 +12,7 @@ import com.harmonichq.glucose.share.ShareFeed
 import com.harmonichq.glucose.share.ShareServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowPowerManager
 import java.io.File
 import java.time.Duration
 import javax.crypto.KeyGenerator
@@ -324,6 +327,70 @@ class PumpFirstTest {
         }
         assertTrue(lines.toString(), lines.any { it.startsWith("Glucose: the pump's readings were not kept") })
         assertTrue(lines.toString(), lines.none { "187" in it })
+    }
+
+    // The phone kept awake for the pump's answer
+
+    /** Asks the pump with [held] kept: the lock that waits for its answer. */
+    private fun askedPump(vararg held: GlucoseReading): PowerManager.WakeLock {
+        usePump()
+        val lock = ShadowPowerManager.getLatestWakeLock()
+        assertEquals("harmonic:glucose-pump", shadowOf(lock).tag)
+        if (held.isNotEmpty()) {
+            Glucose.fromPump(context, held.toList())
+            fire()
+        }
+        assertTrue(lock.isHeld == connected)
+        return lock
+    }
+
+    private fun answer(vararg readings: GlucoseReading) = Glucose.fromPump(context, readings.toList(), isReply = true)
+
+    @Test fun `an answer with the reading already kept lets the phone sleep at once`() {
+        val old = reading(t0)
+        val lock = askedPump(old)
+        answer(old)
+        assertFalse(lock.isHeld)
+    }
+
+    @Test fun `an answer with no reading lets the phone sleep at once`() {
+        val lock = askedPump()
+        answer()
+        assertFalse(lock.isHeld)
+    }
+
+    @Test fun `an answer with a new reading keeps the phone awake for its 10 s`() {
+        val lock = askedPump(reading(t0))
+        answer(reading(now))
+        assertTrue(lock.isHeld)
+        pass(10 * sec)
+        assertTrue(lock.isHeld) // Robolectric's lock is held through its last millisecond
+        pass(1)
+        assertFalse(lock.isHeld)
+    }
+
+    @Test fun `readings from the pump's history and other messages do not end the wait for the answer`() {
+        val old = reading(t0)
+        val lock = askedPump(old)
+        Glucose.fromPump(context, listOf(old))
+        Glucose.fromPump(context, emptyList())
+        assertTrue(lock.isHeld)
+        pass(10 * sec + 1)
+        assertFalse(lock.isHeld)
+    }
+
+    @Test fun `an answer that could not be stored keeps the phone awake for its 10 s`() {
+        val lock = askedPump()
+        android.database.sqlite.SQLiteDatabase.openDatabase(context.getDatabasePath(DB).path, null, 0).use {
+            it.execSQL("DROP TABLE readings") // storing now fails
+        }
+        answer(reading(now))
+        assertTrue(lock.isHeld)
+    }
+
+    @Test fun `with no pump connected the phone is not kept awake for an answer`() {
+        connected = false
+        assertFalse(askedPump().isHeld)
     }
 
     // Share's sign-out and account switch

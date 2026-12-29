@@ -77,7 +77,7 @@ The account id is kept, so later sign-ins need only request 2.
 - The screens read the username the feed keeps in memory, so showing it never decrypts the stored sign-in.
 
 ## Staying alive with the screen off
-- A wake-up alarm (`setExactAndAllowWhileIdle`) runs each ask. A wake lock is held while it runs, long enough for every request in the ask to time out (about three minutes). After asking the pump, one is held at most 10 seconds for its answer.
+- A wake-up alarm (`setExactAndAllowWhileIdle`) runs each ask. A wake lock is held while it runs, long enough for every request in the ask to time out (about three minutes). After asking the pump, one is held at most 10 seconds for its answer, and released at once when the answer has nothing new.
 - The alarm asks the pump first, while `CommService` has registered it. It keeps running when Share is signed out.
 - Starting the feed again (the service restarting) keeps the ask already planned rather than moving it.
 - A foreground service keeps the process alive. Apps with a running foreground service have network access in Doze. Confirmed: [power details](https://developer.android.com/topic/performance/power/power-details).

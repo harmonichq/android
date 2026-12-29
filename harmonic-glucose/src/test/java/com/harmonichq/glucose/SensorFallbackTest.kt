@@ -11,6 +11,7 @@ import com.harmonichq.g7.FakeG7.Served
 import com.harmonichq.g7.G7Keys
 import com.harmonichq.g7.G7SensorState
 import com.harmonichq.g7.keks.util.Log
+import com.harmonichq.glucose.sensor.FakeSensorAlarm
 import com.harmonichq.glucose.sensor.FakeSensorRadio
 import com.harmonichq.glucose.sensor.FakeSensorRadio.Sensor
 import com.harmonichq.glucose.sensor.PairResult
@@ -118,7 +119,7 @@ class SensorFallbackTest {
 
     /** A SensorDirect as the app builds one, over the test's sensor store: a new one is a restart. */
     private fun newDirect(keys: G7Keys? = this.keys) =
-        SensorDirect(keys, sensorStore(), radio, wakeLock, { Glucose.fromSensor(context, it) }, { Glucose.feed(context).since(it) }, ::now)
+        SensorDirect(keys, sensorStore(), radio, wakeLock, FakeSensorAlarm(), { Glucose.fromSensor(context, it) }, { Glucose.feed(context).since(it) }, ::now)
 
     /** Points Glucose at [store], a Share feed on the fake server and [direct], forgetting the rest, as after a restart. */
     private fun useStore(store: ReadingStore) {
