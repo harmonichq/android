@@ -370,6 +370,26 @@ class SparkyFitnessTest {
         assertEquals("40 g" to 29, bar.portion to bar.macros.carbs)
     }
 
+    @Test fun `a serving the label also counts is that many, and its weight`() {
+        fun counted(size: Double, unit: String, metric: Double = 40.0, carbs: Double = 29.0, source: String = "openfoodfacts") = """{"source":"$source","food":{"name":"Oat Crunch Bar",
+            "default_variant":${mapped(carbs, metric)},"variants":[${mapped(carbs, metric)},${mapped(29.0)},${mapped(29.0, size, unit)}]},"barcode_raw":${raw("""$listed,"carbohydrates_100g":72.5""")}}"""
+        fun product(answered: String): Ingredient { answer = { 200 to answered }; return sparky().product("012345678905").food!! }
+
+        val bar = product(counted(1.0, "bar"))
+        assertEquals(listOf("1 bar, 40 g", 1.0, "bar", Macros(190, 29, 3, 7)), listOf(bar.portion, bar.amount, bar.unit, bar.macros))
+        assertEquals("2.5 bar, 100 g" to 73, bar.scaled(2.5).let { it.portion to it.macros.carbs })
+        assertEquals("the weight stands when he corrects a figure", "2 bar, 80 g", bar.with(Macros(190, 30, 3, 7)).scaled(2.0).portion)
+        assertEquals("2 cookies, 40 g" to 29, product(counted(2.0, "cookies")).let { it.portion to it.macros.carbs })
+        assertEquals("answered for 100 g", "2 cookies, 40 g" to 29, product(counted(2.0, "cookies", 100.0, 72.5)).let { it.portion to it.macros.carbs })
+        assertEquals("a unit too long to stand beside its number", "40 g", product(counted(1.0, "individually wrapped bar")).portion)
+        assertEquals("another source's servings may be of other sizes", "40 g", product(counted(1.0, "bar", source = "fatsecret")).portion)
+
+        sparky().add(Meal("Bar", listOf(bar)), LocalDateTime.of(2026, 1, 5, 8, 0), Mealtime.Breakfast)
+        val item = sent().getAsJsonArray("items")[0].asJsonObject
+        val food = item.getAsJsonObject("food")
+        assertEquals(listOf("1.0", "bar", "1.0", "bar", "29.0"), listOf(item["quantity"], item["unit"], food["serving_size"], food["serving_unit"], food["carbs"]).map { it.asString })
+    }
+
     @Test fun `figures for 100 g or ml are never taken for another unit`() {
         for ((theirs, unit) in listOf("oz" to "g", "kg" to "g", "l" to "ml", "ml" to "ml"))
             assertEquals(theirs, unit, scanned("openfoodfacts", mapped(10.0, size = 100.0, unit = theirs), raw("""$listed,"carbohydrates_100g":10""", "null")).unit)

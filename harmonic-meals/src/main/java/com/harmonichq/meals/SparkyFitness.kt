@@ -256,17 +256,29 @@ class SparkyFitness(private val address: String, private val key: String, privat
             variant.amount("fat").takeIf { !off || listed("fat") },
         )
         val unit = variant.text("serving_unit") ?: Ingredient.GRAMS
+        // Open Food Facts keeps figures by the 100 g or ml, whatever unit SparkyFitness reads in the serving's words.
+        val metric = if (!off) unit else if (unit.lowercase() in LIQUID) "ml" else Ingredient.GRAMS
+        val per = size ?: 100.0
+        // The same serving as the label counts it, such as 1 bar. SparkyFitness leaves it out where the label's weight is another.
+        val counted = if (off && serving != null) food.counted() else null
         return Product(
             name = food.text("name")?.ifBlank { null } ?: "Food",
-            per = size ?: 100.0,
-            // Open Food Facts keeps figures by the 100 g or ml, whatever unit SparkyFitness reads in the serving's words.
-            unit = if (!off) unit else if (unit.lowercase() in LIQUID) "ml" else Ingredient.GRAMS,
-            serving = serving,
+            per = if (counted != null) per / serving!! * counted.amount else per,
+            unit = counted?.unit ?: metric,
+            serving = counted?.amount ?: serving,
             // Figures for an amount nobody knows are none.
             figures = if (size == null) figures.map { null } else figures,
             others = OTHERS.mapNotNull { (_, theirs) -> variant.amount(theirs)?.takeIf { his || it > 0 }?.let { theirs to it } }.toMap(),
             known = if (his) known(food.text("id"), variant.text("id")) else null,
+            weighs = counted?.let { Measure(per, metric) },
         )
+    }
+
+    /** The serving this food also has by the piece. Its other servings are in g, ml or the like. */
+    private fun JsonObject.counted(): Measure? = get("variants")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it as? JsonObject }?.firstNotNullOfOrNull {
+        val unit = it.text("serving_unit")?.trim().orEmpty()
+        val amount = it.amount("serving_size")
+        if (amount != null && amount > 0 && unit.length in 1..MAX_COUNTED && unit.lowercase() !in METRIC) Measure(amount, unit) else null
     }
 
     private fun item(i: Ingredient) = JsonObject().apply {
@@ -311,6 +323,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
         /** [name] as it is saved, and looked for again: a cut can leave a space at its end, which a server may drop. */
         private fun kept(name: String) = name.take(MAX_NAME).trim()
 
+        /** The longest unit that stands beside its number in the row's panel. */
+        private const val MAX_COUNTED = 16
+        private val METRIC = setOf("g", "ml", "kg", "l", "oz")
         private val LIQUID = setOf("ml", "cl", "dl", "l", "fl oz")
         private const val CONNECT_MS = 10_000
         private val CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")

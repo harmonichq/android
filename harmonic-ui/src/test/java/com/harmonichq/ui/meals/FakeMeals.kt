@@ -9,6 +9,7 @@ import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
+import com.harmonichq.meals.Measure
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
@@ -128,7 +129,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         const val BITES_CODE = "12345670"
         const val OATS_CODE = "10012345678902"
         const val NOBODYS_CODE = "012345678905"
-        val BAR = Product("Oat crunch bar", 40.0, "g", 40.0, listOf(190.0, 29.0, 3.0, 7.0))
+        val BAR = Product("Oat crunch bar", 1.0, "bar", 1.0, listOf(190.0, 29.0, 3.0, 7.0), weighs = Measure(40.0, "g"))
         /** One with no carbs listed, and one with no serving size, whose figures are for 100 g. */
         val BITES = Product("Granola bites", 30.0, "g", 30.0, listOf(140.0, null, 3.0, 6.0))
         val OATS = Product("Rolled oats", 100.0, "g", null, listOf(380.0, 60.0, 13.0, 7.0))
