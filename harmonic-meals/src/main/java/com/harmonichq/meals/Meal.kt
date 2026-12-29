@@ -109,9 +109,14 @@ data class Product(
 
     override fun of(count: Double): Ingredient? {
         if (lacks != null || count <= 0) return null
-        val some = basis.scaled(if (measured) count * serving!! else count)
-        return some.copy(portion = counted(count, counts) + (if (measured) Measure(some.amount, unit) else some.weighs)?.let { ", " + Ingredient.portion(it.amount, it.unit) }.orEmpty())
+        if (!measured) return worded(basis.scaled(count))
+        val some = basis.scaled(count * serving!!)
+        return some.copy(portion = "${counted(count, counts)}, ${some.portion}")
     }
+
+    /** [some] of it with its amount in the label's own words: "2 slices", "1 bar, 40 g". One in g or ml says that alone. */
+    fun worded(some: Ingredient) =
+        if (measured) some else some.copy(portion = counted(some.amount, unit) + some.weighs?.let { ", " + Ingredient.portion(it.amount, it.unit) }.orEmpty())
 
     /** What keeps it from being a [food], the carbs first. */
     val lacks: MealFailure? get() = when {

@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.meals.Ingredient
@@ -256,7 +258,14 @@ private fun Words(entry: MealEntry, kind: ButtonKind, settled: Settled) {
                     }
                     Spacer(Modifier.weight(1f))
                     // While the list has what he typed, that is the likelier tap, and it costs no estimate.
-                    PillButton("Add", onClick = { if (settled()) entry.add() }, kind = if (entry.matches.isEmpty()) kind else ButtonKind.Tinted, enabled = entry.words.isNotBlank())
+                    val add = { if (settled()) entry.add() }
+                    if (entry.matches.isEmpty()) PillButton("Add", onClick = add, kind = kind, enabled = entry.words.isNotBlank())
+                    // As large as the filled one, so that it stays under his finger.
+                    else Box(Modifier.height(48.dp).clickable(role = Role.Button, onClick = add), contentAlignment = Alignment.Center) {
+                        Box(Modifier.height(40.dp).background(HarmonicColors.Surface, RoundedCornerShape(50)).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+                            Text("Add", style = HarmonicType.Button.copy(fontSize = 15.sp, color = HarmonicColors.Ink), maxLines = 1)
+                        }
+                    }
                 }
             } else Row(edge.padding(start = 15.dp, end = 4.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -373,11 +382,11 @@ private fun HowMuch(entry: MealEntry, s: MealEntry.Stage.HowMuch, kind: ButtonKi
     Total(some?.macros, null, Modifier.padding(top = 14.dp))
     Heading(if (what.counts == Ingredient.RECIPE) "How much of the whole recipe?" else "How many ${several(what.counts)}?")
     if (s.typing) Other(typed, { typed = it }, some?.portion, kind)
-    else Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    else Choices(Modifier.selectableGroup()) {
         s.choices.forEach { c ->
-            Choice(if (what.counts == Ingredient.RECIPE && c == 1.0) "All" else fraction(c), picked == c, kind, Modifier.weight(1f).selectable(picked == c, role = Role.RadioButton) { picked = c })
+            Choice(if (what.counts == Ingredient.RECIPE && c == 1.0) "All" else fraction(c), picked == c, kind, Modifier.selectable(picked == c, role = Role.RadioButton) { picked = c })
         }
-        Choice("Other", false, kind, Modifier.weight(1f).clickable(role = Role.Button, onClick = entry::typeCount))
+        Choice("Other", false, kind, Modifier.clickable(role = Role.Button, onClick = entry::typeCount))
     }
     Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!s.adds) HarmonicButton("Remove", onClick = { if (settled()) entry.remove() }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
@@ -387,6 +396,18 @@ private fun HowMuch(entry: MealEntry, s: MealEntry.Stage.HowMuch, kind: ButtonKi
 
 /** One of what a label counts: "a slice", or "a serving of 40 g". */
 private val Product.each get() = one(counts).let { (if (it.first().lowercaseChar() in "aeio") "an " else "a ") + it } + if (counts == Ingredient.SERVING && serving != null) " of ${Ingredient.portion(serving!!, unit)}" else ""
+
+/** One line of choices, each as wide as its words and an equal part of the room that is left, so that all have the same space beside them. */
+@Composable
+private fun Choices(modifier: Modifier, choices: @Composable () -> Unit) = Layout(choices, modifier.fillMaxWidth()) { them, room ->
+    val gap = 6.dp.roundToPx()
+    val words = them.map { it.maxIntrinsicWidth(room.maxHeight) }
+    val left = room.maxWidth - words.sum() - gap * (them.size - 1)
+    val placed = them.mapIndexed { i, it -> it.measure(Constraints.fixedWidth((words[i] + left * (i + 1) / them.size - left * i / them.size).coerceAtLeast(0))) }
+    layout(room.maxWidth, placed.maxOf { it.height }) {
+        placed.fold(0) { x, it -> it.placeRelative(x, 0); x + it.width + gap }
+    }
+}
 
 @Composable
 private fun Choice(text: String, on: Boolean, kind: ButtonKind, modifier: Modifier) {

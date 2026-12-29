@@ -439,9 +439,11 @@ class MealTest {
         tap("1")
         tap("Add")
         assertTrue(shows("1 bar, 40 g, scanned") && shows("29") && shows("Save, use 42 g"))
+        // Counted, it is a food like any other: its panel, and its amount takes the figures along.
         pick("Oat crunch bar")
-        tap("2")
-        assertTrue(shows("58"))
+        assertEquals(listOf("1", "190", "29", "3", "7"), listOf("Amount", "Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+        field("Amount").performTextReplacement("2")
+        assertEquals("58", typedIn("Carbs"))
         tap("Done")
         assertTrue(shows("2 bars, 80 g, scanned"))
         tap("Save, use 71 g")
@@ -1219,6 +1221,29 @@ class MealTest {
     }
 
     @Test
+    fun aCountedScanIsCorrectedByHand() {
+        val meals = FakeMeals()
+        meal(meals)
+        scan(FakeMeals.BREAD_CODE)
+        tap("2")
+        tap("Add")
+        pick("2 slices")
+        assertTrue(!shows("How many slices?") && shows("Remove"))
+        assertEquals("2" to "42", typedIn("Amount") to typedIn("Carbs"))
+        field("Carbs").performTextReplacement("50")
+        tap("Done")
+        // His figure is no longer the label's.
+        assertTrue(shows("2 slices") && shows("Save, use 50 g"))
+        pick("2 slices")
+        field("Amount").performTextReplacement("1")
+        assertEquals("110" to "25", typedIn("Calories") to typedIn("Carbs"))
+        tap("Done")
+        assertTrue(shows("1 slice"))
+        tap("Save, use 25 g")
+        assertEquals(1.0 to Macros(110, 25, 4, 1), meals.saved.single().first.ingredients.single().let { it.amount to it.macros })
+    }
+
+    @Test
     fun aProductWithNoCountAsksForServings() {
         val meals = FakeMeals()
         meals.products[FakeMeals.BITES_CODE] = FakeMeals.BITES.copy(figures = listOf(140.0, 20.0, 3.0, 6.0))
@@ -1228,6 +1253,11 @@ class MealTest {
         tap("1 1/2")
         tap("Add")
         assertTrue(shows("1 1/2 servings, 45 g, scanned") && shows("Save, use 30 g"))
+        pick("45 g, scanned")
+        assertEquals("45", typedIn("Amount"))
+        field("Amount").performTextReplacement("60")
+        tap("Done")
+        assertTrue(shows("60 g, scanned") && shows("Save, use 40 g"))
     }
 
     @Test

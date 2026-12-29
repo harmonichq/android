@@ -100,7 +100,7 @@ internal class MealEntry(
      * in another amount is one too, whose amount is not known. With [asked], the day he asked on, Claude has yet to say what the words are.
      * [mealtime] is the one his words named. [sentence] is the one it came from, which it keeps whatever becomes of it, and [pointed] says that its words
      * point at a meal that was not found, which he had estimated.
-     * [from] is where the figures are from, and [part] the past meal it came with. Of a [recipe], or a product, he has [count].
+     * [from] is where the figures are from, and [part] the past meal it came with. Of a [recipe] he has [count]. A product is counted once, and is then a food like any other.
      */
     data class Row(
         val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: From? = null, val part: Part? = null, val barcode: String = "", val product: Product? = null,
@@ -114,8 +114,8 @@ internal class MealEntry(
         val again get() = failure != null && product == null && failure != MealFailure.NotFound
         /** Its words point at a meal that was not found, and can be estimated all the same. */
         val estimable get() = failure == MealFailure.NotFound && barcode.isEmpty()
-        /** What he has some of, when a count says how much. */
-        val counted: Countable? get() = recipe ?: product?.takeIf { it.lacks == null }
+        /** What a count says how much of: a recipe, and a product until he has said. */
+        val counted: Countable? get() = recipe ?: product?.takeIf { food == null && it.lacks == null }
     }
 
     /** A past meal among the rows: its [name] stands for its foods while all [size] of them do. */
@@ -754,8 +754,10 @@ internal class MealEntry(
                 // Other figures, for an amount, than it came with are his own.
                 val had = r.food ?: r.product?.basis
                 val his = had == null || (if (had.amount > 0) had.scaled(food.amount) else had).macros != food.macros
+                // Another amount of what a label counts is said as the first was.
+                val worded = r.product?.takeIf { it.lacks == null && food.amount != r.food?.amount }?.worded(food) ?: food
                 // Words that point at another meal, or may, are not this one's: they would find it for that meal tomorrow.
-                if (r.id != s.id) r else r.copy(words = if (r.failure == MealFailure.NotFound || r.asked != null) "" else r.words, food = food, failure = null, asked = null, from = if (his) null else r.from, part = r.part?.takeIf { food.name == r.name })
+                if (r.id != s.id) r else r.copy(words = if (r.failure == MealFailure.NotFound || r.asked != null) "" else r.words, food = worded, failure = null, asked = null, from = if (his) null else r.from, part = r.part?.takeIf { food.name == r.name })
             }
             else -> return
         }
