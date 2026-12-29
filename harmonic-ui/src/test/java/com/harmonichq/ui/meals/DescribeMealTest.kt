@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Macros
+import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
@@ -159,7 +160,7 @@ class DescribeMealTest {
         tap("Bolus")
         tap("Describe meal")
         assertTrue(rule.onAllNodesWithText("SparkyFitness took too long", substring = true).fetchSemanticsNodes().isNotEmpty())
-        tap("Try again")
+        tap("Try again, save only")
         assertTrue(!shows("Use 62 g"))
         assertEquals("not a second time", 1, meals.diary.size)
         tap("Done")
@@ -184,6 +185,77 @@ class DescribeMealTest {
         tap("Use 62 g")
         assertEquals("62", carbs())
         assertEquals(1, meals.diary.size)
+    }
+
+    /** A save that fails, then Back to the panel, his own [typed] carbs, and Describe meal again on the same meal. */
+    private fun failThenType(meals: FakeMeals, button: String, typed: String) {
+        meals.failure = MealFailure.CantReach
+        tap(button)
+        meals.failure = null
+        repeat(2) { rule.waitForIdle(); rule.onNodeWithContentDescription("Back").performClick() }
+        rule.onNode(hasSetTextAction() and hasText("Carbs")).performTextReplacement(typed)
+        tap("Describe meal")
+        tap("Estimate")
+    }
+
+    /** The meal is saved, and what he typed stands. */
+    private fun savesOnly(meals: FakeMeals, typed: String, meal: Meal) {
+        tap("Try again, save only")
+        assertTrue(rule.onAllNodesWithText("Carbs unchanged", substring = true).fetchSemanticsNodes().isNotEmpty())
+        assertEquals(meal, meals.diary.last().first)
+        tap("Done")
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals(typed, carbs())
+    }
+
+    @Test
+    fun tryingAgainLeavesCarbsHeTypedSince() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        failThenType(meals, "Save, use 62 g", "72")
+        savesOnly(meals, "72", FakeMeals.BOWL)
+    }
+
+    @Test
+    fun tryingAgainLeavesCarbsHeTypedSinceInLogCarbs() {
+        val meals = FakeMeals()
+        open(meals, "Log carbs")
+        describe()
+        failThenType(meals, "Save, use 62 g", "72")
+        savesOnly(meals, "72", FakeMeals.BOWL)
+    }
+
+    @Test
+    fun tryingASecondMealAgainLeavesCarbsHeTypedSince() = secondMeal("Bolus")
+
+    @Test
+    fun tryingASecondMealAgainLeavesCarbsHeTypedSinceInLogCarbs() = secondMeal("Log carbs")
+
+    private fun secondMeal(panel: String) {
+        val meals = FakeMeals()
+        open(meals, panel)
+        describe()
+        tap("Save, use 62 g")
+        meals.meal = FakeMeals.COOKIE
+        describe("a cookie")
+        failThenType(meals, "Save, add 28 g", "90")
+        savesOnly(meals, "90", FakeMeals.COOKIE)
+    }
+
+    @Test
+    fun tryingAgainSaysWhatItPutsInCarbs() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        tap("Save, use 62 g")
+        meals.meal = FakeMeals.COOKIE
+        describe("a cookie")
+        meals.failure = MealFailure.CantReach
+        tap("Save, add 28 g")
+        meals.failure = null
+        tap("Try again, add 28 g")
+        assertEquals("90", carbs())
     }
 
     @Test
@@ -254,7 +326,7 @@ class DescribeMealTest {
         // Its figures stay as they were sent, and a try again is for the same meal at the same time.
         rule.onNodeWithText("Teriyaki sauce", substring = true).assertIsNotEnabled()
         meals.failure = null
-        tap("Try again")
+        tap("Try again, use 62 g")
         assertEquals(1, meals.saved.toSet().size)
         assertEquals(1, meals.diary.size)
         assertEquals("62", carbs())

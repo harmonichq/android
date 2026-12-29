@@ -322,6 +322,7 @@ internal class NowPanels(
         // A second tap, or one while the panel slides away.
         if (step !== Step.Enter && step !== Step.Log) return
         mealIsLogged = step === Step.Log
+        meal.open(mealCarbs)
         show(Step.Meal)
     }
 

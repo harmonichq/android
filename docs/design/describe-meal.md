@@ -31,14 +31,14 @@ The rest is the design's own choice. (design)
 
 ## States
 - Words: empty (Estimate is dark); Estimating; no answer, with why in amber and Try again.
-- Pop-up: one ingredient (no Remove); more than fit (they scroll, the meal's row and the button stay); more carbs than the field takes ("Carbs over 999 g", and the button is dark); Saving (no way back to the words, but the panel closes: a bolus under way must stay in reach of Cancel bolus); "Meal not saved" with why, and Try again.
-- After a failed save the meal may be saved with its answer lost. Its figures cannot be changed, and Try again looks in the diary first. Closing the panel, also while it saves, does not lose it: Describe meal opens on it, with when he ate it. By then he may have dosed it, so it is only saved, "Meal saved" and Done, and its carbs are not offered again. New words look in the diary first too. If the meal is there, it is shown with "Meal saved" and, unless the panel was opened afresh since, "Use 62 g". If not, the new words are estimated.
+- Pop-up: one ingredient (no Remove); more than fit (they scroll, the meal's row and the button stay); more carbs than the field takes ("Carbs over 999 g", and the button is dark); Saving (no way back to the words, but the panel closes: a bolus under way must stay in reach of Cancel bolus); "Meal not saved" with why, and "Try again, use 62 g" or "Try again, add 28 g", as Carbs stands now.
+- After a failed save the meal may be saved with its answer lost. Its figures cannot be changed, and Try again looks in the diary first. Closing the panel, also while it saves, does not lose it: Describe meal opens on it, with when he ate it. By then he may have dosed it, so it is only saved, "Meal saved" and Done, and its carbs are not offered again. The same holds in one opening once he has typed other carbs than he approved the meal with: his stand. The button then says "Try again, save only", and after it "Carbs unchanged". New words look in the diary first too. If the meal is there, it is shown with "Meal saved" and, unless its carbs are no longer offered, "Use 62 g". If not, that meal is dropped and the new words are estimated.
 - The buttons that estimate and save take no tap until what they stand under has stood half a second, as Deliver does. Each stands where the one before it stood.
 - Not saved, he goes Back and types the carbs himself.
 - Settings, SparkyFitness: Not set up, Connected, or why the last try was refused. Server address, API key, Connect; then the server and Disconnect.
 
 ## Words
-Describe meal, Estimate, Estimating, Meal, Calories, Carbs, Protein, Fat, Unsure, Save, use, add, Saving, Meal not saved, Meal saved, Carbs over 999 g, Remove, Done, Try again, SparkyFitness, Server address, API key, Connect, Server, Disconnect, Connected, Not set up, and the reasons in `MealFailure`.
+Describe meal, Estimate, Estimating, Meal, Calories, Carbs, Protein, Fat, Unsure, Save, use, add, Saving, Meal not saved, Meal saved, Carbs over 999 g, Remove, Done, Try again, save only, Carbs unchanged, SparkyFitness, Server address, API key, Connect, Server, Disconnect, Connected, Not set up, and the reasons in `MealFailure`.
 
 ## The directions
 - **A, a table** (taken): four columns that add up to the meal's row. All four figures of every ingredient stand together, and the carbs are the heavier column.

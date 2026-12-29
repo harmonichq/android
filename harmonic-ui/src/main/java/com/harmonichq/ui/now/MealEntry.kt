@@ -30,10 +30,10 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     }
 
     /**
-     * A save of [meal] as eaten at [at]. Once it has [failed] nobody knows whether it was saved, until SparkyFitness is asked and has it: [saved].
-     * [left] is one from before the panel was opened: its carbs may be dosed by now, so it is only seen through and never put in Carbs.
+     * A save of [meal] as eaten at [at], approved with [carbs] in Carbs. Once it has [failed] nobody knows whether it was saved, until SparkyFitness is asked and has it: [saved].
+     * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through and never put in Carbs.
      */
-    data class Attempt(val at: Long, val failed: MealFailure? = null, val saved: Boolean = false, val left: Boolean = false)
+    data class Attempt(val at: Long, val carbs: String, val failed: MealFailure? = null, val saved: Boolean = false, val left: Boolean = false)
 
     /** The saved meals whose carbs, [grams] in all, were put in Carbs. */
     data class Used(val name: String, val grams: Int)
@@ -83,6 +83,11 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
             words = ""
             reset()
         }
+    }
+
+    /** Describe meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
+    fun open(carbs: String) {
+        attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
     }
 
     /** Done on a meal [Attempt.left] that is saved. Words he typed after it are for another meal, and stay. */
@@ -168,7 +173,7 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
         val before = attempt
         if (before?.saved == true) return done()
         val at = before?.at ?: nowMs()
-        attempt = before?.copy(failed = null) ?: Attempt(at)
+        attempt = before?.copy(failed = null) ?: Attempt(at, carbs)
         busy = true
         scope.launch {
             val why = failing { if (before == null || !link.saved(m, at)) link.save(m, at) }

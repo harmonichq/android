@@ -56,7 +56,7 @@ class MealPictureTests {
         tap("Estimate")
     }
     @Test fun leftNotSaved() = picture("leftNotSaved") { leave() }
-    @Test fun leftSaved() = picture("leftSaved") { leave(); meals.failure = null; tap("Try again") }
+    @Test fun leftSaved() = picture("leftSaved") { leave(); meals.failure = null; tap("Try again, save only") }
     @Test fun tooMany() = picture("tooMany") { meals.meal = FakeMeals.FEAST; describe() }
     @Test fun fix() = picture("fix") { describe(); rule.onNodeWithText("Teriyaki sauce", substring = true).performClick(); rule.mainClock.advanceTimeBy(300) }
     @Test fun saved() = picture("saved") { describe(); tap("Save, use 62 g") }

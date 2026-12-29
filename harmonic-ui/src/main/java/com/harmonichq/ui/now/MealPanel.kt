@@ -146,10 +146,10 @@ private fun ColumnScope.Approve(panels: NowPanels, meal: Meal, kind: ButtonKind,
     val attempt = entry.attempt
     val saved = attempt?.saved == true
     val failed = attempt?.failed
-    // One from before the panel was opened says when, and its carbs are not offered again.
+    // One he left says when he ate it, and that it leaves Carbs alone.
     val left = attempt?.left == true
     val whenLeft = if (attempt != null && left) " · ${NowModel.at12(attempt.at, panels.model.state)}" else ""
-    if (saved) Text("Meal saved$whenLeft", style = HarmonicType.Secondary, modifier = Modifier.padding(top = 10.dp))
+    if (saved) Text(if (left) "Meal saved$whenLeft · Carbs unchanged" else "Meal saved", style = HarmonicType.Secondary, modifier = Modifier.padding(top = 10.dp))
     if (failed != null) Failed("Meal not saved$whenLeft · ${failed.words}")
     if (!panels.mealFits) Failed("Carbs over ${MealEntry.MAX_GRAMS} g")
     val grams = meal.total.carbs
@@ -157,7 +157,7 @@ private fun ColumnScope.Approve(panels: NowPanels, meal: Meal, kind: ButtonKind,
     if (entry.saving) Busy("Saving", kind)
     else HarmonicButton(
         when {
-            failed != null -> "Try again"
+            failed != null -> if (left) "Try again, save only" else "Try again, $use"
             saved && left -> "Done"
             saved -> use.replaceFirstChar(Char::uppercase)
             else -> "Save, $use"
