@@ -5,6 +5,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.IOException
+import java.net.HttpRetryException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URI
@@ -59,7 +60,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
             addProperty("name", name)
             add("items", JsonArray().apply { meal.ingredients.forEach { add(item(it)) } })
         }
-        call("POST", "/api/food-entry-meals/from-photo-estimate", body, timeoutMs)
+        // Kept only when SparkyFitness says so with the entry: an empty answer is not one.
+        parsed { call("POST", "/api/food-entry-meals/from-photo-estimate", body, timeoutMs).asJsonObject }
     }
 
     private fun meals(day: LocalDateTime): List<JsonObject> = parsed {
@@ -73,16 +75,24 @@ class SparkyFitness(private val address: String, private val key: String, privat
             throw MealException(MealFailure.CantReach)
         }
         try {
+            connection.setRequestProperty("X-API-Key", key)
+        } catch (e: IllegalArgumentException) {
+            // No header can hold it, so it is no key. The exception has the key in it and goes no further.
+            throw MealException(MealFailure.KeyRefused)
+        }
+        try {
             connection.requestMethod = method
             connection.instanceFollowRedirects = false
             connection.connectTimeout = CONNECT_MS
             connection.readTimeout = readMs
-            connection.setRequestProperty("X-API-Key", key)
             connection.setRequestProperty("Accept", "application/json")
             if (body != null) {
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
-                connection.outputStream.use { it.write(body.toString().toByteArray()) }
+                val bytes = body.toString().toByteArray()
+                // Sent once: without this a lost connection has the body sent again unasked, a second estimate paid for or a second meal kept.
+                connection.setFixedLengthStreamingMode(bytes.size)
+                connection.outputStream.use { it.write(bytes) }
             }
             val status = connection.responseCode
             val stream = if (status < 400) connection.inputStream else connection.errorStream
@@ -91,6 +101,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
             return parsed { JsonParser.parseString(text) }
         } catch (e: SocketTimeoutException) {
             throw MealException(if (e.message?.contains("connect", ignoreCase = true) == true) MealFailure.CantReach else MealFailure.TooSlow)
+        } catch (e: HttpRetryException) {
+            // How a 401 comes back when the body is sent once.
+            throw failure(e.responseCode(), "")
         } catch (e: IOException) {
             throw MealException(MealFailure.CantReach)
         } finally {
@@ -137,7 +150,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             grams = grams,
             macros = Macros(from.whole("calories_kcal"), from.whole("carbs_g"), from.whole("protein_g"), from.whole("fat_g")),
             unsure = scaled == null && o.text("item_confidence") == "low",
-            others = OTHERS.mapNotNull { (theirs, food) -> from.get(theirs)?.let { food to from.number(theirs) } }.toMap(),
+            others = OTHERS.mapNotNull { (theirs, food) -> from.get(theirs)?.takeUnless { it.isJsonNull }?.let { food to from.number(theirs) } }.toMap(),
             known = known.takeIf { scaled != null },
         )
     }
@@ -190,7 +203,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         fun address(typed: String): String? {
             val t = typed.trim()
             val uri = runCatching { URI(if ("://" in t) t else "https://$t") }.getOrNull() ?: return null
-            if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrEmpty() || uri.userInfo != null || uri.query != null || uri.fragment != null) return null
+            if (!uri.scheme.equals("https", ignoreCase = true) || uri.host.isNullOrEmpty() || uri.port > 65_535 || uri.userInfo != null || uri.query != null || uri.fragment != null) return null
             return "https://${uri.authority}${uri.path.orEmpty().trimEnd('/').removeSuffix("/api").trimEnd('/')}"
         }
 

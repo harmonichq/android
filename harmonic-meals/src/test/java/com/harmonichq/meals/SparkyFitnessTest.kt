@@ -185,6 +185,25 @@ class SparkyFitnessTest {
         assertFalse("127.0.0.1" in e.stackTraceToString())
     }
 
+    @Test fun `a key no header can hold is refused, and the failure does not have it`() {
+        val e = assertThrows(MealException::class.java) { SparkyFitness("http://127.0.0.1:${server.listeningPort}", "made-up\nkey").check() }
+        assertEquals(MealFailure.KeyRefused, e.failure)
+        assertFalse("made-up" in e.stackTraceToString())
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test fun `an empty answer to a save is not a meal kept`() {
+        answer = { 200 to "" }
+        assertEquals(MealFailure.Failed, failure { sparky().add(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), noon) })
+    }
+
+    @Test fun `a nutrient left blank does not lose the estimate`() {
+        answer = { 200 to estimateOf(item("Oats", 30.0, ""","sodium_mg":null""")) }
+        assertEquals(30, sparky().estimate("oats").total.carbs)
+    }
+
+    @Test fun `a port there is none of is no address`() = assertNull(SparkyFitness.address("food.example.com:99999"))
+
     @Test fun `the address is https, whatever way he types it`() {
         for (typed in listOf("https://food.example.com", " food.example.com ", "https://food.example.com/", "https://food.example.com/api/", "HTTPS://food.example.com/api"))
             assertEquals(typed, "https://food.example.com", SparkyFitness.address(typed))

@@ -20,7 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
-import java.io.IOException
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -93,8 +92,8 @@ class SparkyFitnessLink internal constructor(
                 null
             } catch (e: MealException) {
                 e.failure.words
-            } catch (e: IOException) {
-                // It could not be stored: nothing is kept, so he connects again.
+            } catch (e: Exception) {
+                // The Keystore or the disk would not take it: nothing is kept, so he connects again.
                 MealFailure.Failed.words
             }
             main {

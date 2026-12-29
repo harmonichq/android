@@ -1,6 +1,7 @@
 package com.harmonichq.ui.meals
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -44,6 +45,12 @@ class DescribeMealTest {
     }
 
     private fun tap(words: String) = rule.onNode(hasText(words) and hasClickAction()).performClick()
+    private fun close() {
+        // The phone's own Back closes a panel.
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
     private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
     private fun carbs() = rule.onNode(hasSetTextAction() and hasText("Carbs")).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
@@ -57,6 +64,53 @@ class DescribeMealTest {
     fun nothingIsAddedWithoutSparkyFitness() {
         open(FakeMeals(MealAccount.NotConnected()))
         assertTrue(shows("Carbs") && !shows("Describe meal"))
+    }
+
+    @Test
+    fun logCarbsIsUnchangedWithoutSparkyFitness() {
+        open(null, "Log carbs")
+        assertTrue(shows("Log") && !shows("Describe meal"))
+    }
+
+    @Test
+    fun closingDuringASaveFillsNothing() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        meals.hold = CompletableDeferred()
+        tap("Save, use 62 g")
+        close()
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        rule.waitForIdle()
+        assertTrue(!shows("Next") && !shows("Chicken Rice Bowl"))
+        tap("Bolus")
+        assertEquals("", carbs())
+    }
+
+    @Test
+    fun aSaveAnsweredAfterThePanelIsOpenedAgainFillsNothing() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        meals.hold = CompletableDeferred()
+        tap("Save, use 62 g")
+        close()
+        tap("Bolus")
+        tap("Describe meal")
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        assertTrue(shows("Estimate"))
+        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals("", carbs())
+    }
+
+    @Test
+    fun aSecondTapOnRemoveTakesNothingMore() {
+        open(FakeMeals())
+        describe()
+        rule.onNodeWithText("White rice", substring = true).performClick()
+        val remove = rule.onNode(hasText("Remove") and hasClickAction()).fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        rule.runOnIdle { remove(); remove() }
+        assertTrue(shows("Save, use 17 g") && shows("Grilled chicken thigh"))
     }
 
     @Test
@@ -187,8 +241,7 @@ class DescribeMealTest {
         open(meals)
         describe()
         tap("Save, use 62 g")
-        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
-        rule.waitForIdle()
+        close()
         tap("Bolus")
         assertEquals("", carbs())
         assertTrue(!shows("Chicken Rice Bowl"))

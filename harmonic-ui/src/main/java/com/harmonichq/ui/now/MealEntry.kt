@@ -4,6 +4,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
@@ -105,11 +106,13 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     }
 
     /** Done on an ingredient's figures. */
-    fun fixed(index: Int, macros: Macros) = change { list -> list.mapIndexed { i, it -> if (i == index) it.with(macros) else it } }
+    fun fixed(index: Int, macros: Macros) = change(index) { list -> list.mapIndexed { i, it -> if (i == index) it.with(macros) else it } }
 
-    fun remove(index: Int) = change { list -> list.filterIndexed { i, _ -> i != index } }
+    fun remove(index: Int) = change(index) { list -> list.filterIndexed { i, _ -> i != index } }
 
-    private fun change(of: (List<com.harmonichq.meals.Ingredient>) -> List<com.harmonichq.meals.Ingredient>) {
+    private fun change(index: Int, of: (List<Ingredient>) -> List<Ingredient>) {
+        // A second tap would otherwise change the next ingredient.
+        if (stage != Stage.Fix(index)) return
         meal = meal?.let { it.copy(ingredients = of(it.ingredients)) }
         stage = Stage.Approve
     }

@@ -319,6 +319,8 @@ internal class NowPanels(
     val mealFits get() = meal.total(mealCarbs) != null
 
     fun describeMeal() {
+        // A second tap, or one while the panel slides away.
+        if (step !== Step.Enter && step !== Step.Log) return
         mealIsLogged = step === Step.Log
         show(Step.Meal)
     }
