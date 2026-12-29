@@ -33,7 +33,7 @@ data class Sorted(val parts: List<Said>, val mealtime: Mealtime?)
  */
 class Claude(private val key: String, private val address: String = "https://api.anthropic.com", private val timeoutMs: Int = 60_000) {
 
-    /** Whether Anthropic takes the [key] and it may use the model. It reads the model's own page, which costs nothing. */
+    /** Whether Anthropic takes the [key]. It reads the model's own page, which costs nothing. */
     fun check() {
         call("GET", "/v1/models/$MODEL", null)
     }

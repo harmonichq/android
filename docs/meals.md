@@ -43,7 +43,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 - An ingredient the server chose from his own foods by the same name, kept in grams, uses that food's figures and is saved as that food. Any other is saved as a new food, per 100 g or, in another unit, per amount eaten.
 - Every description he typed is saved with the meal, within 1000 characters, as its description (SparkyFitness puts long ones in its notes). The words that found a past meal are not; those the past meal was saved with are. So the same words find it again, whatever the model named it.
 - The list has the last 30 days, with one line for the same meal: the same name and the same figures. First is what he ate most often within 2 hours of the present time of day, also across midnight, then the last eaten. A meal the diary has no time for counts only as last eaten.
-- The same words, added again before the meal is saved, bring back the answer already paid for.
+- The same words, added again before the meal is saved, bring back the answer already paid for. Claude's is used again only on the same day and while his diary is the same.
 - A meal has 25 foods at most, SparkyFitness's own limit.
 - A past meal is found by its name, its ingredients, those words, or when he ate it ("lunch yesterday"). Every word he types must start one of them. This is not a reading of the sentence: "same as lunch yesterday" finds nothing in the list. Add gives it to Claude, below.
 - SparkyFitness logs a food with the figures it has now. When a food from the diary has changed or is gone, the figures he approved are saved as a new food.
@@ -99,14 +99,14 @@ With no key, all words go to SparkyFitness, as before.
 
 **What the app checks.** Each part of the answer has to be in his words. A past meal has to have a number that was sent, or it is Not found. Any other fault is a failed answer, as is one that stopped early or was refused. A failed answer is a row that says "Can't reach Claude" or "Claude refused the key", with Try again. Nothing is asked twice unless he taps, and his words are not estimated instead. When the diary cannot be read, Claude is not asked and the row says why.
 
-**What the app cannot check** is whether Claude picked the right meal or left a food out. Each row says which meal it is from, and he approves the rows.
+**What the app cannot check** is whether Claude picked the right meal or left a food out. Each row says which meal it is from, or its panel while it has no amount, and he approves the rows.
 
 | Call | For | Costs |
 | --- | --- | --- |
 | `GET /v1/models/claude-opus-5-6` | Connect: whether the key is taken | nothing |
 | `POST /v1/messages` | sorting his words | tokens: $4 per million in, $20 per million out |
 
-Both go to `https://api.anthropic.com` alone, with the key in the `x-api-key` header, and redirects are not followed. The request asks for effort low, at most 8000 tokens and an answer by a JSON schema, and waits 60 s. If Claude's safety check stops it, Anthropic has another model answer (`fallbacks`, a beta). Confirmed in Anthropic's documentation on 2026-12-29: the model, its prices, the headers, that thinking cannot be turned off, and that the model needs an account whose data may be kept for 30 days. An account without that is refused, and the row says Can't reach Claude.
+Both go to `https://api.anthropic.com` alone, with the key in the `x-api-key` header, and redirects are not followed. The request asks for effort low, at most 8000 tokens and an answer by a JSON schema, and waits 60 s. If Claude's safety check stops it, Anthropic has another model answer (`fallbacks`, a beta). Confirmed in Anthropic's documentation on 2026-12-29: the model, its prices, the headers, that thinking cannot be turned off, and that the model needs an account whose data may be kept for 30 days. An account without that is refused, and the row says Can't reach Claude. Whether Connect already refuses it is not known.
 
 **Not measured:** the tokens and the time of a real call, and how well Claude picks. No real call has been made.
 

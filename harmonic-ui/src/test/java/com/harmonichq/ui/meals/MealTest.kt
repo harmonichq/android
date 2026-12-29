@@ -39,6 +39,8 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -752,6 +754,73 @@ class MealTest {
         tap("Remove")
         rule.runOnIdle { claude.hold!!.complete(Unit) }
         assertTrue(meals.asked.isEmpty() && shows("Dinner") && !has("Turkey sandwich"))
+    }
+
+    @Test
+    fun aRowRemovedBeforeTheDiaryIsReadSendsNothing() {
+        val claude = said(same)
+        val meals = lunches().apply { holdLists = CompletableDeferred() }
+        meal(meals)
+        add("same as lunch yesterday")
+        pick("same as lunch yesterday")
+        tap("Remove")
+        rule.runOnIdle { meals.holdLists!!.complete(Unit) }
+        assertTrue(claude.asked.isEmpty())
+    }
+
+    @Test
+    fun theSameWordsOnAnotherDayAskAgain() {
+        val claude = said(same)
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(23, 50))
+        val weekday = today.minusDays(1).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
+        add("same as lunch yesterday")
+        now.state = now.state.copy(nowMs = now.state.nowMs + 20 * 60_000)
+        add("same as lunch yesterday")
+        assertEquals(2, claude.asked.size)
+        // By the day it was asked on, not the day Meal was opened.
+        assertTrue(has("Lunch yesterday") && has("Lunch $weekday"))
+    }
+
+    @Test
+    fun tryAgainWithTheKeyTakenOutIsAnEstimate() {
+        val claude = said(same).apply { failure = MealFailure.ClaudeRefusedKey }
+        val meals = lunches()
+        meal(meals)
+        add("two eggs")
+        claude.disconnect()
+        pick("Claude refused the key")
+        tap("Try again")
+        assertEquals(listOf("two eggs"), meals.asked)
+        assertEquals(1, claude.asked.size)
+    }
+
+    @Test
+    fun aSentenceClaudeDidNotAnswerIsNoName() {
+        said(same).failure = MealFailure.CantReachClaude
+        val meals = lunches()
+        meal(meals)
+        add("same as lunch yesterday")
+        pick("Can't reach Claude")
+        listOf("Calories", "Carbs", "Protein", "Fat").forEach { field(it).performTextReplacement("5") }
+        dark("Done")
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Leftovers")
+        tap("Done")
+        tap("Save, use 5 g")
+        assertEquals("Leftovers" to "", meals.saved.single().first.run { name to words })
+    }
+
+    @Test
+    fun aMealtimeGoesWithTheRowsThatNamedIt() {
+        said(same).mealtime = Mealtime.Dinner
+        val meals = lunches()
+        meal(meals, time = LocalTime.of(12, 10))
+        enter("Tea", 1, 1, 1, 1)
+        add("dinner today was the same as lunch yesterday")
+        assertTrue(shows("Dinner"))
+        pick("Turkey sandwich")
+        tap("Remove")
+        assertTrue(shows("Lunch") && !shows("Dinner"))
     }
 
     @Test

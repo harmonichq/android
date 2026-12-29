@@ -421,8 +421,7 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     // One with something not listed. Its basis has 0 for that, which is never drawn: the field is empty until he fills it in.
     val product = row?.product?.takeIf { given == null }
     val unlisted = product?.figures?.map { it == null } ?: List(MACROS.size) { false }
-    // A barcode is no name.
-    val called = if (row != null && given == null && product == null && row.barcode.isNotEmpty()) "" else title
+    val called = if (row?.unnamed == true) "" else title
     val food = given ?: product?.run { basis.scaled(serving ?: per) } ?: Ingredient(called, "", 0.0, Macros.ZERO)
     // Of a past meal in another amount: how much it was then, for him to go by.
     if (product != null && row.from.isNotEmpty()) Text("${food.portion} · ${row.from}", style = HarmonicType.Secondary)
