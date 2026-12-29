@@ -469,7 +469,7 @@ internal class MealEntry(
     private fun ask(row: Row) = if (row.asked != null) sort(row.words, row.asked) else estimate(row.words)
 
     /**
-     * Asks Claude what [typed], added on [day], is, with the meals of his diary. When that was not read it is read again, and when it still is not nothing is
+     * Asks Claude what [typed], asked on [day], is, with the meals of his diary. When that was not read it is read again, and when it still is not nothing is
      * asked: a meal he points at could not be found. Nor is it when its row is gone by then. An answer that fails is not made up for by an estimate.
      */
     private fun sort(typed: String, day: LocalDate) {
