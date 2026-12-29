@@ -13,4 +13,4 @@
 - pattern-details · shipped 2026-12-25 · #367 · docs/design/pattern-details.md · mockups/patterns/1-insights.png to 7-missed-meal.png, b1-insights-rows.png
 - missed-basal · locked 2026-12-26, built · #378 · docs/design/missed-basal.md · mockups/now/tu1-missed-basal.png
 - describe-meal · shipped, locked 2026-12-29, replaced by meal · #410 · docs/design/describe-meal.md · mockups/now/ml1-directions.png (A), ml2-flow-*.png, ml3-*.png, ml4-settings.png
-- meal · shipped, locked 2026-12-29 · #419 · docs/design/meal.md · mockups/now/mw1-directions.png to mw13-carbs-in.png
+- meal · shipped, locked 2026-12-29 · #419 · docs/design/meal.md · mockups/now/mw1-directions.png to mw13-carbs-in.png; draft, meals by the sentence: ms1-open.png to ms8-hard.png
