@@ -44,6 +44,18 @@ class MealPictureTests {
     @Test fun approveNine() = picture("approveNine") { meals.meal = FakeMeals.DINNER; describe() }
     @Test fun saving() = picture("saving") { describe(); meals.hold = CompletableDeferred(); tap("Save, use 62 g") }
     @Test fun notSaved() = picture("notSaved") { describe(); meals.failure = MealFailure.CantReach; tap("Save, use 62 g") }
+    @Test fun savedAfterAll() = picture("savedAfterAll") {
+        describe()
+        meals.failure = MealFailure.TooSlow
+        meals.keepsAnyway = true
+        tap("Save, use 62 g")
+        meals.failure = null
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.mainClock.advanceTimeBy(300)
+        rule.onNodeWithContentDescription("Meal").performTextInput(" and rice")
+        tap("Estimate")
+    }
+    @Test fun tooMany() = picture("tooMany") { meals.meal = FakeMeals.FEAST; describe() }
     @Test fun fix() = picture("fix") { describe(); rule.onNodeWithText("Teriyaki sauce", substring = true).performClick(); rule.mainClock.advanceTimeBy(300) }
     @Test fun saved() = picture("saved") { describe(); tap("Save, use 62 g") }
     @Test fun addsOne() = picture("addsOne") { describe(); tap("Save, use 62 g"); meals.meal = FakeMeals.COOKIE; describe() }
@@ -55,7 +67,12 @@ class MealPictureTests {
     @Test fun settingsRefused() = settings("settingsRefused", MealAccount.NotConnected("food.example.com", "API key refused"))
     @Test fun settingsConnected() = settings("settingsConnected", MealAccount.Connected("food.example.com"))
 
-    private fun tap(words: String) = rule.onNode(hasText(words) and hasClickAction()).performClick().also { rule.mainClock.advanceTimeBy(300) }
+    /** A tap once what he reads has stood a moment. */
+    private fun tap(words: String) {
+        rule.mainClock.advanceTimeBy(600)
+        rule.onNode(hasText(words) and hasClickAction()).performClick()
+        rule.mainClock.advanceTimeBy(300)
+    }
 
     private fun type() {
         tap("Describe meal")

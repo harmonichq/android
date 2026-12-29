@@ -18,7 +18,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `POST /api/foods/estimate-food-photo` with `{"description": ""}` | Connect: whether the key is taken, and is not read-only. An empty description is refused before any model runs. | nothing |
 | the same with his words | the estimate | one call of the model he set up |
 | `POST /api/food-entry-meals/from-photo-estimate` | saves the meal and its foods, all or none | nothing |
-| `GET /api/food-entry-meals/by-date/{day}` | before a save is tried again: whether the first one was kept after all | nothing |
+| `GET /api/food-entry-meals/by-date/{day}` | after a save that failed, before it is tried again or other words are estimated: whether the first one was kept after all | nothing |
 
 - Figures are whole numbers, as he sees them, and the meal's is their sum. What is saved is what he approved.
 - An ingredient the server chose from his own foods by the same name, kept in grams, uses that food's figures and is saved as that food. Any other is saved as a new food per 100 g.

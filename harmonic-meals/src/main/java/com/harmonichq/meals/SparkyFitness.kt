@@ -45,24 +45,26 @@ class SparkyFitness(private val address: String, private val key: String, privat
     }
 
     /**
-     * Keeps [meal] in the diary as eaten at [at], all its ingredients or none. [again] is for a try after one that
-     * failed: that one may have been kept with its answer lost, so the diary is read first and the meal is not added twice.
+     * Keeps [meal] in the diary as eaten at [at], all its ingredients or none. One that fails may have been kept with
+     * its answer lost, and SparkyFitness takes no id here to know a second try by: ask [has] before trying again.
      */
-    fun add(meal: Meal, at: LocalDateTime, again: Boolean = false) {
+    fun add(meal: Meal, at: LocalDateTime) {
         val time = at.truncatedTo(ChronoUnit.SECONDS)
-        val name = meal.name.take(MAX_NAME)
-        if (again && meals(time).any { it.text("name") == name && it.text("entry_time")?.startsWith(CLOCK.format(time)) == true }) return
         val body = JsonObject().apply {
             addProperty("mode", "grouped")
             addProperty("entry_date", DateTimeFormatter.ISO_LOCAL_DATE.format(time))
             addProperty("entry_time", CLOCK.format(time))
             addProperty("meal_type", mealType(time.toLocalTime()))
-            addProperty("name", name)
+            addProperty("name", meal.name.take(MAX_NAME))
             add("items", JsonArray().apply { meal.ingredients.forEach { add(item(it)) } })
         }
         // Kept only when SparkyFitness says so with the entry: an empty answer is not one.
         parsed { call("POST", "/api/food-entry-meals/from-photo-estimate", body, timeoutMs).asJsonObject }
     }
+
+    /** Whether the diary has [meal] as eaten at [at]. */
+    fun has(meal: Meal, at: LocalDateTime): Boolean =
+        meals(at).any { it.text("name") == meal.name.take(MAX_NAME) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }
 
     private fun meals(day: LocalDateTime): List<JsonObject> = parsed {
         call("GET", "/api/food-entry-meals/by-date/${DateTimeFormatter.ISO_LOCAL_DATE.format(day)}", null, timeoutMs).asJsonArray.map { it.asJsonObject }
@@ -149,7 +151,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             portion = o.text("portion_description").orEmpty(),
             grams = grams,
             macros = Macros(from.whole("calories_kcal"), from.whole("carbs_g"), from.whole("protein_g"), from.whole("fat_g")),
-            unsure = scaled == null && o.text("item_confidence") == "low",
+            unsure = o.text("item_confidence") == "low",
             others = OTHERS.mapNotNull { (theirs, food) -> from.get(theirs)?.takeUnless { it.isJsonNull }?.let { food to from.number(theirs) } }.toMap(),
             known = known.takeIf { scaled != null },
         )

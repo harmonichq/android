@@ -15,7 +15,11 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     override var account by mutableStateOf(account)
     override var connecting by mutableStateOf(false)
     val asked = mutableListOf<String>()
-    val saved = mutableListOf<Triple<Meal, Long, Boolean>>()
+    /** The meals it was told to save, and those it has. */
+    val saved = mutableListOf<Pair<Meal, Long>>()
+    val diary = mutableListOf<Pair<Meal, Long>>()
+    /** It keeps the meal and its answer is lost: [failure] comes after. */
+    var keepsAnyway = false
     val connects = mutableListOf<Pair<String, String>>()
     var meal = BOWL
     var failure: MealFailure? = null
@@ -36,9 +40,16 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         return meal
     }
 
-    override suspend fun save(meal: Meal, atMs: Long, again: Boolean) {
-        saved += Triple(meal, atMs, again)
+    override suspend fun saved(meal: Meal, atMs: Long): Boolean {
         answer()
+        return meal to atMs in diary
+    }
+
+    override suspend fun save(meal: Meal, atMs: Long) {
+        saved += meal to atMs
+        if (keepsAnyway) diary += meal to atMs
+        answer()
+        if (!keepsAnyway) diary += meal to atMs
     }
 
     private suspend fun answer() {
@@ -47,6 +58,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     }
 
     companion object {
+        val FEAST = Meal("Party Platter", listOf(food("Party platter", "1 platter", 6400, 1010, 180, 190)))
         const val WORDS = "cup of rice, a grilled chicken thigh with teriyaki, some broccoli"
         private fun food(name: String, portion: String, calories: Int, carbs: Int, protein: Int, fat: Int, unsure: Boolean = false) = Ingredient(name, portion, 100.0, Macros(calories, carbs, protein, fat), unsure)
 

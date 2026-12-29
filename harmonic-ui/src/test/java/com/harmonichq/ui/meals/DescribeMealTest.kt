@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.MealFailure
@@ -44,8 +46,17 @@ class DescribeMealTest {
         tap(panel)
     }
 
-    private fun tap(words: String) = rule.onNode(hasText(words) and hasClickAction()).performClick()
+    /** A tap once what he reads has stood a moment. */
+    private fun tap(words: String) {
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+        tapAtOnce(words)
+    }
+
+    private fun tapAtOnce(words: String) = rule.onNode(hasText(words) and hasClickAction()).performClick()
+
     private fun close() {
+        rule.waitForIdle()
         // The phone's own Back closes a panel.
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         rule.waitForIdle()
@@ -73,34 +84,103 @@ class DescribeMealTest {
     }
 
     @Test
-    fun closingDuringASaveFillsNothing() {
-        val meals = FakeMeals()
+    fun aTapAsTheEstimateAppearsSavesNothing() {
+        val meals = FakeMeals().apply { hold = CompletableDeferred() }
         open(meals)
         describe()
-        meals.hold = CompletableDeferred()
-        tap("Save, use 62 g")
-        close()
         rule.runOnIdle { meals.hold!!.complete(Unit) }
-        rule.waitForIdle()
-        assertTrue(!shows("Next") && !shows("Chicken Rice Bowl"))
-        tap("Bolus")
-        assertEquals("", carbs())
+        tapAtOnce("Save, use 62 g")
+        assertTrue(meals.saved.isEmpty())
+        // The same words again show the estimate at once, under the finger that tapped Estimate.
+        rule.onNodeWithContentDescription("Back").performClick()
+        tap("Estimate")
+        tapAtOnce("Save, use 62 g")
+        assertTrue(meals.saved.isEmpty())
+        // Done on an ingredient stands where Save comes.
+        rule.onNodeWithText("Teriyaki sauce", substring = true).performClick()
+        tap("Done")
+        tapAtOnce("Save, use 62 g")
+        assertTrue(meals.saved.isEmpty())
+        tap("Save, use 62 g")
+        assertEquals("62", carbs())
     }
 
     @Test
-    fun aSaveAnsweredAfterThePanelIsOpenedAgainFillsNothing() {
+    fun thePanelStaysUntilTheSaveIsAnswered() {
         val meals = FakeMeals()
         open(meals)
         describe()
         meals.hold = CompletableDeferred()
         tap("Save, use 62 g")
         close()
-        tap("Bolus")
-        tap("Describe meal")
+        rule.onNodeWithText("Chicken Rice Bowl").performTouchInput { swipeDown(startY = 0f, endY = 900f) }
+        rule.mainClock.advanceTimeBy(600)
+        assertTrue(shows("Saving"))
         rule.runOnIdle { meals.hold!!.complete(Unit) }
-        assertTrue(shows("Estimate"))
-        rule.onNodeWithContentDescription("Back").performClick()
+        assertEquals("62", carbs())
+    }
+
+    @Test
+    fun aMealThatMayBeSavedIsStillThereWhenThePanelIsOpenedAgain() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        meals.failure = MealFailure.TooSlow
+        meals.keepsAnyway = true
+        tap("Save, use 62 g")
+        close()
+        meals.failure = null
+        tap("Bolus")
         assertEquals("", carbs())
+        tap("Describe meal")
+        assertTrue(shows("Meal not saved · SparkyFitness took too long"))
+        tap("Try again")
+        assertEquals("62", carbs())
+        assertEquals("not a second time", 1, meals.diary.size)
+    }
+
+    @Test
+    fun newWordsFirstFindOutWhetherTheMealBeforeWasSaved() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        meals.failure = MealFailure.TooSlow
+        meals.keepsAnyway = true
+        tap("Save, use 62 g")
+        meals.failure = null
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Meal").performTextReplacement("a bowl of rice and chicken")
+        tap("Estimate")
+        assertTrue(shows("Meal saved"))
+        assertEquals("no second estimate is paid for", 1, meals.asked.size)
+        tap("Use 62 g")
+        assertEquals("62", carbs())
+        assertEquals(1, meals.diary.size)
+    }
+
+    @Test
+    fun newWordsReplaceAMealThatWasNotSaved() {
+        val meals = FakeMeals()
+        open(meals)
+        describe()
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        meals.failure = null
+        meals.meal = FakeMeals.COOKIE
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithContentDescription("Meal").performTextReplacement("a cookie")
+        tap("Estimate")
+        tap("Save, use 28 g")
+        assertEquals("28", carbs())
+        assertEquals(listOf(FakeMeals.COOKIE), meals.diary.map { it.first })
+    }
+
+    @Test
+    fun moreCarbsThanTheFieldTakesSaysSo() {
+        open(FakeMeals().apply { meal = FakeMeals.FEAST })
+        describe()
+        assertTrue(shows("Carbs over 999 g"))
+        rule.onNode(hasText("Save, use 1010 g") and hasClickAction()).assertIsNotEnabled()
     }
 
     @Test
@@ -147,8 +227,8 @@ class DescribeMealTest {
         rule.onNodeWithText("Teriyaki sauce", substring = true).assertIsNotEnabled()
         meals.failure = null
         tap("Try again")
-        assertEquals(listOf(false, true), meals.saved.map { it.third })
-        assertEquals(1, meals.saved.map { it.first to it.second }.toSet().size)
+        assertEquals(1, meals.saved.toSet().size)
+        assertEquals(1, meals.diary.size)
         assertEquals("62", carbs())
     }
 

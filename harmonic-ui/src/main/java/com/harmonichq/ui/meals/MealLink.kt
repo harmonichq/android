@@ -24,8 +24,11 @@ interface MealLink {
     /** The meal [words] say, as SparkyFitness estimates it, or a [MealException]. It keeps nothing there. */
     suspend fun estimate(words: String): Meal
 
-    /** Saves [meal] in SparkyFitness as eaten at [atMs], or throws a [MealException]. [again] is a try after one that failed, which may have been saved all the same. */
-    suspend fun save(meal: Meal, atMs: Long, again: Boolean)
+    /** Saves [meal] in SparkyFitness as eaten at [atMs], or throws a [MealException], after which it may be saved all the same. */
+    suspend fun save(meal: Meal, atMs: Long)
+
+    /** Whether SparkyFitness has [meal] as eaten at [atMs], or a [MealException]. */
+    suspend fun saved(meal: Meal, atMs: Long): Boolean
 
     /** SparkyFitness is not set up: no line about a meal stands anywhere. */
     object None : MealLink {
@@ -34,7 +37,8 @@ interface MealLink {
         override fun connect(address: String, key: String) = Unit
         override fun disconnect() = Unit
         override suspend fun estimate(words: String): Meal = throw MealException(MealFailure.CantReach)
-        override suspend fun save(meal: Meal, atMs: Long, again: Boolean) = throw MealException(MealFailure.CantReach)
+        override suspend fun save(meal: Meal, atMs: Long) = throw MealException(MealFailure.CantReach)
+        override suspend fun saved(meal: Meal, atMs: Long): Boolean = throw MealException(MealFailure.CantReach)
     }
 }
 

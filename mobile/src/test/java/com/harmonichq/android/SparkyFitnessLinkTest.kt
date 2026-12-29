@@ -106,7 +106,7 @@ class SparkyFitnessLinkTest {
         link.connect("food.example.invalid", "made-up-key")
         status = 201
         answer = "{}"
-        runBlocking { link.save(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), Instant.parse("2026-03-15T02:30:00Z").toEpochMilli(), again = false) }
+        runBlocking { link.save(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), Instant.parse("2026-03-15T02:30:00Z").toEpochMilli()) }
         assertEquals("2026-03-14 19:30:00 dinner", JSONObject(body).run { "${getString("entry_date")} ${getString("entry_time")} ${getString("meal_type")}" })
     }
 }

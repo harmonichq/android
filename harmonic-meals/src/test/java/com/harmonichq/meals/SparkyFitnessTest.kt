@@ -73,6 +73,11 @@ class SparkyFitnessTest {
         assertFalse(logged.has("food"))
     }
 
+    @Test fun `a portion the model is unsure of stays unsure on a food of his`() {
+        answer = { 200 to estimateOf(item("Oats", 30.0, """,${match("g")},"preselect_match":true""").replace(""""item_confidence":"high"""", """"item_confidence":"low"""")) }
+        assertTrue(sparky().estimate("oats").ingredients.single().unsure)
+    }
+
     @Test fun `a match not chosen, or not kept in grams, changes nothing`() {
         for (extra in listOf("""${match("g")},"preselect_match":false""", """${match("cup")},"preselect_match":true""")) {
             answer = { 200 to estimateOf(item("Oats", 30.0, ",$extra")) }
@@ -115,15 +120,14 @@ class SparkyFitnessTest {
         assertEquals(setOf("mode", "entry_date", "entry_time", "meal_type", "name", "items"), body.keySet())
     }
 
-    @Test fun `trying again adds nothing when the first try was kept after all`() {
+    @Test fun `a meal the diary has is known by its name and time`() {
         val meal = Meal("Oats", listOf(Ingredient("Oats", "", 0.0, Macros(1, 2, 3, 4))))
         answer = { 200 to """[{"name":"Oats","entry_time":"12:05:09"}]""" }
-        sparky().add(meal, noon, again = true)
+        assertTrue(sparky().has(meal, noon))
         assertEquals(listOf("GET /api/food-entry-meals/by-date/2026-03-14"), asked.map { it.first })
         // The same dish at another time is another meal.
-        answer = { if (it.startsWith("GET")) 200 to """[{"name":"Oats","entry_time":"08:00:00"},{"name":"Oats","entry_time":null}]""" else 201 to "{}" }
-        sparky().add(meal, noon, again = true)
-        assertEquals("POST /api/food-entry-meals/from-photo-estimate", asked.last().first)
+        answer = { 200 to """[{"name":"Oats","entry_time":"08:00:00"},{"name":"Oats","entry_time":null}]""" }
+        assertFalse(sparky().has(meal, noon))
     }
 
     @Test fun `each refusal has its words`() {

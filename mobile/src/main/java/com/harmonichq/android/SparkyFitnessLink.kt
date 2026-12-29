@@ -110,7 +110,11 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun estimate(words: String): Meal = asking { it.estimate(words) }
 
-    override suspend fun save(meal: Meal, atMs: Long, again: Boolean) = asking { it.add(meal, LocalDateTime.ofInstant(Instant.ofEpochMilli(atMs), zone()), again) }
+    override suspend fun save(meal: Meal, atMs: Long) = asking { it.add(meal, eaten(atMs)) }
+
+    override suspend fun saved(meal: Meal, atMs: Long): Boolean = asking { it.has(meal, eaten(atMs)) }
+
+    private fun eaten(atMs: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(atMs), zone())
 
     private suspend fun <T> asking(ask: (SparkyFitness) -> T): T = withContext(io.coroutineContext) {
         ask(server(login.read() ?: throw MealException(MealFailure.KeyRefused)))

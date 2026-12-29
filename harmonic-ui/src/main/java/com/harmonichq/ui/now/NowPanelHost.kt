@@ -119,6 +119,8 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
             else -> null
         },
         onClose = panels::close,
+        // Until SparkyFitness has answered, nobody knows whether the meal is saved.
+        closes = shown != Step.Meal || !panels.meal.saving,
         onBack = if (shown == Step.Recap || shown == Step.Compare || shown == Step.Meal && !panels.meal.saving) panels::back else null,
         onScrim = { if (panels.step === Step.Queue) panels.close() },
         spokenTitle = if (shown == Step.Queue) "Actions" else null,

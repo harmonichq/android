@@ -81,19 +81,23 @@ internal val MealEntry.title: String get() = when (val s = stage) {
 
 /** Describe meal (docs/design/describe-meal.md): his words, then the pop-up with every figure he approves, or one ingredient's figures. */
 @Composable
-internal fun ColumnScope.MealPanel(panels: NowPanels) {
+internal fun MealPanel(panels: NowPanels) {
     val entry = panels.meal
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     val meal = entry.meal
-    when (val s = entry.stage) {
-        MealEntry.Stage.Words -> Words(entry, kind)
-        MealEntry.Stage.Approve -> if (meal != null) Approve(panels, meal, kind)
-        is MealEntry.Stage.Fix -> meal?.ingredients?.getOrNull(s.index)?.let { Fix(entry, s.index, it, alone = meal.ingredients.size == 1, kind) }
+    // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
+    val settled = settled(listOf(entry.stage, entry.busy, entry.attempt))
+    Column(settled.watches) {
+        when (val s = entry.stage) {
+            MealEntry.Stage.Words -> Words(entry, kind, settled)
+            MealEntry.Stage.Approve -> if (meal != null) Approve(panels, meal, kind, settled)
+            is MealEntry.Stage.Fix -> meal?.ingredients?.getOrNull(s.index)?.let { Fix(entry, s.index, it, alone = meal.ingredients.size == 1, kind) }
+        }
     }
 }
 
 @Composable
-private fun Words(entry: MealEntry, kind: ButtonKind) {
+private fun Words(entry: MealEntry, kind: ButtonKind, settled: Settled) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     var focused by remember { mutableStateOf(false) }
@@ -116,7 +120,7 @@ private fun Words(entry: MealEntry, kind: ButtonKind) {
     )
     entry.failure?.let { Failed(it.words) }
     if (entry.busy) Busy("Estimating", kind)
-    else HarmonicButton(if (entry.failure == null) "Estimate" else "Try again", onClick = entry::estimate, kind = kind, enabled = entry.words.isNotBlank(), modifier = Modifier.padding(top = 14.dp).fillMaxWidth())
+    else HarmonicButton(if (entry.failure == null) "Estimate" else "Try again", onClick = { if (settled()) entry.estimate() }, kind = kind, enabled = entry.words.isNotBlank(), modifier = Modifier.padding(top = 14.dp).fillMaxWidth())
     Spacer(Modifier.height(16.dp))
 }
 
@@ -125,7 +129,7 @@ private val Columns = listOf(50.dp, 44.dp, 48.dp, 34.dp)
 
 /** The meal's figures over its ingredients', whose columns add up to it. The ingredients scroll; the meal and the button stay. */
 @Composable
-private fun ColumnScope.Approve(panels: NowPanels, meal: Meal, kind: ButtonKind) {
+private fun ColumnScope.Approve(panels: NowPanels, meal: Meal, kind: ButtonKind, settled: Settled) {
     val entry = panels.meal
     Row(Modifier.padding(top = 4.dp).fillMaxWidth()) {
         Spacer(Modifier.weight(1f))
@@ -139,16 +143,21 @@ private fun ColumnScope.Approve(panels: NowPanels, meal: Meal, kind: ButtonKind)
     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
         meal.ingredients.forEachIndexed { i, it -> IngredientRow(it, entry.fixable) { entry.fix(i) } }
     }
-    entry.failure?.let { Failed("Meal not saved · ${it.words}") }
+    val saved = entry.attempt?.saved == true
+    val failed = entry.attempt?.failed
+    if (saved) Text("Meal saved", style = HarmonicType.Secondary, modifier = Modifier.padding(top = 10.dp))
+    if (failed != null) Failed("Meal not saved · ${failed.words}")
+    if (!panels.mealFits) Failed("Carbs over ${MealEntry.MAX_GRAMS} g")
     val grams = meal.total.carbs
+    val use = if (panels.mealAdds) "add $grams g" else "use $grams g"
     if (entry.saving) Busy("Saving", kind)
     else HarmonicButton(
         when {
-            entry.failure != null -> "Try again"
-            panels.mealAdds -> "Save, add $grams g"
-            else -> "Save, use $grams g"
+            failed != null -> "Try again"
+            saved -> use.replaceFirstChar(Char::uppercase)
+            else -> "Save, $use"
         },
-        onClick = panels::approveMeal, kind = kind, enabled = panels.mealFits, modifier = Modifier.padding(top = 14.dp).fillMaxWidth(),
+        onClick = { if (settled()) panels.approveMeal() }, kind = kind, enabled = panels.mealFits, modifier = Modifier.padding(top = 14.dp).fillMaxWidth(),
     )
     Spacer(Modifier.height(16.dp))
 }

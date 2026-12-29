@@ -31,12 +31,14 @@ The rest is the design's own choice. (design)
 
 ## States
 - Words: empty (Estimate is dark); Estimating; no answer, with why in amber and Try again.
-- Pop-up: one ingredient (no Remove); more than fit (they scroll, the meal's row and the button stay); Saving (no way back); "Meal not saved" with why, and Try again. Its figures cannot be changed after a failed save, since the first try may have been saved with its answer lost. Try again looks in the diary first.
+- Pop-up: one ingredient (no Remove); more than fit (they scroll, the meal's row and the button stay); more carbs than the field takes ("Carbs over 999 g", and the button is dark); Saving (no way back, and the panel cannot be closed); "Meal not saved" with why, and Try again.
+- After a failed save the meal may be saved with its answer lost. Its figures cannot be changed, and Try again looks in the diary first. Closing the panel does not lose it: Describe meal opens on it. New words look in the diary first too. If the meal is there, it is shown with "Meal saved" and "Use 62 g". If not, the new words are estimated.
+- The buttons that estimate and save take no tap until what they stand under has stood half a second, as Deliver does. Each stands where the one before it stood.
 - Not saved, he goes Back and types the carbs himself.
 - Settings, SparkyFitness: Not set up, Connected, or why the last try was refused. Server address, API key, Connect; then the server and Disconnect.
 
 ## Words
-Describe meal, Estimate, Estimating, Meal, Calories, Carbs, Protein, Fat, Unsure, Save, use, add, Saving, Meal not saved, Remove, Done, Try again, SparkyFitness, Server address, API key, Connect, Server, Disconnect, Connected, Not set up, and the reasons in `MealFailure`.
+Describe meal, Estimate, Estimating, Meal, Calories, Carbs, Protein, Fat, Unsure, Save, use, add, Saving, Meal not saved, Meal saved, Carbs over 999 g, Remove, Done, Try again, SparkyFitness, Server address, API key, Connect, Server, Disconnect, Connected, Not set up, and the reasons in `MealFailure`.
 
 ## The directions
 - **A, a table** (taken): four columns that add up to the meal's row. All four figures of every ingredient stand together, and the carbs are the heavier column.
