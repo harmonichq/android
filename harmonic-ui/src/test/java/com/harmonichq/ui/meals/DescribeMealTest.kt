@@ -137,6 +137,9 @@ class DescribeMealTest {
         rule.runOnIdle { meals.hold!!.complete(Unit) }
         rule.waitForIdle()
         assertTrue(!shows("Next"))
+        // Nor is it forgotten when he only opens Bolus.
+        tap("Bolus")
+        close()
         tap("Bolus")
         assertEquals("", carbs())
         tap("Describe meal")

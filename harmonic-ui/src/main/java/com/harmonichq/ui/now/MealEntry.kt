@@ -71,12 +71,12 @@ internal class MealEntry(private val link: MealLink, private val scope: Coroutin
     /** What Carbs would hold after [meal], or null when that is more than it takes. */
     fun total(carbs: String): Int? = meal?.let { it.total.carbs + (behind(carbs)?.grams ?: 0) }?.takeIf { it <= MAX_GRAMS }
 
-    /** The panel opens afresh, but for a meal that may be saved, or was once the panel had closed: that one is shown until he has seen it saved. */
+    /** The panel opens afresh, but for a meal whose save was tried: that one is shown until he taps Done or describes another. */
     fun clear() {
         if (!saving) leave()
         used = null
         val a = attempt
-        if (a != null && !(a.saved && a.left)) {
+        if (a != null) {
             attempt = a.copy(left = true)
             stage = Stage.Approve
         } else {
