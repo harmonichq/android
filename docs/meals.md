@@ -35,7 +35,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `GET /api/food-entries/range/{from}/{to}` | what he ate in the last 30 days, with each entry's own figures | nothing |
 | `GET /api/foods?broadMatch=true&name=` | his foods with the words he types, 0.4 s after he stops | nothing |
 | `GET /api/foods/food-variants/{id}` | before a food from the diary or a search is saved: whether it still has the figures he approved | nothing |
-| `GET /api/foods/barcode/{digits}` | the product with a barcode, from his own foods, the barcode provider he set there, or Open Food Facts. At most 60 a minute, SparkyFitness's own limit | nothing |
+| `GET /api/foods/barcode/{digits}` | the product with a barcode, from the foods saved there (his own and his family's), the barcode provider he set there, or Open Food Facts. At most 60 a minute, SparkyFitness's own limit | nothing |
 | `POST /api/food-entry-meals/from-photo-estimate` | saves the meal and its foods, all or none | nothing |
 | `GET /api/food-entry-meals/by-date/{day}` | after a save that failed, before it is tried again or another meal is started: whether the first one was kept after all. Also the names of past meals: a day is asked for while it has a meal to offer with no name yet, so once while the app runs, or again when its call failed | nothing |
 
@@ -68,9 +68,10 @@ SparkyFitness answers 0 for a figure it does not have, so its answer is not take
 
 - **From Open Food Facts,** a figure counts only when the product itself, which comes with the answer, lists it per 100 g, or per serving with the serving's size. Calories may be listed in kJ.
 - **From any other outside source,** carbs of 0 count as not listed. A food that truly has none, such as water, then needs his 0. Those sources' other figures are not checked.
-- **From his own foods,** the figures are as he saved them.
+- **From the foods saved in SparkyFitness,** his own and those his family shares with him, the figures are as saved. Carbs of 0 count only in a food made by hand: one that came from a product database, or was imported from one, may hold the 0 of a figure that was never listed.
 - **A figure that is not listed** leaves the row with no figures: "No carbs listed", or for another figure "SparkyFitness couldn't do it". Its panel has the others in and that one empty.
-- **The amount** is the product's serving, in g or ml. When Open Food Facts also counts it, the row says both, "1 bar, 40 g", and the panel's Amount is in bars. It is saved as 1 bar. A unit of more than 16 letters is left out, and the amount is then in g or ml. One that states none says "No amount": its figures are for 100 g or ml, and are worked out from the amount he gives.
+- **The amount** is the product's serving, in g or ml. When Open Food Facts also counts it, the row says both, "1 bar, 40 g", and the panel's Amount is in bars. It is saved as 1 bar. A unit of more than 16 letters is left out, and the amount is then in g or ml. One that states none says "No amount": its figures are for 100 g or ml, and are worked out from the amount he gives. A figure he types before the amount is for that amount. It goes with a later one: one typed over the first, or given after he has left the field. Keys he rubs out before that only correct the first.
+- **A very small serving is less exact.** SparkyFitness rounds carbs, protein and fat to 0.1 g a serving, so a figure for many small servings can be off by a gram or so.
 - **UK and EU products have their fiber added to the carbs** by SparkyFitness, since labels there leave it out. So the carbs can be over the label's.
 
 ## "Same as lunch yesterday" (#416)

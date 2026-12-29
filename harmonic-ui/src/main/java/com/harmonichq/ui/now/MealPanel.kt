@@ -185,7 +185,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     val entry = panels.meal
     val stands = entry.attempt != null
     if (!stands) {
-        AddFood(entry, kind)
+        AddFood(entry, kind, settled)
         entry.reopened?.let { Started(NowModel.at(it, panels.model.state)) { if (settled()) entry.startOver() } }
     }
     val listed = !stands && (entry.adding || entry.rows.isEmpty())
@@ -210,7 +210,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
 
 /** The box, with the barcode mark in it. It has the keys only once he taps it. */
 @Composable
-private fun AddFood(entry: MealEntry, kind: ButtonKind) {
+private fun AddFood(entry: MealEntry, kind: ButtonKind, settled: Settled) {
     val focus = LocalFocusManager.current
     val scanner = LocalBarcodeScanner.current
     var focused by remember { mutableStateOf(false) }
@@ -232,7 +232,7 @@ private fun AddFood(entry: MealEntry, kind: ButtonKind) {
                     if (!entry.adding && entry.words.isEmpty()) Text(ADD_FOOD, style = HarmonicType.Body.copy(color = HarmonicColors.Meta))
                     inner()
                 }
-                Box(Modifier.size(48.dp).clickable(role = Role.Button) { entry.scan(scanner) }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).clickable(role = Role.Button) { if (settled()) entry.scan(scanner) }, contentAlignment = Alignment.Center) {
                     Icon(HarmonicIcons.Scan, contentDescription = "Barcode", tint = HarmonicColors.Ink, modifier = Modifier.size(24.dp))
                 }
             }
@@ -437,8 +437,20 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     var typed by remember {
         mutableStateOf(if (had.isEmpty() && product != null || given == null && product == null) List(MACROS.size) { "" } else food.macros.all.mapIndexed { i, n -> if (unlisted[i]) "" else "$n" })
     }
-    // Typed before a product with no amount was given one: they are for whatever he gives, and do not change with it.
+    // Typed before a product with no amount was given one: they are for the amount he gives, and go with any after it.
     var fixed by remember { mutableStateOf(emptySet<Int>()) }
+    // That amount as last added to. A key rubbed out may be a slip on the way to it.
+    var meant by remember { mutableStateOf<Double?>(null) }
+    /** What he typed before the amount is right for [amount], and scales from there. */
+    fun stands(amount: Double?) {
+        if (amount == null || fixed.isEmpty()) return
+        at = amount
+        val before = now()
+        val figures = before.macros.all.mapIndexed { i, n -> typed[i].toIntOrNull().takeIf { i in fixed } ?: n }
+        corrected = before.with(Macros(figures[0], figures[1], figures[2], figures[3]))
+        typed = figures.mapIndexed { i, n -> if (typed[i].isEmpty() && (i in fixed || unlisted[i])) "" else "$n" }
+        fixed = fixed.filter { typed[it].isEmpty() }.toSet()
+    }
     val focus = remember { FocusRequester() }
     // Where he starts: the name if there is none, a figure that is not listed, else the amount.
     val first = if (called.isEmpty()) -2 else if (had.isEmpty()) -1 else unlisted.indexOf(true)
@@ -450,7 +462,12 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
         EntryRow("Amount", amount, { v ->
             // The field also says when only its caret moved, and figures he corrected stand then.
             if (v != amount) {
+                val added = v.startsWith(amount)
+                // Typed over: another amount. Keys rubbed out are still the first one, since a 5 taken back for 40 is no eightfold.
+                val another = !added && !amount.startsWith(v)
+                if (another) stands(meant)
                 amount = v
+                if (added || another) meant = v.toDoubleOrNull()?.takeIf { it > 0 }
                 // Figures that came with no amount do not go with one.
                 if (food.amount > 0) (if (v == had && v.isNotEmpty()) food.amount else v.toDoubleOrNull())?.takeIf { it > 0 }?.let { to ->
                     // A figure he corrected is right for the amount it stood by, and goes with the new one from there.
@@ -461,7 +478,7 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
                     typed = now().macros.all.mapIndexed { i, n -> if (i in fixed || unlisted[i] && typed[i].isEmpty()) typed[i] else "$n" }
                 }
             }
-        }, food.unit, Modifier.starts(-1), digits = 4, accent = kind.container, decimals = true)
+        }, food.unit, Modifier.starts(-1).onFocusChanged { if (!it.hasFocus) stands(amount.toDoubleOrNull()?.takeIf { much -> much > 0 }) }, digits = 4, accent = kind.container, decimals = true)
         MACROS.forEachIndexed { i, macro ->
             EntryRow(macro, typed[i], { v ->
                 if (v != typed[i]) {

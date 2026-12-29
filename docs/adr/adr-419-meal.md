@@ -20,7 +20,7 @@ Describe meal took one description or one past meal at a time. What Connor eats 
    - It lasts 2 hours.
 6. **Try again says only that.** ADR 410 had every button that fills Carbs say with what. The locked page has the meal's figures standing above Try again, and Carbs cannot have changed since he approved them: if it has, the meal is only seen through.
 7. **A barcode is read by Google's scanner and looked up by SparkyFitness.** Connor chose live scanning only, with no photos. The scanner is a screen of Google Play services, so the app has no camera permission and no scanner of its own. `harmonic-ui` sees only `BarcodeScanner`; the app's own is `GoogleBarcodeScanner`.
-8. **A product's figure counts only when something shows that it is listed.** SparkyFitness gives 0 for one it does not have, which would be a wrong dose. For Open Food Facts the product's own record decides. Other outside sources have no such record that was checked, so there carbs of 0 are not listed. This asks him now and then for a 0 that was right, and never takes an unknown for one.
+8. **A product's figure counts only when something shows that it is listed.** SparkyFitness gives 0 for one it does not have, which would be a wrong dose. For Open Food Facts the product's own record decides. Other outside sources have no such record that was checked, so there carbs of 0 are not listed. A saved food that came from a product database may hold the same 0, so it counts only in one made by hand. This asks him now and then for a 0 that was right, and never takes an unknown for one.
 
 ## Consequences
 
