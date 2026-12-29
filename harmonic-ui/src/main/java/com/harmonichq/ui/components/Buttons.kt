@@ -92,7 +92,7 @@ fun HarmonicButton(
             Spacer(Modifier.width(if (small) 6.dp else 8.dp))
         }
         // With large text two words take two lines rather than lose the second.
-        if (small) Text(text, style = HarmonicType.Button.copy(fontSize = 16.sp), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 16.sp))
+        if (small) Text(text, style = HarmonicType.Button.copy(fontSize = 16.sp), maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 16.sp))
         else if (note == null) Text(text, style = HarmonicType.Button, maxLines = 2)
         else Column {
             Text(text, style = HarmonicType.Button, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = HarmonicType.Button.fontSize))
