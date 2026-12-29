@@ -55,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.FocusInteraction
@@ -65,6 +66,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -84,6 +87,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -635,8 +639,8 @@ private object BlockIndication : IndicationNodeFactory {
 
 /**
  * Insulin and carbs on board, beside the reading: the pump's figure and Harmonic's carbs. While the figure can be told apart, the
- * whole block is one button, [onTap]: [apart], the figure gives way to bolus, basal slides out from under it, and carbs move
- * down to make room.
+ * whole block is one button, [onTap]: [apart], the figure rolls over to bolus while basal slides out from under it and
+ * carbs move down to make room, all at once.
  */
 @Composable
 private fun OnBoard(model: NowModel, apart: Boolean, onTap: () -> Unit) {
@@ -651,16 +655,17 @@ private fun OnBoard(model: NowModel, apart: Boolean, onTap: () -> Unit) {
         Text("On board", style = HarmonicType.Label.copy(lineHeight = 14.sp), modifier = Modifier.height(18.dp), maxLines = 1)
         if (insulin == null) Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.onBoard, "U")
         else {
-            // Both are there only on the way from one to the other. A screen reader has the one it is on its way to.
-            val total by remember { derivedStateOf { slide.value < TOTAL_GOES.endInclusive } }
+            // Both are there only on the way from one to the other: what they share stands, and the rest rolls. A screen reader has the one it is on its way to.
+            val total by remember { derivedStateOf { slide.value < 1f } }
             val parts by remember { derivedStateOf { slide.value > 0f } }
-            Box {
-                if (total || !apart) Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, model.onBoard, "U", Modifier.fading { 1 - done(TOTAL_GOES, slide.value) }, spoken = !apart)
-                // Its word is long: a row too wide for the block draws past it, whole.
-                if (parts || apart) Held(
-                    HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary, NowModel.hundredths(insulin.bolus), "bolus",
-                    Modifier.fading { done(BOLUS_COMES, slide.value) }.wrapContentWidth(Alignment.Start, unbounded = true), spoken = apart,
-                )
+            val figure = NowModel.hundredths(insulin.bolus)
+            val shared = figure.commonPrefixWith(model.onBoard.orEmpty()).length
+            Held(HarmonicIcons.Drop, "Insulin", HarmonicColors.Primary) {
+                Box {
+                    if (total || !apart) Rolling(model.onBoard.orEmpty(), "U", shared, spoken = !apart, leads = { slide.value == 0f }) { slide.value }
+                    // Its word is long: a row too wide for the block draws past it, whole.
+                    if (parts || apart) Rolling(figure, "bolus", shared, spoken = apart, leads = { slide.value > 0f }, Modifier.wrapContentWidth(Alignment.Start, unbounded = true)) { slide.value - 1 }
+                }
             }
             if (parts || apart) HeldBasal(insulin.basal, spoken = apart) { slide.value }
         }
@@ -670,33 +675,46 @@ private fun OnBoard(model: NowModel, apart: Boolean, onTap: () -> Unit) {
 
 /** How long On board takes to open or close. */
 private const val APART_MS = 300
-/** The part of the way on which each figure comes or goes. Basal shows only once it has slid clear of bolus, so no two figures are read as one. */
-private val TOTAL_GOES = 0f..0.35f
-private val BOLUS_COMES = 0.2f..0.6f
-private val BASAL_COMES = 0.45f..0.85f
 
-/** How much of [part] of the way is done at [slide]. */
-private fun done(part: ClosedFloatingPointRange<Float>, slide: Float) = ((slide - part.start) / (part.endInclusive - part.start)).coerceIn(0f, 1f)
-
-/** Shows [amount] of a figure, 0 to 1. A figure that draws past its row is not cut to it on the way. */
-private fun Modifier.fading(amount: () -> Float) = graphicsLayer {
-    alpha = amount()
-    compositingStrategy = CompositingStrategy.ModulateAlpha
+/** One line of On board: its mark, read out as [name], and its figure; a dash while that is not known. */
+@Composable
+private fun Held(mark: ImageVector, name: String, tint: Color, value: String?, unit: String) = Held(mark, name, tint) {
+    if (value != null) Amount(value, unit, 20, 13, gap = 20) else Amount("–", "", 20, 13, color = HarmonicColors.Meta)
 }
 
-/** One line of On board: its mark, read out as [name], and its figure; a dash while that is not known. Not [spoken], a screen reader passes it by. */
 @Composable
-private fun Held(mark: ImageVector, name: String, tint: Color, value: String?, unit: String, figure: Modifier = Modifier, spoken: Boolean = true) {
-    val heard = if (spoken) Modifier.semantics(mergeDescendants = true) {} else Modifier.clearAndSetSemantics {}
-    Row(Modifier.height(28.dp).then(heard), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun Held(mark: ImageVector, name: String, tint: Color, figure: @Composable () -> Unit) {
+    Row(Modifier.height(28.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(mark, contentDescription = name, tint = tint, modifier = Modifier.size(16.dp))
-        if (value != null) Amount(value, unit, 20, 13, figure, gap = 20) else Amount("–", "", 20, 13, color = HarmonicColors.Meta)
+        figure()
     }
 }
 
 /**
+ * One of two figures in one place, which give way to each other as a counter does, at full strength: its first [shared] characters
+ * stand still, drawn by the one that [leads], and the rest rolls down by [rolled] of its height, 0 in place and 1 or -1 out of
+ * sight. The rest rolls as one, so no third figure is ever made of the two. Not [spoken], a screen reader passes it by.
+ */
+@Composable
+private fun Rolling(value: String, unit: String, shared: Int, spoken: Boolean, leads: () -> Boolean, modifier: Modifier = Modifier, rolled: () -> Float) {
+    var laid by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val roll = Modifier.drawWithContent {
+        val text = laid
+        if (rolled() == 0f || text == null) return@drawWithContent drawContent()
+        val split = text.getHorizontalPosition(shared, usePrimaryDirection = true)
+        // Just over the digits and just under them, so that one follows close on the other.
+        val em = 20.sp.toPx()
+        val top = text.firstBaseline - 0.78f * em
+        val bottom = text.firstBaseline + 0.04f * em
+        if (leads()) clipRect(right = split) { this@drawWithContent.drawContent() }
+        clipRect(split, top, size.width, bottom) { translate(top = rolled() * (bottom - top)) { this@drawWithContent.drawContent() } }
+    }
+    Amount(value, unit, 20, 13, modifier.then(roll).then(if (spoken) Modifier else Modifier.clearAndSetSemantics {}), gap = 20) { laid = it }
+}
+
+/**
  * Basal on board, in [hundredths], under the bolus line: its digits stand under the digits there and its sign hangs to their left.
- * At 0 of [slide] it takes no room and stands on the bolus line, at 1 it stands in full under it.
+ * At 0 of [slide] it takes no room, hidden behind the bolus line, and at 1 it stands in full under it. On the way it shows only under that line.
  */
 @Composable
 private fun HeldBasal(hundredths: Int, spoken: Boolean, slide: () -> Float) {
@@ -704,12 +722,14 @@ private fun HeldBasal(hundredths: Int, spoken: Boolean, slide: () -> Float) {
     val figure = NowModel.hundredths(abs(hundredths))
     Box(
         Modifier
+            .drawWithContent { clipRect(-size.width, 0f, 2 * size.width, 2 * 24.dp.toPx()) { this@drawWithContent.drawContent() } }
             .layout { measurable, constraints ->
                 val row = measurable.measure(constraints)
                 val room = (row.height * slide()).roundToInt()
                 layout(row.width, room) { row.place(0, room - row.height) }
             }
-            .fading { done(BASAL_COMES, slide()) }
+            // Not cut to its row as it fades: its words can draw past it.
+            .graphicsLayer { alpha = slide(); compositingStrategy = CompositingStrategy.ModulateAlpha }
             .height(24.dp).padding(start = 24.dp).wrapContentHeight(Alignment.Top, unbounded = true)
             // A row of its own to a screen reader, as the others are, and not part of the button's words.
             .semantics(mergeDescendants = spoken) {}
@@ -788,7 +808,7 @@ internal fun Figure(label: String, value: String?, unit: String, modifier: Modif
 
 /** A number with its unit after it, smaller and grey, a space of [gap] sp type between them; no unit when it is empty. */
 @Composable
-internal fun Amount(value: String, unit: String, size: Int, unitSize: Int, modifier: Modifier = Modifier, color: Color = HarmonicColors.Ink, gap: Int = unitSize) {
+internal fun Amount(value: String, unit: String, size: Int, unitSize: Int, modifier: Modifier = Modifier, color: Color = HarmonicColors.Ink, gap: Int = unitSize, onLayout: (TextLayoutResult) -> Unit = {}) {
     Text(
         buildAnnotatedString {
             append(value)
@@ -800,6 +820,7 @@ internal fun Amount(value: String, unit: String, size: Int, unitSize: Int, modif
         style = HarmonicType.Body.copy(fontSize = size.sp, fontWeight = FontWeight.SemiBold, color = color),
         modifier = modifier,
         maxLines = 1,
+        onTextLayout = onLayout,
     )
 }
 

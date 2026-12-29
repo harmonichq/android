@@ -359,6 +359,37 @@ class NowPageTest {
         assertEquals("the chart", lowest, top(chart), 0f)
     }
 
+    /** Connor: "no top should transition while bottom slides/fades in", and "top should not go empty at all". */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theTopFigureStaysAtFullStrengthWhileBasalComesUnderIt() {
+        open(LockedNow.quiet)
+        val top = rule.onNodeWithText("2.45 U").fetchSemanticsNode().boundsInWindow
+        val dp = rule.density.density
+        // The digits' own columns, right of the drop: the total's place, and under it basal's.
+        val digits = (top.left + 24 * dp).roundToInt()..(top.left + 68 * dp).roundToInt()
+        fun Bitmap.brightness(ys: IntRange) = ys.flatMap { y -> digits.map { x -> Color(getPixel(x, y)).green } }
+        fun Bitmap.lit(ys: IntRange) = brightness(ys).count { it > 0.85f * HarmonicColors.Ink.green }
+        val figure = top.top.roundToInt() until top.bottom.roundToInt()
+        val under = top.bottom.roundToInt() + 1..(top.bottom + 6 * dp).roundToInt()
+        val closed = drawn().lit(figure)
+        rule.mainClock.autoAdvance = false
+        for (tap in listOf("opening", "closing")) {
+            rule.onNode(onBoard).performClick()
+            val frames = List(24) {
+                rule.waitForIdle()
+                rule.mainClock.advanceTimeByFrame()
+                rule.waitForIdle()
+                drawn().run { lit(figure) to brightness(under).max() }
+            }
+            val least = frames.minOf { it.first }
+            assertTrue("$tap: $least lit of $closed in ${frames.map { it.first }}", least > 0.6 * closed)
+            // Basal is part way in while the top figure is part way over: neither waits for the other.
+            val ends = setOf(frames.first().first, frames.last().first)
+            assertTrue("$tap: $frames", frames.any { (lit, basal) -> lit !in ends && basal in 0.3f..0.8f })
+        }
+    }
+
     @Test
     fun aSecondTapOnTheWayTurnsOnBoardRound() {
         open(LockedNow.quiet)
@@ -692,10 +723,15 @@ class NowPageTest {
 
     /** The pixels drawn across [within] at [y]. */
     private fun row(within: Rect, y: Float): List<Color> {
+        val drawn = drawn()
+        return (within.left.roundToInt() until within.right.roundToInt()).map { Color(drawn.getPixel(it, y.roundToInt())) }
+    }
+
+    private fun drawn(): Bitmap {
         val window = rule.activity.window.decorView
         val drawn = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { window.draw(Canvas(drawn)) }
-        return (within.left.roundToInt() until within.right.roundToInt()).map { Color(drawn.getPixel(it, y.roundToInt())) }
+        return drawn
     }
 
     /** After a cancel with no answer the pump may or may not still be delivering: the card does not say it is. */
