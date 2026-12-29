@@ -32,8 +32,11 @@ def letters():
     line = lambda s, pad=0: f'<div style="display:flex;gap:5px;padding:0 {pad}px">{"".join(k(c) for c in s)}</div>'
     return f'<div style="background:#1a1715;padding:8px 5px 24px;display:flex;flex-direction:column;gap:8px">{line("qwertyuiop")}{line("asdfghjkl", 16)}{line("zxcvbnm", 50)}<div style="display:flex;gap:5px;padding:0 50px">{k(",")}{k("", 5)}{k(".")}</div></div>'
 I["pen"] = '<path d="M17 3a2.800 2.800 0 1 1 4 4L7.500 20.500 2 22l1.500-5.500z"/>'
+PEN = '<span style="flex:none;display:flex">' + icon("pen", 15, META, 2) + '</span>'
+
+
 def top(kind="Breakfast", back="now", name="", pick=True):
-    called = f'<span style="flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding-right:10px"><span style="font-size:20px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{name or "Meal"}</span>{'<span style="flex:none;display:flex">' + icon("pen", 15, META, 2) + '</span>' if name and pick else ""}</span>'
+    called = f'<span style="flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding-right:10px"><span style="font-size:20px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{name or "Meal"}</span>{PEN if name and pick else ""}</span>'
     return f'<div style="display:flex;align-items:center;height:48px;margin-top:-8px;flex:none"><span data-go="{back}" style="display:flex;margin-left:-2px;margin-right:8px">{icon("back", 22, INK)}</span>{called}<span style="display:flex;align-items:center;gap:4px;height:48px">{S(kind, 15, 400, META)}{icon("down", 16, META, 2) if pick else ""}</span></div>'
 def add(text="", on=False, to="type"):
     shown = f'{S(text, 17)}{CARET if on else ""}' if text or on else S("Add food", 17, 400, META)
