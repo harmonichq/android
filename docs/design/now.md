@@ -52,7 +52,7 @@ Rules carried over, because they are about safety and not layout:
    - Closed, as Now opens, insulin is the pump's one figure with its unit, "2.95 U", over carbs.
    - Open, insulin is two rows, one figure size, as `ob1-c.png` draws them (#388): "3.37 bolus" beside the drop, and "−0.42 basal" or "+0.28 basal" under it, over carbs.
    - The tap moves it in 0.3 seconds: the total fades into bolus, basal slides out from under bolus, and carbs move down. Closing runs it backward, and a tap on the way turns it round. No other figure is shown on the way. The chart does not move: closed, the block keeps the room it needs open.
-   - It stays as he left it across tabs, as the window switch does. A fresh start of the app is closed.
+   - It stays as he left it across tabs, as the window switch does, and is closed again after he has closed the app.
    - The whole block is one button, tinted under a finger as the reading is, with no mark of its own. A screen reader has "On board", then "Total" or "Bolus and basal", and that a tap will "Show bolus and basal" or "Show total".
    - Bolus is the insulin still working from every bolus, Control-IQ's automatic ones too. Basal is what Control-IQ gave above or held back below the profile's rate and is still working.
    - Basal has its sign, and none at "0.00". The digits of the two rows line up and the sign hangs to their left. The words stand where the unit does, and are not cut at the normal text size.

@@ -310,6 +310,8 @@ class NowPageTest {
         assertEquals(state, config.getOrNull(SemanticsProperties.StateDescription))
         assertEquals(tap, config.getOrNull(SemanticsActions.OnClick)?.label)
         assertEquals(Role.Button, config.getOrNull(SemanticsProperties.Role))
+        // Its figures are rows of their own, not part of the button's words.
+        assertEquals("On board", config.getOrNull(SemanticsProperties.Text)?.joinToString())
     }
 
     private fun assertTotal() {
