@@ -11,6 +11,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -310,6 +311,121 @@ class SparkyFitnessTest {
         sparky().add(milk, noon, Mealtime.Lunch)
         val item = sent().getAsJsonArray("items")[0].asJsonObject
         assertEquals("new" to 7.0, item["source"].asString to item.getAsJsonObject("food")["carbs"].asDouble)
+    }
+
+    // Recipes
+
+    /** A recipe's food, with [quantity] of it: [carbs] and the other figures are for 100 g. */
+    private fun food(name: String, quantity: Double, carbs: Double) =
+        """{"child_meal_id":null,"food_id":"f1","variant_id":"v1","food_name":"$name","quantity":$quantity,"unit":"g","serving_size":100,"serving_unit":"g","calories":80,"carbs":$carbs,"protein":2,"fat":1,"sodium":10}"""
+
+    private fun recipe(name: String, foods: List<String>, servings: String = "1") =
+        """{"id":"r1","name":"$name","serving_size":1,"serving_unit":"serving","total_servings":$servings,"created_at":"2026-03-13T18:20:00.000Z","foods":$foods}"""
+
+    private fun recipes(vararg them: String): List<Recipe> {
+        answer = { 200 to them.toList().toString() }
+        return sparky().recipes()
+    }
+
+    /** 49.8 g of carbs and 49.8 g: 99.6 g in all. */
+    private val soup = listOf(food("Potatoes", 249.0, 20.0), food("Leeks", 498.0, 10.0))
+
+    @Test fun `his own recipes come in one call, each the sum of its foods by their amounts`() {
+        val made = recipes(recipe("Potato Soup", soup)).single()
+        assertEquals(listOf("GET /api/meals" to KEY), asked.map { it.first to it.second })
+        assertEquals("filter=mine", query)
+        assertEquals("Potato Soup" to Instant.parse("2026-03-13T18:20:00Z"), made.name to made.entered)
+        assertEquals(listOf("Potatoes", "Leeks"), made.foods.map { it.name })
+        val whole = made.of(1.0)!!
+        assertEquals(99.6, whole.exact.carbs, 1e-9)
+        assertEquals(747 * 0.8, whole.exact.calories, 1e-9)
+        assertEquals("Potato Soup" to "Whole recipe", whole.name to whole.portion)
+        assertEquals(mapOf("sodium" to 74.7), whole.others.mapValues { Math.round(it.value * 1000) / 1000.0 })
+    }
+
+    @Test fun `a share is rounded once, at the end`() {
+        // 12.45 g. From 100 g, the whole as it would be shown, it would be 12.5 g, so 13.
+        val share = recipes(recipe("Potato Soup", soup)).single().of(1.0 / 8)!!
+        assertEquals(12, share.macros.carbs)
+        assertEquals(Triple("1/8 of the recipe", 0.125, "recipe"), Triple(share.portion, share.amount, share.unit))
+    }
+
+    @Test fun `a recipe split into servings goes by them`() {
+        val made = recipes(recipe("Potato Soup", soup, servings = "\"6\"")).single()
+        val some = made.of(1.5)!!
+        assertEquals(listOf("1 1/2 servings", 1.5, "serving", 25), listOf(some.portion, some.amount, some.unit, some.macros.carbs))
+        assertEquals("1 serving", made.of(1.0)!!.portion)
+        assertEquals("all of it", 100, made.of(6.0)!!.macros.carbs)
+        assertNull("more than it made", made.of(6.1))
+    }
+
+    @Test fun `no more than the whole of a recipe, and no nothing`() {
+        val made = recipes(recipe("Potato Soup", soup)).single()
+        for (count in listOf(2.0, 1.01, 0.0, -1.0)) assertNull("$count", made.of(count))
+    }
+
+    @Test fun `a recipe with something not known is not offered`() {
+        val whole = recipe("Whole", soup)
+        val bad = mapOf(
+            "a figure is missing" to recipe("Bad", listOf(soup[0], soup[1].replace(""""carbs":10.0""", """"carbs":null"""))),
+            "an amount in another unit" to recipe("Bad", listOf(soup[0], soup[1].replace(""""unit":"g","serving_size"""", """"unit":"cup","serving_size""""))),
+            "makes 0 servings" to recipe("Bad", soup, servings = "0"),
+            "does not say how many it makes" to recipe("Bad", soup, servings = "null"),
+            "a recipe inside it" to recipe("Bad", listOf(soup[0], soup[1].replace(""""child_meal_id":null""", """"child_meal_id":"r2""""))),
+            "no foods" to recipe("Bad", emptyList()),
+        )
+        for ((why, it) in bad) assertEquals(why, listOf("Whole"), recipes(it, whole).map { it.name })
+    }
+
+    @Test fun `a nutrient not every food lists is not given for the whole`() {
+        assertEquals(emptyMap<String, Double>(), recipes(recipe("Soup", listOf(soup[0], soup[1].replace(""""sodium":10""", """"sodium":null""")))).single().of(1.0)!!.others)
+    }
+
+    @Test fun `a share is saved as one new food, and the diary has the same figures`() {
+        for ((servings, count) in listOf("1" to 1.0 / 3, "6" to 1.5)) {
+            val share = recipes(recipe("Potato Soup", soup, servings)).single().of(count)!!
+            answer = { 201 to "{}" }
+            sparky().add(Meal("Potato Soup", listOf(share)), noon, Mealtime.Lunch)
+            val item = sent().getAsJsonArray("items").single().asJsonObject
+            val food = item.getAsJsonObject("food")
+            val unit = if (servings == "1") "recipe" else "serving"
+            assertEquals(listOf("new", "Potato Soup", count, unit, unit), listOf(item["source"].asString, food["name"].asString, item["quantity"].asDouble, item["unit"].asString, food["serving_unit"].asString))
+            assertEquals(share.macros.carbs.toDouble(), food["carbs"].asDouble, 1e-9)
+            assertTrue(food.keySet().all { it in FOOD_FIELDS })
+            // As SparkyFitness then has it: the food's own figures for its serving, and the amount eaten.
+            val entry = food.deepCopy().apply {
+                add("quantity", item["quantity"]); add("unit", item["unit"]); addProperty("food_name", "Potato Soup"); addProperty("food_id", "f9"); addProperty("variant_id", "v9")
+                addProperty("id", "e9"); addProperty("entry_date", "2026-03-14"); addProperty("entry_time", "12:05:09"); addProperty("meal_type", "lunch")
+            }
+            answer = { 200 to "[$entry]" }
+            val eaten = sparky().past(today).meals.single().meal.ingredients.single()
+            assertEquals(share.macros to share.portion, eaten.macros to eaten.portion)
+        }
+    }
+
+    @Test fun `an amount he types is a fraction, a mixed number or a decimal`() {
+        for ((typed, read) in listOf("1/6" to 1.0 / 6, "1 1/2" to 1.5, " 2  3/4 " to 2.75, "0.75" to 0.75, ".5" to 0.5, "2" to 2.0, "11/2" to 5.5)) assertEquals(typed, read, amount(typed)!!, 1e-12)
+        for (typed in listOf("", " ", "0", "0/4", "1/0", "1/", "/2", "1 2", "1 3/2", "1.5.2", "1.5/2", "-1", "half", "1/2 cup", "1,5", "1e3", "NaN", ".")) assertNull(typed, amount(typed))
+    }
+
+    @Test fun `an amount is read back in words`() {
+        val words = listOf(1.0 / 8 to "1/8", 1.0 / 3 to "1/3", 1.5 to "1 1/2", 2.0 to "2", 5.5 to "5 1/2", 0.37 to "0.37", 1.0 / 999 to "0.001", 12.345 to "12.345")
+        for ((amount, said) in words) assertEquals("$said ${if (amount > 1) "servings" else "serving"}", Ingredient.portion(amount, Ingredient.SERVING))
+    }
+
+    @Test fun `a product is counted as its label does, or by the serving`() {
+        val bread = Product("Sourdough bread", 2.0, "slices", 2.0, listOf(220.0, 42.0, 8.0, 2.0))
+        assertEquals("a serving of 2 slices", bread.food, bread.of(2.0))
+        assertEquals("1 slice" to 21, bread.of(1.0)!!.let { it.portion to it.macros.carbs })
+        assertEquals("1 1/2 slices", bread.of(1.5)!!.portion)
+        val bar = Product("Oat bar", 1.0, "bar", 1.0, listOf(190.0, 29.0, 3.0, 7.0), weighs = Measure(40.0, "g"))
+        assertEquals("2 bars, 80 g" to 58, bar.of(2.0)!!.let { it.portion to it.macros.carbs })
+        val rice = Product("Rice", 100.0, "g", 40.0, listOf(350.0, 80.0, 7.0, 1.0))
+        val two = rice.of(2.0)!!
+        assertEquals(listOf("2 servings, 80 g", 80.0, "g", 64), listOf(two.portion, two.amount, two.unit, two.macros.carbs))
+        for (none in listOf(0.0, -1.0)) assertNull(rice.of(none))
+        assertNull("no carbs listed", rice.copy(figures = listOf(350.0, null, 7.0, 1.0)).of(1.0))
+        assertNull("no serving", rice.copy(serving = null).of(1.0))
     }
 
     // Barcodes

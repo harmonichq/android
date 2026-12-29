@@ -7,6 +7,7 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import java.net.URI
 import java.net.URLEncoder
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -77,6 +78,11 @@ class SparkyFitness(private val address: String, private val key: String, privat
     /** His foods with all of [words] in their name, each as one serving of it. SparkyFitness sends as many as he has set there. */
     fun foods(words: String): List<Meal> = parsed {
         call("GET", "/api/foods?broadMatch=true&name=${URLEncoder.encode(words.trim(), "UTF-8")}", null, timeoutMs).asJsonObject.getAsJsonArray("searchResults").mapNotNull { food(it.asJsonObject) }
+    }
+
+    /** His own recipes. One that cannot be worked out whole is left out: a share of it would be of the wrong whole. */
+    fun recipes(): List<Recipe> = parsed {
+        call("GET", "/api/meals?filter=mine", null, timeoutMs).asJsonArray.mapNotNull { recipe(it.asJsonObject) }
     }
 
     /** The product with the barcode [digits], from his own foods or a product database. It asks no model, and nothing is kept. */
@@ -177,13 +183,20 @@ class SparkyFitness(private val address: String, private val key: String, privat
     }
 
     /**
-     * A diary entry as it was eaten, or null with a figure missing. Its figures are for a serving, which it carries. SparkyFitness can
+     * A diary entry as it was eaten, or a recipe's food, which has the same shape; null with a figure missing. Its figures are for a serving, which it carries. SparkyFitness can
      * keep an amount in another unit than the serving's, 2 cups by a serving of 100 g, and nothing there says how the two compare: null too.
      */
     private fun eaten(entry: JsonObject): Ingredient? = runCatching {
         val unit = entry.text("serving_unit")!!
         require((entry.text("unit") ?: unit).equals(unit, ignoreCase = true))
         entry.portion(entry.text("food_name")!!, entry.number("quantity"), unit, known(entry.text("food_id"), entry.text("variant_id")))
+    }.getOrNull()
+
+    /** A recipe with all of its foods, or null when one of them has a figure missing or an amount in another unit, or is a recipe itself. */
+    private fun recipe(recipe: JsonObject): Recipe? = runCatching {
+        val foods = recipe.getAsJsonArray("foods").map { it.asJsonObject }
+        require(foods.isNotEmpty() && foods.all { it.get("child_meal_id")?.isJsonNull != false })
+        Recipe(recipe.text("name")!!, foods.map { eaten(it)!! }, recipe.number("total_servings").also { require(it > 0) }, Instant.parse(recipe.text("created_at")!!))
     }.getOrNull()
 
     /** A food from his own as one serving, or null with a figure missing. */

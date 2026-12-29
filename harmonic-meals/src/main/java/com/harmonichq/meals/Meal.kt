@@ -18,6 +18,7 @@ data class Macros(val calories: Int, val carbs: Int, val protein: Int, val fat: 
 
 /** The four figures as SparkyFitness has them, not rounded, so that another amount of a food is worked out from what it is. */
 data class Exact(val calories: Double, val carbs: Double, val protein: Double, val fat: Double) {
+    operator fun plus(o: Exact) = Exact(calories + o.calories, carbs + o.carbs, protein + o.protein, fat + o.fat)
     operator fun times(by: Double) = Exact(calories * by, carbs * by, protein * by, fat * by)
 
     val shown get() = Macros(calories.roundToInt(), carbs.roundToInt(), protein.roundToInt(), fat.roundToInt())
@@ -74,10 +75,13 @@ data class Ingredient(
 
     companion object {
         const val GRAMS = "g"
+        const val SERVING = "serving"
+        /** All of a recipe that was not split into servings. */
+        const val RECIPE = "recipe"
 
-        /** An amount as he reads it: "150 g", "0.5 cup", "1 bar, 40 g". */
+        /** An amount as he reads it: "150 g", "0.5 cup", "1 bar, 40 g", "1/8 of the recipe", "1 1/2 servings". */
         fun portion(amount: Double, unit: String, weighs: Measure? = null): String =
-            "${number(amount)} $unit" + weighs?.let { ", " + portion(it.amount, it.unit) }.orEmpty()
+            when (unit) { RECIPE -> share(amount); SERVING -> counted(amount, unit); else -> "${number(amount)} $unit" } + weighs?.let { ", " + portion(it.amount, it.unit) }.orEmpty()
 
         /** To two decimals, with none that say nothing. */
         fun number(amount: Double): String = BigDecimal(amount).setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
@@ -90,7 +94,7 @@ data class Ingredient(
  * [weighs] is what [per] comes to, when [unit] is counted.
  */
 data class Product(
-    val name: String,
+    override val name: String,
     val per: Double,
     val unit: String,
     val serving: Double?,
@@ -98,7 +102,17 @@ data class Product(
     val others: Map<String, Double> = emptyMap(),
     val known: KnownFood? = null,
     val weighs: Measure? = null,
-) {
+) : Countable {
+    /** What its label counts, or its servings when that is only a weight or a volume. */
+    override val counts get() = if (measured) Ingredient.SERVING else unit
+    private val measured get() = unit.lowercase() in setOf(Ingredient.GRAMS, "ml")
+
+    override fun of(count: Double): Ingredient? {
+        if (lacks != null || count <= 0) return null
+        val some = basis.scaled(if (measured) count * serving!! else count)
+        return some.copy(portion = counted(count, counts) + (if (measured) Measure(some.amount, unit) else some.weighs)?.let { ", " + Ingredient.portion(it.amount, it.unit) }.orEmpty())
+    }
+
     /** What keeps it from being a [food], the carbs first. */
     val lacks: MealFailure? get() = when {
         figures[1] == null -> MealFailure.NoCarbs
