@@ -301,6 +301,96 @@ class SparkyFitnessTest {
         assertEquals("new" to 7.0, item["source"].asString to item.getAsJsonObject("food")["carbs"].asDouble)
     }
 
+    // Barcodes
+
+    /** SparkyFitness's answer to a barcode: the food as it maps it, and the product as Open Food Facts has it. */
+    private fun scanned(source: String, variant: String, raw: String = "null", id: String = ""): Product {
+        answer = { 200 to """{"source":"$source","food":{${id}"name":"Oat Crunch Bar","default_variant":$variant},"barcode_raw":$raw}""" }
+        return sparky().product("012345678905")
+    }
+
+    /** What it makes of a product with no carbohydrates listed: 0, as of any figure it does not find. */
+    private fun mapped(carbs: Double, size: Double = 40.0, unit: String = "g") =
+        """{"serving_size":$size,"serving_unit":"$unit","calories":190,"carbs":$carbs,"protein":3,"fat":7,"dietary_fiber":0,"sodium":95}"""
+
+    private fun raw(nutriments: String, serving: String = "40") = """{"serving_quantity":$serving,"nutriments":{$nutriments}}"""
+    private val listed = """"energy-kcal_100g":475,"proteins_100g":7.5,"fat_100g":17.5"""
+
+    @Test fun `a barcode is looked up by its number, and its figures are for its serving`() {
+        val bar = scanned("openfoodfacts", mapped(29.0), raw("""$listed,"carbohydrates_100g":72.5"""))
+        assertEquals("GET /api/foods/barcode/012345678905" to KEY, asked.single().first to asked.single().second)
+        assertNull(bar.lacks)
+        assertEquals(Triple("Oat Crunch Bar", "40 g", Macros(190, 29, 3, 7)), bar.food!!.let { Triple(it.name, it.portion, it.macros) })
+        assertNull("no food of his", bar.food!!.known)
+        // What SparkyFitness has as 0 may be unknown, and is not kept as 0.
+        assertEquals(mapOf("sodium" to 95.0), bar.food!!.others)
+    }
+
+    @Test fun `a product with no carbohydrate figure is not listed, never 0`() {
+        for (nutriments in listOf(listed, """$listed,"carbohydrates_100g":null""", """$listed,"carbohydrates_100g":""""", """$listed,"carbohydrates_unit":"g"""")) {
+            val bar = scanned("openfoodfacts", mapped(0.0), raw(nutriments))
+            assertEquals(nutriments, MealFailure.NoCarbs to null, bar.lacks to bar.food)
+            assertEquals(listOf(190.0, null, 3.0, 7.0), bar.figures)
+        }
+        // Nothing to tell a 0 by.
+        for (raw in listOf("null", "{}", "[]", """{"nutriments":null}""")) assertEquals(raw, MealFailure.NoCarbs, scanned("openfoodfacts", mapped(29.0), raw).lacks)
+    }
+
+    @Test fun `a figure for a serving of no known size is not listed`() {
+        for (serving in listOf("null", "0", """"""""))
+            assertEquals(serving, MealFailure.NoCarbs, scanned("openfoodfacts", mapped(0.0, size = 100.0), raw("""$listed,"carbohydrates_serving":29""", serving)).lacks)
+        assertEquals(29, scanned("openfoodfacts", mapped(29.0), raw("""$listed,"carbohydrates_serving":29""")).food!!.macros.carbs)
+    }
+
+    @Test fun `a product that lists 0 g has 0 g`() {
+        for (zero in listOf("0", """"0"""")) assertEquals(0, scanned("openfoodfacts", mapped(0.0), raw("""$listed,"carbohydrates_100g":$zero""")).food!!.macros.carbs)
+    }
+
+    @Test fun `another figure not listed is no figure either`() {
+        val bar = scanned("openfoodfacts", mapped(29.0), raw(""""energy_100g":1987,"carbohydrates_100g":72.5,"fat_100g":17.5"""))
+        assertEquals(MealFailure.Failed to null, bar.lacks to bar.food)
+        assertEquals("kJ will do for calories", listOf(190.0, 29.0, null, 7.0), bar.figures)
+    }
+
+    @Test fun `carbs of 0 from another outside source are not listed`() {
+        for (source in listOf("usda", "fatsecret", "yazio", "another")) {
+            assertEquals(source, MealFailure.NoCarbs, scanned(source, mapped(0.0)).lacks)
+            assertEquals(source, 29, scanned(source, mapped(29.0)).food!!.macros.carbs)
+        }
+    }
+
+    @Test fun `a product with no serving size has no amount, and its figures are for 100 g`() {
+        val bar = scanned("openfoodfacts", mapped(72.5, size = 100.0), raw("""$listed,"carbohydrates_100g":72.5""", "null"))
+        assertEquals(MealFailure.NoAmount to null, bar.lacks to bar.food)
+        assertEquals(Triple(null, 100.0, "g"), Triple(bar.serving, bar.per, bar.unit))
+    }
+
+    @Test fun `with figures answered for 100 g the serving's are worked out`() {
+        val bar = scanned("openfoodfacts", mapped(72.5, size = 100.0), raw("""$listed,"carbohydrates_100g":72.5""")).food!!
+        assertEquals("40 g" to 29, bar.portion to bar.macros.carbs)
+    }
+
+    @Test fun `figures for 100 g or ml are never taken for another unit`() {
+        for ((theirs, unit) in listOf("oz" to "g", "kg" to "g", "l" to "ml", "ml" to "ml"))
+            assertEquals(theirs, unit, scanned("openfoodfacts", mapped(10.0, size = 100.0, unit = theirs), raw("""$listed,"carbohydrates_100g":10""", "null")).unit)
+    }
+
+    @Test fun `a number nobody knows is not found`() {
+        answer = { 200 to """{"source":"not_found","food":null}""" }
+        assertEquals(MealFailure.NotFound, failure { sparky().product("012345678905") })
+        for (bad in listOf("<html>", "[]", "{}", """{"source":"usda","food":null}""")) {
+            answer = { 200 to bad }
+            assertEquals(bad, MealFailure.Failed, failure { sparky().product("012345678905") })
+        }
+    }
+
+    @Test fun `a saved food found by its barcode keeps its ids, and is taken as it is`() {
+        val his = scanned("local", """{"id":"v1","serving_size":1,"serving_unit":"bar","calories":0,"carbs":0,"protein":0,"fat":0}""", id = """"id":"f1",""").food!!
+        assertEquals(KnownFood("f1", "v1", earlier = true), his.known)
+        assertEquals("1 bar" to Macros.ZERO, his.portion to his.macros)
+        assertEquals("a blank is no 0 there either", MealFailure.NoCarbs, scanned("local", mapped(29.0).replace("29.0", "null"), id = """"id":"f1",""").lacks)
+    }
+
     @Test fun `each refusal has its words`() {
         val expected = listOf(
             Triple(401, """{"error":"Authentication required."}""", MealFailure.KeyRefused),

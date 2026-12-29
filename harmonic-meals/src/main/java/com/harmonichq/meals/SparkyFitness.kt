@@ -81,6 +81,14 @@ class SparkyFitness(private val address: String, private val key: String, privat
         call("GET", "/api/foods?broadMatch=true&name=${URLEncoder.encode(words.trim(), "UTF-8")}", null, timeoutMs).asJsonObject.getAsJsonArray("searchResults").mapNotNull { food(it.asJsonObject) }
     }
 
+    /** The product with the barcode [digits], from his own foods or a product database. It asks no model, and nothing is kept. */
+    fun product(digits: String): Product = parsed {
+        val answer = call("GET", "/api/foods/barcode/${URLEncoder.encode(digits, "UTF-8")}", null, timeoutMs).asJsonObject
+        val source = answer.text("source")!!
+        if (source == "not_found") throw MealException(MealFailure.NotFound)
+        product(answer.child("food")!!, source, answer.child("barcode_raw"))
+    }
+
     /**
      * Keeps [meal] in the diary as his [mealtime], eaten at [at], all its ingredients or none. One that fails may have been kept with
      * its answer lost, and SparkyFitness takes no id here to know a second try by: ask [has] before trying again.
@@ -228,6 +236,39 @@ class SparkyFitness(private val address: String, private val key: String, privat
         Meal(name, listOf(serving.portion(name, serving.servingSize(), serving.text("serving_unit")!!, known(food.text("id"), serving.text("id")))))
     }.getOrNull()
 
+    /**
+     * A food SparkyFitness found by its barcode in [source]. It has 0 for a figure it did not find, so one from outside counts only
+     * when there is more to go by: [raw], the product as Open Food Facts has it, or for carbs from anywhere else that they are not 0.
+     */
+    private fun product(food: JsonObject, source: String, raw: JsonObject?): Product {
+        val variant = food.child("default_variant") ?: JsonObject()
+        val his = source == "local"
+        val off = source == "openfoodfacts"
+        val size = variant.amount("serving_size")?.takeIf { it > 0 }
+        val serving = if (off) raw?.amount("serving_quantity")?.takeIf { it > 0 } else size
+        val nutriments = raw?.child("nutriments")
+        fun listed(vararg names: String) = names.any { nutriments?.amount("${it}_100g") != null || serving != null && nutriments?.amount("${it}_serving") != null }
+        val carbs = variant.amount("carbs")
+        val figures = listOf(
+            variant.amount("calories").takeIf { !off || listed("energy-kcal", "energy-kj", "energy") },
+            carbs.takeIf { if (off) listed("carbohydrates") else his || carbs != 0.0 },
+            variant.amount("protein").takeIf { !off || listed("proteins") },
+            variant.amount("fat").takeIf { !off || listed("fat") },
+        )
+        val unit = variant.text("serving_unit") ?: Ingredient.GRAMS
+        return Product(
+            name = food.text("name")?.ifBlank { null } ?: "Food",
+            per = size ?: 100.0,
+            // Open Food Facts keeps figures by the 100 g or ml, whatever unit SparkyFitness reads in the serving's words.
+            unit = if (!off) unit else if (unit.lowercase() in LIQUID) "ml" else Ingredient.GRAMS,
+            serving = serving,
+            // Figures for an amount nobody knows are none.
+            figures = if (size == null) figures.map { null } else figures,
+            others = OTHERS.mapNotNull { (_, theirs) -> variant.amount(theirs)?.takeIf { his || it > 0 }?.let { theirs to it } }.toMap(),
+            known = if (his) known(food.text("id"), variant.text("id")) else null,
+        )
+    }
+
     private fun item(i: Ingredient) = JsonObject().apply {
         // SparkyFitness takes a new food per 100 g. One with no weight is kept as 100 g of itself, and one in another unit per amount eaten.
         val amount = if (i.amount > 0) i.amount else 100.0
@@ -270,6 +311,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         /** [name] as it is saved, and looked for again: a cut can leave a space at its end, which a server may drop. */
         private fun kept(name: String) = name.take(MAX_NAME).trim()
 
+        private val LIQUID = setOf("ml", "cl", "dl", "l", "fl oz")
         private const val CONNECT_MS = 10_000
         private val CLOCK = DateTimeFormatter.ofPattern("HH:mm:ss")
 
@@ -305,6 +347,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
         /** An amount, which can be neither missing, negative nor endless: a carb figure is never guessed as 0. */
         private fun JsonObject.number(name: String): Double = get(name).asDouble.also { require(it.isFinite() && it in 0.0..100_000.0) }
+
+        /** The same where it may be missing. */
+        private fun JsonObject.amount(name: String): Double? = runCatching { number(name) }.getOrNull()
 
         /** What a diary entry or a food's serving has: figures for [servingSize] of it. */
         private fun JsonObject.servingSize() = number("serving_size").also { require(it > 0) }

@@ -78,6 +78,41 @@ data class Ingredient(
 }
 
 /**
+ * A packaged food, by its barcode: calories, and grams of carbs, protein and fat, for [per] [unit] of it, each null when it is
+ * not listed. [serving] is one serving in [unit], null when the product states none. [known] is the food, when it is one of his.
+ */
+data class Product(
+    val name: String,
+    val per: Double,
+    val unit: String,
+    val serving: Double?,
+    val figures: List<Double?>,
+    val others: Map<String, Double> = emptyMap(),
+    val known: KnownFood? = null,
+) {
+    /** What keeps it from being a [food], the carbs first. */
+    val lacks: MealFailure? get() = when {
+        figures[1] == null -> MealFailure.NoCarbs
+        null in figures -> MealFailure.Failed
+        serving == null -> MealFailure.NoAmount
+        else -> null
+    }
+
+    /** One serving, or null while something [lacks]. */
+    val food: Ingredient? get() = if (lacks == null) basis.scaled(serving!!) else null
+
+    /**
+     * What another amount is worked out from. It has 0 for a figure that is not listed, so it is for no one to see or save
+     * without asking [figures] first.
+     */
+    val basis: Ingredient get() {
+        val (calories, carbs, protein, fat) = figures.map { it ?: 0.0 }
+        val exact = Exact(calories, carbs, protein, fat)
+        return Ingredient(name, Ingredient.portion(per, unit), per, exact.shown, others = others, known = known.takeIf { null !in figures }, unit = unit, exact = exact)
+    }
+}
+
+/**
  * A meal and its ingredients. Its [total] is always the sum of the figures shown, never the model's own total.
  * [words] are the ones he described it with, which the diary keeps, so that the same words find it again.
  */
@@ -117,6 +152,9 @@ enum class MealFailure(val words: String) {
     NoModel("No AI provider set up in SparkyFitness"),
     TooSlow("SparkyFitness took too long"),
     NoFood("No food found"),
+    NotFound("Not found"),
+    NoCarbs("No carbs listed"),
+    NoAmount("No amount"),
     Failed("SparkyFitness couldn't do it"),
 }
 
