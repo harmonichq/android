@@ -169,7 +169,7 @@ internal class NowModel(val state: NowState, val pump: PumpStatus, rounds: List<
         ForecastNow.Working -> Ahead.Working
     }
 
-    /** Insulin on board, units, as the pump gives it. Now writes it only while [insulin] is not known. */
+    /** Insulin on board, units, as the pump gives it: what a closed On board shows, and all there is while [insulin] is not known. */
     val onBoard: String? = pump.onBoard?.let { decimal(it, 2) }
 
     /**

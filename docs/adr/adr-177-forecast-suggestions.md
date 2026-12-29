@@ -124,7 +124,7 @@ The model is fed from the same inputs oref0 is given, by a builder of its own, n
 
 Steps 2 to 5 follow oref0 (`determine-basal.js` lines 1058 to 1100). Largest is rounded to 0.1 U, a half up, as oref0 rounds it. Carbs on board is not added.
 
-**Bolus insulin still acting** is every bolus (his, Control-IQ's automatic ones and delivered suggestions), counted in full on the insulin curve the pump's own controller uses, without basal above or below profile. It is not the On board figure Now shows. That one also counts basal against profile, on a slower curve, and is about three and a half times larger at the median. Now tells it apart as bolus and basal (#388), and its bolus is on that slower curve too, so it is not this figure either.
+**Bolus insulin still acting** is every bolus (his, Control-IQ's automatic ones and delivered suggestions), counted in full on the insulin curve the pump's own controller uses, without basal above or below profile. It is not the On board figure Now shows. That one also counts basal against profile, on a slower curve, and is about three and a half times larger at the median. A tap on it tells it apart as bolus and basal (#388, #409), and its bolus is on that slower curve too, so it is not this figure either.
 
 The curve, as the share of a bolus still to act by minutes since it was given, with straight lines between the points:
 
