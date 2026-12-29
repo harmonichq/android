@@ -404,8 +404,18 @@ class SparkyFitnessTest {
         }
     }
 
+    @Test fun `carbs of 0 in a saved food that came from a product database are not listed`() {
+        fun saved(fields: String, carbs: Double) = scanned("local", mapped(carbs), id = """"id":"f1",$fields""")
+        val provider = """"is_custom":false,"provider_type":"openfoodfacts","provider_external_id":"012345678905","""
+        assertEquals(MealFailure.NoCarbs to null, saved(provider, 0.0).let { it.lacks to it.food })
+        assertEquals(29, saved(provider, 29.0).food!!.macros.carbs)
+        assertEquals("his own food's 0 is his", 0, saved(""""is_custom":true,"provider_type":null,""", 0.0).food!!.macros.carbs)
+        // One that says neither, or both, may still hold a database's 0.
+        for (unclear in listOf("", """"is_custom":true,"provider_type":"openfoodfacts",""")) assertEquals(unclear, MealFailure.NoCarbs, saved(unclear, 0.0).lacks)
+    }
+
     @Test fun `a saved food found by its barcode keeps its ids, and is taken as it is`() {
-        val his = scanned("local", """{"id":"v1","serving_size":1,"serving_unit":"bar","calories":0,"carbs":0,"protein":0,"fat":0}""", id = """"id":"f1",""").food!!
+        val his = scanned("local", """{"id":"v1","serving_size":1,"serving_unit":"bar","calories":0,"carbs":0,"protein":0,"fat":0}""", id = """"id":"f1","is_custom":true,""").food!!
         assertEquals(KnownFood("f1", "v1", earlier = true), his.known)
         assertEquals("1 bar" to Macros.ZERO, his.portion to his.macros)
         assertEquals("a blank is no 0 there either", MealFailure.NoCarbs, scanned("local", mapped(29.0).replace("29.0", "null"), id = """"id":"f1",""").lacks)
