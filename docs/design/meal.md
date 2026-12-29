@@ -48,7 +48,7 @@ From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back wit
 - **No Claude key:** words go to SparkyFitness to estimate, as shipped. Words that point at a past meal are then estimated too, and the row says so.
 
 ## Words
-Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, in all, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, estimated, estimating, unsure, Not found. Tap to fix, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, and the reasons in `MealFailure`.
+Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, estimated, estimating, unsure, Not found. Tap to fix, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, and the reasons in `MealFailure`.
 
 Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of four figures.
 
