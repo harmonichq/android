@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -290,7 +291,164 @@ class NowPageTest {
     private fun split(bolus: Double, basal: Double, agoMin: Int = 3, newestId: Int? = 40, newestAgoMin: Int? = 40) =
         InsulinOnBoard(bolus, basal, NOW_MS - agoMin * 60_000L, newestId, newestAgoMin?.let { NOW_MS - it * 60_000L })
 
-    /** The pump at [pump], told apart as [split]: what On board reads, insulin only. */
+    private val onBoard = hasText("On board") and hasClickAction()
+    private fun tapOnBoard() { rule.onNode(onBoard).performClick(); rule.waitForIdle() }
+
+    /** A tap, and the clock held with the figures half way. */
+    private fun tapOnBoardHalfway() {
+        rule.mainClock.autoAdvance = false
+        tapOnBoard()
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(130)
+        rule.waitForIdle()
+    }
+
+    /** On board's button: the [state] it says it is in, and what it says a tap does. */
+    private fun assertOnBoard(state: String, tap: String) {
+        val config = rule.onNode(onBoard).assertIsDisplayed().fetchSemanticsNode().config
+        assertEquals(state, config.getOrNull(SemanticsProperties.StateDescription))
+        assertEquals(tap, config.getOrNull(SemanticsActions.OnClick)?.label)
+        assertEquals(Role.Button, config.getOrNull(SemanticsProperties.Role))
+        // Its figures are rows of their own, not part of the button's words.
+        assertEquals("On board", config.getOrNull(SemanticsProperties.Text)?.joinToString())
+    }
+
+    private fun assertTotal() {
+        rule.onNodeWithText("2.45 U").assertIsDisplayed()
+        rule.onNodeWithText("2.87 bolus").assertDoesNotExist()
+        rule.onNodeWithText("\u22120.42 basal").assertDoesNotExist()
+        assertOnBoard("Total", "Show bolus and basal")
+    }
+
+    private fun assertApart() {
+        rule.onNodeWithText("2.87 bolus").assertIsDisplayed()
+        rule.onNodeWithText("\u22120.42 basal").assertIsDisplayed()
+        rule.onNodeWithText("2.45 U").assertDoesNotExist()
+        assertOnBoard("Bolus and basal", "Show total")
+    }
+
+    @Test
+    fun aTapOnOnBoardShowsBolusAndBasalAndAnotherTheTotal() {
+        open(LockedNow.quiet)
+        assertTotal()
+        tapOnBoard()
+        assertApart()
+        tapOnBoard()
+        assertTotal()
+    }
+
+    /** Carbs make room for basal; the chart, and Lowest on it, stay where they are. */
+    @Test
+    fun carbsSlideDownAsOnBoardOpensAndTheChartStays() {
+        open(LockedNow.quiet)
+        val chart = SemanticsMatcher("opens Forecast") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Forecast" }
+        val closed = top("12 g")
+        val lowest = top(chart)
+        tapOnBoardHalfway()
+        val halfway = top("12 g")
+        // On the way a screen reader has only what it is on its way to.
+        assertApart()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        val opened = top("12 g")
+        assertTrue("$closed, $halfway, $opened", closed < halfway && halfway < opened)
+        assertEquals("the chart", lowest, top(chart), 0f)
+        tapOnBoard()
+        assertEquals(closed, top("12 g"), 0f)
+        assertEquals("the chart", lowest, top(chart), 0f)
+    }
+
+    /** Connor: "no top should transition while bottom slides/fades in", and "top should not go empty at all". */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theTopFigureStaysAtFullStrengthWhileBasalComesUnderIt() {
+        open(LockedNow.quiet)
+        val top = rule.onNodeWithText("2.45 U").fetchSemanticsNode().boundsInWindow
+        val dp = rule.density.density
+        // The digits' own columns, right of the drop: the total's place, and under it basal's.
+        val digits = (top.left + 24 * dp).roundToInt()..(top.left + 68 * dp).roundToInt()
+        fun Bitmap.brightness(ys: IntRange) = ys.flatMap { y -> digits.map { x -> Color(getPixel(x, y)).green } }
+        fun Bitmap.lit(ys: IntRange) = brightness(ys).count { it > 0.85f * HarmonicColors.Ink.green }
+        val figure = top.top.roundToInt() until top.bottom.roundToInt()
+        val under = top.bottom.roundToInt() + 1..(top.bottom + 6 * dp).roundToInt()
+        val closed = drawn().lit(figure)
+        rule.mainClock.autoAdvance = false
+        for (tap in listOf("opening", "closing")) {
+            rule.onNode(onBoard).performClick()
+            val frames = List(24) {
+                rule.waitForIdle()
+                rule.mainClock.advanceTimeByFrame()
+                rule.waitForIdle()
+                drawn().run { lit(figure) to brightness(under).max() }
+            }
+            val least = frames.minOf { it.first }
+            assertTrue("$tap: $least lit of $closed in ${frames.map { it.first }}", least > 0.6 * closed)
+            // Basal is part way in while the top figure is part way over: neither waits for the other.
+            val ends = setOf(frames.first().first, frames.last().first)
+            assertTrue("$tap: $frames", frames.any { (lit, basal) -> lit !in ends && basal in 0.3f..0.8f })
+        }
+    }
+
+    @Test
+    fun aSecondTapOnTheWayTurnsOnBoardRound() {
+        open(LockedNow.quiet)
+        val closed = top("12 g")
+        tapOnBoardHalfway()
+        assertTrue(top("12 g") > closed)
+        rule.onNode(onBoard).performClick()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTotal()
+        assertEquals(closed, top("12 g"), 0f)
+    }
+
+    @Test
+    fun onBoardStaysOpenAcrossTabs() {
+        open(LockedNow.quiet)
+        tapOnBoard()
+        rule.onNodeWithText("Overview").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("On board").assertDoesNotExist()
+        rule.onNodeWithText("Now").performClick()
+        rule.waitForIdle()
+        assertApart()
+    }
+
+    /** Nothing to open: no button. Open when the two went, it opens again by itself with them. */
+    @Test
+    fun onBoardTakesNoTapWhileItCannotBeToldApart() {
+        val link = open(LockedNow.quiet)
+        tapOnBoard()
+        link.state = LockedNow.quiet.copy(insulinOnBoard = null)
+        rule.waitForIdle()
+        rule.onNodeWithText("2.45 U").assertIsDisplayed()
+        rule.onNodeWithText("bolus", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("On board").assertIsDisplayed().assertHasNoClickAction()
+        link.state = LockedNow.quiet
+        rule.waitForIdle()
+        assertApart()
+    }
+
+    @Test
+    fun onBoardOpensAndClosesWhileABolusGoesOut() {
+        rule.mainClock.autoAdvance = false
+        open(LockedNow.bolusGoingOut)
+        rule.mainClock.advanceTimeBy(700)
+        rule.onNodeWithText("Delivering").assertIsDisplayed()
+        assertTotal()
+        rule.onNode(onBoard).performClick()
+        rule.mainClock.advanceTimeBy(500)
+        assertApart()
+        rule.onNode(onBoard).performClick()
+        rule.mainClock.advanceTimeBy(500)
+        assertTotal()
+    }
+
+    /** Now with On board open. */
+    private fun openApart(): FakeNow = open(LockedNow.quiet).also { tapOnBoard() }
+
+    /** The pump at [pump], told apart as [split]: what an open On board reads, insulin only. */
     private fun assertInsulin(link: FakeNow, pumpAt: PumpStatus, split: InsulinOnBoard?, vararg rows: String) {
         link.state = link.state.copy(insulinOnBoard = split)
         pump.status = pumpAt
@@ -306,7 +464,7 @@ class NowPageTest {
 
     @Test
     fun onBoardIsToldApartAsBolusAndBasalThatAddUpToThePumps() {
-        val link = open()
+        val link = openApart()
         assertInsulin(link, connected(2.95), split(3.37, -0.42), "3.37 bolus", "\u22120.42 basal")
         assertInsulin(link, connected(3.65), split(3.37, 0.28), "3.37 bolus", "+0.28 basal")
         assertInsulin(link, connected(3.37), split(3.37, 0.0), "3.37 bolus", "0.00 basal")
@@ -316,7 +474,7 @@ class NowPageTest {
     /** The pump never shows less than 0: basal is then Harmonic's own, and never leaves more than the pump shows. */
     @Test
     fun whileThePumpShowsNoneBasalCanBeFurtherUnderZeroThanBolusIsOver() {
-        val link = open()
+        val link = openApart()
         assertInsulin(link, connected(0.0), split(0.2, -0.45), "0.20 bolus", "\u22120.45 basal")
         assertInsulin(link, connected(0.0), split(0.2, -0.05), "0.20 bolus", "\u22120.20 basal")
         assertInsulin(link, connected(0.0), split(0.0, 0.1), "0.00 bolus", "0.00 basal")
@@ -325,7 +483,7 @@ class NowPageTest {
     /** The pump's status can have its last bolus before the split does. */
     @Test
     fun aLastBolusThatTheSplitDidNotCountJoinsBolus() {
-        val link = open()
+        val link = openApart()
         fun last(agoMin: Int, onBoard: Double) = connected(onBoard).copy(lastBolus = delivered(agoMin, 1_000))
         assertInsulin(link, last(1, 3.95), split(3.37, -0.42), "4.37 bolus", "\u22120.42 basal")
         assertInsulin(link, last(5, 3.95), split(3.37, -0.42), "4.37 bolus", "\u22120.42 basal")
@@ -339,7 +497,7 @@ class NowPageTest {
 
     @Test
     fun onBoardIsThePumpsOneFigureWhileItCannotBeToldApart() {
-        val link = open()
+        val link = openApart()
         assertInsulin(link, connected(2.95), null, "2.95 U")
         assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = 10), "3.37 bolus", "\u22120.42 basal")
         assertInsulin(link, connected(2.95), split(3.37, -0.42, agoMin = 11), "2.95 U")
@@ -565,10 +723,15 @@ class NowPageTest {
 
     /** The pixels drawn across [within] at [y]. */
     private fun row(within: Rect, y: Float): List<Color> {
+        val drawn = drawn()
+        return (within.left.roundToInt() until within.right.roundToInt()).map { Color(drawn.getPixel(it, y.roundToInt())) }
+    }
+
+    private fun drawn(): Bitmap {
         val window = rule.activity.window.decorView
         val drawn = Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)
         rule.runOnUiThread { window.draw(Canvas(drawn)) }
-        return (within.left.roundToInt() until within.right.roundToInt()).map { Color(drawn.getPixel(it, y.roundToInt())) }
+        return drawn
     }
 
     /** After a cancel with no answer the pump may or may not still be delivering: the card does not say it is. */
