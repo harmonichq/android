@@ -230,7 +230,8 @@ private fun ColumnScope.Fix(entry: MealEntry, index: Int, ingredient: Ingredient
     // The food with what he corrected, and the last amount he typed that is one.
     var corrected by remember(index) { mutableStateOf(ingredient) }
     var at by remember(index) { mutableStateOf(ingredient.amount) }
-    val food = if (at == corrected.amount) corrected else corrected.scaled(at)
+    // Worked out at each key: a second one can come before this is drawn again.
+    fun food() = if (at == corrected.amount) corrected else corrected.scaled(at)
     var typed by remember(index) { mutableStateOf(ingredient.macros.all.map(Int::toString)) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -243,10 +244,11 @@ private fun ColumnScope.Fix(entry: MealEntry, index: Int, ingredient: Ingredient
                 amount = v
                 (if (v == had) ingredient.amount else v.toDoubleOrNull())?.takeIf { it > 0 }?.let { to ->
                     // A figure he corrected is right for the amount it stood by, and goes with the new one from there.
-                    val now = food.macros.all.mapIndexed { i, had -> typed[i].toIntOrNull() ?: had }
-                    if (now != food.macros.all) corrected = food.with(Macros(now[0], now[1], now[2], now[3]))
+                    val before = food()
+                    val now = before.macros.all.mapIndexed { i, had -> typed[i].toIntOrNull() ?: had }
+                    if (now != before.macros.all) corrected = before.with(Macros(now[0], now[1], now[2], now[3]))
                     at = to
-                    typed = (if (to == corrected.amount) corrected else corrected.scaled(to)).macros.all.map(Int::toString)
+                    typed = food().macros.all.map(Int::toString)
                 }
             }
         }, ingredient.unit, digits = 4, accent = kind.container, decimals = true)
@@ -260,7 +262,7 @@ private fun ColumnScope.Fix(entry: MealEntry, index: Int, ingredient: Ingredient
     val figures = typed.map { it.toIntOrNull() }
     Row(Modifier.padding(top = 12.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!alone) HarmonicButton("Remove", onClick = { entry.remove(index) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
-        HarmonicButton("Done", onClick = { entry.fixed(index, food.with(Macros(figures[0]!!, figures[1]!!, figures[2]!!, figures[3]!!))) }, kind = kind, enabled = null !in figures && (ingredient.amount <= 0 || (amount.toDoubleOrNull() ?: 0.0) > 0), modifier = Modifier.weight(1f))
+        HarmonicButton("Done", onClick = { entry.fixed(index, food().with(Macros(figures[0]!!, figures[1]!!, figures[2]!!, figures[3]!!))) }, kind = kind, enabled = null !in figures && (ingredient.amount <= 0 || (amount.toDoubleOrNull() ?: 0.0) > 0), modifier = Modifier.weight(1f))
     }
 }
 

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Macros
@@ -655,6 +656,20 @@ class DescribeMealTest {
         assertTrue(shows("120 g"))
         tap("Save, use 11 g")
         assertEquals(Macros(78, 11, 4, 4), meals.saved.single().first.total)
+    }
+
+    @Test
+    fun keysFasterThanThePanelIsDrawnKeepTheFigures() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
+        open(meals)
+        tap("Describe meal")
+        pick("Milk Coffee")
+        pick("Whole milk")
+        val amount = rule.onNode(hasSetTextAction() and hasText("Amount")).fetchSemanticsNode().config[SemanticsActions.SetText].action!!
+        rule.runOnUiThread { for (key in listOf("1", "12", "120")) amount(AnnotatedString(key)) }
+        tap("Done")
+        tap("Save, use 7 g")
+        assertEquals(Macros(78, 7, 4, 4), meals.saved.single().first.total)
     }
 
     @Test
