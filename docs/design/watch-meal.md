@@ -1,7 +1,8 @@
 # Speak a meal into the watch (#430) — design lock
-Status: draft 2026-12-30. The structure is with Connor. Nothing is drawn or built
+Status: draft 2026-12-30. The structure is approved. Nothing is built
 Embodiment: shipped (revise). It amends the watch's `watch-app-one-screen.md` (harmonichq/garmin) on its home screen, and [meal.md](meal.md) on "Not in it: the watch"
 Stack: Monkey C on the watch, with the app's own parts. Frame: 454 px round
+Pictures: `mockups/now/wm*.png`, drawn by `mockups/watch_meal.py`, which also writes `build/watch-meal-page.html` to tap through. Every food and figure is made up
 
 **What it is for.** Connor says what he is about to eat into his watch, and decides whether the carbs are right before they reach his diary and his dose. The phone stays in his pocket.
 
@@ -16,8 +17,8 @@ Lines marked (design) are the design's own, for him to overrule.
 - **On the phone,** Meal owns every correction. There is no new screen there.
 
 ## Flow
-1. **He taps the microphone.** The watch needs about 3 seconds before it has any sound. It says Starting until the first sound has come, then buzzes once and says Talk now. (design: the buzz)
-2. **He talks,** then taps Done. It ends by itself after 60 seconds. (design) The sound goes to the phone while he talks.
+1. **He taps the microphone.** The watch needs about 3 seconds before it has any sound. It says Starting until the first sound has come, then buzzes once and says Talk now. (design: the buzz) Words spoken before that may be lost. (`wm3`, `wm4`)
+2. **He talks,** then taps Done. It ends by itself after 60 seconds, which the ring counts, and buzzes then too. (design) The sound goes to the phone while he talks.
 3. **The phone works it out as Meal does** with a typed sentence: Claude reads it, the app does the sums, and SparkyFitness estimates only what is new food.
 4. **The meal** comes back to the watch, and he scrolls it. It is also on the phone, first on Meal, as "Not finished".
 5. **Right:** he taps Bolus or Log carbs. Either tap is the approval, so the meal is saved in SparkyFitness first.
@@ -28,12 +29,21 @@ Lines marked (design) are the design's own, for him to overrule.
 ## States
 - **A pre-bolus waits:** the button says Finish, as on Home, and opens the shipped Finish.
 - **The pump is not connected, or a bolus is running:** Bolus is dark, as on Home. Log carbs is not.
-- **A food has no figures:** its row says why, the total is a dash, and both buttons are dark. He corrects it on the phone. Nothing is taken as 0 g.
+- **A food has no figures:** its row says Fix on phone, the total is a dash, and both buttons are dark. He corrects it on the phone. Nothing is taken as 0 g.
 - **The meal is not saved:** it says Meal not saved and why, with Try again. The carbs are not used.
-- **He has changed or finished it on the phone:** the watch's buttons no longer act on it, and it says Changed on phone. The carbs are never used twice.
+- **He has changed or finished it on the phone:** the watch's buttons no longer act on it, and it says Changed on phone and closes by itself. The carbs are never used twice.
 - **No words were heard, or the phone gave no answer:** it says so, with Try again, which listens again.
 - **The phone cannot listen:** Android lets Harmonic do this only once it has been opened on the phone since it last started, and with the microphone allowed. The watch says which.
 - **SparkyFitness is not set up, or the phone app is older:** no microphone on Home, which is as it is now.
+
+- **Back (a swipe):** from Starting and Talk now, Home, and the recording is dropped. From Working, Home; the meal still comes to the phone. From The meal, Home. From the dose, The meal again, already saved, so that the grams stay the diary's. While it saves, nothing, as shipped. (design)
+
+## The meal, as drawn
+- The total and the two buttons stay, where the keypad and Home have them. The foods scroll between them and stop at a whole line. An arc at the right edge shows there is more. (design) (`wm7` to `wm9`)
+- What was left out, then the words the phone heard, stand under the foods. The words also show while the phone works. (design) (`wm6`, `wm8`)
+
+## Words
+Starting, Talk now, Done, Working, Meal, estimated, as yesterday, unsure, Fix on phone, Left out, Bolus, Finish, Log carbs, Saving, Meal not saved, Try again, Nothing heard, No answer from phone, Open Harmonic on phone, Microphone off, Allow it on phone, Changed on phone, and the reasons in `MealFailure`.
 
 ## Must survive
 - Nothing here sends a pump command but his Deliver.
@@ -51,3 +61,7 @@ Lines marked (design) are the design's own, for him to overrule.
 - 2026-12-29 (#430) Connor, as the ticket has it: he opens Harmonic on the watch, taps a microphone, and says what he is eating as he would type it into Meal. The table of foods comes back, he scrolls it, and accepts it or goes to the phone to edit it. Accepting it is then "all the normal food stuff".
 - 2026-12-30 (#430) Connor, on the test on his own watch, relayed by the coordinator: "it works good, but does have a 3 sec delay" and "I have to wait 3 sec after tapping dictate before it records."
 - 2026-12-30 (#430) Connor, asked whether a meal spoken into the watch can go straight to a bolus there, with Deliver still his tap: "Yeah."
+- 2026-12-30 (#430) Connor, shown the structure and asked whether it is right to draw: "yeah, draw the screens".
+- 2026-12-30 (#430) Two ways of showing the meal were drawn: the total and buttons stay (taken), or everything scrolls with the buttons at the end (`wm7-meal-a`, `wm8-meal-end-a`). Both reviewers picked the first. (design)
+- 2026-12-30 (#430) Two reviews of the first pictures, in the order flow, hierarchy, type, alignment, controls, drill-downs, wording. Design reviewer: 7 7 7 7 7 8 7. Newcomer: 8 7 7 6 7 6 6. Fixed after them, and not scored again: Try again repeats the button he tapped; Back is settled; Starting is quieter than Talk now; no line is sliced and the arc shows there is more; Changed on phone closes; Fix on phone on a food with no figures; one-line messages; the microphone's tap clear of the buttons. (design)
+- 2026-12-30 (#430) Not taken: why Bolus is dark on The meal, since Home says it and there is no room; a microphone on a meal with a food not found, since a swipe and a tap on Home do it. (design)
