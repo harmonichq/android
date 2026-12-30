@@ -391,6 +391,7 @@ class ClaudeTest {
             passes(before + joined + soup, part(before, "food"), some)
         }
         for (before in listOf("dinner at 7", "dinner at 7pm", "dinner at 7:30", "not the pasta but")) passes("$before $soup", part(before, "other"), some)
+        passes("eggs, 3x bacon", part("eggs", "food"), part("3x bacon", "food"))
         passes("1/2 bagel, 1/2 of the bean soup", part("1/2 bagel", "food"), part("1/2 of the bean soup", "recipe", 3, amount = much("1/2")))
     }
 
@@ -445,6 +446,72 @@ class ClaudeTest {
         assertEquals(listOf(Said.NotFound(typed)), sorts(typed, all(much("half"), false)))
         assertEquals(listOf(Said.NotFound(typed)), sorts(typed, all("null", true)))
         assertEquals("with no change of the amount it is the new food", 1, (sorts(typed, all("null", false)).single() as Said.Eaten).swaps.size)
+    }
+
+    @Test fun `an amount in a part that names nothing is a failed answer`() {
+        for ((meal, amount) in listOf(
+            "same as dinner yesterday, " to "half", "yesterday's dinner, " to "200g", "yesterday's dinner, " to "200 g", "same as dinner yesterday, " to "2x", "same as dinner yesterday, " to "x2", "same as dinner yesterday, " to "twice",
+            "same as dinner yesterday, " to "just half of it", "same as dinner yesterday, " to "about 1 1/2 servings", "same as dinner yesterday, " to "a cup", "same as dinner yesterday, " to "all but a quarter", "same as dinner yesterday, " to "1/12", "dinner yesterday, " to "half.",
+        )) fails(meal + amount, part(meal.dropLast(2), "past_meal", 1), part(amount, "other"))
+        fails("eggs, 3", part("eggs", "food"), part("3", "other"))
+        fails("half, same as dinner yesterday", part("half", "other"), part("same as dinner yesterday", "past_meal", 1))
+        for (day in listOf("2pm", "at 2", "7:30", "the 13th", "13th", "Dec 28", "12/28", "12/28/2026", "2026-12-28", "2 days ago", "dinner today")) passes("$day, two eggs", part(day, "other"), part("two eggs", "food"))
+    }
+
+    @Test fun `an amount after but is all of it, unless it is all but that`() {
+        for ((typed, amount) in listOf(
+            "same dinner as yesterday but half" to "half", "same dinner as yesterday, but 1/2" to "1/2", "same dinner as yesterday but half of it" to "half", "same dinner as yesterday but a quarter" to "a quarter",
+        )) passes(typed, part(typed, "past_meal", 1, amount = much(amount)))
+        for (typed in listOf("all of the bean soup but a quarter", "the whole pot of the bean soup but a quarter", "all but a quarter of the bean soup", "all of the good old bean soup I made but a quarter", "the bean soup except a quarter", "the bean soup minus a quarter")) {
+            fails(typed, part(typed, "recipe", 3, amount = much("a quarter")))
+        }
+        val typed = "dinner yesterday, swap rice for all of the good old bean soup but a quarter of the corn bread"
+        fails(typed, part(typed, "past_meal", 1, swaps = listOf(swap(7, "a quarter of the corn bread", "recipe", 4, amount = much("a quarter")))))
+        val eggs = "yesterday's dinner except 2 eggs instead of rice"
+        passes(eggs, swapped(eggs, "2 eggs"))
+        fails("all but a quarter of the bean soup", part("all", "other"), part("but", "other"), part("a quarter of the bean soup", "recipe", 3, amount = much("a quarter")))
+        // What was all of an earlier part is none of this one.
+        passes("all of the corn bread, not the pasta but half of the bean soup", part("all of the corn bread", "recipe", 4), part("not the pasta but", "other"), part("half of the bean soup", "recipe", 3, amount = much("half")))
+    }
+
+    @Test fun `a food that ends in a word for a number is no part of an amount`() {
+        val soup = "a quarter of the bean soup"
+        for (food in listOf("a coke zero", "coffee with half and half")) passes("$food and $soup", part(food, "food"), part(soup, "recipe", 3, amount = much("a quarter")))
+        fails("zero point five of the bean soup", part("zero point five of the bean soup", "recipe", 3, amount = much("five", "servings")))
+    }
+
+    @Test fun `the same letters in a longer word or number are not his words`() {
+        for ((typed, amount) in listOf("one of the scones I made" to "one", "1 of the 12 muffins" to "1", "5% of the 25% cream soup" to "5%")) passes(typed, part(typed, "recipe", 4, amount = much(amount, "servings")))
+        for ((typed, new) in listOf("dinner yesterday, swap pineapple for apple" to "apple", "dinner yesterday, milk instead of buttermilk" to "milk", "dinner yesterday, swap 100 g pineapple for apple" to "apple")) passes(typed, swapped(typed, new))
+        for ((typed, amount) in listOf("1 1/2 of the bean soup" to "1/2", "25% of the bean soup" to "5%", "2.5 of the bean soup" to "5", "thirds of the bean soup" to "third")) fails(typed, part(typed, "recipe", 3, amount = much(amount)))
+        for ((typed, new) in listOf("dinner yesterday, swap rice for pineapple" to "apple", "dinner yesterday, swap pineapple for apple, 150g" to "apple", "dinner yesterday, swap pineapple for apple,150g" to "apple")) fails(typed, swapped(typed, new))
+        // Each is taken at its own place: the 80 g are the pineapple's.
+        val typed = "dinner yesterday, 80 g pineapple for rice, apple for peas"
+        passes(typed, part(typed, "past_meal", 1, swaps = listOf(swap(8, "apple"), swap(7, "80 g pineapple"))))
+        fails("a pineapple", part("apple", "food"))
+    }
+
+    @Test fun `an amount that is taken more than once is a failed answer`() {
+        for ((typed, amount) in listOf(
+            "1/4 serving of the corn bread x3" to "1/4 serving", "1/4 serving of the corn bread x 3" to "1/4 serving", "1/4 serving of the corn bread, 3x" to "1/4 serving", "1/4 serving of the corn bread ×3." to "1/4 serving", "1/4 serving of the corn bread, times 3" to "1/4 serving",
+            "1/4 serving of the corn bread, two times" to "1/4 serving", "half of the corn bread twice" to "half", "double my 1/4 serving of the corn bread" to "1/4 serving", "half of the corn bread, double" to "half",
+        )) fails(typed, part(typed, "recipe", 4, amount = much(amount, if ("serving" in amount) "servings" else "share")))
+        // A dish can be called that.
+        for (typed in listOf("half of the double chocolate cake", "half of the twice-baked potatoes")) passes(typed, part(typed, "recipe", 4, amount = much("half")))
+    }
+
+    @Test fun `an amount at the end that nothing took is a failed answer`() {
+        for ((typed, new) in listOf("dinner yesterday, zucchini for the rice, 150g" to "zucchini", "dinner yesterday, pasta instead of rice, 300g" to "pasta", "dinner yesterday, pasta instead of rice,about 300 g." to "pasta", "dinner yesterday, pasta instead of rice, a cup" to "pasta")) {
+            fails(typed, swapped(typed, new))
+        }
+        fails("same as dinner yesterday, half", part("same as dinner yesterday, half", "past_meal", 1))
+        fails("the bean soup, 1/4 serving", part("the bean soup, 1/4 serving", "recipe", 3))
+        val soup = "dinner yesterday, for the rice the bean soup, half"
+        fails(soup, part(soup, "past_meal", 1, swaps = listOf(swap(7, "the bean soup, half", "recipe", 3))))
+        for ((typed, new) in listOf("dinner yesterday, for the rice pasta, 300g" to "pasta, 300g", "dinner yesterday, pasta instead of rice, 2pm" to "pasta", "yesterday's dinner, pasta instead of rice, no peas" to "pasta")) passes(typed, swapped(typed, new))
+        val half = "dinner yesterday, quinoa for rice, half"
+        passes(half, part(half, "past_meal", 1, amount = much("half"), swaps = listOf(swap(7, "quinoa"))))
+        passes(half, part(half, "past_meal", 1, other = true, swaps = listOf(swap(7, "quinoa"))))
     }
 
     private companion object {

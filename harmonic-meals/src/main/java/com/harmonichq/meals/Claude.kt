@@ -142,19 +142,23 @@ class Claude(private val key: String, private val address: String = "https://api
 
     /**
      * Nothing of the [answer] is trusted. Its parts have to be separate stretches of his [words], in his order, with no more between them than
-     * joining words, none of them [torn] from an amount, and no meal in two of them: it would be eaten twice, and a part left out would be missing. [numbers] has what each number sent stands for.
+     * joining words, none of them [torn] from an amount or [onlyAmount], and no meal in two of them: it would be eaten twice, and a part left out would be missing. [numbers] has what each number sent stands for.
      */
     private fun sorted(answer: JsonObject, words: String, numbers: Numbers): Sorted {
         val typed = plain(words)
+        var start = 0
+        var prior: Said? = null
         var end = 0
         fun joined(to: Int) = require(typed.substring(end, to).split(NO_WORD).all { it.isEmpty() || it in JOINING })
         val parts = answer.getAsJsonArray("parts").map { it.asJsonObject }.map { part ->
             val said = said(part, numbers)
             val his = plain(said.words)
-            val at = typed.indexOf(his, end)
-            require(his.isNotEmpty() && at >= 0)
+            val at = places(his, typed).first { it >= end }
             joined(at)
-            require(!torn(typed.substring(0, at), typed.substring(at)))
+            require(!torn(typed.substring(start, at), typed.substring(at)) && !(said is Said.Other && onlyAmount(his)))
+            // "All" and "but" can be two parts of the kind other.
+            if (prior !is Said.Other) start = at
+            prior = said
             end = at + his.length
             changed(said, part, numbers)
         }
@@ -200,12 +204,14 @@ class Claude(private val key: String, private val address: String = "https://api
         val swaps = part.getAsJsonArray("swaps").map { it.asJsonObject }.map { swap ->
             val new = said(swap, numbers)
             val words = plain(new.words)
-            require(new !is Said.Other && words.isNotEmpty())
-            taken += generateSequence(his.indexOf(words)) { his.indexOf(words, it + 1) }.takeWhile { it >= 0 }.map { it until it + words.length }.first { place -> taken.none { it.first <= place.last && place.first <= it.last } }
+            require(new !is Said.Other && !dropped(new, words))
+            taken += places(words, his).map { it until it + words.length }.first { place -> taken.none { it.first <= place.last && place.first <= it.last } }
             Swap(numbers.food(swap.get("food").asInt), new)
         }
         // An amount that is in another new food's words is that one's.
-        taken.forEach { own -> require(foodStands(his.substring(own), (taken - setOf(own)).fold(his) { words, other -> words.replaceRange(other, "|".repeat(other.count())) })) }
+        fun without(others: List<IntRange>) = others.fold(his) { words, other -> words.replaceRange(other, "|".repeat(other.count())) }
+        taken.forEach { own -> require(foodStands(his.substring(own), without(taken - setOf(own)))) }
+        require(!dropped(said, without(taken)))
         if (leftOut.isEmpty() && swaps.isEmpty()) return said
         val foods = (said as Said.Eaten).foods.map { it.first }
         val swapped = swaps.map { it.old }
@@ -213,6 +219,13 @@ class Claude(private val key: String, private val address: String = "https://api
         // "Half of yesterday's pasta, but rice instead": the half would be of nothing he has.
         if ((said.much != null || said.otherAmount) && foods.all { it in leftOut || it in swapped }) return Said.NotFound(said.words)
         return said.copy(leftOut = leftOut, swaps = swaps)
+    }
+
+    /** Whether [said] would be all of a meal or a recipe, or of a new food in it, though its [words] end in an amount. */
+    private fun dropped(said: Said, words: String) = when (said) {
+        is Said.Eaten -> !said.otherAmount && endsInAmount(words, said.much?.let { plain(it.words) })
+        is Said.Cooked -> !said.otherAmount && endsInAmount(words, said.much?.let { plain(it.words) })
+        else -> false
     }
 
     private fun JsonObject.describe(past: PastMeal, numbers: Numbers) = apply {
