@@ -455,6 +455,8 @@ class SpokenMealTest {
             // It says that it failed, and may have been done all the same.
             { meals.refused += MealFailure.CantReach; tap("Delete"); close() },
         ).withIndex()) {
+            // Later than the change to the one before, which has the same name.
+            clockMs += 60_000
             onFood("m$n") { change() }
             tap("Meal")
             assertFalse("$n", has("carbs not used"))
@@ -483,6 +485,59 @@ class SpokenMealTest {
         assertTrue(has("carbs not used"))
     }
 
+    /** The phone's clock went back since: the watch does not get the old carbs either. */
+    @Test
+    fun aChangeWithTheClockSetBackEndsTheOffer() {
+        open()
+        onFood("m1") { clockMs -= 30 * 60_000; rule.runOnUiThread(link::refresh); tap("Delete") }
+        assertFalse(take())
+    }
+
+    @Test
+    fun aMealDeletedDuringItsBolusIsNotOfferedWhenThePumpDidNotGetIt() {
+        open()
+        now.recorded = { false }
+        speak()
+        save()
+        assertTrue(take())
+        changeOnFood { tap("Delete") }
+        ask { giveBack("m1") }
+        tap("Meal")
+        assertFalse(has("carbs not used"))
+        close()
+        assertFalse(take())
+    }
+
+    /** Its save was made and the answer lost. He deletes it on Food, and saves it again. */
+    @Test
+    fun aMealDeletedBeforeItsSaveWasKnownIsNotOffered() {
+        open()
+        now.recorded = { false }
+        speak()
+        meals.failure = MealFailure.CantReach
+        assertEquals(SpokenMeals.Save.Not(MealFailure.CantReach), save())
+        meals.failure = null
+        changeOnFood { tap("Delete") }
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertFalse(take())
+    }
+
+    @Test
+    fun aFoodByItselfWithTheMealsNameKeepsTheOffer() {
+        open()
+        now.recorded = { false }
+        speak()
+        save()
+        val name = meals.saved.last().first.name
+        meals.days[today] = FakeFood.day(416, 2000, null, FakeFood.meal("Lunch", FakeFood.one(name, "1 bowl", 416, 30, 45, 11)))
+        rule.onNode(hasContentDescription("Food") and isSelectable()).performClick()
+        rule.onNode(hasContentDescription("Lunch", substring = true) and hasClickAction()).performClick()
+        tap(name)
+        tap("Delete")
+        assertEquals(listOf<Any>("delete $name"), meals.changes)
+        assertTrue(take())
+    }
+
     private fun bowl() = FakeFood.day(416, 2000, null, FakeFood.meal("Lunch", DiaryRow("d1", meals.saved.last().first.name, listOf(FakeFood.food("White Rice", "1 cup", 206, 4, 45, 0)), saved = true)))
     private fun figure(name: String, text: String) { rule.onNode(hasSetTextAction() and hasText(name)).performTextReplacement(text) }
 
@@ -491,6 +546,13 @@ class SpokenMealTest {
         now.recorded = { false }
         speak(id = id)
         assertEquals(SpokenMeals.Save.Saved, save(id))
+        tap("Meal")
+        assertTrue("$id is offered", has("carbs not used"))
+        close()
+        changeOnFood(first, change)
+    }
+
+    private fun changeOnFood(first: () -> Unit = {}, change: () -> Unit) {
         meals.days[today] = bowl()
         rule.onNode(hasContentDescription("Food") and isSelectable()).performClick()
         first()

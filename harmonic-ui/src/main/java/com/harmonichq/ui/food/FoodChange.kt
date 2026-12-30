@@ -49,7 +49,7 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
         change(o, "Saving") {
             if (correction.changed) {
                 correction.sent = true
-                if (food.figures.carbs != correction.food.figures.carbs) carbs(o.row.name, o.day)
+                if (o.row.saved && food.figures.carbs != correction.food.figures.carbs) carbs(o.row.name, o.day)
                 link.correct(food)
             }
             if (!o.part) o.mealtime?.let { move(o, it) }
@@ -68,7 +68,7 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
     }
 
     fun delete(o: Opened) = change(o, "Deleting") {
-        carbs(o.row.name, o.day)
+        if (o.row.saved) carbs(o.row.name, o.day)
         val part = o.correction?.food?.takeIf { o.row.saved }
         if (part != null) link.delete(part, o.row) else link.delete(o.row)
     }
