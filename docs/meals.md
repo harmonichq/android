@@ -107,6 +107,8 @@ He says what he is about to eat into the watch, and Meal works it out as a sente
 
 **What it needs:** Android 13, SparkyFitness set up, the microphone allowed, and Harmonic opened once since it last started. Android's prompt for the microphone comes once, when Harmonic is opened with SparkyFitness set up, and once more after he tapped the watch's microphone while the phone's was off (`askMic`). `ListeningService` then keeps the leave to listen while the screens are closed, under the pump service's notification. If Android refuses it, only this stops working.
 
+**When the microphone is taken back** while the pump service runs, Android ends the app. Seen on an emulator (Android 17, no pump paired) with the screen off: Android started the pump service again by itself after one second, and it was in the foreground within two. `ListeningService` stays down, and `speak` says `mic`. An "Only this time" leave did not run out in five minutes with the screen off, nor when the app was crashed and the pump service started again: Android counts a foreground service as use.
+
 ## Candy and what he logs (#427)
 
 Log carbs counts candy, and everything logged there, on Carbs needed or on the watch is also written to his food diary, under his own meal category for lows. The screens are in [design/candy.md](design/candy.md), and the decisions in [ADR 427](adr/adr-427-candy.md).
