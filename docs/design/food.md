@@ -1,7 +1,10 @@
 # Food (#431) — design lock
 Status: draft. The structure is approved. Every screen is drawn, and waits for Connor's "locked"
 Embodiment: shipped (revise). It amends [harmonic-app.md](harmonic-app.md) on the tab bar, Devices and Settings
-Stack: Jetpack Compose with the app's own components. Frames: 360 x 780 dp, dark, normal text size
+Stack: Jetpack Compose with the app's own components
+Frames: 360x780
+
+Dark, normal text size, in dp.
 
 **What it is for.** Connor decides what he can still eat today: for dinner, for snacks, and after what he has burned.
 
