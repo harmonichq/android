@@ -1,5 +1,5 @@
 # Speak a meal into the watch (#430) — design lock
-Status: locked 2026-12-30 by Connor: "Yeah, looks good. Locked." Not built
+Status: locked 2026-12-30 by Connor: "Yeah, looks good. Locked." The phone is built. The watch is its own pull request
 Embodiment: shipped (revise). It amends the watch's `watch-app-one-screen.md` (harmonichq/garmin) on its home screen, and [meal.md](meal.md) on "Not in it: the watch"
 Stack: Monkey C on the watch, with the app's own parts. Frame: 454 px round
 Pictures: `mockups/now/wm*.png`, drawn by `mockups/watch_meal.py`, which also writes `build/watch-meal-page.html` to tap through. Every food and figure is made up
