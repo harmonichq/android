@@ -13,7 +13,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -105,7 +104,9 @@ class BackupTest {
         assertEquals("a file nobody named", File(context.filesDir, "harmonic-meals/one").readText())
     }
 
+    /** Android 11 is the first with a Backup page. */
     @Test
+    @Config(sdk = [30, 35])
     fun aCopyPutInAnEmptyAppGivesBackTheRecordsAndSettings() {
         fill()
         val copy = make()

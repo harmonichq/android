@@ -100,7 +100,7 @@ class HarmonicBackupTest {
         val backup = start()
         backup.choose(tree.toString())
         repeat(9) { now = now.plusDays(1); backup.backUp() }
-        val kept = (3..9).map { "Harmonic 2026-03-${10 + it} 093000.zip" }.map { it }
+        val kept = (3..9).map { "Harmonic 2026-03-${10 + it} 093000.zip" }
         assertEquals((others + kept).sorted(), drive.names)
         assertFalse(backup.state.backingUp)
     }
