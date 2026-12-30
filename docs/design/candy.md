@@ -13,7 +13,7 @@ He asked for it in his comment on #427. How it looks and is worded is the design
 - **Find a food** owns a food that is not one of his candies, for one entry. (`cd4`)
 - **Candy, in Settings** owns the list and the default. (`cd7`, `cd8`)
 - **Add candy** owns the name and the carbs of one piece. (`cd9`, `cd10`, `cd15`)
-- **A candy** owns its figures, Make default and Remove. (`cd11`)
+- **A candy** owns its name and figures, which he can change, Make default and Remove. (`cd11`, `cd17`)
 - **SparkyFitness** also owns where these entries go, and how many wait. (`cd12`, `cd13`, `cd16`)
 - **Log carbs, watch** owns the count and the carbs. (`cw1`, `cw2`, `cw4`, `cw5`, `cw6`)
 - **The watch's list** owns a change of candy, or Grams. (`cw3`)
@@ -27,11 +27,13 @@ He asked for it in his comment on #427. How it looks and is worded is the design
 6. **Meal,** on the phone, is for more than one food. It is the shipped screen. Opened from Log carbs it starts under Blood sugar, and his meals there stand under "Had before".
 7. **Log** shows the grams, and what they were, such as "12 Skittles". The carbs are in Harmonic at once. The phone then puts the entry in SparkyFitness under Blood sugar, and keeps trying until it is there.
 8. **Add candy:** he types a name. A tap on one of SparkyFitness's foods fills in its figures, and he says how many pieces that serving is unless SparkyFitness counts it in pieces. New takes the carbs he enters. Add is dark until every figure is there. The first candy is the default.
+9. **To change a candy** he taps it, types over its name, carbs or calories, and taps Save. Save is dark until something has changed and every figure is there. Going back without Save changes nothing.
 
 ## What SparkyFitness gets
 - **A candy or a food:** that food, that many, with its own figures. 12 Skittles are 11 g in Harmonic, which counts whole grams, and 10.8 g in the diary.
 - **Grams, and Carbs needed's Log:** a food named Carbs, with that many grams of carbs, 4 calories a gram, and no protein or fat.
 - **A saved meal's carbs:** nothing more. The meal is there already.
+- A candy he has renamed or corrected goes in the diary under his name and figures from then on. What was logged before keeps its own, and the food in SparkyFitness is not changed.
 - A new candy is made with its carbs, 4 calories for each gram, and no protein or fat.
 
 ## States
@@ -45,7 +47,7 @@ He asked for it in his comment on #427. How it looks and is worded is the design
 - **A long name:** cut with "…" on the watch. `cw4` is the longest that fits.
 
 ## Words
-Skittles and so on (his names), carbs each, Grams, Find a food, Blood sugar, Had before, Candy, Default, Add candy, In SparkyFitness, New, Enter its carbs, Name, Pieces, In, Carbs, calories each, Add, Carbs each, Calories each, Make default, Remove, Low treatments, Not found, Not sent yet, not sent, Add Blood sugar there, Can't reach SparkyFitness.
+Skittles and so on (his names), carbs each, Grams, Find a food, Blood sugar, Had before, Candy, Default, Add candy, In SparkyFitness, New, Enter its carbs, Name, Pieces, In, Carbs, calories each, Add, Carbs each, Calories each, Save, Make default, Remove, Low treatments, Not found, Not sent yet, not sent, Add Blood sugar there, Can't reach SparkyFitness.
 
 ## Must survive
 - One tap on Log is one entry in Harmonic and one in SparkyFitness, however often either is sent again.
@@ -58,9 +60,9 @@ Skittles and so on (his names), carbs each, Grams, Find a food, Blood sugar, Had
 - Building a meal on the watch.
 - A round's own fast carbs.
 - Changing or removing the diary's entry when he changes carbs on the Day page. He does that in SparkyFitness.
-- Editing a candy. He removes it and adds it again.
 
 ## Amendments
 - 2026-12-29 (#427) Two reviews of the first pictures. The design reviewer: flow 6, hierarchy 8, type 7, alignment 6, controls 5, drill-downs 8, wording 7. The newcomer: flow 8, hierarchy 7, type 8, alignment 7, controls 6, drill-downs 6, wording 5. Fixed after them, and not scored again: an amount already filled in opens on Grams; every button says its grams; pieces are asked for, not guessed; the count is limited; every candy and Grams is in view on the phone; Logged says which candy; Settings says when something is not sent. (design)
 - 2026-12-29 (#427) Not taken from the reviews. "pieces" after the number: it does not fit beside a long name, and the button says the grams. The diary's carbs rounded to whole grams: Connor asked for the food's own figures. The watch's list drawn so that four rows show: it is the watch's own list, which he scrolls. (design)
 - 2026-12-29 (#427) Connor, shown the pages to tap through, the reviews' scores, what they changed and the rounding: "Locked".
+- 2026-12-29 (#427) Connor, after locking it: "There's no way to edit a candy once it exists, the name". A candy's page now has its name, carbs and calories to type over, with Save, and the name can be changed on Add candy too. The rest of the page stands as locked. (design)

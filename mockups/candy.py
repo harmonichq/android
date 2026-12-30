@@ -84,14 +84,15 @@ const P={
  match(){return form("Sour Patch Kids","",30,"24","","add")},
  filled(){return form("Sour Patch Kids","8",30,"24","3 g carbs, 12.5 calories each","add")},
  typed(){return form("Sour patch","1","","","","add")},
- edit(k){const f=F[k];return `<div class="page">${head(f.n,"candy")}<div class="card">${row("Carbs each","",`<b>${f.c}<u>g</u></b>`)}${row("Calories each","",`<b>${f.k}</b>`)}</div>${list[0]===k?"":`<div class="bt w s" data-do="d${k}" style="margin-bottom:12px">Make default</div>`}<div class="bt w s" data-do="r${k}">Remove</div></div>`},
+ edit(k){const f=F[k],box=(id,v,u,w)=>`<b class="e" style="${w?"flex:1;justify-content:flex-start;margin-left:12px":""}"><input id="${id}" value="${v}" size="1" style="all:unset;flex:1;min-width:0;width:${w?"100%":"44px"};text-align:${w?"left":"right"};font:${w?"400 17px":"600 20px"} inherit;font-size:${w?17:20}px;font-weight:${w?400:600}">${u?`<u>${u}</u>`:""}</b>`;
+  return `<div class="page">${head(f.n,"candy")}<div class="card"><div class="r">Name${box("en",f.n,"",1)}</div>${row("Carbs each","",box("ec",f.c,"g"))}${row("Calories each","",box("ek",f.k,""))}</div><div class="bt w p off" id="es" data-do="e${k}" style="margin-bottom:12px">Save</div>${list[0]===k?"":`<div class="bt w s" data-do="d${k}" style="margin-bottom:12px">Make default</div>`}<div class="bt w s" data-do="r${k}">Remove</div></div>`},
  sparky(){return `<div class="page">${head("SparkyFitness","settings")}<div class="card">${row("Server","","<em>food.example.com</em>")}${row("Low treatments","","<em>Blood sugar</em>")}</div><div class="bt w s">Disconnect</div></div>`},
 };
 P.setwait=()=>P.settings().replace("<em>Connected</em>",'<em class="a">2 not sent</em>').replace('data-go="sparky"','data-go="waiting"');
 P.waiting=()=>P.sparky().replace("</div><div class=\\"bt",row("Not sent yet",'<span style="color:var(--amber)">Can’t reach SparkyFitness</span>',"<em>2</em>")+"</div><div class=\\"bt");
 P.nocat=()=>P.sparky().replace("Low treatments</div>",'Low treatments<small style="color:var(--amber)">Add Blood sugar there</small></div>').replace("<em>Blood sugar</em>",'<em class="a">Not found</em>');
 const caret='<s class="caret" style="background:var(--blue)"></s>';
-const form=(n,p,size,c,each,back)=>`<div class="page">${head("Add candy",back)}<div class="card">${row("Name","","<em style='color:var(--ink);font-size:17px'>"+n+"</em>")}${row("Pieces",size?"In "+size+" g":"",`<b class="e ${p?"":"now"}">${p||caret}</b>`)}${row("Carbs",size?"In "+size+" g":p==="1"?"In 1 piece":"",`<b class="e ${p&&!c?"now":""}">${c||(p?caret:"")}<u>g</u></b>`)}</div><div class="each" style="margin:0 0 16px">${each}</div><div class="bt w p ${each?"":"off"}" ${each?'data-do="addit"':`data-go="${size?"filled":"filledt"}"`}>Add</div></div>`;
+const form=(n,p,size,c,each,back)=>`<div class="page">${head("Add candy",back)}<div class="card">${row("Name","","<b class='e' style='width:218px;font-size:17px;font-weight:400;justify-content:flex-start'>"+n+"</b>")}${row("Pieces",size?"In "+size+" g":"",`<b class="e ${p?"":"now"}">${p||caret}</b>`)}${row("Carbs",size?"In "+size+" g":p==="1"?"In 1 piece":"",`<b class="e ${p&&!c?"now":""}">${c||(p?caret:"")}<u>g</u></b>`)}</div><div class="each" style="margin:0 0 16px">${each}</div><div class="bt w p ${each?"":"off"}" ${each?'data-do="addit"':`data-go="${size?"filled":"filledt"}"`}>Add</div></div>`;
 P.filledt=()=>form("Sour patch","1","","3","3 g carbs, 12 calories each","add");
 const draw=()=>{const[a,b]=scr.split(":");$("phone").innerHTML=P[a](b)};
 let ws="pad",wk="sk",wt="",wl=["sk","st","gl"];
@@ -104,11 +105,14 @@ const wdraw=()=>{const g=wg(),n=cut(F[wk].n);
   :`<text x="227" y="39" fill="#86bdbd">Log carbs</text><text class="n" x="227" y="93" style="font-size:54px" fill="#f2ede2">${wt||"0"} g</text>`}</svg>`};
 const cut=t=>{if(wide(t)<=232)return t;while(wide(t+"…")>232)t=t.slice(0,-1);return t.trim()+"…"};
 const cv=document.createElement("canvas").getContext("2d"),wide=t=>{cv.font="31px WRoboto";return cv.measureText(t).width};
+const edited=()=>{const k=scr.split(":")[1],n=$("en").value.trim(),c=+$("ec").value,q=$("ek").value;return n&&c>0&&q!==""&&+q>=0&&(n!==F[k].n||c!==F[k].c||+q!==F[k].k)?{n,c,k:+q,s:`${c} g carbs each`}:null};
+document.addEventListener("input",()=>$("es").classList.toggle("off",!edited()));
 document.addEventListener("click",e=>{let t=e.target.closest("[data-go]");
  if(t){let g=t.dataset.go;if(g==="pick"){extra=sel="ba";txt="";g="log"}else if(g==="log"&&scr==="settings"){txt="";sel=list[0]||"g"}scr=g;return draw()}
  t=e.target.closest("[data-do]");if(t){const a=t.dataset.do[0],v=t.dataset.do.slice(1);const d=t.dataset.do;
   if(d==="log"){scr="logged";draw();return setTimeout(()=>{extra=null;sel=list[0];txt="";scr="log";draw()},1800)}
   if(d==="addit"){F.sp={n:"Sour Patch Kids",c:3,k:12.5,s:"3 g carbs each"};if(!list.includes("sp"))list.push("sp");wl=[...list];scr="candy"}
+  else if(a==="e"){const x=edited();if(!x)return;F[v]=x;scr="candy"}
   else if(a==="k")txt=v==="⌫"?txt.slice(0,-1):(n=>(sel==="g"?/^\\d{1,3}$/:/^\\d{1,2}(\\.\\d?)?$/).test(n)?n:txt)(txt+v);else if(a==="s"){if(sel!==v)txt="";sel=v}
   else if(a==="d"){list=[v,...list.filter(x=>x!==v)];sel=v;wl=[...list];wk=v;scr="candy"}else if(a==="r"){list=list.filter(x=>x!==v);sel=list[0]||"g";wl=[...list];wk=sel;scr=list.length?"candy":"empty"}
   draw();return wdraw()}
@@ -117,12 +121,12 @@ document.addEventListener("click",e=>{let t=e.target.closest("[data-go]");
   if(y<102){if(wl.length)ws="list"}else if(y>=376){if(wg()){ws="done";setTimeout(()=>{ws="pad";wk=wl[0]||"g";wt="";wdraw()},1800)}}
   else{const k="123456789+0<"[Math.min(3,Math.floor((y-102)/68.5))*3+(x<170?0:x<284?1:2)];wt=k==="<"?wt.slice(0,-1):(k==="+"&&(!wt||wt.endsWith("+")))||(k==="0"&&(!wt||wt.endsWith("+")))?wt:(wt+k).slice(0,7)}wdraw()}
  t=e.target.closest("[data-set]");if(t)go(t.dataset.set)});
-const go=h=>{for(const p of h.split("&")){const[k,v]=p.split("=");if(k==="s")scr=v;if(k==="k"){sel=v;if(v==="ba")extra=v}if(k==="t")txt=v;if(k==="wk")wk=v;if(k==="wt")wt=v;if(k==="ws")ws=v;if(k==="wl")wl=v?v.split("."):[];if(k==="x"&&!v)extra=null}draw();wdraw()};
+const go=h=>{for(const p of h.split("&")){const[k,v]=p.split("=");if(k==="s")scr=v;if(k==="k"){sel=v;if(v==="ba")extra=v}if(k==="t")txt=v;if(k==="n")setTimeout(()=>{$("en").value=v;$("es").classList.remove("off")});if(k==="wk")wk=v;if(k==="wt")wt=v;if(k==="ws")ws=v;if(k==="wl")wl=v?v.split("."):[];if(k==="x"&&!v)extra=null}draw();wdraw()};
 const fit=()=>document.documentElement.style.setProperty("--z",Math.min(1.4,innerHeight/840));addEventListener("resize",fit);fit();
 document.fonts.load("31px WRoboto").then(()=>go(decodeURIComponent(location.hash.slice(1))||"s=log"));
 """
 IC = {k: icon(n, s, c, w) for k, n, s, c, w in (("back", "back", 24, col["ink"], 2), ("chev", "chev", 18, col["meta"], 2), ("down", "down", 16, col["meta"], 2), ("tick", "tick", 34, col["onteal"], 3), ("scan", "scan", 19, col["ink"], 2), ("wtick", "tick", 34, col["teal"], 3))}
-LINKS = (("Phone", ""), ("Log carbs", "s=log&k=sk&t="), ("12 Skittles", "s=log&k=sk&t=12"), ("Plain grams", "s=log&k=g&t=15"), ("Find a food", "s=find"), ("Several things", "s=meal"), ("Candy in Settings", "s=settings"), ("The candy list", "s=candy"), ("Add candy", "s=add"), ("Not sent yet", "s=setwait"),
+LINKS = (("Phone", ""), ("Log carbs", "s=log&k=sk&t="), ("12 Skittles", "s=log&k=sk&t=12"), ("Plain grams", "s=log&k=g&t=15"), ("Find a food", "s=find"), ("Several things", "s=meal"), ("Candy in Settings", "s=settings"), ("The candy list", "s=candy"), ("Add candy", "s=add"), ("Change a candy", "s=edit:st"), ("Not sent yet", "s=setwait"),
          ("Watch", ""), ("Log carbs", "ws=pad&wk=sk&wt="), ("12 Skittles", "ws=pad&wk=sk&wt=12"), ("The list", "ws=list"), ("Plain grams", "ws=pad&wk=g&wt=15"))
 menu = "".join(f"<a data-set='{k}'>{t}</a>" if k else f"<b>{t}</b>" for t, k in LINKS)
 js = JS.replace("ICONS", json.dumps(IC)).replace("${LOGGED}", png(logged)).replace("${PAD}", png(pad)).replace("${LIT}", data(lit, "image/png"))
@@ -136,5 +140,5 @@ def shoot(nk):
     Image.open(f"{HERE}/now/{n}.png").crop((0, 0, w * 2, h * 2)).save(f"{HERE}/now/{n}.png", optimize=True); os.remove(shot)
 from concurrent.futures import ThreadPoolExecutor
 SHOTS = (("cd1-log", "s=log"), ("cd2-count", "s=log&t=12"), ("cd3-grams", "s=log&k=g&t=15"), ("cd4-find", "s=find"), ("cd5-found", "s=log&k=ba&t="), ("cd6-meal", "s=meal"), ("cd7-settings", "s=settings"), ("cd8-candy", "s=candy"), ("cd9-add", "s=add"),
-         ("cd10-match", "s=match"), ("cd11-edit", "s=edit:st"), ("cd12-waiting", "s=waiting"), ("cd13-nocategory", "s=nocat"), ("cd14-none", "s=none"), ("cd15-filled", "s=filled"), ("cd16-notsent", "s=setwait"), ("cw1-pad", "wt="), ("cw2-count", "wt=12"), ("cw3-list", "ws=list"), ("cw4-long", "wk=gl&wt=4"), ("cw5-grams", "wk=g&wt=15"), ("cw6-logged", "wt=12&ws=done"))
+         ("cd10-match", "s=match"), ("cd11-edit", "s=edit:st"), ("cd17-changed", "s=edit:st&n=Starburst minis"), ("cd12-waiting", "s=waiting"), ("cd13-nocategory", "s=nocat"), ("cd14-none", "s=none"), ("cd15-filled", "s=filled"), ("cd16-notsent", "s=setwait"), ("cw1-pad", "wt="), ("cw2-count", "wt=12"), ("cw3-list", "ws=list"), ("cw4-long", "wk=gl&wt=4"), ("cw5-grams", "wk=g&wt=15"), ("cw6-logged", "wt=12&ws=done"))
 with ThreadPoolExecutor(4) as pool: list(pool.map(shoot, SHOTS))
