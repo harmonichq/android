@@ -136,6 +136,15 @@ internal val MealEntry.Row.title get() = name.replaceFirstChar(Char::uppercase)
 /** The meal and the lists reach up to the screen's title; the others are as tall as what they ask. */
 internal val MealEntry.isTall get() = !isSaved && (stage == MealEntry.Stage.Table || stage == MealEntry.Stage.Cooked)
 
+/** What it has no figures for. */
+private val MealEntry.Row.needs get() = when (failure) {
+    MealFailure.NoAmount -> "an amount"
+    MealFailure.NoCalories -> "calories"
+    MealFailure.NoProtein -> "protein"
+    MealFailure.NoFat -> "fat"
+    else -> "carbs"
+}
+
 /** The meal's name, which a tap changes, and the mealtime it goes in, which is a menu. Both stand still once it is being saved. */
 @Composable
 internal fun RowScope.MealHeading(panels: NowPanels) {
@@ -274,7 +283,8 @@ private fun Words(entry: MealEntry, kind: ButtonKind, settled: Settled) {
                     Spacer(Modifier.weight(1f))
                     // While the list has what he typed, that is the likelier tap, and it costs no estimate.
                     val add = { if (settled()) entry.add() }
-                    if (entry.matches.isEmpty()) PillButton("Add", onClick = add, kind = kind, enabled = entry.words.isNotBlank())
+                    if (entry.words.isBlank() && entry.editing != null) PillButton("Remove", onClick = add, kind = kind)
+                    else if (entry.matches.isEmpty()) PillButton("Add", onClick = add, kind = kind, enabled = entry.words.isNotBlank())
                     // As large as the filled one, so that it stays under his finger.
                     else Box(Modifier.height(48.dp).clickable(role = Role.Button, onClick = add), contentAlignment = Alignment.Center) {
                         Box(Modifier.height(40.dp).background(HarmonicColors.Surface, RoundedCornerShape(50)).padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
@@ -324,7 +334,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     Total(entry.meal?.total, when {
         lacking == null || lacking.awaited -> null
         lacking.waiting -> "Waiting for ${lacking.name.within()}"
-        else -> "${lacking.title} needs ${if (lacking.failure == MealFailure.NoAmount) "an amount" else "carbs"}"
+        else -> "${lacking.title} needs ${lacking.needs}"
     }, Modifier.padding(top = 6.dp))
     val list = rememberLazyListState()
     HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
@@ -504,7 +514,7 @@ private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
                 if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(row.unsureWord) }
             }, style = Small)
             else if (row.waiting) Text(LOOKING_UP, style = Small)
-            else Text(if (row.estimable) "Not found. Tap to fix" else row.failure?.words.orEmpty(), style = Small.copy(color = HarmonicColors.Amber))
+            else Text(if (row.estimable && row.failure == MealFailure.NotFound) "Not found. Tap to fix" else row.failure?.words.orEmpty(), style = Small.copy(color = HarmonicColors.Amber))
         }
         Row {
             Text(food?.macros?.carbs?.toString() ?: "–", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.alignByBaseline())
@@ -636,7 +646,8 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
         return
     }
     if (row?.estimable == true) {
-        Text(buildAnnotatedString {
+        if (row.again) Failed(row.failure!!.words) { entry.retry(row.id) }
+        else Text(buildAnnotatedString {
             withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append("Not found in your meals or recipes.") }
             append(" Fill in the numbers, or have it estimated.")
         }, style = Under.copy(lineHeight = 20.sp))

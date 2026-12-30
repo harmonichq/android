@@ -341,11 +341,15 @@ internal class NowPanels(
         startLog(filled)
     }
 
+    /** What Log carbs had in it as it opened. */
+    private var filled = ""
+
     /** With an amount in it already it is on grams, so that they are never read as a count of candy. */
     private fun startLog(filled: String) {
         found = null
         count(if (filled.isEmpty()) meals.candies.firstOrNull() else null)
         grams = filled
+        this.filled = filled
         show(Step.Log)
     }
 
@@ -583,10 +587,11 @@ internal class NowPanels(
     fun log() {
         val had = had ?: return
         val g = had.grams
-        // A saved meal's carbs are in his diary already.
+        // A saved meal's carbs are in his diary already, also when he types them. Those Carbs needed asks for are new food.
         val saved = if (counted == null) meal.behind(grams) else null
-        val diary = had.takeIf { saved == null }
-        run(Wait.Logging, "$g g", 0, g, had.words, endingOffers(Outcome.NOT_LOGGED, saved) { link.logCarbs(g, diary) } ?: return close())
+        val typed = if (counted == null && saved == null && grams != filled) meal.typed(g) else null
+        val diary = had.takeIf { saved == null && typed == null }
+        run(Wait.Logging, "$g g", 0, g, had.words, endingOffers(Outcome.NOT_LOGGED, saved, typed) { link.logCarbs(g, diary) } ?: return close())
     }
 
     /** Check again, from Now or a result: asks the pump about [bolus]; it never sends one. */
@@ -628,16 +633,19 @@ internal class NowPanels(
         suggested = null
         resend = { send(hundredths, carbs, request) }
         if (!model.deliverable) return close()
-        run(Wait.Sending, units(hundredths), hundredths, carbs, request = endingOffers(Outcome.NOT_SENT, meal.behind("$carbs")) { request().also { bolusId = it.id } } ?: return close())
+        val saved = meal.behind("$carbs")
+        run(Wait.Sending, units(hundredths), hundredths, carbs, request = endingOffers(Outcome.NOT_SENT, saved, if (saved == null) meal.typed(carbs) else null) { request().also { bolusId = it.id } } ?: return close())
     }
 
     /**
      * [request], a bolus or carbs. From now on no saved meal's carbs are offered, unless it ends in [nothing], when it is known that none were recorded.
-     * Null when it is for the carbs of [saved] meals and the watch has used them since (#430).
+     * Null when it is for the carbs of [saved] meals and the watch has used them since (#430). [typed] is one whose carbs he typed himself.
      */
-    private fun endingOffers(nothing: Outcome, saved: MealEntry.Used?, request: suspend () -> Answer): (suspend () -> Answer)? {
+    private fun endingOffers(nothing: Outcome, saved: MealEntry.Used?, typed: MealEntry.Saved?, request: suspend () -> Answer): (suspend () -> Answer)? {
+        val spent = saved?.meals.orEmpty() + listOfNotNull(typed)
         val held = meal.take(saved?.meals.orEmpty()) ?: return null
-        return { request().also { if (it.outcome == nothing) meal.release(held) } }
+        meal.spend(spent)
+        return { request().also { if (it.outcome == nothing) meal.release(held, spent) } }
     }
 
     private fun run(wait: Wait, amount: String, hundredths: Int, carbs: Int, had: String? = null, request: suspend () -> Answer) {

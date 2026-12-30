@@ -245,6 +245,30 @@ class WatchMealsTest {
         assertEquals("his own have", listOf(false, true), advice.diary)
     }
 
+    @Test fun `carbs of a saved meal typed on the watch are in his diary once`() {
+        meals.typable = 68
+        handle("carbs", "c1", "grams" to 68, "candy" to "k1", "count" to 4)
+        handle("carbs", "c2", "grams" to 20)
+        handle("carbs", "c3", "grams" to 68, sentAt = System.currentTimeMillis() / 1000 - 61)
+        repeat(2) { handle("carbs", "c4", "grams" to 68) }
+        handle("carbs", "c5", "grams" to 68)
+        assertEquals("candy, others, the meal's and then his own", listOf(true, true, false, true), advice.diary)
+    }
+
+    @Test fun `a bolus for carbs typed on the watch uses the meal's`() {
+        meals.typable = 68
+        fun typed(id: String) = handle("bolus", id, "units" to 680, "carbs" to 68)
+        pump.connected = false
+        typed("b1")
+        assertEquals("nothing was sent", 68, meals.typable)
+        pump.connected = true
+        typed("b2")
+        assertEquals(null, meals.typable)
+        meals.typable = 68
+        typed("b2")
+        assertEquals("the same request again", 68, meals.typable)
+    }
+
     @Test fun `carbs that were used already are not logged`() {
         carbs()
         assertEquals(result("c1", "notLogged", "gone" to true), last("result"))
@@ -308,4 +332,7 @@ internal class FakeWatchMeals : WatchMeals {
     var unused = false
     override suspend fun take(meal: String) = unused.also { unused = false }
     override suspend fun giveBack(meal: String) { unused = true }
+    /** The carbs of a saved meal he may type. */
+    var typable: Int? = null
+    override suspend fun typed(grams: Int) = (grams == typable).also { if (it) typable = null }
 }

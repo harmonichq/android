@@ -38,6 +38,7 @@ import com.harmonichq.meals.Much.Counts
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Swap
+import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
@@ -492,6 +493,19 @@ class MealTest {
             tap("Remove")
         }
         assertTrue(shows("Save, use 13 g"))
+    }
+
+    @Test
+    fun aFigureThatIsMissingIsNamed() {
+        val meals = eaten()
+        meal(meals)
+        listOf("calories" to 0, "protein" to 2, "fat" to 3).forEach { (figure, i) ->
+            meals.products[FakeMeals.BITES_CODE] = FakeMeals.BITES.copy(figures = List(4) { if (it == i) null else 5.0 })
+            scan(FakeMeals.BITES_CODE)
+            assertTrue(figure, shows("No $figure listed") && shows("Granola bites needs $figure"))
+            pick("No $figure listed")
+            tap("Remove")
+        }
     }
 
     @Test
@@ -1127,6 +1141,30 @@ class MealTest {
     }
 
     @Test
+    fun wordsClaudeDidNotAnswerAreEstimatedByHisTap() = estimatedAnyway(MealFailure.CantReachClaude) { claude!!.failure = it }
+
+    @Test
+    fun wordsAreEstimatedByHisTapThoughTheDiaryIsNotRead() = estimatedAnyway(MealFailure.TooSlow) { pastFailure = it }
+
+    @Test
+    fun wordsAreEstimatedByHisTapThoughHisRecipesAreNotRead() = estimatedAnyway(MealFailure.TooSlow) { recipesFailure = it }
+
+    /** His words may point at another meal, so the food goes by SparkyFitness's name, and they are not saved with it. */
+    private fun estimatedAnyway(why: MealFailure, fails: FakeMeals.(MealFailure) -> Unit) {
+        said(same)
+        val meals = lunches().apply { meal = FakeMeals.COOKIE; fails(why) }
+        meal(meals)
+        add("a cookie")
+        pick("A cookie")
+        assertTrue(shows(why.words) && shows("Try again") && meals.asked.isEmpty())
+        tap("Estimate")
+        assertEquals(listOf("a cookie"), meals.asked)
+        assertTrue(shows("Chocolate chip cookie"))
+        tap("Save, use 28 g")
+        assertEquals("", meals.saved.single().first.words)
+    }
+
+    @Test
     fun aDiaryThatWasNotReadIsSaidAndNothingIsAsked() {
         val claude = said(same)
         val meals = lunches().apply { pastFailure = MealFailure.CantReach }
@@ -1431,6 +1469,27 @@ class MealTest {
     }
 
     private fun weekday(ago: Long) = today.minusDays(ago).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
+
+    /** A dish estimated anew each time has other figures each time. */
+    @Test
+    fun theSameDishWithOtherFiguresIsOneMeal() {
+        val meals = FakeMeals().apply {
+            past = listOf(44, 40, 47).mapIndexed { i, carbs -> PastMeal("s$i", Meal(if (i == 1) "turkey sandwich" else "Turkey sandwich", listOf(Ingredient("Turkey sandwich", "", 200.0, Macros(400, carbs, 25, 12)))), today.minusDays(i + 2L), "lunch", LocalTime.of(12, 30)) }
+        }
+        meal(meals, time = LocalTime.of(12, 0))
+        assertTrue(shows("3 of your last 3 lunches"))
+        type("turkey")
+        assertEquals(1, rows("Turkey sandwich") + rows("turkey sandwich"))
+        pick("Turkey sandwich")
+        assertTrue("the last one's", shows("Save, use 44 g"))
+    }
+
+    @Test
+    fun aFoodSavedTwiceIsOneMatch() {
+        meal(eaten(FakeMeals.OAT_MILK, FakeMeals.OAT_MILK, FakeMeals.OAT_MILK.copy(ingredients = FakeMeals.OAT_MILK.ingredients.map { it.copy(macros = Macros(60, 9, 1, 2)) })))
+        type("oat")
+        assertEquals("one with other carbs is another", 2, rows("Oat Milk"))
+    }
 
     @Test
     fun atMostTwoRecipesAndThreeMeals() {
@@ -1793,6 +1852,28 @@ class MealTest {
         add("toast")
         replaced("Save, use 37 g")
         assertTrue(shows("“toast”"))
+    }
+
+    @Test
+    fun aSentenceEmptiedIsRemovedWithAllItGave() {
+        sentence()
+        tap("Edit")
+        type("")
+        tap("Remove")
+        replaced("Save, use 9 g")
+    }
+
+    @Test
+    fun aSentenceIsRemovedWhileItIsWorkedOut() {
+        val meals = eaten().apply { hold = CompletableDeferred() }
+        meal(meals)
+        add("a cookie")
+        tap("Edit")
+        type("")
+        tap("Remove")
+        assertTrue("the box is there again", !has("Estimating") && !shows(MORE) && !has("Save"))
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        assertTrue("its late answer adds nothing", !has("Save"))
     }
 
     @Test
@@ -2305,6 +2386,25 @@ class MealTest {
         assertEquals("30", carbs())
     }
 
+    /** They would hide Not finished, and Add would take the place of the meal he left. */
+    @Test
+    fun wordsHeDidNotAddAreGoneWithAMealNotSaved() {
+        val meals = eaten()
+        meal(meals)
+        had("Milk Coffee")
+        type("toast")
+        scan(FakeMeals.BAR_CODE)
+        tap("1")
+        tap("Add")
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 42 g")
+        meals.failure = null
+        back()
+        assertTrue(shows("Not finished") && !has("toast"))
+        pick("Started")
+        assertTrue(shows("Save, use 42 g"))
+    }
+
     @Test
     fun aLookWithNoAnswerSavesNothingEither() {
         val meals = bowl()
@@ -2323,11 +2423,25 @@ class MealTest {
         meals.failure = null
         meals.meal = FakeMeals.COOKIE
         back()
-        assertTrue(!has("4 ingredients"))
+        assertTrue(!has("4 ingredients") && shows("Not finished"))
         add("a cookie")
         tap("Save, use 28 g")
         assertEquals("28", carbs())
         assertEquals(listOf(listOf(FakeMeals.COOKIE.asOne("A cookie"))), meals.diary.map { it.first.ingredients })
+    }
+
+    @Test
+    fun backFromAMealNotSavedLeavesItToFinish() {
+        val meals = bowl()
+        meals.failure = MealFailure.CantReach
+        tap("Save, use 62 g")
+        meals.failure = null
+        back()
+        pick("Started")
+        assertTrue("his to change again", has("4 ingredients") && shows("Edit"))
+        tap("Save, use 62 g")
+        assertEquals("62", carbs())
+        assertEquals(1, meals.diary.size)
     }
 
     @Test
@@ -2581,6 +2695,97 @@ class MealTest {
             assertEquals("$outcome", outcome == Outcome.NOT_LOGGED, listed())
             if (outcome != Outcome.NOT_LOGGED) again()
         }
+    }
+
+    /** [grams] typed in Log carbs and logged, and whether his diary was to get them. */
+    private fun typedInLogCarbs(grams: Int): Boolean {
+        tap("Log carbs")
+        field("Carbs").performTextReplacement("$grams")
+        tap("Log $grams g")
+        close()
+        return now.diary.last() != null
+    }
+
+    /** With the pump away Saved has Done alone, and he types them: his diary has the meal already. */
+    @Test
+    fun aSavedMealsCarbsTypedByHandAreInHisDiaryOnce() {
+        coffee(recorded = null)
+        tap("Done")
+        assertTrue("another number is his own", typedInLogCarbs(15))
+        now.answer = { _, id -> Answer(id, Outcome.NOT_LOGGED) }
+        assertTrue(!typedInLogCarbs(13))
+        now.answer = { _, id -> Answer(id, Outcome.LOGGED) }
+        assertTrue("still the meal's", !typedInLogCarbs(13))
+        assertTrue("and once only", typedInLogCarbs(13))
+    }
+
+    @Test
+    fun carbsOfAMealAlreadyUsedAreHisOwnWhenHeTypesThem() {
+        coffee()
+        tap("Bolus")
+        deliver()
+        assertTrue(typedInLogCarbs(13))
+    }
+
+    /** Fast carbs for a low are new food, whatever a meal before them had. */
+    @Test
+    fun carbsNeededAreNoMealsThoughItHadAsMany() {
+        coffee(recorded = null)
+        tap("Done")
+        now.state = now.state.copy(carbsNeeded = CarbsNeeded("n1", 13, 58, 20))
+        tap("Log")
+        tap("Log 13 g")
+        assertTrue(now.diary.last() != null)
+    }
+
+    /** A suggestion the pump did not get has nothing to do with the carbs he typed meanwhile. */
+    @Test
+    fun aSuggestionNotSentDoesNotBringBackCarbsHeTyped() {
+        coffee(recorded = null)
+        tap("Done")
+        now.state = now.state.copy(suggestion = suggested())
+        now.hold = CompletableDeferred()
+        now.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        tap("Deliver")
+        close()
+        val held = now.hold!!
+        now.hold = null
+        now.answer = { _, id -> Answer(id, Outcome.LOGGED) }
+        assertTrue(!typedInLogCarbs(13))
+        now.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        rule.runOnIdle { held.complete(Unit) }
+        now.answer = { _, id -> Answer(id, Outcome.LOGGED) }
+        assertTrue("once only", typedInLogCarbs(13))
+    }
+
+    @Test
+    fun theSameDishTodayIsOfferedBeforeYesterdays() {
+        val meals = FakeMeals().apply {
+            past = listOf(44, 40).mapIndexed { i, carbs -> PastMeal("s$i", Meal("Turkey sandwich", listOf(Ingredient("Turkey sandwich", "", 200.0, Macros(400, carbs, 25, 12)))), today.minusDays(i.toLong()), "lunch", LocalTime.of(12, 0)) }
+        }
+        meal(meals, time = LocalTime.of(17, 0))
+        type("turkey")
+        pick("Turkey sandwich")
+        assertTrue("the last one's", shows("Save, use 44 g"))
+    }
+
+    @Test
+    fun theSameDishTodayIsOfferedAgainBeforeYesterdays() {
+        val meals = FakeMeals().apply {
+            past = listOf(44, 40).mapIndexed { i, carbs -> PastMeal("s$i", Meal("Turkey sandwich", listOf(Ingredient("Turkey sandwich", "", 200.0, Macros(400, carbs, 25, 12)))), today.minusDays(i.toLong()), "lunch", LocalTime.of(12, 0)) }
+        }
+        meal(meals, time = LocalTime.of(13, 0))
+        assertEquals(1, under("Lunch again").size)
+        pick("Turkey sandwich")
+        assertTrue("the last one's", shows("Save, use 44 g"))
+    }
+
+    @Test
+    fun carbsTypedTwoHoursAfterAMealAreHisOwn() {
+        coffee(recorded = null)
+        tap("Done")
+        at(10, 10)
+        assertTrue(typedInLogCarbs(13))
     }
 
     /** The same coffee, saved again from Now. */

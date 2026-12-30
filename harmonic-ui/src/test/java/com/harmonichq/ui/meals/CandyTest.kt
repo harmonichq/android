@@ -111,7 +111,8 @@ class CandyTest {
 
     @Test
     fun aFoodHeFindsIsCountedByItsServingsForThisEntry() {
-        meals.found = FakeMeals.BANANAS
+        // The same food saved twice is one line.
+        meals.found = FakeMeals.BANANAS + FakeMeals.BANANAS.first()
         log()
         field("Skittles").performTextInput("12")
         tap("Find a food")
@@ -121,6 +122,7 @@ class CandyTest {
         rule.onNodeWithContentDescription("Find a food").performTextInput("banana")
         rule.mainClock.advanceTimeBy(600)
         assertFalse("its carbs are not known", shows("Banana leaf"))
+        assertEquals(1, rule.onAllNodesWithText("1 medium").fetchSemanticsNodes().size)
         tap("Banana")
         assertEquals("", typed("Banana"))
         assertTrue(shows("1 medium, 27 g carbs each"))

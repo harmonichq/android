@@ -238,7 +238,7 @@ class Claude(private val key: String, private val address: String = "https://api
             An amount has a "number", a "kind" and a "unit":
             - "share": a part of the whole, 1 at most. "Half of" is 0.5, "25%" is 0.25, "all but a quarter" is 0.75.
             - "servings": a count of servings. "1/4 serving" is 0.25, "one and a half servings" is 1.5, "1/4 serving x3" is 0.75.
-            - "measure": a weight, a volume or a number of something, with its "unit" written as in the amount of that food in the diary. "150 g" is 150 and "g". The unit is empty for the other two.
+            - "measure": a weight, a volume or a number of something, with its "unit" the one they said, never converted, and written as in the diary when it is the same one. "150 g" is 150 and "g", and "4 ounces" of a food the diary has in g is 4 and "ounces". The unit is empty for the other two.
             Write the number as a decimal, with six places when it does not end: 1/3 is 0.333333. For words such as "a bit less", give the amount you take them to mean. For more of a past meal than they had, as in "twice yesterday's lunch", give each food its own measure.
 
             Examples, for a lunch with the number 1 and the foods 11 chicken, 12 rice and 13 peas:

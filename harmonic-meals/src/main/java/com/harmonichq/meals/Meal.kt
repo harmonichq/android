@@ -121,7 +121,9 @@ data class Product(
     /** What keeps it from having figures by a count, the carbs first. */
     val lacks: MealFailure? get() = when {
         figures[1] == null -> MealFailure.NoCarbs
-        null in figures -> MealFailure.Failed
+        figures[0] == null -> MealFailure.NoCalories
+        figures[2] == null -> MealFailure.NoProtein
+        figures[3] == null -> MealFailure.NoFat
         serving == null -> MealFailure.NoAmount
         else -> null
     }
@@ -199,6 +201,9 @@ enum class MealFailure(val words: String) {
     NoFood("No food found"),
     NotFound("Not found"),
     NoCarbs("No carbs listed"),
+    NoCalories("No calories listed"),
+    NoProtein("No protein listed"),
+    NoFat("No fat listed"),
     NoAmount("No amount"),
     NoLows("No Blood sugar meal there"),
     CantReachClaude("Can't reach Claude"),

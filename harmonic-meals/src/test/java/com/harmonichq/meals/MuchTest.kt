@@ -32,4 +32,14 @@ class MuchTest {
         assertEquals(listOf(60), of(Much(2.0, Servings), food("Bar", 1.0, Ingredient.SERVING, 30)))
         assertEquals("of which of the two", listOf(null, null), of(Much(150.0, Measure, "g"), rice, rice))
     }
+
+    @Test fun `a weight counts for a food kept by another weight, and a volume for none`() {
+        val turkey = food("Turkey", 100.0, "g", 40)
+        for (much in listOf(Much(4.0, Measure, "oz"), Much(4.0, Measure, "ounces"), Much(0.25, Measure, "lb"), Much(0.25, Measure, "Pounds"))) assertEquals("$much", listOf(45), of(much, turkey))
+        assertEquals(listOf(80), of(Much(0.2, Measure, "kg"), turkey))
+        assertEquals("100 g of 4 oz", listOf(35), of(Much(100.0, Measure, "grams"), food("Turkey", 4.0, "oz", 40)))
+        assertEquals("4 oz", "113.4 g", Much(4.0, Measure, "oz").of(turkey)!!.portion)
+        for (unit in listOf("ml", "cup", "fl oz")) assertEquals(unit, listOf(null), of(Much(4.0, Measure, unit), turkey))
+        assertEquals("a drink kept in ml", listOf(null), of(Much(4.0, Measure, "oz"), food("Juice", 100.0, "ml", 10)))
+    }
 }

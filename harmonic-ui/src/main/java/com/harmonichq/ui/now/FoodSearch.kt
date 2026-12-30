@@ -83,7 +83,7 @@ internal fun FoodMatches(meals: MealLink, words: String, title: String, fit: (Fo
         if (words.isBlank()) { found = emptyList(); failure = null; return@LaunchedEffect }
         delay(400)
         try {
-            found = meals.search(words).filter(fit)
+            found = meals.search(words).filter(fit).distinctBy { Triple(it.name.lowercase(), it.serving, it.carbs) }
             failure = null
         } catch (e: MealException) {
             found = emptyList()

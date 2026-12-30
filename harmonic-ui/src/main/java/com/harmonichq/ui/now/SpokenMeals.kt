@@ -15,7 +15,8 @@ import kotlinx.coroutines.sync.withLock
 
 /** A meal he spoke, in a [draft] of its own. The watch has it as [meal], null while a food has no figures, to be saved as his [mealtime]. */
 internal class Spoken(val draft: MealEntry.Draft, val meal: Meal?, val mealtime: Mealtime) {
-    /** What [SpokenMeals.take] took from the phone's offers with its carbs. */
+    /** Itself as saved, while [SpokenMeals.take] has its carbs, and what that took from the phone's offers. */
+    var used = emptyList<MealEntry.Saved>()
     var held = emptyList<MealEntry.Saved>()
 }
 
@@ -67,15 +68,25 @@ class SpokenMeals internal constructor(private val link: NowLink, private val en
     /** The carbs of the saved meal [id] are used now, unless they were already: false. The phone offers none from then on. */
     fun take(id: String): Boolean {
         val s = spoken[id] ?: return false
-        s.held = entry.take(entry.savedAs(s) ?: return false) ?: return false
+        val mine = entry.savedAs(s) ?: return false
+        s.held = entry.take(mine) ?: return false
+        s.used = mine
         return true
     }
 
     /** The bolus or carbs [take] was for are known not to have been recorded. */
     fun giveBack(id: String) {
         val s = spoken[id] ?: return
-        entry.release(s.held)
+        entry.release(s.held, s.used)
         s.held = emptyList()
+        s.used = emptyList()
+    }
+
+    /** Whether [grams], which he typed on the watch and which were sent or logged, are a saved meal's, by hand as on the phone. Once for each meal. */
+    fun typed(grams: Int): Boolean {
+        link.refresh()
+        entry.spend(listOf(entry.typed(grams) ?: return false))
+        return true
     }
 
     companion object {
