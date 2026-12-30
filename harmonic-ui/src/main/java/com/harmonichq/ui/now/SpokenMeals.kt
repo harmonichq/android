@@ -42,6 +42,9 @@ class SpokenMeals internal constructor(private val link: NowLink, private val en
         data class Not(val why: MealFailure) : Save
     }
 
+    /** The meal whose carbs the watch logged last. On any thread. */
+    @Volatile var logged: String? = null
+
     private val spoken = mutableMapOf<String, Spoken>()
     private val saving = Mutex()
 

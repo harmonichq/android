@@ -59,8 +59,11 @@ class WatchMealsTest {
     @Before fun setUp() {
         requests = BolusRequests.open(tmp.newFolder(), pump)
         pump.phone = requests
-        link = WatchLink({ sent += it; if (it["type"] in listOf("words", "meal")) awake += awake() }, { requests }, quotes, feed, pump, advice = advice, meals = meals, sound = WatchSound(CoroutineScope(Dispatchers.Default), power) { recognizers })
+        link = link()
     }
+
+    /** The link as the pump service makes it each time it starts. */
+    private fun link() = WatchLink({ sent += it; if (it["type"] in listOf("words", "meal")) awake += awake() }, { requests }, quotes, feed, pump, advice = advice, meals = meals, sound = WatchSound(CoroutineScope(Dispatchers.Default), power) { recognizers })
 
     private fun message(type: String, id: String, vararg fields: Pair<String, Any>, sentAt: Long = System.currentTimeMillis() / 1000) =
         hashMapOf<Any, Any>("v" to 2, "type" to type, "id" to id, "sentAt" to sentAt.toInt()).apply { putAll(fields) }
@@ -367,6 +370,18 @@ class WatchMealsTest {
         assertEquals("the same request again", 68, meals.typable)
     }
 
+    @Test fun `a meal it logged is logged still after the pump service started again`() {
+        meals.unused = true
+        carbs()
+        link = link()
+        meals.saves = WatchSaved(WatchSaved.Outcome.CHANGED)
+        save()
+        assertEquals("saved", last("mealSaved")["outcome"])
+        carbs("c2")
+        assertEquals(result("c2", "logged"), last("result"))
+        assertEquals(1, advice.logged.size)
+    }
+
     @Test fun `carbs that were used already are not logged`() {
         carbs()
         assertEquals(result("c1", "notLogged", "gone" to true), last("result"))
@@ -415,6 +430,7 @@ private class FakeRecognizer(private val words: String?, private val reads: Int 
 
 /** Meals as the phone would have them: any words are [meal], and its carbs can be taken while they are [unused]. */
 internal class FakeWatchMeals : WatchMeals {
+    override var logged: String? = null
     override var speak: WatchSpeak? = WatchSpeak.OPEN
     var askedForMicrophone = 0
     override fun askForMicrophone() { askedForMicrophone++ }

@@ -5,6 +5,9 @@ package com.harmonichq.watch
  * use once it is saved. `meal` is the id the watch made for the recording. In the app it is the phone's own Meal; in the tests a fake.
  */
 interface WatchMeals {
+    /** The meal whose carbs the watch logged last. It outlives a link, which ends with the pump service. */
+    var logged: String?
+
     /** Whether the phone can listen, or null when nothing is offered: SparkyFitness is not set up, or Android is too old. */
     val speak: WatchSpeak?
 

@@ -121,9 +121,9 @@ class WatchLink(
                     when (meal) {
                         null -> act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, candy, int(m["count"])) { candy == null && meals?.typed(grams) == true } }
                         // The answer to the first was lost: Try again is a new request.
-                        logged -> answer(Answer(id, Outcome.LOGGED))
+                        meals?.logged -> answer(Answer(id, Outcome.LOGGED))
                         else -> using(meal, id, Outcome.NOT_LOGGED) { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams) { true } } }
-                            ?.let { if (it.outcome == Outcome.LOGGED) logged = meal }
+                            ?.let { if (it.outcome == Outcome.LOGGED) meals?.logged = meal }
                     }
                 }
             }
@@ -150,7 +150,7 @@ class WatchLink(
                 val meal = m["meal"] as? String ?: return
                 if (meals == null || clockMs() / 1000 - sentAt > SAVE_LATE_AFTER_S) return
                 // It comes before every tap. For a meal the watch logged, Log carbs is then told so again.
-                val saved = if (logging.withLock { meal == logged }) WatchSaved(WatchSaved.Outcome.SAVED) else meals.save(meal)
+                val saved = if (logging.withLock { meal == meals.logged }) WatchSaved(WatchSaved.Outcome.SAVED) else meals.save(meal)
                 Timber.i("WatchLink: $id ${saved.outcome.wire}")
                 send(linkedMapOf<String, Any>("v" to VERSION, "type" to "mealSaved", "id" to id, "meal" to meal, "outcome" to saved.outcome.wire).apply { saved.why?.let { put("why", it) } })
             }
@@ -162,8 +162,6 @@ class WatchLink(
         @Volatile var sent = emptyList<Map<String, Any>>()
     }
     @Volatile private var spoken: Spoken? = null
-    /** The meal whose carbs the watch logged last. */
-    private var logged: String? = null
 
     /** A piece of what he says as the meal [id], its end, or that he dropped it. */
     private suspend fun spoken(m: Map<*, *>, id: String) {

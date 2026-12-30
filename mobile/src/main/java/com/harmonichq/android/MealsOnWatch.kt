@@ -25,6 +25,10 @@ internal class MealsOnWatch(private val app: Context, private val meals: MealLin
         else -> WatchSpeak.OPEN
     }
 
+    override var logged: String?
+        get() = spoken()?.logged
+        set(meal) { spoken()?.logged = meal }
+
     override fun askForMicrophone() = MicrophonePrompt.again(app)
 
     override suspend fun workOut(meal: String, words: String): WatchMeal = here { workOut(meal, words) }
