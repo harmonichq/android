@@ -27,12 +27,17 @@ import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.Outcome
+import com.harmonichq.meals.FoodOf
+import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
+import com.harmonichq.meals.Much
+import com.harmonichq.meals.Much.Counts
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Said
+import com.harmonichq.meals.Swap
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
@@ -995,6 +1000,275 @@ class MealTest {
         pick("Turkey sandwich")
         tap("Remove")
         assertTrue(shows("Lunch") && !shows("Snack"))
+    }
+
+    // His own ways to say it
+
+    /** Yesterday's lunch, sweet potatoes 26 g, rice 23 g, turkey 2 g and tomatoes 2 g, and his recipes, with [said] what Claude makes of his words. */
+    private fun kitchen(panel: String = "Bolus", said: FakeMeals.(PastMeal) -> Said): FakeMeals {
+        val meals = FakeMeals().apply { past = FakeMeals.lunches(today); recipes = FakeMeals.cooked(today, now.state.zone); meal = FakeMeals.FEAST }
+        claude = FakeClaude().apply { parts = { listOf(meals.said(it.first())) } }
+        meal(meals, panel)
+        return meals
+    }
+
+    private fun FakeMeals.dish(name: String) = recipes.single { it.name == name }
+    private fun PastMeal.its(name: String) = FoodOf(this, meal.ingredients.indexOfFirst { it.name == name })
+    private fun PastMeal.said(words: String, much: Much? = null, otherAmount: Boolean = false, out: List<String> = emptyList(), swaps: Map<String, Said> = emptyMap()) =
+        Said.Eaten(words, listOf(this), otherAmount, much, out.map { its(it) }.toSet(), swaps.map { (old, new) -> Swap(its(old), new) })
+
+    /** Saved with [grams] in all, which are then in Carbs, and nothing sent to the pump. */
+    private fun approved(meals: FakeMeals, grams: Int): Meal {
+        tap("Save, use $grams g")
+        assertEquals("$grams", carbs())
+        assertTrue("nothing went to the pump", now.sent.isEmpty())
+        return meals.saved.single().first.also { assertEquals(grams, it.total.carbs) }
+    }
+
+    /** Meal reads his diary and his recipes again. */
+    private fun reopen() {
+        close()
+        tap("Bolus")
+        tap("Meal")
+    }
+
+    @Test
+    fun hisTypicalMorningLatte() {
+        claude = FakeClaude().apply { parts = { given -> listOf(given.first { it.meal.name == "Milk Coffee" }.said("my typical morning latte")) } }
+        val meals = eaten()
+        meal(meals)
+        add("my typical morning latte")
+        assertTrue(shows("240 g, as yesterday"))
+        // Milk 12 g and espresso 1 g.
+        assertEquals(FakeMeals.LATTE, approved(meals, 13))
+        assertTrue(meals.asked.isEmpty())
+    }
+
+    @Test
+    fun whatGoesOnAScannedBread() {
+        val typed = "12g mayo, 4oz turkey breast, 1oz cheddar"
+        val meals = kitchen { Said.Food(typed) }
+        fun food(name: String, portion: String, carbs: Int) = Ingredient(name, portion, 100.0, Macros(100, carbs, 0, 0))
+        meals.estimates[typed] = Meal("Sandwich filling", listOf(food("Mayonnaise", "12 g", 0), food("Turkey breast", "4 oz", 2), food("Cheddar", "1 oz", 1)))
+        scan(FakeMeals.BREAD_CODE)
+        tap("2")
+        tap("Add")
+        add(typed)
+        assertEquals("one estimate", listOf(typed), meals.asked)
+        // Two slices of bread 42 g, turkey 2 g and cheddar 1 g.
+        assertEquals(listOf("Sourdough bread", "Mayonnaise", "Turkey breast", "Cheddar"), approved(meals, 45).ingredients.map { it.name })
+    }
+
+    @Test
+    fun aQuarterServingOfABatchHeDidNotSplit() {
+        val typed = "1/4 serving of the roasted sweet potatoes I made yesterday"
+        val meals = kitchen("Log carbs") { Said.Cooked(typed, dish("Roasted sweet potatoes"), false, Much("1/4 serving", Counts.Servings)) }
+        add(typed)
+        assertTrue(shows("1/4 of the recipe, cooked yesterday"))
+        // A quarter of 104 g.
+        assertEquals(listOf(0.25 to "recipe"), approved(meals, 26).ingredients.map { it.amount to it.unit })
+        assertTrue(meals.asked.isEmpty())
+    }
+
+    @Test
+    fun anEighthOfThePotatoSoup() {
+        val typed = "1/8 of the potato soup I created a few days ago"
+        val meals = kitchen { Said.Cooked(typed, dish("Potato soup"), false, Much("1/8", Counts.Share)) }
+        add(typed)
+        assertTrue(shows("1/8 of the recipe, cooked ${weekday(3)}"))
+        // An eighth of 216 g.
+        val saved = approved(meals, 27)
+        assertEquals("Potato soup" to 0.125, saved.name to saved.ingredients.single().amount)
+        assertEquals("they point at a recipe, so they are not kept as this meal's words", "", saved.words)
+    }
+
+    private fun swapped() = kitchen { it.said(SWAP, out = listOf("Cherry tomatoes"), swaps = mapOf("Sweet potatoes" to Said.Food("grilled zucchini 150g"))) }.also { it.estimates["grilled zucchini 150g"] = FakeMeals.ZUCCHINI }
+
+    @Test
+    fun theSameLunchWithNoTomatoesAndAnotherVegetable() {
+        val meals = swapped()
+        add(SWAP)
+        assertEquals("only the zucchini", listOf("grilled zucchini 150g"), meals.asked)
+        assertTrue(shows("150 g, estimated") && shows("4 oz, as yesterday"))
+        assertTrue(shows("Left out: sweet\u00a0potatoes, cherry\u00a0tomatoes"))
+        // Zucchini 5 g, rice 23 g and turkey 2 g.
+        assertEquals(listOf("Grilled zucchini", "Brown rice", "Turkey breast"), approved(meals, 30).ingredients.map { it.name })
+    }
+
+    @Test
+    fun aNewFoodWithNoEstimateKeepsTheMealFromBeingSaved() {
+        val meals = swapped().apply { failure = MealFailure.CantReach }
+        add(SWAP)
+        assertTrue(shows("Grilled zucchini 150g") && shows("Can't reach SparkyFitness"))
+        dark("Save")
+        meals.failure = null
+        pick("Can't reach SparkyFitness")
+        tap("Try again")
+        approved(meals, 30)
+    }
+
+    @Test
+    fun whatWasLeftOutGoesWithItsSentence() {
+        val meals = swapped()
+        add(SWAP)
+        claude!!.parts = { listOf(it.first().said("same lunch as yesterday")) }
+        tap("Edit")
+        add("same lunch as yesterday")
+        assertTrue(!has("Left out"))
+        // All four again: 26, 23, 2 and 2 g.
+        approved(meals, 53)
+    }
+
+    @Test
+    fun aShareOfARecipeWithServingsIsOfAllOfIt() {
+        for ((typed, much, row) in listOf(
+            Triple("1/4 serving of the lentil soup", Much("1/4 serving", Counts.Servings), "1/4 serving, cooked"),
+            // A quarter of the 168 g that 6 servings have.
+            Triple("1/4 of the lentil soup", Much("1/4", Counts.Share), "1 1/2 servings, cooked"),
+        )) {
+            if (claude == null) kitchen { Said.Food("") }
+            claude!!.parts = { listOf(Said.Cooked(typed, FakeMeals.cooked(today, now.state.zone).single { it.name == "Lentil soup" }, false, much)) }
+            add(typed)
+            assertTrue(typed, has(row))
+        }
+        // 1/24 of it is 7 g, and a quarter of it 42 g.
+        assertTrue(shows("7") && shows("42") && shows("Save, use 49 g"))
+    }
+
+    @Test
+    fun aWeightOfARecipeHasNoAmountUntilHePicksOne() {
+        val typed = "150 g of the sweet potatoes I made"
+        val meals = kitchen { Said.Cooked(typed, dish("Roasted sweet potatoes"), false, Much("150 g", Counts.Measure)) }
+        add(typed)
+        assertTrue(shows("Roasted sweet potatoes") && shows("No amount") && shows("Roasted sweet potatoes needs an amount"))
+        dark("Save")
+        pick("No amount")
+        assertTrue(shows("How much of the whole recipe?") && shows("–"))
+        tap("1/4")
+        tap("Done")
+        assertTrue(shows("1/4 of the recipe, cooked yesterday"))
+        approved(meals, 26)
+        assertTrue(meals.asked.isEmpty())
+    }
+
+    @Test
+    fun moreOfARecipeThanThereIsHasNoAmount() {
+        kitchen { Said.Cooked("2 servings of the potato soup", dish("Potato soup"), false, Much("2 servings", Counts.Servings)) }
+        add("2 servings of the potato soup")
+        assertTrue(shows("No amount"))
+        dark("Save")
+    }
+
+    @Test
+    fun aChangeThatCannotBeWorkedOutHasNoAmount() {
+        val meals = kitchen { Said.Food("") }
+        for (said in listOf<(PastMeal) -> Said>(
+            { it.said("same lunch as yesterday but half the rice", otherAmount = true) },
+            { it.said("150 g of yesterday's lunch", Much("150 g", Counts.Measure)) },
+            { it.said("a bit of yesterday's lunch", Much("a bit", Counts.Share)) },
+            // Whether the beans are half too, he does not say.
+            { it.said("half of yesterday's lunch, sweet potatoes with rice", Much("half", Counts.Share), swaps = mapOf("Brown rice" to Said.NotFound("sweet potatoes"))) },
+        )) {
+            claude!!.parts = { listOf(said(it.first())) }
+            add(said(meals.past.first()).words)
+            assertTrue(shows("No amount") && !has(", as yesterday"))
+            dark("Save")
+            tap("Edit")
+        }
+        assertTrue(meals.asked.isEmpty())
+    }
+
+    @Test
+    fun aShareOfAPastMealIsOfEachOfItsFoods() {
+        val meals = kitchen { it.said("half of yesterday's lunch, no tomatoes", Much("half", Counts.Share), out = listOf("Cherry tomatoes")) }
+        add("half of yesterday's lunch, no tomatoes")
+        assertTrue(shows("Left out: cherry\u00a0tomatoes") && shows("75 g, as yesterday"))
+        // 13 g, 11.5 g and 1 g, each rounded for itself.
+        assertEquals(listOf(13, 12, 1), approved(meals, 26).ingredients.map { it.macros.carbs })
+    }
+
+    @Test
+    fun aSwapForARecipeOfHisHasTheRecipesFigures() {
+        val typed = "same lunch as yesterday, 1/4 of the sweet potatoes I made instead of rice"
+        val meals = kitchen { it.said(typed, swaps = mapOf("Brown rice" to Said.Cooked("1/4 of the sweet potatoes I made", dish("Roasted sweet potatoes"), false, Much("1/4", Counts.Share)))) }
+        add(typed)
+        assertTrue(shows("1/4 of the recipe, cooked yesterday") && shows("Left out: brown\u00a0rice"))
+        // Sweet potatoes 26 g, the recipe's 26 g, turkey 2 g and tomatoes 2 g.
+        approved(meals, 56)
+        assertTrue("and no estimate", meals.asked.isEmpty())
+    }
+
+    @Test
+    fun aSwapForARecipeNotFoundIsNotEstimated() {
+        val typed = "same lunch as yesterday, some of my beet salad instead of rice"
+        val meals = kitchen { it.said(typed, swaps = mapOf("Brown rice" to Said.NotFound("some of my beet salad"))) }
+        add(typed)
+        assertTrue(shows("Some of my beet salad") && shows("Not found. Tap to fix"))
+        dark("Save")
+        assertTrue(meals.asked.isEmpty())
+    }
+
+    @Test
+    fun theRecipeAndAHelpingOfItAreToldApart() {
+        val meals = kitchen { Said.Food("") }
+        meals.past = listOf(PastMeal("h", Meal("Roasted sweet potatoes", listOf(meals.dish("Roasted sweet potatoes").of(0.5)!!)), today.minusDays(1), "dinner")) + meals.past
+        reopen()
+        claude!!.parts = { listOf(Said.Cooked("1/4 of the roasted sweet potatoes", meals.dish("Roasted sweet potatoes"), false, Much("1/4", Counts.Share))) }
+        add("1/4 of the roasted sweet potatoes")
+        // A quarter of the 104 g he made.
+        assertTrue(shows("1/4 of the recipe, cooked yesterday") && shows("Save, use 26 g"))
+        assertEquals("Claude has both to pick from", listOf("Roasted sweet potatoes", "Roasted sweet potatoes"), listOf(claude!!.given.first().meal.name, claude!!.givenRecipes.whole.first().name))
+        claude!!.parts = { listOf(it.first().said("a quarter of yesterday's sweet potatoes", Much("a quarter", Counts.Share))) }
+        tap("Edit")
+        add("a quarter of yesterday's sweet potatoes")
+        // A quarter of the 52 g he had.
+        assertTrue(shows("1/8 of the recipe, as yesterday") && shows("Save, use 13 g"))
+    }
+
+    @Test
+    fun recipesThatCouldNotBeReadStopTheCall() {
+        val typed = "1/4 of the roasted sweet potatoes"
+        val meals = FakeMeals().apply { past = FakeMeals.lunches(today); recipes = FakeMeals.cooked(today, now.state.zone); recipesFailure = MealFailure.CantReach }
+        claude = FakeClaude().apply { parts = { listOf(Said.Cooked(typed, meals.dish("Roasted sweet potatoes"), false, Much("1/4", Counts.Share))) } }
+        meal(meals)
+        add(typed)
+        assertTrue(shows(typed) && shows("Can't reach SparkyFitness"))
+        assertTrue(claude!!.asked.isEmpty() && meals.asked.isEmpty())
+        dark("Save")
+        meals.recipesFailure = null
+        pick("Can't reach SparkyFitness")
+        tap("Try again")
+        assertEquals(meals.recipes, claude!!.givenRecipes.whole)
+        approved(meals, 26)
+    }
+
+    @Test
+    fun claudeKnowsOfARecipeThatIsNotOffered() {
+        val meals = kitchen { Said.NotFound("some mystery stew") }
+        meals.incomplete = listOf("Mystery stew")
+        reopen()
+        add("some mystery stew")
+        assertEquals(listOf("Mystery stew"), claude!!.givenRecipes.incomplete)
+        assertTrue(shows("Not found. Tap to fix") && meals.asked.isEmpty())
+    }
+
+    @Test
+    fun theSameWordsAfterHeCookedAskAgain() {
+        val typed = "1/4 of the roasted sweet potatoes"
+        val meals = kitchen { Said.NotFound(typed) }
+        val made = meals.recipes
+        meals.recipes = emptyList()
+        reopen()
+        add(typed)
+        assertTrue(shows("Not found. Tap to fix"))
+        meals.recipes = made
+        claude!!.parts = { listOf(Said.Cooked(typed, meals.dish("Roasted sweet potatoes"), false, Much("1/4", Counts.Share))) }
+        reopen()
+        pick(typed)
+        tap("Edit")
+        add(typed)
+        assertEquals(2, claude!!.asked.size)
+        assertTrue(shows("Save, use 26 g"))
     }
 
     // The list
@@ -2605,5 +2879,6 @@ class MealTest {
         const val BOX = "Type what you’re eating"
         const val MORE = "Type anything else"
         const val SAME_AND_EGGS = "same as lunch yesterday and two eggs"
+        const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
     }
 }
