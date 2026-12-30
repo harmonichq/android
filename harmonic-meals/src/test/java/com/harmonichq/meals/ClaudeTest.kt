@@ -474,6 +474,21 @@ class ClaudeTest {
         passes("all of the corn bread, not the pasta but half of the bean soup", part("all of the corn bread", "recipe", 4), part("not the pasta but", "other"), part("half of the bean soup", "recipe", 3, amount = much("half")))
     }
 
+    @Test fun `an amount after but that is only of one food is a failed answer`() {
+        val meal = "same dinner as yesterday"
+        for ((after, amount) in listOf(
+            "half the rice" to "half", "half the rice" to "half the", "half rice" to "half", "half of the rice" to "half", "half of the rice" to "half of", "half as much rice" to "half", "1/2 the rice, no peas" to "1/2", "half of that rice" to "half",
+        )) fails("$meal but $after", part("$meal but $after", "past_meal", 1, amount = much(amount)))
+        for ((after, amount) in listOf(
+            "half" to "half", "half." to "half", "half of it" to "half", "half of it" to "half of", "half of it" to "half of it", "a quarter of that" to "a quarter", "a quarter of that, please" to "a quarter", "half of them" to "half", "half of this" to "half", "half of everything" to "half",
+        )) passes("$meal but $after", part("$meal but $after", "past_meal", 1, amount = much(amount)))
+        passes("$meal, but 1/2", part("$meal, but 1/2", "past_meal", 1, amount = much("1/2")))
+        passes("$meal but half, no peas", part("$meal but half, no peas", "past_meal", 1, amount = much("half"), leftOut = listOf(8)))
+        passes("half the bean soup", part("half the bean soup", "recipe", 3, amount = much("half")))
+        val rice = "$meal but half the rice"
+        assertEquals("he is still to say", listOf(null, null, null), (sorts(rice, part(rice, "past_meal", 1, other = true)).single() as Said.Eaten).foods.map { it.second })
+    }
+
     @Test fun `a food that ends in a word for a number is no part of an amount`() {
         val soup = "a quarter of the bean soup"
         for (food in listOf("a coke zero", "coffee with half and half")) passes("$food and $soup", part(food, "food"), part(soup, "recipe", 3, amount = much("a quarter")))

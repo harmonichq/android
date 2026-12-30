@@ -90,7 +90,17 @@ internal fun amountStands(amount: String, words: String, counts: Much.Counts) = 
     val unit = rest.dropWhile { it in LITTLE || it in SIZES }.firstOrNull()?.trimEnd(*STOPS)?.let(::one)
     // "Half of the double chocolate cake" is what the dish is called.
     val dish = after.dropWhile { it in LITTLE || it in ANOTHER }.let { if (it.size in 2 until after.size && it[0] in MULTIPLES) it.drop(1) else it }
-    ahead.lastOrNull().let { it in LINKS && it != "but" } || ahead.allBut() || (before + dish).any { it.trimEnd(*STOPS).multiplies() } || ahead.numbered() || number(next) || next in MORE || counts != Much.Counts.Measure && unit in UNITS || counts == Much.Counts.Share && unit in SERVINGS
+    ahead.lastOrNull().let { it in LINKS && it != "but" } || ahead.allBut() || ahead.lastOrNull() == "but" && !ofAll(amount, after) || (before + dish).any { it.trimEnd(*STOPS).multiplies() } || ahead.numbered() || number(next) || next in MORE || counts != Much.Counts.Measure && unit in UNITS || counts == Much.Counts.Share && unit in SERVINGS
+}
+
+/** Whether [after] an [amount] nothing follows but the meal itself: "same lunch but half" and "but half of it" are of all of it, and "but half the rice" is not. */
+private fun ofAll(amount: String, after: List<String>): Boolean {
+    fun ends(rest: List<String>) = rest.isEmpty() || rest[0].first() in STOPS
+    if (ends(after)) return true
+    val rest = if (amount.endsWith(" of")) after else if (after[0] == "of") after.drop(1) else return false
+    val it = rest.firstOrNull()?.trimEnd(*STOPS)
+    // "Half of that rice" is of the rice.
+    return it in ALL_OF_IT || it in setOf("this", "that") && (rest[0] != it || ends(rest.drop(1)))
 }
 
 /** The same of a new [food], whose amount can be some words before it or after it: "zucchini" cuts "150 g zucchini" and "zucchini, 150 g". */
@@ -191,6 +201,7 @@ private val LINKS = PLUS + LESS + TIMES + setOf("/", "or", "to")
 private val BREAKS = PLUS + LESS + setOf("or", "to", "for", "with", "by", "instead")
 private val ABOUT = setOf("about", "around", "roughly", "approximately")
 private val ANOTHER = setOf("the", "my")
+private val ALL_OF_IT = setOf("it", "them", "everything")
 private val MORE = setOf("more", "less", "fewer", "extra")
 private val OTHER_NUMBERS = setOf(
     "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
