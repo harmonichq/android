@@ -80,9 +80,10 @@ class SparkyFitness(private val address: String, private val key: String, privat
         call("GET", "/api/foods?broadMatch=true&name=${URLEncoder.encode(words.trim(), "UTF-8")}", null, timeoutMs).asJsonObject.getAsJsonArray("searchResults").mapNotNull { food(it.asJsonObject) }
     }
 
-    /** His own recipes. One that cannot be worked out whole is left out: a share of it would be of the wrong whole. */
-    fun recipes(): List<Recipe> = parsed {
-        call("GET", "/api/meals?filter=mine", null, timeoutMs).asJsonArray.mapNotNull { recipe(it.asJsonObject) }
+    /** His own recipes. Of one that cannot be worked out whole there is only the name. */
+    fun recipes(): Recipes = parsed {
+        val all = call("GET", "/api/meals?filter=mine", null, timeoutMs).asJsonArray.map { it.asJsonObject }.map { it to recipe(it) }
+        Recipes(all.mapNotNull { it.second }, all.filter { it.second == null }.mapNotNull { it.first.text("name") })
     }
 
     /** The product with the barcode [digits], from his own foods or a product database. It asks no model, and nothing is kept. */

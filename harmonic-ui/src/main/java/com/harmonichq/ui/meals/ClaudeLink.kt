@@ -3,10 +3,11 @@ package com.harmonichq.ui.meals
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.PastMeal
+import com.harmonichq.meals.Recipes
 import com.harmonichq.meals.Sorted
 
 /**
- * Claude as Harmonic's screens see it: whether his API key is set up, and which part of his words is a meal he has eaten before (#419).
+ * Claude as Harmonic's screens see it: whether his API key is set up, and which part of his words is a meal he has eaten before or a recipe of his (#419).
  * The app's implementation keeps the key encrypted; the screens never hold it once it is taken.
  * [account] and [connecting] are read during composition, so an implementation backs them with Compose state.
  */
@@ -22,8 +23,8 @@ interface ClaudeLink {
     /** Forgets the key. */
     fun disconnect()
 
-    /** His [words], typed at [nowMs], sorted by the [meals] of his diary, or a [MealException]. One request, and none of it is estimated. */
-    suspend fun sort(words: String, meals: List<PastMeal>, nowMs: Long): Sorted
+    /** His [words], typed at [nowMs], sorted by the [meals] of his diary and his [recipes], or a [MealException]. One request, and none of it is estimated. */
+    suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, nowMs: Long): Sorted
 
     /** No key is set up: SparkyFitness estimates all he types. */
     object None : ClaudeLink {
@@ -31,7 +32,7 @@ interface ClaudeLink {
         override val connecting = false
         override fun connect(key: String) = Unit
         override fun disconnect() = Unit
-        override suspend fun sort(words: String, meals: List<PastMeal>, nowMs: Long): Sorted = throw MealException(MealFailure.CantReachClaude)
+        override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, nowMs: Long): Sorted = throw MealException(MealFailure.CantReachClaude)
     }
 }
 

@@ -126,7 +126,7 @@ class SparkyFitnessLinkTest {
         link.connect("food.example.invalid", "made-up-key")
         status = 200
         answer = """[{"name":"Potato soup","total_servings":1,"created_at":"2026-03-13T18:20:00.000Z","foods":[{"food_name":"Potatoes","quantity":800,"unit":"g","serving_size":100,"serving_unit":"g","calories":80,"carbs":18,"protein":2,"fat":0}]}]"""
-        assertEquals(listOf("Potato soup" to 36), runBlocking { link.recipes() }.map { it.name to it.of(0.25)!!.macros.carbs })
+        assertEquals(listOf("Potato soup" to 36), runBlocking { link.recipes() }.whole.map { it.name to it.of(0.25)!!.macros.carbs })
         assertEquals("/api/meals" to "made-up-key", path to keys.last())
     }
 

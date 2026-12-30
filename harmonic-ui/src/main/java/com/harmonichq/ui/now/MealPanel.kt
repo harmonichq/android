@@ -325,6 +325,8 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
             HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
         }
         items(entry.listed, key = { it.id }) { FoodRow(it, !stands) { entry.fix(it.id) } }
+        // Each name on one line.
+        if (entry.leftOut.isNotEmpty()) item { Text("Left out: ${entry.leftOut.joinToString(", ") { it.within().replace(' ', '\u00a0') }}", style = Under.copy(lineHeight = 20.sp), modifier = Modifier.padding(vertical = 10.dp)) }
     }
     if (!stands) {
         NotReady(entry)
