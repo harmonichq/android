@@ -60,7 +60,7 @@ data class OvernightState(
     /** Whether this round's Start can be tapped. */
     val canStart: Boolean get() = startable && !otherRuns
 
-    /** The Now tab's grey 1: something waits for him. The offer has none. */
+    /** The Home tab's grey 1: something waits for him. The offer has none. */
     val waiting: Boolean get() = round?.asks == true || report?.answered == false
 }
 

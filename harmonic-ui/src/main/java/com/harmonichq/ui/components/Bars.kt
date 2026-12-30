@@ -30,6 +30,7 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,13 +46,12 @@ import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 
-/** The five tabs, in the bottom bar's order. Now is the start destination. */
+/** The tabs, in the bottom bar's order, by their first names; he sees [title] (#431). Now is the start destination. */
 enum class Tab(val title: String, val icon: ImageVector) {
-    Now("Now", HarmonicIcons.Now),
-    Day("Day", HarmonicIcons.Day),
+    Now("Home", HarmonicIcons.Home),
+    Day("Glucose", HarmonicIcons.Glucose),
     Insights("Insights", HarmonicIcons.Insights),
-    Overview("Overview", HarmonicIcons.Overview),
-    Devices("Devices", HarmonicIcons.Devices),
+    Overview("Trends", HarmonicIcons.Trends),
 }
 
 /**
@@ -70,8 +70,21 @@ fun TopBar(title: String, onSettings: () -> Unit, updating: Boolean = false) {
     ) {
         Text(title, style = HarmonicType.Title, modifier = Modifier.weight(1f))
         if (updating) UpdatingMark()
-        IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
-            Icon(HarmonicIcons.Settings, contentDescription = "Settings", tint = HarmonicColors.Meta)
+        Gear(onSettings)
+    }
+}
+
+/** What the gear carries on every tab: [Badge.Alert] while the pump needs him, whose page is in Settings (#431). */
+val LocalGearBadge = compositionLocalOf<Badge?> { null }
+
+/** The gear that opens Settings, with [LocalGearBadge]. */
+@Composable
+internal fun Gear(onSettings: () -> Unit) {
+    val badge = LocalGearBadge.current
+    IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
+        Box {
+            Icon(HarmonicIcons.Settings, contentDescription = describe("Settings", badge), tint = HarmonicColors.Meta)
+            if (badge != null) BadgeDot(badge, Modifier.align(Alignment.TopStart).offset(x = 13.dp, y = (-8).dp))
         }
     }
 }
@@ -103,7 +116,7 @@ fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false, det
 }
 
 /**
- * The bottom bar: five equal tabs, the selected one's icon on a blue-grey pill.
+ * The bottom bar: equal tabs, the selected one's icon on a blue-grey pill.
  * A tab can carry a [Badge]. The bar's colour runs down behind the system navigation bar.
  * Below the labels it keeps 20 dp, or the system navigation bar's height when that is more:
  * the 20 dp is room for the gesture handle, so it is never added on top of the buttons' bar.
@@ -187,7 +200,7 @@ private fun BoxScope.TabIcon(tab: Tab, on: Boolean, badge: Badge?, badgeAt: DpOf
     if (badge != null) BadgeDot(badge, Modifier.align(Alignment.TopStart).offset(x = badgeAt.x, y = badgeAt.y))
 }
 
-/** What TalkBack says for a tab, so a badge is never colour alone. */
+/** What TalkBack says for a tab or the gear, so a badge is never colour alone. */
 internal fun describe(title: String, badge: Badge?) = when (badge) {
     null -> title
     Badge.Alert -> "$title, needs attention"

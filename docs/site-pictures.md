@@ -21,7 +21,7 @@ A case is found by the number the pump gave one of its records then (`seq_num` i
 | Case | Pump record | Data | Pictures (`RealMomentPictureTests/`) | What it shows |
 |---|---|---|---|---|
 | A late meal bolus and a low | 3078392 | `RealDay.kt` | `day_real`, `day_real_chart` | 55 g bolused at 11:37 AM with glucose already climbing, and a low of 55 at 5:49 PM |
-| Day asks about that low | 3078772 | `RealDay.kt` | `day_real_low` | The question, that evening |
+| Glucose asks about that low | 3078772 | `RealDay.kt` | `day_real_low` | The question, that evening |
 | 30 days | 3136815 | `RealOverview.kt` | `overview_real`, `overview_real_meals` | 82.9% in range, up 7.2 on the 30 days before |
 | Before a basal change | 3039187 | `RealInsights.kt`, `beforeTheChange` | `tuning_real`, `basal_real`, `carbRatio_real` | 0.72 → 0.86 U/h suggested from 6 AM, and 5.6 → 5.3 g/U from 11 AM |
 | The change followed | 3088848 | `RealInsights.kt`, `changeFollowed` | `insights_real`, `change_real` | Day 12 of 14, before and after, and the patterns of those 30 days |

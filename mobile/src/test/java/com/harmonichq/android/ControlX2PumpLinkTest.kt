@@ -120,7 +120,7 @@ class ControlX2PumpLinkTest {
         assertEquals(listOf("Low insulin"), s.alerts.map { it.name })
         assertTrue(s.insulinLow)
         assertFalse(s.batteryLow)
-        assertTrue(s.needsAttention)
+        assertEquals("Pump alert", s.needs)
     }
 
     @Test

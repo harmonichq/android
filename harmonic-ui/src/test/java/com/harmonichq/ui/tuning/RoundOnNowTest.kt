@@ -276,7 +276,7 @@ class RoundOnNowTest {
         rule.waitForIdle()
         text("Check report").performClick()
         text("Other carbs eaten").assertExists()
-        rule.onNodeWithContentDescription("Now, 1 waiting").assertExists()
+        rule.onNodeWithContentDescription("Home, 1 waiting").assertExists()
         assertEquals(emptyList<String>(), rounds.asked)
     }
 

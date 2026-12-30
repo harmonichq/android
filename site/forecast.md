@@ -70,7 +70,7 @@ Exactly one five-minute step rule gives back both fitted forecasts: three steps 
 Past 30 minutes each step's trend is multiplied by $$\delta$$. Without that fade, one reading a few mg/dL above the last sent the line up 40 to 60 mg/dL by two hours while glucose stayed level.
 
 <div class="screens" markdown="0">
-{% include screen.html file="RealMomentPictureTests/now_suggested.png" alt="The forecast on Now's chart" caption="Blue: the pump's own forecast. Dashed: Harmonic's, to two hours." %}
+{% include screen.html file="RealMomentPictureTests/now_suggested.png" alt="The forecast on Home's chart" caption="Blue: the pump's own forecast. Dashed: Harmonic's, to two hours." %}
 {% include screen.html file="RealMomentPictureTests/now_noBolus.png" alt="The forecast easing down" caption="Insulin acting pulls the line down." %}
 </div>
 

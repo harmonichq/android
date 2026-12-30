@@ -417,7 +417,7 @@ private fun TestRow(test: Test, control: TestControl, name: String, under: Strin
     val switch = control.switch
     when {
         control.onNow != null -> Row(Modifier.clickable(onClick = control.onNow).heightIn(min = 48.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("On Now", style = Semibold.copy(color = HarmonicColors.Primary))
+            Text("On Home", style = Semibold.copy(color = HarmonicColors.Primary))
             Next()
         }
         control.start != null -> PillButton("Start", control.start.open, Modifier.semantics { contentDescription = "Start ${test.title.lowercase()}" }, enabled = control.start.enabled)

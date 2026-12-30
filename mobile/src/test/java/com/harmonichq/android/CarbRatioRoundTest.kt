@@ -949,7 +949,7 @@ class CarbRatioRoundTest {
             rule.waitUntil("nothing in the way: ${ratio.state}", 10_000) { ShadowLooper.idleMainLooper(); ratio.state.check?.let { c -> c.onBoard != null && c.inTheWay == null } == true }
             rule.onAllNodesWithText("Start").onLast().performClick()
             rule.waitUntil("started", 10_000) { ShadowLooper.idleMainLooper(); card != null }
-            rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+            rule.onNodeWithContentDescription("Home, 1 waiting").assertIsSelected()
             asksFor("started", "Turn Control-IQ off")
         }
     }
@@ -987,7 +987,7 @@ class CarbRatioRoundTest {
                 // An old answer is good for 11 minutes.
                 if (pumpSays == null) { now += Duration.ofMinutes(12); look() }
                 asksFor(name, then)
-                if (then != null) rule.onNodeWithContentDescription("Now, 1 waiting").assertExists()
+                if (then != null) rule.onNodeWithContentDescription("Home, 1 waiting").assertExists()
             }
             inApp(restarted = true) {
                 asksFor("$name, restarted", then)

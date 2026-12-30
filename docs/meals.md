@@ -1,12 +1,12 @@
 # Meals and candy in SparkyFitness (#410, #416, #419, #427)
 
-Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, a share of a recipe of his, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
+Meal, on Home and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, a share of a recipe of his, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
 
 ## The order
 
 1. He adds rows, from `estimate`, `past`, `foods`, `recipes`, `product`, `Claude.sort` or his own figures. Nothing is kept in SparkyFitness, and no carbs go anywhere. While a row has no figures the meal cannot be saved.
 2. He approves the figures. `add` saves all rows as one meal in his diary, at the mealtime he sees.
-3. Once SparkyFitness says it is saved, the carbs are in Carbs, or from Now he says what they are for: Bolus, Log carbs or Done. If it is not saved, they are not, and he types them himself.
+3. Once SparkyFitness says it is saved, the carbs are in Carbs, or from Home he says what they are for: Bolus, Log carbs or Done. If it is not saved, they are not, and he types them himself.
 4. Next and Deliver, or Log, are the panels' own steps, as before. `MealEntry` has no way to the pump.
 
 ## When a saved meal's carbs are offered (#419)

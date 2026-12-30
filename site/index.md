@@ -14,9 +14,9 @@ A phone app for people with type 1 diabetes who use a Tandem t:slim X2 running C
 [Source on GitHub](https://github.com/harmonichq/harmonic-diabetes){: .btn }
 
 <div class="screens" markdown="0">
-{% include screen.html file="RealMomentPictureTests/now_suggested.png" alt="Now with a suggested bolus and the forecast on the chart" %}
-{% include screen.html file="RealMomentPictureTests/day_real.png" alt="Day with glucose, boluses and basal" %}
-{% include screen.html file="RealMomentPictureTests/overview_real.png" alt="Overview of 30 days" %}
+{% include screen.html file="RealMomentPictureTests/now_suggested.png" alt="Home with a suggested bolus and the forecast on the chart" %}
+{% include screen.html file="RealMomentPictureTests/day_real.png" alt="The Glucose tab with glucose, boluses and basal" %}
+{% include screen.html file="RealMomentPictureTests/overview_real.png" alt="Trends over 30 days" %}
 </div>
 
 {: .warning }
@@ -29,7 +29,7 @@ Experimental software that can deliver insulin. It is not a medical device, has 
 - **A two-hour forecast** drawn on the chart. Its first 30 minutes reproduce Control-IQ's own forecast to within a fraction of a mg/dL.
 - **Suggested boluses** when the forecast stays above target, and **Carbs needed** when it heads low. Nothing is delivered until you tap Deliver.
 - **Pre-bolus to target**: dose the correction early, finish at the meal.
-- **Day and Overview**: every day's glucose and insulin, and 14, 30 and 90 day numbers, worked out on the phone.
+- **Glucose and Trends**: every day's glucose and insulin, and 14, 30 and 90 day numbers, worked out on the phone.
 - **[Insights]({{ site.baseurl }}{% link insights.md %})**: the patterns that keep happening, ranked by how bad and how often.
 - **[Tuning]({{ site.baseurl }}{% link tuning.md %})**: your basal, carb ratio and correction factor by time of day, measured from your history, with changes suggested for you to enter on the pump.
 - **A standing notification** with the reading and the last three hours.

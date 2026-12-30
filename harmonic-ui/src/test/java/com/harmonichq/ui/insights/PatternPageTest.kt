@@ -142,7 +142,7 @@ class PatternPageTest {
         rule.onNodeWithTag(DAY_BODY).performTouchInput { swipeLeft(startX = width * 0.9f, endX = width * 0.2f) }
         rule.onNodeWithText("Sun, May 25").assertExists()
         rule.onNodeWithContentDescription("marked", substring = true).assertDoesNotExist()
-        rule.onNodeWithContentDescription("Day, 1 waiting").performClick()
+        rule.onNodeWithContentDescription("Glucose, 1 waiting").performClick()
         rule.onNodeWithText("Sun, May 25").assertExists()
         rule.onNodeWithContentDescription("marked", substring = true).assertDoesNotExist()
         assertEquals(listOf<LocalDate>(yesterday, SUNDAY), day.opened.distinct())

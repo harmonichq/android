@@ -55,6 +55,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.harmonichq.ui.components.HarmonicCard
+import com.harmonichq.ui.components.Gear
+import com.harmonichq.ui.components.Tab
 import com.harmonichq.ui.components.TopBar
 import com.harmonichq.ui.components.Working
 import com.harmonichq.ui.components.UpdatingMark
@@ -175,7 +177,7 @@ fun DayPage(link: DayLink, screen: DayScreen, onSettings: () -> Unit, onChart: (
     val day = date?.let(state.days::get)
     if (date == null) {
         Column(Modifier.fillMaxSize()) {
-            TopBar("Day", onSettings)
+            TopBar(Tab.Day.title, onSettings)
             if (link.updating) Working()
         }
         return
@@ -370,9 +372,7 @@ internal fun DateBar(
             trailing()
         } else {
             if (updating) UpdatingMark()
-            if (onBack == null) IconButton(onClick = onSettings, modifier = Modifier.size(48.dp)) {
-                Icon(HarmonicIcons.Settings, contentDescription = "Settings", tint = HarmonicColors.Meta)
-            }
+            if (onBack == null) Gear(onSettings)
         }
     }
 }

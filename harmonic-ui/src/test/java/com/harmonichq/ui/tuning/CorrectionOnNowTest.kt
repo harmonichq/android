@@ -108,10 +108,10 @@ class CorrectionOnNowTest {
     @Test
     fun `the grey 1 stands for every step that asks and the report, and not for the offer or the wait`() {
         val round = open(correctionOffer())
-        x("Now").assertIsSelected()
-        for (r in listOf(correctionBolus(), correctionOff(), correctionOn())) { round.state = CorrectionState(round = r); x("Now, 1 waiting").assertExists() }
-        round.state = CorrectionState(round = correctionMorning()); x("Now").assertExists()
-        round.state = CorrectionState(report = countedCorrection()); x("Now, 1 waiting").assertExists()
+        x("Home").assertIsSelected()
+        for (r in listOf(correctionBolus(), correctionOff(), correctionOn())) { round.state = CorrectionState(round = r); x("Home, 1 waiting").assertExists() }
+        round.state = CorrectionState(round = correctionMorning()); x("Home").assertExists()
+        round.state = CorrectionState(report = countedCorrection()); x("Home, 1 waiting").assertExists()
     }
 
     // The offer
@@ -132,7 +132,7 @@ class CorrectionOnNowTest {
         turn()
         round.hold!!.complete(Unit); rule.waitForIdle()
         assertEquals(listOf("start"), round.asked)
-        x("Now, 1 waiting").assertIsSelected(); text("Bolus the correction").assertExists()
+        x("Home, 1 waiting").assertIsSelected(); text("Bolus the correction").assertExists()
     }
 
     @Test

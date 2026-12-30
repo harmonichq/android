@@ -19,13 +19,13 @@ import com.harmonichq.ui.theme.HarmonicType
 
 /** What a tab's badge says. */
 sealed interface Badge {
-    /** Things waiting for him on that tab, such as unanswered Lows and Rises on Day. Grey. */
+    /** Things waiting for him on that tab, such as unanswered Lows and Rises on Glucose. Grey. */
     data class Count(val count: Int) : Badge
-    /** Something on that tab needs him: a pump alert, a low battery or cartridge. A red "!". */
+    /** Something needs him: a pump alert, or a pump that is not connected. A red "!", on the gear. */
     data object Alert : Badge
 }
 
-/** A 17 dp badge, drawn over a tab's icon. */
+/** A 17 dp badge, drawn over a tab's icon or the gear. */
 @Composable
 fun BadgeDot(badge: Badge, modifier: Modifier = Modifier, on: Boolean = false) {
     val alert = badge == Badge.Alert

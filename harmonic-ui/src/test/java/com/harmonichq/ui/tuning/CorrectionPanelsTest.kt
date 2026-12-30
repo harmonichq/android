@@ -66,7 +66,7 @@ class CorrectionPanelsTest {
         correction.state = correction.state.copy(otherRuns = false)
         text("Start").performClick(); rule.waitForIdle()
         assertEquals(listOf("start"), correction.asked)
-        rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+        rule.onNodeWithContentDescription("Home, 1 waiting").assertIsSelected()
         assertFalse(correction.state.startable)
     }
 

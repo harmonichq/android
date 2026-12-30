@@ -83,7 +83,7 @@ class OverviewPictureTests {
             rule.setContent {
                 HarmonicApp(badges = mapOf(Tab.Day to Badge.Count(1)), pump = FakePump(Made.connected), overview = overview)
             }
-            rule.onNodeWithContentDescription("Overview").performClick()
+            rule.onNodeWithContentDescription("Trends").performClick()
         } else {
             val scroll = ScrollState(0)
             rule.setContent {

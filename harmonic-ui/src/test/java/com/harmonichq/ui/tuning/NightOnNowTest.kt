@@ -132,7 +132,7 @@ class NightOnNowTest {
     fun `the offer's Start opens the start panel, which alone starts a night, and no badge stands for it`() {
         val night = open(offered)
         text(OVERNIGHT_BASAL).assertExists(); text("Test tonight").assertExists()
-        x("Now").assertIsSelected()
+        x("Home").assertIsSelected()
         text("Start").performClick()
         text("Off overnight").assertExists()
         assertEquals(emptyList<String>(), night.asked)
@@ -221,7 +221,7 @@ class NightOnNowTest {
         night.hold!!.complete(Unit)
         rule.waitForIdle()
         assertEquals(listOf("start"), night.asked)
-        x("Now, 1 waiting").assertIsSelected()
+        x("Home, 1 waiting").assertIsSelected()
         text("Turn Control-IQ off").assertExists()
     }
 
@@ -254,7 +254,7 @@ class NightOnNowTest {
         text("Carbs eaten").assertExists()
         rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
         night.state = OvernightState(report = spoiledNight())
-        x("Now, 1 waiting").assertExists()
+        x("Home, 1 waiting").assertExists()
         text("Check report").performClick()
         text("Bolus, 2:26 PM").assertExists(); gone("Turn Control-IQ on")
     }

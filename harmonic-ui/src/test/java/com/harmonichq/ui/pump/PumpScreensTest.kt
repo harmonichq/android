@@ -1,5 +1,6 @@
 package com.harmonichq.ui.pump
 
+import com.harmonichq.ui.openDevices
 import com.harmonichq.ui.assertNoAutofillFields
 import com.harmonichq.ui.assertStaysAboveTheKeyboard
 import androidx.activity.ComponentActivity
@@ -40,7 +41,7 @@ class PumpScreensTest {
 
     private fun openPairPump(pump: FakePump) {
         open(pump)
-        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
+        rule.openDevices()
         rule.onNodeWithText("Pump connection").performClick()
         rule.onNodeWithText("Next").performClick()
     }
@@ -48,25 +49,24 @@ class PumpScreensTest {
     private fun typed() = rule.onNodeWithContentDescription("Code").fetchSemanticsNode().config[SemanticsProperties.EditableText].text
 
     @Test
-    fun theDevicesBadgeFollowsTheAlert() {
+    fun devicesShowsTheAlertWhileItIsUp() {
         val pump = FakePump(Made.connected)
         open(pump)
-        rule.onNodeWithContentDescription("Devices").assertExists()
         pump.status = Made.lowInsulin
-        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
+        rule.openDevices()
         rule.onNodeWithText("Low insulin").assertExists()
         pump.status = Made.connected
-        rule.onNodeWithContentDescription("Devices").assertIsSelected()
+        rule.onNodeWithText("Current source").assertExists()
         rule.onNodeWithText("Low insulin").assertDoesNotExist()
     }
 
     @Test
-    fun theDevicesTabAsksThePumpWhenItOpens() {
+    fun devicesAsksThePumpWhenItOpens() {
         val pump = FakePump(Made.connected)
         open(pump)
-        // Now, the first tab, asks the pump for its values too; only the Devices tab reads the profile.
+        // Home, the first tab, asks the pump for its values too; only Devices reads the profile.
         assertEquals(0, pump.profileReads)
-        rule.onNodeWithContentDescription("Devices").performClick()
+        rule.openDevices()
         rule.waitForIdle()
         assertTrue(pump.profileReads >= 1)
     }
@@ -75,7 +75,7 @@ class PumpScreensTest {
     fun notConnectedKeepsTheLastValuesAndOpensPairing() {
         val pump = FakePump(Made.notConnected)
         open(pump)
-        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
+        rule.openDevices()
         rule.onNodeWithText("As of 2:10 PM").assertExists()
         rule.onNodeWithText("142").assertExists()
         rule.onNodeWithText("Pump connection").performClick()
@@ -87,7 +87,7 @@ class PumpScreensTest {
     @Test
     fun theConnectionRowOpensPairingToo() {
         open(FakePump(Made.connected))
-        rule.onNodeWithContentDescription("Devices").performClick()
+        rule.openDevices()
         rule.onNodeWithText("Pump connection").performClick()
         rule.onNodeWithText("Before you pair").assertExists()
     }
@@ -157,7 +157,7 @@ class PumpScreensTest {
         rule.onNodeWithContentDescription("Code").performTextInput("417256")
         pump.status = Made.connected
         pump.pairing = Pairing.Paired
-        rule.onNodeWithContentDescription("Devices").assertIsSelected()
+        rule.onNodeWithText("Current source").assertExists()
         rule.onNodeWithText("Connected").assertExists()
     }
 
@@ -168,14 +168,14 @@ class PumpScreensTest {
         }
         rule.onNodeWithText("Connecting").assertExists()
         rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithContentDescription("Devices, needs attention").assertIsSelected()
+        rule.onNodeWithText("Current source").assertExists()
     }
 
     @Test
     fun theMinuteReadStopsInTheBackground() {
         val pump = FakePump(Made.connected)
         open(pump)
-        rule.onNodeWithContentDescription("Devices").performClick()
+        rule.openDevices()
         rule.waitForIdle()
         val opened = pump.refreshes
         rule.mainClock.advanceTimeBy(60_000)
@@ -194,7 +194,7 @@ class PumpScreensTest {
     fun theProfileIsReadOnOpenAndReturnNotEachMinute() {
         val pump = FakePump(Made.connected)
         open(pump)
-        rule.onNodeWithContentDescription("Devices").performClick()
+        rule.openDevices()
         rule.waitForIdle()
         assertEquals(1, pump.profileReads)
         rule.mainClock.advanceTimeBy(120_000)

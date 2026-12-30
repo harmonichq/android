@@ -49,10 +49,10 @@ class CarbRatioPanelsTest {
         rule.waitForIdle()
         assertEquals(listOf("start 15"), ratio.asked)
         assertFalse(CarbRatioPanels.of(ratio).up)
-        rule.onNodeWithContentDescription("Now, 1 waiting").assertIsSelected()
+        rule.onNodeWithContentDescription("Home, 1 waiting").assertIsSelected()
         ratio.state = ratio.state.copy(round = ratioLevel())
         rule.waitForIdle()
-        rule.onNodeWithContentDescription("Now").assertExists()
+        rule.onNodeWithContentDescription("Home").assertExists()
     }
 
     @Test
@@ -63,7 +63,7 @@ class CarbRatioPanelsTest {
         /** What each has at the end of its row: Start, lit or dark, or On Now. */
         fun starts(ratioTest: Boolean?, carbRise: Boolean?) = listOf(Triple("Carb ratio", "ratio test", ratioTest), Triple("Correction factor", "carb-rise test", carbRise)).forEach { (setting, test, lit) ->
             text(setting).performScrollTo().performClick()
-            when (lit) { null -> text("On Now").assertExists(); true -> rule.start(test).assertIsEnabled(); false -> rule.start(test).assertIsNotEnabled() }
+            when (lit) { null -> text("On Home").assertExists(); true -> rule.start(test).assertIsEnabled(); false -> rule.start(test).assertIsNotEnabled() }
             rule.onNodeWithContentDescription("Back").performClick()
         }
         starts(true, true)
@@ -94,7 +94,7 @@ class CarbRatioPanelsTest {
         text("Ratio test").assertExists()
         ratio.state = CarbRatioState(check = StartCheck(0.0, null))
         run(ratioOn())
-        rule.onNode(androidx.compose.ui.test.hasContentDescription("Now", substring = true) and androidx.compose.ui.test.isSelectable()).assertIsSelected()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Home", substring = true) and androidx.compose.ui.test.isSelectable()).assertIsSelected()
     }
 
     @Test

@@ -12,8 +12,8 @@ Harmonic is experimental. It is not a medical device and has no regulatory appro
 
 Three things, each started by a tap:
 
-- **Bolus**, on Now: you type the dose and confirm it.
-- **Deliver**, on a suggestion: sends the amount shown, on Now, on the Forecast page, from the notification or from the watch. On the Forecast page it also sends one you dismissed, while it is current.
+- **Bolus**, on Home: you type the dose and confirm it.
+- **Deliver**, on a suggestion: sends the amount shown, on Home, on the Forecast page, from the notification or from the watch. On the Forecast page it also sends one you dismissed, while it is current.
 - **Pre-bolus and Finish**: the Bolus panel with a lower target.
 
 Nothing else sends insulin. Harmonic sets no temp basal and changes no pump setting. Control-IQ keeps running on the pump as it always does, unless you turn it off.
@@ -40,7 +40,7 @@ The forecast and the suggestion rules live in two modules that cannot reach the 
 - **Tuning tests**: no bolus is suggested while one runs.
 - **Pump stopped**: no bolus is suggested while insulin is stopped on the pump, or when the pump did not say whether it is.
 - **Exercise**: no bolus is suggested while Control-IQ's Exercise is on, or when the pump did not say its activity. Carbs needed still is.
-- **Mute**: between the two times you set in Settings → Suggestions, suggested boluses show on Now and send no notification. Carbs needed still does, unless you mute it too.
+- **Mute**: between the two times you set in Settings → Suggestions, suggested boluses show on Home and send no notification. Carbs needed still does, unless you mute it too.
 
 The full list of what stops a suggestion is under [Suggestions]({{ site.baseurl }}{% link suggestions.md %}#when-nothing-is-suggested).
 

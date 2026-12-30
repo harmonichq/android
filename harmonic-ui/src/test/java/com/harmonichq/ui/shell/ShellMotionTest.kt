@@ -12,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.ui.openDevices
+import com.harmonichq.ui.openSettings
 import com.harmonichq.ui.glucose.FakeGlucose
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -45,7 +47,7 @@ class ShellMotionTest {
     @Test
     fun settingsSlidesInFromTheRightAndBackSlidesItOut() {
         rule.setContent { HarmonicApp() }
-        val opening = midway("Settings") { rule.onNodeWithContentDescription("Settings").performClick() }
+        val opening = midway("Settings") { rule.openSettings() }
         val open = titleLeft("Settings")
         assertTrue("Settings comes in from the right: $opening, rests at $open", opening > open + 40.dp)
 
@@ -60,25 +62,26 @@ class ShellMotionTest {
     @Test
     fun switchingTabsGrowsInPlace() {
         rule.setContent { HarmonicApp() }
-        rule.onNodeWithContentDescription("Overview").performClick()
+        rule.onNodeWithContentDescription("Trends").performClick()
         rule.waitForIdle()
-        val switching = midway("Devices") { rule.onNodeWithContentDescription("Devices, needs attention").performClick() }
-        assertGrowsInPlace(switching, titleLeft("Devices"))
+        val switching = midway("Insights") { rule.onNodeWithContentDescription("Insights").performClick() }
+        assertGrowsInPlace(switching, titleLeft("Insights"))
     }
 
-    /** Now's reading switches to the Devices tab: a switch between tabs, not a drill. */
+    /** Devices is a page over Home, not a tab beside it. */
     @Test
-    fun switchingToDevicesFromNowsReadingGrowsInPlace() {
+    fun devicesSlidesInFromHomesReading() {
         rule.setContent { HarmonicApp() }
         rule.waitForIdle()
-        val switching = midway("Devices") { rule.onNode(opensDevices).performClick() }
-        assertGrowsInPlace(switching, titleLeft("Devices"))
+        val opening = midway("Devices") { rule.onNode(opensDevices).performClick() }
+        val open = titleLeft("Devices")
+        assertTrue("Devices comes in from the right: $opening, rests at $open", opening > open + 40.dp)
     }
 
     @Test
     fun pairSensorSlidesInFromDevices() {
         rule.setContent { HarmonicApp(glucose = FakeGlucose()) }
-        rule.onNodeWithContentDescription("Devices, needs attention").performClick()
+        rule.openDevices()
         rule.waitForIdle()
         val opening = midway("Pair sensor") { rule.onNodeWithText("Sensor connection").performClick() }
         val open = titleLeft("Pair sensor")
@@ -87,13 +90,13 @@ class ShellMotionTest {
 
     private val opensDevices = SemanticsMatcher("opens Devices") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Devices" }
 
-    /** Back from a tab returns to Now by popping, and is still a switch between tabs, not a drill. */
+    /** Back from a tab returns to Home by popping, and is still a switch between tabs, not a drill. */
     @Test
-    fun backFromATabToNowGrowsInPlace() {
+    fun backFromATabToHomeGrowsInPlace() {
         rule.setContent { HarmonicApp() }
-        rule.onNodeWithContentDescription("Overview").performClick()
+        rule.onNodeWithContentDescription("Trends").performClick()
         rule.waitForIdle()
-        val switching = midway("Now") { rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } }
-        assertGrowsInPlace(switching, titleLeft("Now"))
+        val switching = midway("Home") { rule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() } }
+        assertGrowsInPlace(switching, titleLeft("Home"))
     }
 }
