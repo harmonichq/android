@@ -473,6 +473,7 @@ class SpokenMealTest {
             assertFalse("$n", has("carbs not used"))
             close()
             assertFalse("$n on the watch", take("m$n"))
+            assertFalse("$n typed", ask { typed(62) })
         }
     }
 
