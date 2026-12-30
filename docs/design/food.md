@@ -1,5 +1,5 @@
 # Food (#431) — design lock
-Status: draft. The structure is approved. Every screen is drawn, and waits for Connor's "locked"
+Status: locked 2026-12-30 by Connor
 Embodiment: shipped (revise). It amends [harmonic-app.md](harmonic-app.md) on the tab bar, Devices and Settings
 Stack: Jetpack Compose with the app's own components
 Frames: 360x780
@@ -72,3 +72,4 @@ All of it is SparkyFitness's own, by the settings he has there. Harmonic adds no
 - 2026-12-30 The day's bar keeps the three colors while the dials are closed. In plain teal it read as carbs beside the meals' bars. (design)
 - 2026-12-30 Connor, on the simple version: "is carbs color the same as the "log carbs" button", then "yes, switch it to the app's teal and match the others to fit the theme. also make it clear the macros pop down, they don't appear visually anchored to the bar that they split from." So the number, the bar and the dials share one card. Not reviewed.
 - 2026-12-30 Connor: "don't you think the top part is too wordy with all the different calories numbers ?" Offered one number, with eaten, goal and burn behind the tap and no words about a deficit while the day runs: "yes let's see all that." Not reviewed.
+- 2026-12-30 Connor: "good enough for a first round." Asked for the word: "Locked".
