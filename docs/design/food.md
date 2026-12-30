@@ -1,5 +1,5 @@
 # Food (#431) — design lock
-Status: draft. The screens' structure is approved; the tab names are open and nothing is drawn
+Status: draft. The screens' structure is approved; nothing is drawn
 Embodiment: shipped (revise). It amends [harmonic-app.md](harmonic-app.md) on the tab bar, Devices and Settings
 Stack: Jetpack Compose with the app's own components. Frames: 360 x 780 dp, dark, normal text size
 
@@ -8,8 +8,8 @@ Stack: Jetpack Compose with the app's own components. Frames: 360 x 780 dp, dark
 What SparkyFitness serves for it was read from its source at v1.14.1. Harmonic shows the server's own `remaining` and works out none of its own.
 
 ## Navigation
-- Tabs: Now, Day, Food, Insights, Overview. The names are being chosen again, all of them.
-- Devices — opened from Settings, its first row. Tapping the reading or "Pump not connected" on Now still opens it.
+- Tabs: Home (was Now), Glucose (was Day), Food (new), Insights (unchanged), Trends (was Overview). Each tab's title follows its name. Home gets a house icon.
+- Devices — opened from Settings, its first row. Tapping the reading or "Pump not connected" on Home still opens it.
 - The red "!" for a pump alert or a pump that is not connected goes from the Devices tab to the gear.
 
 ## Only for someone who set it up
@@ -47,3 +47,4 @@ All of it is SparkyFitness's own, by the settings he has there. Harmonic adds no
 - 2026-12-29 Connor, on the tab bar: "Yes, Food takes Devices' tab, Devices goes in Settings". He was told the cost: insulin left and battery take two taps instead of one, and the "!" is smaller on the gear.
 - 2026-12-29 Connor, on the calorie goal: "I don't want to build anything too custom for calorie counting in our app". Then, offered a flat goal: "Why not just use the watch? I trust the watch. And on days where I exercise really heavily, I'll just happen to show a larger deficit. Which, you know, I may eat most of it back, I might not. But either way, I want to maintain that deficit."
 - 2026-12-29 Connor, on the structure of the screens: "yes. One caveat is that this should be somethign the user can enable, and I think all five (six?) tabs need to be re-named considerign this new direction. And the user shoudl not see this tab if they haven't set it up, this is pretty niche. Same for the "meal" button and all these other sparky integrations".
+- 2026-12-29 Connor, on the tab names: "should Now be Home?", then, to Home, Glucose, Food, Insights and Trends: "yes, use those names and draw the Food screen".
