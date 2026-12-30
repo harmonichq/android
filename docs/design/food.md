@@ -1,5 +1,5 @@
 # Food (#431) — design lock
-Status: draft. The structure is approved. The screens are drawn and with Connor
+Status: draft. The structure is approved. Every screen is drawn, and waits for Connor's "locked"
 Embodiment: shipped (revise). It amends [harmonic-app.md](harmonic-app.md) on the tab bar, Devices and Settings
 Stack: Jetpack Compose with the app's own components. Frames: 360 x 780 dp, dark, normal text size
 
@@ -10,11 +10,12 @@ What SparkyFitness serves for it was read from its source at v1.14.1. Harmonic s
 ## Navigation
 - Tabs: Home (was Now), Glucose (was Day), Food (new), Insights (unchanged), Trends (was Overview). Each tab's title follows its name. Home gets a house icon.
 - Devices — opened from Settings, its first row. Tapping the reading or "Pump not connected" on Home still opens it.
-- The red "!" for a pump alert or a pump that is not connected goes from the Devices tab to the gear.
+- The red "!" for a pump alert or a pump that is not connected goes from the Devices tab to the gear, on every tab. Settings' Devices row then says "Pump not connected" or "Pump alert" in amber, and nothing otherwise. (`fd17`, `fd18`)
+- Devices has Back in place of its gear, to where it was opened from. (`fd19`)
 
 ## Only for someone who set it up
 - Connecting SparkyFitness in Settings is what turns food on, and disconnecting it turns food off. There is no switch besides (design).
-- Not connected: no Food tab, so four tabs. Devices stays in Settings either way, so it has one place (design).
+- Not connected: no Food tab, so four tabs. (`fd20`, `fd21`) Devices stays in Settings either way, so it has one place (design).
 - Meal and Candy are already hidden then, as [meal.md](meal.md) and [candy.md](candy.md) lock.
 - Claude's row in Settings, shown today to everyone, is hidden too: it only reads meals. SparkyFitness's row is the one that stays, as the way in.
 
@@ -25,6 +26,8 @@ All of it is SparkyFitness's own, by the settings he has there. Harmonic adds no
 - **A meal's budget** is its share of the day's goal, so it moves with the goal, and the budgets add up to the day.
 - **Deficit** is the day's burn less what he ate. Beside it stands the deficit he aims at, the burn less the goal.
 - **While the day runs** the burn is SparkyFitness's estimate for the whole day: resting, workouts so far, and the larger of his other activity so far and his usual. So on a quiet day the goal stays too high until the day is over.
+
+- **The burn** is the server's `maintenance.calories`, the whole day's. Its `burned` is another figure and is not shown. SparkyFitness always sends a goal, its own default when he set none.
 
 ## Screens (structure approved 2026-12-29)
 - **Food** owns one day's food and calories, today first. From the top (`fd10`, `fd11`):
@@ -38,6 +41,10 @@ All of it is SparkyFitness's own, by the settings he has there. Harmonic adds no
 - **A food,** opened by a tap on it, owns correcting its amount, figures and meal, and deleting it. (`fd4`)
 - **A saved meal** is one row. Its panel owns its foods, its mealtime and deleting it whole. A food in it opens with Back to it and has no mealtime of its own. (`fd5`, `fd12`) (design)
 - **Meal** also says what remains for the mealtime at its top, and for the day. (`fd6`)
+- **SparkyFitness not reached:** the last figures it gave stay, gray at the top, with "Can't reach SparkyFitness", the time they are from and Try again, all in the part that stays on screen. A day never read says it alone. Meal stays. (`fd14`, `fd15`) (design)
+- **Being read, with nothing to show yet:** the app's ring. Figures already there stay until new ones land. (design)
+- **No burn known,** when SparkyFitness has no resting burn for him: the burn is a dash, the bar runs to the goal, and no deficit is shown. An earlier day then leads with the calories eaten. (`fd16`) (design)
+- **A goal that is not under the burn** shows no deficit aim. (design)
 - Correcting or deleting a food changes SparkyFitness only, never the carbs in Harmonic.
 
 ## Not in it
@@ -53,4 +60,5 @@ All of it is SparkyFitness's own, by the settings he has there. Harmonic adds no
 - 2026-12-29 Connor, before seeing it: "Keep them tight, always visible calorie number, but keep it sleek. Dials for the other macros. This screenn might end up a bit dense, that's okay."
 - 2026-12-29 Two reviews of the merged screen. The design reviewer: flow 9, hierarchy 9, type 8, alignment 7, controls 8, drill-downs 8, chart 7, wording 8. The newcomer: flow 8, hierarchy 9, type 8, alignment 7, controls 7, drill-downs 8, chart 6, wording 7. Fixed since: excess shown on the dials and meal bars, "Surplus", no mealtime on a part of a saved meal, spacing and edges. It has not been scored again.
 - 2026-12-29 Not taken: another name for Blood sugar, which is his category's; an explanation of why the meals' budgets left can be more than the day has left, which is no microcopy; calories on Meal's lists, whose lock leaves figures out.
-- Not drawn yet: SparkyFitness not reached, no goal set, Settings with Devices, and the "!" on the gear.
+- 2026-12-29 Connor, on each meal's foods, folded or always shown: "Keep them folded".
+- 2026-12-29 The design reviewer's last round, on the main screens: flow 9, hierarchy 9, type 9, alignment 9, controls 8, drill-downs 9, chart 9, wording 8. "Ready to lock" once the states around them were settled: they are, above. Not taken: a screen for no goal set, since SparkyFitness always sends one.
