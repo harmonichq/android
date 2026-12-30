@@ -16,7 +16,10 @@ class BadHistory(context: Context) {
     /** The files a damaged history was set aside as. */
     val setAside: List<File> get() = file.parentFile!!.listFiles()!!.filter { it.name.matches(Regex("$HistoryLogTable\\.damaged-\\d+")) }
 
-    fun good(rows: Int = 0) = write(version = 4, rows = rows)
+    fun good(rows: Int = 0) = write(version = 5, rows = rows, index = true)
+
+    /** As the build before the index by record type (#405) wrote it. */
+    fun version4(rows: Int = 0) = write(version = 4, rows = rows)
 
     /** Written by a later version of the app. */
     fun newer() = write(version = 99)
@@ -38,8 +41,18 @@ class BadHistory(context: Context) {
     /** Opens, and has one page of its records overwritten. */
     fun damagedPage() {
         good(rows = 5000)
-        RandomAccessFile(file, "rw").use { it.seek(it.length() / 4096 / 2 * 4096); it.write(noise(4096)) }
+        damage(page = file.length() / 4096 / 2)
     }
+
+    /** A version 4 file whose table is damaged at its first page, which the update to 5 reads as it makes the index. */
+    fun damagedBeforeTheUpdate() {
+        version4(rows = 5000)
+        damage(page = SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING).use { db ->
+            db.rawQuery("SELECT rootpage FROM sqlite_master WHERE name = '$HistoryLogTable'", null).use { it.moveToFirst(); it.getLong(0) - 1 }
+        })
+    }
+
+    private fun damage(page: Long) = RandomAccessFile(file, "rw").use { it.seek(page * 4096); it.write(noise(4096)) }
 
     /** Whether [db] has room to grow. */
     fun diskFull(db: HistoryLogDatabase, full: Boolean) {
@@ -54,7 +67,7 @@ class BadHistory(context: Context) {
 
     private fun noise(size: Int) = ByteArray(size) { (it * 31 + 7).toByte() }
 
-    private fun write(version: Int, table: String = HistoryLogTable, rows: Int = 0) {
+    private fun write(version: Int, table: String = HistoryLogTable, rows: Int = 0, index: Boolean = false) {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
             db.enableWriteAheadLogging() // as Room keeps it, so opening the file does not change its header
             db.execSQL(
@@ -62,6 +75,7 @@ class BadHistory(context: Context) {
                     "typeId INTEGER NOT NULL, cargo BLOB NOT NULL, pumpTimeSec INTEGER NOT NULL, " +
                     "pumpTime INTEGER NOT NULL, addedTime INTEGER NOT NULL, PRIMARY KEY(seqId, pumpSid))"
             )
+            if (index) db.execSQL("CREATE INDEX index_${table}_typeId_pumpSid_seqId ON $table (typeId, pumpSid, seqId)")
             db.beginTransaction()
             repeat(rows) { db.execSQL("INSERT INTO $table VALUES (${it + 1}, $SID, 20, x'${"14".repeat(26)}', 1000, 2000, 3000)") }
             db.setTransactionSuccessful()

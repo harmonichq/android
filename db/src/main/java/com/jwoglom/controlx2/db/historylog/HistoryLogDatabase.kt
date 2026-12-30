@@ -10,7 +10,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.jwoglom.controlx2.db.util.Converters
 
 
-@Database(entities = [HistoryLogItem::class], version = 4, exportSchema = false)
+@Database(entities = [HistoryLogItem::class], version = 5, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class HistoryLogDatabase : RoomDatabase() {
     abstract fun historyLogDao(): HistoryLogDao
@@ -36,7 +36,7 @@ abstract class HistoryLogDatabase : RoomDatabase() {
     }
 }
 
-val HistoryLogMigrations: Array<Migration> get() = arrayOf(DbMigration1_2, DbMigration2_3, DbMigration3_4)
+val HistoryLogMigrations: Array<Migration> get() = arrayOf(DbMigration1_2, DbMigration2_3, DbMigration3_4, DbMigration4_5)
 
 val DbMigration1_2: Migration = object : Migration(1, 2) {
     override fun migrate(database: SupportSQLiteDatabase) {
@@ -82,5 +82,12 @@ val DbMigration3_4: Migration = object : Migration(3, 4) {
                 update.executeUpdateDelete()
             }
         }
+    }
+}
+
+// Harmonic (#405): the index of HistoryLogItem, by the name Room gives it. No record changes.
+val DbMigration4_5: Migration = object : Migration(4, 5) {
+    override fun migrate(database: SupportSQLiteDatabase) {
+        database.execSQL("CREATE INDEX index_${HistoryLogTable}_typeId_pumpSid_seqId ON $HistoryLogTable (typeId, pumpSid, seqId)")
     }
 }

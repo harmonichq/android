@@ -29,3 +29,11 @@ The pairing is in the app's preferences and Android's Bluetooth settings, not in
 * Suggestions wait for the first sync after a start. After a new install, the update to this version, a full disk, a run in memory or a damaged file they also wait for a fetch of the pump's missing records and a sync after it.
 * A recent record that the pump never sends keeps suggestions off until it is that old, some 18 hours.
 * Files set aside stay until someone removes them.
+
+## Addition, 2026-12-30: version 5, an index by record type (#405)
+
+Reads by record type went through every record the phone holds, about nine times for each five-minute reading. Version 5 adds an index on record type, pump and record number. The update makes the index and changes no record.
+
+**The type is first, not the pump.** SQLite has no statistics for this file, and every read names the pump. An index that starts with the pump is therefore also taken for the reads by record number, which the history fetch makes all the time. Each would then go through the whole history: with 300,000 made-up records, finding the newest took 1,500,045 steps in place of 49. A test holds each of the app's reads to the index it should use. Only the debug web service's count by type is not in it.
+
+**An older build and this file.** A build from before version 5 cannot open it. One that has this record's guard (#179) follows decision 3: it leaves the file as it is, keeps history in memory, says so in the notice, and suggests nothing (decision 7). The next build that knows version 5 opens the file with its records, and a fetch brings what the pump still has of the time between. There is no way back to version 4. A build from before #179 has no guard, and ends at every start with this file there. A build older than this one is therefore for an emergency only.

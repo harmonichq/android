@@ -3,6 +3,7 @@ package com.jwoglom.controlx2.db.historylog
 import android.util.LruCache
 import androidx.room.Entity
 import androidx.room.Ignore
+import androidx.room.Index
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLog
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.HistoryLogParser
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.UnknownHistoryLog
@@ -24,7 +25,9 @@ fun headerTypeId(cargo: ByteArray): Int = Bytes.readShort(cargo, 0) and 0xFFF
 
 @Entity(
     tableName = HistoryLogTable,
-    primaryKeys = ["seqId", "pumpSid"]
+    primaryKeys = ["seqId", "pumpSid"],
+    // Harmonic (#405): the type first. With pumpSid first, SQLite would use it for the reads by seqId too, and go through the whole history for each.
+    indices = [Index("typeId", "pumpSid", "seqId")]
 )
 class HistoryLogItem(
     val seqId: Long,
