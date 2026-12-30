@@ -72,6 +72,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.harmonichq.ui.food.CaloriesLeft
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.MealFailure
@@ -185,9 +186,10 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
     // So has each row of the lists: they move when more are found, or when a line says why they were not.
-    val settled = settled(listOf(entry.stage, entry.adding, entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers)))
+    val settled = settled(listOf(entry.stage, entry.adding, entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), panels.left == null))
     entry.saved?.takeIf { entry.isSaved }?.let { return Saved(panels, it, kind, settled) }
     Column(settled.watches.weight(1f, fill = entry.isTall)) {
+        if (entry.stage == MealEntry.Stage.Table) panels.left?.let { CaloriesLeft(it, Modifier.padding(bottom = 4.dp)) }
         when (val s = entry.stage) {
             MealEntry.Stage.Table -> if (entry.attempt == null && (entry.adding || entry.rows.isEmpty())) Opening(panels, kind, settled) else Table(panels, kind, settled)
             MealEntry.Stage.Cooked -> LazyColumn(Modifier.weight(1f)) { items(entry.cooked) { OfferedRow(it.name, it.under) { if (settled()) entry.add(it) } } }

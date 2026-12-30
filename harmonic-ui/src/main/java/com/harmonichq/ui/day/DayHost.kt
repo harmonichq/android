@@ -98,7 +98,8 @@ import java.time.temporal.TemporalAdjusters
  */
 @Composable
 fun BoxScope.DayHost(screen: DayScreen, link: DayLink) {
-    Picker(screen, link)
+    val state = link.state
+    DayPicker(screen.picking, screen.shown, state.today, link, onClose = { screen.picking = false }) { screen.picked = it }
     val scope = rememberCoroutineScope()
     val asking = screen.asking
     // The panel keeps what it showed while it slides away.
@@ -176,20 +177,21 @@ private const val CELL = 48
 private const val LINE = 76
 /** A week's row: its dates and line, with room for the picked day's highlight 4 dp above and below. */
 private const val WEEK = 4 + 20 + LINE + 4
+/** The weeks of a picker of every day: ten years. */
+private const val EVERY = 520
 
 /**
  * The weeks (`mockups/now/d7-views.png`, A): Monday to Sunday, the newest week at the bottom and
  * older ones above, one glucose line running on from day to day, dates the only numbers. A tap
- * on a day with readings opens it; the dim screen behind, Back or the title closes it.
+ * on a day with readings opens it, or with [everyDay] on any up to [today], [link]'s or not; the dim screen behind, Back or the title closes it.
  */
 @Composable
-private fun BoxScope.Picker(screen: DayScreen, link: DayLink) {
-    val state = link.state
-    BackHandler(enabled = screen.picking) { screen.picking = false }
-    LaunchedEffect(screen.picking) {
-        if (!screen.picking) return@LaunchedEffect
-        val to = YearMonth.from(state.today)
-        var m = YearMonth.from(screen.shown ?: state.today)
+internal fun BoxScope.DayPicker(open: Boolean, shown: LocalDate?, today: LocalDate, link: DayLink, everyDay: Boolean = false, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+    BackHandler(enabled = open, onBack = onClose)
+    LaunchedEffect(open) {
+        if (!open) return@LaunchedEffect
+        val to = YearMonth.from(today)
+        var m = YearMonth.from(shown ?: today)
         while (m <= to) {
             link.month(m)
             m = m.plusMonths(1)
@@ -197,35 +199,31 @@ private fun BoxScope.Picker(screen: DayScreen, link: DayLink) {
     }
     Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.statusBarsPadding().height(56.dp))
-        Box(Modifier.weight(1f).fillMaxWidth()) { Dropped(screen, link, state) }
+        Box(Modifier.weight(1f).fillMaxWidth()) { Dropped(open, shown, today, link, everyDay, onClose, onPick) }
     }
 }
 
 @Composable
-private fun Dropped(screen: DayScreen, link: DayLink, state: DayState) {
-    AnimatedVisibility(screen.picking, enter = fadeIn(), exit = fadeOut()) {
+private fun Dropped(open: Boolean, shown: LocalDate?, today: LocalDate, link: DayLink, everyDay: Boolean, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
+    AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
         Box(
             Modifier
                 .fillMaxSize()
                 .background(HarmonicColors.Scrim)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { screen.picking = false },
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
         )
     }
-    AnimatedVisibility(screen.picking, enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) {
-        Weeks(state, screen.shown, onMonth = link::month, onPick = {
-            screen.picked = it
-            screen.picking = false
-        })
+    AnimatedVisibility(open, enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) {
+        Weeks(link.state, shown, today, everyDay, onMonth = link::month, onPick = { onPick(it); onClose() })
     }
 }
 
 @Composable
-private fun Weeks(state: DayState, shown: LocalDate?, onMonth: (YearMonth) -> Unit, onPick: (LocalDate) -> Unit) {
+private fun Weeks(state: DayState, shown: LocalDate?, today: LocalDate, everyDay: Boolean, onMonth: (YearMonth) -> Unit, onPick: (LocalDate) -> Unit) {
     val served = remember(state.navigator) { state.navigator.values.flatMap { it.days }.associateBy { it.iso } }
-    val today = state.today
     val weeks = remember(served, today) {
         generateSequence(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))) { it.minusWeeks(1) }
-            .takeWhile { monday -> (0L..6L).all { monday.plusDays(it).let { d -> d > today || d in served } } }
+            .run { if (everyDay) take(EVERY) else takeWhile { monday -> (0L..6L).all { monday.plusDays(it).let { d -> d > today || d in served } } } }
             .toList()
     }
     val list = rememberLazyListState()
@@ -233,6 +231,11 @@ private fun Weeks(state: DayState, shown: LocalDate?, onMonth: (YearMonth) -> Un
     val oldest by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
     LaunchedEffect(oldest, weeks.size) {
         val at = oldest ?: return@LaunchedEffect
+        if (everyDay) {
+            // The weeks are there without their readings, whose months are read as they come into view.
+            YearMonth.from(weeks[at]).let { if (it !in state.navigator && (state.first == null || it >= state.first)) onMonth(it) }
+            return@LaunchedEffect
+        }
         if (at >= weeks.size - 2) {
             val before = YearMonth.from((weeks.lastOrNull() ?: today).minusDays(1))
             if (state.first == null || before >= state.first) onMonth(before)
@@ -263,19 +266,19 @@ private fun Weeks(state: DayState, shown: LocalDate?, onMonth: (YearMonth) -> Un
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(weeks, key = { it.toString() }) { monday -> Week(monday, served, today, shown, state.targetRange, onPick) }
+            items(weeks, key = { it.toString() }) { monday -> Week(monday, served, today, shown, everyDay, state.targetRange, onPick) }
         }
     }
 }
 
 @Composable
-private fun Week(monday: LocalDate, served: Map<LocalDate, NavigatorDay>, today: LocalDate, shown: LocalDate?, range: TargetRange, onPick: (LocalDate) -> Unit) {
+private fun Week(monday: LocalDate, served: Map<LocalDate, NavigatorDay>, today: LocalDate, shown: LocalDate?, everyDay: Boolean, range: TargetRange, onPick: (LocalDate) -> Unit) {
     val days = (0L..6L).map { monday.plusDays(it) }
     Box {
         Row {
             for (d in days) {
                 val on = d == shown
-                val open = d <= today && served[d]?.hasData == true
+                val open = d <= today && (everyDay || served[d]?.hasData == true)
                 Box(
                     Modifier
                         .width(CELL.dp)

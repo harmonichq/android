@@ -9,7 +9,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isSelectable
@@ -34,6 +40,9 @@ import com.harmonichq.ui.openSettings
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.pump.Made
 import com.harmonichq.ui.components.Badge
+import com.harmonichq.ui.tuning.FakeRounds
+import com.harmonichq.ui.tuning.RoundPanels
+import com.harmonichq.ui.tuning.StartWired
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
 import com.harmonichq.ui.components.Tab
@@ -76,6 +85,7 @@ class HarmonicAppTest {
         open()
         rule.onNodeWithContentDescription("Home").assertIsSelected()
         rule.onNodeWithContentDescription("Devices", substring = true).assertDoesNotExist()
+        eachOpensItsPage()
         rule.onNodeWithContentDescription("Trends").performClick()
         rule.openSettings()
         rule.onNodeWithContentDescription("Back").performClick()
@@ -86,6 +96,10 @@ class HarmonicAppTest {
     @Test
     fun eachTabOpensThePageOfItsName() {
         open()
+        eachOpensItsPage()
+    }
+
+    private fun eachOpensItsPage() {
         for (tab in listOf("Glucose, 1 waiting", "Insights", "Trends", "Home")) {
             rule.onNodeWithContentDescription(tab).performClick()
             rule.onAllNodesWithText(tab.substringBefore(","), useUnmergedTree = true).assertCountEquals(2)
@@ -129,6 +143,20 @@ class HarmonicAppTest {
         rule.onNodeWithText("Send a problem report").assertExists()
         back()
         rule.onNodeWithContentDescription("Home").assertIsSelected()
+    }
+
+    /** Switching to Home would have saved Devices with it and put it straight back. */
+    @Test
+    fun startingATestFromDevicesGoesHome() {
+        val rounds = FakeRounds()
+        rule.setContent { StartWired(rounds) }
+        rule.onNode(SemanticsMatcher("opens Devices") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Devices" }).performClick()
+        rule.onNodeWithText("Current source").assertExists()
+        rule.runOnIdle { RoundPanels.of(rounds).openStart() }
+        rule.onAllNodes(hasText("Start") and hasClickAction()).onLast().performClick()
+        rule.waitForIdle()
+        assertEquals(1, rounds.asked.size)
+        rule.onNode(hasContentDescription("Home", substring = true) and isSelectable()).assertIsSelected()
     }
 
     /** Claude only reads meals, so without SparkyFitness its row is not there; his key is kept. */

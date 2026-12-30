@@ -31,6 +31,7 @@ import org.json.JSONObject
 import timber.log.Timber
 import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.crypto.SecretKey
@@ -91,6 +92,8 @@ class SparkyFitnessLink internal constructor(
         private set
     override var hasLows by mutableStateOf<Boolean?>(null)
         private set
+    override var written by mutableStateOf(0)
+        private set
     private var sending: Job? = null
     private val oneTry = Any()
 
@@ -147,12 +150,15 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = try {
         asking { it.add(meal, eaten(atMs), mealtime) }
+        main { written++ }
     } catch (e: MealException) {
         if (e.failure == MealFailure.NoLows) main { hasLows = false }
         throw e
     }
 
-    override suspend fun saved(meal: Meal, atMs: Long): Boolean = asking { it.has(meal, eaten(atMs)) }
+    override suspend fun saved(meal: Meal, atMs: Long): Boolean = asking { it.has(meal, eaten(atMs)) }.also { if (it) main { written++ } }
+
+    override suspend fun day(day: LocalDate) = asking { it.day(day) }
 
     override suspend fun search(words: String) = asking { it.search(words) }
 
@@ -183,8 +189,9 @@ class SparkyFitnessLink internal constructor(
         sending = io.launch {
             var wait = FIRST_WAIT_MS
             while (true) {
+                val before = diary.waiting().size
                 val left = diary.send()
-                main { waiting = left }
+                main { waiting = left; if (left.count < before) written++ }
                 if (left.count == 0 || login.read() == null) break
                 delay(wait)
                 wait = minOf(wait * 2, LONGEST_WAIT_MS)

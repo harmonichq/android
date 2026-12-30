@@ -13,6 +13,7 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 
 /**
  * His SparkyFitness server: it estimates a meal from words with the model he set up there, and keeps the meal in
@@ -73,6 +74,41 @@ class SparkyFitness(private val address: String, private val key: String, privat
         }.sortedWith(compareByDescending<PastMeal> { it.day }.thenByDescending { it.time ?: LocalTime.MIN })
         val gone = (logged - meals.map { it.id }.toSet()).values.flatten().map { it.day() to it.text("meal_type").orEmpty() }.toSet()
         return Past(meals.map { it.copy(partly = it.day to it.type in gone) }, failure)
+    }
+
+    /**
+     * What he ate on [day] and what is left of it. SparkyFitness works out the calories, by the settings he has there. It does not have a
+     * saved meal's name in that answer, so a day with one takes a second call.
+     */
+    fun day(day: LocalDate): DayFood = parsed {
+        val summary = call("GET", "/api/daily-summary?date=$day", null, timeoutMs).asJsonObject
+        val balance = summary.child("calorieBalance")!!
+        val goals = summary.child("adjustedGoals") ?: summary.child("goals") ?: JsonObject()
+        val entries = summary.getAsJsonArray("foodEntries").map { it.asJsonObject }
+        val names = if (entries.any { it.text("food_entry_meal_id") != null }) meals(day).associate { it.text("id") to it.text("name") } else emptyMap()
+        // The entries come in the order of his mealtimes.
+        val meals = entries.groupBy { it.text("meal_type").orEmpty() }.map { (type, eaten) ->
+            val rows = eaten.groupBy { it.text("food_entry_meal_id") ?: it.text("id") }.map { (id, foods) ->
+                val saved = foods.first().text("food_entry_meal_id") != null
+                DiaryRow(if (saved) names[id]?.ifBlank { null } ?: "Meal" else foods.first().text("food_name").orEmpty(), foods.map(::diaryFood), saved)
+            }
+            DiaryMeal(type.replaceFirstChar(Char::uppercase), rows, lows = Mealtime.BloodSugar.has(type))
+        }
+        DayFood(
+            balance.calories("eaten"), balance.calories("remaining"), balance.child("maintenance")?.calories("calories"),
+            Figures(null, goals.amount("protein"), goals.amount("carbs"), goals.amount("fat")), meals.sortedBy { it.lows },
+        )
+    }
+
+    /** An entry of the diary, its figures for what he ate of it as SparkyFitness adds them up: a serving of no size is 100 there. */
+    private fun diaryFood(entry: JsonObject): DiaryFood {
+        val quantity = entry.amount("quantity")
+        val by = quantity?.let { it / (entry.amount("serving_size")?.takeIf { size -> size > 0 } ?: 100.0) }
+        fun figure(name: String) = entry.amount(name)?.let { each -> by?.times(each) }
+        return DiaryFood(
+            entry.text("food_name").orEmpty(), quantity?.let { Ingredient.portion(it, entry.text("unit").orEmpty()).trim() }.orEmpty(),
+            Figures(figure("calories"), figure("protein"), figure("carbs"), figure("fat")),
+        )
     }
 
     /** His foods with all of [words] in their name, each as one serving of it. SparkyFitness sends as many as he has set there. */
@@ -392,6 +428,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
         /** The same where it may be missing. */
         private fun JsonObject.amount(name: String): Double? = runCatching { number(name) }.getOrNull()
+
+        /** Whole calories of a day's balance, which can be under 0. */
+        private fun JsonObject.calories(name: String): Int = get(name).asDouble.also { require(it.isFinite()) }.roundToInt()
 
         /** What a diary entry or a food's serving has: figures for [servingSize] of it. */
         private fun JsonObject.servingSize() = number("serving_size").also { require(it > 0) }

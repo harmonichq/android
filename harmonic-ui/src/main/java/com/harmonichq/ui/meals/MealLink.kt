@@ -1,6 +1,7 @@
 package com.harmonichq.ui.meals
 
 import com.harmonichq.meals.Candy
+import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.Diary
 import com.harmonichq.meals.Found
 import com.harmonichq.meals.Meal
@@ -11,11 +12,12 @@ import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipes
+import java.time.LocalDate
 
 /**
  * His SparkyFitness server as Harmonic's screens see it: whether it is set up, and what it does with a meal.
  * The app's implementation keeps the API key encrypted; the screens never hold it once it is taken.
- * [account], [connecting], [candies], [waiting] and [hasLows] are read during composition, so an implementation backs them with Compose state.
+ * [account], [connecting], [candies], [waiting], [hasLows] and [written] are read during composition, so an implementation backs them with Compose state.
  */
 interface MealLink {
     val account: MealAccount
@@ -73,6 +75,12 @@ interface MealLink {
     /** His foods in SparkyFitness with all of [words] in their name, those with a figure missing too, or a [MealException]. */
     suspend fun search(words: String): List<Found>
 
+    /** What he ate on [day] and what is left of it (#431), or a [MealException]. It asks no model and keeps nothing there. */
+    suspend fun day(day: LocalDate): DayFood
+
+    /** How many meals and candies his diary has taken since the app started: a day read before the last of them is old. */
+    val written: Int
+
     /** SparkyFitness is not set up: no line about a meal stands anywhere. */
     object None : MealLink {
         override val account = MealAccount.NotConnected()
@@ -94,6 +102,8 @@ interface MealLink {
         override fun remove(candy: Candy) = Unit
         override fun makeDefault(candy: Candy) = Unit
         override suspend fun search(words: String): List<Found> = throw MealException(MealFailure.CantReach)
+        override suspend fun day(day: LocalDate): DayFood = throw MealException(MealFailure.CantReach)
+        override val written = 0
     }
 }
 
