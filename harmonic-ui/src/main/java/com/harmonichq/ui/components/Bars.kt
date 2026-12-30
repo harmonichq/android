@@ -50,9 +50,13 @@ import com.harmonichq.ui.theme.HarmonicType
 enum class Tab(val title: String, val icon: ImageVector) {
     Now("Home", HarmonicIcons.Home),
     Day("Glucose", HarmonicIcons.Glucose),
+    /** Only on the bar once SparkyFitness is connected. */
+    Food("Food", HarmonicIcons.Meal),
     Insights("Insights", HarmonicIcons.Insights),
     Overview("Trends", HarmonicIcons.Trends),
 }
+
+private fun tabs(food: Boolean) = if (food) Tab.entries else Tab.entries - Tab.Food
 
 /**
  * A tab's top bar: its title on the left and the gear that opens Settings on the right, with
@@ -116,13 +120,13 @@ fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false, det
 }
 
 /**
- * The bottom bar: equal tabs, the selected one's icon on a blue-grey pill.
+ * The bottom bar: equal tabs, the selected one's icon on a blue-grey pill. Food is there only with [food].
  * A tab can carry a [Badge]. The bar's colour runs down behind the system navigation bar.
  * Below the labels it keeps 20 dp, or the system navigation bar's height when that is more:
  * the 20 dp is room for the gesture handle, so it is never added on top of the buttons' bar.
  */
 @Composable
-fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, badges: Map<Tab, Badge> = emptyMap()) {
+fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, badges: Map<Tab, Badge> = emptyMap(), food: Boolean = false) {
     Column(Modifier.background(HarmonicColors.Surface)) {
         Row(
             Modifier
@@ -130,7 +134,7 @@ fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, badges: Map<Tab, Badge> = 
                 .height(60.dp)
                 .selectableGroup(),
         ) {
-            Tab.entries.forEach { tab ->
+            tabs(food).forEach { tab ->
                 val on = tab == selected
                 val badge = badges[tab]
                 Column(
@@ -165,10 +169,10 @@ fun BottomBar(selected: Tab, onSelect: (Tab) -> Unit, badges: Map<Tab, Badge> = 
  * same tabs, icons, badges and colours. The shell uses it from 600 dp wide.
  */
 @Composable
-fun NavRail(selected: Tab, onSelect: (Tab) -> Unit, badges: Map<Tab, Badge> = emptyMap()) {
+fun NavRail(selected: Tab, onSelect: (Tab) -> Unit, badges: Map<Tab, Badge> = emptyMap(), food: Boolean = false) {
     NavigationRail(containerColor = HarmonicColors.Surface, contentColor = HarmonicColors.Meta) {
         Spacer(Modifier.weight(1f))
-        Tab.entries.forEach { tab ->
+        tabs(food).forEach { tab ->
             val on = tab == selected
             val badge = badges[tab]
             NavigationRailItem(

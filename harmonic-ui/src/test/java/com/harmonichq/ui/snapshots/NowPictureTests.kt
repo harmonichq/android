@@ -403,7 +403,7 @@ class NowPictureTests {
     private val opensDevices = SemanticsMatcher("opens Devices") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Devices" }
 
     /**
-     * Now over [pump], connected unless it says otherwise, so the Devices tab's "!" shows only when it is
+     * Now over [pump], connected unless it says otherwise, so the gear's "!" shows only when it is
      * not. Its reading is the button to Devices, as in the app. With a bolus [delivering], the clock is
      * stopped where the bar shows its line.
      */

@@ -1,14 +1,14 @@
 # harmonic-ui
 
 Harmonic's screens: the theme (colours, Inter, icons), the shared parts (cards, buttons,
-badges, the top and bottom bars, the slide-up panel) and the shell with its five tabs.
+badges, the top and bottom bars, the slide-up panel) and the shell with its tabs.
 The design is [`docs/design/harmonic-app.md`](../docs/design/harmonic-app.md); exact sizes
 and colours come from [`mockups/now.py`](../mockups/now.py).
 
 This module knows nothing about ControlX2. `MainActivity` hands ControlX2's screens to
 `HarmonicApp` as a slot, and Settings opens them until each is replaced.
 
-The Devices tab and pump pairing read a `PumpLink` (`pump/PumpLink.kt`). The app's one is
+The Devices page and pump pairing read a `PumpLink` (`pump/PumpLink.kt`). The app's one is
 `com.harmonichq.android.ControlX2PumpLink` in `:mobile`, one per process, which reads and pairs
 through ControlX2's own code; the tests use `FakePump`. Now reads that same `PumpLink` for on
 board, the last bolus, the basal rate and the connection, and a `NowLink` (`now/NowLink.kt`) for
@@ -17,7 +17,7 @@ process, and the tests use `FakeNow`. The Bolus and Log carbs panels are one per
 turning the phone keeps a request under way on screen. The Dexcom Share page and Settings' Dexcom
 Share row read a `DexcomLink` (`dexcom/DexcomLink.kt`); the app's one is
 `com.harmonichq.android.GlucoseDexcomLink`, which signs in through `harmonic-glucose`, and the
-tests use `FakeDexcom`. The Devices tab and Pair sensor read a `GlucoseLink`
+tests use `FakeDexcom`. The Devices page and Pair sensor read a `GlucoseLink`
 (`glucose/GlucoseLink.kt`): each source's newest reading, the phone's sensor link and its pairing;
 the app's one is `com.harmonichq.android.GlucoseSourcesLink`, the tests use `FakeGlucose`, and
 `GlucoseLink.None` is the default. Day reads a `DayLink` (`day/DayLink.kt`): the engine's answers for a day, its navigator and its

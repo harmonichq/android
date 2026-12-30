@@ -254,7 +254,7 @@ internal const val DAY_BODY = "Day body"
  * flick faster than 500 dp/s, steps; anything else, a cancel included, eases back.
  */
 @Composable
-private fun DaySwipe(
+internal fun DaySwipe(
     previous: LocalDate?,
     next: LocalDate?,
     onStep: (LocalDate) -> Unit,

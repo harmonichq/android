@@ -1,0 +1,89 @@
+package com.harmonichq.ui.snapshots
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.meals.DayFood
+import com.harmonichq.ui.day.DAY_BODY
+import com.harmonichq.ui.day.DayText
+import com.harmonichq.ui.day.FakeDay
+import com.harmonichq.ui.day.dayState
+import com.harmonichq.ui.food.FakeFood
+import com.harmonichq.ui.food.today
+import com.harmonichq.ui.meals.FakeMeals
+import com.harmonichq.ui.now.FakeNow
+import com.harmonichq.ui.now.connected
+import com.harmonichq.ui.now.inRange
+import com.harmonichq.ui.pump.FakePump
+import com.harmonichq.ui.shell.HarmonicApp
+import java.io.File
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Food (#431) as docs/design/food.md draws it: each has the name of its drawing in mockups/now. Every food and figure is made up. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
+class FoodPictureTests {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val now = FakeNow(inRange())
+    private val meals = FakeMeals()
+
+    @Test fun fd10() = food("fd10-today")
+    @Test fun fd22() = food("fd22-rings") { card() }
+    @Test fun fd11() = food("fd11-lunch") { open("Lunch") }
+    @Test fun fd13() = food("fd13-scrolled") {
+        card()
+        open("Lunch")
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width / 2f, height * 0.75f), Offset(width / 2f, height * 0.3f), 400) }
+    }
+    @Test fun fd7() = food("fd7-past") { yesterday(FakeFood.PAST) }
+    @Test fun overTheBurn() = food("overburn") { yesterday(FakeFood.OVER.copy(burn = 900)); card() }
+    @Test fun fd8() = food("fd8-over", FakeFood.OVER)
+    @Test fun fd23() = food("fd23-over-rings", FakeFood.OVER) { card() }
+    @Test fun fd16() = food("fd16-noburn", FakeFood.TODAY.copy(burn = null))
+    @Test fun fd9() = food("fd9-empty", FakeFood.EMPTY)
+    @Test fun fd14() = food("fd14-old") { rule.runOnIdle { meals.days.clear(); meals.written++ } }
+    @Test fun fd15() = food("fd15-none", null)
+    @Test fun dates() = food("dates") { rule.onNodeWithText(DayText.date(now.today)).performClick() }
+    @Test fun fd6() = food("fd6-meal") { meal() }
+    @Test fun mealOver() = food("meal-over", FakeFood.OVER) { meal() }
+
+    private fun card() = rule.onNode(hasText("calorie", substring = true) and hasClickAction()).performClick()
+    private fun open(meal: String) = rule.onNode(hasContentDescription(meal, substring = true) and hasClickAction()).performClick()
+    private fun meal() {
+        meals.past = FakeMeals.eaten(now.today)
+        rule.onNode(hasText("Meal") and hasClickAction()).performClick()
+    }
+    private fun yesterday(food: DayFood) {
+        meals.days[now.today.minusDays(1)] = food
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width * 0.2f, height / 2f), Offset(width * 0.9f, height / 2f), 200) }
+    }
+
+    private fun food(name: String, today: DayFood? = FakeFood.TODAY, steps: () -> Unit = {}) {
+        if (today != null) meals.days[now.today] = today
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals, day = FakeDay(dayState())) }
+        rule.onNode(hasContentDescription("Food") and isSelectable()).performClick()
+        steps()
+        rule.waitForIdle()
+        val path = "src/test/snapshots/roborazzi/FoodPictureTests/$name.png"
+        File(path).parentFile?.mkdirs()
+        // An abbreviation that the page has, and no sentence.
+        rule.picture(path, asked = Regex("[\\d,–]+ est\\. burn"))
+    }
+}

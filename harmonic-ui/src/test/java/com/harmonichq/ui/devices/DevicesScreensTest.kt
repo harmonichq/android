@@ -54,8 +54,8 @@ import org.robolectric.shadows.ShadowDialog
 import java.time.Instant
 
 /**
- * The Devices tab, driven through the shell against fakes at Now's made-up 2:30: Current source,
- * the Sensor section, the Pump section, the tab's badge and the ways in and out. Every reading, time
+ * The Devices page, driven through the shell against fakes at Now's made-up 2:30: Current source,
+ * the Sensor section, the Pump section, the gear's badge and the ways in and out. Every reading, time
  * and code here is made up.
  */
 @RunWith(AndroidJUnit4::class)

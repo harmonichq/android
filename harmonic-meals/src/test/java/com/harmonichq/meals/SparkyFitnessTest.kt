@@ -183,6 +183,89 @@ class SparkyFitnessTest {
     )
     private val latteName = mapOf("2026-03-13" to """{"id":"m1","name":"Milk Coffee","description":"iced latte","entry_time":"08:05:00"}""")
 
+    /** A made-up day: [balance] is SparkyFitness's, [entries] what the diary has. */
+    private fun day(balance: String, vararg entries: String, goals: String = """{"calories":1500,"protein":150,"carbs":200,"fat":66.7}""", adjusted: String = "null", meals: String = "[]"): DayFood {
+        answer = { call ->
+            200 to when (call) {
+                "GET /api/daily-summary" -> """{"calorieBalance":$balance,"goals":$goals,"adjustedGoals":$adjusted,"foodEntries":[${entries.joinToString(",")}]}"""
+                "GET /api/food-entry-meals/by-date/2026-03-14" -> meals
+                else -> error(call)
+            }
+        }
+        return sparky().day(LocalDate.of(2026, 3, 14))
+    }
+
+    private fun balance(eaten: Int, remaining: Int, burn: Int?) =
+        """{"eaten":$eaten,"burned":321,"remaining":$remaining,"goal":1234,"net":0,"bmr":1600${burn?.let { ""","maintenance":{"calories":$it,"remaining":${it - eaten}}""" }.orEmpty()}}"""
+
+    @Test fun `a day's calories are the server's own, and its goal is the two together`() {
+        val under = day(balance(1276, 724, 2500))
+        assertEquals("date=2026-03-14", query)
+        assertEquals(listOf<Int?>(1276, 724, 2000, 2500, 1224), under.run { listOf(eaten, left, goal, burn, deficit) })
+        val overGoal = day(balance(2013, -253, 2200))
+        assertEquals(listOf<Int?>(2013, -253, 1760, 2200, 187), overGoal.run { listOf(eaten, left, goal, burn, deficit) })
+        val overBurn = day(balance(2600, -600, 2500))
+        assertEquals(listOf<Int?>(2600, -600, 2000, 2500, -100), overBurn.run { listOf(eaten, left, goal, burn, deficit) })
+        val noBurn = day(balance(1276, 724, null))
+        assertEquals(listOf<Int?>(1276, 724, 2000, null, null), noBurn.run { listOf(eaten, left, goal, burn, deficit) })
+    }
+
+    @Test fun `the goals for the macros are the adjusted ones when there are any`() {
+        assertEquals(Figures(null, 150.0, 200.0, 66.7), day(balance(0, 2000, null)).goals)
+        assertEquals(Figures(null, 160.0, 210.0, 70.0), day(balance(0, 2000, null), adjusted = """{"calories":2000,"protein":160,"carbs":210,"fat":70}""").goals)
+    }
+
+    private fun logged(id: String, name: String, type: String, figures: String, quantity: Double = 1.0, size: String = "1", unit: String = "cup", meal: String? = null) =
+        """{"id":"$id","food_name":"$name","meal_type":"$type","quantity":$quantity,"unit":"$unit","serving_size":$size,"serving_unit":"$unit",$figures,"food_entry_meal_id":${meal?.let { "\"$it\"" }}}"""
+
+    @Test fun `a day's meals are in his order, a saved one under its name, and the one for lows last`() {
+        val food = day(
+            balance(900, 1100, 2500),
+            logged("e1", "Oats", "breakfast", """"calories":380,"protein":13,"carbs":60,"fat":7""", quantity = 50.0, size = "100", unit = "g"),
+            logged("e2", "Skittles", "Blood sugar", """"calories":4,"protein":0,"carbs":0.9,"fat":0""", quantity = 12.0, unit = "piece"),
+            logged("e3", "Bread", "lunch", """"calories":110,"protein":4,"carbs":21,"fat":1""", quantity = 2.0, unit = "slice", meal = "m1"),
+            logged("e4", "Apple", "lunch", """"calories":95,"protein":0,"carbs":25,"fat":0""", unit = "medium"),
+            logged("e5", "Turkey", "lunch", """"calories":118,"protein":24,"carbs":2,"fat":1""", meal = "m1"),
+            meals = """[{"id":"m1","name":"Turkey sandwich"}]""",
+        )
+        assertEquals(listOf("Breakfast" to false, "Lunch" to false, "Blood sugar" to true), food.meals.map { it.name to it.lows })
+        assertEquals(DiaryFood("Oats", "50 g", Figures(190.0, 6.5, 30.0, 3.5)), food.meals[0].rows.single().foods.single())
+        val lunch = food.meals[1]
+        assertEquals(listOf("Turkey sandwich" to true, "Apple" to false), lunch.rows.map { it.name to it.saved })
+        assertEquals(listOf("Bread", "Turkey"), lunch.rows[0].foods.map { it.name })
+        assertEquals(Figures(338.0, 32.0, 44.0, 3.0), lunch.rows[0].figures)
+        assertEquals(Figures(433.0, 32.0, 69.0, 3.0), lunch.figures)
+    }
+
+    @Test fun `a day with no saved meal takes one call`() {
+        day(balance(95, 1905, null), logged("e4", "Apple", "lunch", """"calories":95,"protein":0,"carbs":25,"fat":0"""))
+        assertEquals(1, asked.size)
+    }
+
+    @Test fun `a figure missing is none, and adds nothing to a sum`() {
+        val food = day(
+            balance(95, 1905, null), logged("e1", "Stew", "dinner", """"calories":null,"protein":12,"carbs":null,"fat":null"""),
+            logged("e2", "Bread", "dinner", """"calories":110,"protein":4,"carbs":21,"fat":null"""),
+        ).meals.single()
+        assertEquals(Figures(null, 12.0, null, null), food.rows[0].figures)
+        assertEquals(Figures(110.0, 16.0, 21.0, null), food.figures)
+    }
+
+    @Test fun `a serving of no size is 100, as SparkyFitness counts it`() {
+        val food = day(balance(190, 1810, null), logged("e1", "Oats", "breakfast", """"calories":380,"protein":13,"carbs":60,"fat":7""", quantity = 50.0, size = "null"))
+        assertEquals(190.0, food.figures.calories!!, 1e-9)
+    }
+
+    @Test fun `calories split by 4, 4 and 9 a gram`() {
+        assertEquals(Triple(0.25, 0.25, 0.5), Figures(999.0, 9.0, 9.0, 8.0).split())
+        assertEquals(Triple(0.0, 1.0, 0.0), Figures(48.0, null, 11.0, 0.0).split())
+        assertNull(Figures(150.0, null, 0.0, null).split())
+    }
+
+    @Test fun `a day whose calories are missing is no day of 0`() {
+        assertEquals(MealFailure.Failed, failure { day("""{"eaten":100}""") })
+    }
+
     @Test fun `what he ate before comes with its own figures, and no model is asked`() {
         diary(latte + entry("e3", "2026-03-14", "07:30:00", "Banana", 1.0, 27.0, size = 1.0, unit = "medium", type = "snacks"), latteName)
         val past = sparky().past(today).meals

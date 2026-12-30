@@ -37,8 +37,9 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `GET /api/foods?broadMatch=true&name=` | his foods with the words he types, 0.4 s after he stops | nothing |
 | `GET /api/foods/food-variants/{id}` | before a food from the diary or a search is saved: whether it still has the figures he approved | nothing |
 | `GET /api/foods/barcode/{digits}` | the product with a barcode, from the foods saved there (his own and his family's), the barcode provider he set there, or Open Food Facts. At most 60 a minute, SparkyFitness's own limit | nothing |
+| `GET /api/daily-summary?date=` | a day's food for Food and for what Meal says is left (#431), below | nothing |
 | `POST /api/food-entry-meals/from-photo-estimate` | saves the meal and its foods, all or none | nothing |
-| `GET /api/food-entry-meals/by-date/{day}` | after a save that failed, before it is tried again or another meal is started: whether the first one was kept after all. Also the names of past meals: a day is asked for while it has a meal to offer with no name yet, so once while the app runs, or again when its call failed | nothing |
+| `GET /api/food-entry-meals/by-date/{day}` | after a save that failed, before it is tried again or another meal is started: whether the first one was kept after all. Also the names of a day's saved meals on Food, only on a day with one, and of past meals: a day is asked for while it has a meal to offer with no name yet, so once while the app runs, or again when its call failed | nothing |
 
 - Figures are whole numbers, as he sees them, and the meal's is their sum. What is saved is what he approved.
 - An estimate is one row and one food in his diary, under his name for it (#434). Its figures are the sums of its ingredients' whole figures, and its amount is their grams together. Another nutrient is saved only when every ingredient lists it. A tap on the row shows the ingredients, each to change or remove.
@@ -60,6 +61,27 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 Read from SparkyFitness's source at v1.14.1. On 2026-12-29, with Connor's go-ahead, these calls were made once on the real server with a made-up meal: the key check, one estimate (7 s), one save, and the look before a second save, which found the first. That save had no description, and each of its foods was new, in grams and per 100 g.
 
 **Not tried on the real server**, only read from the source and tested against a fake one: the call for his recipes, and a save of a share of one; the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
+
+## A day's food (#431)
+
+Food, and the line at the top of Meal, show one day of his diary. The screens are in [design/food.md](design/food.md). Harmonic works out no goal and no burn. Every figure is SparkyFitness's own, by the settings he has there, and none reaches a dose.
+
+| On screen | In the answer |
+| --- | --- |
+| Eaten | `calorieBalance.eaten`, supplements with calories included |
+| Left, or over | `calorieBalance.remaining` |
+| Goal | eaten plus left, so that the three always add up |
+| Burn, estimated or burned | `calorieBalance.maintenance.calories`, the whole day's. Left out by SparkyFitness when it knows none, and then a dash. `calorieBalance.burned` is another figure and is not used |
+| Deficit | burn less eaten |
+| Goals for protein, carbs and fat | `adjustedGoals`, or `goals` when that is null |
+| Meals and foods | `foodEntries`, in his order. What he ate of a figure is the figure times `quantity` over `serving_size` |
+
+- The grams on the dials and the meals are the foods' own sum. A figure a food lacks is a dash and adds nothing.
+- A bar splits calories by 4 a gram of protein and carbs and 9 of fat.
+- A day is read when Food is opened, when the app comes back to it, when another day is chosen, and after a meal is saved or a candy written. Meal reads today each time it opens. There is no timer.
+- The figures are kept in memory only. Disconnecting forgets them.
+
+It is read from the source at v1.14.1 and tested against a fake server. **It was not tried on the real server.**
 
 ## Candy and what he logs (#427)
 

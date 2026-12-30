@@ -40,6 +40,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import javax.crypto.KeyGenerator
 
@@ -178,6 +179,28 @@ class SparkyFitnessLinkTest {
         answer = "{}"
         runBlocking { link.save(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), Instant.parse("2026-03-15T02:30:00Z").toEpochMilli(), Mealtime.Snack) }
         assertEquals("2026-03-14 19:30:00 snacks", JSONObject(body).run { "${getString("entry_date")} ${getString("entry_time")} ${getString("meal_type")}" })
+    }
+
+    @Test
+    fun aDayIsReadWithHisKeyAndIsOldOnceAMealOrCandyIsWritten() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 200
+        answer = """{"calorieBalance":{"eaten":1276,"remaining":724,"maintenance":{"calories":2500}},"goals":{"protein":150},"adjustedGoals":null,"foodEntries":[]}"""
+        val day = runBlocking { link.day(LocalDate.of(2026, 3, 14)) }
+        assertEquals(listOf<Int?>(1276, 724, 2500), listOf(day.eaten, day.left, day.burn))
+        assertEquals("/api/daily-summary" to "made-up-key", path to keys.last())
+        assertEquals(0, link.written)
+        status = 201
+        answer = "{}"
+        runBlocking { link.save(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), 0, Mealtime.Snack) }
+        assertEquals(1, link.written)
+        runBlocking { link.ate("p1", 0, Had.grams(15)) }
+        assertEquals(2, link.written)
+        // One that waits is not in the diary yet.
+        status = 502
+        runBlocking { link.ate("p2", 0, Had.grams(4)) }
+        assertEquals(2, link.written)
     }
 
     private val carbsOf = { entry: JSONObject -> entry.getDouble("carbs") * entry.getDouble("quantity") / entry.getDouble("serving_size") }

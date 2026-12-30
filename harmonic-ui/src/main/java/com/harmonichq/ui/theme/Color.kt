@@ -33,6 +33,10 @@ object HarmonicColors {
 
     /** Food: meal bolus, logged carbs. */
     val Meal = Color(0xFF86BDBD)
+    /** What a food's calories are from (#431). Protein is a duller blue than [Primary], which means a tap. */
+    val Protein = Color(0xFF6F93C8)
+    val Carbs = Meal
+    val Fat = Meta
     /** Behind the buttons on Now's card: Deliver on a suggestion, and Log on Carbs needed. */
     val DeliverTint = Color(0xFF1E3257)
     val LogTint = Color(0xFF17393A)

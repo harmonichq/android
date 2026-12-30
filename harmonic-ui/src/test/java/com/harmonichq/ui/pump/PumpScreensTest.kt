@@ -24,7 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 
-/** The Devices tab's Pump section, pairing and Settings, driven through the shell as he would use them. */
+/** The Devices page's Pump section, pairing and Settings, driven through the shell as he would use them. */
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
 class PumpScreensTest {

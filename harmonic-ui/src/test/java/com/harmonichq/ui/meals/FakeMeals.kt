@@ -1,9 +1,11 @@
 package com.harmonichq.ui.meals
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Candy
+import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.Diary
 import com.harmonichq.meals.Found
 import com.harmonichq.meals.Ingredient
@@ -20,6 +22,8 @@ import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipe
 import com.harmonichq.meals.Recipes
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -80,6 +84,19 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         return found
     }
 
+    /** What he ate each day; one with none is not reached. */
+    val days = mutableStateMapOf<LocalDate, DayFood>()
+    /** The days it was asked for, and what holds the answer for each until it is completed. */
+    val daysRead = mutableListOf<LocalDate>()
+    val holdDay = mutableMapOf<LocalDate, CompletableDeferred<Unit>>()
+    override var written by mutableStateOf(0)
+    override suspend fun day(day: LocalDate): DayFood {
+        daysRead += day
+        // Like the real one, a call under way goes on though nobody waits for it now.
+        holdDay[day]?.let { withContext(Job()) { it.await() } }
+        return days[day] ?: throw MealException(MealFailure.CantReach)
+    }
+
     override fun disconnect() {
         account = MealAccount.NotConnected()
     }
@@ -128,6 +145,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         if (failure == MealFailure.NoLows) hasLows = false
         answer()
         if (!keepsAnyway) diary += meal to atMs
+        written++
     }
 
     private suspend fun answer() {

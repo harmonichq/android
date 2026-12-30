@@ -1,5 +1,8 @@
 package com.harmonichq.ui.shell
 
+import com.harmonichq.ui.food.FoodScreen
+import com.harmonichq.ui.food.FoodPicker
+import com.harmonichq.ui.food.FoodPage
 import com.harmonichq.ui.settings.ServiceState
 import com.harmonichq.ui.meals.OneCandyPage
 import com.harmonichq.ui.meals.AddCandyPage
@@ -164,7 +167,7 @@ private const val MUTE = "suggestions-mute"
 private const val FORECAST = "forecast"
 
 /**
- * Harmonic's phone app: four tabs, Home first, and Settings behind the gear.
+ * Harmonic's phone app: its tabs, Home first, and Settings behind the gear. Food is a tab only while [meals] is connected (#431).
  *
  * The tabs sit on a bottom bar, or on a rail from 600 dp wide. Each tab keeps its place
  * when he switches away and back. Back from another tab returns to Home, and Back from Home
@@ -255,7 +258,6 @@ fun HarmonicApp(
     }
     LaunchedEffect(openPairing) {
         if (openPairing && navController.currentDestination?.route != PAIR_PUMP) {
-            navController.selectTab(Tab.Now)
             navController.navigate(DEVICES)
             navController.navigate(PAIR_PUMP)
         }
@@ -275,14 +277,17 @@ fun HarmonicApp(
         val dayShown = if (questions > 0) badges + (Tab.Day to Badge.Count(questions)) else badges
         val shown = if (rounds.state.waiting || overnight.state.waiting || carbRatio.state.waiting || correction.state.waiting) dayShown + (Tab.Now to Badge.Count(1)) else dayShown
         val dayScreen = remember(day) { DayScreen() }
+        val foodScreen = remember(meals) { FoodScreen() }
+        val foodOn = meals?.account is MealAccount.Connected
         var eventDay by rememberSaveable(stateSaver = DayScreen.Saver) { mutableStateOf(DayScreen()) }
         // Kept while the app runs, also once Back has left Insights.
         var insightsTab by rememberSaveable { mutableStateOf(InsightsTab.Patterns) }
         var startedInTuning by rememberSaveable { mutableStateOf(false) }
         val panels = remember(now, pump, roundPanels, overnightPanels, carbRatioPanels, correctionPanels, meals, claude) { NowPanels.of(now, pump, listOf(roundPanels, overnightPanels, carbRatioPanels, correctionPanels), meals ?: MealLink.None, claude ?: ClaudeLink.None) }
+        LaunchedEffect(panels, foodOn) { panels.food.follow(foodOn) }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
-                if (tab != null && wide) NavRail(selected = tab, badges = shown, onSelect = onSelect)
+                if (tab != null && wide) NavRail(selected = tab, badges = shown, onSelect = onSelect, food = foodOn)
                 Column(Modifier.weight(1f)) {
                     CompositionLocalProvider(LocalGearBadge provides Badge.Alert.takeIf { pump.status.needs != null }) { Box(Modifier.weight(1f)) {
                         val motion = MaterialTheme.motionScheme
@@ -304,6 +309,11 @@ fun HarmonicApp(
                                             onForecast = { navController.navigate(FORECAST) },
                                         )
                                         Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
+                                        Tab.Food -> {
+                                            FoodPage(foodScreen, now, meals ?: MealLink.None, foodOn, panels, onSettings)
+                                            // Disconnected while the app ran. A saved login still being read at the start is not that.
+                                            LaunchedEffect(panels.food.gone) { if (panels.food.gone) navController.popBackStack(Tab.Now.name, inclusive = false) }
+                                        }
                                         Tab.Overview -> OverviewPage(overview, onSettings)
                                         Tab.Insights -> InsightsPage(
                                             insights, tuning, insightsTab, onTab = { insightsTab = it },
@@ -459,12 +469,17 @@ fun HarmonicApp(
                             }
                         }
                     } }
-                    if (tab != null && !wide) BottomBar(selected = tab, badges = shown, onSelect = onSelect)
+                    if (tab != null && !wide) BottomBar(selected = tab, badges = shown, onSelect = onSelect, food = foodOn)
                 }
             }
             CompositionLocalProvider(LocalBarcodeScanner provides scanner) { NowPanelHost(panels, now, onForecast = { navController.navigate(FORECAST) }) }
             // A test started from Tuning goes back there once its report is answered.
-            val onStarted = { startedInTuning = tab == Tab.Insights; navController.selectTab(Tab.Now) }
+            val onStarted = {
+                startedInTuning = tab == Tab.Insights
+                // A page of no tab, such as Devices, is left behind: switching tabs would keep it, and open it again.
+                if (tab == null) navController.popBackStack(Tab.Now.name, inclusive = false) else navController.selectTab(Tab.Now)
+                Unit
+            }
             val onOver = { if (startedInTuning && tab == Tab.Now) navController.selectTab(Tab.Insights); startedInTuning = false }
             RoundPanelHost(roundPanels, now, pump, tuning, onStarted, onOver)
             OvernightPanelHost(overnightPanels, insights, tuning, now, pump, onStarted, onOver)
@@ -472,6 +487,7 @@ fun HarmonicApp(
             CorrectionPanelHost(correctionPanels, tuning, now, pump, onStarted, onOver)
             DayHost(dayScreen, day)
             DayHost(eventDay, day)
+            FoodPicker(foodScreen, now, day)
         }
     }
 }

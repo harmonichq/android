@@ -1,5 +1,7 @@
 package com.harmonichq.ui.now
 
+import com.harmonichq.ui.food.today
+import com.harmonichq.ui.food.FoodDays
 import com.harmonichq.meals.Had
 import com.harmonichq.meals.Found
 import com.harmonichq.meals.Candy
@@ -160,6 +162,10 @@ internal class NowPanels(
 
     /** Meal (#419). */
     val meal = MealEntry(meals, claude, scope, { link.state.zone }, { link.state.nowMs }, { pump.status.connected }, link::recordedSince)
+    /** What he ate, for Food and for what Meal says is left (#431). */
+    internal val food = FoodDays(meals, scope) { link.state.nowMs }
+    /** The calories left of today, as last read; null while that is not known, or could not be read again. */
+    val left: Int? get() = food[link.today].takeIf { it.failure == null }?.food?.left
     /** Where Meal was opened: its carbs go to that panel. From Now he says which, once it is saved. */
     private var mealFrom by mutableStateOf<Step?>(null)
     val mealIsLogged get() = mealFrom === Step.Log
@@ -375,6 +381,7 @@ internal class NowPanels(
         mealFrom = null
         meal.clear()
         meal.open("")
+        food.read(link.today)
         show(Step.Meal)
     }
 
@@ -383,6 +390,7 @@ internal class NowPanels(
         if (step !== Step.Enter && step !== Step.Log) return
         mealFrom = step
         meal.open(mealCarbs, forLow = mealIsLogged)
+        food.read(link.today)
         show(Step.Meal)
     }
 
