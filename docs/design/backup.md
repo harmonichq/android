@@ -1,6 +1,6 @@
 # Backup (issue #452)
 
-Status: draft. Pictures, all values made up: `mockups/now/bk1-backup.png`, `bk1-states.png`, drawn by `mockups/backup.html`, which can be tapped through (`?only=a`).
+Status: locked 2026-12-30 by Connor. Pictures, all values made up: `mockups/now/bk1-backup.png`, `bk1-states.png`, drawn by `mockups/backup.html`, which can be tapped through (`?only=a`).
 Embodiment: shipped (revise). Settings gets one row and a page behind it, from its own components.
 
 ## What it is for
@@ -34,10 +34,11 @@ He turns on a daily copy of Harmonic's history and settings in his Google Drive,
 
 ## Approved screens
 
-- Settings' Backup row — bk1-backup, bk1-states — not locked
-- Backup, its dialog and its states — bk1-backup, bk1-states — not locked
+- Settings' Backup row — bk1-backup, bk1-states — locked 2026-12-30
+- Backup, its dialog and its states — bk1-backup, bk1-states — locked 2026-12-30
 
 ## Rounds
 
 - 2026-12-30 (design) Two directions: the copies on the page, or restoring on a page of its own. The first: it shows that copies exist, and saves a page with one list.
 - 2026-12-30 (design) Reviewed before Connor saw it. Design reviewer: flow 5, hierarchy 7, type 7, alignment 8, controls 6, drill-downs 6, wording 7. Newcomer: 8, 8, 9, 9, 7, 6, 6. Taken from them: Last backup, Restore on each row in the place of a size and a chevron, "Restoring" and "Restored", the folder that already has copies, the dialog's words, and the shipped heading and amber. Left: a line under the card about the 7 copies, which the first page has said. Not scored again since.
+- 2026-12-30 Connor, asked whether the page is locked as drawn, with the copies not encrypted and passwords and pairing left out: "locked."
