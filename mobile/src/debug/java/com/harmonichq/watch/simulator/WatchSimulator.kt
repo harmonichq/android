@@ -54,6 +54,18 @@ object WatchSimulator {
 
     @Volatile var running: Running? = null
         private set
+    /** Puts what the recording says in the log, for made-up speech. */
+    @Volatile private var says = false
+
+    /** An [answer] with no word of his in it. */
+    private fun sizes(answer: Map<String, Any>) = answer.map { (key, value) ->
+        "$key " + when {
+            key == "type" -> value
+            value is String -> "${value.length} letters"
+            value is List<*> -> "${value.size} in it"
+            else -> "a number"
+        }
+    }.joinToString()
 
     /** Starts the link, once per process. Call it on the main thread. */
     fun start(context: Context) {
@@ -83,7 +95,7 @@ object WatchSimulator {
             advice = SuggestionsOnWatch(app, carbLog = carbs), meals = meals.onWatch, power = power, recognizers = recognizers,
         )
         watch.start()
-        val logged = WatchLink({ if (it["type"] != "state") Timber.tag(SimulatedPump.TAG).i("answer: $it") }, { requests }, quotes, glucose, pump, meals = meals.onWatch, sound = WatchSound(scope, power, recognizers))
+        val logged = WatchLink({ if (it["type"] != "state") Timber.tag(SimulatedPump.TAG).i("answer: ${if (says) it else sizes(it)}") }, { requests }, quotes, glucose, pump, meals = meals.onWatch, sound = WatchSound(scope, power, recognizers))
         running = Running(pump, glucose, advice, watch, logged, meals.onWatch, scope)
         Timber.tag(SimulatedPump.TAG).i("started: tethered Connect IQ on port 7381, simulated pump, made-up readings")
     }
@@ -97,8 +109,9 @@ object WatchSimulator {
         glucose.now()
     }
 
-    /** [recording], made-up speech, is spoken into the watch in [afterS] seconds, when the screen can be off. What comes of it is in the log. */
-    fun speak(context: Context, recording: File, afterS: Int) = running?.run {
+    /** [recording], made-up speech, is spoken into the watch in [afterS] seconds, when the screen can be off. What comes of it is in the log, its words only when it [says] so. */
+    fun speak(context: Context, recording: File, afterS: Int, says: Boolean) = running?.run {
+        WatchSimulator.says = says
         val power = context.getSystemService(PowerManager::class.java)
         scope.launch {
             delay(afterS * 1000L)

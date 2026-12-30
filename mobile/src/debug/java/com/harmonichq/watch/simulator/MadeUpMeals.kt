@@ -46,7 +46,7 @@ class MadeUpMeals(app: Context) {
         override suspend fun saved(meal: Meal, atMs: Long) = meal to atMs in saved
         override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) {
             saved += meal to atMs
-            Timber.tag(SimulatedPump.TAG).i("meal saved: ${meal.name}, ${meal.total.carbs} g, ${mealtime.words}")
+            Timber.tag(SimulatedPump.TAG).i("meal saved: ${meal.ingredients.size} foods, ${meal.total.carbs} g, ${mealtime.words}")
         }
     }
     private val claude = object : ClaudeLink by ClaudeLink.None {
