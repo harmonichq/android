@@ -1,0 +1,478 @@
+package com.harmonichq.ui.meals
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.bolus.Answer
+import com.harmonichq.bolus.Outcome
+import com.harmonichq.meals.FoodOf
+import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Macros
+import com.harmonichq.meals.Meal
+import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.Mealtime
+import com.harmonichq.meals.PastMeal
+import com.harmonichq.meals.Said
+import com.harmonichq.ui.now.FakeNow
+import com.harmonichq.ui.now.NowLink
+import com.harmonichq.ui.now.SpokenMeals
+import com.harmonichq.ui.now.connected
+import com.harmonichq.ui.now.inRange
+import com.harmonichq.ui.pump.FakePump
+import com.harmonichq.ui.shell.HarmonicApp
+import java.time.Instant
+import java.time.LocalTime
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/** A meal he speaks into the watch (#430), beside the same Meal on the phone, against a fake SparkyFitness and a fake pump. */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(AndroidJUnit4::class)
+@Config(sdk = [35], qualifiers = "w360dp-h780dp-night-xhdpi")
+class SpokenMealTest {
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val now = FakeNow(inRange())
+    private val pump = FakePump(connected())
+    private val meals = FakeMeals()
+    private val claude = FakeClaude()
+    /** The time it is. With the screens closed Now's stands still, until it is told to look. */
+    private var clockMs = now.state.nowMs
+    private val link = object : NowLink by now {
+        override fun refresh() { now.state = now.state.copy(nowMs = clockMs) }
+    }
+    private val today get() = Instant.ofEpochMilli(clockMs).atZone(now.state.zone).toLocalDate()
+
+    private fun open() {
+        meals.past = FakeMeals.eaten(today)
+        rule.setContent { HarmonicApp(pump = pump, now = link, meals = meals, claude = claude) }
+        rule.waitForIdle()
+    }
+
+    private fun at(hour: Int, minute: Int) { clockMs = today.atTime(LocalTime.of(hour, minute)).atZone(now.state.zone).toInstant().toEpochMilli() }
+
+    private val spoken get() = SpokenMeals.current()!!
+
+    /** [ask] on the main thread, as the watch's adapter does. */
+    private fun <T> begin(ask: suspend SpokenMeals.() -> T): Deferred<T> {
+        lateinit var job: Deferred<T>
+        rule.runOnUiThread { job = CoroutineScope(Dispatchers.Main.immediate).async { spoken.ask() } }
+        rule.waitForIdle()
+        return job
+    }
+
+    private fun <T> ask(ask: suspend SpokenMeals.() -> T): T = begin(ask).run { assertTrue("it was answered", isCompleted); getCompleted() }
+    private fun speak(words: String = FakeMeals.WORDS, id: String = "m1") = ask { workOut(id, words) }
+    private fun save(id: String = "m1") = ask { save(id) }
+    private fun take(id: String = "m1") = ask { take(id) }
+
+    private fun stand() {
+        rule.waitForIdle()
+        rule.mainClock.advanceTimeBy(600)
+    }
+
+    private fun tap(words: String) {
+        stand()
+        rule.onAllNodes(hasText(words) and hasClickAction()).onLast().performClick()
+        rule.waitForIdle()
+    }
+
+    private fun close() {
+        rule.waitForIdle()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+    }
+
+    private fun shows(words: String) = rule.onAllNodesWithText(words).fetchSemanticsNodes().isNotEmpty()
+    private fun has(words: String) = rule.onAllNodesWithText(words, substring = true).fetchSemanticsNodes().isNotEmpty()
+    private fun carbs() = rule.onNode(hasSetTextAction() and hasText("Carbs")).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+    private fun add(words: String) {
+        if (rule.onAllNodesWithContentDescription(BOX).fetchSemanticsNodes().isEmpty()) tap("Type anything else")
+        rule.onNodeWithContentDescription(BOX).performTextReplacement(words)
+        tap("Add")
+    }
+
+    /** From the first step to Deliver. */
+    private fun deliver() { repeat(2) { tap("Next") }; tap("Deliver") }
+    private fun boluses() = now.sent.count { it.startsWith("bolus") }
+
+    private val sentence = "same as lunch yesterday without the broccoli, and a cookie"
+    private fun PastMeal.butBroccoli() = Said.Eaten("same as lunch yesterday", listOf(this), leftOut = setOf(FoodOf(this, 3)))
+
+    @Test
+    fun aSentenceGivesTheWatchTheSameFoodsAsTypedIntoMeal() {
+        meals.estimates["a cookie"] = COOKIE
+        claude.parts = { given -> listOf(given.first { it.type == "lunch" }.butBroccoli(), Said.Food("a cookie")) }
+        open()
+        val meal = speak(sentence)
+        assertEquals(listOf("White rice, cooked", "Grilled chicken thigh", "Teriyaki sauce", "Cookie"), meal.foods.map { it.name })
+        assertEquals(listOf(45, 0, 9, 20), meal.foods.map { it.carbs })
+        assertEquals(listOf("1 cup, as yesterday", "1 medium, as yesterday", "2 tbsp, unsure", "1 large, estimated"), meal.foods.map { it.under })
+        assertEquals(listOf(false, false, true, false), meal.foods.map { it.unsure })
+        assertEquals(listOf("Steamed broccoli") to 74, meal.leftOut to meal.total)
+        assertEquals("only the new food", listOf("a cookie"), meals.asked)
+        // It waits on the phone, as if he had typed it there and left.
+        tap("Meal")
+        assertTrue(shows("Not finished"))
+        tap("Clear")
+        add(sentence)
+        for (name in meal.foods.map { it.name } + "74") assertTrue(name, shows(name))
+        assertTrue(has("steamed\u00a0broccoli"))
+        for (under in meal.foods.map { it.under }) assertTrue(under, has(under))
+    }
+
+    @Test
+    fun aFoodWithNoFiguresHasNoCarbsAndTheMealNoTotal() {
+        claude.parts = { given -> listOf(given.first { it.type == "lunch" }.butBroccoli(), Said.NotFound("the leftover thing")) }
+        open()
+        val meal = speak(sentence)
+        // First, as on Meal.
+        assertEquals("The leftover thing" to null, meal.foods.first().run { name to carbs })
+        assertEquals("Not found", meal.foods.first().under)
+        assertNull(meal.total)
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertTrue(meals.saved.isEmpty())
+    }
+
+    @Test
+    fun wordsWithNoFoodGiveNone() {
+        claude.parts = { listOf(Said.Other("never mind")) }
+        open()
+        assertTrue(speak("never mind").foods.isEmpty())
+        tap("Meal")
+        assertFalse(shows("Not finished"))
+        close()
+        claude.parts = null
+        meals.failure = MealFailure.NoFood
+        assertTrue(speak("a table", "m2").foods.isEmpty())
+    }
+
+    @Test
+    fun withTheScreensClosedForAnHourItIsSavedAtTheRealTimeAndItsMealtime() {
+        at(10, 30)
+        open()
+        rule.runOnIdle { link.refresh() }
+        at(11, 40)
+        speak()
+        at(11, 41)
+        assertEquals(SpokenMeals.Save.Saved, save())
+        assertEquals(clockMs, meals.saved.single().second)
+        assertEquals(listOf(Mealtime.Lunch), meals.mealtimes)
+    }
+
+    @Test
+    fun aMealIsSavedOnceHoweverOftenItIsAsked() {
+        open()
+        speak()
+        assertEquals(SpokenMeals.Save.Saved, save())
+        assertEquals(SpokenMeals.Save.Saved, save())
+        assertEquals(1, meals.saved.size)
+        assertEquals(FakeMeals.BOWL.ingredients to FakeMeals.WORDS, meals.saved.single().first.run { ingredients to words })
+        assertTrue("nothing went to the pump", now.sent.isEmpty())
+    }
+
+    @Test
+    fun twoAskedAtOnceSaveOne() {
+        open()
+        speak()
+        meals.hold = CompletableDeferred()
+        val both = List(2) { begin { save("m1") } }
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        rule.waitForIdle()
+        assertEquals(List(2) { SpokenMeals.Save.Saved }, both.map { it.getCompleted() })
+        assertEquals(1, meals.saved.size)
+    }
+
+    @Test
+    fun aMealTheServerKeptWithoutAnAnswerIsNotSavedAgain() {
+        open()
+        speak()
+        meals.keepsAnyway = true
+        meals.failure = MealFailure.TooSlow
+        assertEquals(SpokenMeals.Save.Not(MealFailure.TooSlow), save())
+        assertFalse("its carbs are not to be used", take())
+        meals.failure = null
+        assertEquals(SpokenMeals.Save.Saved, save())
+        assertEquals(1, meals.saved.size)
+        assertTrue(take())
+    }
+
+    @Test
+    fun aTryAgainAfterCarbsWereRecordedIsChanged() {
+        open()
+        speak()
+        meals.keepsAnyway = true
+        meals.failure = MealFailure.TooSlow
+        save()
+        assertTrue(now.recordedAsked.isEmpty())
+        meals.failure = null
+        now.recorded = { true }
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertFalse(take())
+    }
+
+    @Test
+    fun aSaveRefusedSaysWhyAndItsCarbsCannotBeTaken() {
+        open()
+        claude.mealtime = Mealtime.BloodSugar
+        speak()
+        for (why in listOf(MealFailure.ReadOnlyKey, MealFailure.CantReach)) {
+            meals.failure = why
+            assertEquals(SpokenMeals.Save.Not(why), save())
+            assertFalse(take())
+        }
+    }
+
+    @Test
+    fun withNoCategoryForLowsNothingIsSavedAndTheMealWaits() {
+        open()
+        claude.mealtime = Mealtime.BloodSugar
+        speak()
+        meals.failure = MealFailure.NoLows
+        assertEquals(SpokenMeals.Save.Not(MealFailure.NoLows), save())
+        assertFalse(take())
+        tap("Meal")
+        assertTrue(shows("Not finished"))
+    }
+
+    @Test
+    fun aFoodCorrectedOnThePhoneIsChanged() {
+        open()
+        speak()
+        tap("Meal")
+        resume()
+        tap("Steamed broccoli")
+        tap("Remove")
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertTrue(meals.saved.isEmpty() && shows("Save"))
+    }
+
+    @Test
+    fun aMealtimeOrNameChangedOnThePhoneIsChanged() {
+        at(8, 10)
+        open()
+        speak()
+        tap("Meal")
+        resume()
+        tap("Breakfast")
+        tap("Dinner")
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertTrue(meals.saved.isEmpty())
+    }
+
+    @Test
+    fun aMealFinishedOnThePhoneIsChanged() {
+        open()
+        speak()
+        tap("Meal")
+        resume()
+        tap("Save")
+        assertEquals(1, meals.saved.size)
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertEquals(1, meals.saved.size)
+        assertFalse(take())
+    }
+
+    @Test
+    fun aMealHalfTypedOnThePhoneIsStillThere() {
+        open()
+        tap("Meal")
+        meals.meal = COOKIE
+        add("a cookie")
+        tap("Type anything else")
+        type("half a sentence")
+        meals.meal = FakeMeals.BOWL
+        speak()
+        assertEquals(SpokenMeals.Save.Saved, save())
+        rule.waitForIdle()
+        assertTrue("what he typed is in the box", has("half a sentence"))
+        close()
+        tap("Meal")
+        assertTrue(shows("Not finished"))
+        resume()
+        assertTrue(shows("Cookie") && meals.saved.size == 1)
+    }
+
+    @Test
+    fun aSaveUnderWayOnThePhoneIsWaitedForAndAFailedOneIsSettled() {
+        open()
+        tap("Meal")
+        meals.meal = COOKIE
+        add("a cookie")
+        meals.hold = CompletableDeferred()
+        tap("Save")
+        meals.meal = FakeMeals.BOWL
+        meals.keepsAnyway = true
+        val first = meals.hold!!
+        meals.hold = null
+        speak()
+        val saving = begin { save("m1") }
+        assertFalse(saving.isCompleted)
+        meals.failure = MealFailure.TooSlow
+        rule.runOnIdle { first.complete(Unit) }
+        rule.waitForIdle()
+        // SparkyFitness does not say whether it has the cookie.
+        assertEquals(SpokenMeals.Save.Not(MealFailure.TooSlow), saving.getCompleted())
+        assertEquals(1, meals.saved.size)
+        meals.failure = null
+        assertEquals(SpokenMeals.Save.Saved, save())
+        assertEquals(listOf("Cookie", "White rice, cooked"), meals.saved.map { it.first.ingredients.first().name })
+    }
+
+    @Test
+    fun aFailedMealOfThePhoneThatIsNotThereIsNotLost() {
+        open()
+        tap("Meal")
+        meals.meal = COOKIE
+        add("a cookie")
+        meals.failure = MealFailure.CantReach
+        tap("Save")
+        meals.failure = null
+        meals.meal = FakeMeals.BOWL
+        speak()
+        assertEquals(SpokenMeals.Save.Saved, save())
+        assertTrue(shows("Not finished"))
+        resume()
+        assertTrue(shows("Cookie"))
+    }
+
+    @Test
+    fun aBolusOnTheWatchEndsTheOfferUnlessThePumpDidNotGetIt() {
+        open()
+        now.recorded = { false }
+        speak()
+        save()
+        tap("Meal")
+        assertTrue(has("carbs not used"))
+        close()
+        assertTrue(take())
+        assertFalse("once", take())
+        tap("Meal")
+        assertFalse(has("carbs not used"))
+        close()
+        ask { giveBack("m1") }
+        tap("Meal")
+        assertTrue(has("carbs not used"))
+        close()
+        assertTrue(take())
+    }
+
+    @Test
+    fun carbsDosedOnThePhoneCannotBeTaken() {
+        useIt("Bolus")
+        deliver()
+        assertEquals(1, boluses())
+        assertFalse(take())
+    }
+
+    @Test
+    fun carbsLoggedOnThePhoneCannotBeTaken() {
+        useIt("Log carbs")
+        tap("Log 62 g")
+        assertEquals(1, now.sent.size)
+        assertFalse(take())
+    }
+
+    @Test
+    fun carbsInThePhonesBolusAreNotSentOnceTheWatchDeliveredThem() {
+        useIt("Bolus")
+        repeat(2) { tap("Next") }
+        assertTrue(take())
+        tap("Deliver")
+        assertTrue("the panel closed", now.sent.isEmpty() && !shows("Deliver"))
+    }
+
+    @Test
+    fun carbsInThePhonesLogAreNotLoggedOnceTheWatchHasThem() {
+        useIt("Log carbs")
+        assertTrue(take())
+        tap("Log 62 g")
+        assertTrue("the panel closed", now.sent.isEmpty() && !shows("Log 62 g"))
+    }
+
+    @Test
+    fun tryAgainOnThePhoneSendsNothingOnceTheWatchDeliveredThem() {
+        useIt("Bolus")
+        now.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        deliver()
+        assertEquals(1, boluses())
+        assertTrue(take())
+        tap("Try again")
+        assertTrue(boluses() == 1 && !shows("Try again"))
+    }
+
+    @Test
+    fun tryAgainOnThePhoneStillSendsWhileTheWatchHasNot() {
+        useIt("Bolus")
+        now.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        deliver()
+        tap("Try again")
+        assertEquals(2, boluses())
+    }
+
+    /** The spoken meal, saved from the watch and in the Carbs of [panel]. */
+    private fun useIt(panel: String) {
+        now.recorded = { false }
+        open()
+        speak()
+        save()
+        tap(panel)
+        tap("Meal")
+        stand()
+        rule.onNode(hasText("Saved ", substring = true) and hasClickAction()).performClick()
+        tap("Use 62 g")
+        assertEquals("62", carbs())
+    }
+
+    @Test
+    fun withNoMealtimeInHisWordsItIsTheClocksAndStaysThat() {
+        at(10, 50)
+        open()
+        // Meal was last opened for a low.
+        tap("Log carbs")
+        tap("Meal")
+        close()
+        speak()
+        at(11, 5)
+        assertEquals(SpokenMeals.Save.Saved, save())
+        assertEquals(listOf(Mealtime.Breakfast), meals.mealtimes)
+    }
+
+    private fun resume() {
+        stand()
+        rule.onNode(hasText("Started ", substring = true) and hasClickAction()).performClick()
+        rule.waitForIdle()
+    }
+    private fun type(words: String) = rule.onNodeWithContentDescription(BOX).performTextReplacement(words)
+
+    private companion object {
+        const val BOX = "Type what you’re eating"
+        val COOKIE = Meal("Cookie", listOf(Ingredient("Cookie", "1 large", 1.0, Macros(200, 20, 2, 10))))
+    }
+}

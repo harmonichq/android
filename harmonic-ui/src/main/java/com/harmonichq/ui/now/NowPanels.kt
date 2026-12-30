@@ -166,6 +166,8 @@ internal class NowPanels(
     internal val food = FoodDays(meals, scope) { link.state.nowMs }
     /** The calories left of today, as last read; null while that is not known, or could not be read again. */
     val left: Int? get() = food[link.today].takeIf { it.failure == null }?.food?.left
+    /** Those he speaks into the watch (#430). */
+    val spoken = SpokenMeals(link, meal, scope)
     /** Where Meal was opened: its carbs go to that panel. From Now he says which, once it is saved. */
     private var mealFrom by mutableStateOf<Step?>(null)
     val mealIsLogged get() = mealFrom === Step.Log
@@ -580,8 +582,9 @@ internal class NowPanels(
         val had = had ?: return
         val g = had.grams
         // A saved meal's carbs are in his diary already.
-        val diary = had.takeIf { counted != null || meal.behind(grams) == null }
-        run(Wait.Logging, "$g g", 0, g, had.words, endingOffers(Outcome.NOT_LOGGED) { link.logCarbs(g, diary) })
+        val saved = if (counted == null) meal.behind(grams) else null
+        val diary = had.takeIf { saved == null }
+        run(Wait.Logging, "$g g", 0, g, had.words, endingOffers(Outcome.NOT_LOGGED, saved) { link.logCarbs(g, diary) } ?: return close())
     }
 
     /** Check again, from Now or a result: asks the pump about [bolus]; it never sends one. */
@@ -623,12 +626,15 @@ internal class NowPanels(
         suggested = null
         resend = { send(hundredths, carbs, request) }
         if (!model.deliverable) return close()
-        run(Wait.Sending, units(hundredths), hundredths, carbs, request = endingOffers(Outcome.NOT_SENT) { request().also { bolusId = it.id } })
+        run(Wait.Sending, units(hundredths), hundredths, carbs, request = endingOffers(Outcome.NOT_SENT, meal.behind("$carbs")) { request().also { bolusId = it.id } } ?: return close())
     }
 
-    /** [request], a bolus or carbs. From now on no saved meal's carbs are offered, unless it ends in [nothing], when it is known that none were recorded. */
-    private fun endingOffers(nothing: Outcome, request: suspend () -> Answer): suspend () -> Answer {
-        val held = meal.hold()
+    /**
+     * [request], a bolus or carbs. From now on no saved meal's carbs are offered, unless it ends in [nothing], when it is known that none were recorded.
+     * Null when it is for the carbs of [saved] meals and the watch has used them since (#430).
+     */
+    private fun endingOffers(nothing: Outcome, saved: MealEntry.Used?, request: suspend () -> Answer): (suspend () -> Answer)? {
+        val held = meal.take(saved?.meals.orEmpty()) ?: return null
         return { request().also { if (it.outcome == nothing) meal.release(held) } }
     }
 
@@ -656,6 +662,8 @@ internal class NowPanels(
         const val UNDO_FOR_MS = 10_000L
 
         private var instance: NowPanels? = null
+        /** The process's panels, once there are any. */
+        val current get() = instance
 
         /** The process's panels for [link], [pump], [rounds], [meals] and [claude]: an activity made again gets the same ones. Main thread only. */
         fun of(link: NowLink, pump: PumpLink, rounds: List<RoundOnNow>, meals: MealLink = MealLink.None, claude: ClaudeLink = ClaudeLink.None): NowPanels =
