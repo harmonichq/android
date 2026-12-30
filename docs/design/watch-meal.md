@@ -1,5 +1,5 @@
 # Speak a meal into the watch (#430) — design lock
-Status: draft 2026-12-30. The structure is approved. Nothing is built
+Status: locked 2026-12-30 by Connor: "Yeah, looks good. Locked." Not built
 Embodiment: shipped (revise). It amends the watch's `watch-app-one-screen.md` (harmonichq/garmin) on its home screen, and [meal.md](meal.md) on "Not in it: the watch"
 Stack: Monkey C on the watch, with the app's own parts. Frame: 454 px round
 Pictures: `mockups/now/wm*.png`, drawn by `mockups/watch_meal.py`, which also writes `build/watch-meal-page.html` to tap through. Every food and figure is made up
@@ -65,3 +65,4 @@ Starting, Talk now, Done, Working, Meal, estimated, as yesterday, unsure, Fix on
 - 2026-12-30 (#430) Two ways of showing the meal were drawn: the total and buttons stay (taken), or everything scrolls with the buttons at the end (`wm7-meal-a`, `wm8-meal-end-a`). Both reviewers picked the first. (design)
 - 2026-12-30 (#430) Two reviews of the first pictures, in the order flow, hierarchy, type, alignment, controls, drill-downs, wording. Design reviewer: 7 7 7 7 7 8 7. Newcomer: 8 7 7 6 7 6 6. Fixed after them, and not scored again: Try again repeats the button he tapped; Back is settled; Starting is quieter than Talk now; no line is sliced and the arc shows there is more; Changed on phone closes; Fix on phone on a food with no figures; one-line messages; the microphone's tap clear of the buttons. (design)
 - 2026-12-30 (#430) Not taken: why Bolus is dark on The meal, since Home says it and there is no room; a microphone on a meal with a food not found, since a swipe and a tap on Home do it. (design)
+- 2026-12-30 (#430) Connor, shown the pages to tap through, both reviews' scores, what they changed and what was left: "Yeah, looks good. Locked."
