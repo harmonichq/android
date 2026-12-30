@@ -17,10 +17,19 @@ data class Much(val amount: Double, val counts: Counts, val unit: String = "") {
         Counts.Measure -> null
     }
 
-    /** This much of [food], or null when that is in another unit. */
+    /** This much of [food], or null when that is in another unit that does not convert. */
     fun of(food: Ingredient): Ingredient? = when (counts) {
         Counts.Share -> food.amount * amount
         Counts.Servings -> amount.takeIf { food.unit == Ingredient.SERVING }
-        Counts.Measure -> amount.takeIf { one(unit.trim().lowercase()) == one(food.unit.lowercase()) }
+        Counts.Measure -> {
+            val (said, kept) = one(unit.trim().lowercase()) to one(food.unit.lowercase())
+            if (said == kept) amount else WEIGHTS[said]?.let { a -> WEIGHTS[kept]?.let { b -> amount * a / b } }
+        }
     }?.let(food::scaled)
+
+    private companion object {
+        /** The grams in one of each. An ounce of a drink kept in ml is a volume, and ml is not here. */
+        val WEIGHTS = listOf(1.0 to listOf("g", "gram"), 1000.0 to listOf("kg", "kilogram"), 28.349523125 to listOf("oz", "ounce"), 453.59237 to listOf("lb", "pound"))
+            .flatMap { (grams, names) -> names.map { it to grams } }.toMap()
+    }
 }

@@ -15,10 +15,12 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicInteger
 
 /** SparkyFitness as v1.14.1's source has it, faked. Every food and figure is made up. */
 class SparkyFitnessTest {
-    private val asked = mutableListOf<Triple<String, String?, String>>()
+    private val asked = Collections.synchronizedList(mutableListOf<Triple<String, String?, String>>())
     private var answer: (String) -> Pair<Int, String> = { 200 to "[]" }
     private var query: String? = null
     private var slowMs = 0L
@@ -508,6 +510,41 @@ class SparkyFitnessTest {
         assertEquals(listOf("2026-03-12"), asked.map { it.first.substringAfterLast('/') }.drop(1))
     }
 
+    /** [call] has six calls for a day or a food under way at once, and never more. */
+    private fun atOnce(call: () -> Unit) {
+        val now = AtomicInteger()
+        val top = AtomicInteger()
+        val works = answer
+        answer = { asked ->
+            if ("by-date" in asked || "food-variants" in asked) {
+                top.accumulateAndGet(now.incrementAndGet(), ::maxOf)
+                Thread.sleep(150)
+                now.decrementAndGet()
+            }
+            works(asked)
+        }
+        call()
+        assertEquals(6, top.get())
+    }
+
+    @Test fun `days are asked for side by side, and no more once one fails`() {
+        val days = (0L until 14L).map { today.minusDays(it) }
+        diary(days.map { entry("e$it", "$it", "08:05:00", "Milk", 240.0, 4.8, meal = "m$it") }, days.associate { "$it" to """{"id":"m$it","name":"Milk $it"}""" })
+        atOnce { assertEquals(days.map { "Milk $it" }, sparky().past(today).meals.map { it.meal.name }) }
+        asked.clear()
+        answer = answer.let { works -> { if ("by-date" in it) 500 to "" else works(it) } }
+        assertEquals(MealFailure.Failed, sparky().past(today).failure)
+        assertTrue("${asked.size}", asked.size <= 1 + 6)
+    }
+
+    @Test fun `the foods of a meal are checked side by side before it is saved`() {
+        val foods = (1..8).map { "v$it" }
+        diary(foods.map { entry("e$it", "2026-03-13", "08:05:00", "Food $it", 240.0, 4.8, meal = "m1", variant = it) }, latteName, foods.associateWith { serving(4.8) })
+        val meal = sparky().past(today).meals.single().meal
+        atOnce { sparky().add(meal, noon, Mealtime.Lunch) }
+        assertEquals(foods, sent().getAsJsonArray("items").map { it.asJsonObject["variant_id"].asString })
+    }
+
     @Test fun `a figure he left alone stays exact when another is corrected`() {
         val food = Ingredient("Syrup", "5 g", 5.0, Macros(13, 1, 0, 0), exact = Exact(13.0, 1.4, 0.0, 0.0))
         assertEquals(14, food.with(food.macros.copy(protein = 1)).scaled(50.0).macros.carbs)
@@ -754,7 +791,8 @@ class SparkyFitnessTest {
 
     @Test fun `another figure not listed is no figure either`() {
         val bar = scanned("openfoodfacts", mapped(29.0), raw(""""energy_100g":1987,"carbohydrates_100g":72.5,"fat_100g":17.5"""))
-        assertEquals(MealFailure.Failed to null, bar.lacks to bar.aServing())
+        assertEquals(MealFailure.NoProtein to null, bar.lacks to bar.aServing())
+        assertEquals(listOf(MealFailure.NoCalories, MealFailure.NoCarbs, MealFailure.NoFat), listOf(0, 1, 3).map { i -> bar.copy(figures = List(4) { if (it == i) null else 1.0 }).lacks })
         assertEquals("kJ will do for calories", listOf(190.0, 29.0, null, 7.0), bar.figures)
     }
 

@@ -13,6 +13,8 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
 
 /**
@@ -47,7 +49,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
     /**
      * What the diary has of the [DAYS] days up to [today], the last eaten first: each meal, and each food entered on its own.
      * One with a figure missing is left out. A meal's name takes a call for its day, so those in [kept] are not asked for again.
-     * When one of those calls fails the rest are not made, and the meals named by then come with why.
+     * When one of those calls fails no more are begun, and the meals named by then come with why.
      */
     fun past(today: LocalDate, kept: List<PastMeal> = emptyList()): Past {
         val from = today.minusDays(DAYS - 1L)
@@ -57,13 +59,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
         val logged = entries.groupBy { it.text("food_entry_meal_id") ?: it.text("id").orEmpty() }
         val eaten = logged.filterValues { foods -> foods.all { eaten(it) != null } }
         val unnamed = eaten.values.map { it.first() }.filter { it.text("food_entry_meal_id").let { id -> id != null && id !in named } }.mapNotNull { it.day() }.distinct()
-        val failure = try {
-            // His words are the description, or the notes when they are long.
-            unnamed.forEach { day -> meals(day).forEach { m -> named[m.text("id").orEmpty()] = Meal(m.text("name").orEmpty(), emptyList(), m.text("description") ?: m.text("notes").orEmpty()) } }
-            null
-        } catch (e: MealException) {
-            e.failure
-        }
+        val (days, failure) = sideBySide(unnamed, ::meals)
+        // His words are the description, or the notes when they are long.
+        days.flatten().forEach { m -> named[m.text("id").orEmpty()] = Meal(m.text("name").orEmpty(), emptyList(), m.text("description") ?: m.text("notes").orEmpty()) }
         val meals = eaten.mapNotNull { (id, foods) ->
             val first = foods.first()
             val ingredients = foods.mapNotNull(::eaten)
@@ -73,7 +71,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             PastMeal(id, meal, day, first.text("meal_type").orEmpty(), first.time())
         }.sortedWith(compareByDescending<PastMeal> { it.day }.thenByDescending { it.time ?: LocalTime.MIN })
         val gone = (logged - meals.map { it.id }.toSet()).values.flatten().map { it.day() to it.text("meal_type").orEmpty() }.toSet()
-        return Past(meals.map { it.copy(partly = it.day to it.type in gone) }, failure)
+        return Past(meals.map { it.copy(partly = it.day to it.type in gone) }, failure?.failure)
     }
 
     /**
@@ -247,6 +245,8 @@ class SparkyFitness(private val address: String, private val key: String, privat
     fun add(meal: Meal, at: LocalDateTime, mealtime: Mealtime) {
         val time = at.truncatedTo(ChronoUnit.SECONDS)
         val lows = if (mealtime == Mealtime.BloodSugar) lows() ?: throw MealException(MealFailure.NoLows) else null
+        val (foods, failure) = sideBySide(meal.ingredients) { if (it.known?.earlier == true && !unchanged(it)) it.copy(known = null) else it }
+        failure?.let { throw it }
         val body = JsonObject().apply {
             addProperty("mode", "grouped")
             addProperty("entry_date", DateTimeFormatter.ISO_LOCAL_DATE.format(time))
@@ -255,7 +255,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             lows?.let { (id) -> addProperty("meal_type_id", id) }
             addProperty("name", kept(meal.name))
             if (meal.words.isNotEmpty()) addProperty("description", meal.words.take(MAX_DESCRIPTION))
-            add("items", JsonArray().apply { meal.ingredients.forEach { add(item(if (it.known?.earlier == true && !unchanged(it)) it.copy(known = null) else it)) } })
+            add("items", JsonArray().apply { foods.forEach { add(item(it)) } })
         }
         // Kept only when SparkyFitness says so with the entry: an empty answer is not one.
         parsed { call("POST", "/api/food-entry-meals/from-photo-estimate", body, timeoutMs).asJsonObject }
@@ -277,6 +277,24 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
     private fun meals(day: LocalDate): List<JsonObject> = parsed {
         call("GET", "/api/food-entry-meals/by-date/$day", null, timeoutMs).asJsonArray.map { it.asJsonObject }
+    }
+
+    /** What [ask] gives for each of [all], in their order, [AT_ONCE] calls at a time. Once one fails no more are begun, and those answered by then come with why. */
+    private fun <T, R> sideBySide(all: List<T>, ask: (T) -> R): Pair<List<R>, MealException?> {
+        val threads = Executors.newFixedThreadPool(AT_ONCE)
+        try {
+            val answers = mutableListOf<R>()
+            for (some in all.chunked(AT_ONCE)) {
+                var failure: MealException? = null
+                some.map { threads.submit(Callable { runCatching { ask(it) } }) }.forEach { asked ->
+                    asked.get().onSuccess(answers::add).onFailure { failure = it as? MealException ?: throw it }
+                }
+                failure?.let { return answers to it }
+            }
+            return answers to null
+        } finally {
+            threads.shutdown()
+        }
     }
 
     private fun call(method: String, path: String, body: JsonObject?, readMs: Int): JsonElement = request(method, address + path, mapOf("X-API-Key" to key), body, readMs, ::failure)
@@ -445,6 +463,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
         /** The most foods SparkyFitness takes in one meal. */
         const val MAX_FOODS = 25
+
+        /** How many calls [sideBySide] has under way. */
+        private const val AT_ONCE = 6
 
         /** How far back [past] looks. A key may make 100 calls a minute, and each day with a meal takes one the first time. */
         const val DAYS = 30
