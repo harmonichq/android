@@ -161,6 +161,62 @@ class CandyTest {
     }
 
     @Test
+    fun whatHeTypesStraightOverAMealsCarbsIsForHisDiary() {
+        log()
+        tap("Meal")
+        rule.onNodeWithContentDescription("Type what you’re eating").performTextInput(FakeMeals.WORDS)
+        tap("Add")
+        tap("Save, use 62 g")
+        field("Carbs").performTextReplacement("9")
+        tap("Log 9 g")
+        assertEquals("typed over the meal's", listOf<Had?>(Had.grams(9)), now.diary)
+    }
+
+    @Test
+    fun theMealsCarbsTypedAgainAreStillTheMeals() {
+        log()
+        tap("Meal")
+        rule.onNodeWithContentDescription("Type what you’re eating").performTextInput(FakeMeals.WORDS)
+        tap("Add")
+        tap("Save, use 62 g")
+        tap("Skittles")
+        tap("Grams")
+        field("Carbs").performTextInput("62")
+        tap("Log 62 g")
+        assertEquals(listOf<Had?>(null), now.diary)
+    }
+
+    @Test
+    fun withNoCategoryForLowsAMealGoesUnderTheClocksMealtime() {
+        meals.hasLows = false
+        log()
+        tap("Meal")
+        assertFalse(shows("Blood sugar"))
+        val clock = Mealtime.at(java.time.Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalTime())
+        rule.onAllNodesWithText(clock.words).onLast().performClick()
+        rule.waitForIdle()
+        assertTrue("the menu is open", Mealtime.entries.count { shows(it.words) } == Mealtime.entries.size - 1)
+        assertFalse(shows("Blood sugar"))
+    }
+
+    @Test
+    fun aMealThatFindsNoCategoryForLowsCanStillBeSaved() {
+        meals.hasLows = null
+        log()
+        tap("Meal")
+        rule.onNodeWithContentDescription("Type what you’re eating").performTextInput(FakeMeals.WORDS)
+        tap("Add")
+        meals.failure = MealFailure.NoLows
+        tap("Save, use 62 g")
+        assertTrue(shows("Meal not saved · No Blood sugar meal there"))
+        assertFalse(shows("Try again"))
+        meals.failure = null
+        tap("Save, use 62 g")
+        assertEquals(1, meals.diary.size)
+        assertTrue(meals.mealtimes.last() != Mealtime.BloodSugar)
+    }
+
+    @Test
     fun withoutSparkyFitnessLogCarbsAndSettingsAreAsTheyWere() {
         log(FakeMeals(MealAccount.NotConnected()))
         field("Carbs").performTextInput("15")
@@ -229,6 +285,11 @@ class CandyTest {
         tap("Skittles")
         tap("Remove")
         assertEquals(listOf("st", "gl"), meals.candies.map { it.id })
+        repeat(2) { rule.onNodeWithContentDescription("Back").performClick(); rule.waitForIdle() }
+        tap("Log carbs")
+        field("Starburst minis").performTextInput("3")
+        tap("Log 6 g")
+        assertEquals(listOf("log 6 c1") to listOf("Starburst minis" to 2.0), now.sent.toList() to now.diary.map { it!!.candy.name to it.candy.carbs })
     }
 
     @Test

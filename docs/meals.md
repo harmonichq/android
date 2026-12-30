@@ -67,11 +67,11 @@ Log carbs counts candy, and everything logged there, on Carbs needed or on the w
 - **Harmonic comes first.** The carbs go in the carb log. Then the entry goes on a waiting list, a file on the phone, and Log is answered. SparkyFitness is never waited for.
 - **The waiting list** (`Diary`) is tried at once, at each later log, when the app starts, when the SparkyFitness page is opened, and by itself after 1 minute, 2, 4 and so on, up to an hour apart. An entry leaves it only when SparkyFitness says it has it. One that fails holds back no other. Nothing goes on it while SparkyFitness is not set up.
 - **An entry is written once.** SparkyFitness takes an id with an entry and gives back the first one when it comes again. The id is made from the log's own.
-- **The category** is his first whose name contains "blood sugar", in any case. With none, entries wait and the page says Not found.
+- **The category** is his first whose name contains "blood sugar", in any case. With none, entries wait, the page says Not found, and Meal does not offer Blood sugar.
 - **The amount** in Harmonic is the count times the carbs of one, to the nearest whole gram. The diary gets the count and the candy's own figures, so 12 at 0.9 g are 11 g in Harmonic and 10.8 g there.
 - **Plain grams** are a food named Carbs, 100 g with 100 g of carbs and 400 calories, made there the first time.
 - **A candy** (`Candies`, a file on the phone) is one of his foods there or a new one, made the first time it is logged. Changing its name or figures changes the entries from then on and never the food. If the food is gone, it is made again.
-- **A saved meal's carbs** add no entry: the meal is there already. Once he empties the box and types another number, that one is his own and is written.
+- **A saved meal's carbs** add no entry: the meal is there already. Another number in the box is his own and is written.
 - **Changing or removing** carbs in Harmonic does not change the diary.
 
 If the app is killed between the carb log and the waiting list, the carbs are in Harmonic and the entry is not in SparkyFitness.

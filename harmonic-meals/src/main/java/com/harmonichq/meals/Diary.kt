@@ -51,6 +51,9 @@ class Diary(private val file: File, private val server: () -> SparkyFitness?) {
             change { all -> all.filter { it.id != eaten.id } }
         } catch (e: MealException) {
             failure = e.failure
+        } catch (e: Exception) {
+            // The disk is full: it stays on the list, and SparkyFitness takes it once all the same.
+            failure = MealFailure.Failed
         }
         return Waiting(waiting().size, failure)
     }

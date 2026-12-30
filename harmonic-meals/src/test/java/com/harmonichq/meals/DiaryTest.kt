@@ -113,6 +113,15 @@ class DiaryTest {
         assertEquals(9.0, entries.values.single().of("carbs"), 1e-9)
     }
 
+    @Test fun `an entry the full disk keeps on the list is tried again, and is there once`() {
+        val diary = diary().apply { add(Eaten("r1", noon, Had.grams(15))) }
+        val full = File(folder.root, "diary.json.next").apply { mkdir() } // Nothing can be written there.
+        assertEquals(Diary.Waiting(1, MealFailure.Failed), diary.send())
+        full.delete()
+        assertEquals(Diary.Waiting(0), diary.send())
+        assertEquals(1, entries.size)
+    }
+
     @Test fun `nothing is taken while no SparkyFitness is set up, and what waits stays`() {
         up = false
         diary().apply { add(Eaten("r1", noon, Had.grams(15))) }.send()

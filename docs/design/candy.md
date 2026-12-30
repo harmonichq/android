@@ -67,3 +67,4 @@ Skittles and so on (his names), carbs each, Grams, Find a food, Blood sugar, Had
 - 2026-12-29 (#427) Connor, shown the pages to tap through, the reviews' scores, what they changed and the rounding: "Locked".
 - 2026-12-29 (#427) Connor, after locking it: "There's no way to edit a candy once it exists, the name". A candy's page now has its name, carbs and calories to type over, with Save, and the name can be changed on Add candy too. The rest of the page stands as locked. (design)
 - 2026-12-29 (#427) Built on the phone. Pictures: `CandyPictureTests` in `harmonic-ui/src/test/snapshots/roborazzi`, each with the name of its drawing. Find a food lists only foods whose carbs are listed, and Candy in Settings has no value while there is none. (design)
+- 2026-12-29 (#427) After a review of the build: with no Blood sugar category in SparkyFitness, Meal from Log carbs starts under the clock's mealtime, as it did before, and Blood sugar is not in its menu. (design)

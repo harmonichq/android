@@ -156,7 +156,7 @@ internal fun RowScope.MealHeading(panels: NowPanels) {
             if (!stands) Icon(HarmonicIcons.Down, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.padding(start = 4.dp).size(16.dp))
         }
         DropdownMenu(open && !stands, onDismissRequest = { open = false }, containerColor = HarmonicColors.Rail) {
-            Mealtime.entries.forEach { DropdownMenuItem({ Text(it.words, style = HarmonicType.Body) }, onClick = { entry.pick(it); open = false }) }
+            entry.mealtimes.forEach { DropdownMenuItem({ Text(it.words, style = HarmonicType.Body) }, onClick = { entry.pick(it); open = false }) }
         }
     }
 }
@@ -516,7 +516,8 @@ private fun Save(panels: NowPanels, kind: ButtonKind, settled: Settled) {
     val carbs = panels.mealCarbs
     val failed = entry.attempt?.failed
     val grams = entry.meal?.total?.carbs
-    if (failed != null && entry.asking == null) Text("Meal not saved · ${failed.words}", style = Warning, modifier = Modifier.padding(top = 10.dp))
+    val why = failed ?: MealFailure.NoLows.takeIf { entry.noLows }
+    if (why != null && entry.asking == null) Text("Meal not saved · ${why.words}", style = Warning, modifier = Modifier.padding(top = 10.dp))
     if (grams != null && entry.attempt == null && entry.total(carbs) == null) Text("Carbs over ${MealEntry.MAX_GRAMS} g", style = Warning, modifier = Modifier.padding(top = 10.dp))
     val button = Modifier.padding(top = 10.dp).fillMaxWidth()
     when (entry.asking) {

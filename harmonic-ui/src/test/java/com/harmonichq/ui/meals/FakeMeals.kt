@@ -120,6 +120,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         saved += meal to atMs
         mealtimes += mealtime
         if (keepsAnyway) diary += meal to atMs
+        if (failure == MealFailure.NoLows) hasLows = false
         answer()
         if (!keepsAnyway) diary += meal to atMs
     }

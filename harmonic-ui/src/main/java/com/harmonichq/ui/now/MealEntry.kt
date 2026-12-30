@@ -268,7 +268,14 @@ internal class MealEntry(
     private var forLow by mutableStateOf(false)
 
     /** The meal of the day it is saved as: his pick, else what his words named, else Blood sugar from Log carbs, else the clock's. */
-    val mealtime: Mealtime get() = attempt?.mealtime ?: draft.picked ?: rows.lastOrNull { it.mealtime != null }?.mealtime ?: if (forLow) Mealtime.BloodSugar else Mealtime.at(local(nowMs()).toLocalTime())
+    val mealtime: Mealtime get() = attempt?.mealtime ?: (draft.picked ?: rows.lastOrNull { it.mealtime != null }?.mealtime ?: Mealtime.BloodSugar.takeIf { forLow })?.takeIf { it in mealtimes } ?: Mealtime.at(local(nowMs()).toLocalTime())
+
+    /** Those he can pick: Blood sugar unless SparkyFitness has said it has no such category. */
+    val mealtimes: List<Mealtime> get() = if (link.hasLows == false) Mealtime.entries - Mealtime.BloodSugar else Mealtime.entries
+
+    /** The last save found no category for lows. Nothing was sent, so the meal is still his to change. */
+    var noLows by mutableStateOf(false)
+        private set
 
     fun pick(mealtime: Mealtime) {
         if (attempt == null) draft.picked = mealtime
@@ -388,6 +395,8 @@ internal class MealEntry(
     /** Meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
     fun open(carbs: String, forLow: Boolean = false) {
         this.forLow = forLow
+        noLows = false
+        link.lookForLows()
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
         if (left?.let { nowMs() - it.startedMs >= KEPT_MS } == true) startOver()
         if (saved != null) said = true
@@ -826,6 +835,7 @@ internal class MealEntry(
         if (asking != null || stage != Stage.Table || !saves(carbs)) return
         val now = before?.copy(failed = null) ?: Attempt(meal ?: return, mealtime, nowMs(), carbs)
         attempt = now
+        noLows = false
         asking = Asking.Saving
         // Not by [nowMs], which stands still while the app is away.
         val tapped = SystemClock.elapsedRealtime()
@@ -833,6 +843,7 @@ internal class MealEntry(
             val why = failing { if (before == null || !link.saved(now.meal, now.at)) link.save(now.meal, now.at, now.mealtime) }
             val a = attempt ?: return@launch
             when {
+                why == MealFailure.NoLows -> { asking = null; attempt = null; noLows = true }
                 why != null -> { asking = null; attempt = a.copy(failed = why) }
                 use == null || a.left || !here() || total(carbs) == null -> say(a, here)
                 // Its answer to the tap itself: no time for a bolus in between.

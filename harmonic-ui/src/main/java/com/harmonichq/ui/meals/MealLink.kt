@@ -44,7 +44,10 @@ interface MealLink {
     /** The product with the barcode [digits], or a [MealException]. It asks no model and keeps nothing there. */
     suspend fun product(digits: String): Product
 
-    /** Saves [meal] in SparkyFitness as his [mealtime], eaten at [atMs], or throws a [MealException], after which it may be saved all the same. */
+    /**
+     * Saves [meal] in SparkyFitness as his [mealtime], eaten at [atMs], or throws a [MealException], after which it may be saved all the same.
+     * With [MealFailure.NoLows] it is not, and [hasLows] is false.
+     */
     suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime)
 
     /** Whether SparkyFitness has [meal] as eaten at [atMs], or a [MealException]. */

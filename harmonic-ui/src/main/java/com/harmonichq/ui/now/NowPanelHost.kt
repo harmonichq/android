@@ -536,7 +536,7 @@ private fun ColumnScope.LogCarbs(panels: NowPanels) {
     val (candy, found, had) = Triple(panels.counted, panels.found, panels.had)
     val offered = panels.meal.offered
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AmountField(candy?.name ?: "Carbs", panels.grams, panels::typeGrams, if (candy == null) "g" else "", HarmonicColors.Meal, Modifier.weight(AMOUNT).focusRequester(focus), counts = candy != null)
+        AmountField(candy?.name ?: "Carbs", panels.grams, { panels.grams = it }, if (candy == null) "g" else "", HarmonicColors.Meal, Modifier.weight(AMOUNT).focusRequester(focus), counts = candy != null)
         HarmonicButton(
             if (offered && had != null) "Log ${had.grams} g" else "Log", onClick = panels::log, kind = ButtonKind.Meal, enabled = had != null,
             modifier = if (offered) Modifier.width(112.dp) else Modifier.weight(1f - AMOUNT),

@@ -203,7 +203,12 @@ class SparkyFitnessLinkTest {
         assertEquals(Diary.Waiting(0), again.waiting)
         assertEquals(listOf("Carbs" to 15.0, "Skittles" to 10.8, "Carbs" to 8.0), entries.values.map { it.getString("food_name") to Math.round(carbsOf(it) * 10) / 10.0 })
         assertEquals(setOf("2026-03-14 19:30:00 m9"), entries.values.map { "${it.getString("entry_date")} ${it.getString("entry_time")} ${it.getString("meal_type_id")}" }.toSet())
-        assertEquals("Skittles minis", again.candies.single().name)
+        // The next has the new ones, in Harmonic and there.
+        val harmonic = mutableListOf<Int>()
+        val renamed = watch(again).candies.single()
+        SuggestionsOnWatch(ApplicationProvider.getApplicationContext(), again) { harmonic += it.grams }
+            .let { on -> runBlocking { on.logged(LoggedCarbs("w3", at.epochSecond, renamed.thousandths * 12 / 1000), renamed.id, 12) } }
+        assertEquals(6 to ("Skittles minis" to 6.0), harmonic.single() to entries.values.last().let { it.getString("food_name") to carbsOf(it) })
     }
 
     @Test
@@ -236,6 +241,17 @@ class SparkyFitnessLinkTest {
         status = 201
         link.lookForLows()
         assertEquals(true to Diary.Waiting(0), link.hasLows to link.waiting)
+    }
+
+    @Test
+    fun aMealSavedWithNoCategoryForLowsSaysThereIsNone() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 200
+        answer = """[{"id":"m1","name":"lunch"}]"""
+        val oats = Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3))))
+        val e = assertThrows(MealException::class.java) { runBlocking { link.save(oats, 0, Mealtime.BloodSugar) } }
+        assertEquals(MealFailure.NoLows to false, e.failure to link.hasLows)
     }
 
     @Test

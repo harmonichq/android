@@ -157,8 +157,6 @@ internal class NowPanels(
         private set
     /** What he types on Find a food. */
     var finding by mutableStateOf("")
-    /** The grams came from meals SparkyFitness has. */
-    private var inDiary = false
 
     /** Meal (#419). */
     val meal = MealEntry(meals, claude, scope, { link.state.zone }, { link.state.nowMs }, { pump.status.connected }, link::recordedSince)
@@ -336,7 +334,6 @@ internal class NowPanels(
     /** With an amount in it already it is on grams, so that they are never read as a count of candy. */
     private fun startLog(filled: String) {
         found = null
-        inDiary = false
         count(if (filled.isEmpty()) meals.candies.firstOrNull() else null)
         grams = filled
         show(Step.Log)
@@ -347,13 +344,6 @@ internal class NowPanels(
         if (candy == counted) return
         counted = candy
         grams = ""
-        inDiary = false
-    }
-
-    /** He types the number. With none left, the next is not the meals' own. */
-    fun typeGrams(text: String) {
-        grams = text
-        if (text.isEmpty()) inDiary = false
     }
 
     fun openFind() {
@@ -408,7 +398,7 @@ internal class NowPanels(
 
     /** Bolus or Log carbs on a saved meal, from Now: that panel opens with its carbs in. */
     fun openWithMeal(log: Boolean) = meal.use("", here = { step === Step.Meal && (log || model.deliverable) }) { total ->
-        if (log) { startLog("$total"); inDiary = true } else { startBolus(); carbs = "$total" }
+        if (log) startLog("$total") else { startBolus(); carbs = "$total" }
     }
 
     /** Done on a saved meal. */
@@ -419,7 +409,7 @@ internal class NowPanels(
     }
 
     private fun fillFromMeal(total: Int) {
-        if (mealIsLogged) { count(null); grams = "$total"; inDiary = true } else carbs = "$total"
+        if (mealIsLogged) { count(null); grams = "$total" } else carbs = "$total"
         leaveMeal()
     }
 
@@ -581,7 +571,8 @@ internal class NowPanels(
     fun log() {
         val had = had ?: return
         val g = had.grams
-        val diary = had.takeIf { !inDiary }
+        // A saved meal's carbs are in his diary already.
+        val diary = had.takeIf { counted != null || meal.behind(grams) == null }
         run(Wait.Logging, "$g g", 0, g, had.words, endingOffers(Outcome.NOT_LOGGED) { link.logCarbs(g, diary) })
     }
 
