@@ -1,12 +1,12 @@
 # Candy (#427) — design lock
-Status: draft, not locked
+Status: locked 2026-12-29 by Connor: "Locked". Not built
 Embodiment: shipped (revise). It amends [now.md](now.md) and [meal.md](meal.md) on Log carbs, and the watch's `watch-app-one-screen.md` on its Log carbs
 Stack: Jetpack Compose on the phone, Monkey C on the watch, each with the app's own components. Frames: 360 x 780 dp and 454 px round, dark, normal text size
 Pictures: `mockups/now/cd*.png` (phone) and `cw*.png` (watch), drawn by `mockups/candy.py`, which also writes `build/candy-page.html` to tap through. Every food and figure is made up
 
 **What it is for.** Connor treats a low with candy and says once how much he had. Its carbs count in Harmonic, and the same candy is in his food diary.
 
-Everything on this page is the design's own, from his comment on #427, until he locks it.
+He asked for it in his comment on #427. How it looks and is worded is the design's own, which he locked whole.
 
 ## Screens
 - **Log carbs, phone** owns the count: which candy, how many, the carbs, Log. (`cd1`, `cd2`, `cd3`, `cd5`, `cd14`)
@@ -63,3 +63,4 @@ Skittles and so on (his names), carbs each, Grams, Find a food, Blood sugar, Had
 ## Amendments
 - 2026-12-29 (#427) Two reviews of the first pictures. The design reviewer: flow 6, hierarchy 8, type 7, alignment 6, controls 5, drill-downs 8, wording 7. The newcomer: flow 8, hierarchy 7, type 8, alignment 7, controls 6, drill-downs 6, wording 5. Fixed after them, and not scored again: an amount already filled in opens on Grams; every button says its grams; pieces are asked for, not guessed; the count is limited; every candy and Grams is in view on the phone; Logged says which candy; Settings says when something is not sent. (design)
 - 2026-12-29 (#427) Not taken from the reviews. "pieces" after the number: it does not fit beside a long name, and the button says the grams. The diary's carbs rounded to whole grams: Connor asked for the food's own figures. The watch's list drawn so that four rows show: it is the watch's own list, which he scrolls. (design)
+- 2026-12-29 (#427) Connor, shown the pages to tap through, the reviews' scores, what they changed and the rounding: "Locked".
