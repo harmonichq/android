@@ -101,22 +101,39 @@ To take the whole sentence, something has to turn it into a day and a meal. That
 
 ## Claude (#419)
 
-With a Claude API key in Settings, Add sends his words to Claude first (`Claude.sort`). It says which part of them is a meal he has eaten before, and gives no figure:
+With a Claude API key in Settings, Add sends his words to Claude first (`Claude.sort`). It says which part of them is a meal he has eaten before or a recipe of his, how much of it he has, and how he changes it. It gives no carbs or other figure. The app works those out from SparkyFitness's:
 
 - **A past meal** becomes rows with the diary's own figures. "Lunch yesterday" is all he had at that mealtime, also when he logged it food by food. "The soup from Monday" is that alone.
-- **A past meal in another amount** ("half of yesterday's lunch") becomes rows that say No amount. Each panel shows how much it was then. Its figures are worked out from the amount he gives.
-- **A past meal that is not there** is a row that says Not found. It is estimated only when he taps Estimate on it, which sends those words to SparkyFitness. So is a whole mealtime when something he had then is not offered, since a figure or a name of it is missing: the rest would look like all of it.
-- **Other food** goes to SparkyFitness, in one estimate.
+- **"My usual"** means the meal he had most often of those that fit, and the latest of the same.
+- **A recipe,** or some of one, becomes a row with the recipe's figures ("1/4 of the recipe, cooked yesterday"). A share of something he made means the recipe, and not a helping of it in his diary, unless he names that meal.
+- **An amount** of a past meal, of one food in it or of a recipe is a number from Claude, which reads "one and a half", "all but a quarter" and "x3". It has one of three kinds (`Much`):
+  - *Servings.* Of a recipe they go by those it makes. "1/4 serving" of one that makes 6 is 1/24 of it, and of one he did not split a quarter of the batch.
+  - *A share* is of the whole recipe, or of every food of a past meal.
+  - *A weight or measure* counts for one food of a past meal, in that food's own unit.
+- **One food's own amount,** as in "yesterday's lunch with half the rice", stands in place of the amount of the meal for that food.
+- **A food left out of a past meal, or swapped for another,** is gone from the rows and stands under them after "Left out". The new food is a row like any other. It can be a recipe or a past meal, with that one's figures and an amount of its own. A share of the meal is of the foods he kept, and does not change the new one.
+- **No amount** is what a row says only when the figures cannot be worked out: a measure in another unit than the food's, a measure of a recipe or of a past meal with several foods, servings of a food that is not counted in servings, more servings than the recipe makes, or a recipe with no amount said. For a past meal he gives each food's amount in its panel, and for a recipe he picks a share.
+- **Another amount of a past meal** says how much of it that is: "75 g, 1/2 of yesterday’s", or in percent when it is no simple fraction.
+- **A past meal or a recipe that is not there** is a row that says Not found. So is a recipe that is [not offered](#recipes-419). It is estimated only when he taps Estimate on it, which sends those words to SparkyFitness. So is a whole mealtime when something he had then is not offered, since a figure or a name of it is missing: the rest would look like all of it.
+- **Other food,** a new one in a swap too, goes to SparkyFitness, all in one estimate.
 - **Words that name no food,** such as "dinner today was", are left out.
 - **The mealtime of today**, when his words name it, is used unless he has picked one.
 
 With no key, all words go to SparkyFitness, as before.
 
-**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. Amounts are sent as the app words them. One counted in servings or as a share of a recipe is in fractions, "1/2 serving" where it used to be "0.5 serving", so that is what Claude reads for such a diary entry. An added barcode or a tap in the list sends nothing. His recipes are not sent.
+**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. For each of his recipes, however old, it gets the name, the day he entered it, how many servings it makes, and its foods with their amounts; of one that is not offered, only the name. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. Amounts are sent as the app words them. One counted in servings or as a share of a recipe is in fractions, "1/2 serving" where it used to be "0.5 serving", so that is what Claude reads for such a diary entry. An added barcode or a tap in the list sends nothing.
 
-**What the app checks.** The parts of the answer have to be separate stretches of his words, in his order. Between them only punctuation, "+" and joining words such as "and" may be left over, and no past meal may be in two of them. A past meal has to have numbers that were sent, or it is Not found. Any other fault is a failed answer, as is one that stopped early or was refused. A failed answer is a row that says "Can't reach Claude" or "Claude refused the key", with Try again. Nothing is asked twice unless he taps, and his words are not estimated instead. When the diary cannot be read, Claude is not asked and the row says why.
+**What the app checks** of an answer is short, since Claude's reading of his words is trusted ([ADR 419](adr/adr-419-meal.md), 16):
 
-**What the app cannot check** is what Claude took his words for: whether it picked the right meal, took words that point at one for new food, which is then estimated, or for words that name no food, which are left out. Nor can it check that Claude gave the number of a whole mealtime where he meant all of it. Each row says which meal it is from, or its panel while it has no amount, and he approves the rows.
+- It has the shape the app asks for, which has no place for carbs or another figure.
+- Every number in it stands for something that was sent. A past meal or a recipe that was not is Not found. A food has to be one of the meal its part points at.
+- No past meal is in it twice, and no food is changed twice, such as both left out and swapped.
+- An amount is a number above 0, and a share is 1 at most.
+- A figure SparkyFitness does not have keeps Save dark, and is never 0.
+
+Any other answer is a failed one, as is one that stopped early or was refused. A failed answer is a row that says "Can't reach Claude" or "Claude refused the key", with Try again. Nothing is asked twice unless he taps, and his words are not estimated instead. When the diary or his recipes cannot be read, Claude is not asked and the row says why.
+
+**What the app does not check** is whether Claude read him right: the meal, recipe or food it picked, the amount, or a part of his words it passed over. Each row says which meal or recipe it is from and how much of it, or its panel does while it has no amount. Left out names what is gone. He approves the rows before anything is saved. For words such as "a bit less" the amount is Claude's guess, and the row says what it took them for.
 
 | Call | For | Costs |
 | --- | --- | --- |

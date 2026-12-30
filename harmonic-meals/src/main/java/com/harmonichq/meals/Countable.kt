@@ -34,6 +34,9 @@ data class Recipe(override val name: String, val foods: List<Ingredient>, val se
     }
 }
 
+/** His own recipes: those that can be worked out [whole], and the names of those that cannot, of which a share would be of the wrong whole. */
+data class Recipes(val whole: List<Recipe> = emptyList(), val incomplete: List<String> = emptyList())
+
 /** An amount he typed: a fraction, a mixed number or a decimal, such as 1/6, 1 1/2 or 0.75. Null for anything else, and for none at all. */
 fun amount(typed: String): Double? {
     val text = typed.trim()

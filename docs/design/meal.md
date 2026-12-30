@@ -1,5 +1,5 @@
 # Meal (#419) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Built, but for what Claude is asked: a recipe, a share, and foods left out or swapped in his own words (Flow 2, Left out, and those parts of `mp3`)
+Status: locked 2026-12-29 by Connor: "Locked". Built
 Embodiment: shipped (revise). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark, normal text size
 Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also writes `build/meal-page.html` to tap through. Every food and figure is made up. Now, Settings and the panels Bolus and Log carbs are as in `mw2-usual-1`, `mw7` and `mw11`
@@ -23,7 +23,7 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
 2. **He types a sentence** and taps Add, as often as he likes. Each part of it is one of these, and Claude says which:
    - **a meal he has eaten,** with the diary's figures;
    - **a recipe of his,** with SparkyFitness's figures;
-   - **a share of either.** The app works it out. "1/4 serving" goes by the recipe's own servings, and a recipe that was not split is one serving, the whole batch. "1/8 of the soup" is of the whole recipe. The row says which;
+   - **a share of either.** The app works it out. "1/4 serving" goes by the recipe's own servings, and a recipe that was not split is one serving, the whole batch. "1/8 of the soup" is of the whole recipe. The row says which, and of a past meal how much of it, such as "75 g, 1/2 of yesterday’s"; (design)
    - **a change to a past meal:** foods left out, and foods swapped for others;
    - **new food,** which SparkyFitness estimates. Nothing else is estimated.
    What cannot be found or worked out is a row that says so.
@@ -48,7 +48,7 @@ From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back wit
 - **No Claude key:** words go to SparkyFitness to estimate, as shipped. Words that point at a past meal are then estimated too, and the row says so.
 
 ## Words
-Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, estimated, estimating, unsure, Not found. Tap to fix, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, and the reasons in `MealFailure`.
+Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, of yesterday’s, times yesterday’s, under 1%, estimated, estimating, unsure, Not found. Tap to fix, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, and the reasons in `MealFailure`.
 
 Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of four figures.
 
@@ -86,3 +86,5 @@ Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of f
 - 2026-12-29 (#419) A review of the build orders found ways to a wrong carb figure that the page left open. The page now settles them, and no other screen changes: what a scan counts, what Other takes, that a share tapped again is changed and not added twice, and that Edit replaces whatever way he adds. `mp4` and `mp12` do not show Remove, and `mp20` has no space key. (design)
 - 2026-12-29 (#419) Drawn after it: `mp4-again`, a share tapped again, with Remove and Done, as `mp12` has them too; and the space key in `mp20`.
 - 2026-12-29 (#419) A review of the build found that Edit lost words he had typed and not added. They now wait, and are back in the box after the edit, added or not. (design)
+- 2026-12-29 (#419) A review of the sentences found that a share of a past meal with a food swapped gave the new food at its full figures, and that a share read "as yesterday" though it was half of that. The new food now says No amount like the rest, and its panel shows how much it was estimated for. With no food of the past meal left, the row says Not found. A share says how much of the past meal it is. (design)
+- 2026-12-29 (#419) That note on swaps no longer holds. Claude now gives the amounts, and its reading is trusted ([ADR 419](../adr/adr-419-meal.md), 16). In a share of a past meal the foods he kept are shared, and the new food stands in the amount said for it. One food of a past meal can have its own amount. No amount is left for what cannot be worked out. (design)

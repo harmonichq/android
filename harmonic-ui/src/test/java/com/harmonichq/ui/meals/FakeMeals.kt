@@ -14,6 +14,7 @@ import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipe
+import com.harmonichq.meals.Recipes
 import kotlinx.coroutines.CompletableDeferred
 import java.time.LocalDate
 import java.time.LocalTime
@@ -40,6 +41,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     var pastFailure: MealFailure? = null
     /** His recipes. */
     var recipes = emptyList<Recipe>()
+    var incomplete = emptyList<String>()
     var recipesFailure: MealFailure? = null
     val searched = mutableListOf<String>()
     /** The products by their barcodes, and those it was asked for. */
@@ -78,10 +80,10 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         return found
     }
 
-    override suspend fun recipes(): List<Recipe> {
+    override suspend fun recipes(): Recipes {
         holdLists?.await()
         recipesFailure?.let { throw MealException(it) }
-        return recipes
+        return Recipes(recipes, incomplete)
     }
 
     override suspend fun product(digits: String): Product {

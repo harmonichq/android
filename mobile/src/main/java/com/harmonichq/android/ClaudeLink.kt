@@ -10,6 +10,7 @@ import com.harmonichq.meals.Claude
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.PastMeal
+import com.harmonichq.meals.Recipes
 import com.harmonichq.meals.Sorted
 import com.harmonichq.secrets.SealedFile
 import com.harmonichq.ui.meals.ClaudeAccount
@@ -21,7 +22,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Instant
-import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.crypto.SecretKey
 
@@ -48,7 +48,7 @@ class ClaudeKey internal constructor(dir: File, key: () -> SecretKey) {
 
 /**
  * Claude for Harmonic's screens (#419), one per process ([of]). A key is tried before it is kept. It says which part of his words is a past
- * meal and does nothing else: it knows neither the pump nor a dose. Every call runs on [io].
+ * meal or a recipe and does nothing else: it knows neither the pump nor a dose. Every call runs on [io].
  */
 class HarmonicClaude internal constructor(
     private val kept: ClaudeKey,
@@ -94,8 +94,8 @@ class HarmonicClaude internal constructor(
         io.launch { kept.delete() }
     }
 
-    override suspend fun sort(words: String, meals: List<PastMeal>, nowMs: Long): Sorted = withContext(io.coroutineContext) {
-        claude(kept.read() ?: throw MealException(MealFailure.ClaudeRefusedKey)).sort(words, meals, LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone()))
+    override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, nowMs: Long): Sorted = withContext(io.coroutineContext) {
+        claude(kept.read() ?: throw MealException(MealFailure.ClaudeRefusedKey)).sort(words, meals, recipes, Instant.ofEpochMilli(nowMs).atZone(zone()))
     }
 
     companion object {

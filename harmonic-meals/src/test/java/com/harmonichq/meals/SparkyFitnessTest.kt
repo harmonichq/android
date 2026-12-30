@@ -322,10 +322,12 @@ class SparkyFitnessTest {
     private fun recipe(name: String, foods: List<String>, servings: String = "1") =
         """{"id":"r1","name":"$name","serving_size":1,"serving_unit":"serving","total_servings":$servings,"created_at":"2026-03-13T18:20:00.000Z","foods":$foods}"""
 
-    private fun recipes(vararg them: String): List<Recipe> {
+    private fun read(vararg them: String): Recipes {
         answer = { 200 to them.toList().toString() }
         return sparky().recipes()
     }
+
+    private fun recipes(vararg them: String) = read(*them).whole
 
     /** 49.8 g of carbs and 49.8 g: 99.6 g in all. */
     private val soup = listOf(food("Potatoes", 249.0, 20.0), food("Leeks", 498.0, 10.0))
@@ -364,8 +366,8 @@ class SparkyFitnessTest {
         for (count in listOf(2.0, 1.01, 0.0, -1.0)) assertNull("$count", made.of(count))
     }
 
-    /** Any but the whole one is left out: a share of it would be of the wrong whole. */
-    private fun notOffered(bad: String) = assertEquals(listOf("Whole"), recipes(bad, recipe("Whole", soup)).map { it.name })
+    /** Any but the whole one is left out, but for its name: a share of it would be of the wrong whole. */
+    private fun notOffered(bad: String) = read(bad, recipe("Whole", soup)).let { assertEquals(listOf("Whole") to listOf("Bad"), it.whole.map(Recipe::name) to it.incomplete) }
 
     @Test fun `a recipe with a figure missing is not offered`() =
         notOffered(recipe("Bad", listOf(soup[0], soup[1].replace(""""carbs":10.0""", """"carbs":null"""))))

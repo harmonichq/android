@@ -13,12 +13,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.meals.FoodOf
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
+import com.harmonichq.meals.Much
 import com.harmonichq.meals.Said
+import com.harmonichq.meals.Swap
 import com.harmonichq.ui.meals.ClaudeAccount
 import com.harmonichq.ui.meals.FakeClaude
 import com.harmonichq.ui.meals.FakeMeals
@@ -55,8 +58,8 @@ class MealPictureTests {
 
     // As the page draws them, from Now at 12:24: each has the name of its drawing in mockups/now.
     @Test fun mp1() = page("mp1-open") {}
-    @Test fun mp2() = page("mp2-type") { type(PLUS) }
-    @Test fun mp3() = page("mp3-result") { add(PLUS) }
+    @Test fun mp2() = page("mp2-type") { type(SWAP) }
+    @Test fun mp3() = page("mp3-result") { swap() }
     @Test fun mp4() = page("mp4-share") { tap("Roasted sweet potatoes"); tap("1/4") }
     @Test fun mp4Again() = page("mp4-again") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add"); pick("1/4 of the recipe") }
     @Test fun shared() = page("shared") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
@@ -69,35 +72,46 @@ class MealPictureTests {
     @Test fun mp7() = page("mp7-notfound") { notFound() }
     @Test fun mp8() = page("mp8-fix") { notFound(); pick("Not found") }
     @Test fun mp9() = page("mp9-waiting") { meals.hold = CompletableDeferred(); add(PLUS) }
-    @Test fun mp10() = page("mp10-food") { add(PLUS); pick("Brown rice") }
-    @Test fun mp11() = page("mp11-name") { add(PLUS); pick(", grilled zucchini") }
+    @Test fun mp10() = page("mp10-food") { swap(); pick("0.5 cup") }
+    @Test fun mp11() = page("mp11-name") { swap(); pick(", grilled zucchini") }
     @Test fun mp12() = page("mp12-servings") { tap("5 more"); tap("Lentil soup"); tap("1") }
     @Test fun mp13() = page("mp13-long") { claude!!.parts = { listOf(Said.Food("")) }; meals.meal = FakeMeals.TACOS; add("Tacos, beans, rice, chips and guac, and a beer") }
-    @Test fun mp14() = page("mp14-saved") { add(PLUS); tap("Save") }
-    @Test fun mp15() = page("mp15-unfinished") { add(PLUS); close(); tap("Meal") }
-    @Test fun mp16() = page("mp16-unused") { add(PLUS); tap("Save"); tap("Done"); tap("Meal") }
+    @Test fun mp14() = page("mp14-saved") { swap(); tap("Save") }
+    @Test fun mp15() = page("mp15-unfinished") { swap(); close(); tap("Meal") }
+    @Test fun mp16() = page("mp16-unused") { swap(); tap("Save"); tap("Done"); tap("Meal") }
     @Test fun mp17() = page("mp17-cooked") { tap("5 more") }
-    @Test fun mp18() = page("mp18-more") { add(PLUS); tap(MORE) }
+    @Test fun mp18() = page("mp18-more") { swap(); tap(MORE) }
     @Test fun mp19() = page("mp19-scanned") { scan(Scan.Code(FakeMeals.BREAD_CODE)) }
     @Test fun mp20() = page("mp20-other") { tap("Roasted sweet potatoes"); tap("Other"); rule.onNodeWithContentDescription("Other").performTextInput("1/6") }
-    @Test fun mp21() = page("mp21-frombolus", "Bolus") { add(PLUS) }
+    @Test fun mp21() = page("mp21-frombolus", "Bolus") { swap() }
     @Test fun sentences() = page("sentences") { add(PLUS); claude!!.parts = { listOf(Said.Food("")) }; meals.meal = FakeMeals.COOKIE; add("a cookie") }
 
     private fun page(name: String, panel: String? = null, steps: () -> Unit) = picture(name, panel) {
         val today = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
         meals.past = FakeMeals.lunches(today)
         meals.recipes = FakeMeals.cooked(today, now.state.zone)
-        meals.estimates["150g grilled zucchini"] = FakeMeals.ZUCCHINI
+        for (words in listOf("150g grilled zucchini", "grilled zucchini 150g")) meals.estimates[words] = FakeMeals.ZUCCHINI
         meals.meal = Meal("Sandwich", listOf(food("Turkey breast", "4 oz", 118, 2, 24, 1), food("Cheddar", "1 oz", 115, 1, 7, 9), food("Mayonnaise", "12 g", 82, 0, 0, 9)))
-        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first()), otherAmount = false), Said.Food("150g grilled zucchini")) }
+        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first())), Said.Food("150g grilled zucchini")) }
         tap("Meal")
         steps()
     }
 
     private fun food(name: String, portion: String, calories: Int, carbs: Int, protein: Int, fat: Int) = Ingredient(name, portion, 100.0, Macros(calories, carbs, protein, fat))
 
+    /** His own sentence: tomatoes left out, and zucchini for the sweet potatoes. */
+    private fun swap() {
+        claude!!.parts = { past ->
+            // The page draws the rice first.
+            val lunch = past.first().let { it.copy(meal = it.meal.copy(ingredients = it.meal.ingredients.sortedBy { food -> food.name != "Brown rice" })) }
+            val foods = lunch.meal.ingredients.mapIndexed { i, food -> food.name to FoodOf(lunch, i) }.toMap()
+            listOf(Said.Eaten(SWAP, listOf(lunch), leftOut = setOf(foods.getValue("Cherry tomatoes")), swaps = listOf(Swap(foods.getValue("Sweet potatoes"), Said.Food("grilled zucchini 150g")))))
+        }
+        add(SWAP)
+    }
+
     private fun notFound() {
-        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first()), otherAmount = false), Said.NotFound("banana bread from Sunday")) }
+        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first())), Said.NotFound("banana bread from Sunday")) }
         add("Same lunch as yesterday, plus a slice of the banana bread from Sunday")
     }
 
@@ -143,8 +157,8 @@ class MealPictureTests {
     @Test fun sameadded() = picture("sameadded", null) { evening(); add(SAME) }
     @Test fun noclaude() = picture("noclaude", null) { evening(); claude!!.failure = MealFailure.CantReachClaude; add(SAME) }
     @Test fun claudepanel() = picture("claudepanel", null) { evening(); claude!!.failure = MealFailure.CantReachClaude; add(SAME); pick("Can't reach Claude") }
-    @Test fun half() = picture("half", null) { evening(otherAmount = true); add("half of yesterday's lunch"); pick("White rice, cooked") }
-    @Test fun halfRows() = picture("halfRows", null) { evening(otherAmount = true); add("half of yesterday's lunch") }
+    @Test fun half() = picture("half", null) { evening(CUP); add("half of yesterday's lunch"); pick("White rice, cooked") }
+    @Test fun halfRows() = picture("halfRows", null) { evening(CUP); add("half of yesterday's lunch") }
     @Test fun pastNotFound() = picture("pastNotFound", null) { evening(); claude!!.parts = { listOf(Said.NotFound("same as brunch last week")) }; add("same as brunch last week") }
     @Test fun many() = picture("many") { tap("Meal"); meals.meal = FakeMeals.DINNER; add("dinner") }
     @Test fun saving() = picture("saving") { addLatte(); meals.hold = CompletableDeferred(); tap("Save, use 13 g") }
@@ -298,9 +312,9 @@ class MealPictureTests {
     }
 
     /** Meal at dinner time, with Claude, which finds yesterday's lunch in what he types. */
-    private fun evening(otherAmount: Boolean = false) {
+    private fun evening(much: Much? = null) {
         claude!!.mealtime = Mealtime.Dinner
-        claude!!.parts = { past -> listOf(Said.Eaten("lunch yesterday", listOf(past.first { it.type == "lunch" }), otherAmount)) }
+        claude!!.parts = { past -> listOf(Said.Eaten("lunch yesterday", listOf(past.first { it.type == "lunch" }), much)) }
         meal()
     }
 
@@ -321,9 +335,12 @@ class MealPictureTests {
     private companion object {
         const val BOX = "Type what you’re eating"
         const val MORE = "Type anything else"
+        const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
         const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
-        /** What docs/design/meal.md has Meal ask and say in a sentence. */
-        val ASKED = Regex("How much of the whole recipe\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|([^.]+\\. )?The amount changes the rest\\.")
+        /** What docs/design/meal.md has Meal ask and say in a sentence, and his own words on it. */
+        val ASKED = Regex("How much of the whole recipe\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|([^.]+\\. )?The amount changes the rest\\.|“?" + Regex.escape(SWAP) + "”?")
+        /** Of several foods nobody can tell which it is of. */
+        val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"
         val WITH_CLAUDE = setOf("same", "looking", "sameadded", "noclaude", "claudepanel", "half", "halfRows", "pastNotFound")
     }

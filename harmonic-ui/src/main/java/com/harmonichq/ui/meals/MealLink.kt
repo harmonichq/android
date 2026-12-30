@@ -7,7 +7,7 @@ import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
-import com.harmonichq.meals.Recipe
+import com.harmonichq.meals.Recipes
 
 /**
  * His SparkyFitness server as Harmonic's screens see it: whether it is set up, and what it does with a meal.
@@ -36,7 +36,7 @@ interface MealLink {
     suspend fun foods(words: String): List<Meal>
 
     /** His own recipes there, or a [MealException]. It asks no model. */
-    suspend fun recipes(): List<Recipe>
+    suspend fun recipes(): Recipes
 
     /** The product with the barcode [digits], or a [MealException]. It asks no model and keeps nothing there. */
     suspend fun product(digits: String): Product
@@ -56,7 +56,7 @@ interface MealLink {
         override suspend fun estimate(words: String): Meal = throw MealException(MealFailure.CantReach)
         override suspend fun past(nowMs: Long, kept: List<PastMeal>): Past = throw MealException(MealFailure.CantReach)
         override suspend fun foods(words: String): List<Meal> = throw MealException(MealFailure.CantReach)
-        override suspend fun recipes(): List<Recipe> = throw MealException(MealFailure.CantReach)
+        override suspend fun recipes(): Recipes = throw MealException(MealFailure.CantReach)
         override suspend fun product(digits: String): Product = throw MealException(MealFailure.CantReach)
         override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = throw MealException(MealFailure.CantReach)
         override suspend fun saved(meal: Meal, atMs: Long): Boolean = throw MealException(MealFailure.CantReach)
