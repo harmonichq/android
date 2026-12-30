@@ -111,6 +111,7 @@ class HistoryFileTest {
     }
 
     @Test fun aFileWithADamagedPageIsSetAside() { bad.damagedPage(); assertSetAsideAndStartedAgain() }
+    @Test fun aFileFoundDamagedByTheUpdateIsSetAside() { bad.damagedBeforeTheUpdate(); assertSetAsideAndStartedAgain() }
 
     private fun failToStore(seqId: Long) {
         bad.diskFull(db, true)
