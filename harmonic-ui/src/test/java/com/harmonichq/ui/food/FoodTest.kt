@@ -385,6 +385,28 @@ class FoodTest {
         assertEquals(emptyList<YearMonth>(), day.months)
     }
 
+    /** He opened it twice: the first answer comes last, and is from before he ate more. */
+    @Test
+    fun theCalendarKeepsTheAnswerAskedForLast() {
+        meals.days[today] = FakeFood.PAST
+        val first = CompletableDeferred<Unit>()
+        meals.holdCalendar = first
+        open()
+        val title = rule.onNodeWithText(DayText.date(today))
+        title.performClick()
+        rule.waitForIdle()
+        title.performClick()
+        rule.waitForIdle()
+        meals.holdCalendar = null
+        meals.days[today] = FakeFood.OVER
+        title.performClick()
+        rule.waitForIdle()
+        rule.runOnIdle { first.complete(Unit) }
+        rule.waitForIdle()
+        assertEquals(2, meals.calendars.size)
+        assertEquals("Over", rule.onNodeWithContentDescription(DayText.date(today)).fetchSemanticsNode().config.getOrNull(SemanticsProperties.StateDescription))
+    }
+
     @Test
     fun aCalendarThatCannotBeReadStillOpensItsDays() {
         meals.calendarFailure = MealFailure.CantReach

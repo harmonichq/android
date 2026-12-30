@@ -28,7 +28,7 @@ internal class FoodDays(private val link: MealLink, private val scope: Coroutine
         private set
     /** The calories of the calendar's days, as last read. */
     private val calendar = mutableStateMapOf<LocalDate, DayFood>()
-    private val ranges = mutableListOf<Job>()
+    private val ranges = mutableMapOf<LocalDate, Job>()
 
     /** The top card shows its figures and dials. Closed at first, and then as he left it. */
     var opened by mutableStateOf(false)
@@ -65,9 +65,10 @@ internal class FoodDays(private val link: MealLink, private val scope: Coroutine
         }
     }
 
-    /** Asks for the calendar's days [from] to [to]. Without an answer they stay as they are, and open all the same. */
+    /** Asks for the calendar's days [from] to [to], instead of a read of them under way. Without an answer they stay as they are, and open all the same. */
     fun readCalendar(from: LocalDate, to: LocalDate) {
-        ranges += scope.launch {
+        ranges[to]?.cancel()
+        ranges[to] = scope.launch {
             try {
                 calendar += link.days(from, to)
             } catch (e: MealException) {
@@ -84,7 +85,7 @@ internal class FoodDays(private val link: MealLink, private val scope: Coroutine
         gone = !connected && (this.connected || gone)
         this.connected = connected
         if (!gone) return
-        (reads.values + ranges).forEach { it.cancel() }
+        (reads.values + ranges.values).forEach { it.cancel() }
         reads.clear()
         ranges.clear()
         days.clear()

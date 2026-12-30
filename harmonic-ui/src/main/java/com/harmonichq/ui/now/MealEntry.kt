@@ -177,6 +177,8 @@ internal class MealEntry(
         var leftOut by mutableStateOf<Map<Int, List<String>>>(emptyMap())
         /** When he added the first food. */
         var startedMs = 0L
+        /** The rows Eat again gave it: with nothing changed since, it does not take the place of a meal that waits. */
+        var again: List<Row>? = null
 
         /** The answers for this meal, by the words they are for: the estimates, and what Claude [sorted]. Those asked for and not yet answered, and those paid for. */
         val asked = mutableSetOf<String>()
@@ -432,9 +434,14 @@ internal class MealEntry(
         attempt = attempt?.copy(left = true)
         meals++
         if (attempt != null) return
-        if (rows.isNotEmpty()) return setAside()
-        emptied()
-        draft.picked = null
+        when {
+            rows.isEmpty() -> {
+                emptied()
+                draft.picked = null
+            }
+            left != null && rows == draft.again -> draft = Draft()
+            else -> setAside()
+        }
     }
 
     /** He left the meal at hand: it waits, and he may start another. */
@@ -746,11 +753,16 @@ internal class MealEntry(
     /** [spoken] is worked out: the mealtime his words named, or the clock's, stays its own from now on. */
     fun settleMealtime(spoken: Draft): Mealtime = mealtimeOf(spoken, forLow = false).also { spoken.picked = it }
 
-    /** [more] are in the meal: at its end, or in place of all that the sentence he is [editing] gave. A typed meal ends the one he left before. */
-    private fun put(more: List<Row>) {
+    /**
+     * [more] are in the meal: at its end, or in place of all that the sentence he is [editing] gave. The first ones of a typed meal end the typed one he left
+     * before, unless they come [again] from Food, where he does not see that it waits.
+     */
+    private fun put(more: List<Row>, again: Boolean = false) {
         emptied()
-        if (!draft.spoken) waits.find { !it.spoken }?.let(::forget)
-        if (rows.isEmpty()) draft.startedMs = nowMs()
+        if (rows.isEmpty()) {
+            if (!again && !draft.spoken) waits.find { !it.spoken }?.let(::forget)
+            draft.startedMs = nowMs()
+        }
         val old = editing
         draft.rows = if (old == null) rows + more else rows.takeWhile { it.sentence != old } + more + rows.dropWhile { it.sentence != old }.filter { it.sentence != old }
     }
@@ -890,8 +902,12 @@ internal class MealEntry(
         }
     }
 
-    /** [meal] that he had on [day], picked on Food: its foods are rows as from the list. */
-    fun addAgain(meal: Meal, day: LocalDate) = add(Offered.Eaten(meal.name, "", listOf(meal to From.Eaten(day(day, local(openedMs).toLocalDate())))))
+    /** [meal] that he had on [day], picked on Food: its foods are rows as from the list. One whose save was tried is seen through first. */
+    fun addAgain(meal: Meal, day: LocalDate) {
+        if (attempt != null) return
+        put(eaten(meal, From.Eaten(day(day, local(openedMs).toLocalDate()))), again = true)
+        draft.again = rows
+    }
 
     /** The line under Cooked this week that opens the rest. */
     fun showCooked() {

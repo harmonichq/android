@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.DayFood
@@ -198,6 +199,41 @@ class FoodChangeTest {
         tap("Eat again")
         tap("Save")
         assertEquals(2, meals.saved.size)
+    }
+
+    /** From Food he does not see that a meal waits, so it still does after he closes Eat again, or adds to it and saves it. */
+    @Test
+    fun eatAgainKeepsAMealThatWaits() {
+        lunch()
+        fun back() {
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            stand()
+        }
+        fun waits(name: String) {
+            rule.onNode(hasText("Meal") and hasClickAction()).performClick()
+            stand()
+            rule.onNodeWithText("Not finished").assertExists()
+            rule.onNodeWithText(name).assertExists()
+        }
+        rule.onNode(hasText("Meal") and hasClickAction()).performClick()
+        stand()
+        rule.onNode(hasSetTextAction()).performTextInput("Toast")
+        stand()
+        tap("Add")
+        back()
+        waits("Toast")
+        back()
+        tap("Turkey sandwich")
+        tap("Eat again")
+        back()
+        waits("Toast")
+        back()
+        tap("Turkey sandwich")
+        tap("Eat again")
+        rule.onNodeWithText("Cheddar").assertExists()
+        tap("Save")
+        back()
+        waits("Toast")
     }
 
     /** SparkyFitness lacks a figure of one of its foods, so Meal could not add it up. */

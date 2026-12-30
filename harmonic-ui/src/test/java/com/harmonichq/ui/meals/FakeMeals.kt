@@ -26,6 +26,8 @@ import com.harmonichq.meals.Recipe
 import com.harmonichq.meals.Recipes
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalTime
@@ -108,10 +110,15 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     /** The days the calendar asked for, and why it gets no answer. Its days are those of [days], without their meals. */
     val calendars = mutableListOf<Pair<LocalDate, LocalDate>>()
     var calendarFailure: MealFailure? = null
+    var holdCalendar: CompletableDeferred<Unit>? = null
     override suspend fun days(from: LocalDate, to: LocalDate): Map<LocalDate, DayFood> {
         calendars += from to to
         calendarFailure?.let { throw MealException(it) }
-        return days.filterKeys { it in from..to }.mapValues { it.value.copy(meals = emptyList()) }
+        val answer = days.filterKeys { it in from..to }.mapValues { it.value.copy(meals = emptyList()) }
+        holdCalendar?.let { withContext(Job()) { it.await() } }
+        // The real one hands nothing to a call that was canceled.
+        currentCoroutineContext().ensureActive()
+        return answer
     }
     override suspend fun correct(food: DiaryFood) = change(food)
     /** [row] of [day] to [mealtime], null for its own, on the day [to]. */
