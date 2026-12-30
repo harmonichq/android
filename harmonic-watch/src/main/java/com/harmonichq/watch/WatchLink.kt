@@ -141,10 +141,12 @@ class WatchLink(
             }
             "posted" -> advice?.posted(m["run"] as? String ?: return)
             in SOUND -> spoken(m, m["meal"] as? String ?: return)
+            "askMic" -> meals?.askForMicrophone()
             "mealSave" -> {
                 val meal = m["meal"] as? String ?: return
                 if (meals == null || clockMs() / 1000 - sentAt > SAVE_LATE_AFTER_S) return
-                val saved = meals.save(meal)
+                // It comes before every tap. For a meal the watch logged, Log carbs is then told so again.
+                val saved = if (logging.withLock { meal == logged }) WatchSaved(WatchSaved.Outcome.SAVED) else meals.save(meal)
                 Timber.i("WatchLink: $id ${saved.outcome.wire}")
                 send(linkedMapOf<String, Any>("v" to VERSION, "type" to "mealSaved", "id" to id, "meal" to meal, "outcome" to saved.outcome.wire).apply { saved.why?.let { put("why", it) } })
             }
@@ -162,7 +164,6 @@ class WatchLink(
     /** A piece of what he says as the meal [id], its end, or that he dropped it. */
     private suspend fun spoken(m: Map<*, *>, id: String) {
         if (meals == null || sound == null) return
-        if (meals.speak == WatchSpeak.MIC) meals.askForMicrophone()
         when (m["type"]) {
             "sound" -> sound.piece(id, int(m["n"]) ?: return, (m["sound"] as? List<*> ?: return).map { number(it)?.toByte() ?: return }.toByteArray())
             "soundDrop" -> sound.drop(id)

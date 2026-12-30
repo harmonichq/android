@@ -93,7 +93,7 @@ He says what he is about to eat into the watch, and Meal works it out as a sente
 4. **Bolus or Log carbs on the watch** saves it first, if its foods, name and mealtime are still as they were sent. A try again asks SparkyFitness first whether it has it. A meal he has open on the phone becomes Not finished. The mealtime is the one his words named, or else the clock's when it was worked out.
 5. **Its carbs are used once.** Deliver and Log carbs on the watch, and Deliver, Log and Try again on the phone, take them from the same place. Whoever is second gets nothing: the watch says so, and the phone's panel closes. A bolus not sent or carbs not logged gives them back. Logged on the watch, they are one entry in the carb log. The diary has them as the meal.
 
-**What it needs:** Android 13, SparkyFitness set up, the microphone allowed, and Harmonic opened once since it last started. Android's prompt for the microphone comes once, when Harmonic is opened with SparkyFitness set up, and once more after he used the watch's microphone with the phone's off. `ListeningService` then keeps the leave to listen while the screens are closed, under the pump service's notification. If Android refuses it, only this stops working.
+**What it needs:** Android 13, SparkyFitness set up, the microphone allowed, and Harmonic opened once since it last started. Android's prompt for the microphone comes once, when Harmonic is opened with SparkyFitness set up, and once more after he tapped the watch's microphone while the phone's was off (`askMic`). `ListeningService` then keeps the leave to listen while the screens are closed, under the pump service's notification. If Android refuses it, only this stops working.
 
 ## Candy and what he logs (#427)
 

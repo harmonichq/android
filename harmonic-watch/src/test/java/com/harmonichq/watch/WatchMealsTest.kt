@@ -159,11 +159,12 @@ class WatchMealsTest {
     }
 
     @Test fun `a tap on a microphone that is off lets the phone ask for it once more`() {
-        handle("soundDrop", "x1", "meal" to "m1")
-        assertEquals(0, meals.askedForMicrophone)
         meals.speak = WatchSpeak.MIC
-        handle("soundDrop", "x2", "meal" to "m2")
+        handle("refresh", "r1")
+        assertEquals(0, meals.askedForMicrophone)
+        handle("askMic", "a1")
         assertEquals(1, meals.askedForMicrophone)
+        assertTrue("it has no answer", types().isEmpty())
     }
 
     // Saving it
@@ -234,6 +235,11 @@ class WatchMealsTest {
         assertEquals(result("c2", "logged"), last("result"))
         assertEquals(listOf(68), advice.logged.map { it.grams })
         assertEquals(listOf(false), advice.diary)
+        // The watch has the meal saved before each tap, and by now its carbs are used: by this very log.
+        meals.saves = WatchSaved(WatchSaved.Outcome.CHANGED)
+        save("v2")
+        assertEquals("saved", last("mealSaved")["outcome"])
+        assertEquals(0, meals.saved)
         handle("carbs", "c3", "grams" to 20)
         assertEquals("his own have", listOf(false, true), advice.diary)
     }
