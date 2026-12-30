@@ -118,7 +118,7 @@ internal class StoreFile private constructor(private val db: SQLiteDatabase, pri
 
     companion object {
         /** The engine's version of the tables, which the previous build checks for. They do not change. */
-        private const val VERSION = 393
+        const val VERSION = 393
 
         /**
          * Opens the history in [file], or makes an empty one. It leaves no table of Android's in it, and a

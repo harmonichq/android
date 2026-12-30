@@ -6,7 +6,9 @@ import com.harmonichq.ui.components.Tab
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.harmonichq.glucose.Glucose
+import com.harmonichq.data.store.CarbLog
 import com.harmonichq.data.store.LiveStore
+import com.harmonichq.data.store.StoreFile
 import com.harmonichq.data.store.StoreWriter
 import com.harmonichq.history.HistoryFile
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -46,6 +48,12 @@ object HarmonicData {
     /** The engine's store: Harmonic's `harmonic.sqlite`, in the app's private files. */
     fun storeFile(context: Context): File =
         File(context.applicationContext.filesDir, "harmonic/harmonic.sqlite").also { it.parentFile?.mkdirs() }
+
+    /** The version of the store's tables, SQLite's `user_version`. A backup of a later one is not restored (#452). */
+    const val STORE_VERSION = StoreFile.VERSION
+
+    /** Whether a backup may read the store with Android's SQLite (#452): there is none yet, or Python has handed it over. Once true it stays so. */
+    fun storeCanBeCopied(context: Context) = !storeFile(context).exists() || LiveStore.isAndroids(context)
 
     /**
      * The pump's time zone, the engine's `TIMEZONE_NAME`: every stored time is a wall-clock
@@ -189,6 +197,12 @@ object HarmonicData {
             if (new > 0) wroteCarbs()
         }
     }
+
+    /**
+     * Counts the watch's carbs [requests] as logged in [store], a backup's about to be restored (#452), without logging them: the phone still
+     * has every request, and would log again what he has entered, corrected or taken out since that backup. Throws for a store this version cannot write.
+     */
+    fun passWatchCarbs(store: File, requests: Collection<String>) = StoreFile.open(store).use { CarbLog(it).pass(requests) }
 
     /** The request ids of the watch's carbs that [logWatchCarbs] has logged, whatever became of them since. Throws when the store cannot be read. */
     fun watchCarbsTaken(context: Context): Set<String> {

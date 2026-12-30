@@ -132,7 +132,7 @@ It is `files/harmonic-meals/runs.jsonl`, one JSON line for each event (`MealReco
 | `fed` | a bolus or a log with its carbs, unless it is known that nothing was sent or logged | `to` (`bolus` or `carbs`), `request`, `entry`, `carbs`, `sent` and `typed` |
 
 - **A food** has its name, amount, unit and figures, and `from`: `estimate`, `barcode`, `saved food`, `past meal`, `recipe`, or `own` once he gave the figures himself. `barcode`, `recipe` (its name) and `pastMeal` (that meal's id in his diary) stay when he changes a figure. An estimate of several ingredients has them in `parts`. `estimate` is what the model said, and is there only when the figures are others now.
-- **From a meal to its insulin:** `request` is the id in the log of requests (`harmonic-bolus/requests.log`), which has the pump's own bolus id. Carbs logged on the phone have `entry`, their row in `carb_entries`. Those logged on the watch have their `request` in the log of requests.
+- **From a meal to its insulin:** `request` is the id in the log of requests (`harmonic-bolus/requests.log`), which has the pump's own bolus id. Carbs logged on the phone have `entry`, their row in `carb_entries`. After a [restore](adr/adr-452-drive-backup.md) that row can be a later entry, so check its `created_at` against the line's `t`. Those logged on the watch have their `request` in the log of requests.
 - **`carbs` and `sent`:** the meal's own carbs, and all the carbs of the bolus or the log. They differ when two meals went together, or when he typed another number over the meal's.
 - **`typed`** is true when Carbs never held the meal's and he typed exactly its grams.
 

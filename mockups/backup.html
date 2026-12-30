@@ -1,0 +1,55 @@
+<!doctype html><meta charset="utf-8"><title>Backup, #452</title>
+<!-- Backup in Settings (issue #452), to tap through. Every value is made up. ?shot=<state> draws one phone alone. -->
+<style>
+@font-face{font-family:Inter;font-weight:400;src:url(../harmonic-ui/src/main/res/font/inter_regular.ttf)}
+@font-face{font-family:Inter;font-weight:500;src:url(../harmonic-ui/src/main/res/font/inter_medium.ttf)}
+@font-face{font-family:Inter;font-weight:600;src:url(../harmonic-ui/src/main/res/font/inter_semibold.ttf)}
+@font-face{font-family:Inter;font-weight:700;src:url(../harmonic-ui/src/main/res/font/inter_bold.ttf)}
+*{box-sizing:border-box;margin:0}body{background:#050505;font-family:Inter;color:#F2EDE2;display:flex;justify-content:center;gap:48px;padding:20px 0}
+figure{width:360px}figcaption{color:#A49C90;font-size:14px;line-height:19px;height:46px}
+.ph{position:relative;width:360px;height:780px;background:#0F0D0B;overflow:hidden}
+.bar{height:56px;display:flex;align-items:center;padding-left:4px;gap:4px;font-size:22px;font-weight:600}.bar b{width:48px;height:48px;display:grid;place-items:center;cursor:pointer}
+.m{padding:4px 20px 20px;display:flex;flex-direction:column;gap:12px}
+.c{background:#221E1B;border-radius:16px}.r{min-height:60px;margin:0 14px 0 16px;display:flex;align-items:center;font-size:17px;gap:8px}.r+.r{border-top:1px solid #3F3833}.r span{flex:1}.r i{font-style:normal;font-size:15px;color:#A49C90}.r.t{cursor:pointer}.r i.a,.am{color:#D7A75C}.am{font-size:15px;font-weight:500}
+.w{width:52px;height:32px;border-radius:16px;background:#7AA8E6;position:relative}.w:after{content:"";position:absolute;right:4px;top:4px;width:24px;height:24px;border-radius:12px;background:#0D1522}.w.o{background:#2B2622;border:2px solid #3F3833}.w.o:after{right:auto;left:6px;top:6px;width:16px;height:16px;background:#A49C90}
+.b{height:56px;border-radius:16px;display:grid;place-items:center;font-size:17px;font-weight:600;background:#2B2622;cursor:pointer}.b.p{background:#7AA8E6;color:#0D1522}.b.off{color:#A49C90}
+.s{font-size:15px;line-height:21px;color:#CFC8BD}.h{font-size:17px;font-weight:600;margin:8px 0 -2px}.r i.go{color:#7AA8E6;font-weight:600}
+.wk{height:560px;display:grid;place-content:center;justify-items:center;gap:16px;font-size:17px}.wk:before{content:"";width:32px;height:32px;border-radius:50%;border:3px solid #3F3833;border-top-color:#7AA8E6}
+.dim{position:absolute;inset:0;background:#000a;display:grid;place-items:center}.d{width:312px;background:#2B2622;border-radius:28px;padding:24px 24px 12px}.d h2{font-size:22px;line-height:28px;font-weight:600}.d p{margin-top:12px}.d div{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}.d a{height:48px;padding:0 12px;display:grid;place-items:center;color:#7AA8E6;font-size:15px;font-weight:600;cursor:pointer}
+.pick{background:#e9eef6;color:#1b1b1f;height:100%;padding:20px;font-size:16px;line-height:24px}.pick u{display:block;margin-top:24px;background:#0b57d0;color:#fff;text-decoration:none;text-align:center;border-radius:28px;padding:14px;cursor:pointer}
+</style><body><script>
+const nx='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#A49C90" stroke-width="2"><path d="M9 6l6 6-6 6"/></svg>'
+const back=to=>`<b onclick="go(this,'${to}')"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#F2EDE2" stroke-width="2"><path d="M20 12H4M11 5l-7 7 7 7"/></svg></b>`
+const row=(n,v,to,a)=>`<div class="r ${to?'t':''}" ${to?`onclick="go(this,'${to}')"`:''}><span>${n}</span>${v?`<i class="${a||''}">${v}</i>`:''}${to?nx:''}</div>`
+const sw=(n,on,to)=>`<div class="r t" onclick="go(this,'${to}')"><span>${n}</span><div class="w ${on?'':'o'}"></div></div>`
+const card=(...x)=>`<div class="c">${x.join('')}</div>`
+const btn=(t,to,k='')=>`<div class="b ${k}" ${to?`onclick="go(this,'${to}')"`:''}>${t}</div>`
+const page=(t,b,...x)=>`<div class="bar">${back(b)}${t}</div><div class="m">${x.join('')}</div>`
+const L=[['Today, 2:05 AM','12.4 MB'],['Dec 29, 2:05 AM','12.4 MB'],['Dec 28, 2:06 AM','12.3 MB'],['Dec 27, 2:05 AM','12.3 MB'],['Dec 26, 2:05 AM','12.2 MB'],['Dec 25, 2:07 AM','12.2 MB'],['Dec 24, 2:05 AM','12.1 MB']]
+const list=(l,to)=>card(...l.map(x=>row(x[0],x[1],to)))
+const settings=(v,to,a)=>page('Settings','set',card(row('Devices','','set')),card(row('Dexcom Share','3 min ago','set'),row('SparkyFitness','Connected','set'),row('Suggestions','Boluses','set')),card(row('Backup',v,to,a),row('Glossary','','set'),row('Send a problem report','','set')))
+const words='<div class="s">Every day, Harmonic saves your history and settings to a folder in your Google Drive and keeps the last 7 copies. To restore one, choose the folder that holds your copies.</div><div class="s">Passwords, keys and the pump’s pairing are left out, so on a new phone you pair and sign in again. The copies are not encrypted: anyone who can open the folder can read them.</div>'
+const dialog=(under,no,yes)=>`${under}<div class="dim"><div class="d"><h2>Restore this backup?</h2><p class="s">The history and settings on this phone go back to Dec&nbsp;29, 2:05&nbsp;AM. A copy of what is here now is saved to the folder first, and carbs you entered since then are only in that copy.</p><p class="s">Harmonic then restarts and gets newer records from the pump. No bolus is suggested until it has them.</p><div><a onclick="go(this,'${no}')">Cancel</a><a onclick="go(this,'${yes}')">Restore</a></div></div></div>`
+const picker=to=>`<div class="pick"><b>Android’s own folder picker</b><br>Drive › My Drive › Harmonic<u onclick="go(this,'${to}')">Use this folder</u></div>`
+const top3=(o,k,last)=>card(sw('Every day',!o.off,o.off?k:k+'off'),row('Folder','Harmonic',k=='a'?'pick':'bpick'),row('Last backup',o.last||'Today, 2:05 AM'))
+const rows=l=>card(...l.map(x=>`<div class="r t" onclick="go(this,'aask')"><span>${x[0]}</span><i class="go">Restore</i></div>`))
+const A=(o={})=>page('Backup',o.from||'set2',o.am?`<div class="am">${o.am}</div>`:o.say?`<div class="s">${o.say}</div>`:'',top3(o,'a'),btn(o.busy||'Back up now',o.busy?null:'abusy',o.busy?'off':''),o.nolist?'':'<div class="h">Backups</div>'+rows(L))
+const B=(o={})=>page('Backup','bset2',top3(o,'b'),btn(o.busy||'Back up now',o.busy?null:'bbusy',o.busy?'off':''),card(row('Restore a backup','','blist')))
+const work=t=>`<div class="bar" style="padding-left:20px">Backup</div><div class="wk">${t}</div>`
+const S={
+ set:()=>settings('Off','new'),set2:()=>settings('2:05 AM','a'),setbad:()=>settings('Last Dec 27','abad','a'),
+ new:()=>page('Backup','set',words,btn('Choose folder','pick','p')),pick:()=>picker('a'),
+ a:()=>A(),aoff:()=>A({off:1}),abusy:()=>A({busy:'Backing up'}),anone:()=>A({nolist:1,busy:'Backing up',last:'None yet'}),
+ abad:()=>A({am:'Couldn’t reach the folder',last:'Dec 27, 2:05 AM',nolist:1,from:'setbad'}),
+ aask:()=>dialog(A(),'a','arest'),arest:()=>work('Restoring'),
+ adone:()=>A({say:'Restored Dec 29, 2:05 AM.'}),
+ arbad:()=>A({am:'Couldn’t restore. Nothing on this phone changed.'}),
+ bset:()=>settings('Off','bnew'),bset2:()=>settings('2:05 AM','b'),bnew:()=>page('Backup','bset',words,btn('Choose folder','bpick','p')),bpick:()=>picker('b'),
+ b:()=>B(),boff:()=>B({off:1}),bbusy:()=>B({busy:'Backing up'}),
+ blist:()=>page('Restore','b',list(L,'bask')),bask:()=>dialog(page('Restore','b',list(L,'bask')),'blist','brest'),brest:()=>work('Restoring'),bdone:()=>B(),
+}
+function go(e,s){const p=e.closest('.ph');p.innerHTML=S[s]();if(/busy|rest$/.test(s))setTimeout(()=>p.innerHTML=S[s[0]+(/rest/.test(s)?'done':'')](),1500)}
+const q=new URLSearchParams(location.search),shot=q.get('shot')
+if(shot){document.body.style.padding=0;document.body.style.gap='16px';document.body.innerHTML+=shot.split(',').map(s=>`<div class="ph">${S[s]()}</div>`).join('')}
+else document.body.innerHTML+=(q.get('only')==='a'?[['Not set up yet: tap Backup','set'],['In use: tap Backup','set2']]:[['A. The backups are on the page, and a tap on one restores it','set'],['B. Restoring is a page of its own','bset']]).map(([c,s])=>`<figure><figcaption>${c}</figcaption><div class="ph">${S[s]()}</div></figure>`).join('')
+</script>

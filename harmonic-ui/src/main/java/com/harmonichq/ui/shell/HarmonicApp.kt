@@ -13,6 +13,8 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
@@ -94,6 +96,7 @@ import com.harmonichq.ui.now.KeepNowCurrent
 import com.harmonichq.ui.now.ForecastPage
 import com.harmonichq.ui.now.NowLink
 import com.harmonichq.ui.now.NowPage
+import com.harmonichq.ui.now.NowState
 import com.harmonichq.ui.now.NowPanelHost
 import com.harmonichq.ui.now.NowPanels
 import com.harmonichq.ui.overview.OverviewLink
@@ -102,6 +105,8 @@ import com.harmonichq.ui.pump.BeforeYouPairPage
 import com.harmonichq.ui.pump.PairPumpPage
 import com.harmonichq.ui.pump.Pairing
 import com.harmonichq.ui.pump.PumpLink
+import com.harmonichq.ui.settings.BackupLink
+import com.harmonichq.ui.settings.BackupPage
 import com.harmonichq.ui.settings.GlossaryPage
 import com.harmonichq.ui.settings.SettingsPage
 import com.harmonichq.ui.settings.PreBolusTargetLink
@@ -115,6 +120,7 @@ import com.harmonichq.ui.meals.ClaudePage
 import com.harmonichq.ui.meals.LocalBarcodeScanner
 import com.harmonichq.ui.meals.MealLink
 import com.harmonichq.ui.meals.SparkyFitnessPage
+import com.harmonichq.ui.settings.settingsState as backupState
 import com.harmonichq.ui.meals.settingsState
 import com.harmonichq.ui.tandemsource.TandemSourceLink
 import com.harmonichq.ui.tandemsource.TandemSourcePage
@@ -136,11 +142,14 @@ import com.harmonichq.ui.tuning.RoundPanelHost
 import com.harmonichq.ui.tuning.RoundPanels
 import java.time.Instant
 
+private val NowState.day get() = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+
 private const val SETTINGS = "settings"
 private const val DEVICES = "devices"
 private const val BEFORE_YOU_PAIR = "before-you-pair"
 private const val PAIR_PUMP = "pair-pump"
 private const val GLOSSARY = "glossary"
+private const val BACKUP = "backup"
 private const val DEXCOM = "dexcom"
 private const val PAIR_SENSOR = "pair-sensor"
 private const val DAY_CHART = "day-chart"
@@ -210,7 +219,7 @@ private const val FORECAST = "forecast"
  * Settings reads [settings] when it opens and each time the app comes back to it. Its Dexcom Share
  * row, shown with [dexcom], reads Share's newest reading's age or the account's state and
  * opens the Dexcom Share page. Its Tandem Source
- * row follows [tandemSource] the same way, its SparkyFitness row [meals], which Bolus and Log carbs put a meal together through, with [scanner] for its barcodes, its Claude row [claude], which finds past meals in his words there and shows only while SparkyFitness is connected, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Glossary opens the glossary; Send a problem report calls
+ * row follows [tandemSource] the same way, its SparkyFitness row [meals], which Bolus and Log carbs put a meal together through, with [scanner] for its barcodes, its Claude row [claude], which finds past meals in his words there and shows only while SparkyFitness is connected, its Suggestions row [suggestions], and its Pre-bolus target row [preBolusTarget]. All tell time by Now's clock. Its Backup row, shown with [backup], opens his backups (#452), which open by themselves at the start after a restore. Its Glossary opens the glossary; Send a problem report calls
  * [onProblemReport]. [onTab] hears which tab is on screen (the Day chart counts as Day; a page of
  * no tab, such as Settings, is null).
  *
@@ -236,6 +245,7 @@ fun HarmonicApp(
     scanner: BarcodeScanner = LocalBarcodeScanner.current,
     suggestions: SuggestionsLink? = null,
     preBolusTarget: PreBolusTargetLink? = null,
+    backup: BackupLink? = null,
     rounds: RoundLink = RoundLink.None,
     roundPanels: RoundPanels = remember(rounds) { RoundPanels.of(rounds) },
     overnight: OvernightLink = OvernightLink.None,
@@ -261,6 +271,12 @@ fun HarmonicApp(
         if (openPairing && navController.currentDestination?.route != PAIR_PUMP) {
             navController.navigate(DEVICES)
             navController.navigate(PAIR_PUMP)
+        }
+    }
+    LaunchedEffect(backup) {
+        if (backup?.state?.restored != null && navController.currentDestination?.route != BACKUP) {
+            navController.navigate(SETTINGS)
+            navController.navigate(BACKUP)
         }
     }
 
@@ -391,6 +407,8 @@ fun HarmonicApp(
                                     suggestions = suggestions?.settings,
                                     onSuggestions = { navController.navigate(SUGGESTIONS) },
                                     preBolusTarget = preBolusTarget,
+                                    backup = backup?.state?.backupState(now.state.day),
+                                    onBackup = { navController.navigate(BACKUP) },
                                     onGlossary = { navController.navigate(GLOSSARY) },
                                     onProblemReport = onProblemReport,
                                 )
@@ -472,6 +490,13 @@ fun HarmonicApp(
                             page(EVENT_DAY) { DayPage(day, eventDay, onSettings, onChart = { navController.navigate(EVENT_CHART) }, onBack = back) }
                             page(EVENT_CHART) { DayChartPage(day, eventDay, onClose = back) }
                             page(SNOOZED) { SnoozedPage(insights, tuning, onBack = back) }
+                            if (backup != null) {
+                                page(BACKUP) {
+                                    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) backup.choose(it.toString()) }
+                                    KeepNowCurrent(now)
+                                    BackupPage(backup, now.state.day, onFolder = { picker.launch(null) }, onBack = { navController.popBackStack() })
+                                }
+                            }
                             page(GLOSSARY) {
                                 GlossaryPage(onBack = { navController.popBackStack() })
                             }

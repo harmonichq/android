@@ -1,5 +1,7 @@
 package com.harmonichq.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -21,15 +23,22 @@ import java.time.LocalTime
 /**
  * Asks before an act that cannot be undone: [title], then Cancel and [confirm] as text buttons in
  * Primary, in a Rail dialog with 28 dp corners over a scrim. [confirm] calls [onConfirm]; Cancel and
- * Back call [onDismiss].
+ * Back call [onDismiss]. [words] stand under the title, a paragraph each.
  */
 @Composable
-fun ConfirmDialog(title: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+fun ConfirmDialog(title: String, confirm: String, onConfirm: () -> Unit, onDismiss: () -> Unit, words: List<String> = emptyList()) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { DialogButton(confirm, onConfirm) },
         dismissButton = { DialogButton("Cancel", onDismiss) },
         title = { Text(title, style = HarmonicType.Title) },
+        text = words.takeIf { it.isNotEmpty() }?.let {
+            {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    it.forEach { Text(it, style = HarmonicType.Secondary.copy(color = HarmonicColors.InkBody)) }
+                }
+            }
+        },
         shape = Corners,
         containerColor = HarmonicColors.Rail,
     )
