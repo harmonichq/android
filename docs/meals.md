@@ -94,7 +94,7 @@ Food, and the line at the top of Meal, show one day of his diary. The screens ar
 - **Another time** of a saved meal is the meal's own. Its foods keep theirs in SparkyFitness, because foods sent with it would be made again.
 - **A share of a saved meal** corrects each of its foods to that share of the amount it had when he opened it. Sent again after a failure it is the same, not a share of a share.
 - **Deleting** the last food of a saved meal deletes the meal, which SparkyFitness would keep empty. The app asks what is left in the meal first, so a food added to it since is not lost. An entry that is already gone counts as deleted. SparkyFitness is asked 10 seconds after the tap, once Undo is over. A second delete sends the first at once.
-- **When a change fails** it may have been made all the same, so Save sends all of it again. The end is the same.
+- **When a change fails** it may have been made all the same, so Save sends all of it again. The end is the same. SparkyFitness moves an entry only from the day it is on, so before a move to a third day the failed one goes again.
 
 It is read from the source at v1.14.1 and tested against a fake server. **None of it was tried on the real server.**
 

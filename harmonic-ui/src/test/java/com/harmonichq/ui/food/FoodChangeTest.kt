@@ -44,6 +44,8 @@ import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.time.Duration
+import java.time.LocalDate
+import java.time.LocalTime
 
 /** Correcting, moving and deleting what he ate (#431), through the shell against a fake SparkyFitness. Every food and figure is made up. */
 @RunWith(AndroidJUnit4::class)
@@ -90,6 +92,11 @@ class FoodChangeTest {
     private fun pickYesterday(from: String = "Today") {
         row("Day", from).performClick()
         rule.onNodeWithContentDescription(DayText.date(yesterday), substring = true).performClick()
+        stand()
+    }
+    private fun shownDay(from: LocalDate, to: LocalDate) {
+        rule.onNodeWithText(DayText.date(from)).performClick()
+        rule.onNodeWithContentDescription(DayText.date(to), substring = true).performClick()
         stand()
     }
     private fun closed() = rule.onNodeWithText("Delete").assertDoesNotExist()
@@ -448,6 +455,74 @@ class FoodChangeTest {
         rule.onNodeWithText("Delete").assertExists()
     }
 
+    /** The move may have been made, though its answer was lost: the same one again tells where the food is, and the next goes on from there. */
+    @Test
+    fun anotherDayAfterAMoveThatFailedGoesOnFromTheFirst() {
+        lunch()
+        tap("Apple")
+        pickYesterday()
+        meals.refused += MealFailure.CantReach
+        tap("Save")
+        row("Day", DayText.date(yesterday)).performClick()
+        rule.onNodeWithContentDescription(DayText.date(now.today.minusDays(2)), substring = true).performClick()
+        stand()
+        tap("Save")
+        assertEquals(listOf<Any>(FakeMeals.Move(apple, now.today, null, yesterday), FakeMeals.Move(apple, now.today, null, yesterday), FakeMeals.Move(apple, yesterday, null, now.today.minusDays(2))), meals.changes)
+        closed()
+    }
+
+    /** The day was asked for before the change was done, and answers after it. */
+    @Test
+    fun aReadFromBeforeTheChangeDoesNotLetTheFoodOpen() {
+        lunch()
+        tap("Apple")
+        type("Amount", "2")
+        val change = CompletableDeferred<Unit>()
+        meals.holdChange = change
+        tap("Save")
+        val read = CompletableDeferred<Unit>()
+        meals.holdDay[now.today] = read
+        // Something else is written, such as a candy, while it is saved.
+        rule.runOnIdle { meals.written++ }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        stand()
+        shownDay(now.today, yesterday)
+        rule.runOnIdle { change.complete(Unit) }
+        stand()
+        rule.runOnIdle { read.complete(Unit) }
+        stand()
+        meals.holdDay[now.today] = CompletableDeferred()
+        shownDay(yesterday, now.today)
+        tap("Lunch")
+        rule.onAllNodes(hasText("Apple")).onLast().performClick()
+        stand()
+        closed()
+    }
+
+    /** What stands in the box is what is sent. */
+    @Test
+    fun aShareHeTypesDuringASaveIsNotShown() {
+        lunch()
+        tap("Turkey sandwich")
+        share("Other")
+        val box = rule.onNodeWithContentDescription("Other")
+        box.performTextReplacement("1/2")
+        meals.holdChange = CompletableDeferred()
+        meals.refused += MealFailure.CantReach
+        tap("Save")
+        box.performTextReplacement("3/4")
+        rule.waitForIdle()
+        box.assertTextContains("1/2")
+        rule.runOnIdle { meals.holdChange!!.complete(Unit) }
+        stand()
+        box.assertTextContains("1/2")
+        box.performTextReplacement("3/4")
+        box.assertTextContains("3/4")
+        meals.changes.clear()
+        tap("Save")
+        assertEquals(sandwich.foods.map { it.copy(quantity = it.quantity * 0.75) }, meals.changes)
+    }
+
     @Test
     fun aFoodThatLacksAFigureMovesWithoutIt() {
         val stew = FakeFood.one("Stew", "1 bowl", 150, null, 12, 5)
@@ -531,5 +606,9 @@ class FoodChangeTest {
         harmonicHas(bolus = listOf(121L to 45.0)); says(false)
         harmonicHas(bolus = listOf(-1L to 45.0)); says(false)
         harmonicHas(bolus = listOf(5L to 46.0)); says(false)
+        // Another entry of 45 g may be on the next day, which is not read.
+        meals.days[now.today] = FakeFood.day(533, 2000, 2500, FakeFood.meal("Lunch", sandwich.copy(time = LocalTime.of(22, 30))))
+        rule.runOnIdle { meals.written++ }
+        harmonicHas(bolus = listOf(625L to 45.0)); says(false)
     }
 }

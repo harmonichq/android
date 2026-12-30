@@ -465,6 +465,7 @@ internal fun Choice(text: String, on: Boolean, kind: ButtonKind, modifier: Modif
 internal fun Other(typed: String, onType: (String) -> Unit, read: String?, kind: ButtonKind) {
     val focus = remember { FocusRequester() }
     var field by remember { mutableStateOf(TextFieldValue(typed, TextRange(typed.length))) }
+    if (field.text != typed) field = TextFieldValue(typed, TextRange(typed.length))
     LaunchedEffect(Unit) { focus.requestFocus() }
     BasicTextField(
         value = field,

@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.DiaryFood
 import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
@@ -44,11 +43,11 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
     /** The rows and foods he deleted, by their ids, from the tap on. */
     private val gone = mutableStateListOf<String>()
 
-    /** The rows he changed, by their ids, each with the day's figures from before: they are old until the day is read again. */
-    private val old = mutableStateMapOf<String, DayFood?>()
+    /** The rows he changed, by their day and id, each with the last read asked for by then: they are old until a later one is here. */
+    private val old = mutableStateMapOf<Pair<LocalDate, String>, Int>()
 
     /** Whether [row] of [day] can be opened. One that is old would put back what he changed, since a correction sends the whole entry. */
-    fun opens(day: LocalDate, row: DiaryRow) = row.id !in old || old[row.id] !== days[day].food
+    fun opens(day: LocalDate, row: DiaryRow) = days[day].read > (old[day to row.id] ?: -1)
 
     /** The rows of [meal] without what he deleted. */
     fun left(meal: DiaryMeal) = meal.rows.filter { it.id !in gone }.map { row -> row.copy(foods = row.foods.filter { it.id !in gone }) }.filter { it.foods.isNotEmpty() }
@@ -81,18 +80,17 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
                     foods.forEach { link.correct(it) }
                 }
                 if (o.moves) {
-                    o.moveSent = true
                     if (o.row.saved && o.to != null) carbs(o.row.name, o.day)
-                    link.move(o.row, o.meal, o.day, o.mealtime, o.to ?: o.day)
+                    move(o)
                 }
                 o.time?.let {
                     o.timeSent = true
                     link.time(o.row, it)
                 }
-                old[o.row.id] = days[o.day].food
+                aged(o)
                 if (opened === o) opened = null
             } catch (e: MealException) {
-                old[o.row.id] = days[o.day].food
+                aged(o)
                 o.failed = e.failure
                 o.tried = true
                 // Some of it may have been done.
@@ -102,6 +100,22 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
             underWay -= o
         }
     }
+
+    /**
+     * SparkyFitness moves an entry only from the day it is on, or once more to where it is. One whose move to another day failed may be on either, so that move
+     * goes again before one to somewhere else.
+     */
+    private suspend fun move(o: Opened) {
+        val to = o.to ?: o.day
+        o.sent?.takeIf { it.second != o.from && it != o.mealtime to to }?.let { (mealtime, day) ->
+            link.move(o.row, o.meal, o.from, mealtime, day)
+            o.from = day
+        }
+        o.sent = o.mealtime to to
+        link.move(o.row, o.meal, o.from, o.mealtime, to)
+    }
+
+    private fun aged(o: Opened) = setOf(o.day, o.to ?: o.day).forEach { old[it to o.row.id] = days.asked }
 
     /** It is gone from Food at once, and from SparkyFitness once Undo is over, also when he has left Food. One deleted before it waits no longer. */
     fun delete(o: Opened) {
@@ -173,9 +187,11 @@ internal class Opened(val day: LocalDate, val meal: DiaryMeal, val row: DiaryRow
     var doing by mutableStateOf<String?>(null)
     var failed by mutableStateOf<MealFailure?>(null)
     /** Each was sent: when that failed, SparkyFitness may have made it all the same, so putting it back is a change too. */
-    var moveSent = false
+    var sent: Pair<Mealtime?, LocalDate>? = null
     var shareSent by mutableStateOf(false)
     var timeSent = false
+    /** The day the entry was last known to be on. */
+    var from = day
     /** A change failed. */
     var tried = false
 
@@ -197,8 +213,8 @@ internal class Opened(val day: LocalDate, val meal: DiaryMeal, val row: DiaryRow
     val differs get() = (correction?.changed ?: shared) || moves || time != null
     val saves get() = differs && if (correction != null) correction?.run { corrected != null || !changed } == true else share != null
 
-    fun pick(mealtime: Mealtime) = change { this.mealtime = mealtime.takeIf { moveSent || !it.has(meal.type) } }
-    fun pick(to: LocalDate) = change { this.to = to.takeIf { moveSent || it != day } }
+    fun pick(mealtime: Mealtime) = change { this.mealtime = mealtime.takeIf { sent != null || !it.has(meal.type) } }
+    fun pick(to: LocalDate) = change { this.to = to.takeIf { sent != null || it != day } }
     fun pick(time: LocalTime) = change { this.time = time.takeIf { timeSent || it != row.time?.truncatedTo(ChronoUnit.MINUTES) } }
     fun pick(share: Double) = change { picked = share; other = null }
     fun type(share: String) = change { other = share }

@@ -100,12 +100,13 @@ private enum class Picking { Day, Time }
 
 /**
  * The grams Harmonic has for the meal while they are not what the panel comes to (#443). It must have them once, as exactly the meal's carbs, from its time to
- * 2 hours after: anything else may be another meal's.
+ * 2 hours after: anything else may be another meal's. Nothing is said when those hours run into the next day, which is not read.
  */
 private fun Opened.stillHas(harmonic: DayAnswer?): Int? {
     val had = row.figures.carbs?.roundToInt() ?: return null
     val from = day.atTime(row.time ?: return null).truncatedTo(ChronoUnit.MINUTES)
     if (harmonic == null || had == 0 || carbs?.roundToInt() == had) return null
+    if (from.plusHours(2).toLocalDate() != day) return null
     val logged = harmonic.carbEntries.map { it.t to it.grams } + harmonic.timeline.boluses.map { it.t to it.carbs }
     return had.takeIf { logged.count { (t, grams) -> grams?.roundToInt() == had && t in from..from.plusHours(2) } == 1 }
 }
