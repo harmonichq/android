@@ -29,31 +29,33 @@ import java.io.IOException
 class AndroidRecognizer private constructor(private val make: () -> SpeechRecognizer) : Recognizer {
     override suspend fun words(sound: Sound.Reading): String? = withContext(Dispatchers.Main) {
         val (from, to) = ParcelFileDescriptor.createPipe()
-        val recognizer = make()
+        var recognizer: SpeechRecognizer? = null
         val heard = CompletableDeferred<String>()
         var working: Job? = null
         try {
+            recognizer = make()
             recognizer.setRecognitionListener(Listener(heard))
             recognizer.startListening(intent(from))
             working = launch { feed(sound, from, to, heard) }
             heard.await().ifEmpty { null }
         } finally {
-            recognizer.destroy()
+            recognizer?.destroy()
             // A write that nobody reads ends with this.
             from.close()
             working?.cancel()
+            to.close()
         }
     }
 
     /**
      * Hands [sound] over a tenth of a second at a time. The next is asked for, which counts the last as read, only once the pipe is empty: the pipe alone takes
      * 2 seconds or more, also when the recognizer listens to the phone's microphone and never reads it.
-     * It gives up on a recognizer that takes none or gives no answer for [SILENT_MS].
+     * It gives up on a recognizer that takes none in [FIRST_MS], as it may be listening to the microphone, and on one that takes no more or gives no answer for [SILENT_MS].
      */
     private suspend fun feed(sound: Sound.Reading, from: ParcelFileDescriptor, to: ParcelFileDescriptor, heard: CompletableDeferred<String>) = withContext(Dispatchers.IO) {
         var movedMs = SystemClock.elapsedRealtime()
         launch {
-            while (sound.waits || SystemClock.elapsedRealtime() - movedMs < SILENT_MS) delay(1_000)
+            while (sound.waits || SystemClock.elapsedRealtime() - movedMs < if (sound.read == 0) FIRST_MS else SILENT_MS) delay(1_000)
             Timber.w("AndroidRecognizer: no answer")
             heard.complete("")
         }
@@ -97,7 +99,8 @@ class AndroidRecognizer private constructor(private val make: () -> SpeechRecogn
         }
         override fun onError(error: Int) {
             Timber.w("AndroidRecognizer: error $error")
-            done()
+            // After any other, the rest of what he said is missing.
+            if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) done() else heard.complete("")
         }
         override fun onReadyForSpeech(params: Bundle?) = Unit
         override fun onBeginningOfSpeech() = Unit
@@ -119,6 +122,7 @@ class AndroidRecognizer private constructor(private val make: () -> SpeechRecogn
         .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
 
     companion object {
+        private const val FIRST_MS = 5_000L
         private const val SILENT_MS = 40_000L
 
         /** Those on this phone: the one that works on the phone itself, then Android's default, which may send the sound to its maker. */

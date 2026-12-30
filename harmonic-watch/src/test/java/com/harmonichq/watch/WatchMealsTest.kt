@@ -12,13 +12,16 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -162,6 +165,52 @@ class WatchMealsTest {
         // The last pieces are missing.
         piece(0, three()[0], "m3")
         end(3, "m3")
+        assertFalse(awake())
+    }
+
+    /** It never answers. */
+    private class StuckRecognizer : Recognizer {
+        @Volatile var asked = false
+        @Volatile var ended = false
+        override suspend fun words(sound: Sound.Reading): String? {
+            asked = true
+            try { awaitCancellation() } finally { ended = true }
+        }
+    }
+
+    /** m1 is spoken to its end, and still being read by the one returned. */
+    private fun stillRead() = StuckRecognizer().also { stuck ->
+        recognizers = listOf(stuck)
+        three().forEachIndexed { n, bytes -> piece(n, bytes) }
+        reading = thread { failed = runCatching { end(3) }.exceptionOrNull() }
+        until { stuck.asked && reading.state in listOf(Thread.State.WAITING, Thread.State.TIMED_WAITING) }
+    }
+    private lateinit var reading: Thread
+    private var failed: Throwable? = null
+    private fun until(done: () -> Boolean) {
+        val end = System.nanoTime() + 10_000_000_000
+        while (!done()) { assertTrue(System.nanoTime() < end); Thread.sleep(5) }
+    }
+
+    @Test fun `another recording ends one that is still being read`() {
+        val stuck = stillRead()
+        recognizers = listOf(FakeRecognizer("toast"))
+        three().forEachIndexed { n, bytes -> piece(n, bytes, "m2") }
+        until { stuck.ended && !reading.isAlive }
+        assertNull(failed)
+        end(3, "m2")
+        assertEquals(listOf("words", "meal"), types())
+        assertEquals("toast" to "m2", last("words").run { get("words") to get("meal") })
+        assertFalse(awake())
+    }
+
+    @Test fun `a recording he drops while it is being read is let go`() {
+        val stuck = stillRead()
+        assertTrue(awake())
+        handle("soundDrop", "x1", "meal" to "m1")
+        until { stuck.ended && !reading.isAlive }
+        assertNull(failed)
+        assertTrue(types().isEmpty())
         assertFalse(awake())
     }
 

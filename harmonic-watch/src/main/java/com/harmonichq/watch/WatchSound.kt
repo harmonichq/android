@@ -8,7 +8,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -84,7 +86,14 @@ class WatchSound(private val scope: CoroutineScope, private val power: PowerMana
             if (r.pieces != pieces) r.broken = true
             r.decode { end() }
             r.sound.end()
-            then(if (r.broken) "" else r.words?.await().orEmpty())
+            val words = if (r.broken) "" else try {
+                r.words?.await().orEmpty()
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                // He dropped it, or speaks another.
+                return
+            }
+            then(words)
         } finally {
             letGo(r)
         }
