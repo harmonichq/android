@@ -354,9 +354,11 @@ class ClaudeTest {
         failed(typed, part(typed, "past_meal", 1, swaps = listOf(swap(7, "80 g quinoa", "past_meal", 2))))
     }
 
+    /** The meals of his diary, which [sorts] sends. */
+    private var diary = listOf(dinner)
     private fun sorts(typed: String, vararg parts: String): List<Said> {
         parts(*parts)
-        return claude().sort(typed, listOf(dinner), RECIPES, NOW).parts
+        return claude().sort(typed, diary, RECIPES, NOW).parts
     }
     /** Each case of a table is checked, also after one that does not hold. */
     @get:Rule val cases = ErrorCollector()
@@ -488,6 +490,41 @@ class ClaudeTest {
         passes("half the bean soup", part("half the bean soup", "recipe", 3, amount = much("half")))
         val rice = "$meal but half the rice"
         assertEquals("he is still to say", listOf(null, null, null), (sorts(rice, part(rice, "past_meal", 1, other = true)).single() as Said.Eaten).foods.map { it.second })
+    }
+
+    @Test fun `a share that he says of one food is a failed answer`() {
+        fun eaten(name: String, vararg foods: String) = PastMeal("meal-id-1", Meal(name, foods.map(::food)), LocalDate.of(2026, 3, 13), "lunch")
+        fun half(typed: String, amount: String = "half") = part(typed, "past_meal", 1, amount = much(amount))
+        val bowl = eaten("Chicken rice bowl", "Brown rice", "Grilled chicken", "Cherry tomatoes")
+        diary = listOf(bowl)
+        for (typed in listOf(
+            "same lunch with half the rice", "same lunch, half the rice", "same lunch with half of my rice", "same lunch with half rice", "half the rice from yesterday's lunch", "same lunch, half of those tomatoes", "same lunch with half tomato", "same lunch, half brown rice",
+            "same lunch but half as much rice", "same lunch, half as much of the rice", "half the chicken from yesterday", "half the amount of rice", "half of the same rice", "half the lunch rice", "half of everything but the rice", "same lunch, half the usual rice", "same lunch, half the fries", "same lunch, half a tomato",
+        )) fails(typed, half(typed))
+        fails("same lunch with half the rice", half("same lunch with half the rice", "half the"))
+        fails("same lunch with 25% of the rice", half("same lunch with 25% of the rice", "25%"))
+        for (typed in listOf(
+            "same lunch but half", "same lunch but half of it", "same lunch but only half", "same lunch but half as much", "same lunch but half as much as yesterday", "half of yesterday's lunch", "half of the lunch I had yesterday", "half my lunch from yesterday", "half of the chicken rice bowl I had on Monday",
+            "half of that and no tomatoes", "same lunch, half the amount", "same lunch, half the portion size.", "half my usual lunch", "half the same as yesterday", "half chicken rice bowl", "half of lunch yesterday", "half of what I had for lunch",
+        )) passes(typed, half(typed))
+        // A meal called as its food is, with more to it, cannot be told from that food.
+        for (rice in listOf(eaten("Rice", "Rice", "Beans"), eaten("Rice", "Brown rice", "Beans"))) {
+            diary = listOf(rice)
+            fails("half of the rice I had yesterday", half("half of the rice I had yesterday"))
+        }
+        // The two meals of one lunch are more than the one he names.
+        diary = listOf(bowl, eaten("Lentil soup", "Lentil soup"))
+        fails("half of the lentil soup", half("half of the lentil soup"))
+        diary = listOf(eaten("Sweet potatoes", "Roasted sweet potatoes"))
+        for (typed in listOf("half of the sweet potatoes I had yesterday", "half of yesterday's sweet potatoes", "same lunch but half the potatoes")) passes(typed, half(typed))
+        // A new food can be some of a past meal too: the lunch is 3 and the peas are 10.
+        diary = listOf(dinner, bowl)
+        for ((new, ok) in listOf("half the rice from lunch" to false, "half of the lunch" to true)) {
+            val typed = "same as dinner yesterday, $new instead of peas"
+            val said = part(typed, "past_meal", 1, swaps = listOf(swap(10, new, "past_meal", 3, amount = much("half"))))
+            if (ok) passes(typed, said) else fails(typed, said)
+        }
+        passes("half the bean soup", part("half the bean soup", "recipe", 5, amount = much("half")))
     }
 
     @Test fun `a food that ends in a word for a number is no part of an amount`() {

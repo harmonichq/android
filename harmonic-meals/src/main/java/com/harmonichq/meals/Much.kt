@@ -1,6 +1,7 @@
 package com.harmonichq.meals
 
 import java.text.Normalizer
+import java.time.DayOfWeek
 
 /**
  * How much of a past meal or a recipe he has: [words] are his own, and [counts] is what Claude takes them to count. The app reads the words.
@@ -90,17 +91,48 @@ internal fun amountStands(amount: String, words: String, counts: Much.Counts) = 
     val unit = rest.dropWhile { it in LITTLE || it in SIZES }.firstOrNull()?.trimEnd(*STOPS)?.let(::one)
     // "Half of the double chocolate cake" is what the dish is called.
     val dish = after.dropWhile { it in LITTLE || it in ANOTHER }.let { if (it.size in 2 until after.size && it[0] in MULTIPLES) it.drop(1) else it }
-    ahead.lastOrNull().let { it in LINKS && it != "but" } || ahead.allBut() || ahead.dropLastWhile { it == "only" || it == "just" }.lastOrNull() == "but" && !ofAll(amount, after) || (before + dish).any { it.trimEnd(*STOPS).multiplies() } || ahead.numbered() || number(next) || next in MORE || counts != Much.Counts.Measure && unit in UNITS || counts == Much.Counts.Share && unit in SERVINGS
+    ahead.lastOrNull().let { it in LINKS && it != "but" } || ahead.allBut() || (before + dish).any { it.trimEnd(*STOPS).multiplies() } || ahead.numbered() || number(next) || next in MORE || counts != Much.Counts.Measure && unit in UNITS || counts == Much.Counts.Share && unit in SERVINGS
 }
 
-/** Whether [after] an [amount] nothing follows but the meal itself: "same lunch but half" and "but half of it" are of all of it, and "but half the rice" is not. */
-private fun ofAll(amount: String, after: List<String>): Boolean {
-    fun ends(rest: List<String>) = rest.isEmpty() || rest[0].first() in STOPS
-    if (ends(after)) return true
-    val rest = if (amount.endsWith(" of")) after else if (after[0] == "of") after.drop(1) else return false
-    val it = rest.firstOrNull()?.trimEnd(*STOPS)
-    // "Half of that rice" is of the rice.
-    return it in ALL_OF_IT || it in setOf("this", "that") && (rest[0] != it || ends(rest.drop(1)))
+/** Whether the share [amount] is of all of the [meals] wherever it stands in [words], as in "half of yesterday's lunch", and not of one food, as in "same lunch with half the rice". */
+internal fun ofAll(amount: String, words: String, meals: List<PastMeal>): Boolean {
+    val foods = meals.flatMap { it.meal.ingredients }.map { named(it.name) }
+    // Half of the only food is half of all of it.
+    return foods.size == 1 || places(amount, words).all { at ->
+        val said = amount.parted().takeLastWhile { it == "of" || it in THESE } + words.substring(at + amount.length).parted()
+        ofAll(said.sentence().dropWhile { it in LITTLE }, meals.singleOrNull()?.let { named(it.meal.name) }, foods)
+    }
+}
+
+/** The same of what is [said] after the amount. The [meal] has its name when there is one, and [foods] have theirs. */
+private fun ofAll(said: List<String>, meal: List<String>?, foods: List<List<String>>): Boolean {
+    val first = said.firstOrNull()
+    if (first == "everything") return said.getOrNull(1) !in LESS
+    if (first == "it" || first == "them") return true
+    if (first == "as" && said.getOrNull(1) == "much") return said.drop(2).namesNone()
+    val name = said.dropWhile { it in THESE }
+    if (name.dropWhile { it in USUAL }.dropWhile { it in WHOLE }.namesNone()) return true
+    // A meal called "Rice" cannot be told from the rice in it.
+    if (meal != null && meal.isNotEmpty() && foods.none { food -> meal.all { word -> food.any { alike(it, word) } } }) {
+        val rest = meal.fold(name as List<String>?) { left, word -> left?.dropWhile { it in NO_NAME }?.takeIf { it.isNotEmpty() && alike(it[0], word) }?.drop(1) }
+        if (rest?.namesNone() == true) return true
+    }
+    return first !in THESE && foods.none { food -> food.any { alike(it, first!!) } }
+}
+
+/** Nothing more is named: his words end, or go on as they do after a name. */
+private fun List<String>.namesNone() = isEmpty() || first() in AFTER
+
+/** The words up to the first stop, without it. */
+private fun List<String>.sentence() = (indexOfFirst { it.last() in STOPS || it.first() in STOPS }.takeIf { it >= 0 }?.let { at -> take(at) + get(at).let { if (it.first() in STOPS) "" else it.trimEnd(*STOPS) } } ?: this).filter { it.isNotEmpty() }
+
+/** The words of a food's or a meal's [name] that name something. */
+private fun named(name: String) = marked(name).lowercase().split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in NO_NAME }
+
+/** One and several of the same: "tomato" and "tomatoes", "berry" and "berries". */
+private fun alike(a: String, b: String): Boolean {
+    fun forms(word: String) = setOf(word, one(word), word.removeSuffix("es"), if (word.endsWith("ies")) word.dropLast(3) + "y" else word)
+    return forms(a).any { it in forms(b) }
 }
 
 /** The same of a new [food], whose amount can be some words before it or after it: "zucchini" cuts "150 g zucchini" and "zucchini, 150 g". */
@@ -201,7 +233,16 @@ private val LINKS = PLUS + LESS + TIMES + setOf("/", "or", "to")
 private val BREAKS = PLUS + LESS + setOf("or", "to", "for", "with", "by", "instead")
 private val ABOUT = setOf("about", "around", "roughly", "approximately")
 private val ANOTHER = setOf("the", "my")
-private val ALL_OF_IT = setOf("it", "them", "everything")
+private val NO_NAME = setOf("a", "an", "and", "of", "the", "with", "in", "on")
+/** After one of these he names what it is some of. */
+private val THESE = setOf("the", "my", "that", "this", "those", "these")
+/** They say which one and not what. */
+private val USUAL = setOf("usual", "typical", "same", "whole", "entire")
+/** All of a meal, by no name. */
+private val WHOLE = Mealtime.entries.map { it.name.lowercase() } + setOf("supper", "meal", "amount", "portion", "size")
+/** What may follow a name. "Of" may not: "half the amount of rice" is of the rice. */
+private val AFTER = PLUS + DayOfWeek.entries.map { it.name.lowercase() } +
+    setOf("i", "we", "that", "which", "from", "on", "at", "yesterday", "today", "earlier", "last", "again", "as", "but", "with", "without", "no", "instead", "please")
 private val MORE = setOf("more", "less", "fewer", "extra")
 private val OTHER_NUMBERS = setOf(
     "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",

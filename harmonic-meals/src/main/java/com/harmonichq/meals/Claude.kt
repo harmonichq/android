@@ -182,7 +182,11 @@ class Claude(private val key: String, private val address: String = "https://api
             Much(much, counts)
         }
         return when (part.text("kind")) {
-            PAST -> numbers.meals(given())?.let { Said.Eaten(his, it, otherAmount(), much()) } ?: Said.NotFound(his)
+            PAST -> numbers.meals(given())?.let { meals ->
+                val much = much()
+                require(much?.counts != Much.Counts.Share || ofAll(plain(much.words), plain(his), meals))
+                Said.Eaten(his, meals, otherAmount(), much)
+            } ?: Said.NotFound(his)
             RECIPE -> numbers.recipe(given())?.let { Said.Cooked(his, it, otherAmount(), much()) } ?: Said.NotFound(his)
             NOT_FOUND -> Said.NotFound(his)
             FOOD -> Said.Food(his)
