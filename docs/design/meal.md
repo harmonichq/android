@@ -45,7 +45,7 @@ From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back wit
 - **Not found** offers Estimate, his own numbers with Done, or Remove. It is estimated only by that tap. (`mp8`)
 - **Left out:** one line under the foods, by name. (`mp3`)
 - **Many foods:** they scroll, with the last one cut so that it shows; the total and Save stay. 25 at most. (`mp13`)
-- **Left before Save:** first on Meal for 2 hours as "Not finished", with "Started 12:20" and Clear. A tap goes back to it. Anything he adds from the opening page starts another meal, and the one he left is gone. (`mp15`) (design)
+- **Left before Save:** first on Meal for 2 hours as "Not finished", with "Started 12:20" and Clear. A tap goes back to it. Anything he adds from the opening page starts another meal, and one he typed and left is gone. (`mp15`) (design) One he spoke into the watch waits on, as [watch-meal.md](watch-meal.md) says (#430).
 - **Saved, carbs not used:** first on Meal for 2 hours, only while it is known that no bolus or carbs have been recorded since. (`mp16`)
 - **The lists could not be read:** why, in amber, and Try again, in their place. The box stays.
 - **Nothing eaten or cooked yet:** the box alone.
