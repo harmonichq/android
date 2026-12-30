@@ -106,7 +106,10 @@ os.makedirs(f"{HERE}/../build", exist_ok=True); path = os.path.realpath(f"{HERE}
 def shoot(nk):
     n, k = nk; shot = path.replace("food-page", f"food-shot-{n}")
     open(shot, "w").write(page.replace("</style>", ".menu{display:none}body{display:block}</style>", 1).replace("<script>", "<script>document.body.dataset.shot=1;", 1))
-    subprocess.run([W["CHROME"], "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2", "--window-size=500,780", "--virtual-time-budget=2000", f"--screenshot={HERE}/now/{n}.png", f"file://{shot}#{k}"], check=True, capture_output=True, timeout=60)
+    for last in (0, 1):                     # Chrome now and then hangs on its way out
+        try: subprocess.run([W["CHROME"], "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2", "--window-size=500,780", "--virtual-time-budget=2000", f"--screenshot={HERE}/now/{n}.png", f"file://{shot}#{k}"], check=True, capture_output=True, timeout=15); break
+        except subprocess.TimeoutExpired:
+            if last: raise
     im = W.get("Image") or __import__("PIL.Image", fromlist=["Image"]); im.open(f"{HERE}/now/{n}.png").crop((0, 0, 720, 1560)).save(f"{HERE}/now/{n}.png", optimize=True); os.remove(shot)
 SHOTS = (("fd1-bar", "d=bar&day=today"), ("fd2-meals", "d=meals&day=today"), ("fd3-next", "d=next&day=today"), ("fd4-food", "d=fold&day=today&o=Lunch&s=food:Lunch.1"), ("fd5-group", "d=fold&day=today&o=Lunch&s=group:Lunch.0"), ("fd6-meal", "d=fold&day=today&s=meal"), ("fd7-past", "d=fold&day=past"), ("fd8-over", "d=fold&day=over"), ("fd9-empty", "d=fold&day=empty"), ("fd10-today", "d=fold&day=today"), ("fd11-lunch", "d=fold&day=today&o=Lunch"), ("fd13-scrolled", "d=fold&day=today&o=Lunch&y=300"), ("fd14-old", "d=fold&day=today&e=old"), ("fd15-none", "d=fold&day=today&e=none"), ("fd16-noburn", "d=fold&day=noburn"), ("fd17-home", "d=fold&day=today&g=home!"), ("fd18-settings", "d=fold&day=today&g=settings!"), ("fd19-devices", "d=fold&day=today&g=devices"), ("fd20-nofood", "d=fold&day=today&g=nofood"), ("fd21-settings-nofood", "d=fold&day=today&g=plain"), ("fd12-part", "d=fold&day=today&o=Lunch&s=food:Lunch.0.0"))
 with ThreadPoolExecutor(4) as pool: list(pool.map(shoot, SHOTS))
