@@ -43,7 +43,7 @@ All of it is SparkyFitness's own, by the settings he has there. Harmonic adds no
 - **Over the goal:** "253 calories over" in amber. (`fd8`) (design)
 - **An earlier day,** reached as on Glucose, leads with "1,016 calorie deficit", or "calories over the burn" in amber when he ate more than it. Opened, it says "burned". It has no Meal button. Over the goal but under the burn, the number stays white and the bar's excess is amber. With nothing logged it says "0 calories eaten", with no hatching: an empty diary is not a fast. (`fd7`) (design)
 - **A food,** opened by a tap on it, owns correcting its amount, figures and meal, and deleting it. (`fd4`)
-- **A saved meal** is one row. Its panel owns its foods, its mealtime and deleting it whole. A food in it opens with Back to it and has no mealtime of its own. (`fd5`, `fd12`) (design)
+- **A saved meal** is one row. Its panel owns its foods, its mealtime and deleting it whole. A food in it opens with Back to it and has no mealtime of its own. After a change that did not go through, Back goes to the day, read again, since the meal may be another by now. (`fd5`, `fd12`) (design)
 - **Correcting:** Amount is a number, with its unit beside it. Another amount scales the figures; one he types stays. Save lights once something differs and no box is empty. The whole row takes the tap. The order is Meal's own: Calories, Carbs, Protein, Fat. (design)
 - **A saved meal's mealtime** changes as soon as he picks it. Done only closes. (design)
 - **Delete** asks nothing first. While SparkyFitness is asked, the panel takes no second tap. If it does not go through, the panel stays as he left it and says why in amber, in Meal's words. That is so too while the day shows "Can't reach SparkyFitness". (design)
