@@ -23,6 +23,10 @@ data class Exact(val calories: Double, val carbs: Double, val protein: Double, v
 
     val shown get() = Macros(calories.roundToInt(), carbs.roundToInt(), protein.roundToInt(), fat.roundToInt())
 
+    /** Without what a double leaves over: 12.5 taken times 1/3 and then 3 is 12.5 again, and 13 g. */
+    internal val even get() = Exact(even(calories), even(carbs), even(protein), even(fat))
+    private fun even(figure: Double) = (Math.round(figure * 1e6) / 1e6).takeIf { abs(it - figure) < 1e-9 } ?: figure
+
     /** Whether [o] is the same but for how the two were worked out. */
     internal fun near(o: Exact) = listOf(calories - o.calories, carbs - o.carbs, protein - o.protein, fat - o.fat).all { abs(it) < 0.01 }
 }
@@ -66,8 +70,12 @@ data class Ingredient(
     fun named(name: String) = if (name == this.name) this else copy(name = name, known = null)
 
     /** [amount] of the same food instead: every figure goes with it. */
-    fun scaled(amount: Double): Ingredient {
-        val by = amount / this.amount
+    fun scaled(amount: Double) = scaled(amount, amount / this.amount)
+
+    /** [by] times what he had of it. With no amount it has none after either, and its [portion] would no longer be true. */
+    operator fun times(by: Double) = (if (amount > 0) scaled(amount * by, by) else scaled(0.0, by).copy(portion = "")).run { exact.even.let { copy(macros = it.shown, exact = it) } }
+
+    private fun scaled(amount: Double, by: Double): Ingredient {
         val exact = exact * by
         val weighs = weighs?.run { copy(amount = this.amount * by) }
         return copy(portion = portion(amount, unit, weighs), amount = amount, macros = exact.shown, others = others.mapValues { it.value * by }, exact = exact, weighs = weighs)

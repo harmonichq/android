@@ -20,7 +20,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isSelectable
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -29,6 +35,7 @@ import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.Outcome
 import com.harmonichq.meals.FoodOf
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Exact
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
@@ -38,6 +45,7 @@ import com.harmonichq.meals.Much.Counts
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Swap
+import com.harmonichq.ui.day.DAY_BODY
 import com.harmonichq.ui.now.CarbsNeeded
 import com.harmonichq.ui.now.FakeNow
 import com.harmonichq.ui.now.connected
@@ -312,6 +320,7 @@ class MealTest {
         rule.onNode(hasText("Save, use 700 g") and hasClickAction()).assertIsEnabled()
         type("banana")
         pick("Saved food")
+        tap("Done")
         dark("Save, use 727 g")
     }
 
@@ -843,6 +852,321 @@ class MealTest {
         tap("Done")
         assertTrue(shows("2 ingredients, estimated"))
         assertEquals(listOf("Turkey sandwich" to Macros(228, 23, 28, 2)), approved(meals, 23).ingredients.map { it.name to it.macros })
+    }
+
+    @Test
+    fun halfOfAFoodHasHalfOfEachIngredient() {
+        val meals = ingredients()
+        tap("1/2")
+        // 21 + 1 + 0 of 42, 2 and 0.
+        assertTrue(shows("22") && shows("21"))
+        tap("Done")
+        assertTrue(shows("1/2 of it, 3 ingredients, estimated"))
+        pick("3 ingredients")
+        tap("All")
+        assertTrue("nothing is lost on the way", shows("44") && shows("432 calories · 32 g protein · 13 g fat"))
+        tap("1/2")
+        tap("Done")
+        assertEquals(22, approved(meals, 22).ingredients.single().macros.carbs)
+    }
+
+    @Test
+    fun anotherShareIsTypedAndAFigureHeCorrectedGoesWithIt() {
+        val meals = ingredients()
+        pick("Sourdough bread")
+        field("Carbs").performTextReplacement("30")
+        tap("Done")
+        tap("Other")
+        rule.onNodeWithContentDescription("Other").performTextReplacement("1/")
+        dark("Done")
+        rule.onNodeWithContentDescription("Other").performTextReplacement("1/3")
+        assertTrue(shows("1/3 of it") && shows("10"))
+        tap("Done")
+        // 10 of the bread's 30, and 1 of the turkey's 2.
+        assertTrue(shows("1/3 of it, 3 ingredients, estimated"))
+        pick("3 ingredients")
+        assertTrue("what he had is on show", shows("1/3"))
+        tap("Done")
+        approved(meals, 11)
+    }
+
+    /** "3" is on the way to "3/4", and "1/" to "1/3". */
+    @Test
+    fun aShareHeStartedToTypeIsNotHisUntilDone() {
+        val meals = ingredients()
+        tap("Other")
+        rule.onNodeWithContentDescription("Other").performTextReplacement("3")
+        rule.onNodeWithContentDescription("Other").performTextReplacement("3/")
+        assertTrue(shows("–"))
+        back()
+        assertTrue(shows("44"))
+        tap("Other")
+        rule.onNodeWithContentDescription("Other").performTextReplacement("3")
+        assertTrue(shows("132"))
+        pick("Sourdough bread")
+        assertEquals("the bread of one sandwich", "42", carbs())
+        back()
+        tap("Done")
+        approved(meals, 44)
+    }
+
+    /** The box says 0.385, which is not quite what he has. */
+    @Test
+    fun aShareOpenedAgainStaysAsItWas() {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") })
+        val exact = Exact(0.0, 1300.0, 0.0, 0.0)
+        val meals = lunches().apply { meal = SUB.copy(ingredients = SUB.ingredients.take(2).map { it.copy(macros = exact.shown, exact = exact) }) }
+        meal(meals)
+        add("a turkey sandwich with mayo")
+        pick("2 ingredients")
+        tap("Other")
+        rule.onNodeWithContentDescription("Other").performTextReplacement("5/13")
+        tap("Done")
+        pick("2 ingredients")
+        assertTrue(has("500"))
+        tap("0.385")
+        tap("Done")
+        pick("2 ingredients")
+        assertTrue(has("500"))
+    }
+
+    @Test
+    fun allAfterAThirdIsWhatItWas() {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") })
+        val half = Exact(100.5, 12.5, 2.5, 1.5)
+        val meals = lunches().apply { meal = SUB.copy(ingredients = SUB.ingredients.map { it.copy(macros = half.shown, exact = half) }) }
+        meal(meals)
+        add("a turkey sandwich with mayo")
+        pick("3 ingredients")
+        assertTrue(shows("39"))
+        tap("Other")
+        rule.onNodeWithContentDescription("Other").performTextReplacement("1/3")
+        tap("Done")
+        pick("3 ingredients")
+        tap("All")
+        pick("Sourdough bread")
+        tap("Done")
+        assertTrue("nothing was corrected", shows("100 g, estimated"))
+        tap("Done")
+        approved(meals, 39)
+    }
+
+    @Test
+    fun anIngredientWithNoAmountIsSharedToo() {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") })
+        val meals = lunches().apply { meal = SUB.copy(ingredients = SUB.ingredients.map { it.copy(amount = 0.0, portion = "some") }) }
+        meal(meals)
+        add("a turkey sandwich with mayo")
+        pick("3 ingredients")
+        tap("1/2")
+        assertTrue(!has("some"))
+        tap("Done")
+        approved(meals, 22)
+    }
+
+    // A saved food asks for its amount
+
+    @Test
+    fun aSavedFoodOpensOnItsAmountToTypeOver() {
+        val meals = eaten(FakeMeals.OAT_MILK)
+        meal(meals)
+        had("Oat Milk")
+        val amount = field("Amount").fetchSemanticsNode().config
+        assertEquals(true, amount[SemanticsProperties.Focused])
+        assertEquals(TextRange(0, 3), amount[SemanticsProperties.TextSelectionRange])
+        field("Amount").performTextInput("300")
+        tap("Done")
+        assertTrue(shows("300 g, saved food"))
+        assertEquals(21, approved(meals, 21).ingredients.single().macros.carbs)
+    }
+
+    @Test
+    fun backFromASavedFoodsAmountKeepsOneServing() {
+        val meals = eaten(FakeMeals.OAT_MILK)
+        meal(meals)
+        had("Oat Milk")
+        back()
+        assertTrue(shows("100 g, saved food"))
+        approved(meals, 7)
+    }
+
+    // When he ate it
+
+    /** The clock, to [hour] in the half of the day it opens on, with its minutes as they are. */
+    private fun eatenAt(hour: Int) {
+        pick("Eaten")
+        rule.onNodeWithContentDescription("$hour o'clock").performClick()
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun theTimeHeAteIsSavedAndItsMealtimeFollows() {
+        val meals = coffee(save = false)
+        assertTrue(shows("Eaten now"))
+        at(11, 30)
+        eatenAt(9)
+        tap("OK")
+        assertTrue(shows("Eaten 9:30") && shows("Breakfast"))
+        tap("Save")
+        assertEquals(time(9, 30), meals.saved.single().second)
+        assertEquals(listOf(Mealtime.Breakfast), meals.mealtimes)
+    }
+
+    @Test
+    fun aMealtimeHePickedStaysWhateverTheTime() {
+        val meals = coffee(save = false)
+        at(11, 30)
+        rule.onNode(hasText("Lunch") and hasClickAction()).performClick()
+        tap("Snack")
+        eatenAt(9)
+        tap("OK")
+        tap("Save")
+        assertEquals(listOf(Mealtime.Snack), meals.mealtimes)
+    }
+
+    @Test
+    fun noTimeLaterThanNowCanBePicked() {
+        coffee(save = false)
+        eatenAt(9)
+        dark("OK")
+    }
+
+    /** He may have dosed for it since he ate. */
+    @Test
+    fun carbsOfAMealEatenEarlierGoToBolusOnlyOnceNothingWasRecordedSince() = earlierFromBolus(recorded = false) { assertEquals("13", carbs()) }
+
+    @Test
+    fun carbsOfAMealEatenEarlierAreNotUsedAfterABolus() = earlierFromBolus(recorded = true) { assertTrue(shows("Saved") && !shows("Next") && !has("Use 13 g")) }
+
+    @Test
+    fun carbsOfAMealEatenEarlierAreNotUsedWhenItIsNotKnown() = earlierFromBolus(recorded = null) { assertTrue(shows("Saved") && !shows("Next") && !has("Use 13 g")) }
+
+    private fun earlierFromBolus(recorded: Boolean?, then: () -> Unit) {
+        now.recorded = { recorded }
+        meal(eaten(), time = LocalTime.of(10, 30))
+        had("Milk Coffee")
+        eatenAt(9)
+        tap("OK")
+        tap("Save, use 13 g")
+        rule.waitForIdle()
+        assertEquals(listOf(time(9, 30)), now.recordedAsked)
+        then()
+    }
+
+    /** Its carbs are not offered, and his diary has them all the same. */
+    @Test
+    fun carbsOfAMealEatenLongAgoAreInHisDiaryOnce() {
+        coffee(save = false)
+        at(11, 30)
+        eatenAt(9)
+        tap("OK")
+        tap("Save")
+        assertTrue(shows("Saved") && !shows("g carbs"))
+        tap("Done")
+        assertTrue(!typedInLogCarbs(13))
+    }
+
+    @Test
+    fun aFoodAddedOnceTheLastIsRemovedIsAMealOfNow() {
+        val meals = coffee(save = false)
+        at(11, 30)
+        eatenAt(9)
+        tap("OK")
+        for (food in listOf("Whole milk", "Espresso")) { tap(food); tap("Remove") }
+        had("Milk Coffee")
+        assertTrue(shows("Eaten now"))
+        tap("Save")
+        assertEquals(time(11, 30), meals.saved.single().second)
+    }
+
+    // A past day, from Food
+
+    private fun yesterdaysMeal(meals: FakeMeals = eaten()): FakeMeals {
+        now.recorded = { false }
+        now.state = now.state.copy(nowMs = time(12, 20))
+        rule.setContent { HarmonicApp(pump = pump, now = now, meals = meals, scanner = scanner, claude = claude) }
+        rule.onNode(hasContentDescription("Food") and isSelectable()).performClick()
+        stand()
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width * 0.2f, height / 2f), Offset(width * 0.9f, height / 2f), 200) }
+        tap("Meal")
+        return meals
+    }
+
+    @Test
+    fun aMealForYesterdayIsSavedThereAndItsCarbsAreNeverOffered() {
+        val meals = yesterdaysMeal()
+        assertTrue(shows("For yesterday"))
+        had("Milk Coffee")
+        assertTrue(shows("For yesterday") && shows("Eaten 12:20"))
+        eatenAt(1)
+        tap("OK")
+        tap("Save")
+        assertEquals(time(13, 20, days = -1), meals.saved.single().second)
+        assertTrue(shows("Milk Coffee · Lunch yesterday") && !shows("Log carbs") && !shows("g carbs"))
+        tap("Done")
+        rule.onNode(hasContentDescription("Home") and isSelectable()).performClick()
+        tap("Meal")
+        assertTrue(!has("carbs not used") && !shows("For yesterday"))
+        close()
+        assertTrue("carbs of today are other carbs", typedInLogCarbs(13))
+    }
+
+    @Test
+    fun aFoodAddedOnceYesterdaysMealIsEmptiedIsOfToday() {
+        val meals = yesterdaysMeal()
+        had("Milk Coffee")
+        eatenAt(1)
+        tap("OK")
+        close()
+        rule.onNode(hasContentDescription("Home") and isSelectable()).performClick()
+        tap("Bolus")
+        tap("Meal")
+        pick("For yesterday, started 12:20")
+        for (food in listOf("Whole milk", "Espresso")) { tap(food); tap("Remove") }
+        assertTrue(!shows("For yesterday"))
+        had("Milk Coffee")
+        assertTrue(!shows("For yesterday") && shows("Eaten now"))
+        tap("Save, use 13 g")
+        assertEquals(time(12, 20), meals.saved.single().second)
+    }
+
+    @Test
+    fun aFoodAddedOnceTodaysMealIsEmptiedOnYesterdayIsOfYesterday() {
+        now.recorded = { false }
+        val meals = eaten()
+        now.state = now.state.copy(nowMs = time(12, 20))
+        rule.setContent { HarmonicApp(pump = pump, now = now, meals = meals, scanner = scanner, claude = claude) }
+        tap("Meal")
+        had("Milk Coffee")
+        close()
+        rule.onNode(hasContentDescription("Food") and isSelectable()).performClick()
+        stand()
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width * 0.2f, height / 2f), Offset(width * 0.9f, height / 2f), 200) }
+        tap("Meal")
+        pick("Started 12:20")
+        assertTrue(!shows("For yesterday"))
+        for (food in listOf("Whole milk", "Espresso")) { tap(food); tap("Remove") }
+        had("Milk Coffee")
+        assertTrue(shows("For yesterday"))
+        tap("Save")
+        assertEquals(time(12, 20, days = -1), meals.saved.single().second)
+        assertTrue(!shows("g carbs"))
+    }
+
+    @Test
+    fun aMealLeftForYesterdayStaysYesterdays() {
+        val meals = yesterdaysMeal()
+        had("Milk Coffee")
+        close()
+        rule.onNode(hasContentDescription("Home") and isSelectable()).performClick()
+        tap("Bolus")
+        tap("Meal")
+        assertTrue(!shows("For yesterday"))
+        pick("For yesterday, started 12:20")
+        assertTrue(shows("For yesterday"))
+        tap("Save")
+        assertTrue("nothing goes to Bolus", shows("Saved") && !has("Use 13 g") && !shows("Next"))
+        assertEquals(time(12, 20, days = -1), meals.saved.single().second)
     }
 
     @Test
@@ -2065,7 +2389,6 @@ class MealTest {
         type("oat")
         assertEquals(listOf("oat"), meals.searched)
         pick("Saved food, 100 g")
-        pick("100 g, saved food")
         field("Amount").performTextReplacement("250")
         tap("Done")
         assertTrue(has("250 g"))
@@ -2112,6 +2435,7 @@ class MealTest {
         tapRow("Oat Milk")
         assertTrue("the foods came late", !has("Save, "))
         pick("Oat Milk")
+        tap("Done")
         assertTrue(shows("Save, use 7 g"))
     }
 

@@ -843,7 +843,7 @@ private fun Actions(model: NowModel, panels: NowPanels) {
         if (three) {
             // As wide as their words need.
             HarmonicButton("Bolus", onClick = panels::openBolus, icon = HarmonicIcons.Drop, enabled = model.deliverable, modifier = Modifier.weight(92f), small = true)
-            HarmonicButton("Meal", onClick = panels::openMealOnNow, kind = ButtonKind.Secondary, icon = HarmonicIcons.Meal, modifier = Modifier.weight(86f), small = true)
+            HarmonicButton("Meal", onClick = { panels.openMealOnNow() }, kind = ButtonKind.Secondary, icon = HarmonicIcons.Meal, modifier = Modifier.weight(86f), small = true)
             HarmonicButton("Log carbs", onClick = panels::openLog, kind = ButtonKind.Secondary, icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, modifier = Modifier.weight(126f), small = true)
             return@Row
         }

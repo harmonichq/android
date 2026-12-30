@@ -188,8 +188,8 @@ private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panel
                 TryAgain(enabled = true, again)
             }
         }
-        Deleted(panels.foodChange, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = if (day == today) 0.dp else 14.dp))
-        if (day == today) HarmonicButton("Meal", onClick = panels::openMealOnNow, icon = HarmonicIcons.Meal, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp).fillMaxWidth())
+        Deleted(panels.foodChange, Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp))
+        HarmonicButton("Meal", onClick = { panels.openMealOnNow(day.takeIf { it < today }) }, icon = HarmonicIcons.Meal, modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp).fillMaxWidth())
     }
 }
 

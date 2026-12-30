@@ -708,9 +708,9 @@ internal const val AMOUNT = 0.7f
 @Composable
 internal fun EntryRow(
     name: String, value: String, onValue: (String) -> Unit, unit: String?, modifier: Modifier = Modifier,
-    empty: String? = null, age: String? = null, under: String? = null, digits: Int = 3, accent: Color = HarmonicColors.Primary, decimals: Boolean = false, ruled: Boolean = false,
+    empty: String? = null, age: String? = null, under: String? = null, digits: Int = 3, accent: Color = HarmonicColors.Primary, decimals: Boolean = false, ruled: Boolean = false, selected: Boolean = false,
 ) {
-    NumberField(value, onValue, accent, modifier.padding(top = if (ruled) 0.dp else 4.dp).fillMaxWidth(), decimals, digits) { focused, field ->
+    NumberField(value, onValue, accent, modifier.padding(top = if (ruled) 0.dp else 4.dp).fillMaxWidth(), decimals, digits, selected = selected) { focused, field ->
         Row(Modifier.fillMaxWidth().heightIn(min = if (ruled) RULED else 48.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 OneLine(name, if (ruled) RuledName else HarmonicType.Body)
@@ -773,10 +773,10 @@ internal fun Modifier.fieldEdge(focused: Boolean, accent: Color, corner: Dp) = R
  * keyboard. [look] draws everything around the number, and is told whether it has focus.
  */
 @Composable
-private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, decimals: Boolean = false, digits: Int = 3, places: Int = 2, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
+private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, decimals: Boolean = false, digits: Int = 3, places: Int = 2, selected: Boolean = false, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    // A value filled in for him (a reading, the pre-bolus target) puts the caret after it, as in the design.
-    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    // A value filled in for him (a reading, the pre-bolus target) puts the caret after it, as in the design. One he is likely to type over is [selected].
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(if (selected) 0 else value.length, value.length))) }
     if (field.text != value) field = TextFieldValue(value, TextRange(value.length))
     BasicTextField(
         value = field,

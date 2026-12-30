@@ -69,10 +69,10 @@ internal class MealEntry(
         data object Cooked : Stage
         /** The meal's own name, to change. */
         data object Name : Stage
-        /** The ingredients of a food that has several. */
-        data class Parts(val id: Int) : Stage
-        /** The figures of one row, or of one ingredient of it. */
-        data class Fix(val id: Int) : Stage
+        /** The ingredients of a food that has several, and how much of it he has: one of [PARTS], or another he is [typing]. */
+        data class Parts(val id: Int, val typing: Boolean = false) : Stage
+        /** The figures of one row, or of one ingredient of it. One he has just added [asks] for its amount. */
+        data class Fix(val id: Int, val asks: Boolean = false) : Stage
         /** An empty row, for figures of his own. */
         data class New(val name: String) : Stage
 
@@ -106,13 +106,13 @@ internal class MealEntry(
      * point at a meal that was not found, which he had estimated.
      * [then] is how much he had of it in the past meal.
      * New food goes to SparkyFitness as [ask], or as his [words] when they are all there is to it, and is one row, named as he [called] it. An estimate of
-     * several ingredients has them in [parts], each a row of its own, and [food] is all of them.
+     * several ingredients has them in [parts], each a row of its own, and [food] is all of them. They are for his [share] of it.
      * [from] is where the figures are from, and [part] the past meal it came with. Of a [recipe] he has [count], or has yet to say how much. A product is counted once, and is then a food like any other.
      */
     data class Row(
         val id: Int, val words: String = "", val food: Ingredient? = null, val failure: MealFailure? = null, val from: From? = null, val part: Part? = null, val barcode: String = "", val product: Product? = null,
         val asked: LocalDate? = null, val mealtime: Mealtime? = null, val sentence: Sentence? = null, val pointed: Boolean = false, val then: Double? = null, val recipe: Recipe? = null, val count: Double? = null,
-        val ask: String = words, val called: String = words, val parts: List<Row> = emptyList(),
+        val ask: String = words, val called: String = words, val parts: List<Row> = emptyList(), val share: Double = 1.0,
     ) {
         val name get() = food?.name ?: product?.name ?: recipe?.name ?: if (barcode.isEmpty()) called else "Barcode $barcode"
         /** It has only a barcode, or words that point at another meal, or may: none is a food's name. */
@@ -128,21 +128,24 @@ internal class MealEntry(
         val counted: Countable? get() = recipe ?: product?.takeIf { food == null && it.lacks == null }
         /** This food, made of these [parts], and no estimate once each of them has his own figures. The amount of the last one left is not the food's. */
         fun of(parts: List<Row>) = copy(parts = parts, from = from.takeIf { parts.any { it.from != null } }, food = Meal(name, parts.map { it.food!! }).asOne(name).copy(portion = ""))
+
+        /** [share] of the whole: every ingredient goes with it, one he corrected too. */
+        fun had(share: Double) = if (share == this.share) this else copy(share = share).of(parts.map { it.copy(food = it.food!! * (share / this.share)) })
     }
 
     /** A past meal among the rows: its [name] stands for its foods while all [size] of them do. */
     class Part(val name: String, val size: Int)
 
     /**
-     * The save of [meal] as his [mealtime], eaten at [at], approved with [carbs] in Carbs. Its figures stay as they were, and it stays at hand until
+     * The save of [meal] as his [mealtime], eaten at [at], approved at [savedMs] with [carbs] in Carbs. He gave that time himself if it was [earlier], and it is of a past [day] if he opened Meal there. Its figures stay as they were, and it stays at hand until
      * SparkyFitness has said whether it has it. Once it has [failed] nobody knows.
      * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through.
      * [his] is the meal he had open when the watch saved this one.
      */
-    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val carbs: String, val failed: MealFailure? = null, val left: Boolean = false, val his: Draft? = null)
+    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val carbs: String, val earlier: Boolean = false, val day: LocalDate? = null, val failed: MealFailure? = null, val left: Boolean = false, val his: Draft? = null)
 
-    /** A meal SparkyFitness has, which he approved at [at], on [day] of his diary. */
-    class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long, val day: LocalDate) {
+    /** A meal SparkyFitness has, which he ate at [at], on [day] of his diary, and approved at [savedMs]. The carbs of one of a [past] day are never his to use. */
+    class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val day: LocalDate, val past: Boolean) {
         val grams get() = meal.total.carbs
     }
 
@@ -168,11 +171,19 @@ internal class MealEntry(
         }
     }
 
-    /** A meal at hand, until it is saved: its [rows], the name he [called] it and the mealtime he [picked]. An answer still to come is for the one that asked. */
-    class Draft(val spoken: Boolean = false) {
+    /**
+     * A meal at hand, until it is saved: its [rows], the name he [called] it and the mealtime he [picked]. An answer still to come is for the one that asked.
+     * It is of now, or of the past [day] he opened Meal on.
+     */
+    class Draft(day: LocalDate? = null, val spoken: Boolean = false) {
+        var day by mutableStateOf(day)
+        /** When he ate it, once he has said. */
+        var ate by mutableStateOf<Long?>(null)
         var rows by mutableStateOf<List<Row>>(emptyList())
         var called by mutableStateOf("")
         var picked by mutableStateOf<Mealtime?>(null)
+        /** [picked] is what a spoken meal was worked out with, and not his pick. */
+        var settled = false
         /** The foods of a past meal that a sentence, by its id, left out or swapped for others. */
         var leftOut by mutableStateOf<Map<Int, List<String>>>(emptyMap())
         /** When he added the first food. */
@@ -281,7 +292,7 @@ internal class MealEntry(
     fun behind(carbs: String) = used?.takeIf { it.grams.toString() == carbs }
 
     /** The saved meal whose carbs [grams] are, when he types them himself: his diary has them already. */
-    fun typed(grams: Int) = unspent.find { it.grams == grams && recent(it.at) }
+    fun typed(grams: Int) = unspent.find { it.grams == grams && recent(it.savedMs) }
 
     /** The name it is saved under: his own, or made from its foods. */
     val name: String? get() = attempt?.meal?.name ?: draft.name
@@ -299,10 +310,38 @@ internal class MealEntry(
     /** Meal was opened from Log carbs, which is for lows (#427). */
     private var forLow by mutableStateOf(false)
 
-    /** The meal of the day it is saved as: his pick, else what his words named, else Blood sugar from Log carbs, else the clock's. */
+    /** The meal of the day it is saved as: his pick, else what his words named, else Blood sugar from Log carbs, else that of the time he ate. */
     val mealtime: Mealtime get() = attempt?.mealtime ?: mealtimeOf(draft, forLow)
 
-    private fun mealtimeOf(d: Draft, forLow: Boolean) = (d.picked ?: d.rows.lastOrNull { it.mealtime != null }?.mealtime ?: Mealtime.BloodSugar.takeIf { forLow })?.takeIf { it in mealtimes } ?: Mealtime.at(local(nowMs()).toLocalTime())
+    private fun mealtimeOf(d: Draft, forLow: Boolean) = (d.picked ?: d.rows.lastOrNull { it.mealtime != null }?.mealtime ?: Mealtime.BloodSugar.takeIf { forLow })?.takeIf { it in mealtimes } ?: Mealtime.at(local(at(d)).toLocalTime())
+
+    /** When he ate [d]: now, unless he has said. On a past day the clock's time, until he has. */
+    private fun at(d: Draft) = d.ate ?: d.day?.let { on(it, local(nowMs()).toLocalTime()) } ?: nowMs()
+    private fun on(day: LocalDate, time: LocalTime) = day.atTime(time).atZone(zone()).toInstant().toEpochMilli()
+    private val Draft.earlier get() = day != null || ate != null
+
+    /** The past day the meal is of, or null for today. */
+    val day: LocalDate? get() = attempt.let { if (it == null) draft.day else it.day }
+
+    /** When he ate it, or null for now. */
+    val ate: Long? get() = attempt.let { if (it == null) at(draft).takeIf { draft.earlier } else it.at.takeIf { _ -> it.earlier } }
+
+    /** The time the clock for [ate] opens on. */
+    val clock: LocalTime get() = local(at(draft)).toLocalTime()
+
+    /** Whether he can have eaten at [time]: today not later than now. */
+    fun canEat(time: LocalTime) = draft.day != null || time <= local(nowMs()).toLocalTime()
+
+    /** He ate at [time]. This very minute is now. */
+    fun eat(time: LocalTime) {
+        if (attempt != null || !canEat(time)) return
+        if (draft.settled) { draft.picked = null; draft.settled = false }
+        val now = local(nowMs())
+        draft.ate = if (draft.day == null && time == now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)) null else on(draft.day ?: now.toLocalDate(), time)
+    }
+
+    /** [day] as he would say it, such as "yesterday". */
+    fun said(day: LocalDate) = day(day, local(nowMs()).toLocalDate())
 
     /** Those he can pick: Blood sugar unless SparkyFitness has said it has no such category. */
     val mealtimes: List<Mealtime> get() = if (link.hasLows == false) Mealtime.entries - Mealtime.BloodSugar else Mealtime.entries
@@ -312,7 +351,7 @@ internal class MealEntry(
         private set
 
     fun pick(mealtime: Mealtime) {
-        if (attempt == null) draft.picked = mealtime
+        if (attempt == null) { draft.picked = mealtime; draft.settled = false }
     }
 
     /** The meal being saved, or as it stands. */
@@ -336,8 +375,8 @@ internal class MealEntry(
     /** Whether [save] has something to do with [carbs] in Carbs. One he [Attempt.left] puts nothing there. */
     fun saves(carbs: String) = attempt?.left == true || total(carbs) != null && rows.size <= SparkyFitness.MAX_FOODS
 
-    /** The meal he left before Save: its name, and when he started it. */
-    val unfinished: Pair<String, Long>? get() = left?.let { d -> (d.name ?: d.rows.first().name) to d.startedMs }
+    /** The meal he left before Save: its name, when he started it, and the past day it is of. */
+    val unfinished: Triple<String, Long, LocalDate?>? get() = left?.let { d -> Triple(d.name ?: d.rows.first().name, d.startedMs, d.day) }
 
     val listed get() = draft.listed
 
@@ -435,11 +474,8 @@ internal class MealEntry(
         meals++
         if (attempt != null) return
         when {
-            rows.isEmpty() -> {
-                emptied()
-                draft.picked = null
-            }
-            left != null && rows == draft.again -> draft = Draft()
+            rows.isEmpty() -> emptied()
+            left != null && rows == draft.again -> draft = Draft(opened)
             else -> setAside()
         }
     }
@@ -447,7 +483,7 @@ internal class MealEntry(
     /** He left the meal at hand: it waits, and he may start another. */
     private fun setAside() {
         wait(draft)
-        draft = Draft()
+        draft = Draft(opened)
     }
 
     /** [mine] waits, in place of one of its kind, unless he started that one later: he spoke again while this one was open. */
@@ -458,10 +494,9 @@ internal class MealEntry(
         waits = waits + mine
     }
 
-    /** With no food left in the meal at hand, what he adds next is typed, also when he spoke the last of it. */
+    /** With no food left in the meal at hand, what he adds next is another meal: typed, of the day Meal was opened on, with nothing he said of this one. */
     private fun emptied() {
-        if (rows.isNotEmpty()) return
-        if (draft.spoken) draft = Draft() else draft.called = ""
+        if (rows.isEmpty()) draft = Draft(opened)
     }
 
     /** An answer still to come has no row to go to, nothing more is asked for it, and the watch sees by this that it is gone. */
@@ -470,9 +505,14 @@ internal class MealEntry(
         waits = waits - mine
     }
 
-    /** Meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
-    fun open(carbs: String, forLow: Boolean = false) {
+    /** The past day Meal was opened on. */
+    private var opened: LocalDate? = null
+
+    /** Meal is opened with [carbs] in Carbs, or on Food for a past [day]. Others than he approved the meal with are his own, and stand. */
+    fun open(carbs: String, forLow: Boolean = false, day: LocalDate? = null) {
         this.forLow = forLow
+        opened = day
+        if (rows.isEmpty()) draft.day = day
         noLows = false
         link.lookForLows()
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
@@ -615,7 +655,7 @@ internal class MealEntry(
     private val Saved.diary get() = SparkyFitness.kept(meal.name) to day
 
     /** For one that was not [unused] at the change: its bolus or its save was under way. */
-    private fun unchanged(meal: Saved) = changed[meal.diary].let { it == null || it < meal.at }
+    private fun unchanged(meal: Saved) = changed[meal.diary].let { it == null || it < meal.savedMs }
 
     /** He is back at the meal he left. */
     fun resume() {
@@ -634,7 +674,7 @@ internal class MealEntry(
         stage = Stage.Table
         // The watch sees by this that it is finished.
         draft.rows = emptyList()
-        draft = Draft()
+        draft = Draft(opened)
         attempt = null
         meals++
         leaveBox()
@@ -751,14 +791,13 @@ internal class MealEntry(
     }
 
     /** [spoken] is worked out: the mealtime his words named, or the clock's, stays its own from now on. */
-    fun settleMealtime(spoken: Draft): Mealtime = mealtimeOf(spoken, forLow = false).also { spoken.picked = it }
+    fun settleMealtime(spoken: Draft): Mealtime = mealtimeOf(spoken, forLow = false).also { spoken.settled = spoken.picked == null; spoken.picked = it }
 
     /**
      * [more] are in the meal: at its end, or in place of all that the sentence he is [editing] gave. The first ones of a typed meal end the typed one he left
      * before, unless they come [again] from Food, where he does not see that it waits.
      */
     private fun put(more: List<Row>, again: Boolean = false) {
-        emptied()
         if (rows.isEmpty()) {
             if (!again && !draft.spoken) waits.find { !it.spoken }?.let(::forget)
             draft.startedMs = nowMs()
@@ -850,6 +889,8 @@ internal class MealEntry(
             sorted.parts.flatMap(::rowsOf).map { it.copy(mealtime = sorted.mealtime, sentence = row.sentence) }
         }
         if (!placed) return
+        // His words can have named no food.
+        if (mine === draft) emptied()
         foods.map(::ask).distinct().forEach { estimate(mine, it) }
     }
 
@@ -896,8 +937,11 @@ internal class MealEntry(
         when (offered) {
             is Offered.Cooked -> stage = Stage.HowMuch(offered.recipe, from = stage)
             is Offered.Eaten -> {
-                put(offered.meals.flatMap { (meal, from) -> eaten(meal, from) })
+                val rows = offered.meals.flatMap { (meal, from) -> eaten(meal, from) }
+                put(rows)
                 leaveBox()
+                // One serving of it, until he says how much.
+                rows.singleOrNull()?.takeIf { it.from == From.SavedFood }?.let { stage = Stage.Fix(it.id, asks = true) }
             }
         }
     }
@@ -914,9 +958,19 @@ internal class MealEntry(
         if (stage == Stage.Table) stage = Stage.Cooked
     }
 
-    /** Other, on How much. */
+    /** Other, on How much or a food's ingredients. */
     fun typeCount() {
-        stage = (stage as? Stage.HowMuch ?: return).copy(typing = true)
+        stage = when (val s = stage) {
+            is Stage.HowMuch -> s.copy(typing = true)
+            is Stage.Parts -> s.copy(typing = true)
+            else -> return
+        }
+    }
+
+    /** He has [share] of the food on show, whose ingredients go with it. */
+    fun share(share: Double) {
+        val s = stage as? Stage.Parts ?: return
+        draft.rows = rows.map { if (it.id == s.id) it.had(share) else it }
     }
 
     /** Add, or Done, on How much: he has [count] of it. A second tap finds the panel gone and does nothing. */
@@ -1002,15 +1056,15 @@ internal class MealEntry(
     fun save(carbs: String, here: () -> Boolean, use: ((Int) -> Unit)?) {
         val before = attempt
         if (asking != null || stage != Stage.Table || !saves(carbs)) return
-        begin(before?.copy(failed = null) ?: Attempt(meal ?: return, mealtime, nowMs(), carbs))
+        begin(before?.copy(failed = null) ?: Attempt(meal ?: return, mealtime, at(draft), nowMs(), carbs, draft.earlier, draft.day))
         // Not by [nowMs], which stands still while the app is away.
         val tapped = SystemClock.elapsedRealtime()
         scope.launch {
             val a = sent(before) ?: return@launch
             when {
-                use == null || a.left || !here() || total(carbs) == null -> say(a, here)
+                use == null || a.day != null || a.left || !here() || total(carbs) == null -> say(a, here)
                 // Its answer to the tap itself: no time for a bolus in between.
-                before == null && SystemClock.elapsedRealtime() - tapped < AT_ONCE_MS -> {
+                before == null && !a.earlier && SystemClock.elapsedRealtime() - tapped < AT_ONCE_MS -> {
                     asking = null
                     reset()
                     fill(landed(a), carbs, use)
@@ -1057,10 +1111,10 @@ internal class MealEntry(
         val mine = spoken.draft
         val his = before?.his ?: draft
         if (before == null) {
-            if (spoken.meal == null || mine.meal != spoken.meal || mine.picked != spoken.mealtime) return SpokenMeals.Save.Changed
+            if (spoken.meal == null || mine.meal != spoken.meal || mine.picked != spoken.mealtime || mine.earlier) return SpokenMeals.Save.Changed
             atHand(mine)
         }
-        begin(before?.copy(failed = null) ?: Attempt(spoken.meal!!, spoken.mealtime, nowMs(), carbs = "", his = his))
+        begin(before?.copy(failed = null) ?: Attempt(spoken.meal!!, spoken.mealtime, nowMs(), nowMs(), carbs = "", his = his))
         val asked = SystemClock.elapsedRealtime()
         val a = sent(before)
         if (a == null) {
@@ -1069,8 +1123,8 @@ internal class MealEntry(
             if (his !== mine) {
                 waits = waits - his
                 wait(mine)
-                draft = his
-                emptied()
+                // Meal may have been opened on another day meanwhile.
+                draft = if (his.rows.isEmpty()) Draft(opened) else his
             }
             leaveBox()
             return SpokenMeals.Save.Not(MealFailure.NoLows)
@@ -1114,8 +1168,8 @@ internal class MealEntry(
         return why
     }
 
-    /** SparkyFitness has [a], whose carbs he has not used yet. */
-    private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at, local(a.at).toLocalDate()).also { if (unchanged(it)) { unused = unused + it; unspent = unspent + it } }
+    /** SparkyFitness has [a], whose carbs he has not used yet. Those of a past day are not for now. */
+    private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at, a.savedMs, local(a.at).toLocalDate(), past = a.day != null).also { if (!it.past && unchanged(it)) { unused = unused + it; unspent = unspent + it } }
 
     /** SparkyFitness has [a]: once it is known whether its carbs can still be used, [use] gets it if they can, or it is on show. Saving stands until then. */
     private fun say(a: Attempt, here: () -> Boolean, use: ((Saved) -> Unit)? = null) {
@@ -1144,6 +1198,7 @@ internal class MealEntry(
             attempt?.failed != null -> look(here, leave)
             stage != Stage.Table -> stage = when (val s = stage) {
                 is Stage.HowMuch -> if (s.typing) s.copy(typing = false) else s.from
+                is Stage.Parts -> if (s.typing) s.copy(typing = false) else Stage.Table
                 is Stage.Fix -> whole(s.id)?.let { Stage.Parts(it.id) } ?: Stage.Table
                 else -> Stage.Table
             }
@@ -1198,6 +1253,8 @@ internal class MealEntry(
         /** What he picks from: shares of a whole recipe, and counts of anything else. */
         private val SHARES = listOf(1.0 / 8, 1.0 / 4, 1.0 / 3, 1.0 / 2, 1.0)
         private val COUNTS = listOf(0.5, 1.0, 1.5, 2.0)
+        /** Shares of a food he had estimated. */
+        val PARTS = listOf(0.5, 0.75, 1.0, 1.5)
 
         /** A barcode's digits and nothing else: EAN-8, UPC-A, EAN-13 or GTIN-14. Any other number is words. */
         private val BARCODE = Regex("[0-9]{8}|[0-9]{12,14}")

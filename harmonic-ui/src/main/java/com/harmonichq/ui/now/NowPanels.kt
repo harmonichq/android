@@ -385,12 +385,12 @@ internal class NowPanels(
         else -> ""
     }
 
-    /** Meal on Now. */
-    fun openMealOnNow() {
+    /** Meal on Now, or on Food for a past [day]. */
+    fun openMealOnNow(day: LocalDate? = null) {
         if (step != null) return
         mealFrom = null
         meal.clear()
-        meal.open("")
+        meal.open("", day = day)
         food.read(link.today)
         show(Step.Meal)
     }
@@ -418,7 +418,7 @@ internal class NowPanels(
     fun approveMeal() {
         // Not while the panel slides away.
         if (step !== Step.Meal) return
-        meal.save(mealCarbs, here = { step === Step.Meal }, use = if (mealIsOnNow) null else ::fillFromMeal)
+        meal.save(mealCarbs, here = { step === Step.Meal }, use = if (mealIsOnNow || meal.day != null) null else ::fillFromMeal)
     }
 
     /** Use, or Add, on a saved meal: its carbs are in the panel Meal was opened from. */

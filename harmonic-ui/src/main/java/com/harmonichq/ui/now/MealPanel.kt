@@ -87,6 +87,7 @@ import com.harmonichq.meals.several
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.PillButton
+import com.harmonichq.ui.components.TimeDialog
 import com.harmonichq.ui.components.noAutofill
 import com.harmonichq.ui.meals.LocalBarcodeScanner
 import com.harmonichq.ui.theme.HarmonicColors
@@ -200,17 +201,21 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
     // So has each row of the lists: they move when more are found, or when a line says why they were not.
-    val settled = settled(listOf(entry.stage, entry.adding, entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), panels.left == null))
+    val settled = settled(listOf(entry.stage, entry.adding, if (entry.stage is MealEntry.Stage.Parts) entry.rows.map { it.id } else entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), panels.left == null))
     entry.saved?.takeIf { entry.isSaved }?.let { return Saved(panels, it, kind, settled) }
     Column(settled.watches.weight(1f, fill = entry.isTall)) {
-        if (entry.stage == MealEntry.Stage.Table) panels.left?.let { CaloriesLeft(it, Modifier.padding(bottom = 4.dp)) }
+        if (entry.stage == MealEntry.Stage.Table) {
+            val day = entry.day
+            if (day != null) Text("For ${entry.said(day)}", style = HarmonicType.Secondary, modifier = Modifier.padding(bottom = 4.dp))
+            else panels.left?.let { CaloriesLeft(it, Modifier.padding(bottom = 4.dp)) }
+        }
         when (val s = entry.stage) {
             MealEntry.Stage.Table -> if (entry.attempt == null && (entry.adding || entry.rows.isEmpty())) Opening(panels, kind, settled) else Table(panels, kind, settled)
             MealEntry.Stage.Cooked -> LazyColumn(Modifier.weight(1f)) { items(entry.cooked) { OfferedRow(it.name, it.under) { if (settled()) entry.add(it) } } }
             MealEntry.Stage.Name -> MealName(entry, kind, settled)
             is MealEntry.Stage.HowMuch -> key(s.what, s.row) { HowMuch(entry, s, kind, settled) }
-            is MealEntry.Stage.Parts -> entry.row(s.id)?.let { Ingredients(entry, it, kind, settled) }
-            is MealEntry.Stage.Fix -> entry.row(s.id)?.let { RowPanel(entry, it, it.name, kind, settled) }
+            is MealEntry.Stage.Parts -> entry.row(s.id)?.let { Ingredients(entry, it, s.typing, kind, settled) }
+            is MealEntry.Stage.Fix -> entry.row(s.id)?.let { RowPanel(entry, it, it.name, kind, settled, s.asks) }
             is MealEntry.Stage.New -> RowPanel(entry, null, s.name, kind, settled)
         }
     }
@@ -231,12 +236,12 @@ private fun ColumnScope.Opening(panels: NowPanels, kind: ButtonKind, settled: Se
         }
         setOfNotNull(entry.recipesFailure, entry.pastFailure).forEach { why -> item { Failed(why.words, entry::read) } }
         if (typing) return@LazyColumn part("Matches", entry.matches)
-        entry.unfinished?.let { (name, at) ->
+        entry.unfinished?.let { (name, at, day) ->
             item { Heading("Not finished") }
-            item { OfferedRow(name, "Started ${NowModel.at(at, panels.model.state)}", onClear = { if (settled()) entry.startOver() }) { if (settled()) entry.resume() } }
+            item { OfferedRow(name, (if (day != null) "For ${entry.said(day)}, started " else "Started ") + NowModel.at(at, panels.model.state), onClear = { if (settled()) entry.startOver() }) { if (settled()) entry.resume() } }
         }
         if (entry.waiting.isNotEmpty()) item { Heading("Saved, carbs not used") }
-        items(entry.waiting) { OfferedRow(it.meal.name, "Saved ${NowModel.at(it.at, panels.model.state)}") { if (settled()) entry.show(it) } }
+        items(entry.waiting) { OfferedRow(it.meal.name, "Saved ${NowModel.at(it.savedMs, panels.model.state)}") { if (settled()) entry.show(it) } }
         part(COOKED, entry.cooked.take(COOKED_SHOWN))
         val more = entry.cooked.size - COOKED_SHOWN
         if (more > 0) item {
@@ -335,7 +340,7 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
         lacking == null || lacking.awaited -> null
         lacking.waiting -> "Waiting for ${lacking.name.within()}"
         else -> "${lacking.title} needs ${lacking.needs}"
-    }, Modifier.padding(top = 6.dp))
+    }, Modifier.padding(top = 6.dp)) { Ate(panels) }
     val list = rememberLazyListState()
     HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
     LazyColumn(Modifier.weight(1f).fadesDown { list.canScrollForward }, list) {
@@ -373,23 +378,52 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
 
 /** Carbs large, with the other three under them, or while they are not known a dash over [why]. */
 @Composable
-private fun Total(total: Macros?, why: String?, modifier: Modifier) = Column(modifier) {
+private fun Total(total: Macros?, why: String?, modifier: Modifier, beside: @Composable RowScope.() -> Unit = {}) = Column(modifier) {
     Row {
         Text(total?.carbs?.toString() ?: "–", style = Large, modifier = Modifier.alignByBaseline())
         Text("g carbs", style = HarmonicType.Body, modifier = Modifier.padding(start = 6.dp).alignByBaseline())
+        beside()
     }
     Text(total?.run { "$calories calories · $protein g protein · $fat g fat" } ?: why.orEmpty(), style = Under, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
 }
 
-/** What an estimated [food] is made of, each to change or remove; the food and its carbs follow. */
+/** When he ate it, at the end of the line with the carbs. A tap opens the clock; it stands still once the meal is being saved. */
 @Composable
-private fun ColumnScope.Ingredients(entry: MealEntry, food: MealEntry.Row, kind: ButtonKind, settled: Settled) {
-    Total(food.food?.macros, null, Modifier)
+private fun RowScope.Ate(panels: NowPanels) {
+    val entry = panels.meal
+    val stands = entry.attempt != null
+    var picking by remember { mutableStateOf(false) }
+    Spacer(Modifier.weight(1f))
+    Row(
+        Modifier.height(44.dp).clickable(enabled = !stands, onClickLabel = "Change", role = Role.Button) { picking = true }.padding(start = 12.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text("Eaten ${entry.ate?.let { NowModel.at(it, panels.model.state) } ?: "now"}", style = HarmonicType.Secondary, maxLines = 1)
+        if (!stands) Icon(HarmonicIcons.Down, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp).size(16.dp))
+    }
+    if (picking) TimeDialog("Eaten at", entry.clock, allowed = entry::canEat, onPick = { entry.eat(it); picking = false }, onDismiss = { picking = false })
+}
+
+/** What an estimated [food] is made of, each to change or remove, and how much of it he has; the food and its carbs follow. */
+@Composable
+private fun ColumnScope.Ingredients(entry: MealEntry, food: MealEntry.Row, typing: Boolean, kind: ButtonKind, settled: Settled) {
+    val another = food.share !in MealEntry.PARTS
+    var typed by remember(typing) { mutableStateOf(if (another) fraction(food.share) else "") }
+    // What he types is his only at Done.
+    val share = if (!typing || another && typed == fraction(food.share)) food.share else amount(typed)
+    val some = share?.let(food::had)
+    Total(some?.food?.macros, null, Modifier)
     HorizontalDivider(Modifier.padding(top = 12.dp), thickness = 1.dp, color = HarmonicColors.Rule)
-    LazyColumn(Modifier.weight(1f, fill = false)) { items(food.parts, key = { it.id }) { FoodRow(it, true) { if (settled()) entry.fixPart(it.id) } } }
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.weight(1f, fill = false)) { items((some ?: food).parts, key = { it.id }) { FoodRow(it, true) { if (settled()) entry.fixPart(it.id) } } }
+    Heading("How much of it?")
+    if (typing) Other(typed, { typed = it }, share?.let { "${fraction(it)} of it" }, kind)
+    else Choices(Modifier.selectableGroup()) {
+        MealEntry.PARTS.forEach { s -> Choice(if (s == 1.0) "All" else fraction(s), food.share == s, kind, Modifier.selectable(food.share == s, role = Role.RadioButton) { if (settled()) entry.share(s) }) }
+        Choice(if (another) fraction(food.share) else "Other", another, kind, Modifier.clickable(role = Role.Button) { if (settled()) entry.typeCount() })
+    }
+    Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         HarmonicButton("Remove", onClick = { if (settled()) entry.remove(food.id) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
-        HarmonicButton("Done", onClick = { if (settled()) entry.seenParts() }, kind = kind, modifier = Modifier.weight(1f))
+        HarmonicButton("Done", onClick = { if (settled() && share != null) { entry.share(share); entry.seenParts() } }, kind = kind, enabled = share != null, modifier = Modifier.weight(1f))
     }
 }
 
@@ -530,7 +564,7 @@ internal val MealEntry.Row.under: String get() = food?.let { f ->
     listOfNotNull(amount.ifBlank { null }, source(f)?.takeIf { !f.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase) + unsureWord
 } ?: failure?.words.orEmpty()
 
-private val MealEntry.Row.amount get() = if (parts.size > 1) "${parts.size} ingredients" else food?.portion.orEmpty()
+private val MealEntry.Row.amount get() = listOfNotNull(if (share == 1.0) null else "${fraction(share)} of it", if (parts.size > 1) "${parts.size} ingredients" else food?.portion?.ifBlank { null }).joinToString(", ")
 
 private val MealEntry.Row.unsureWord get() = if (food?.unsure != true) "" else if (amount.isBlank()) "Unsure" else ", unsure"
 
@@ -572,7 +606,7 @@ private fun Save(panels: NowPanels, kind: ButtonKind, settled: Settled) {
             HarmonicButton(
                 when {
                     failed != null -> "Try again"
-                    grams == null || panels.mealIsOnNow -> "Save"
+                    grams == null || panels.mealIsOnNow || entry.day != null -> "Save"
                     else -> "Save, ${entry.using(grams, carbs).lowercase()}"
                 },
                 onClick = { if (settled()) panels.approveMeal() }, kind = kind, enabled = entry.saves(carbs), modifier = button,
@@ -594,7 +628,7 @@ private fun Saved(panels: NowPanels, saved: MealEntry.Saved, kind: ButtonKind, s
     val offers = entry.offers(saved)
     val mayUse = offers || entry.mayOffer(saved)
     Column(settled.watches) {
-        Text("${saved.meal.name} · ${saved.mealtime.words}", style = Under)
+        Text("${saved.meal.name} · ${saved.mealtime.words}${if (saved.past) " ${entry.said(saved.day)}" else ""}", style = Under)
         if (mayUse) Row(Modifier.padding(top = 14.dp)) {
             Text("${saved.grams}", style = Large, modifier = Modifier.alignByBaseline())
             Text("g carbs", style = HarmonicType.Body, modifier = Modifier.padding(start = 6.dp).alignByBaseline())
@@ -639,7 +673,7 @@ private val Macros.all get() = listOf(calories, carbs, protein, fat)
  * all are empty, under why. A product has those that are listed, once it has an amount. One still working can only be removed.
  */
 @Composable
-private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: String, kind: ButtonKind, settled: Settled) {
+private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: String, kind: ButtonKind, settled: Settled, asks: Boolean = false) {
     val buttons = Modifier.padding(top = 12.dp)
     if (row?.waiting == true) {
         Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) { Working(LOOKING_UP, HarmonicType.Secondary, kind.container) }
@@ -694,8 +728,8 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
         fixed = fixed.filter { typed[it].isEmpty() }.toSet()
     }
     val focus = remember { FocusRequester() }
-    // Where he starts: the name if there is none, a figure that is not listed, else the amount.
-    val first = if (called.isEmpty()) -2 else if (had.isEmpty()) -1 else CARBS_FIRST.find { unlisted[it] }
+    // Where he starts: the name if there is none, a figure that is not listed, else the amount. One he has just added starts on its amount.
+    val first = if (called.isEmpty()) -2 else if (had.isEmpty() || asks) -1 else CARBS_FIRST.find { unlisted[it] }
     fun Modifier.starts(at: Int) = if (first == at) focusRequester(focus) else this
     LaunchedEffect(Unit) { if (row?.estimable != true) focus.requestFocus() }
     // They scroll, so that the buttons stay over the keyboard.
@@ -720,7 +754,7 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
                     typed = now().macros.all.mapIndexed { i, n -> if (i in fixed || unlisted[i] && typed[i].isEmpty()) typed[i] else "$n" }
                 }
             }
-        }, food.unit, Modifier.starts(-1).onFocusChanged { if (!it.hasFocus) stands(amount.toDoubleOrNull()?.takeIf { much -> much > 0 }) }, digits = 4, accent = kind.container, decimals = true)
+        }, food.unit, Modifier.starts(-1).onFocusChanged { if (!it.hasFocus) stands(amount.toDoubleOrNull()?.takeIf { much -> much > 0 }) }, digits = 4, accent = kind.container, decimals = true, selected = asks)
         for (i in CARBS_FIRST) {
             EntryRow(MACROS[i], typed[i], { v ->
                 if (v != typed[i]) {
