@@ -16,6 +16,7 @@ import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipes
+import com.harmonichq.meals.SparkyFitness
 import java.time.LocalDate
 import java.time.LocalTime
 
@@ -57,8 +58,8 @@ interface MealLink {
      */
     suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String?
 
-    /** The diary's id of [meal] as eaten at [atMs], null when SparkyFitness does not have it, or a [MealException]. */
-    suspend fun saved(meal: Meal, atMs: Long): String?
+    /** [meal] as eaten at [atMs] in the diary, null when SparkyFitness does not have it, or a [MealException]. */
+    suspend fun saved(meal: Meal, atMs: Long): SparkyFitness.Kept?
 
     /** Keeps [line] on the phone (#453). It does not wait for it, and a line that cannot be kept fails nothing. */
     fun record(line: MealLine)
@@ -122,7 +123,7 @@ interface MealLink {
         override suspend fun recipes(): Recipes = throw MealException(MealFailure.CantReach)
         override suspend fun product(digits: String): Product = throw MealException(MealFailure.CantReach)
         override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String? = throw MealException(MealFailure.CantReach)
-        override suspend fun saved(meal: Meal, atMs: Long): String? = throw MealException(MealFailure.CantReach)
+        override suspend fun saved(meal: Meal, atMs: Long): SparkyFitness.Kept? = throw MealException(MealFailure.CantReach)
         override fun record(line: MealLine) = Unit
         override val candies = emptyList<Candy>()
         override val waiting = Diary.Waiting(0)

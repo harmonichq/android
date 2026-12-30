@@ -162,15 +162,18 @@ class SparkyFitnessTest {
     @Test fun `a meal the diary has is known by its name and time`() {
         val meal = Meal("Oats", listOf(Ingredient("Oats", "", 0.0, Macros(1, 2, 3, 4))))
         answer = { 200 to """[{"id":"d1","name":"Oats","entry_time":"12:05:09"}]""" }
-        assertEquals("d1", sparky().find(meal, noon))
-        assertEquals(listOf("GET /api/food-entry-meals/by-date/2026-03-14"), asked.map { it.first })
+        assertEquals(SparkyFitness.Kept("d1"), sparky().find(meal, noon))
+        // One without an id is there all the same.
+        answer = { 200 to """[{"name":"Oats","entry_time":"12:05:09"}]""" }
+        assertEquals(SparkyFitness.Kept(null), sparky().find(meal, noon))
+        assertEquals(List(2) { "GET /api/food-entry-meals/by-date/2026-03-14" }, asked.map { it.first })
         // The same dish at another time is another meal.
         answer = { 200 to """[{"name":"Oats","entry_time":"08:00:00"},{"name":"Oats","entry_time":null}]""" }
         assertNull(sparky().find(meal, noon))
         // A long name is cut, here after a space, which the server may not keep.
         val long = meal.copy(name = "a".repeat(199) + " bowl")
         answer = { 200 to """[{"id":"d2","name":"${"a".repeat(199)}","entry_time":"12:05:09"}]""" }
-        assertEquals("d2", sparky().find(long, noon))
+        assertEquals(SparkyFitness.Kept("d2"), sparky().find(long, noon))
     }
 
     /** The diary's [entries], the names of the meals on each day, and the foods as they are now, by variant. */

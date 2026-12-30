@@ -25,6 +25,7 @@ import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipe
 import com.harmonichq.meals.Recipes
+import com.harmonichq.meals.SparkyFitness
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -171,9 +172,12 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         return products[digits] ?: throw MealException(MealFailure.NotFound)
     }
 
-    override suspend fun saved(meal: Meal, atMs: Long): String? {
+    /** SparkyFitness lists a day's meals without their ids. */
+    var noIds = false
+
+    override suspend fun saved(meal: Meal, atMs: Long): SparkyFitness.Kept? {
         answer()
-        return id(meal, atMs)
+        return id(meal, atMs)?.let { SparkyFitness.Kept(it.takeIf { !noIds }) }
     }
 
     /** The first meal it has is "d1". */

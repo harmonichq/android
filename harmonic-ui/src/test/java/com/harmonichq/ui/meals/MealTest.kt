@@ -1126,6 +1126,19 @@ class MealTest {
     @Test
     fun carbsOfAMealEatenEarlierAreNotUsedWhenItIsNotKnown() = earlierFromBolus(recorded = null) { assertTrue(shows("Saved") && !shows("Next") && !has("Use 13 g")) }
 
+    @Test
+    fun aMealTheDiaryHasWithoutAnIdIsNotSavedAgain() {
+        val meals = bowl().apply { noIds = true }
+        meals.failure = MealFailure.TooSlow
+        meals.keepsAnyway = true
+        tap("Save, use 62 g")
+        val saves = meals.saved.size
+        meals.failure = null
+        tap("Try again")
+        assertEquals(saves, meals.saved.size)
+        assertEquals(listOf(recorded(meals).meal to null), meals.lines<MealLine.InDiary>().map { it.meal to it.diary })
+    }
+
     /** The entry he logs has the time of Log. */
     @Test
     fun theRecordHasTheTimeHeAte() {

@@ -142,7 +142,7 @@ A meal has no `fed` line in these cases:
 - He typed another number on the watch. Its message then names no meal.
 - He dosed on the pump itself.
 
-A line is also lost when the app is killed at that moment or the phone is full. A Save refused because he has no category for lows leaves an `approved` line with nothing after it, and his next Save is a new meal. What he corrects later on Food is only in SparkyFitness.
+A line is also lost when the app is killed at that moment or the phone is full. A Save refused because he has no category for lows leaves an `approved` line with nothing after it, and his next Save is a new meal. When a save fails, he doses with Use, goes Back and saves anew, the record has two meals with nothing that joins them. What he corrects later on Food is only in SparkyFitness.
 
 ## Candy and what he logs (#427)
 

@@ -279,9 +279,12 @@ class SparkyFitness(private val address: String, private val key: String, privat
         return parsed { call("POST", "/api/food-entry-meals/from-photo-estimate", body, timeoutMs).asJsonObject.text("food_entry_meal_id") }
     }
 
-    /** The diary's id of [meal] as eaten at [at], or null when it does not have it. */
-    fun find(meal: Meal, at: LocalDateTime): String? =
-        meals(at.toLocalDate()).find { it.text("name")?.trim() == kept(meal.name) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }?.let { it.text("id") ?: throw MealException(MealFailure.Failed) }
+    /** A meal the diary has, under [id], if SparkyFitness said it. */
+    data class Kept(val id: String?)
+
+    /** [meal] as eaten at [at] in the diary, or null when it does not have it. */
+    fun find(meal: Meal, at: LocalDateTime): Kept? =
+        meals(at.toLocalDate()).find { it.text("name")?.trim() == kept(meal.name) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }?.let { Kept(it.text("id")) }
 
     /** Whether the food [i] is of still has its figures: SparkyFitness would log it with the food's own, not with those he approved. */
     private fun unchanged(i: Ingredient): Boolean {

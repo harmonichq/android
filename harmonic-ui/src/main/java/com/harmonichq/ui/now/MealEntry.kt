@@ -1138,7 +1138,7 @@ internal class MealEntry(
     private suspend fun sent(before: Attempt?): Attempt? {
         val now = attempt ?: return null
         var diary: String? = null
-        val why = failing { diary = before?.let { link.saved(now.meal, now.at) } ?: link.save(now.meal, now.at, now.mealtime) }
+        val why = failing { diary = (before?.let { link.saved(now.meal, now.at) } ?: SparkyFitness.Kept(link.save(now.meal, now.at, now.mealtime))).id }
         if (why == null) inDiary(now, diary)
         val a = attempt ?: return null
         if (why == null) return a
@@ -1217,14 +1217,14 @@ internal class MealEntry(
     private suspend fun settle(a: Attempt): MealFailure? {
         val n = ++looks
         asking = Asking.Looking
-        var has: String? = null
+        var has: SparkyFitness.Kept? = null
         val why = failing { has = link.saved(a.meal, a.at) }
         // He went back or closed meanwhile.
         if (n != looks) return null
         asking = null
         when {
             why != null -> attempt = a.copy(failed = why)
-            has != null -> { inDiary(a, has); say(a, here = { false }) }
+            has != null -> { inDiary(a, has?.id); say(a, here = { false }) }
             else -> { undo(); setAside() }
         }
         return why
@@ -1279,12 +1279,12 @@ internal class MealEntry(
         val n = ++looks
         asking = Asking.Looking
         scope.launch {
-            var has: String? = null
+            var has: SparkyFitness.Kept? = null
             val why = failing { has = link.saved(a.meal, a.at) }
             if (n != looks) return@launch
             asking = null
             when {
-                has != null -> { inDiary(a, has); say(a, here) }
+                has != null -> { inDiary(a, has?.id); say(a, here) }
                 // Closed meanwhile, which does not lose it.
                 !here() -> Unit
                 why != null -> { attempt = a.copy(failed = why); leave() }
