@@ -1,6 +1,7 @@
 package com.harmonichq.ui.now
 
 import com.harmonichq.ui.food.today
+import com.harmonichq.ui.food.FoodChange
 import com.harmonichq.ui.food.FoodDays
 import com.harmonichq.meals.Had
 import com.harmonichq.meals.Found
@@ -164,6 +165,7 @@ internal class NowPanels(
     val meal = MealEntry(meals, claude, scope, { link.state.zone }, { link.state.nowMs }, { pump.status.connected }, link::recordedSince)
     /** What he ate, for Food and for what Meal says is left (#431). */
     internal val food = FoodDays(meals, scope) { link.state.nowMs }
+    internal val foodChange = FoodChange(meals, scope, food, meal::changes)
     /** The calories left of today, as last read; null while that is not known, or could not be read again. */
     val left: Int? get() = food[link.today].takeIf { it.failure == null }?.food?.left
     /** Those he speaks into the watch (#430). */

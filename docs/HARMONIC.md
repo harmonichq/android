@@ -3,7 +3,7 @@
 This repo is a fork of [ControlX2](https://github.com/jwoglom/controlX2) that is becoming Harmonic's phone app.
 The system spec is [`docs/system-spec.md` in harmonichq/garmin](https://github.com/harmonichq/garmin/blob/main/docs/system-spec.md). The design is [`docs/design/harmonic-app.md`](design/harmonic-app.md).
 
-The tabs he sees are Home, Glucose, Insights and Trends (#431). The code and the older records keep their first names: Now, Day and Overview.
+The tabs he sees are Home, Glucose, Food, Insights and Trends, and Food only once SparkyFitness is connected (#431). The code and the older records keep their first names: Now, Day and Overview.
 
 ## Staying compatible with ControlX2
 

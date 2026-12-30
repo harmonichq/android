@@ -1,8 +1,9 @@
 package com.harmonichq.meals
 
-
 /** Figures of a food as eaten, or of several together. One that SparkyFitness does not have is null, never 0. */
 data class Figures(val calories: Double?, val protein: Double?, val carbs: Double?, val fat: Double?) {
+    operator fun times(by: Double) = Figures(calories?.times(by), protein?.times(by), carbs?.times(by), fat?.times(by))
+
     companion object {
         /** A figure one of [all] lacks adds nothing to its sum, and one that they all lack is null. Nothing eaten is 0. */
         fun sum(all: List<Figures>): Figures {
@@ -12,30 +13,51 @@ data class Figures(val calories: Double?, val protein: Double?, val carbs: Doubl
     }
 }
 
-/** A food in his diary: [amount] is as he reads it, "1 cup". */
-data class DiaryFood(val name: String, val amount: String, val figures: Figures)
+/**
+ * A food in his diary, by its [id] there: [quantity] [unit] of it. The diary has its figures for a serving, [each], whose [size] is null or 0 where
+ * SparkyFitness counts it as 100. [name], [brand] and [each] are the entry's own, whatever the food there has become since.
+ */
+data class DiaryFood(
+    val id: String, val name: String, val quantity: Double, val unit: String, val each: Figures, val size: Double? = 1.0, val servingUnit: String? = unit, val brand: String? = null,
+) {
+    /** Its figures for what he ate. */
+    val figures get() = each * (quantity / serving)
 
-/** A row of a meal: a food, or a meal he saved, whose [foods] stand together under its [name]. */
-data class DiaryRow(val name: String, val foods: List<DiaryFood>, val saved: Boolean) {
+    /** How much he ate, as he reads it: "1 cup". */
+    val amount get() = Ingredient.portion(quantity, unit).trim()
+
+    /** The same food with the [figures] he typed for what he ate; one that is null stays as it is. */
+    fun with(figures: Figures) = (figures * (serving / quantity)).run {
+        copy(each = Figures(calories ?: each.calories, protein ?: each.protein, carbs ?: each.carbs, fat ?: each.fat))
+    }
+
+    private val serving get() = size?.takeIf { it > 0 } ?: 100.0
+}
+
+/** A row of a meal, by its [id] in his diary: a food, or a meal he [saved], whose [foods] stand together under its [name]. */
+data class DiaryRow(val id: String, val name: String, val foods: List<DiaryFood>, val saved: Boolean) {
     val figures get() = Figures.sum(foods.map { it.figures })
 }
 
-/** What he ate at one of his mealtimes, by his [name] for it. [lows]: the one he keeps for lows (#427). */
-data class DiaryMeal(val name: String, val rows: List<DiaryRow>, val lows: Boolean) {
+/** What he ate at one of his mealtimes, by his name for it there, its [type]. */
+data class DiaryMeal(val type: String, val rows: List<DiaryRow>) {
+    val name get() = type.replaceFirstChar(Char::uppercase)
+    /** The one he keeps for lows (#427). */
+    val lows get() = Mealtime.BloodSugar.has(type)
     val figures get() = Figures.sum(rows.map { it.figures })
 }
 
+/** The [calories] he burns in a whole day, and the [deficit]: that less what he ate, less than 0 when he ate more. Each is rounded by itself, so they can be 1 apart. */
+data class Burn(val calories: Int, val deficit: Int)
+
 /**
- * One day's food (#431): calories [eaten] and [left], less than 0 when he is over, both SparkyFitness's own by the settings he has there; the whole
- * day's [burn], null when it knows none; the grams of protein, carbs and fat that are his [goals], calories aside; and the [meals] with
+ * One day's food (#431): calories [eaten] and [left], less than 0 when he is over, and the [burn], null when SparkyFitness knows none, all its own by
+ * the settings he has there; the grams of protein, carbs and fat that are his [goals], calories aside; and the [meals] with
  * something in them, in his order, the one for lows last.
  */
-data class DayFood(val eaten: Int, val left: Int, val burn: Int?, val goals: Figures, val meals: List<DiaryMeal>) {
+data class DayFood(val eaten: Int, val left: Int, val burn: Burn?, val goals: Figures, val meals: List<DiaryMeal>) {
     /** By the two figures he sees, so that the three always add up. */
     val goal get() = eaten + left
-
-    /** What he burned less what he ate; less than 0 when he ate more. */
-    val deficit get() = burn?.let { it - eaten }
 
     /** The foods' own, which supplements are not in. */
     val figures get() = Figures.sum(meals.map { it.figures })

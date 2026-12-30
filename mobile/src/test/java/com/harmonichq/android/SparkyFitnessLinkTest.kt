@@ -3,6 +3,10 @@ package com.harmonichq.android
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.core.app.ApplicationProvider
 import com.harmonichq.bolus.LoggedCarbs
+import com.harmonichq.meals.Burn
+import com.harmonichq.meals.DiaryFood
+import com.harmonichq.meals.DiaryRow
+import com.harmonichq.meals.Figures
 import com.harmonichq.meals.Candy
 import com.harmonichq.meals.Diary
 import com.harmonichq.meals.Had
@@ -186,9 +190,9 @@ class SparkyFitnessLinkTest {
         val link = link()
         link.connect("food.example.invalid", "made-up-key")
         status = 200
-        answer = """{"calorieBalance":{"eaten":1276,"remaining":724,"maintenance":{"calories":2500}},"goals":{"protein":150},"adjustedGoals":null,"foodEntries":[]}"""
+        answer = """{"calorieBalance":{"eaten":1276,"remaining":724,"maintenance":{"calories":2500,"remaining":1225}},"goals":{"protein":150},"adjustedGoals":null,"foodEntries":[]}"""
         val day = runBlocking { link.day(LocalDate.of(2026, 3, 14)) }
-        assertEquals(listOf<Int?>(1276, 724, 2500), listOf(day.eaten, day.left, day.burn))
+        assertEquals(listOf<Any?>(1276, 724, Burn(2500, 1225)), listOf(day.eaten, day.left, day.burn))
         assertEquals("/api/daily-summary" to "made-up-key", path to keys.last())
         assertEquals(0, link.written)
         status = 201
@@ -201,6 +205,31 @@ class SparkyFitnessLinkTest {
         status = 502
         runBlocking { link.ate("p2", 0, Had.grams(4)) }
         assertEquals(2, link.written)
+    }
+
+    @Test
+    fun aChangeInHisDiaryLeavesHarmonicsOwnCarbsAndTheCandiesAsTheyWere() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        val candy = Candy("Skittles", 0.9, 3.75)
+        link.keep(candy)
+        status = 502
+        runBlocking { link.ate("p1", 0, Had.grams(4)) }
+        val waits = link.waiting
+        assertEquals(1, waits.count)
+        val apple = DiaryRow("e4", "Apple", listOf(DiaryFood("e4", "Apple", 1.0, "medium", Figures(95.0, 0.0, 25.0, 0.0))), saved = false)
+        val day = LocalDate.of(2026, 3, 14)
+        for ((said, change) in listOf<Pair<String, suspend () -> Unit>>("{}" to { link.correct(apple.foods.single()) }, "" to { link.move(apple, day, Mealtime.BloodSugar) }, "{}" to { link.delete(apple) })) {
+            val before = link.written
+            status = 502
+            assertThrows(MealException::class.java) { runBlocking { change() } }
+            assertEquals(before to waits, link.written to link.waiting)
+            status = 201
+            answer = said
+            runBlocking { change() }
+            assertEquals(Triple(before + 1, waits, listOf(candy)), Triple(link.written, link.waiting, link.candies))
+        }
+        assertTrue(entries.isEmpty())
     }
 
     private val carbsOf = { entry: JSONObject -> entry.getDouble("carbs") * entry.getDouble("quantity") / entry.getDouble("serving_size") }

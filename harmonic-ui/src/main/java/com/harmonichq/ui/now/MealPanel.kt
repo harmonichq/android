@@ -157,11 +157,16 @@ internal fun RowScope.MealHeading(panels: NowPanels) {
             Text(entry.mealtime.words, style = HarmonicType.Secondary)
             if (!stands) Icon(HarmonicIcons.Down, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.padding(start = 4.dp).size(16.dp))
         }
-        DropdownMenu(open && !stands, onDismissRequest = { open = false }, containerColor = HarmonicColors.Rail) {
-            entry.mealtimes.forEach { DropdownMenuItem({ Text(it.words, style = HarmonicType.Body) }, onClick = { entry.pick(it); open = false }) }
-        }
+        MealtimeMenu(open && !stands, entry.mealtimes, onClose = { open = false }, onPick = entry::pick)
     }
 }
+
+/** The mealtimes he can pick from, under what he tapped. */
+@Composable
+internal fun MealtimeMenu(open: Boolean, mealtimes: List<Mealtime>, onClose: () -> Unit, onPick: (Mealtime) -> Unit) =
+    DropdownMenu(open, onDismissRequest = onClose, containerColor = HarmonicColors.Rail) {
+        mealtimes.forEach { DropdownMenuItem({ Text(it.words, style = HarmonicType.Body) }, onClick = { onPick(it); onClose() }) }
+    }
 
 /** A name he types on one line, all of it selected as it opens if [selected]; the keyboard's Done is [onDone]. */
 @Composable
@@ -605,7 +610,7 @@ private fun Saved(panels: NowPanels, saved: MealEntry.Saved, kind: ButtonKind, s
 private val Large = HarmonicType.Title.copy(fontSize = 40.sp, lineHeight = 44.sp)
 /** What stands under a row's name. */
 private val Small = HarmonicType.Label.copy(fontSize = 13.sp, lineHeight = 18.sp)
-private val Warning = HarmonicType.Secondary.copy(color = HarmonicColors.Amber, fontWeight = FontWeight.Medium)
+internal val Warning = HarmonicType.Secondary.copy(color = HarmonicColors.Amber, fontWeight = FontWeight.Medium)
 private const val TYPE = "Type what you’re eating"
 private const val COOKED = "Cooked this week"
 /** How many of them stand on the page as it opens. */
@@ -762,7 +767,7 @@ private fun Working(word: String, style: TextStyle, color: Color) {
 
 /** In the button's place while SparkyFitness works. */
 @Composable
-private fun Busy(word: String, kind: ButtonKind, modifier: Modifier) {
+internal fun Busy(word: String, kind: ButtonKind, modifier: Modifier) {
     Row(
         modifier.height(56.dp).background(HarmonicColors.Rail, RoundedCornerShape(16.dp)),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,

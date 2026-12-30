@@ -2,6 +2,9 @@ package com.harmonichq.ui.snapshots
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -13,7 +16,9 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.meals.Burn
 import com.harmonichq.meals.DayFood
+import com.harmonichq.meals.MealFailure
 import com.harmonichq.ui.day.DAY_BODY
 import com.harmonichq.ui.day.DayText
 import com.harmonichq.ui.day.FakeDay
@@ -53,7 +58,7 @@ class FoodPictureTests {
         rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width / 2f, height * 0.75f), Offset(width / 2f, height * 0.3f), 400) }
     }
     @Test fun fd7() = food("fd7-past") { yesterday(FakeFood.PAST) }
-    @Test fun overTheBurn() = food("overburn") { yesterday(FakeFood.OVER.copy(burn = 900)); card() }
+    @Test fun overTheBurn() = food("overburn") { yesterday(FakeFood.OVER.copy(burn = Burn(900, -1113))); card() }
     @Test fun fd8() = food("fd8-over", FakeFood.OVER)
     @Test fun fd23() = food("fd23-over-rings", FakeFood.OVER) { card() }
     @Test fun fd16() = food("fd16-noburn", FakeFood.TODAY.copy(burn = null))
@@ -64,6 +69,18 @@ class FoodPictureTests {
     @Test fun fd6() = food("fd6-meal") { meal() }
     @Test fun mealOver() = food("meal-over", FakeFood.OVER) { meal() }
 
+    @Test fun fd4() = food("fd4-food") { open("Lunch"); tap("Apple") }
+    @Test fun fd5() = food("fd5-group") { open("Lunch"); tap("Turkey sandwich") }
+    @Test fun fd12() = food("fd12-part") { open("Lunch"); tap("Turkey sandwich"); tap("Sourdough bread") }
+    @Test fun notSaved() = food("not-saved") {
+        open("Lunch"); tap("Apple")
+        rule.onNode(hasSetTextAction() and hasText("Amount", substring = true)).performTextReplacement("2")
+        meals.refused += MealFailure.CantReach
+        rule.onNodeWithText("Save").performClick()
+    }
+
+    /** A row, or a food in a panel over it. What a panel shows takes no tap until it has stood. */
+    private fun tap(name: String) { rule.onAllNodes(hasText(name) and hasClickAction()).onLast().performClick(); rule.mainClock.advanceTimeBy(1_000) }
     private fun card() = rule.onNode(hasText("calorie", substring = true) and hasClickAction()).performClick()
     private fun open(meal: String) = rule.onNode(hasContentDescription(meal, substring = true) and hasClickAction()).performClick()
     private fun meal() {

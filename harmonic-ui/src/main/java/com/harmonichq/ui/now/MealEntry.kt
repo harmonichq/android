@@ -141,8 +141,8 @@ internal class MealEntry(
      */
     data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val carbs: String, val failed: MealFailure? = null, val left: Boolean = false)
 
-    /** A meal SparkyFitness has, which he approved at [at]. */
-    class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long) {
+    /** A meal SparkyFitness has, which he approved at [at], on [day] of his diary. */
+    class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long, val day: LocalDate) {
         val grams get() = meal.total.carbs
     }
 
@@ -545,8 +545,25 @@ internal class MealEntry(
 
     /** The pump did not get the bolus, or the carbs were not logged: [held] can be offered again. */
     fun release(held: List<Saved>) {
-        unused = held + unused
+        unused = held.filter(::unchanged) + unused
     }
+
+    /** When the carbs of a meal by this name on this day were last changed on Food. */
+    private val changed = mutableMapOf<Pair<String, LocalDate>, Long>()
+
+    /** He changes the carbs of the saved meal [name] of [day] on Food, or deletes it (#443): those it was approved with are not offered any more. */
+    fun changes(name: String, day: LocalDate) {
+        val diary = name.trim() to day
+        changed[diary] = nowMs()
+        unused = unused.filter { it.diary != diary }
+        free = free.filter { it.diary != diary }
+    }
+
+    /** How Food knows it. */
+    private val Saved.diary get() = SparkyFitness.kept(meal.name) to day
+
+    /** For one that was not [unused] at the change: its bolus or its save was under way. */
+    private fun unchanged(meal: Saved) = changed[meal.diary].let { it == null || it < meal.at }
 
     /** He is back at the meal he left. */
     fun resume() {
@@ -985,6 +1002,7 @@ internal class MealEntry(
         asking = null
         reset()
         val saved = landed(a)
+        if (saved !in unused) return SpokenMeals.Save.Changed
         val atOnce = before == null && SystemClock.elapsedRealtime() - asked < AT_ONCE_MS
         if (atOnce || recordedSince(a.at) != true) return SpokenMeals.Save.Saved
         unused = unused - saved
@@ -1020,7 +1038,7 @@ internal class MealEntry(
     }
 
     /** SparkyFitness has [a], whose carbs he has not used yet. */
-    private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at).also { unused = unused + it }
+    private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at, local(a.at).toLocalDate()).also { if (unchanged(it)) unused = unused + it }
 
     /** SparkyFitness has [a]: once it is known whether its carbs can still be used, [use] gets it if they can, or it is on show. Saving stands until then. */
     private fun say(a: Attempt, here: () -> Boolean, use: ((Saved) -> Unit)? = null) {

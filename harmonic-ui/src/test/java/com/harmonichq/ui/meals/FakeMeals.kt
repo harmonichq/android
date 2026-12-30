@@ -7,6 +7,8 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Candy
 import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.Diary
+import com.harmonichq.meals.DiaryRow
+import com.harmonichq.meals.DiaryFood
 import com.harmonichq.meals.Found
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.KnownFood
@@ -95,6 +97,21 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         // Like the real one, a call under way goes on though nobody waits for it now.
         holdDay[day]?.let { withContext(Job()) { it.await() } }
         return days[day] ?: throw MealException(MealFailure.CantReach)
+    }
+
+    /** What was asked of his diary, in order; the ones that fail are [refused], the first of it first. */
+    val changes = mutableListOf<Any>()
+    val refused = mutableListOf<MealFailure?>()
+    var holdChange: CompletableDeferred<Unit>? = null
+    override suspend fun correct(food: DiaryFood) = change(food)
+    override suspend fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) = change(Triple(row, day, mealtime))
+    override suspend fun delete(row: DiaryRow) = change("delete ${row.id}")
+    override suspend fun delete(food: DiaryFood, of: DiaryRow) = change("delete ${food.id} of ${of.id}")
+    private suspend fun change(what: Any) {
+        changes += what
+        holdChange?.await()
+        refused.removeFirstOrNull()?.let { throw MealException(it) }
+        written++
     }
 
     override fun disconnect() {

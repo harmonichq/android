@@ -189,7 +189,7 @@ private const val EVERY = 520
 internal fun BoxScope.DayPicker(open: Boolean, shown: LocalDate?, today: LocalDate, link: DayLink, everyDay: Boolean = false, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
     BackHandler(enabled = open, onBack = onClose)
     LaunchedEffect(open) {
-        if (!open) return@LaunchedEffect
+        if (!open || everyDay) return@LaunchedEffect
         val to = YearMonth.from(today)
         var m = YearMonth.from(shown ?: today)
         while (m <= to) {
@@ -226,24 +226,22 @@ private fun Weeks(state: DayState, shown: LocalDate?, today: LocalDate, everyDay
             .run { if (everyDay) take(EVERY) else takeWhile { monday -> (0L..6L).all { monday.plusDays(it).let { d -> d > today || d in served } } } }
             .toList()
     }
-    val list = rememberLazyListState()
+    val list = rememberLazyListState(remember { weeks.indexOfFirst { shown != null && !shown.isBefore(it) && shown.isBefore(it.plusWeeks(1)) }.coerceAtLeast(0) })
     // Near the oldest week, read the month before it.
     val oldest by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
-    LaunchedEffect(oldest, weeks.size) {
+    val newest by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull()?.index } }
+    val asked = remember { mutableSetOf<YearMonth>() }
+    if (everyDay) LaunchedEffect(oldest, newest) {
+        // The weeks are there without their readings, whose months are read as they come into view, once each time it opens.
+        val from = YearMonth.from(weeks[oldest ?: return@LaunchedEffect])
+        val to = YearMonth.from(minOf(today, weeks[newest ?: return@LaunchedEffect].plusDays(6)))
+        generateSequence(from) { it.plusMonths(1) }.takeWhile { it <= to }.filter { (state.first == null || it >= state.first) && asked.add(it) }.forEach(onMonth)
+    } else LaunchedEffect(oldest, weeks.size) {
         val at = oldest ?: return@LaunchedEffect
-        if (everyDay) {
-            // The weeks are there without their readings, whose months are read as they come into view.
-            YearMonth.from(weeks[at]).let { if (it !in state.navigator && (state.first == null || it >= state.first)) onMonth(it) }
-            return@LaunchedEffect
-        }
         if (at >= weeks.size - 2) {
             val before = YearMonth.from((weeks.lastOrNull() ?: today).minusDays(1))
             if (state.first == null || before >= state.first) onMonth(before)
         }
-    }
-    LaunchedEffect(Unit) {
-        val at = weeks.indexOfFirst { shown != null && !shown.isBefore(it) && shown.isBefore(it.plusWeeks(1)) }
-        if (at > 0) list.scrollToItem(at)
     }
     val shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
     Column(

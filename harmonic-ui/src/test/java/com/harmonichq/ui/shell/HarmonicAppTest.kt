@@ -92,6 +92,18 @@ class HarmonicAppTest {
         rule.onNodeWithContentDescription("Trends").assertIsSelected()
     }
 
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land-night-xhdpi")
+    fun theRailHasFoodOnceSparkyFitnessIsConnected() {
+        val meals = FakeMeals(MealAccount.NotConnected())
+        rule.setContent { HarmonicApp(meals = meals) }
+        val food = rule.onNode(hasContentDescription("Food") and isSelectable())
+        food.assertDoesNotExist()
+        rule.runOnIdle { meals.account = MealAccount.Connected("food.example.com") }
+        food.performClick()
+        food.assertIsSelected()
+    }
+
     /** Each tab opens the page of its name. Glucose has no day here, so its title is its name. */
     @Test
     fun eachTabOpensThePageOfItsName() {

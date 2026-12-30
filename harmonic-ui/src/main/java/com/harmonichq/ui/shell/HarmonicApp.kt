@@ -3,6 +3,7 @@ package com.harmonichq.ui.shell
 import com.harmonichq.ui.food.FoodScreen
 import com.harmonichq.ui.food.FoodPicker
 import com.harmonichq.ui.food.FoodPage
+import com.harmonichq.ui.food.FoodPanelHost
 import com.harmonichq.ui.settings.ServiceState
 import com.harmonichq.ui.meals.OneCandyPage
 import com.harmonichq.ui.meals.AddCandyPage
@@ -284,7 +285,12 @@ fun HarmonicApp(
         var insightsTab by rememberSaveable { mutableStateOf(InsightsTab.Patterns) }
         var startedInTuning by rememberSaveable { mutableStateOf(false) }
         val panels = remember(now, pump, roundPanels, overnightPanels, carbRatioPanels, correctionPanels, meals, claude) { NowPanels.of(now, pump, listOf(roundPanels, overnightPanels, carbRatioPanels, correctionPanels), meals ?: MealLink.None, claude ?: ClaudeLink.None) }
-        LaunchedEffect(panels, foodOn) { panels.food.follow(foodOn) }
+        // Disconnected while the app ran, or while an earlier process of it did. A saved login still being read at the start is not that.
+        var foodGone by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(panels, foodOn) {
+            panels.food.follow(foodOn)
+            foodGone = !foodOn && (foodGone || panels.food.gone)
+        }
         Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxSize().background(HarmonicColors.Canvas)) {
                 if (tab != null && wide) NavRail(selected = tab, badges = shown, onSelect = onSelect, food = foodOn)
@@ -311,8 +317,7 @@ fun HarmonicApp(
                                         Tab.Day -> DayPage(day, dayScreen, onSettings, onChart = { navController.navigate(DAY_CHART) })
                                         Tab.Food -> {
                                             FoodPage(foodScreen, now, meals ?: MealLink.None, foodOn, panels, onSettings)
-                                            // Disconnected while the app ran. A saved login still being read at the start is not that.
-                                            LaunchedEffect(panels.food.gone) { if (panels.food.gone) navController.popBackStack(Tab.Now.name, inclusive = false) }
+                                            LaunchedEffect(foodGone) { if (foodGone) navController.popBackStack(Tab.Now.name, inclusive = false) }
                                         }
                                         Tab.Overview -> OverviewPage(overview, onSettings)
                                         Tab.Insights -> InsightsPage(
@@ -473,6 +478,7 @@ fun HarmonicApp(
                 }
             }
             CompositionLocalProvider(LocalBarcodeScanner provides scanner) { NowPanelHost(panels, now, onForecast = { navController.navigate(FORECAST) }) }
+            FoodPanelHost(panels)
             // A test started from Tuning goes back there once its report is answered.
             val onStarted = {
                 startedInTuning = tab == Tab.Insights
