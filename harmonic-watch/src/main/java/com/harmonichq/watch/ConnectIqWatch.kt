@@ -5,9 +5,11 @@ import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.PreBoluses
 import com.harmonichq.glucose.GlucoseFeed
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -15,7 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
-import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /**
  * The watch link over Garmin Connect ([garmin]). Start it from something that
@@ -51,14 +53,18 @@ class ConnectIqWatch(
     private val glucose: GlucoseFeed,
     private val pump: WatchPump,
     preBoluses: PreBoluses? = null,
-    context: CoroutineContext = Dispatchers.IO,
+    context: CoroutineDispatcher = Dispatchers.IO,
     private val clockMs: () -> Long = System::currentTimeMillis,
     advice: WatchAdvice? = null,
+    meals: WatchMeals? = null,
+    recognizers: () -> List<Recognizer> = { emptyList() },
 ) {
     private val scope = CoroutineScope(
-        context + SupervisorJob(context[Job]) + CoroutineExceptionHandler { _, e -> Timber.e(e, "ConnectIqWatch: failed") },
+        context + SupervisorJob() + CoroutineExceptionHandler { _, e -> Timber.e(e, "ConnectIqWatch: failed") },
     )
-    private val link = WatchLink(::send, requests, quotes, glucose, pump, preBoluses, clockMs, advice)
+    private val link = WatchLink(::send, requests, quotes, glucose, pump, preBoluses, clockMs, advice, meals, WatchSound(scope, recognizers))
+    /** The pieces of a recording are taken in the order they came. */
+    @OptIn(ExperimentalCoroutinesApi::class) private val inOrder = context.limitedParallelism(1)
 
     /** Held while the connection changes: Garmin Connect answers on the main thread, and the retry runs on another. */
     private val changing = Any()
@@ -225,7 +231,7 @@ class ConnectIqWatch(
             heardMs = clockMs()
             for (m in messages) {
                 Timber.i("ConnectIqWatch: heard ${label(m)}")
-                scope.launch { safely("message") { link.handle(m) } }
+                scope.launch(if ((m as? Map<*, *>)?.get("type") in WatchLink.SOUND) inOrder else EmptyCoroutineContext) { safely("message") { link.handle(m) } }
             }
         }
         if (watches != before || watches > 0) Timber.i("ConnectIqWatch: listening to $watches ${if (watches == 1) "watch" else "watches"}")

@@ -33,8 +33,8 @@ interface WatchAdvice {
     /** A bolus was sent from the watch's own panel: it is written down as the phone's panel does one. */
     fun sent(bolus: WatchBolus)
 
-    /** Carbs were logged on the watch: they go where the phone's own go. They were [count] of the candy with the id [candy], or null for plain grams. */
-    suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?)
+    /** Carbs were logged on the watch: they go where the phone's own go. They were [count] of the candy with the id [candy], or null for plain grams. [inDiary]: his food diary has them already, as a saved meal (#430). */
+    suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?, inDiary: Boolean)
 
     /** The watch app says whether it posts its own notifications: only one from before harmonichq/garmin#42 does. */
     fun posts(on: Boolean)

@@ -335,7 +335,9 @@ internal class FakeAdvice(private val requests: () -> BolusRequests) : WatchAdvi
     override fun sent(bolus: WatchBolus) { boluses += bolus }
     override var candies = emptyList<WatchCandy>()
     val had = mutableListOf<Pair<String?, Int?>>()
-    override suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?) { logged += carbs; had += candy to count }
+    /** Whether each is to go in his food diary. */
+    val diary = mutableListOf<Boolean>()
+    override suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?, inDiary: Boolean) { logged += carbs; had += candy to count; diary += !inDiary }
     override fun posts(on: Boolean) { said += "posts $on" }
     override fun posted(run: String) { said += "posted $run" }
 }
