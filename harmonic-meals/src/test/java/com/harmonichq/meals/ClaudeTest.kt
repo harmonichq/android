@@ -478,9 +478,10 @@ class ClaudeTest {
         val meal = "same dinner as yesterday"
         for ((after, amount) in listOf(
             "half the rice" to "half", "half the rice" to "half the", "half rice" to "half", "half of the rice" to "half", "half of the rice" to "half of", "half as much rice" to "half", "1/2 the rice, no peas" to "1/2", "half of that rice" to "half",
+            "only half the rice" to "half", "just half the rice" to "half",
         )) fails("$meal but $after", part("$meal but $after", "past_meal", 1, amount = much(amount)))
         for ((after, amount) in listOf(
-            "half" to "half", "half." to "half", "half of it" to "half", "half of it" to "half of", "half of it" to "half of it", "a quarter of that" to "a quarter", "a quarter of that, please" to "a quarter", "half of them" to "half", "half of this" to "half", "half of everything" to "half",
+            "half" to "half", "half." to "half", "half of it" to "half", "half of it" to "half of", "half of it" to "half of it", "a quarter of that" to "a quarter", "a quarter of that, please" to "a quarter", "half of them" to "half", "half of this" to "half", "half of everything" to "half", "only half" to "half", "just half of it" to "half",
         )) passes("$meal but $after", part("$meal but $after", "past_meal", 1, amount = much(amount)))
         passes("$meal, but 1/2", part("$meal, but 1/2", "past_meal", 1, amount = much("1/2")))
         passes("$meal but half, no peas", part("$meal but half, no peas", "past_meal", 1, amount = much("half"), leftOut = listOf(8)))

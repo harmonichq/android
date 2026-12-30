@@ -130,6 +130,7 @@ Known limits of these checks, and which way each goes wrong. Claude is told how 
 
 - **What is left of a dish.** "Half of what's left of the soup" and "half of the rest of the soup" are half of the whole recipe: too much. "The rest of yesterday's lunch" with no amount is all of it: too much. "The rest of the soup" says No amount.
 - **"All but the last quarter of the soup".** With the amount "quarter" it is a quarter and not three quarters: too little. With "last quarter" it says No amount, and with "the last quarter" it is refused.
+- **"Same lunch with half the rice".** With the amount "half" it is half of every food: too little. "But half the rice" is refused.
 - **Containers** such as a jar, tub, pan or container are not known as units. "Half a jar of the soup" as a share is half of the recipe: too much, unless the jar holds all of it. "2 jars" as servings are 2 servings: too much or too little, by what a jar holds. As a measure they say No amount.
 - **"A cup of quinoa" in a swap,** when the new food is given as "quinoa": the cup is lost and the estimate is for a usual helping, so too much or too little. "1 cup of quinoa" is refused then.
 - **"Half of yesterday's lunch" with no amount given** is all of it: too much. A recipe with none says No amount.

@@ -90,7 +90,7 @@ internal fun amountStands(amount: String, words: String, counts: Much.Counts) = 
     val unit = rest.dropWhile { it in LITTLE || it in SIZES }.firstOrNull()?.trimEnd(*STOPS)?.let(::one)
     // "Half of the double chocolate cake" is what the dish is called.
     val dish = after.dropWhile { it in LITTLE || it in ANOTHER }.let { if (it.size in 2 until after.size && it[0] in MULTIPLES) it.drop(1) else it }
-    ahead.lastOrNull().let { it in LINKS && it != "but" } || ahead.allBut() || ahead.lastOrNull() == "but" && !ofAll(amount, after) || (before + dish).any { it.trimEnd(*STOPS).multiplies() } || ahead.numbered() || number(next) || next in MORE || counts != Much.Counts.Measure && unit in UNITS || counts == Much.Counts.Share && unit in SERVINGS
+    ahead.lastOrNull().let { it in LINKS && it != "but" } || ahead.allBut() || ahead.dropLastWhile { it == "only" || it == "just" }.lastOrNull() == "but" && !ofAll(amount, after) || (before + dish).any { it.trimEnd(*STOPS).multiplies() } || ahead.numbered() || number(next) || next in MORE || counts != Much.Counts.Measure && unit in UNITS || counts == Much.Counts.Share && unit in SERVINGS
 }
 
 /** Whether [after] an [amount] nothing follows but the meal itself: "same lunch but half" and "but half of it" are of all of it, and "but half the rice" is not. */
