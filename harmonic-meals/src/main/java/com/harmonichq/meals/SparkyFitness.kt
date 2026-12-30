@@ -142,11 +142,16 @@ class SparkyFitness(private val address: String, private val key: String, privat
     /** Deletes [row], a saved meal with its foods. One that is gone already counts as deleted. */
     fun delete(row: DiaryRow) = gone(if (row.saved) "/api/food-entry-meals/${row.id}" else "/api/food-entries/${row.id}")
 
-    /** Deletes [food] of the saved meal [of] on [day], and the meal once SparkyFitness has nothing more in it, which would stay there empty. */
-    fun delete(food: DiaryFood, of: DiaryRow, day: LocalDate) {
+    /** Deletes [food] of the saved meal [of], and the meal once SparkyFitness has nothing more in it, which would stay there empty. */
+    fun delete(food: DiaryFood, of: DiaryRow) {
         gone("/api/food-entries/${food.id}")
-        val left = parsed { call("GET", "/api/food-entries/range/$day/$day", null, timeoutMs).asJsonArray.any { it.asJsonObject.text("food_entry_meal_id") == of.id } }
-        if (!left) delete(of)
+        // Asked of the meal itself, which may have been moved to another day since.
+        val empty = try {
+            parsed { call("GET", "/api/food-entry-meals/${of.id}", null, timeoutMs).asJsonObject.getAsJsonArray("foods").isEmpty }
+        } catch (e: Gone) {
+            return
+        }
+        if (empty) delete(of)
     }
 
     private fun gone(path: String) {
@@ -291,7 +296,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             null -> when (status) {
                 401 -> MealFailure.KeyRefused
                 403 -> if (said?.text("error")?.contains("read-only") == true) MealFailure.ReadOnlyKey else MealFailure.KeyRefused
-                404 -> if (said?.text("error")?.contains("not found") == true) return Gone() else MealFailure.CantReach
+                404 -> if ((said?.text("error") ?: said?.text("message"))?.contains("not found") == true) return Gone() else MealFailure.CantReach
                 // Something in front of the server, a sign-in page or a proxy with nothing behind it.
                 in 300..399, 502, 503 -> MealFailure.CantReach
                 504 -> MealFailure.TooSlow

@@ -230,11 +230,12 @@ private fun Weeks(state: DayState, shown: LocalDate?, today: LocalDate, everyDay
     // Near the oldest week, read the month before it.
     val oldest by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
     val newest by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull()?.index } }
+    val asked = remember { mutableSetOf<YearMonth>() }
     if (everyDay) LaunchedEffect(oldest, newest) {
-        // The weeks are there without their readings, whose months are read as they come into view.
+        // The weeks are there without their readings, whose months are read as they come into view, once each time it opens.
         val from = YearMonth.from(weeks[oldest ?: return@LaunchedEffect])
-        val to = YearMonth.from(weeks[newest ?: return@LaunchedEffect].plusDays(6))
-        generateSequence(from) { it.plusMonths(1) }.takeWhile { it <= to }.filter { it !in state.navigator && (state.first == null || it >= state.first) }.forEach(onMonth)
+        val to = YearMonth.from(minOf(today, weeks[newest ?: return@LaunchedEffect].plusDays(6)))
+        generateSequence(from) { it.plusMonths(1) }.takeWhile { it <= to }.filter { (state.first == null || it >= state.first) && asked.add(it) }.forEach(onMonth)
     } else LaunchedEffect(oldest, weeks.size) {
         val at = oldest ?: return@LaunchedEffect
         if (at >= weeks.size - 2) {

@@ -41,6 +41,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `PUT /api/food-entries/{id}` | corrects a food in the diary (#431), below | nothing |
 | `GET /api/meal-types`, then `POST /api/food-entries/move` | puts a food or a saved meal under another mealtime | nothing |
 | `DELETE /api/food-entries/{id}`, `DELETE /api/food-entry-meals/{id}` | deletes a food, or a saved meal with its foods | nothing |
+| `GET /api/food-entry-meals/{id}` | after a food of a saved meal is deleted: whether the meal has any left | nothing |
 | `POST /api/food-entry-meals/from-photo-estimate` | saves the meal and its foods, all or none | nothing |
 | `GET /api/food-entry-meals/by-date/{day}` | after a save that failed, before it is tried again or another meal is started: whether the first one was kept after all. Also the names of a day's saved meals on Food, only on a day with one, and of past meals: a day is asked for while it has a meal to offer with no name yet, so once while the app runs, or again when its call failed | nothing |
 
@@ -88,7 +89,7 @@ Food, and the line at the top of Meal, show one day of his diary. The screens ar
 
 - **Correcting** sends the amount with the entry's own name, brand, serving and figures for a serving. With the amount alone SparkyFitness would take what the food has now. A figure he typed is sent as the figure for a serving that makes the entry come to it. Nutrients the app does not show become the food's present ones.
 - **Moving** keeps the day and every figure. The mealtime is his first category with its name. A food inside a saved meal cannot be moved by itself.
-- **Deleting** the last food of a saved meal deletes the meal, which SparkyFitness would keep empty. The app reads the day first, so a food added to the meal since is not lost. An entry that is already gone counts as deleted.
+- **Deleting** the last food of a saved meal deletes the meal, which SparkyFitness would keep empty. The app asks what is left in the meal first, so a food added to it since is not lost. An entry that is already gone counts as deleted.
 - **When a change fails** it may have been made all the same, so Save sends all of it again. The end is the same.
 
 It is read from the source at v1.14.1 and tested against a fake server. **None of it was tried on the real server.**

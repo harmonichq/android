@@ -24,10 +24,15 @@ import kotlin.math.roundToInt
 internal class FoodChange(private val link: MealLink, private val scope: CoroutineScope, private val days: FoodDays) {
     var opened by mutableStateOf<Opened?>(null)
         private set
+    private val underWay = mutableListOf<Opened>()
 
+    /** One whose change is under way opens as he left it, so that no second change goes beside it. */
     fun open(day: LocalDate, meal: DiaryMeal, row: DiaryRow) {
-        if (opened == null) opened = Opened(day, meal, row)
+        if (opened == null) opened = underWay.firstOrNull { it.row.id == row.id } ?: Opened(day, meal, row)
     }
+
+    /** From a food of a saved meal to the meal. After a change that failed the meal may be another by now, so the panel closes, and Food has it as it is. */
+    fun back(o: Opened) = if (o.tried) close() else o.back()
 
     /** A change under way goes on. */
     fun close() {
@@ -40,7 +45,7 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
         val food = correction.corrected ?: return
         change(o, "Saving") {
             if (correction.changed) {
-                correction.tried = true
+                correction.sent = true
                 link.correct(food)
             }
             if (!o.part) o.mealtime?.let { move(o, it) }
@@ -49,34 +54,37 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
 
     /** A saved meal goes to another mealtime as soon as he picks it. */
     fun pick(o: Opened, mealtime: Mealtime) {
-        o.mealtime = mealtime.takeIf { o.moveTried || !it.has(o.meal.type) }
+        o.mealtime = mealtime.takeIf { o.moveSent || !it.has(o.meal.type) }
         if (o.row.saved) o.mealtime?.let { change(o, "Saving") { move(o, it) } }
     }
 
     private suspend fun move(o: Opened, mealtime: Mealtime) {
-        o.moveTried = true
+        o.moveSent = true
         link.move(o.row, o.day, mealtime)
     }
 
     fun delete(o: Opened) = change(o, "Deleting") {
         val part = o.correction?.food?.takeIf { o.row.saved }
-        if (part != null) link.delete(part, o.row, o.day) else link.delete(o.row)
+        if (part != null) link.delete(part, o.row) else link.delete(o.row)
     }
 
     private fun change(o: Opened, doing: String, ask: suspend () -> Unit) {
         if (o.doing != null) return
         o.doing = doing
         o.failed = null
+        underWay += o
         scope.launch {
             try {
                 ask()
                 if (opened === o) opened = null
             } catch (e: MealException) {
                 o.failed = e.failure
+                o.tried = true
                 // Some of it may have been done.
                 days.read(o.day)
             }
             o.doing = null
+            underWay -= o
         }
     }
 }
@@ -93,7 +101,9 @@ internal class Opened(val day: LocalDate, val meal: DiaryMeal, val row: DiaryRow
     var doing by mutableStateOf<String?>(null)
     var failed by mutableStateOf<MealFailure?>(null)
     /** A move was sent: when it failed, SparkyFitness may have made it all the same. */
-    var moveTried = false
+    var moveSent = false
+    /** A change failed. */
+    var tried = false
 
     val part get() = row.saved && correction != null
     val saves get() = correction?.run { corrected != null && (changed || !part && mealtime != null) } == true
@@ -118,8 +128,8 @@ internal class Correction(val food: DiaryFood) {
     private var scaled by mutableStateOf(food)
     private val typed = mutableStateMapOf<String, String>()
     /** It was sent: when that failed, SparkyFitness may have taken it all the same. */
-    var tried by mutableStateOf(false)
-    val changed get() = tried || corrected != food
+    var sent by mutableStateOf(false)
+    val changed get() = sent || corrected != food
 
     fun type(amount: String) {
         // The field also says when only its caret moved.

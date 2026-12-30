@@ -92,8 +92,8 @@ interface MealLink {
     /** Deletes [row], a saved meal with its foods. */
     suspend fun delete(row: DiaryRow)
 
-    /** Deletes [food] of the saved meal [of] on [day], and the meal with its last food. */
-    suspend fun delete(food: DiaryFood, of: DiaryRow, day: LocalDate)
+    /** Deletes [food] of the saved meal [of], and the meal with its last food. */
+    suspend fun delete(food: DiaryFood, of: DiaryRow)
 
     /** How many meals, candies and changes his diary has taken since the app started: a day read before the last of them is old. */
     val written: Int
@@ -123,7 +123,7 @@ interface MealLink {
         override suspend fun correct(food: DiaryFood) = throw MealException(MealFailure.CantReach)
         override suspend fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) = throw MealException(MealFailure.CantReach)
         override suspend fun delete(row: DiaryRow) = throw MealException(MealFailure.CantReach)
-        override suspend fun delete(food: DiaryFood, of: DiaryRow, day: LocalDate) = throw MealException(MealFailure.CantReach)
+        override suspend fun delete(food: DiaryFood, of: DiaryRow) = throw MealException(MealFailure.CantReach)
         override val written = 0
     }
 }

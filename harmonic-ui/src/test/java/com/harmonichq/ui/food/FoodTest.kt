@@ -52,6 +52,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 
 /** Food (#431), driven through the shell as he would use it, against a fake SparkyFitness. Every food and figure is made up. */
 @RunWith(AndroidJUnit4::class)
@@ -350,7 +351,7 @@ class FoodTest {
         meal("Lunch").performClick()
         shows("Turkey sandwich")
         rule.onNodeWithTag(DAY_BODY).performTouchInput { down(Offset(width * 0.2f, height / 2f)); moveTo(Offset(width * 0.5f, height / 2f)); moveTo(Offset(width * 0.6f, height / 2f)) }
-        shows(DayText.date(today), "Turkey sandwich")
+        shows(DayText.date(today), "Turkey sandwich", "1,016")
         gone("Lentil soup")
     }
 
@@ -377,6 +378,21 @@ class FoodTest {
         rule.onNodeWithText(DayText.date(far)).performClick()
         rule.waitForIdle()
         assertEquals(emptyList<YearMonth>(), day.months)
+    }
+
+    /** The week of the last day of a month runs into the next, which has no readings to ask for. */
+    @Test
+    fun theCalendarAsksForNoMonthToCome() {
+        val end = LocalDate.of(2026, 3, 31)
+        now.state = now.state.copy(nowMs = now.state.nowMs + Duration.ofDays(ChronoUnit.DAYS.between(today, end)).toMillis())
+        meals.days[end] = FakeFood.TODAY
+        val day = FakeDay(dayState())
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals, day = day) }
+        tab("Food").performClick()
+        day.months.clear()
+        rule.onNodeWithText(DayText.date(end)).performClick()
+        rule.waitForIdle()
+        assertEquals(setOf(YearMonth.of(2026, 3)), day.months.toSet())
     }
 
     /** Android ended the app on Food and starts it there again, where his login is not read yet. */

@@ -106,7 +106,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     override suspend fun correct(food: DiaryFood) = change(food)
     override suspend fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) = change(Triple(row, day, mealtime))
     override suspend fun delete(row: DiaryRow) = change("delete ${row.id}")
-    override suspend fun delete(food: DiaryFood, of: DiaryRow, day: LocalDate) = change("delete ${food.id} of ${of.id} on $day")
+    override suspend fun delete(food: DiaryFood, of: DiaryRow) = change("delete ${food.id} of ${of.id}")
     private suspend fun change(what: Any) {
         changes += what
         holdChange?.await()

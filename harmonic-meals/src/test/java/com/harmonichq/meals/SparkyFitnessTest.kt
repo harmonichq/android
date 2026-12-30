@@ -285,7 +285,7 @@ class SparkyFitnessTest {
             return when {
                 call == "GET /api/daily-summary" -> 200 to """{"calorieBalance":${balance(900, 1100, 2500)},"goals":{},"adjustedGoals":null,"foodEntries":${entries.values}}"""
                 call.startsWith("GET /api/food-entry-meals/by-date/") -> 200 to meals.map { (id, name) -> """{"id":"$id","name":"$name"}""" }.toString()
-                call.startsWith("GET /api/food-entries/range/") -> 200 to entries.values.toString()
+                call.startsWith("GET /api/food-entry-meals/") -> if (id in meals) 200 to """{"id":"$id","foods":${entries.values.filter { !it["food_entry_meal_id"].isJsonNull && it["food_entry_meal_id"].asString == id }}}""" else 404 to """{"message":"FoodEntryMeal not found"}"""
                 call == "GET /api/meal-types" -> 200 to types.map { (id, name) -> """{"id":"$id","name":"$name"}""" }.toString()
                 call.startsWith("PUT /api/food-entries/") -> entries[id]?.let { entry ->
                     // The food as it is now, renamed and with other figures, and over it what is sent.
@@ -356,9 +356,9 @@ class SparkyFitnessTest {
         sparky().delete(rows.first { it.id == "e4" })
         assertEquals(listOf("DELETE /api/food-entries/e4"), diary.calls)
         val sandwich = rows.first { it.saved }
-        sparky().delete(sandwich.foods[0], sandwich, DAY)
+        sparky().delete(sandwich.foods[0], sandwich)
         assertEquals(setOf("e5", "e1") to setOf("m1"), diary.entries.keys to diary.meals.keys)
-        sparky().delete(sandwich.foods[1], sandwich, DAY)
+        sparky().delete(sandwich.foods[1], sandwich)
         assertEquals(setOf("e1") to emptySet<String>(), diary.entries.keys to diary.meals.keys)
         assertEquals(listOf("DELETE /api/food-entries/e4", "DELETE /api/food-entries/e3", "DELETE /api/food-entries/e5", "DELETE /api/food-entry-meals/m1"), diary.calls)
     }
@@ -367,7 +367,7 @@ class SparkyFitnessTest {
         val diary = lunch
         val sandwich = diary.lunch().first { it.saved }
         diary.entries["e8"] = JsonParser.parseString(logged("e8", "Cheddar", "lunch", """"calories":115,"protein":7,"carbs":1,"fat":9""", meal = "m1")).asJsonObject
-        sandwich.foods.forEach { sparky().delete(it, sandwich, DAY) }
+        sandwich.foods.forEach { sparky().delete(it, sandwich) }
         assertTrue("e8" in diary.entries && "m1" in diary.meals)
     }
 
@@ -383,7 +383,7 @@ class SparkyFitnessTest {
         val sandwich = opened.first { it.saved }
         for (change in listOf<SparkyFitness.() -> Unit>(
             { correct(apple.foods.single().copy(quantity = 2.0)) }, { move(apple, DAY, Mealtime.Snack) }, { move(sandwich, DAY, Mealtime.Snack) },
-            { delete(apple) }, { delete(sandwich) }, { sandwich.foods.forEach { delete(it, sandwich, DAY) } },
+            { delete(apple) }, { delete(sandwich) }, { sandwich.foods.forEach { delete(it, sandwich) } },
         )) {
             val once = lunch
             sparky().change()

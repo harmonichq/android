@@ -186,7 +186,7 @@ class FoodChangeTest {
         rule.onNodeWithText("533 calories").assertExists()
         tap("Cheddar")
         tap("Delete")
-        assertEquals(listOf<Any>("delete Cheddar of m1 on ${now.today}"), meals.changes)
+        assertEquals(listOf<Any>("delete Cheddar of m1"), meals.changes)
         closed()
     }
 
@@ -203,6 +203,45 @@ class FoodChangeTest {
         tap("Save")
         assertEquals(2, meals.changes.size)
         assertEquals("Cheddar", (meals.changes.last() as DiaryFood).name)
+    }
+
+    /** SparkyFitness may have taken it, so the meal on screen could be wrong: Back goes to the day, read again. */
+    @Test
+    fun backFromAFoodWhoseChangeFailedClosesToTheDay() {
+        lunch()
+        tap("Turkey sandwich")
+        tap("Cheddar")
+        type("Amount", "2")
+        meals.refused += MealFailure.CantReach
+        tap("Save")
+        rule.onNodeWithText(MealFailure.CantReach.words).assertExists()
+        rule.onNodeWithContentDescription("Back").performClick()
+        stand()
+        closed()
+        assertEquals(2, meals.daysRead.size)
+    }
+
+    /** He closes the panel while it saves and opens the food again: it is still being saved, and takes nothing more. */
+    @Test
+    fun closedDuringAChangeItOpensAgainStillUnderWay() {
+        meals.holdChange = CompletableDeferred()
+        lunch()
+        tap("Apple")
+        type("Amount", "2")
+        tap("Save")
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        stand()
+        rule.onNodeWithText("Saving").assertDoesNotExist()
+        tap("Apple")
+        rule.onNodeWithText("Saving").assertExists()
+        type("Amount", "3")
+        box("Amount", "2")
+        meals.refused += MealFailure.CantReach
+        rule.runOnIdle { meals.holdChange!!.complete(Unit) }
+        stand()
+        rule.onNodeWithText(MealFailure.CantReach.words).assertExists()
+        save.assertIsEnabled()
+        assertEquals(1, meals.changes.size)
     }
 
     @Test

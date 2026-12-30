@@ -722,7 +722,7 @@ internal fun EntryRow(
                 horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically,
             ) {
                 val none = empty.takeIf { value.isEmpty() && !focused }
-                Number(if (none == null) unit else "", field) {
+                Number(if (none == null) unit else "", field, oneLine = ruled) {
                     if (none != null) Text(none, style = HarmonicType.Body.copy(fontWeight = FontWeight.Medium, color = HarmonicColors.Amber), maxLines = 1)
                 }
             }
@@ -749,7 +749,7 @@ internal fun AmountField(name: String, value: String, onValue: (String) -> Unit,
  * first step's numbers end at one edge. [over] stands in the number's place.
  */
 @Composable
-private fun Number(unit: String?, field: @Composable () -> Unit, over: @Composable () -> Unit = {}) {
+private fun Number(unit: String?, field: @Composable () -> Unit, oneLine: Boolean = false, over: @Composable () -> Unit = {}) {
     Row {
         Box(Modifier.width(IntrinsicSize.Max).alignByBaseline()) {
             field()
@@ -758,7 +758,7 @@ private fun Number(unit: String?, field: @Composable () -> Unit, over: @Composab
         if (unit != "") Text(
             unit ?: "g", style = HarmonicType.Secondary.copy(color = if (unit == null) Color.Transparent else HarmonicColors.Meta),
             modifier = Modifier.padding(start = 4.dp).alignByBaseline().then(if (unit == null) Modifier.clearAndSetSemantics {} else Modifier),
-            maxLines = 1, overflow = TextOverflow.Ellipsis,
+            maxLines = if (oneLine) 1 else Int.MAX_VALUE, overflow = TextOverflow.Ellipsis,
         )
     }
 }

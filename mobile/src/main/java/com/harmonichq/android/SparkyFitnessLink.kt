@@ -159,7 +159,7 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun delete(row: DiaryRow) = writing { it.delete(row) }
 
-    override suspend fun delete(food: DiaryFood, of: DiaryRow, day: LocalDate) = writing { it.delete(food, of, day) }
+    override suspend fun delete(food: DiaryFood, of: DiaryRow) = writing { it.delete(food, of) }
 
     private suspend fun writing(ask: (SparkyFitness) -> Unit) = try {
         asking(ask)

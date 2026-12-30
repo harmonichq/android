@@ -62,7 +62,7 @@ internal fun BoxScope.FoodPanelHost(panels: NowPanels) {
         visible = change.opened != null,
         title = o?.run { correction?.food?.name },
         onClose = change::close,
-        onBack = if (o?.part == true && o.doing == null) o::back else null,
+        onBack = if (o?.part == true && o.doing == null) ({ change.back(o) }) else null,
         heading = if (o != null && o.correction == null) ({
             Text(o.row.name, style = HarmonicType.PanelTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
             Text("${whole(o.row.figures.calories)} calories", style = HarmonicType.Secondary)
@@ -78,12 +78,14 @@ private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Me
     Column(settled.watches.weight(1f, fill = false)) {
         Column(Modifier.padding(top = 4.dp).weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             if (correction != null) {
-                EntryRow("Amount", correction.amount, correction::type, correction.food.unit, digits = 4, decimals = true, ruled = true)
+                // What he typed while it is saved would be lost.
+                fun typed(keep: (String) -> Unit): (String) -> Unit = { if (o.doing == null) keep(it) }
+                EntryRow("Amount", correction.amount, typed(correction::type), correction.food.unit, digits = 4, decimals = true, ruled = true)
                 Rule()
                 if (!o.part) MealRow(o, mealtimes) { change.pick(o, it) }
                 for (figure in Correction.FIGURES.keys) {
                     val calories = figure == Correction.CALORIES
-                    EntryRow(figure, correction[figure], { correction[figure] = it }, if (calories) "" else "g", digits = if (calories) 4 else 3, ruled = true)
+                    EntryRow(figure, correction[figure], typed { correction[figure] = it }, if (calories) "" else "g", digits = if (calories) 4 else 3, ruled = true)
                     Rule()
                 }
             } else {
