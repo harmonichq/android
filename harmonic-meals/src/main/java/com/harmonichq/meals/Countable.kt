@@ -29,10 +29,12 @@ data class Recipe(override val name: String, val foods: List<Ingredient>, val se
     /** All of it as one food. A nutrient that not every food lists is not known of the whole. */
     private val whole: Ingredient get() {
         val exact = foods.map { it.exact }.reduce(Exact::plus)
-        val listed = foods.map { it.others.keys }.reduce(Set<String>::intersect)
-        return Ingredient(name, Ingredient.portion(servings, counts), servings, exact.shown, others = listed.associateWith { n -> foods.sumOf { it.others.getValue(n) } }, unit = counts, exact = exact)
+        return Ingredient(name, Ingredient.portion(servings, counts), servings, exact.shown, others = foods.othersOfAll(), unit = counts, exact = exact)
     }
 }
+
+/** The nutrients that every one of them lists, each added up. */
+internal fun List<Ingredient>.othersOfAll() = map { it.others.keys }.reduce(Set<String>::intersect).associateWith { n -> sumOf { it.others.getValue(n) } }
 
 /** His own recipes: those that can be worked out [whole], and the names of those that cannot, of which a share would be of the wrong whole. */
 data class Recipes(val whole: List<Recipe> = emptyList(), val incomplete: List<String> = emptyList())

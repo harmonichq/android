@@ -41,8 +41,8 @@ sealed interface Said {
     /** A meal he has eaten before or a recipe that is not among those Claude was given, or not all of it. */
     data class NotFound(override val words: String) : Said
 
-    /** Food to estimate. */
-    data class Food(override val words: String) : Said
+    /** One food to estimate, which he calls [name]. */
+    data class Food(override val words: String, val name: String = words) : Said
 
     /** Words that name no food, such as "dinner today was". */
     data class Other(override val words: String) : Said
@@ -157,7 +157,7 @@ class Claude(private val key: String, private val address: String = "https://api
             PAST -> numbers.meals(given())?.let { Said.Eaten(his, it, much()) } ?: Said.NotFound(his)
             RECIPE -> numbers.recipe(given())?.let { Said.Cooked(his, it, much()) } ?: Said.NotFound(his)
             NOT_FOUND -> Said.NotFound(his)
-            FOOD -> Said.Food(his)
+            FOOD -> Said.Food(his, part.text("name")!!.trim().ifEmpty { his })
             OTHER -> Said.Other(his)
             else -> throw IllegalArgumentException()
         }
@@ -224,7 +224,9 @@ class Claude(private val key: String, private val address: String = "https://api
 
             Answer with "parts", which together cover everything they are having, each thing once:
             - "words": what they typed for this part. For new food, the food with the amount of it they will have, when they say one, since it is estimated from these words alone.
+            - "name": for "$FOOD" what they call it, without the amount, such as "turkey sandwich" for "a turkey sandwich with cheddar and mayo" and "grilled zucchini" for "150g grilled zucchini". Else empty.
             - "kind": "$PAST" when it points at something they had before and that is in the diary; "$RECIPE" when it is a dish they made, or some of one, and that is among the recipes; "$NOT_FOUND" when it points at a meal or a recipe that is not there, or you cannot tell which it is; "$FOOD" for any other food, also one they have had before when they do not point back at it, and a recipe made differently, as in "the soup without the cream"; "$OTHER" for words that name no food or meal, such as "dinner today was".
+            New food has one part for each food they name, as in "a turkey sandwich and an apple". A dish they describe with what is in it, as in "a turkey sandwich with cheddar and mayo", is one food: its "words" have all of that, and its ingredients are not parts.
             - "numbers": for "$PAST" what they mean, for "$RECIPE" the one recipe, else empty. For a whole mealtime, as in "same as lunch yesterday", the number of that mealtime, and not of the meals in it, also when it is "incomplete". For one thing they had, as in "the soup from Monday", the number of that meal. When several fit, only the latest of them. "My typical", "my usual" and the like mean the one they had most often of those that fit, and of the times they had it the latest. The same meal is never in two parts.
             - Some of a dish they made, as in "1/4 of the roasted sweet potatoes" or "the soup I made on Monday", is the recipe, not a helping of it they had earlier. It is the helping when they name that meal, as in "half of yesterday's sweet potatoes" or "the soup I had on Monday".
             - "amount": how much of the whole past meal or the recipe they are having, or null when they do not say, and for new food, whose "words" say it.
@@ -252,16 +254,17 @@ class Claude(private val key: String, private val address: String = "https://api
         /** What a part has, and the new food of a swap too. */
         const val SAID = """
             "words":{"type":"string"},
+            "name":{"type":"string"},
             "numbers":{"type":"array","items":{"type":"integer"}},
             "amount":{"anyOf":[$AMOUNT,{"type":"null"}]}"""
 
         val SCHEMA: JsonObject = JsonParser.parseString(
             """
             {"type":"object","additionalProperties":false,"required":["parts","mealtime"],"properties":{
-              "parts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["words","kind","numbers","amount","left_out","swaps","amounts"],"properties":{$SAID,
+              "parts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["words","name","kind","numbers","amount","left_out","swaps","amounts"],"properties":{$SAID,
                 "kind":{"type":"string","enum":["$PAST","$RECIPE","$NOT_FOUND","$FOOD","$OTHER"]},
                 "left_out":{"type":"array","items":{"type":"integer"}},
-                "swaps":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["food","words","kind","numbers","amount"],"properties":{$SAID,
+                "swaps":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["food","words","name","kind","numbers","amount"],"properties":{$SAID,
                   "food":{"type":"integer"},
                   "kind":{"type":"string","enum":["$PAST","$RECIPE","$NOT_FOUND","$FOOD"]}}}},
                 "amounts":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["food","amount"],"properties":{"food":{"type":"integer"},"amount":$AMOUNT}}}}}},

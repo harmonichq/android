@@ -1,8 +1,8 @@
 # Meal (#419) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Built
+Status: locked 2026-12-29 by Connor: "Locked". Built. Revised and locked again 2026-12-30 (#434): "locked". Built
 Embodiment: shipped (revise). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark, normal text size
-Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also writes `build/meal-page.html` to tap through. Every food and figure is made up. Now, Settings and the panels Bolus and Log carbs are as in `mw2-usual-1`, `mw7` and `mw11`
+Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also writes `build/meal-page.html` to tap through. Every food and figure is made up. Now, Settings and the panels Bolus and Log carbs are as in `mw2-usual-1`, `mw7` and `mw11`. The revision is `mockups/now/mr*.png`, drawn by `mockups/meal_parts.py`, which writes `build/meal-parts.html` to tap through. Where the two differ, `mr*` holds
 
 **What it is for.** Connor says what he is about to eat in a sentence, and decides whether its carbs are right before they reach his diary and his dose.
 
@@ -12,6 +12,7 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
 - **The meal** owns the figures: carbs large, the other three on one line, his sentence with Edit, the foods with their carbs, what was left out, Save. It sends nothing to the pump and shows no units. (`mp3`, `mp5`, `mp7`, `mp9`, `mp13`, `mp21`)
 - **How much** owns a recipe's share or a product's count. (`mp4`, `mp12`, `mp19`, `mp20`)
 - **A food's panel** owns its name, amount and four figures. (`mp8`, `mp10`)
+- **A food's ingredients** owns what an estimated food is made of: its carbs large, the other three on one line, each ingredient with its amount and carbs, Remove for the whole food, and Done. (`mr4`)
 - **Cooked this week** owns all of the last 7 days' recipes. (`mp17`)
 - **Saved** owns what the carbs are for: Bolus, Log carbs, or Done. (`mp14`)
 
@@ -25,18 +26,21 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
    - **a recipe of his,** with SparkyFitness's figures;
    - **a share of either.** The app works it out. "1/4 serving" goes by the recipe's own servings, and a recipe that was not split is one serving, the whole batch. "1/8 of the soup" is of the whole recipe. The row says which, and of a past meal how much of it, such as "75 g, 1/2 of yesterday’s"; (design)
    - **a change to a past meal:** foods left out, and foods swapped for others;
-   - **new food,** which SparkyFitness estimates. Nothing else is estimated.
+   - **new food,** which SparkyFitness estimates, each food he names by itself and all of them at the same time. Nothing else is estimated. Each is one row under his name for it, without the amount, with its ingredients' figures added up. Of several ingredients the row says how many: "4 ingredients, estimated". (`mr3`) It goes in his diary as that one food, and its ingredients are not kept.
    What cannot be found or worked out is a row that says so.
 3. **While he types** one or two words, his recipes, meals and saved foods that have them stand under Matches, and Add is not the filled button.
 4. **A recipe, tapped,** asks how much of it, with none chosen and Add dark until he has. One with servings asks how many servings. **A scanned product** asks how many of what its label counts, with the carbs of one, such as "How many slices?" for a serving of 2 slices. With no such count it asks how many servings, and says how many g or ml one is. Other takes 1/6, 1 1/2 or 0.75, so its keyboard has a space, and shows the amount as read. More than the whole recipe leaves Add dark.
-5. **The meal:** "Type anything else" opens an empty box. Edit opens the box on that sentence, and Add then replaces the foods it gave. After a second sentence each stands on its own line with its own Edit. (design) Whatever he adds while editing replaces them. Words he had typed and not added are back in the box once the edit is added, or he goes back out of it. (design) A tap on a food opens its panel. A tap on a share opens How much, which then changes that row and has Remove.
+5. **The meal:** "Type anything else" opens an empty box. Edit opens the box on that sentence, and Add then replaces the foods it gave. After a second sentence each stands on its own line with its own Edit. (design) Whatever he adds while editing replaces them. Words he had typed and not added are back in the box once the edit is added, or he goes back out of it. (design) A tap on a food opens its panel. A tap on a food of several ingredients opens those, and a tap on one opens its panel, to change or remove it. The food and the meal follow, and removing the last ingredient removes the food. (`mr4`, `mr5`) A tap on a share opens How much, which then changes that row and has Remove.
 6. **Save** is the approval. The meal is in SparkyFitness before its carbs go anywhere.
 7. **Bolus or Log carbs** opens with the carbs in and the meal's name under them. Next and Deliver, or Log, are taps of their own.
 
 From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back with the carbs in. A second meal says "Save, add 29 g". If he has typed another number over Carbs, it says "Save, use 13 g, not 30 g".
 
 ## States
-- **A food with no figures** says why in its row, and stands first when his sentence gave it: Looking in your diary, estimating, looking up barcode, No carbs listed, No amount, Not found, or why there was no answer. The total is a dash, the line under it names the food, and Save is dark until he fixes it. Nothing is taken as 0 g. (`mp7`, `mp9`)
+- **A food with no figures** says why in its row, and stands first when his sentence gave it: looking up barcode, No carbs listed, No amount, Not found, or why there was no answer. The total is a dash, the line under it names the food, and Save is dark until he fixes it. Nothing is taken as 0 g. (`mp7`, `mp9`)
+- **Waiting for his words:** they show once, as the quote. One line under it, with the turning ring, says "Looking in your diary…", then "Estimating…". There is no row and nothing under the dash. When the meal has foods with figures, those stand below and the line names what it waits for: "Estimating grilled zucchini…". Edit is how he takes it back. (`mr1`, `mr2`, `mr6`)
+- **One food gets no estimate:** it is a row with why and Try again. The others keep their figures, and Save is dark.
+- **No Claude key:** nothing splits his words, so all of them are one row.
 - **Not found** offers Estimate, his own numbers with Done, or Remove. It is estimated only by that tap. (`mp8`)
 - **Left out:** one line under the foods, by name. (`mp3`)
 - **Many foods:** they scroll, with the last one cut so that it shows; the total and Save stay. 25 at most. (`mp13`)
@@ -48,7 +52,7 @@ From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back wit
 - **No Claude key:** words go to SparkyFitness to estimate, as shipped. Words that point at a past meal are then estimated too, and the row says so.
 
 ## Words
-Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, of yesterday’s, times yesterday’s, under 1%, estimated, estimating, unsure, Not found. Tap to fix, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, and the reasons in `MealFailure`.
+Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, of yesterday’s, times yesterday’s, under 1%, estimated, Estimating…, Looking in your diary…, ingredients, unsure, Not found. Tap to fix, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, and the reasons in `MealFailure`.
 
 Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of four figures.
 
@@ -90,3 +94,9 @@ Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of f
 - 2026-12-29 (#419) That note on swaps no longer holds. Claude now gives the amounts, and its reading is trusted ([ADR 419](../adr/adr-419-meal.md), 16). In a share of a past meal the foods he kept are shared, and the new food stands in the amount said for it. One food of a past meal can have its own amount. No amount is left for what cannot be worked out. (design)
 - 2026-12-29 (#427) Opened from Log carbs, Meal starts under Blood sugar, his category for lows, and its list is headed "Had before". Blood sugar is in the mealtime menu everywhere. [candy.md](candy.md) has it.
 - 2026-12-30 (#431) Meal opens from the new Food tab too, and does there what it does from Home. Its top says what is left of the day's calories, "724 calories left", or "253 calories over" in amber. The line is not there when that is not known. [food.md](food.md) has it.
+- 2026-12-30 (#434) Connor, on Meal on his phone: "I did not eat a slice of lettuce for lunch, I had a sandwich." Decided by him: one row for each food he names, under his name for it, its parts behind a tap, and one food in his diary.
+- 2026-12-30 (#434) Connor, asked whether he can change the ingredients or just see them: "change."
+- 2026-12-30 (#434) Connor, shown the waiting screen to tap through, his sentence once with one line under it: "Yes, that's right".
+- 2026-12-30 (#434) A newcomer's review scored flow 7, hierarchy 8, type 8, alignment 8, controls 6, wording 6. Fixed after it, and not scored again: the count of ingredients on the row, and the name of the food that is waited for. Left, since the locked page has them so: Remove without the food's name, "The amount changes the rest", "g" alone on a row, and a title on one line. (design)
+- 2026-12-30 (#434) Connor, told that each new food is an estimate of its own, that a food of several ingredients is corrected through them and not renamed or typed over, and that without a Claude key all he typed is one row: "locked".
+- 2026-12-30 (#434) Connor, after the lock, on each food being an estimate of its own: "let's multiplex the sparky calls if possible, this needs to be snappy". The estimates of one sentence are asked for together, and each row stands as soon as its own answer is in.

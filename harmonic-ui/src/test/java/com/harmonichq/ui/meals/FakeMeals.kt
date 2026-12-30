@@ -39,6 +39,9 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     /** Its estimate of any words, but for those in [estimates]. */
     var meal = BOWL
     val estimates = mutableMapOf<String, Meal>()
+    /** The words it holds an estimate of, or gives none for. */
+    val holds = mutableMapOf<String, CompletableDeferred<Unit>>()
+    val failures = mutableMapOf<String, MealFailure>()
     /** What he has eaten before, and his foods. */
     var past = emptyList<PastMeal>()
     var foods = emptyList<Meal>()
@@ -84,6 +87,8 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     override suspend fun estimate(words: String): Meal {
         asked += words
         answer()
+        holds[words]?.await()
+        failures[words]?.let { throw MealException(it) }
         return estimates[words] ?: meal
     }
 

@@ -143,6 +143,16 @@ data class Product(
  */
 data class Meal(val name: String, val ingredients: List<Ingredient>, val words: String = "") {
     val total: Macros get() = ingredients.fold(Macros.ZERO) { sum, i -> sum + i.macros }
+
+    /**
+     * All of an estimate as the one food he [called] it: its figures are the [total], so its carbs are those of the [ingredients] as shown. A nutrient that
+     * not every ingredient lists is not known of the whole. A single ingredient is itself under his name, and still a food of his when that is its name.
+     */
+    fun asOne(called: String): Ingredient {
+        val name = called.replaceFirstChar(Char::uppercase)
+        ingredients.singleOrNull()?.let { return if (it.name.equals(name, ignoreCase = true)) it else it.named(name) }
+        return Ingredient(name, "", ingredients.sumOf { it.amount }, total, unsure = ingredients.any { it.unsure }, others = ingredients.othersOfAll())
+    }
 }
 
 /**

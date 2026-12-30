@@ -101,6 +101,29 @@ class SparkyFitnessTest {
         assertEquals(80.0, logged.getAsJsonObject("food")["carbs"].asDouble, 1e-9) // 32 g in 40 g
     }
 
+    @Test fun `an estimate of several ingredients is kept as the one food he named`() {
+        answer = { 200 to ESTIMATE }
+        val bowl = sparky().estimate("a rice bowl").asOne("rice bowl")
+        // 45 and 1 g as shown, and unsure as its chicken is.
+        assertEquals(Triple("Rice bowl", Macros(416, 46, 30, 11), true), Triple(bowl.name, bowl.macros, bowl.unsure))
+        answer = { 201 to "{}" }
+        sparky().add(Meal("Rice bowl", listOf(bowl)), noon, Mealtime.Lunch)
+        val logged = sent().getAsJsonArray("items").single().asJsonObject
+        val food = logged.getAsJsonObject("food")
+        assertEquals("Rice bowl" to 266.0, food["name"].asString to logged["quantity"].asDouble)
+        assertEquals(46.0, food["carbs"].asDouble * 2.66, 1e-9)
+        assertEquals(0.6, food["dietary_fiber"].asDouble * 2.66, 1e-9)
+        assertFalse("the chicken's sodium is not listed", food.has("sodium"))
+    }
+
+    @Test fun `an estimate of one ingredient is a food of his only under its own name`() {
+        answer = { 200 to estimateOf(item("Oats", 30.0, """,${match("g")},"preselect_match":true""")) }
+        val meal = sparky().estimate("oats")
+        assertEquals(meal.ingredients.single(), meal.asOne("his oats"))
+        assertEquals("Oatmeal" to null, meal.asOne("oatmeal").let { it.name to it.known })
+        assertEquals(Macros(150, 27, 5, 3), meal.asOne("oatmeal").macros)
+    }
+
     @Test fun `the meal is kept in one call, its foods per 100 g and at the time he ate`() {
         answer = { 200 to ESTIMATE }
         val meal = sparky().estimate("rice")
