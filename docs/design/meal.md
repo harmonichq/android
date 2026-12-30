@@ -36,7 +36,7 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
 From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back with the carbs in. A second meal says "Save, add 29 g". If he has typed another number over Carbs, it says "Save, use 13 g, not 30 g".
 
 ## States
-- **A food with no figures** says why in its row, and stands first when his sentence gave it: Looking in your diary, estimating, looking up barcode, No carbs listed, No amount, Not found, or why there was no answer. A share of a past meal with a food swapped says No amount for every food, the new one too, and is Not found when no food of that meal is left. (design) The total is a dash, the line under it names the food, and Save is dark until he fixes it. Nothing is taken as 0 g. (`mp7`, `mp9`)
+- **A food with no figures** says why in its row, and stands first when his sentence gave it: Looking in your diary, estimating, looking up barcode, No carbs listed, No amount, Not found, or why there was no answer. The total is a dash, the line under it names the food, and Save is dark until he fixes it. Nothing is taken as 0 g. (`mp7`, `mp9`)
 - **Not found** offers Estimate, his own numbers with Done, or Remove. It is estimated only by that tap. (`mp8`)
 - **Left out:** one line under the foods, by name. (`mp3`)
 - **Many foods:** they scroll, with the last one cut so that it shows; the total and Save stay. 25 at most. (`mp13`)
@@ -87,3 +87,4 @@ Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of f
 - 2026-12-29 (#419) Drawn after it: `mp4-again`, a share tapped again, with Remove and Done, as `mp12` has them too; and the space key in `mp20`.
 - 2026-12-29 (#419) A review of the build found that Edit lost words he had typed and not added. They now wait, and are back in the box after the edit, added or not. (design)
 - 2026-12-29 (#419) A review of the sentences found that a share of a past meal with a food swapped gave the new food at its full figures, and that a share read "as yesterday" though it was half of that. The new food now says No amount like the rest, and its panel shows how much it was estimated for. With no food of the past meal left, the row says Not found. A share says how much of the past meal it is. (design)
+- 2026-12-29 (#419) That note on swaps no longer holds. Claude now gives the amounts, and its reading is trusted ([ADR 419](../adr/adr-419-meal.md), 16). In a share of a past meal the foods he kept are shared, and the new food stands in the amount said for it. One food of a past meal can have its own amount. No amount is left for what cannot be worked out. (design)

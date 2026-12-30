@@ -90,7 +90,7 @@ class ClaudeLinkTest {
     fun hisWordsGoWithThePhonesTime() {
         val link = link()
         link.connect("made-up-claude-key")
-        answer = """{"content":[{"type":"text","text":"{\"parts\":[{\"words\":\"two eggs\",\"kind\":\"food\",\"numbers\":[],\"amount\":null,\"other_amount\":false,\"left_out\":[],\"swaps\":[]}],\"mealtime\":null}"}],"stop_reason":"end_turn"}"""
+        answer = """{"content":[{"type":"text","text":"{\"parts\":[{\"words\":\"two eggs\",\"kind\":\"food\",\"numbers\":[],\"amount\":null,\"left_out\":[],\"swaps\":[],\"amounts\":[]}],\"mealtime\":null}"}],"stop_reason":"end_turn"}"""
         assertEquals(Sorted(listOf(Said.Food("two eggs")), null), runBlocking { link.sort("two eggs", emptyList(), Recipes(listOf(Recipe("Potato soup", emptyList(), 1.0, Instant.parse("2026-03-12T02:30:00Z")))), Instant.parse("2026-03-15T02:30:00Z").toEpochMilli()) })
         assertTrue("Saturday 2026-03-14" in body && "19:30" in body)
         assertTrue("the day he entered a recipe is the phone's too", "Potato soup" in body && "Wednesday 2026-03-11" in body)

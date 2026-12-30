@@ -19,6 +19,7 @@ import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
+import com.harmonichq.meals.Much
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Swap
 import com.harmonichq.ui.meals.ClaudeAccount
@@ -91,7 +92,7 @@ class MealPictureTests {
         meals.recipes = FakeMeals.cooked(today, now.state.zone)
         for (words in listOf("150g grilled zucchini", "grilled zucchini 150g")) meals.estimates[words] = FakeMeals.ZUCCHINI
         meals.meal = Meal("Sandwich", listOf(food("Turkey breast", "4 oz", 118, 2, 24, 1), food("Cheddar", "1 oz", 115, 1, 7, 9), food("Mayonnaise", "12 g", 82, 0, 0, 9)))
-        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first()), otherAmount = false), Said.Food("150g grilled zucchini")) }
+        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first())), Said.Food("150g grilled zucchini")) }
         tap("Meal")
         steps()
     }
@@ -104,13 +105,13 @@ class MealPictureTests {
             // The page draws the rice first.
             val lunch = past.first().let { it.copy(meal = it.meal.copy(ingredients = it.meal.ingredients.sortedBy { food -> food.name != "Brown rice" })) }
             val foods = lunch.meal.ingredients.mapIndexed { i, food -> food.name to FoodOf(lunch, i) }.toMap()
-            listOf(Said.Eaten(SWAP, listOf(lunch), otherAmount = false, leftOut = setOf(foods.getValue("Cherry tomatoes")), swaps = listOf(Swap(foods.getValue("Sweet potatoes"), Said.Food("grilled zucchini 150g")))))
+            listOf(Said.Eaten(SWAP, listOf(lunch), leftOut = setOf(foods.getValue("Cherry tomatoes")), swaps = listOf(Swap(foods.getValue("Sweet potatoes"), Said.Food("grilled zucchini 150g")))))
         }
         add(SWAP)
     }
 
     private fun notFound() {
-        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first()), otherAmount = false), Said.NotFound("banana bread from Sunday")) }
+        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first())), Said.NotFound("banana bread from Sunday")) }
         add("Same lunch as yesterday, plus a slice of the banana bread from Sunday")
     }
 
@@ -156,8 +157,8 @@ class MealPictureTests {
     @Test fun sameadded() = picture("sameadded", null) { evening(); add(SAME) }
     @Test fun noclaude() = picture("noclaude", null) { evening(); claude!!.failure = MealFailure.CantReachClaude; add(SAME) }
     @Test fun claudepanel() = picture("claudepanel", null) { evening(); claude!!.failure = MealFailure.CantReachClaude; add(SAME); pick("Can't reach Claude") }
-    @Test fun half() = picture("half", null) { evening(otherAmount = true); add("half of yesterday's lunch"); pick("White rice, cooked") }
-    @Test fun halfRows() = picture("halfRows", null) { evening(otherAmount = true); add("half of yesterday's lunch") }
+    @Test fun half() = picture("half", null) { evening(CUP); add("half of yesterday's lunch"); pick("White rice, cooked") }
+    @Test fun halfRows() = picture("halfRows", null) { evening(CUP); add("half of yesterday's lunch") }
     @Test fun pastNotFound() = picture("pastNotFound", null) { evening(); claude!!.parts = { listOf(Said.NotFound("same as brunch last week")) }; add("same as brunch last week") }
     @Test fun many() = picture("many") { tap("Meal"); meals.meal = FakeMeals.DINNER; add("dinner") }
     @Test fun saving() = picture("saving") { addLatte(); meals.hold = CompletableDeferred(); tap("Save, use 13 g") }
@@ -311,9 +312,9 @@ class MealPictureTests {
     }
 
     /** Meal at dinner time, with Claude, which finds yesterday's lunch in what he types. */
-    private fun evening(otherAmount: Boolean = false) {
+    private fun evening(much: Much? = null) {
         claude!!.mealtime = Mealtime.Dinner
-        claude!!.parts = { past -> listOf(Said.Eaten("lunch yesterday", listOf(past.first { it.type == "lunch" }), otherAmount)) }
+        claude!!.parts = { past -> listOf(Said.Eaten("lunch yesterday", listOf(past.first { it.type == "lunch" }), much)) }
         meal()
     }
 
@@ -338,6 +339,8 @@ class MealPictureTests {
         const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
         /** What docs/design/meal.md has Meal ask and say in a sentence, and his own words on it. */
         val ASKED = Regex("How much of the whole recipe\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|([^.]+\\. )?The amount changes the rest\\.|“?" + Regex.escape(SWAP) + "”?")
+        /** Of several foods nobody can tell which it is of. */
+        val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"
         val WITH_CLAUDE = setOf("same", "looking", "sameadded", "noclaude", "claudepanel", "half", "halfRows", "pastNotFound")
     }

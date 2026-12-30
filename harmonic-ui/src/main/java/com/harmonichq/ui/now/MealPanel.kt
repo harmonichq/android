@@ -608,8 +608,8 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     val unlisted = product?.figures?.map { it == null } ?: List(MACROS.size) { false }
     val called = if (row?.unnamed == true) "" else title
     val food = given ?: product?.run { basis.scaled(serving ?: per) } ?: Ingredient(called, "", 0.0, Macros.ZERO)
-    // How much it was in the past meal, or was estimated for, for him to go by.
-    if (product != null && null !in product.figures && (row.from is MealEntry.From.Eaten || row.from == MealEntry.From.Estimated)) Text("${food.portion}, ${row.source(food)}", style = Under)
+    // Of a past meal in an amount that cannot be worked out: how much it was then, for him to go by.
+    if (product != null && row.from is MealEntry.From.Eaten) Text("${food.portion}, ${row.source(food)}", style = Under)
     if (given != null) {
         // Amount says it when it is one.
         val portion = food.portion.takeIf { it.isNotBlank() && it != Ingredient.portion(food.amount, food.unit, food.weighs) }
