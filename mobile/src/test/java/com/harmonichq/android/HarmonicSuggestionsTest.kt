@@ -1055,7 +1055,7 @@ class HarmonicSuggestionsTest {
     @Test fun `carbs logged on the watch go in the carb log and answer Carbs needed`() {
         val logged = mutableListOf<LoggedCarbs>()
         reading()
-        asked { SuggestionsOnWatch(app) { logged += it }.logged(LoggedCarbs("k1", now.epochSecond, 15)) }
+        asked { SuggestionsOnWatch(app) { logged += it }.logged(LoggedCarbs("k1", now.epochSecond, 15), null, null) }
         assertEquals(listOf(15), logged.map { it.grams })
         assertNull(carbs); assertNull(onWatch.carbsNeeded)
         comesBackOnceTakenOut()
@@ -1474,7 +1474,7 @@ class HarmonicSuggestionsTest {
 
     private fun carbLines(kind: String) = SuggestionRecord.file(app).readLines().map { JSONObject(it) }.filter { it.optString("what") == "carbs" && it.getString("kind") == kind }
     private fun JSONObject.entry() = if (has("answeredAt")) getLong("answeredAt") to getInt("answeredGrams") else null
-    private fun logOnWatch(grams: Int) = asked { SuggestionsOnWatch(app) {}.logged(LoggedCarbs("k1", now.epochSecond, grams)) }
+    private fun logOnWatch(grams: Int) = asked { SuggestionsOnWatch(app) {}.logged(LoggedCarbs("k1", now.epochSecond, grams), null, null) }
 
     @Test fun `carbs that answer Carbs needed are on its line, from the phone and the watch`() {
         for (log in listOf<(Int) -> Unit>({ asked { phone().logCarbs(it) } }, ::logOnWatch)) {

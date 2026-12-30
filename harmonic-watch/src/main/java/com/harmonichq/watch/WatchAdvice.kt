@@ -14,6 +14,8 @@ interface WatchAdvice {
     val carbsOnBoard: WatchCarbsOnBoard?
     val suggestion: WatchSuggestion?
     val carbsNeeded: WatchCarbsNeeded?
+    /** What he may count on Log carbs, the default first (#427). */
+    val candies: List<WatchCandy>
 
     /** The watch app is in use: a forecast with none standing is worked out again. */
     fun look()
@@ -31,8 +33,8 @@ interface WatchAdvice {
     /** A bolus was sent from the watch's own panel: it is written down as the phone's panel does one. */
     fun sent(bolus: WatchBolus)
 
-    /** Carbs were logged on the watch: they go where the phone's own go. */
-    suspend fun logged(carbs: LoggedCarbs)
+    /** Carbs were logged on the watch: they go where the phone's own go. They were [count] of the candy with the id [candy], or null for plain grams. */
+    suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?)
 
     /** The watch app says whether it posts its own notifications: only one from before harmonichq/garmin#42 does. */
     fun posts(on: Boolean)
@@ -52,6 +54,9 @@ data class WatchBolus(val kind: WatchBolusKind, val hundredths: Int, val offered
 
 /** Harmonic's forecast from the reading at [readingMs]: [line], mg/dL, 5 minutes apart from 5 minutes after it, and its [lowest] point at [lowestMs]. */
 data class WatchForecast(val readingMs: Long, val line: List<Int>, val lowest: Int, val lowestMs: Long)
+
+/** A candy, and the carbs of one in [thousandths] of a gram. */
+data class WatchCandy(val id: String, val name: String, val thousandths: Int)
 
 data class WatchCarbsOnBoard(val grams: Int, val readingMs: Long)
 

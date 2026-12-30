@@ -1,5 +1,6 @@
 package com.harmonichq.ui.components
 
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
@@ -57,6 +58,7 @@ fun HarmonicCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
  * Primary, with no value and no chevron, pressed and focused as any row (Forget sensor).
  * [spokenName], when set, is what a screen reader says in place of the name, and the row is read
  * as one stop, whether or not it is tappable ("Sensor connection, 18 min ago").
+ * [under] stands under the name, in [underColor].
  */
 @Composable
 fun CardRow(
@@ -68,6 +70,8 @@ fun CardRow(
     nameColor: Color = HarmonicColors.Ink,
     act: Boolean = false,
     spokenName: String? = null,
+    under: String? = null,
+    underColor: Color = HarmonicColors.Meta,
 ) {
     val tap = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     val nameStyle = if (act) {
@@ -81,6 +85,7 @@ fun CardRow(
         divider,
         nameStyle,
         if (spokenName != null) Modifier.clearAndSetSemantics { text = AnnotatedString(spokenName) } else Modifier,
+        under?.let { { Text(it, style = HarmonicType.Secondary.copy(fontSize = 14.sp, color = underColor)) } },
     ) {
         if (!act && value != null) Text(value, style = HarmonicType.Secondary.copy(color = valueColor))
         if (!act && onClick != null) {
@@ -115,7 +120,7 @@ fun HarmonicSwitch(checked: Boolean) {
     )
 }
 
-/** A row's divider, its 60 dp line and its name, in [nameStyle] with [nameModifier]; [end] sits on the right. */
+/** A row's divider, its 60 dp line and its name, in [nameStyle] with [nameModifier], over [under]; [end] sits on the right. */
 @Composable
 private fun RowFrame(
     name: String,
@@ -123,6 +128,7 @@ private fun RowFrame(
     divider: Boolean,
     nameStyle: TextStyle = HarmonicType.Body,
     nameModifier: Modifier = Modifier,
+    under: (@Composable () -> Unit)? = null,
     end: @Composable RowScope.() -> Unit,
 ) {
     Column(modifier) {
@@ -134,7 +140,10 @@ private fun RowFrame(
                 .padding(start = 16.dp, end = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(name, style = nameStyle, modifier = nameModifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = nameStyle, modifier = nameModifier)
+                under?.invoke()
+            }
             end()
         }
     }

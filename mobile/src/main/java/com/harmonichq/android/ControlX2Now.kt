@@ -1,5 +1,6 @@
 package com.harmonichq.android
 
+import com.harmonichq.meals.Had
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +113,7 @@ class ControlX2Now(
     private val insulinLeft: () -> InsulinLeft? = { HarmonicSuggestions.insulinLeft },
     private val pumpClock: () -> PumpClock = { HarmonicData.pumpClock(context) },
     private val pump: Asked = Asked({ false }, {}, { null }, { null }),
+    private val ate: suspend (id: String, atMs: Long, Had) -> Unit = { id, atMs, had -> SparkyFitnessLink.of(context).ate(id, atMs, had) },
 ) : NowLink, BolusQuotes by quotes {
     override var state by mutableStateOf(NowState(nowMs = clockMs()))
         private set
@@ -252,8 +254,8 @@ class ControlX2Now(
     override fun endPreBolus(preBolus: PreBolus) = keep { preBoluses.end(preBolus.id) }
     override fun undoEndPreBolus(preBolus: PreBolus) = keep { preBoluses.undo(preBolus.id) }
     override suspend fun cancel(bolusId: String) = send(Outcome.CANCEL_NO_ANSWER) { r, id, at -> r.cancel(id, at, bolusId) }
-    /** Logs [grams] eaten now in Harmonic's carb log, which answers a Carbs needed that is up; nothing is logged for none. */
-    override suspend fun logCarbs(grams: Int): Answer = underWay {
+    /** Logs [grams] eaten now in Harmonic's carb log, which answers a Carbs needed that is up, and [had] in his food diary; nothing is logged for none. */
+    override suspend fun logCarbs(grams: Int, had: Had?): Answer = underWay {
         val id = UUID.randomUUID().toString()
         if (grams <= 0) return@underWay Answer(id, Outcome.NOT_LOGGED)
         val at = clockMs()
@@ -264,6 +266,7 @@ class ControlX2Now(
             return@underWay Answer(id, Outcome.NOT_LOGGED)
         }
         HarmonicSuggestions.carbsAnswered(context, Instant.ofEpochMilli(at), grams, stored = true)
+        if (had != null) ate(id, at, had)
         refresh()
         Answer(id, Outcome.LOGGED)
     }

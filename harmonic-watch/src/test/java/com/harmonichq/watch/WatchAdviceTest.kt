@@ -209,6 +209,21 @@ class WatchAdviceTest {
         assertEquals(listOf("k1" to 20), advice.logged.map { it.id to it.grams })
     }
 
+    @Test fun `his candies are in the state, the default first, and nothing is when there are none`() {
+        handle("refresh", "h1")
+        assertFalse(last("state").containsKey("candies"))
+        advice.candies = listOf(WatchCandy("sk", "Skittles", 900), WatchCandy("st", "Starburst", 4000))
+        handle("refresh", "h2")
+        assertEquals(listOf(listOf("sk", "Skittles", 900), listOf("st", "Starburst", 4000)), last("state")["candies"])
+    }
+
+    @Test fun `a count of candy is logged once as the grams the watch showed`() {
+        repeat(2) { handle("carbs", "k1", "grams" to 11, "candy" to "sk", "count" to 12) }
+        handle("carbs", "k2", "grams" to 20)
+        assertEquals(listOf("k1" to 11, "k2" to 20), advice.logged.map { it.id to it.grams })
+        assertEquals(listOf("sk" to 12, null to null), advice.had)
+    }
+
     @Test fun `Dismiss takes it out of the state`() {
         advice.carbsNeeded = needed()
         handle("dismiss", "x1", "carbsNeededId" to "n1")
@@ -318,7 +333,9 @@ internal class FakeAdvice(private val requests: () -> BolusRequests) : WatchAdvi
     override suspend fun dismissCarbs(id: String, run: String?) { if (carbsNeeded?.run { this.id == id || this.run == run } == true) carbsNeeded = null }
     val boluses = mutableListOf<WatchBolus>()
     override fun sent(bolus: WatchBolus) { boluses += bolus }
-    override suspend fun logged(carbs: LoggedCarbs) { logged += carbs }
+    override var candies = emptyList<WatchCandy>()
+    val had = mutableListOf<Pair<String?, Int?>>()
+    override suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?) { logged += carbs; had += candy to count }
     override fun posts(on: Boolean) { said += "posts $on" }
     override fun posted(run: String) { said += "posted $run" }
 }

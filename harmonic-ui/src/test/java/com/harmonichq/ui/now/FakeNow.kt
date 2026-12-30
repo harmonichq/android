@@ -1,5 +1,6 @@
 package com.harmonichq.ui.now
 
+import com.harmonichq.meals.Had
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -129,7 +130,9 @@ class FakeNow(state: NowState) : NowLink {
 
     override suspend fun check(bolusId: String) = ask("check", bolusId)
     override suspend fun cancel(bolusId: String) = ask("cancel", bolusId)
-    override suspend fun logCarbs(grams: Int) = ask("log $grams", "c${++ids}").also { if (it.outcome == Outcome.LOGGED) state = state.copy(carbsNeeded = null, currentCarbs = null) }
+    /** What the food diary was to get with each log, null for none. */
+    val diary = mutableListOf<Had?>()
+    override suspend fun logCarbs(grams: Int, had: Had?) = ask("log $grams", "c${++ids}").also { diary += had }.also { if (it.outcome == Outcome.LOGGED) state = state.copy(carbsNeeded = null, currentCarbs = null) }
 
     /** Whether a bolus or carbs were recorded since a time, asked at [recordedAsked]; it answers once [recordedHold] lets it. Not known unless a test says. */
     var recorded: (sinceMs: Long) -> Boolean? = { null }

@@ -6,6 +6,11 @@ import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.harmonichq.meals.Candies
+import com.harmonichq.meals.Candy
+import com.harmonichq.meals.Diary
+import com.harmonichq.meals.Eaten
+import com.harmonichq.meals.Had
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
@@ -17,10 +22,13 @@ import com.harmonichq.ui.meals.MealAccount
 import com.harmonichq.ui.meals.MealLink
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import timber.log.Timber
 import java.io.File
 import java.time.Instant
 import java.time.LocalDateTime
@@ -58,7 +66,8 @@ class SparkyFitnessLogin internal constructor(dir: File, key: () -> SecretKey) {
 
 /**
  * SparkyFitness for Harmonic's screens (#410), one per process ([of]). An address and key are tried before they are kept.
- * It estimates and saves meals and does nothing else: it knows neither the pump nor a dose. Every call runs on [io].
+ * It estimates and saves meals, keeps his candies and writes what he logs to his diary (#427), and does nothing else: it knows
+ * neither the pump nor a dose. Every call runs on [io]. His candies and what waits for the diary are files in [dir].
  */
 class SparkyFitnessLink internal constructor(
     private val login: SparkyFitnessLogin,
@@ -66,6 +75,7 @@ class SparkyFitnessLink internal constructor(
     private val io: CoroutineScope,
     /** Runs a block on the main thread. */
     private val main: (() -> Unit) -> Unit,
+    dir: File,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
 ) : MealLink {
     override var account by mutableStateOf<MealAccount>(MealAccount.NotConnected())
@@ -73,9 +83,22 @@ class SparkyFitnessLink internal constructor(
     override var connecting by mutableStateOf(false)
         private set
 
+    private val list = Candies(File(dir, "candies.json"))
+    private val diary = Diary(File(dir, "diary.json")) { login.read()?.let(server) }
+    private var kept by mutableStateOf<List<Candy>>(emptyList())
+    override val candies get() = if (account is MealAccount.Connected) kept else emptyList()
+    override var waiting by mutableStateOf(Diary.Waiting(0))
+        private set
+    override var hasLows by mutableStateOf<Boolean?>(null)
+        private set
+    private var sending: Job? = null
+    private val oneTry = Any()
+
     init {
         // Decrypting asks the Keystore, which is not for the main thread.
         io.launch { login.read()?.let { kept -> main { if (!connecting) account = MealAccount.Connected(kept.server) } } }
+        change { list.all() }
+        send()
     }
 
     override fun connect(address: String, key: String) {
@@ -101,6 +124,8 @@ class SparkyFitnessLink internal constructor(
             main {
                 account = if (refused == null) MealAccount.Connected(tried.server) else MealAccount.NotConnected(address, refused)
                 connecting = false
+                hasLows = null
+                if (refused == null) send()
             }
         }
     }
@@ -120,9 +145,52 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun product(digits: String) = asking { it.product(digits) }
 
-    override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = asking { it.add(meal, eaten(atMs), mealtime) }
+    override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = try {
+        asking { it.add(meal, eaten(atMs), mealtime) }
+    } catch (e: MealException) {
+        if (e.failure == MealFailure.NoLows) main { hasLows = false }
+        throw e
+    }
 
     override suspend fun saved(meal: Meal, atMs: Long): Boolean = asking { it.has(meal, eaten(atMs)) }
+
+    override suspend fun search(words: String) = asking { it.search(words) }
+
+    override fun keep(candy: Candy) = change { list.keep(candy) }
+    override fun remove(candy: Candy) = change { list.remove(candy.id) }
+    override fun makeDefault(candy: Candy) = change { list.makeDefault(candy.id) }
+
+    private fun change(to: () -> List<Candy>) {
+        io.launch { runCatching(to).onSuccess { all -> main { kept = all } }.onFailure { Timber.e(it, "Harmonic: the candies were not kept") } }
+    }
+
+    override fun lookForLows() {
+        io.launch { runCatching { asking { it.lows() } }.onSuccess { lows -> main { hasLows = lows != null } } }
+        send()
+    }
+
+    /** [had] was logged at [atMs] by the request [id]: his diary gets it now, or once it can be reached. It fails no log. */
+    suspend fun ate(id: String, atMs: Long, had: Had) {
+        withContext(io.coroutineContext) {
+            runCatching { diary.add(Eaten(id, eaten(atMs), had)) }.onFailure { Timber.e(it, "Harmonic: what was logged is not on its way to the diary") }
+        }
+        send()
+    }
+
+    /** Tries what waits now, and again after longer and longer until nothing does. It never waits for a try under way. */
+    private fun send() = synchronized(oneTry) {
+        sending?.cancel()
+        sending = io.launch {
+            var wait = FIRST_WAIT_MS
+            while (true) {
+                val left = diary.send()
+                main { waiting = left }
+                if (left.count == 0 || login.read() == null) break
+                delay(wait)
+                wait = minOf(wait * 2, LONGEST_WAIT_MS)
+            }
+        }
+    }
 
     private fun eaten(atMs: Long) = LocalDateTime.ofInstant(Instant.ofEpochMilli(atMs), zone())
 
@@ -131,11 +199,14 @@ class SparkyFitnessLink internal constructor(
     }
 
     companion object {
+        private const val FIRST_WAIT_MS = 60_000L
+        private const val LONGEST_WAIT_MS = 3_600_000L
+
         @Volatile private var one: SparkyFitnessLink? = null
 
         fun of(context: Context): SparkyFitnessLink = one ?: synchronized(this) {
             one ?: Handler(Looper.getMainLooper()).let { handler ->
-                SparkyFitnessLink(SparkyFitnessLogin.of(context), { SparkyFitness(it.address, it.key) }, CoroutineScope(SupervisorJob() + Dispatchers.IO), { handler.post(it) })
+                SparkyFitnessLink(SparkyFitnessLogin.of(context), { SparkyFitness(it.address, it.key) }, CoroutineScope(SupervisorJob() + Dispatchers.IO), { handler.post(it) }, context.applicationContext.filesDir)
             }.also { one = it }
         }
     }

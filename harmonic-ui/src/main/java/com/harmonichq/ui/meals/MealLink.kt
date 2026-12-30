@@ -1,5 +1,8 @@
 package com.harmonichq.ui.meals
 
+import com.harmonichq.meals.Candy
+import com.harmonichq.meals.Diary
+import com.harmonichq.meals.Found
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
@@ -12,7 +15,7 @@ import com.harmonichq.meals.Recipes
 /**
  * His SparkyFitness server as Harmonic's screens see it: whether it is set up, and what it does with a meal.
  * The app's implementation keeps the API key encrypted; the screens never hold it once it is taken.
- * [account] and [connecting] are read during composition, so an implementation backs them with Compose state.
+ * [account], [connecting], [candies], [waiting] and [hasLows] are read during composition, so an implementation backs them with Compose state.
  */
 interface MealLink {
     val account: MealAccount
@@ -41,11 +44,34 @@ interface MealLink {
     /** The product with the barcode [digits], or a [MealException]. It asks no model and keeps nothing there. */
     suspend fun product(digits: String): Product
 
-    /** Saves [meal] in SparkyFitness as his [mealtime], eaten at [atMs], or throws a [MealException], after which it may be saved all the same. */
+    /**
+     * Saves [meal] in SparkyFitness as his [mealtime], eaten at [atMs], or throws a [MealException], after which it may be saved all the same.
+     * With [MealFailure.NoLows] it is not, and [hasLows] is false.
+     */
     suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime)
 
     /** Whether SparkyFitness has [meal] as eaten at [atMs], or a [MealException]. */
     suspend fun saved(meal: Meal, atMs: Long): Boolean
+
+    /** His candies, the default first (#427); none while SparkyFitness is not set up. */
+    val candies: List<Candy>
+
+    /** What he has logged that his diary does not have yet. */
+    val waiting: Diary.Waiting
+
+    /** Whether his diary has a meal for lows, as it last said; null until it has. */
+    val hasLows: Boolean?
+
+    /** Asks for [hasLows] again, and tries what is [waiting]. */
+    fun lookForLows()
+
+    /** Adds [candy], or puts it in the place of the one with its id. Nothing in SparkyFitness changes. */
+    fun keep(candy: Candy)
+    fun remove(candy: Candy)
+    fun makeDefault(candy: Candy)
+
+    /** His foods in SparkyFitness with all of [words] in their name, those with a figure missing too, or a [MealException]. */
+    suspend fun search(words: String): List<Found>
 
     /** SparkyFitness is not set up: no line about a meal stands anywhere. */
     object None : MealLink {
@@ -60,6 +86,14 @@ interface MealLink {
         override suspend fun product(digits: String): Product = throw MealException(MealFailure.CantReach)
         override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = throw MealException(MealFailure.CantReach)
         override suspend fun saved(meal: Meal, atMs: Long): Boolean = throw MealException(MealFailure.CantReach)
+        override val candies = emptyList<Candy>()
+        override val waiting = Diary.Waiting(0)
+        override val hasLows = null
+        override fun lookForLows() = Unit
+        override fun keep(candy: Candy) = Unit
+        override fun remove(candy: Candy) = Unit
+        override fun makeDefault(candy: Candy) = Unit
+        override suspend fun search(words: String): List<Found> = throw MealException(MealFailure.CantReach)
     }
 }
 

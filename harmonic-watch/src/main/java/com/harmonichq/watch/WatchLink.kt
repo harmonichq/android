@@ -124,7 +124,7 @@ class WatchLink(
             }
             "carbs" -> {
                 val grams = int(m["grams"]) ?: return
-                logging.withLock { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams) } }
+                logging.withLock { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, m["candy"] as? String, int(m["count"])) } }
             }
             "deliver" -> {
                 val suggestion = m["suggestionId"] as? String ?: return
@@ -186,9 +186,9 @@ class WatchLink(
     }
 
     /** Carbs logged once, then handed on for the carb log. */
-    private suspend fun logCarbs(requests: BolusRequests, id: String, sentAt: Long, grams: Int): Answer {
+    private suspend fun logCarbs(requests: BolusRequests, id: String, sentAt: Long, grams: Int, candy: String? = null, count: Int? = null): Answer {
         requests.answered(id)?.let { return it }
-        return requests.logCarbs(id, sentAt, grams).also { if (it.outcome == Outcome.LOGGED) advice?.logged(LoggedCarbs(id, sentAt, grams)) }
+        return requests.logCarbs(id, sentAt, grams).also { if (it.outcome == Outcome.LOGGED) advice?.logged(LoggedCarbs(id, sentAt, grams), candy, count) }
     }
 
     /** True while a Harmonic bolus is in progress, so the state is worth sending often. */
@@ -279,6 +279,7 @@ class WatchLink(
         if (advice != null) {
             state["features"] = FEATURES
             open?.let { state["open"] = it }
+            advice.candies.takeIf { it.isNotEmpty() }?.let { all -> state["candies"] = all.map { listOf(it.id, it.name, it.thousandths) } }
             advice.forecast?.let { f ->
                 state["forecast"] = linkedMapOf<String, Any>("at" to sec(f.readingMs), "line" to f.line, "lowest" to f.lowest, "lowestAt" to sec(f.lowestMs))
             }

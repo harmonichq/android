@@ -1,5 +1,10 @@
 package com.harmonichq.ui.shell
 
+import com.harmonichq.ui.settings.ServiceState
+import com.harmonichq.ui.meals.OneCandyPage
+import com.harmonichq.ui.meals.AddCandyPage
+import com.harmonichq.ui.meals.CandyPage
+import com.harmonichq.ui.meals.MealAccount
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -149,6 +154,9 @@ private const val EVENT_DAY = "insights-day"
 private const val EVENT_CHART = "insights-day-chart"
 private const val TANDEM_SOURCE = "tandem-source"
 private const val SPARKY_FITNESS = "sparky-fitness"
+private const val CANDY = "candy"
+private const val ADD_CANDY = "candy-add"
+private const val ONE_CANDY = "candy/{id}"
 private const val CLAUDE = "claude"
 private const val SUGGESTIONS = "suggestions"
 private const val MUTE = "suggestions-mute"
@@ -351,8 +359,10 @@ fun HarmonicApp(
                                     onDexcomShare = { navController.navigate(DEXCOM) },
                                     tandemSource = tandemSource?.account?.tandemSourceState(Instant.ofEpochMilli(now.state.nowMs)),
                                     onTandemSource = { navController.navigate(TANDEM_SOURCE) },
-                                    sparkyFitness = meals?.account?.settingsState,
+                                    sparkyFitness = meals?.settingsState,
                                     onSparkyFitness = { navController.navigate(SPARKY_FITNESS) },
+                                    candy = meals?.takeIf { it.account is MealAccount.Connected }?.let { ServiceState.Working(it.candies.firstOrNull()?.name.orEmpty()) },
+                                    onCandy = { navController.navigate(CANDY) },
                                     claude = claude?.account?.settingsState,
                                     onClaude = { navController.navigate(CLAUDE) },
                                     suggestions = suggestions?.settings,
@@ -389,6 +399,12 @@ fun HarmonicApp(
                                 }
                             }
                             if (meals != null) page(SPARKY_FITNESS) { SparkyFitnessPage(meals, onBack = { navController.popBackStack() }) }
+                            if (meals != null) {
+                                val back = { navController.popBackStack(); Unit }
+                                page(CANDY) { CandyPage(meals, onCandy = { navController.navigate("candy/${it.id}") }, onAdd = { navController.navigate(ADD_CANDY) }, onBack = back) }
+                                page(ADD_CANDY) { AddCandyPage(meals, onAdded = back, onBack = back) }
+                                page(ONE_CANDY) { OneCandyPage(meals, it.named("id"), back) }
+                            }
                             if (claude != null) page(CLAUDE) { ClaudePage(claude, onBack = { navController.popBackStack() }) }
                             if (suggestions != null) {
                                 page(SUGGESTIONS) {

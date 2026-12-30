@@ -1,5 +1,10 @@
 package com.harmonichq.ui.now
 
+import com.harmonichq.ui.meals.each
+import com.harmonichq.meals.Ingredient
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
@@ -115,23 +120,25 @@ internal fun BoxScope.NowPanelHost(panels: NowPanels, link: NowLink, onForecast:
         title = when (shown) {
             Step.Enter, Step.Compare, Step.Recap -> kind.word
             Step.Log -> "Log carbs"
+            Step.Find -> FIND_A_FOOD
             Step.Meal -> panels.meal.title
             else -> null
         },
         onClose = panels::close,
-        onBack = if (shown == Step.Recap || shown == Step.Compare || shown == Step.Meal && panels.meal.goesBack) panels::back else null,
+        onBack = if (shown == Step.Recap || shown == Step.Compare || shown == Step.Find || shown == Step.Meal && panels.meal.goesBack) panels::back else null,
         onScrim = { if (panels.step === Step.Queue) panels.close() },
         spokenTitle = if (shown == Step.Queue) "Actions" else null,
         warning = round?.warning?.takeIf { !round.running && (shown == Step.Enter || shown == Step.Compare) },
         heading = if (shown == Step.Meal && panels.meal.title == null) ({ MealHeading(panels) }) else null,
-        tall = shown == Step.Meal && panels.meal.isTall,
-        note = ENDS_ROUND.takeIf { round != null && shown != Step.Meal && if (shown == Step.Log || kind == Kind.PreBolus) round.running else round.bolusEnds },
+        tall = shown == Step.Find || shown == Step.Meal && panels.meal.isTall,
+        note = ENDS_ROUND.takeIf { round != null && shown != Step.Meal && if (shown == Step.Log || shown == Step.Find || kind == Kind.PreBolus) round.running else round.bolusEnds },
     ) {
         when (val s = shown) {
             Step.Enter -> Enter(panels, link)
             Step.Compare -> Compare(panels)
             Step.Recap -> Recap(panels)
             Step.Log -> LogCarbs(panels)
+            Step.Find -> FindFood(panels)
             Step.Meal -> MealPanel(panels)
             Step.Queue -> Queue(panels, link, onForecast)
             is Step.Working -> Working(s)
@@ -518,20 +525,36 @@ private fun ColumnScope.Recap(panels: NowPanels) {
     Spacer(Modifier.height(16.dp))
 }
 
-/** Log carbs: the carbs, and Log; then the saved meal they come from, and Meal (#419). */
+/**
+ * Log carbs: how many of a candy, or the carbs, and Log; then what one has, his candies, a food he looked up and Grams (#427), Find a food,
+ * and Meal (#419). Without SparkyFitness there are only the carbs and Log.
+ */
 @Composable
 private fun ColumnScope.LogCarbs(panels: NowPanels) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val (candy, found, had) = Triple(panels.counted, panels.found, panels.had)
+    val offered = panels.meal.offered
     Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        AmountField("Carbs", panels.grams, { panels.grams = it }, "g", HarmonicColors.Meal, Modifier.weight(AMOUNT).focusRequester(focus))
+        AmountField(candy?.name ?: "Carbs", panels.grams, { panels.grams = it }, if (candy == null) "g" else "", HarmonicColors.Meal, Modifier.weight(AMOUNT).focusRequester(focus), counts = candy != null)
         HarmonicButton(
-            "Log", onClick = panels::log, kind = ButtonKind.Meal, enabled = (panels.grams.toIntOrNull() ?: 0) > 0,
-            modifier = Modifier.weight(1f - AMOUNT),
+            if (offered && had != null) "Log ${had.grams} g" else "Log", onClick = panels::log, kind = ButtonKind.Meal, enabled = had != null,
+            modifier = if (offered) Modifier.width(112.dp) else Modifier.weight(1f - AMOUNT),
         )
     }
-    panels.meal.behind(panels.grams)?.let { OneLine(it.name, Under, Modifier.padding(top = 8.dp)) }
-    MealLine(panels)
+    // With many candies these scroll, and the number and Log stay.
+    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+        if (candy != null) OneLine(if (candy == found) "${Ingredient.portion(candy.size, candy.unit)}, ${candy.each}" else candy.each, Under, Modifier.padding(top = 8.dp))
+        else panels.meal.behind(panels.grams)?.let { OneLine(it.name, Under, Modifier.padding(top = 8.dp)) }
+        val counts = listOfNotNull(found) + panels.meals.candies
+        if (counts.isNotEmpty()) FlowRow(Modifier.padding(top = 10.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            (counts + null).forEach {
+                Choice(it?.name ?: "Grams", it == candy, ButtonKind.Meal, Modifier.selectable(it == candy, role = Role.RadioButton) { panels.count(it) }.padding(horizontal = 16.dp))
+            }
+        }
+        if (offered) PanelLine(FIND_A_FOOD, panels::openFind)
+        MealLine(panels)
+    }
 }
 
 /** While the pump is asked: a turning ring around the drop or the carbs, the amount, and the word. */
@@ -575,6 +598,7 @@ private fun ColumnScope.Answered(s: Step.Answered, panels: NowPanels) {
                 Mark(NowIcons.Check, HarmonicColors.Meal)
                 Big(s.amount)
                 Small("Logged", HarmonicColors.Meta)
+                s.had?.let { Small(it, HarmonicColors.Meta) }
             }
             Outcome.NOT_SENT, Outcome.NOT_LOGGED -> {
                 val log = a.outcome == Outcome.NOT_LOGGED
@@ -700,10 +724,10 @@ internal fun EntryRow(
     }
 }
 
-/** An amount beside the button that takes it, as tall as the button: its name, the number and its unit. */
+/** An amount beside the button that takes it, as tall as the button: its name, the number and its unit. One that [counts] is of two digits and a decimal, for half a bar. */
 @Composable
-internal fun AmountField(name: String, value: String, onValue: (String) -> Unit, unit: String, accent: Color, modifier: Modifier, insulin: Boolean = false) {
-    NumberField(value, onValue, accent, modifier, insulin, if (insulin) 2 else 3) { focused, field ->
+internal fun AmountField(name: String, value: String, onValue: (String) -> Unit, unit: String, accent: Color, modifier: Modifier, insulin: Boolean = false, counts: Boolean = false) {
+    NumberField(value, onValue, accent, modifier, insulin || counts, if (insulin || counts) 2 else 3, if (counts) 1 else 2) { focused, field ->
         Row(
             Modifier.fillMaxWidth().fieldEdge(focused, accent, 16.dp).heightIn(min = 56.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -738,11 +762,11 @@ internal fun Modifier.fieldEdge(focused: Boolean, accent: Color, corner: Dp) = R
 }
 
 /**
- * A field for a whole number of up to [digits] digits, or with [insulin] for units in hundredths of a unit on the decimal
+ * A field for a whole number of up to [digits] digits, or with [decimals] and up to [places] after the point, on the decimal
  * keyboard. [look] draws everything around the number, and is told whether it has focus.
  */
 @Composable
-private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, decimals: Boolean = false, digits: Int = 3, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
+private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color, modifier: Modifier, decimals: Boolean = false, digits: Int = 3, places: Int = 2, look: @Composable (Boolean, @Composable () -> Unit) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     // A value filled in for him (a reading, the pre-bolus target) puts the caret after it, as in the design.
     var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
@@ -750,7 +774,7 @@ private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color,
     BasicTextField(
         value = field,
         onValueChange = { t ->
-            val v = if (decimals) hundredths(t.text, digits) else t.text.filter(Char::isDigit).take(digits)
+            val v = if (decimals) decimal(t.text, digits, places) else t.text.filter(Char::isDigit).take(digits)
             // A tap on the name, left of the number, would put the caret before it, and what he types with it.
             val before = t.text == field.text && t.selection == TextRange.Zero
             field = if (v == t.text && !before) t else TextFieldValue(v, TextRange(v.length))
@@ -765,11 +789,11 @@ private fun NumberField(value: String, onValue: (String) -> Unit, accent: Color,
     )
 }
 
-/** An amount as typed, kept to [digits] before the point and two after it; a comma is the point. */
-private fun hundredths(text: String, digits: Int): String {
+/** An amount as typed, kept to [digits] before the point and [places] after it; a comma is the point. */
+private fun decimal(text: String, digits: Int, places: Int): String {
     val t = text.replace(',', '.').filter { it.isDigit() || it == '.' }
     val whole = t.substringBefore('.').take(digits)
-    return if ('.' in t) whole + "." + t.substringAfter('.').filter(Char::isDigit).take(2) else whole
+    return if ('.' in t) whole + "." + t.substringAfter('.').filter(Char::isDigit).take(places) else whole
 }
 
 private fun hero(size: TextUnit) =

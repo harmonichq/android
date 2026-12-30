@@ -151,12 +151,19 @@ data class Meal(val name: String, val ingredients: List<Ingredient>, val words: 
  */
 data class PastMeal(val id: String, val meal: Meal, val day: LocalDate, val type: String, val time: LocalTime? = null, val partly: Boolean = false)
 
-/** The meals of a day in his diary: [type] is SparkyFitness's name for one, and its own name here the one he reads. */
-enum class Mealtime(val type: String) {
+/** The meals of a day in his diary: [type] is SparkyFitness's name for one. He reads its own name here, or [words]. */
+enum class Mealtime(val type: String, words: String? = null) {
     Breakfast("breakfast"),
     Lunch("lunch"),
     Dinner("dinner"),
-    Snack("snacks");
+    Snack("snacks"),
+    /** The category he made himself for lows (#427), whatever else its name there has. */
+    BloodSugar("blood sugar", "Blood sugar");
+
+    val words = words ?: name
+
+    /** Whether what the diary has as [type] is this. */
+    fun has(type: String) = if (this == BloodSugar) type.contains(this.type, ignoreCase = true) else type == this.type
 
     companion object {
         /** The one a time of day falls in. */
@@ -183,6 +190,7 @@ enum class MealFailure(val words: String) {
     NotFound("Not found"),
     NoCarbs("No carbs listed"),
     NoAmount("No amount"),
+    NoLows("No Blood sugar meal there"),
     CantReachClaude("Can't reach Claude"),
     ClaudeRefusedKey("Claude refused the key"),
     Failed("SparkyFitness couldn't do it"),
