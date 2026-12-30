@@ -234,6 +234,15 @@ class FoodChangeTest {
         tap("Save")
         back()
         waits("Toast")
+        back()
+        // One he changed is his own, also with the same foods.
+        tap("Turkey sandwich")
+        tap("Eat again")
+        tap("Turkey sandwich")
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Second lunch")
+        tap("Done")
+        back()
+        waits("Second lunch")
     }
 
     /** SparkyFitness lacks a figure of one of its foods, so Meal could not add it up. */

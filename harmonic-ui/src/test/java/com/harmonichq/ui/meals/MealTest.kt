@@ -64,6 +64,7 @@ import kotlinx.coroutines.CompletableDeferred
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1164,9 +1165,14 @@ class MealTest {
         assertTrue(!shows("For yesterday"))
         pick("For yesterday, started 12:20")
         assertTrue(shows("For yesterday"))
+        now.recorded = { false }
+        meals.failure = MealFailure.CantReach
         tap("Save")
+        assertTrue("nor when it is not saved", shows("Try again") && !has("Use 13 g"))
+        meals.failure = null
+        tap("Try again")
         assertTrue("nothing goes to Bolus", shows("Saved") && !has("Use 13 g") && !shows("Next"))
-        assertEquals(time(12, 20, days = -1), meals.saved.single().second)
+        assertEquals(time(12, 20, days = -1), meals.diary.single().second)
     }
 
     @Test
@@ -2621,6 +2627,124 @@ class MealTest {
         assertEquals(1, meals.saved.toSet().size)
         assertEquals(1, meals.diary.size)
         assertEquals("62", carbs())
+    }
+
+    // Its carbs, all the same (#443)
+
+    /** The bowl, 62 g, whose save failed; the pump says no more than [recorded] of a bolus or carbs since. */
+    private fun unsaved(panel: String = "Bolus", recorded: Boolean? = false): FakeMeals {
+        now.recorded = { recorded }
+        return bowl(panel).also {
+            it.failure = MealFailure.CantReach
+            tap(if (panel == "Meal") "Save" else "Save, use 62 g")
+            it.failure = null
+        }
+    }
+
+    /** Try again, and SparkyFitness has it, once: Done alone. */
+    private fun savedLater(meals: FakeMeals) {
+        assertTrue(has("Meal not saved") && !has("Use 62 g"))
+        tap("Try again")
+        assertTrue(shows("Saved") && !shows("g carbs"))
+        tap("Done")
+        assertEquals(1, meals.diary.size)
+    }
+
+    @Test
+    fun aMealThatIsNotSavedGivesItsCarbsToBolusOnce() {
+        val meals = unsaved()
+        tap("Use 62 g")
+        assertEquals("62", carbs())
+        assertTrue(has("Not in your diary · "))
+        assertTrue(now.sent.isEmpty())
+        deliver()
+        assertEquals(1, now.sent.size)
+        tap("Bolus")
+        tap("Meal")
+        savedLater(meals)
+        back()
+        assertEquals("", carbs())
+    }
+
+    @Test
+    fun aMealThatIsNotSavedGivesItsCarbsToLogCarbsFromNow() {
+        val meals = unsaved("Meal")
+        tap("Log carbs")
+        assertEquals("62", carbs())
+        tap("Log 62 g")
+        assertTrue(now.sent.single().startsWith("log 62 "))
+        assertNull("the meal is still to be saved there", now.diary.single())
+        close()
+        tap("Meal")
+        savedLater(meals)
+    }
+
+    @Test
+    fun aMealThatIsNotSavedGivesNoCarbsAfterABolusOrWhenItIsNotKnown() {
+        unsaved(recorded = null)
+        assertTrue(shows("Try again") && !shows("Use 62 g"))
+        now.recorded = { true }
+        close()
+        tap("Bolus")
+        tap("Meal")
+        assertTrue(shows("Try again") && !shows("Use 62 g"))
+    }
+
+    @Test
+    fun aBolusNotSentGivesTheCarbsOfAMealThatIsNotSavedBack() {
+        unsaved()
+        now.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        tap("Use 62 g")
+        deliver()
+        tap("Bolus")
+        tap("Meal")
+        assertTrue(shows("Use 62 g"))
+        tap("Try again")
+        assertTrue("saved now, and still his to use", shows("Saved") && shows("62"))
+        tap("Use 62 g")
+        assertTrue(carbs() == "62" && !has("Not in your diary"))
+    }
+
+    @Test
+    fun aMealChangedAfterItsCarbsWereUsedDoesNotOfferThemAgain() {
+        val meals = unsaved()
+        tap("Use 62 g")
+        deliver()
+        tap("Bolus")
+        tap("Meal")
+        back()
+        pick("Started")
+        meals.meal = FakeMeals.COOKIE
+        add("a cookie")
+        assertTrue(shows("Save") && !has("Save, "))
+        tap("Save")
+        assertTrue(shows("Saved") && !shows("g carbs"))
+        assertEquals(1, meals.diary.size)
+    }
+
+    @Test
+    fun aMealDosedWithAnotherNumberDoesNotOfferItsCarbsAgain() {
+        unsaved()
+        tap("Use 62 g")
+        field("Carbs").performTextReplacement("70")
+        deliver()
+        tap("Bolus")
+        tap("Meal")
+        back()
+        pick("Started")
+        tap("Save")
+        assertTrue(shows("Saved") && !shows("g carbs"))
+    }
+
+    @Test
+    fun aMealWhoseCarbsWereNotUsedHasThemOnceItIsFinished() {
+        val meals = unsaved()
+        back()
+        assertTrue(shows("Not finished") && !has("carbs not used"))
+        pick("Started")
+        tap("Save, use 62 g")
+        assertTrue(carbs() == "62" && !has("Not in your diary"))
+        assertEquals(1, meals.diary.size)
     }
 
     @Test

@@ -365,7 +365,6 @@ class SpokenMealTest {
         meals.keepsAnyway = true
         meals.failure = MealFailure.TooSlow
         save()
-        assertTrue(now.recordedAsked.isEmpty())
         meals.failure = null
         now.recorded = { true }
         assertEquals(SpokenMeals.Save.Changed, save())
@@ -779,6 +778,24 @@ class SpokenMealTest {
         meals.failure = null
         assertEquals(SpokenMeals.Save.Saved, save())
         assertEquals(listOf("A cookie", BOWL), meals.saved.map { it.first.ingredients.first().name })
+    }
+
+    @Test
+    fun carbsUsedOnThePhoneAfterAFailedSaveAreNotTheWatchsOnceItIsSaved() {
+        now.recorded = { false }
+        open()
+        speak()
+        meals.failure = MealFailure.CantReach
+        assertEquals(SpokenMeals.Save.Not(MealFailure.CantReach), save())
+        assertFalse("it still needs the save", take())
+        meals.failure = null
+        tap("Meal")
+        tap("Log carbs")
+        tap("Log 62 g")
+        assertEquals(1, now.sent.size)
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertFalse(take())
+        assertEquals(1, meals.diary.size)
     }
 
     @Test

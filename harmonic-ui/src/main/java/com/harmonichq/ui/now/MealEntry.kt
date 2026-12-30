@@ -46,7 +46,7 @@ import kotlin.math.abs
 /**
  * Meal (#419), opened from Now, Bolus and Log carbs: the foods he puts together, each something he has eaten before, some of a recipe of his, words
  * SparkyFitness estimates, a product by its barcode or his own figures, and his approval of all of them. The order is fixed: no food gives carbs to anyone; [save] saves the
- * meal in SparkyFitness, and only once it is saved are its carbs handed on, to Bolus or Log carbs. It has no way to the pump.
+ * meal in SparkyFitness, and once it is saved, or the save failed and he taps for them, are its carbs handed on, to Bolus or Log carbs. It has no way to the pump.
  *
  * A saved meal's carbs are his to use for [KEPT_MS], and only while [recordedSince] says that no bolus or carbs were recorded since; it is asked each
  * time they are about to be shown or used, but for a [save] that is answered at once and goes on into Carbs. Deliver and Log take them away before anything is sent ([hold]).
@@ -140,12 +140,13 @@ internal class MealEntry(
      * The save of [meal] as his [mealtime], eaten at [at], approved at [savedMs] with [carbs] in Carbs. He gave that time himself if it was [earlier], and it is of a past [day] if he opened Meal there. Its figures stay as they were, and it stays at hand until
      * SparkyFitness has said whether it has it. Once it has [failed] nobody knows.
      * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through.
-     * [his] is the meal he had open when the watch saved this one.
+     * [his] is the meal he had open when the watch saved this one. [unsaved] is the meal for its carbs, which he can use once it has failed.
      */
-    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val carbs: String, val earlier: Boolean = false, val day: LocalDate? = null, val failed: MealFailure? = null, val left: Boolean = false, val his: Draft? = null)
+    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val carbs: String, val earlier: Boolean = false, val day: LocalDate? = null, val failed: MealFailure? = null, val left: Boolean = false, val his: Draft? = null, val unsaved: Saved? = null)
 
-    /** A meal SparkyFitness has, which he ate at [at], on [day] of his diary, and approved at [savedMs]. The carbs of one of a [past] day are never his to use. */
-    class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val day: LocalDate, val past: Boolean) {
+    /** A meal SparkyFitness has, which he ate at [at], on [day] of his diary, and approved at [savedMs], or one whose save failed, until it is [inDiary]. The carbs of one of a [past] day are never his to use. */
+    class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long, val savedMs: Long, val day: LocalDate, val past: Boolean, inDiary: Boolean = true) {
+        var inDiary by mutableStateOf(inDiary)
         val grams get() = meal.total.carbs
     }
 
@@ -154,7 +155,7 @@ internal class MealEntry(
 
     /** The saved [meals] whose carbs, [grams] in all, were put in Carbs. */
     class Used(val meals: List<Saved>) {
-        val name = meals.joinToString(", ") { it.meal.name }
+        val name get() = (if (meals.all { it.inDiary }) "" else "Not in your diary · ") + meals.joinToString(", ") { it.meal.name }
         val grams = meals.sumOf { it.grams }
     }
 
@@ -190,6 +191,8 @@ internal class MealEntry(
         var startedMs = 0L
         /** The rows Eat again gave it: with nothing changed since, it does not take the place of a meal that waits. */
         var again: List<Row>? = null
+        /** Its carbs may have been used after a save that failed: they are not offered once it is saved. */
+        var spent by mutableStateOf(false)
 
         /** The answers for this meal, by the words they are for: the estimates, and what Claude [sorted]. Those asked for and not yet answered, and those paid for. */
         val asked = mutableSetOf<String>()
@@ -292,7 +295,7 @@ internal class MealEntry(
     fun behind(carbs: String) = used?.takeIf { it.grams.toString() == carbs }
 
     /** The saved meal whose carbs [grams] are, when he types them himself: his diary has them already. */
-    fun typed(grams: Int) = unspent.find { it.grams == grams && recent(it.savedMs) }
+    fun typed(grams: Int) = unspent.find { it.inDiary && it.grams == grams && recent(it.savedMs) }
 
     /** The name it is saved under: his own, or made from its foods. */
     val name: String? get() = attempt?.meal?.name ?: draft.name
@@ -367,10 +370,16 @@ internal class MealEntry(
     fun mayOffer(meal: Saved) = checking && meal in unused && recent(meal.at) && connected()
 
     /** The saved meals whose carbs he did not use, for the head of the list: only while no other meal is begun. */
-    val waiting: List<Saved> get() = if (rows.isEmpty() && words.isBlank()) unused.filter(::offers) else emptyList()
+    val waiting: List<Saved> get() = if (rows.isEmpty() && words.isBlank()) unused.filter { it.inDiary && offers(it) } else emptyList()
 
     /** Not one from later than now either: the clock was set back, and what was recorded since cannot be told by it. */
     private fun recent(ms: Long) = nowMs() - ms in 0 until KEPT_MS
+
+    /** The meal whose save failed, while its carbs can be used all the same, or may be. */
+    val unsaved: Saved? get() = attempt?.unsaved?.takeIf { asking == null && (offers(it) || mayOffer(it)) }
+
+    /** Whether the carbs of the meal at hand may have been used already. */
+    val spent get() = draft.spent
 
     /** Whether [save] has something to do with [carbs] in Carbs. One he [Attempt.left] puts nothing there. */
     fun saves(carbs: String) = attempt?.left == true || total(carbs) != null && rows.size <= SparkyFitness.MAX_FOODS
@@ -475,7 +484,7 @@ internal class MealEntry(
         if (attempt != null) return
         when {
             rows.isEmpty() -> emptied()
-            left != null && rows == draft.again -> draft = Draft(opened)
+            left != null && rows == draft.again && draft.ate == null && draft.picked == null && draft.called.isEmpty() -> draft = Draft(opened)
             else -> setAside()
         }
     }
@@ -563,16 +572,17 @@ internal class MealEntry(
     }
 
     /**
-     * He tapped Bolus, Log carbs or Use on [saved], with [carbs] in Carbs: once it is known that nothing was recorded since, [use] gets what Carbs is to hold.
+     * He tapped Bolus, Log carbs or Use on [saved], or on the meal whose save failed, with [carbs] in Carbs: once it is known that nothing was recorded since, [use] gets what Carbs is to hold.
      * Not when he has left it by then, which [here] tells.
      */
     fun use(carbs: String, here: () -> Boolean, use: (Int) -> Unit) {
-        val meal = saved ?: return
+        val meal = saved ?: unsaved ?: return
         if (checking) return
         check {
             val total = total(meal, carbs)
-            if (here() && saved === meal && offers(meal) && total != null) {
+            if (here() && (saved === meal || unsaved === meal) && offers(meal) && total != null) {
                 saved = null
+                attempt = attempt?.copy(left = true)
                 fill(meal, carbs, use)
             }
         }
@@ -667,6 +677,19 @@ internal class MealEntry(
     /** Clear, on the meal he left. */
     fun startOver() {
         left?.let(::forget)
+    }
+
+    /** [attempt] is over with nothing saved, and the meal is his to change. Carbs of it that he may have used, or has in Carbs, are not offered with it again. */
+    private fun undo() {
+        attempt?.unsaved?.let {
+            if (it !in unused || it in used?.meals.orEmpty()) draft.spent = true
+            else {
+                unused = unused - it
+                free = free - it
+                unspent = unspent - it
+            }
+        }
+        attempt = null
     }
 
     /** Forgets the meal at hand; the one [used] stays. */
@@ -1064,10 +1087,11 @@ internal class MealEntry(
             when {
                 use == null || a.day != null || a.left || !here() || total(carbs) == null -> say(a, here)
                 // Its answer to the tap itself: no time for a bolus in between.
-                before == null && !a.earlier && SystemClock.elapsedRealtime() - tapped < AT_ONCE_MS -> {
+                before == null && !a.earlier && !draft.spent && SystemClock.elapsedRealtime() - tapped < AT_ONCE_MS -> {
                     asking = null
+                    val saved = landed(a)
                     reset()
-                    fill(landed(a), carbs, use)
+                    fill(saved, carbs, use)
                 }
                 else -> say(a, here) { meal -> total(meal, carbs)?.let { fill(meal, carbs, use) } }
             }
@@ -1087,13 +1111,17 @@ internal class MealEntry(
         val a = attempt ?: return null
         if (why == null) return a
         asking = null
-        attempt = a.copy(failed = why).takeIf { why != MealFailure.NoLows }
-        noLows = attempt == null
+        noLows = why == MealFailure.NoLows
+        if (noLows) undo()
+        else {
+            attempt = a.copy(failed = why, unsaved = a.unsaved ?: if (draft.spent) null else offer(a, inDiary = false))
+            check()
+        }
         return null
     }
 
     /** [spoken] as SparkyFitness has it, its carbs not used. */
-    fun savedAs(spoken: Spoken) = unused.find { it.meal === spoken.meal }?.let(::listOf)
+    fun savedAs(spoken: Spoken) = unused.find { it.inDiary && it.meal === spoken.meal }?.let(::listOf)
 
     /**
      * [save] for a meal the watch has, while it is as it went there. Another meal's save is waited for, and one that failed is seen through first. The meal he
@@ -1130,8 +1158,8 @@ internal class MealEntry(
             return SpokenMeals.Save.Not(MealFailure.NoLows)
         }
         asking = null
-        reset()
         val saved = landed(a)
+        reset()
         if (saved !in unused) return SpokenMeals.Save.Changed
         val atOnce = before == null && SystemClock.elapsedRealtime() - asked < AT_ONCE_MS
         if (atOnce || recordedSince(a.at) != true) return SpokenMeals.Save.Saved
@@ -1163,13 +1191,18 @@ internal class MealEntry(
         when {
             why != null -> attempt = a.copy(failed = why)
             has -> say(a, here = { false })
-            else -> { attempt = null; setAside() }
+            else -> { undo(); setAside() }
         }
         return why
     }
 
-    /** SparkyFitness has [a], whose carbs he has not used yet. Those of a past day are not for now. */
-    private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at, a.savedMs, local(a.at).toLocalDate(), past = a.day != null).also { if (!it.past && unchanged(it)) { unused = unused + it; unspent = unspent + it } }
+    /** SparkyFitness has [a]. Its carbs are his to use, unless he did after a save that failed. */
+    private fun landed(a: Attempt) = a.unsaved?.also { it.inDiary = true } ?: if (draft.spent) asSaved(a) else offer(a)
+
+    /** [a], whose carbs he has not used yet. Those of a past day are not for now. */
+    private fun offer(a: Attempt, inDiary: Boolean = true) = asSaved(a, inDiary).also { if (!it.past && unchanged(it)) { unused = unused + it; unspent = unspent + it } }
+
+    private fun asSaved(a: Attempt, inDiary: Boolean = true) = Saved(a.meal, a.mealtime, a.at, a.savedMs, local(a.at).toLocalDate(), past = a.day != null, inDiary)
 
     /** SparkyFitness has [a]: once it is known whether its carbs can still be used, [use] gets it if they can, or it is on show. Saving stands until then. */
     private fun say(a: Attempt, here: () -> Boolean, use: ((Saved) -> Unit)? = null) {
@@ -1221,7 +1254,7 @@ internal class MealEntry(
                 // Closed meanwhile, which does not lose it.
                 !here() -> Unit
                 why != null -> { attempt = a.copy(failed = why); leave() }
-                else -> { attempt = null; setAside(); leaveBox() }
+                else -> { undo(); setAside(); leaveBox() }
             }
         }
     }

@@ -1,5 +1,5 @@
 # Meal (#419) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Built. Revised and locked again 2026-12-30 (#434): "locked". Built. Revised 2026-12-30 (#443): how much of an estimated food, a saved food's amount, and when he ate. Locked 2026-12-30: "everything is locked just get it built please". Built
+Status: locked 2026-12-29 by Connor: "Locked". Built. Revised and locked again 2026-12-30 (#434): "locked". Built. Revised 2026-12-30 (#443): how much of an estimated food, a saved food's amount, and when he ate. Locked 2026-12-30: "everything is locked just get it built please". Built. The carbs of a meal not saved: locked 2026-12-30 (#443): "locked". Built
 Embodiment: shipped (revise). It amends [now.md](now.md) on Now's buttons
 Stack: Jetpack Compose, the app's own components. Frame: 360 x 780 dp, dark, normal text size
 Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also writes `build/meal-page.html` to tap through. Every food and figure is made up. Now, Settings and the panels Bolus and Log carbs are as in `mw2-usual-1`, `mw7` and `mw11`. The revision is `mockups/now/mr*.png`, drawn by `mockups/meal_parts.py`, which writes `build/meal-parts.html` to tap through. Where the two differ, `mr*` holds. The second revision is `mockups/now/mq*.png`, drawn by `mockups/meal_time.py`, which writes `build/meal-time.html`, and it holds over both
@@ -34,7 +34,7 @@ Pictures: `mockups/now/mp*.png`, drawn by `mockups/meal_page.py`, which also wri
    - **How much of it?** stands under an estimated food's ingredients: 1/2, 3/4, All, 1 1/2 and Other. A tap applies at once, and every ingredient goes with it, one he corrected too. The row then says "1/2 of it, 4 ingredients, estimated". Other is the one How much has: it counts at Done, which is dark until it is an amount, and Back drops it. (`mq1`, `mq2`) (design)
    - **A saved food, tapped,** opens its panel on Amount, with the number selected to type over. Done keeps what he typed, and Back keeps one serving. (`mq4`) (design)
    - **Eaten now,** at the end of the line with the carbs, opens the clock. The line then says "Eaten 11:24". Today it takes no time later than now. The mealtime follows the time, until he picks one. (`mq3`) (design)
-6. **Save** is the approval. The meal is in SparkyFitness before its carbs go anywhere.
+6. **Save** is the approval. The meal is in SparkyFitness before its carbs go anywhere, unless the save fails.
 7. **Bolus or Log carbs** opens with the carbs in and the meal's name under them. Next and Deliver, or Log, are taps of their own.
 
 From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back with the carbs in. A second meal says "Save, add 29 g". If he has typed another number over Carbs, it says "Save, use 13 g, not 30 g". When he gave another time, the carbs go in only once it is known that no bolus or carbs were recorded since that time.
@@ -52,19 +52,20 @@ From Bolus or Log carbs, Save reads "Save, use 30 g", and goes straight back wit
 - **Many foods:** they scroll, with the last one cut so that it shows; the total and Save stay. 25 at most. (`mp13`)
 - **Left before Save:** first on Meal for 2 hours as "Not finished", with "Started 12:20" and Clear. One of an earlier day says "For yesterday, started 12:20", and stays of that day wherever he goes back to it, until its last food is removed: what he adds then is another meal, of the day Meal was opened on. A tap goes back to it. Anything he adds from the opening page starts another meal, and one he typed and left is gone. (`mp15`) (design) One he spoke into the watch waits on, as [watch-meal.md](watch-meal.md) says (#430).
 - **Saved, carbs not used:** first on Meal for 2 hours, only while it is known that no bolus or carbs have been recorded since. With another time given, both count from when he ate. (`mp16`)
+- **Meal not saved:** why, in amber, over Try again. Under it, while it is known that no bolus or carbs have been recorded since, "Use 30 g", or from Now Bolus and Log carbs. The panel they go to says "Not in your diary" before the meal's name. The meal stays, for Try again. (#443) (`unsaved`, `unsavednow` and `unsavedused` among the app's own pictures)
 - **The lists could not be read:** why, in amber, and Try again, in their place. The box stays.
 - **Nothing eaten or cooked yet:** the box alone.
 - **As shipped, in the words above:** no serving size; Scanner not ready; Claude does not answer, and no Claude key; over 999 g; Saving; Meal not saved; saved with a dose since, or not known; the pump cannot take a bolus, or is not connected; Meal on Now only while SparkyFitness is set up.
 - **No Claude key:** words go to SparkyFitness to estimate, as shipped. Words that point at a past meal are then estimated too, and the row says so.
 
 ## Words
-Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How much of it?, of it, Eaten now, Eaten, For yesterday, started, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, of yesterday’s, times yesterday’s, under 1%, estimated, Estimating…, Looking in your diary…, ingredients, unsure, Not found. Tap to fix, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, and the reasons in `MealFailure`.
+Meal, Type what you're eating, "Same lunch as yesterday, no tomatoes", Cooked this week, more, Breakfast again, Lunch again, Dinner again, Snack again, of your last 10, Matches, Add, Add to meal, Enter numbers, Edit, Type anything else, Left out, How much of the whole recipe?, How much of it?, of it, Eaten now, Eaten, For yesterday, started, How many servings?, All, Other, Whole recipe, of the recipe, Cooked, makes, servings, Scanned, as yesterday, of yesterday’s, times yesterday’s, under 1%, estimated, Estimating…, Looking in your diary…, ingredients, unsure, Not found. Tap to fix, Not found in your meals or recipes, Fill in the numbers, or have it estimated, Estimate, Remove, Done, Meal name, Save, use, add, not, Not finished, Started, Clear, Saved, Saved, carbs not used, Meal not saved, Try again, Not in your diary, and the reasons in `MealFailure`.
 
 Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of four figures.
 
 ## Must survive
 - Nothing on Meal reaches the pump. Bolus and Log carbs keep every step, state and safety line they have.
-- The meal is saved before its carbs are used, and a meal whose save got no answer is looked for before it is saved again.
+- The meal is saved, or its save was tried and failed, before its carbs are used, and a meal whose save got no answer is looked for before it is saved again.
 - The carbs of a meal eaten earlier are never put in Bolus without a look at what was recorded since he ate. Those of a meal opened for an earlier day are never offered. One eaten at 23:00 and saved at 0:20 is not such a meal.
 - A meal's carbs are never offered twice: not after a bolus or a log since, and not when that is not known.
 - A button that saves or adds takes no tap until what it stands under has stood half a second.
@@ -110,3 +111,5 @@ Gone: Add food, Enter figures, Total, Saved in SparkyFitness, and the table of f
 - 2026-12-30 (#443) Connor, on a list of bugs from a review of Meal: "Fix the ones that are in the spirit of our mission". No screen is new. A failed row from Claude offers Estimate, an emptied sentence can be removed, a meal whose save failed waits as Not finished, and a missing figure is named. The same dish is one line whatever its figures were. (design)
 - 2026-12-30 (#443) Three gaps from the same review, drawn in `mq*.png` and built, not locked: some of an estimated food had to be worked out ingredient by ingredient, a saved food went in as one serving with nothing asked, and a meal could only be saved as eaten now. On a phone the keyboard covers the lower part of `mq4`. (design)
 - 2026-12-30 (#443) Connor, on the pages still open, `mq*` among them: "everything is locked just get it built please".
+- 2026-12-30 (#443) Connor, asked whether a meal's carbs may be used when the diary save fails: "443 yes". Under Try again stand the buttons a saved meal has, by the same rule, and the panel says the meal is not in his diary. (design)
+- 2026-12-30 (#443) Connor, shown the page of a meal not saved from Bolus and from Now, and the Bolus panel after Use: "locked".
