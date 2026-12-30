@@ -832,6 +832,64 @@ class MealTest {
     }
 
     @Test
+    fun anAnswerForAnotherFoodLeavesTheIngredientHeIsCorrecting() {
+        said({ Said.Food("a turkey sandwich with mayo", "turkey sandwich") }, { Said.Food("an apple", "apple") })
+        val (meals, holds) = slow("a turkey sandwich with mayo" to SUB, "an apple" to APPLE)
+        meal(meals)
+        add(TWO)
+        rule.runOnIdle { holds[0].complete(Unit) }
+        pick("3 ingredients")
+        pick("Sourdough bread")
+        field("Carbs").performTextReplacement("30")
+        rule.runOnIdle { holds[1].complete(Unit) }
+        assertEquals("what he typed stands", "30", carbs())
+        tap("Done")
+        tap("Done")
+        // 30 + 2 + 0 of the sandwich, and the apple's 25.
+        approved(meals, 57)
+    }
+
+    @Test
+    fun aClaudeAnswerLeavesTheIngredientHeIsCorrecting() {
+        val meals = ingredients()
+        tap("Done")
+        val hold = CompletableDeferred<Unit>()
+        claude!!.apply { this.hold = hold; parts = { listOf(Said.Food("an apple", "apple")) } }
+        meals.estimates["an apple"] = APPLE
+        add("an apple")
+        pick("3 ingredients")
+        pick("Sourdough bread")
+        field("Carbs").performTextReplacement("30")
+        rule.runOnIdle { hold.complete(Unit) }
+        assertEquals("what he typed stands", "30", carbs())
+        tap("Done")
+        tap("Done")
+        approved(meals, 57)
+    }
+
+    @Test
+    fun aFoodHeCorrectedInEveryIngredientIsNoEstimate() {
+        ingredients()
+        for ((i, name) in listOf("Sourdough bread", "Turkey breast", "Mayonnaise").withIndex()) {
+            pick(name)
+            field("Carbs").performTextReplacement("${10 + i}")
+            tap("Done")
+            if (i == 1) assertTrue("one is still an estimate", shows("1 tbsp, estimated"))
+        }
+        tap("Done")
+        assertTrue(shows("3 ingredients") && !has("estimated"))
+    }
+
+    @Test
+    fun oneNewFoodIsEstimatedByAllHeTyped() {
+        said({ Said.Food("two eggs on toast") })
+        val meals = lunches().apply { estimates["two eggs on toast please"] = FakeMeals.EGGS }
+        meal(meals)
+        add("two eggs on toast please")
+        assertEquals(listOf("two eggs on toast please"), meals.asked)
+    }
+
+    @Test
     fun theLastIngredientRemovedTakesTheFoodWithIt() {
         ingredients()
         for (name in listOf("Sourdough bread", "Turkey breast")) { pick(name); tap("Remove") }

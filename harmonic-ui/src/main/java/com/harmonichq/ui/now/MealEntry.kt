@@ -125,8 +125,8 @@ internal class MealEntry(
         val estimable get() = failure == MealFailure.NotFound && barcode.isEmpty()
         /** What a count says how much of: a recipe, and a product until he has said. */
         val counted: Countable? get() = recipe ?: product?.takeIf { food == null && it.lacks == null }
-        /** This food, made of these [parts]. The amount of the last one left is not the food's. */
-        fun of(parts: List<Row>) = copy(parts = parts, food = Meal(name, parts.map { it.food!! }).asOne(name).copy(portion = ""))
+        /** This food, made of these [parts], and no estimate once each of them has his own figures. The amount of the last one left is not the food's. */
+        fun of(parts: List<Row>) = copy(parts = parts, from = from.takeIf { parts.any { it.from != null } }, food = Meal(name, parts.map { it.food!! }).asOne(name).copy(portion = ""))
     }
 
     /** A past meal among the rows: its [name] stands for its foods while all [size] of them do. */
@@ -734,7 +734,6 @@ internal class MealEntry(
             sorted.parts.flatMap(::rowsOf).map { it.copy(mealtime = sorted.mealtime, sentence = row.sentence) }
         }
         if (!placed) return
-        leaveGone()
         foods.map(::ask).distinct().forEach { estimate(mine, it) }
     }
 
@@ -772,12 +771,6 @@ internal class MealEntry(
             val food = Row(++lastId, if (row.pointed) "" else row.words, from = From.Estimated, mealtime = row.mealtime, sentence = row.sentence, ask = "", called = if (row.pointed) meal.name else row.called)
             if (meal.ingredients.size == 1) food.copy(food = meal.asOne(food.name)) else food.of(meal.ingredients.map { Row(++lastId, food = it, from = From.Estimated) })
         }
-        leaveGone()
-    }
-
-    /** The row he was looking at is others now. */
-    private fun leaveGone() {
-        (stage as? Stage.Fix)?.let { at -> if (rows.none { it.id == at.id }) stage = Stage.Table }
     }
 
     /** He tapped [offered]: its foods are rows, with their own figures, or of a recipe he is asked how much. */
