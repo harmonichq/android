@@ -5,7 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -348,7 +351,7 @@ class SpokenMealTest {
     }
 
     @Test
-    fun aMealtimeOrNameChangedOnThePhoneIsChanged() {
+    fun aMealtimeChangedOnThePhoneIsChanged() {
         at(8, 10)
         open()
         speak()
@@ -356,6 +359,19 @@ class SpokenMealTest {
         resume()
         tap("Breakfast")
         tap("Dinner")
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertTrue(meals.saved.isEmpty())
+    }
+
+    @Test
+    fun aNameChangedOnThePhoneIsChanged() {
+        open()
+        speak()
+        tap("Meal")
+        resume()
+        rule.onNode(SemanticsMatcher("changes the name") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Change name" }).performClick()
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Late lunch")
+        tap("Done")
         assertEquals(SpokenMeals.Save.Changed, save())
         assertTrue(meals.saved.isEmpty())
     }
