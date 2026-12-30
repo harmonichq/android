@@ -393,6 +393,165 @@ class SpokenMealTest {
         assertTrue(shows("A cookie") && meals.saved.size == 1)
     }
 
+    /** On Home at [hour], [minute]. */
+    private fun later(hour: Int, minute: Int) {
+        at(hour, minute)
+        rule.runOnIdle { link.refresh() }
+    }
+
+    /** "a cookie", typed into Meal and left there. */
+    private fun leaveCookie() {
+        tap("Meal")
+        add("a cookie")
+        close()
+    }
+
+    @Test
+    fun aTypedMealAndASpokenOneBothWaitAndTheOneStartedLastShows() {
+        open()
+        later(12, 0)
+        leaveCookie()
+        later(12, 10)
+        speak("toast")
+        tap("Meal")
+        assertTrue(shows("Toast") && !shows("A cookie"))
+        tap("Clear")
+        assertTrue(shows("A cookie") && !shows("Toast"))
+        resume()
+        assertTrue(shows("Save"))
+        assertEquals("cleared", SpokenMeals.Save.Changed, save())
+    }
+
+    @Test
+    fun aFoodAddedToATypedMealLeavesTheSpokenOneWaiting() {
+        open()
+        later(12, 0)
+        tap("Meal")
+        add("a cookie")
+        later(12, 10)
+        speak("toast")
+        add("an apple")
+        close()
+        tap("Meal")
+        assertTrue(shows("Toast"))
+        close()
+        assertEquals(SpokenMeals.Save.Saved, save())
+        tap("Meal")
+        resume()
+        assertTrue(shows("A cookie") && shows("An apple"))
+    }
+
+    @Test
+    fun hisNextSentenceEndsTheSpokenMealAndNotTheTypedOne() {
+        open()
+        later(12, 0)
+        leaveCookie()
+        speak("toast")
+        tap("Meal")
+        close()
+        later(12, 10)
+        speak("soup", "m2")
+        assertEquals("a newer one took its place", SpokenMeals.Save.Changed, save())
+        tap("Meal")
+        assertTrue(shows("Soup"))
+        tap("Clear")
+        assertTrue(shows("A cookie"))
+        tap("Clear")
+        assertFalse(shows("Not finished"))
+    }
+
+    @Test
+    fun aSpokenMealLeftOpenOnThePhoneDoesNotTakeThePlaceOfTheNextOne() {
+        open()
+        later(12, 0)
+        leaveCookie()
+        later(12, 5)
+        speak("toast")
+        tap("Meal")
+        resume()
+        later(12, 10)
+        speak("soup", "m2")
+        close()
+        tap("Meal")
+        assertTrue(shows("Soup"))
+        close()
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertEquals(SpokenMeals.Save.Saved, save("m2"))
+        tap("Meal")
+        assertTrue(shows("A cookie"))
+    }
+
+    @Test
+    fun eachOfTheTwoWaitsForTwoHours() {
+        open()
+        later(10, 0)
+        leaveCookie()
+        later(11, 50)
+        speak("toast")
+        later(12, 1)
+        tap("Meal")
+        assertTrue(shows("Toast"))
+        tap("Clear")
+        assertFalse("the cookie is over", shows("Not finished"))
+    }
+
+    @Test
+    fun withBothWaitingTheWatchSavesItsOwnAndItsCarbsAreUsedOnce() {
+        open()
+        now.recorded = { false }
+        later(12, 0)
+        leaveCookie()
+        later(12, 10)
+        speak("toast")
+        tap("Meal")
+        close()
+        assertEquals(SpokenMeals.Save.Saved, save())
+        assertEquals("Toast", meals.saved.single().first.name)
+        assertTrue(take())
+        assertFalse(take())
+        tap("Meal")
+        assertTrue(shows("A cookie") && !shows("Toast"))
+    }
+
+    @Test
+    fun aSaveWithNoCategoryForLowsLeavesTheTypedMealOpenAndTheSpokenOneWaiting() {
+        open()
+        later(12, 0)
+        tap("Meal")
+        add("a cookie")
+        later(12, 10)
+        claude.mealtime = Mealtime.BloodSugar
+        speak("toast")
+        meals.failure = MealFailure.NoLows
+        assertEquals(SpokenMeals.Save.Not(MealFailure.NoLows), save())
+        rule.waitForIdle()
+        assertTrue(shows("A cookie") && !shows("Toast"))
+        close()
+        tap("Meal")
+        assertTrue(shows("Toast"))
+        tap("Clear")
+        assertTrue(shows("A cookie"))
+    }
+
+    @Test
+    fun withBothWaitingOneChangedOnThePhoneIsNotSaved() {
+        open()
+        later(12, 0)
+        leaveCookie()
+        later(12, 10)
+        speak("toast")
+        tap("Meal")
+        resume()
+        tap("Lunch")
+        tap("Dinner")
+        close()
+        assertEquals(SpokenMeals.Save.Changed, save())
+        tap("Meal")
+        assertTrue(shows("Toast"))
+        tap("Clear")
+        assertTrue(shows("A cookie") && meals.saved.isEmpty())
+    }
+
     @Test
     fun aSaveUnderWayOnThePhoneIsWaitedForAndAFailedOneIsSettled() {
         open()
