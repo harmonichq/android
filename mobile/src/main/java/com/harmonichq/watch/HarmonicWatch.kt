@@ -3,6 +3,8 @@ package com.harmonichq.watch
 import android.content.Context
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.android.HarmonicPreBolus
+import com.harmonichq.android.ListeningService
+import com.harmonichq.android.MealsOnWatch
 import com.harmonichq.android.SuggestionsOnWatch
 import com.harmonichq.android.pumpCommands
 import com.harmonichq.bolus.ControlX2PumpLink
@@ -48,13 +50,13 @@ object HarmonicWatch {
 
     /** Starts the link. Call it on the main thread. Nothing it does can stop the pump service starting. */
     fun start(context: Context, history: HistoryLogRepo) = try {
-        stop()
+        end()
         val app = context.applicationContext
         pump.history = history
         pump.clock = { HarmonicData.pumpClock(app) }
         pump.sendPumpCommands = pumpCommands(app)
         val quotes = quotes ?: ControlX2Quotes(pump.ds, pump.sendPumpCommands, { HarmonicBolus.requests(app)?.lastBolus() }).also { quotes = it }
-        watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app) { carbLog(app).copy() })
+        watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app) { carbLog(app).copy() }, meals = MealsOnWatch(app), recognizers = { AndroidRecognizer.all(app) })
             .also { it.start() }
         carbLog(app).copy()
     } catch (e: Exception) {
@@ -77,8 +79,13 @@ object HarmonicWatch {
         watch?.open(what) ?: Timber.w("HarmonicWatch: not opened: the link is not running")
     }
 
-    /** Stops the link. Call it on the main thread. */
+    /** The pump service ends: stops the link, and what stands under that service's notification. Call it on the main thread. */
     fun stop() {
+        end()
+        ListeningService.stop()
+    }
+
+    private fun end() {
         watch?.stop()
         watch = null
     }

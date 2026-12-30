@@ -237,6 +237,20 @@ class SparkyFitnessLinkTest {
         assertEquals(6 to ("Skittles minis" to 6.0), harmonic.single() to entries.values.last().let { it.getString("food_name") to carbsOf(it) })
     }
 
+    /** Its carbs are in the diary as the meal that was saved (#430). */
+    @Test
+    fun aSpokenMealLoggedOnTheWatchHasOneCarbEntryAndNoDiaryEntryBesideTheMeal() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 201
+        val harmonic = mutableListOf<Int>()
+        val on = SuggestionsOnWatch(ApplicationProvider.getApplicationContext(), link) { harmonic += it.grams }
+        runBlocking { on.logged(LoggedCarbs("w1", Instant.parse("2026-03-15T02:30:00Z").epochSecond, 62), null, null, inDiary = true) }
+        assertEquals(listOf(62), harmonic)
+        assertEquals(Diary.Waiting(0), link.waiting)
+        assertTrue(entries.isEmpty())
+    }
+
     @Test
     fun twoEstimatesAreAskedForAtOnce() {
         link().connect("food.example.invalid", "made-up-key")

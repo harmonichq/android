@@ -48,6 +48,8 @@ class ManifestPermissionsTest {
             "android.permission.ACCESS_COARSE_LOCATION",
             "android.permission.FOREGROUND_SERVICE",
             "android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE",
+            "android.permission.RECORD_AUDIO", // a recognizer's leave to read the watch's recording
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE",
             "android.permission.POST_NOTIFICATIONS",
             "android.permission.USE_FULL_SCREEN_INTENT",
             "android.permission.WAKE_LOCK",

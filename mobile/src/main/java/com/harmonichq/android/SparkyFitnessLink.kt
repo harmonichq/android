@@ -135,6 +135,7 @@ class SparkyFitnessLink internal constructor(
 
     override fun disconnect() {
         account = MealAccount.NotConnected()
+        ListeningService.stop()
         io.launch { login.delete() }
     }
 
@@ -210,6 +211,8 @@ class SparkyFitnessLink internal constructor(
         private const val LONGEST_WAIT_MS = 3_600_000L
 
         @Volatile private var one: SparkyFitnessLink? = null
+
+        internal fun useForTesting(link: SparkyFitnessLink?) { one = link }
 
         fun of(context: Context): SparkyFitnessLink = one ?: synchronized(this) {
             one ?: Handler(Looper.getMainLooper()).let { handler ->
