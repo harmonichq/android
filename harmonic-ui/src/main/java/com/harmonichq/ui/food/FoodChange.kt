@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.DiaryFood
 import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
@@ -42,6 +43,12 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
     var failed by mutableStateOf<MealFailure?>(null)
     /** The rows and foods he deleted, by their ids, from the tap on. */
     private val gone = mutableStateListOf<String>()
+
+    /** The rows he changed, by their ids, each with the day's figures from before: they are old until the day is read again. */
+    private val old = mutableStateMapOf<String, DayFood?>()
+
+    /** Whether [row] of [day] can be opened. One that is old would put back what he changed, since a correction sends the whole entry. */
+    fun opens(day: LocalDate, row: DiaryRow) = row.id !in old || old[row.id] !== days[day].food
 
     /** The rows of [meal] without what he deleted. */
     fun left(meal: DiaryMeal) = meal.rows.filter { it.id !in gone }.map { row -> row.copy(foods = row.foods.filter { it.id !in gone }) }.filter { it.foods.isNotEmpty() }
@@ -83,6 +90,7 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
                     o.timeSent = true
                     link.time(o.row, it)
                 }
+                old[o.row.id] = days[o.day].food
                 if (opened === o) opened = null
             } catch (e: MealException) {
                 o.failed = e.failure
@@ -187,7 +195,7 @@ internal class Opened(val day: LocalDate, val meal: DiaryMeal, val row: DiaryRow
     val carbs get() = Figures.sum((correction?.let { c -> row.foods.map { if (it.id == c.food.id) c.corrected ?: it else it } } ?: foods).map { it.figures }).carbs
     /** Something differs, though what he types may be no amount yet. */
     val differs get() = correction?.changed ?: shared || !part && (moves || time != null)
-    val saves get() = differs && if (correction != null) correction?.corrected != null else share != null
+    val saves get() = differs && if (correction != null) correction?.run { corrected != null || !changed } == true else share != null
 
     fun pick(mealtime: Mealtime) = change { this.mealtime = mealtime.takeIf { moveSent || !it.has(meal.type) } }
     fun pick(to: LocalDate) = change { this.to = to.takeIf { moveSent || it != day } }
@@ -223,7 +231,8 @@ internal class Correction(val food: DiaryFood) {
     private val typed = mutableStateMapOf<String, String>()
     /** It was sent: when that failed, SparkyFitness may have taken it all the same. */
     var sent by mutableStateOf(false)
-    val changed get() = sent || corrected != food
+    /** An entry may lack a figure, and is then no food to send, but nor is it changed until he types. */
+    val changed get() = sent || corrected?.let { it != food } ?: (amount != had || typed.any { (figure, text) -> text != shown(figure) })
 
     fun type(amount: String) {
         // The field also says when only its caret moved.

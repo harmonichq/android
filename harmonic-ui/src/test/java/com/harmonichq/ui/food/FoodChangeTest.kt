@@ -427,6 +427,40 @@ class FoodChangeTest {
         assertEquals(sandwich.foods, meals.changes.drop(2))
     }
 
+    /** The old figures stay when the day cannot be read again. A save from them would undo the one before. */
+    @Test
+    fun aFoodHeChangedDoesNotOpenUntilTheDayIsReadAgain() {
+        lunch()
+        tap("Apple")
+        type("Amount", "2")
+        meals.days.clear()
+        tap("Save")
+        closed()
+        rule.onAllNodes(hasText("Apple")).onLast().performClick()
+        stand()
+        closed()
+        tap("Turkey sandwich")
+        rule.onNodeWithText("533 calories").assertExists()
+        tap("Done")
+        meals.days[now.today] = FakeFood.TODAY.copy(eaten = 1371)
+        tap("Try again")
+        tap("Apple")
+        rule.onNodeWithText("Delete").assertExists()
+    }
+
+    @Test
+    fun aFoodThatLacksAFigureMovesWithoutIt() {
+        val stew = FakeFood.one("Stew", "1 bowl", 150, null, 12, 5)
+        lunch(FakeFood.day(150, 2000, null, FakeFood.meal("Lunch", stew)))
+        tap("Stew")
+        save.assertIsNotEnabled()
+        pick("Dinner")
+        type("Protein", "9")
+        type("Protein", "")
+        tap("Save")
+        assertEquals(listOf<Any>(FakeMeals.Move(stew, now.today, Mealtime.Dinner)), meals.changes)
+    }
+
     @Test
     fun undoSendsNothingAndTheDaysCaloriesStayTheServersUntilItIsDeleted() {
         lunch()

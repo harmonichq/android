@@ -157,7 +157,7 @@ private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panel
                 if (read.food.meals.isNotEmpty()) HarmonicCard {
                     read.food.meals.forEachIndexed { i, meal ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp, end = 14.dp), thickness = 1.dp, color = HarmonicColors.Rule)
-                        Eaten(meal, panels.foodChange.left(meal), open = open == meal.name, onTap = { onOpen(meal.name.takeIf { open != it }) }) { panels.foodChange.open(day, meal, it) }
+                        Eaten(meal, panels.foodChange.left(meal), opens = { panels.foodChange.opens(day, it) }, open = open == meal.name, onTap = { onOpen(meal.name.takeIf { open != it }) }) { panels.foodChange.open(day, meal, it) }
                     }
                 }
             }
@@ -345,7 +345,7 @@ private fun Dial(name: String, grams: Double?, goal: Double?, color: Color, ink:
 
 /** A meal he ate: its calories over what they are from. Open, its grams of each and its foods. The one for lows is no meal, and has its foods alone. */
 @Composable
-private fun ColumnScope.Eaten(meal: DiaryMeal, rows: List<DiaryRow>, open: Boolean, onTap: () -> Unit, onFood: (DiaryRow) -> Unit) {
+private fun ColumnScope.Eaten(meal: DiaryMeal, rows: List<DiaryRow>, opens: (DiaryRow) -> Boolean, open: Boolean, onTap: () -> Unit, onFood: (DiaryRow) -> Unit) {
     val figures = meal.figures
     val grams = listOf(Triple(figures.protein, "protein", HarmonicColors.Protein), Triple(figures.carbs, "carbs", HarmonicColors.Carbs), Triple(figures.fat, "fat", HarmonicColors.Fat))
     Row(
@@ -371,7 +371,7 @@ private fun ColumnScope.Eaten(meal: DiaryMeal, rows: List<DiaryRow>, open: Boole
     Column(Modifier.padding(start = 32.dp, end = 44.dp, bottom = 6.dp)) {
         rows.forEachIndexed { i, row ->
             if (i > 0) HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
-            FoodRow(row.name, if (row.saved) row.foods.joinToString { it.name } else row.foods.single().amount, row.figures) { onFood(row) }
+            FoodRow(row.name, if (row.saved) row.foods.joinToString { it.name } else row.foods.single().amount, row.figures, enabled = opens(row)) { onFood(row) }
         }
     }
 }

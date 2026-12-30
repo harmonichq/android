@@ -97,7 +97,8 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         daysRead += day
         // Like the real one, a call under way goes on though nobody waits for it now.
         holdDay[day]?.let { withContext(Job()) { it.await() } }
-        return days[day] ?: throw MealException(MealFailure.CantReach)
+        // Each answer is its own, as from the server.
+        return days[day]?.copy() ?: throw MealException(MealFailure.CantReach)
     }
 
     /** What was asked of his diary, in order; the ones that fail are [refused], the first of it first. */
