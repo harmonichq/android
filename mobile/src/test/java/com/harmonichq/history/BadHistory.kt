@@ -16,7 +16,10 @@ class BadHistory(context: Context) {
     /** The files a damaged history was set aside as. */
     val setAside: List<File> get() = file.parentFile!!.listFiles()!!.filter { it.name.matches(Regex("$HistoryLogTable\\.damaged-\\d+")) }
 
-    fun good(rows: Int = 0) = write(version = 4, rows = rows)
+    fun good(rows: Int = 0) = write(version = 5, rows = rows, index = true)
+
+    /** As the build before the index by record type (#405) wrote it. */
+    fun version4() = write(version = 4)
 
     /** Written by a later version of the app. */
     fun newer() = write(version = 99)
@@ -54,7 +57,7 @@ class BadHistory(context: Context) {
 
     private fun noise(size: Int) = ByteArray(size) { (it * 31 + 7).toByte() }
 
-    private fun write(version: Int, table: String = HistoryLogTable, rows: Int = 0) {
+    private fun write(version: Int, table: String = HistoryLogTable, rows: Int = 0, index: Boolean = false) {
         SQLiteDatabase.openOrCreateDatabase(file, null).use { db ->
             db.enableWriteAheadLogging() // as Room keeps it, so opening the file does not change its header
             db.execSQL(
@@ -62,6 +65,7 @@ class BadHistory(context: Context) {
                     "typeId INTEGER NOT NULL, cargo BLOB NOT NULL, pumpTimeSec INTEGER NOT NULL, " +
                     "pumpTime INTEGER NOT NULL, addedTime INTEGER NOT NULL, PRIMARY KEY(seqId, pumpSid))"
             )
+            if (index) db.execSQL("CREATE INDEX index_${table}_typeId_pumpSid_seqId ON $table (typeId, pumpSid, seqId)")
             db.beginTransaction()
             repeat(rows) { db.execSQL("INSERT INTO $table VALUES (${it + 1}, $SID, 20, x'${"14".repeat(26)}', 1000, 2000, 3000)") }
             db.setTransactionSuccessful()
