@@ -89,6 +89,14 @@ class ListeningServiceTest {
         assertEquals(WatchSpeak.READY, watch.speak)
     }
 
+    @Test fun `with only the pump service's own notification turned off it comes up all the same`() {
+        manager.getNotificationChannel(StatusNotification.CHANNEL).importance = NotificationManager.IMPORTANCE_NONE
+        val service = start()
+        idle()
+        assertEquals("Harmonic", service.shown!!.extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(WatchSpeak.READY, watch.speak)
+    }
+
     @Test @Config(shadows = [RefusingForegroundService::class]) fun `refused by Android it ends, and the watch says to open Harmonic`() {
         pumpIsUp()
         val service = start()

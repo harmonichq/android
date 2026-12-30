@@ -60,12 +60,14 @@ class ListeningService : Service() {
         stopSelf()
     }
 
-    /** The notification that is up, or with notifications not allowed, when none can be, a plain one that nobody sees. */
-    private fun pumps(): Notification? = when {
-        manager.areNotificationsEnabled() -> manager.activeNotifications.find { it.id == StatusNotification.ID && it.tag == null }?.notification
+    /** The notification that is up, or when he turned it off, or all of Harmonic's, a plain one that nobody sees. */
+    private fun pumps(): Notification? {
         // The pump service makes the channel.
-        manager.getNotificationChannel(StatusNotification.CHANNEL) == null -> null
-        else -> NotificationCompat.Builder(this, StatusNotification.CHANNEL).setSmallIcon(R.drawable.harmonic_mark).setContentTitle("Harmonic").build()
+        val channel = manager.getNotificationChannel(StatusNotification.CHANNEL) ?: return null
+        if (manager.areNotificationsEnabled() && channel.importance != NotificationManager.IMPORTANCE_NONE) {
+            return manager.activeNotifications.find { it.id == StatusNotification.ID && it.tag == null }?.notification
+        }
+        return NotificationCompat.Builder(this, StatusNotification.CHANNEL).setSmallIcon(R.drawable.harmonic_mark).setContentTitle("Harmonic").build()
     }
 
     override fun onDestroy() {
