@@ -39,6 +39,7 @@ import com.harmonichq.meals.Exact
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Much
 import com.harmonichq.meals.Much.Counts
@@ -221,6 +222,89 @@ class MealTest {
         assertEquals(listOf(Mealtime.Lunch), meals.mealtimes)
         assertTrue(shows("Milk Coffee, two scrambled eggs, protein shake"))
         assertTrue("nothing went to the pump", now.sent.isEmpty())
+    }
+
+    // What the phone keeps of a meal (#453)
+
+    private fun recorded(meals: FakeMeals) = meals.lines<MealLine.Approved>().last()
+    private fun fed(meals: FakeMeals) = meals.lines<MealLine.Fed>()
+
+    @Test
+    fun theRecordSaysWhereEachFigureIsFrom() {
+        val meals = eaten(FakeMeals.OAT_MILK).apply { recipes = FakeMeals.cooked(today, now.state.zone) }
+        meal(meals)
+        had("Milk Coffee")
+        had("Oat Milk")
+        tap("Done")
+        had("Potato soup")
+        tap("1/4")
+        tap("Add")
+        add(FakeMeals.WORDS)
+        add(FakeMeals.BAR_CODE)
+        tap("1")
+        tap("Add")
+        enter("Protein shake", 160, 9, 30, 2)
+        assertTrue("nothing before he approves", meals.lines.isEmpty())
+        tap("Save, use ${13 + 7 + 54 + 62 + 29 + 9} g")
+        val foods = recorded(meals).foods
+        assertEquals(listOf("past meal", "past meal", "saved food", "recipe", "estimate", "barcode", "own"), foods.map { it.from })
+        assertEquals(listOf("p1", "p1", null, null, null, null, null), foods.map { it.pastMeal })
+        assertEquals("Potato soup" to FakeMeals.BAR_CODE, foods[3].recipe to foods[5].barcode)
+        assertEquals("an estimate he left alone stands once", List(4) { "estimate" } to null, foods[4].parts!!.map { it.from } to foods[4].estimate)
+        assertEquals(meals.saved.single().first.ingredients.map { it.macros.carbs }, foods.map { it.carbs })
+    }
+
+    @Test
+    fun theRecordKeepsTheEstimateHeCorrected() {
+        val meals = bowl()
+        pick("4 ingredients")
+        tap("White rice, cooked")
+        field("Carbs").performTextReplacement("30")
+        tap("Done")
+        tap("Done")
+        tap("Save, use 47 g")
+        val food = recorded(meals).foods.single()
+        assertEquals("estimate" to 47, food.from to food.carbs)
+        assertEquals(listOf("own" to 30, "estimate" to 0, "estimate" to 9, "estimate" to 8), food.parts!!.map { it.from to it.carbs })
+        assertEquals(listOf(45, 0, 9, 8), food.estimate!!.map { it.carbs })
+    }
+
+    @Test
+    fun theRecordJoinsATypedMealToItsDiaryAndTheBolusThePumpGot() {
+        now.answer = { _, id -> Answer(id, Outcome.NOT_SENT) }
+        val meals = bowl()
+        tap("Save, use 62 g")
+        val meal = recorded(meals).meal
+        assertEquals(meal to "d1", meals.lines<MealLine.InDiary>().single().run { this.meal to diary })
+        repeat(2) { tap("Next") }
+        tap("Deliver")
+        assertTrue("the pump did not get it", fed(meals).isEmpty())
+        now.answer = { _, id -> Answer(id, Outcome.SENT, running = true) }
+        tap("Try again")
+        assertEquals(MealLine.Fed(meal, now.state.nowMs, "bolus", now.sent.last().substringAfterLast(' '), null, 62, 62, typed = false), fed(meals).single())
+    }
+
+    @Test
+    fun theRecordJoinsAMealToTheNumberHeTypedOverIt() {
+        val meals = bowl("Log carbs")
+        tap("Save, use 62 g")
+        field("Carbs").performTextReplacement("50")
+        tap("Log 50 g")
+        assertEquals(MealLine.Fed(recorded(meals).meal, now.state.nowMs, "carbs", now.sent.single().substringAfterLast(' '), 7, 62, 50, typed = false), fed(meals).single())
+        assertEquals("the number is his own still", 50, now.diary.single()!!.grams)
+    }
+
+    @Test
+    fun aMealWhoseSaveFailedIsOneMealInTheRecord() {
+        val meals = bowl()
+        meals.failure = MealFailure.TooSlow
+        meals.keepsAnyway = true
+        tap("Save, use 62 g")
+        assertTrue(meals.lines<MealLine.InDiary>().isEmpty())
+        meals.failure = null
+        tap("Try again")
+        assertEquals(listOf(recorded(meals).meal to "d1"), meals.lines<MealLine.InDiary>().map { it.meal to it.diary })
+        assertEquals(1, meals.lines<MealLine.Approved>().size)
     }
 
     private fun clock() = Mealtime.at(Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalTime())
@@ -1041,6 +1125,21 @@ class MealTest {
 
     @Test
     fun carbsOfAMealEatenEarlierAreNotUsedWhenItIsNotKnown() = earlierFromBolus(recorded = null) { assertTrue(shows("Saved") && !shows("Next") && !has("Use 13 g")) }
+
+    /** The entry he logs has the time of Log. */
+    @Test
+    fun theRecordHasTheTimeHeAte() {
+        now.recorded = { false }
+        val meals = eaten()
+        meal(meals, "Log carbs", LocalTime.of(10, 30))
+        had("Milk Coffee")
+        eatenAt(9)
+        tap("OK")
+        tap("Save, use 13 g")
+        tap("Log 13 g")
+        assertEquals(time(9, 30) to time(10, 30), recorded(meals).run { ate to t })
+        assertEquals(recorded(meals).meal to time(10, 30), fed(meals).single().run { meal to t })
+    }
 
     private fun earlierFromBolus(recorded: Boolean?, then: () -> Unit) {
         now.recorded = { recorded }

@@ -1064,7 +1064,7 @@ class HarmonicSuggestionsTest {
     @Test fun `carbs logged on the phone answer Carbs needed until they are taken out on Day`() {
         reading()
         val phone = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { null }, clockMs = { now.toEpochMilli() },
-            carbLog = { timeMs, grams -> eaten = eaten + Carbs(Instant.ofEpochMilli(timeMs), grams.toDouble()) })
+            carbLog = { timeMs, grams -> eaten = eaten + Carbs(Instant.ofEpochMilli(timeMs), grams.toDouble()); 1 })
         phone.refresh()
         assertNotNull(phone.state.carbsNeeded)
         assertEquals(Outcome.LOGGED, asked { phone.logCarbs(15) }.outcome)
@@ -1231,7 +1231,7 @@ class HarmonicSuggestionsTest {
 
     private fun phone() = ControlX2Now(app, MutableLiveData(), quotes = { _, _ -> null }, feed = feed, requests = { requests }, clockMs = { now.toEpochMilli() },
         // To the second, as the carb log has them.
-        carbLog = { timeMs, grams -> eaten = eaten + Carbs(Instant.ofEpochSecond(timeMs / 1000), grams.toDouble()) }).also { it.refresh() }
+        carbLog = { timeMs, grams -> eaten = eaten + Carbs(Instant.ofEpochSecond(timeMs / 1000), grams.toDouble()); 1 }).also { it.refresh() }
 
     /** Off Now, the notifications and the watch, with both still the Forecast page's. */
     private fun assertOnlyOnThePage(phone: ControlX2Now) {

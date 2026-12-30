@@ -26,8 +26,14 @@ interface WatchMeals {
     /** The carbs [take] took were not sent or logged after all. */
     suspend fun giveBack(meal: String)
 
-    /** [grams] he typed on the watch were sent or logged: whether they are those of a saved meal not used yet, which his food diary has. They are used then. */
-    suspend fun typed(grams: Int): Boolean
+    /** The carbs [take] took went into the [bolus], or into the carb log, by the request [request], which had [grams]. For the phone's record alone (#453). */
+    suspend fun fed(meal: String, request: String, bolus: Boolean, grams: Int)
+
+    /**
+     * [grams] he typed on the watch were sent in a [bolus] or logged, by the request [request]: whether they are those of a saved meal not used yet, which his food diary has.
+     * They are used then.
+     */
+    suspend fun typed(grams: Int, request: String, bolus: Boolean): Boolean
 }
 
 /** What the state's `speak` says: it can listen, Harmonic was not opened since it last started, or it may not use the microphone. */

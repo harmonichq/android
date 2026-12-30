@@ -317,6 +317,7 @@ class WatchMealsTest {
             bolus()
             assertEquals(result("b1", "sent", "carbs" to 68), last("result"))
         }
+        assertEquals(listOf("m1 b1 bolus 68"), meals.fed)
         assertEquals(6800L, pump.boluses.single().totalVolume)
         pump.finish()
         bolus("b2")
@@ -335,12 +336,13 @@ class WatchMealsTest {
         bolus()
         assertEquals("notSent", last("result")["outcome"])
         assertFalse("he can try again", last("result").containsKey("gone"))
-        assertTrue(meals.unused)
+        assertTrue(meals.unused && meals.fed.isEmpty())
         pump.connected = true
         pump.answersBolus = false
         runTest { link.handle(message("bolus", "b2", "units" to 680, "carbs" to 68, "meal" to "m1")) }
         assertEquals("noAnswer", last("result")["outcome"])
         assertFalse(meals.unused)
+        assertEquals("the pump may have it", listOf("m1 b2 bolus 68"), meals.fed)
     }
 
     @Test fun `a meal's carbs are logged once and have no entry of their own in his diary`() {
@@ -352,6 +354,7 @@ class WatchMealsTest {
         assertEquals(result("c2", "logged"), last("result"))
         assertEquals(listOf(68), advice.logged.map { it.grams })
         assertEquals(listOf(false), advice.diary)
+        assertEquals(listOf("m1 c1 carbs 68"), meals.fed)
         // The watch has the meal saved before each tap, and by now its carbs are used: by this very log.
         meals.saves = WatchSaved(WatchSaved.Outcome.CHANGED)
         save("v2")
@@ -369,6 +372,7 @@ class WatchMealsTest {
         repeat(2) { handle("carbs", "c4", "grams" to 68) }
         handle("carbs", "c5", "grams" to 68)
         assertEquals("candy, others, the meal's and then his own", listOf(true, true, false, true), advice.diary)
+        assertEquals(listOf("typed c4 carbs 68"), meals.fed)
     }
 
     @Test fun `a bolus for carbs typed on the watch uses the meal's`() {
@@ -474,7 +478,10 @@ internal class FakeWatchMeals : WatchMeals {
     var unused = false
     override suspend fun take(meal: String) = unused.also { unused = false }
     override suspend fun giveBack(meal: String) { unused = true }
+    /** Each request a meal's carbs went to, "typed" for one he typed them for. */
+    val fed = mutableListOf<String>()
+    override suspend fun fed(meal: String, request: String, bolus: Boolean, grams: Int) { fed += "$meal $request ${if (bolus) "bolus" else "carbs"} $grams" }
     /** The carbs of a saved meal he may type. */
     var typable: Int? = null
-    override suspend fun typed(grams: Int) = (grams == typable).also { if (it) typable = null }
+    override suspend fun typed(grams: Int, request: String, bolus: Boolean) = (grams == typable).also { if (it) { typable = null; fed += "typed $request ${if (bolus) "bolus" else "carbs"} $grams" } }
 }

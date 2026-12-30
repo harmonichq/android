@@ -113,7 +113,7 @@ private fun Opened.stillHas(harmonic: DayAnswer?): Int? {
 }
 
 @Composable
-private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Mealtime>, today: LocalDate, stillHas: Int?, onAgain: (Meal, LocalDate) -> Unit, onPicking: (Picking) -> Unit) {
+private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Mealtime>, today: LocalDate, stillHas: Int?, onAgain: (Meal, LocalDate, String) -> Unit, onPicking: (Picking) -> Unit) {
     // Delete asks nothing first, so a tap meant for what was here before does nothing.
     val settled = settled(listOf(o, o.correction, o.doing, o.failed))
     val correction = o.correction
@@ -150,7 +150,7 @@ private fun ColumnScope.Opened(o: Opened, change: FoodChange, mealtimes: List<Me
         o.failed?.let { Text(it.words, style = Warning, modifier = Modifier.padding(top = 10.dp)) }
         o.doing?.let { return@Column Busy(it, ButtonKind.Primary, Modifier.padding(top = 16.dp).fillMaxWidth()) }
         val again = o.again
-        if (again != null) HarmonicButton("Eat again", onClick = { if (settled()) onAgain(again, o.day) }, kind = ButtonKind.Secondary, modifier = Modifier.padding(top = 16.dp).fillMaxWidth())
+        if (again != null) HarmonicButton("Eat again", onClick = { if (settled()) onAgain(again, o.day, o.row.id) }, kind = ButtonKind.Secondary, modifier = Modifier.padding(top = 16.dp).fillMaxWidth())
         val under = Modifier.padding(top = if (again != null) 12.dp else 16.dp)
         Row(under, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             HarmonicButton("Delete", onClick = { if (settled()) change.delete(o) }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))

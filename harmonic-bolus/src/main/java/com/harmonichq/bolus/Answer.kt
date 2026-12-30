@@ -23,6 +23,7 @@ enum class Outcome(val wire: String) {
  * names a bolus. [deliveredMilliunits] is what the pump reports it delivered,
  * exactly as it reports it (thousandths of a unit), or null when it has not
  * reported it. [running] is true while a sent bolus may still be delivering.
+ * [entry] is the store's id of carbs logged on the phone.
  */
 data class Answer(
     val id: String,
@@ -30,6 +31,7 @@ data class Answer(
     val carbs: Int? = null,
     val deliveredMilliunits: Long? = null,
     val running: Boolean = false,
+    val entry: Long? = null,
 )
 
 /** Carbs eaten without a bolus, logged at [time] (Unix seconds). */

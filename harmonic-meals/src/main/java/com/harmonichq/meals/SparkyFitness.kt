@@ -258,9 +258,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
 
     /**
      * Keeps [meal] in the diary as his [mealtime], eaten at [at], all its ingredients or none. One that fails may have been kept with
-     * its answer lost, and SparkyFitness takes no id here to know a second try by: ask [has] before trying again.
+     * its answer lost, and SparkyFitness takes no id here to know a second try by: ask [find] before trying again. Returns the diary's id of it, if the answer has it.
      */
-    fun add(meal: Meal, at: LocalDateTime, mealtime: Mealtime) {
+    fun add(meal: Meal, at: LocalDateTime, mealtime: Mealtime): String? {
         val time = at.truncatedTo(ChronoUnit.SECONDS)
         val lows = if (mealtime == Mealtime.BloodSugar) lows() ?: throw MealException(MealFailure.NoLows) else null
         val (foods, failure) = sideBySide(meal.ingredients) { if (it.known?.earlier == true && !unchanged(it)) it.copy(known = null) else it }
@@ -276,12 +276,12 @@ class SparkyFitness(private val address: String, private val key: String, privat
             add("items", JsonArray().apply { foods.forEach { add(item(it)) } })
         }
         // Kept only when SparkyFitness says so with the entry: an empty answer is not one.
-        parsed { call("POST", "/api/food-entry-meals/from-photo-estimate", body, timeoutMs).asJsonObject }
+        return parsed { call("POST", "/api/food-entry-meals/from-photo-estimate", body, timeoutMs).asJsonObject.text("food_entry_meal_id") }
     }
 
-    /** Whether the diary has [meal] as eaten at [at]. */
-    fun has(meal: Meal, at: LocalDateTime): Boolean =
-        meals(at.toLocalDate()).any { it.text("name")?.trim() == kept(meal.name) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }
+    /** The diary's id of [meal] as eaten at [at], or null when it does not have it. */
+    fun find(meal: Meal, at: LocalDateTime): String? =
+        meals(at.toLocalDate()).find { it.text("name")?.trim() == kept(meal.name) && it.text("entry_time")?.startsWith(CLOCK.format(at)) == true }?.let { it.text("id") ?: throw MealException(MealFailure.Failed) }
 
     /** Whether the food [i] is of still has its figures: SparkyFitness would log it with the food's own, not with those he approved. */
     private fun unchanged(i: Ingredient): Boolean {

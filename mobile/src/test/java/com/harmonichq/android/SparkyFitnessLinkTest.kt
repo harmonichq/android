@@ -16,6 +16,7 @@ import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.SparkyFitness
@@ -185,6 +186,19 @@ class SparkyFitnessLinkTest {
         answer = "{}"
         runBlocking { link.save(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), Instant.parse("2026-03-15T02:30:00Z").toEpochMilli(), Mealtime.Snack) }
         assertEquals("2026-03-14 19:30:00 snacks", JSONObject(body).run { "${getString("entry_date")} ${getString("entry_time")} ${getString("meal_type")}" })
+    }
+
+    @Test
+    fun theRecordOfHisMealsIsInItsFileAndFailsNothing() {
+        val link = link()
+        link.record(MealLine.InDiary("a", 1, "d1"))
+        link.record(MealLine.InDiary("b", 2, null))
+        val file = files.root.resolve(SparkyFitnessLink.RECORD)
+        assertEquals(listOf("a" to "d1", "b" to ""), file.readLines().map { JSONObject(it) }.map { it.getString("meal") to it.optString("diary") })
+        // It cannot be written.
+        file.delete()
+        file.mkdir()
+        link.record(MealLine.InDiary("c", 3, null))
     }
 
     @Test

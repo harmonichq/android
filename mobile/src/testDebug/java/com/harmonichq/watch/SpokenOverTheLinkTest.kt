@@ -14,6 +14,7 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
+import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
@@ -56,6 +57,8 @@ class SpokenOverTheLinkTest {
     private val sent = Collections.synchronizedList(mutableListOf<Map<String, Any>>())
     private val saved = Collections.synchronizedList(mutableListOf<Meal>())
 
+    private val lines = Collections.synchronizedList(mutableListOf<MealLine>())
+
     private lateinit var requests: BolusRequests
     private val pump = SimulatedPump { requests.onPumpMessage(it) }
     @Volatile private var connected = true
@@ -66,8 +69,9 @@ class SpokenOverTheLinkTest {
         override suspend fun estimate(words: String) = Meal(words, listOf(Ingredient(words, "1 serving", 1.0, Macros(100, 20, 2, 1))))
         override suspend fun past(nowMs: Long, kept: List<PastMeal>) = Past(emptyList())
         override suspend fun recipes() = Recipes()
-        override suspend fun saved(meal: Meal, atMs: Long) = false
-        override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) { saved += meal }
+        override suspend fun saved(meal: Meal, atMs: Long) = null
+        override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = "d1".also { saved += meal }
+        override fun record(line: MealLine) { lines += line }
     }
     private val claude = object : ClaudeLink by ClaudeLink.None {
         override val account = ClaudeAccount.Connected
@@ -140,6 +144,10 @@ class SpokenOverTheLinkTest {
         assertEquals("notSent" to true, bolus("b3"))
         assertEquals("notLogged" to true, carbs("c1"))
         assertEquals(1, pump.events().count { "started" in it })
+        val (approved, inDiary, fed) = lines
+        assertEquals("d1", (inDiary as MealLine.InDiary).diary)
+        assertEquals("the record has the one the pump took", MealLine.Fed(approved.meal, fed.t, "bolus", "b2", null, 40, 40, typed = false), fed)
+        assertEquals(3, lines.size)
     }
 
     @Test fun `its carbs are logged once`() {

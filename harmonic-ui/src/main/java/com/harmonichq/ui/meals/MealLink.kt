@@ -10,6 +10,7 @@ import com.harmonichq.meals.Found
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
@@ -52,12 +53,15 @@ interface MealLink {
 
     /**
      * Saves [meal] in SparkyFitness as his [mealtime], eaten at [atMs], or throws a [MealException], after which it may be saved all the same.
-     * With [MealFailure.NoLows] it is not, and [hasLows] is false.
+     * With [MealFailure.NoLows] it is not, and [hasLows] is false. Returns the diary's id of it, if SparkyFitness said it.
      */
-    suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime)
+    suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String?
 
-    /** Whether SparkyFitness has [meal] as eaten at [atMs], or a [MealException]. */
-    suspend fun saved(meal: Meal, atMs: Long): Boolean
+    /** The diary's id of [meal] as eaten at [atMs], null when SparkyFitness does not have it, or a [MealException]. */
+    suspend fun saved(meal: Meal, atMs: Long): String?
+
+    /** Keeps [line] on the phone (#453). It does not wait for it, and a line that cannot be kept fails nothing. */
+    fun record(line: MealLine)
 
     /** His candies, the default first (#427); none while SparkyFitness is not set up. */
     val candies: List<Candy>
@@ -117,8 +121,9 @@ interface MealLink {
         override suspend fun foods(words: String): List<Meal> = throw MealException(MealFailure.CantReach)
         override suspend fun recipes(): Recipes = throw MealException(MealFailure.CantReach)
         override suspend fun product(digits: String): Product = throw MealException(MealFailure.CantReach)
-        override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) = throw MealException(MealFailure.CantReach)
-        override suspend fun saved(meal: Meal, atMs: Long): Boolean = throw MealException(MealFailure.CantReach)
+        override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String? = throw MealException(MealFailure.CantReach)
+        override suspend fun saved(meal: Meal, atMs: Long): String? = throw MealException(MealFailure.CantReach)
+        override fun record(line: MealLine) = Unit
         override val candies = emptyList<Candy>()
         override val waiting = Diary.Waiting(0)
         override val hasLows = null
