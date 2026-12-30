@@ -384,9 +384,9 @@ private fun HowMuch(entry: MealEntry, s: MealEntry.Stage.HowMuch, kind: ButtonKi
     if (s.typing) Other(typed, { typed = it }, some?.portion, kind)
     else Choices(Modifier.selectableGroup()) {
         s.choices.forEach { c ->
-            Choice(if (what.counts == Ingredient.RECIPE && c == 1.0) "All" else fraction(c), picked == c, kind, Modifier.selectable(picked == c, role = Role.RadioButton) { picked = c })
+            Choice(if (what.counts == Ingredient.RECIPE && c == 1.0) "All" else fraction(c), picked == c, kind, Modifier.selectable(picked == c, role = Role.RadioButton) { if (settled()) picked = c })
         }
-        Choice("Other", false, kind, Modifier.clickable(role = Role.Button, onClick = entry::typeCount))
+        Choice("Other", false, kind, Modifier.clickable(role = Role.Button) { if (settled()) entry.typeCount() })
     }
     Row(Modifier.padding(top = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!s.adds) HarmonicButton("Remove", onClick = { if (settled()) entry.remove() }, kind = ButtonKind.Secondary, modifier = Modifier.weight(1f))
@@ -394,8 +394,8 @@ private fun HowMuch(entry: MealEntry, s: MealEntry.Stage.HowMuch, kind: ButtonKi
     }
 }
 
-/** One of what a label counts: "a slice", or "a serving of 40 g". */
-private val Product.each get() = one(counts).let { (if (it.first().lowercaseChar() in "aeio") "an " else "a ") + it } + if (counts == Ingredient.SERVING && serving != null) " of ${Ingredient.portion(serving!!, unit)}" else ""
+/** One of what a label counts: "a slice", or of a product in g or ml "a serving of 40 g". */
+private val Product.each get() = one(counts).let { (if (it.first().lowercaseChar() in "aeio") "an " else "a ") + it } + if (counts != unit) " of ${Ingredient.portion(serving!!, unit)}" else ""
 
 /** One line of choices, each as wide as its words and an equal part of the room that is left, so that all have the same space beside them. */
 @Composable

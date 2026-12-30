@@ -66,7 +66,7 @@ He makes his recipes in SparkyFitness. Meal reads them and takes a share of one.
 
 - **The whole** is the sum of the recipe's foods, each worked out from its own figures and amount, and is not rounded. **A share** is that times the share, rounded once, at the end. So 1/8 of 99.6 g of carbs is 12 g.
 - **A recipe that was not split** makes 1 serving, the whole batch, so Meal asks how much of the whole recipe. One that makes more asks how many servings. More than there is of it cannot be added.
-- **Not offered:** a recipe with no foods, with a food whose figure is missing or whose amount is in another unit than its serving, with another recipe in it, or with a number of servings that is not above 0. A share would be of the wrong whole.
+- **Not offered:** a recipe with no foods, with a food whose figure is missing or whose amount is in no unit or another than its serving's, with another recipe in it, or with a number of servings that is not above 0. A share would be of the wrong whole.
 - **It is saved** as one new food under the recipe's name, with the figures he approved and the unit "recipe" or "serving", never g: 0.125 recipe. It reads back from the diary as "1/8 of the recipe".
 - **Cooked this week** goes by the day he entered the recipe, since SparkyFitness has no day it was cooked. A recipe made again keeps its first day, and he then finds it by typing its name.
 - A nutrient beyond the four, such as fiber, goes with the share only when every food of the recipe lists it.
@@ -112,7 +112,7 @@ With a Claude API key in Settings, Add sends his words to Claude first (`Claude.
 
 With no key, all words go to SparkyFitness, as before.
 
-**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. An added barcode or a tap in the list sends nothing. His recipes are not sent.
+**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. Amounts are sent as the app words them. One counted in servings or as a share of a recipe is in fractions, "1/2 serving" where it used to be "0.5 serving", so that is what Claude reads for such a diary entry. An added barcode or a tap in the list sends nothing. His recipes are not sent.
 
 **What the app checks.** The parts of the answer have to be separate stretches of his words, in his order. Between them only punctuation, "+" and joining words such as "and" may be left over, and no past meal may be in two of them. A past meal has to have numbers that were sent, or it is Not found. Any other fault is a failed answer, as is one that stopped early or was refused. A failed answer is a row that says "Can't reach Claude" or "Claude refused the key", with Try again. Nothing is asked twice unless he taps, and his words are not estimated instead. When the diary cannot be read, Claude is not asked and the row says why.
 

@@ -1271,6 +1271,75 @@ class MealTest {
         assertTrue(shows("How many slices?"))
     }
 
+    /** Bread, not yet looked up, in a meal with a coffee. */
+    private fun lookingUp() = eaten().apply { hold = CompletableDeferred() }.also {
+        meal(it)
+        had("Milk Coffee")
+        scan(FakeMeals.BREAD_CODE)
+        assertTrue(shows("Looking up barcode…"))
+    }
+
+    private fun FakeMeals.answers() = rule.runOnIdle { hold!!.complete(Unit) }
+
+    @Test
+    fun aScanAnsweredWithItsRowOpenAsksHowMany() {
+        val meals = lookingUp()
+        pick("Barcode ${FakeMeals.BREAD_CODE}")
+        assertTrue(shows("Remove"))
+        meals.answers()
+        assertTrue(shows("How many slices?") && !shows("Amount"))
+        dark("Add")
+        tap("1")
+        tap("Add")
+        assertTrue(shows("1 slice, scanned") && shows("Save, use 34 g"))
+    }
+
+    /** Answered while he is [elsewhere], the bread has no figures until he says how many. */
+    private fun uncounted(elsewhere: () -> Unit, back: () -> Unit) {
+        val meals = lookingUp()
+        elsewhere()
+        meals.answers()
+        assertTrue(!shows("How many slices?"))
+        back()
+        assertTrue(shows("No amount") && shows("Sourdough bread needs an amount"))
+        dark("Save")
+        pick("No amount")
+        assertTrue(shows("How many slices?"))
+    }
+
+    @Test
+    fun aScanAnsweredWithTheMealsNameOpenHasNoFigures() = uncounted({ tap("Milk Coffee") }, ::back)
+
+    @Test
+    fun aScanAnsweredWithAnotherFoodOpenHasNoFigures() = uncounted({ pick("Whole milk") }, ::back)
+
+    @Test
+    fun aScanAnsweredWithMealClosedHasNoFigures() = uncounted(::close) { tap("Bolus"); tap("Meal"); pick("Started") }
+
+    @Test
+    fun aTapMeantForWhatStoodBeforeChoosesNothing() {
+        meal(FakeMeals())
+        scan(FakeMeals.BREAD_CODE)
+        tapAtOnce("1")
+        tapAtOnce("Other")
+        assertTrue(shows("–") && shows("1 1/2"))
+        dark("Add")
+        tap("1")
+        assertTrue(shows("21"))
+    }
+
+    @Test
+    fun aLabelThatCountsServingsSaysNoSizeOfOne() {
+        val meals = FakeMeals()
+        meals.products[FakeMeals.BAR_CODE] = FakeMeals.BAR.copy(unit = "serving")
+        meal(meals)
+        scan(FakeMeals.BAR_CODE)
+        assertTrue(shows("Scanned, 29 g carbs a serving") && shows("How many servings?"))
+        tap("1/2")
+        tap("Add")
+        assertTrue(shows("1/2 serving, 20 g, scanned"))
+    }
+
     @Test
     fun recipesAndTheDiaryAreReadEachWithoutTheOther() {
         val meals = eaten().apply { recipesFailure = MealFailure.CantReach; recipes = FakeMeals.cooked(today, now.state.zone) }
@@ -1328,6 +1397,50 @@ class MealTest {
         // And what he adds next is one more.
         enter("Tea", 1, 1, 1, 1)
         assertTrue(shows("Save, use 56 g"))
+    }
+
+    /** Two eggs in the meal, and "toast" typed and not added: a scan leaves it in the box. Then Edit. */
+    private fun editOverToast() {
+        val meals = FakeMeals().apply { estimates["two eggs"] = FakeMeals.EGGS; estimates["three eggs"] = FakeMeals.EGGS }
+        meal(meals)
+        add("two eggs")
+        type("toast")
+        scan(FakeMeals.BREAD_CODE)
+        tap("1")
+        tap("Add")
+        assertTrue(shows("toast"))
+        tap("Edit")
+        assertEquals("two eggs", typedInBox())
+    }
+
+    private fun typedInBox() = box().fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+    @Test
+    fun wordsNotAddedAreBackOnceTheEditIsAdded() {
+        editOverToast()
+        add("three eggs")
+        assertTrue(shows("“three eggs”") && !shows("“two eggs”"))
+        tap("toast")
+        assertEquals("toast", typedInBox())
+    }
+
+    @Test
+    fun wordsNotAddedAreBackOnceHeLeavesTheEdit() {
+        editOverToast()
+        type("three eggs")
+        back()
+        assertTrue(shows("“two eggs”"))
+        tap("toast")
+        assertEquals("toast", typedInBox())
+    }
+
+    @Test
+    fun wordsNotAddedDoNotOutliveTheMeal() {
+        editOverToast()
+        close()
+        tap("Bolus")
+        tap("Meal")
+        assertTrue(!has("toast"))
     }
 
     @Test
@@ -1407,6 +1520,37 @@ class MealTest {
         tap("Save, use 69 g")
         // They point at Sunday's: tomorrow they would find this meal for it.
         assertEquals("the usual", meals.saved.single().first.words)
+    }
+
+    /** "lunch yesterday" is not found, he has it estimated, and that fails. Then its panel. */
+    private fun estimateFailed(): FakeMeals {
+        said({ Said.NotFound("lunch yesterday") })
+        val meals = lunches()
+        meal(meals)
+        add("lunch yesterday")
+        pick("Not found")
+        meals.failure = MealFailure.CantReach
+        tap("Estimate")
+        meals.failure = null
+        pick("Can't reach SparkyFitness")
+        return meals
+    }
+
+    @Test
+    fun wordsForAnotherMealAreNotSavedWithHisOwnNumbers() {
+        val meals = estimateFailed()
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Soup")
+        listOf("Calories" to 200, "Carbs" to 30, "Protein" to 5, "Fat" to 6).forEach { (f, n) -> field(f).performTextReplacement("$n") }
+        tap("Done")
+        tap("Save, use 30 g")
+        // Tomorrow they would find this meal for another.
+        assertEquals("Soup" to "", meals.saved.single().first.let { it.name to it.words })
+    }
+
+    @Test
+    fun wordsForAnotherMealAreNoNameOnceTheirEstimateFailed() {
+        estimateFailed()
+        assertEquals("", rule.onNodeWithContentDescription("Name").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
     }
 
     @Test

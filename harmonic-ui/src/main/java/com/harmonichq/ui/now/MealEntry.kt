@@ -108,7 +108,7 @@ internal class MealEntry(
     ) {
         val name get() = food?.name ?: product?.name ?: if (barcode.isEmpty()) words else "Barcode $barcode"
         /** It has only a barcode, or words that point at another meal, or may: none is a food's name. */
-        val unnamed get() = food == null && product == null && (barcode.isNotEmpty() || asked != null || failure == MealFailure.NotFound)
+        val unnamed get() = food == null && product == null && (barcode.isNotEmpty() || asked != null || pointed || failure == MealFailure.NotFound)
         val waiting get() = food == null && failure == null
         /** Asking again could bring its figures. */
         val again get() = failure != null && product == null && failure != MealFailure.NotFound
@@ -188,6 +188,8 @@ internal class MealEntry(
         private set
     var words by mutableStateOf("")
         private set
+    /** What he had typed and not added when he tapped Edit. It is back in the box once he is done with the sentence. */
+    private var aside = ""
     private var draft by mutableStateOf(Draft())
     val rows get() = draft.rows
     /** The meal he left before Save. It waits while he looks for another, and is gone once he adds anything to one. */
@@ -359,6 +361,7 @@ internal class MealEntry(
         if (asking == Asking.Looking) stopLooking()
         if (said) saved = null
         stage = Stage.Table
+        aside = ""
         leaveBox()
         attempt = attempt?.copy(left = true)
         meals++
@@ -512,8 +515,9 @@ internal class MealEntry(
 
     /** Edit: he is in the box on [sentence]. */
     fun edit(sentence: Sentence) {
-        if (attempt != null || stage != Stage.Table) return
+        if (attempt != null || stage != Stage.Table || adding) return
         editing = sentence
+        aside = words
         words = sentence.text
         adding = true
     }
@@ -521,7 +525,8 @@ internal class MealEntry(
     private fun leaveBox() {
         adding = false
         editing = null
-        words = ""
+        words = aside
+        aside = ""
         scannerNotReady = false
     }
 
@@ -559,7 +564,7 @@ internal class MealEntry(
 
     /**
      * Looks up the barcode of [row], which costs nothing. The answer is for that row alone, while it waits. How much he has of the product nobody knows
-     * until he says: it is asked at once if he is still looking at the meal, else once he taps the row.
+     * until he says: it is asked at once if he is still looking at the meal, or at this row, else once he taps the row.
      */
     private fun look(row: Row) {
         val mine = draft
@@ -569,7 +574,7 @@ internal class MealEntry(
             if (mine.rows.none { it.id == row.id && it.waiting }) return@launch
             val answered = row.copy(failure = why ?: found?.lacks ?: MealFailure.NoAmount, product = found, from = From.Scanned)
             mine.rows = mine.rows.map { if (it.id == row.id) answered else it }
-            if (mine === draft && stage == Stage.Table && !adding) answered.counted?.let { stage = Stage.HowMuch(it, row.id) }
+            if (mine === draft && (stage == Stage.Table && !adding || stage == Stage.Fix(row.id))) answered.counted?.let { stage = Stage.HowMuch(it, row.id) }
         }
     }
 
@@ -757,7 +762,7 @@ internal class MealEntry(
                 // Another amount of what a label counts is said as the first was.
                 val worded = r.product?.takeIf { it.lacks == null && food.amount != r.food?.amount }?.worded(food) ?: food
                 // Words that point at another meal, or may, are not this one's: they would find it for that meal tomorrow.
-                if (r.id != s.id) r else r.copy(words = if (r.failure == MealFailure.NotFound || r.asked != null) "" else r.words, food = worded, failure = null, asked = null, from = if (his) null else r.from, part = r.part?.takeIf { food.name == r.name })
+                if (r.id != s.id) r else r.copy(words = if (r.unnamed) "" else r.words, food = worded, failure = null, asked = null, from = if (his) null else r.from, part = r.part?.takeIf { food.name == r.name })
             }
             else -> return
         }
