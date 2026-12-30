@@ -91,6 +91,14 @@ class MealPictureTests {
     @Test fun mr5() = page("mr5-part") { sandwich(); pick("4 ingredients"); pick("Sourdough bread") }
     @Test fun mr6() = page("mr6-mixed") { meals.hold = CompletableDeferred(); add(PLUS) }
 
+    @Test fun mq1() = page("mq1-share") { sandwich(); pick("4 ingredients") }
+    @Test fun mq2() = page("mq2-half") { sandwich(); pick("4 ingredients"); tap("1/2") }
+    @Test fun mq3() = page("mq3-earlier") {
+        sandwich(); pick("4 ingredients"); tap("1/2"); tap("Done")
+        pick("Eaten"); tap("AM"); rule.onNodeWithContentDescription("11 o'clock").performClick(); tap("OK")
+    }
+    @Test fun mq4() = page("mq4-saved-food") { meals.foods = listOf(FakeMeals.OAT_MILK.copy(name = "Oat Drink")); type("oat d"); pick("Saved food") }
+
     private fun page(name: String, panel: String? = null, steps: () -> Unit) = picture(name, panel) {
         val today = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
         meals.past = FakeMeals.lunches(today)
@@ -306,7 +314,7 @@ class MealPictureTests {
 
     /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude; one the page draws at 12:24. */
     private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
-        val drawn = name.startsWith("mp") || name.startsWith("mr") || name in setOf("shared", "sentences")
+        val drawn = name.startsWith("mp") || name.startsWith("mr") || name.startsWith("mq") || name in setOf("shared", "sentences")
         claude = FakeClaude().takeIf { name in WITH_CLAUDE || drawn }
         if (panel == null || drawn) now.state = now.state.let { s -> (s.nowMs - (if (drawn) at(12, 24) else if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
         rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner, claude = claude) }
@@ -359,7 +367,7 @@ class MealPictureTests {
         const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
         const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
         /** What docs/design/meal.md has Meal ask and say in a sentence, and his own words on it. */
-        val ASKED = Regex("How much of the whole recipe\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|([^.]+\\. )?The amount changes the rest\\.|“?" + Regex.escape(SWAP) + "”?")
+        val ASKED = Regex("How much of the whole recipe\\?|How much of it\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|([^.]+\\. )?The amount changes the rest\\.|“?" + Regex.escape(SWAP) + "”?")
         /** Of several foods nobody can tell which it is of. */
         val CUP = Much(1.0, Much.Counts.Measure, "cup")
         const val SAME = "dinner today was the same as lunch yesterday"

@@ -139,6 +139,63 @@ class SpokenMealTest {
     private val sentence = "same as lunch yesterday without the broccoli, and a cookie"
     private fun PastMeal.butBroccoli() = Said.Eaten("same as lunch yesterday", listOf(this), leftOut = setOf(FoodOf(this, 3)))
 
+    /** The watch would use its carbs as those of now. */
+    @Test
+    fun aMealGivenAnotherTimeOnThePhoneIsAnotherForTheWatch() {
+        at(13, 24)
+        now.state = now.state.copy(nowMs = clockMs)
+        open()
+        speak()
+        tap("Meal")
+        stand()
+        rule.onNode(hasText("Started", substring = true) and hasClickAction()).performClick()
+        tap("Eaten now")
+        rule.onNodeWithContentDescription("12 o'clock").performClick()
+        tap("OK")
+        close()
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertTrue(meals.saved.isEmpty())
+    }
+
+    /** Nobody picked the clock's mealtime it was worked out with. */
+    @Test
+    fun theMealtimeOfASpokenMealFollowsTheTimeHeGives() {
+        at(17, 24)
+        now.state = now.state.copy(nowMs = clockMs)
+        open()
+        speak()
+        tap("Meal")
+        stand()
+        rule.onNode(hasText("Started", substring = true) and hasClickAction()).performClick()
+        rule.onNodeWithText("Dinner").assertExists()
+        tap("Eaten now")
+        rule.onNodeWithContentDescription("1 o'clock").performClick()
+        tap("OK")
+        rule.onNodeWithText("Lunch").assertExists()
+    }
+
+    /** Picked while it was still worked out, it is his. */
+    @Test
+    fun theMealtimeHePickedForASpokenMealStays() {
+        at(17, 24)
+        now.state = now.state.copy(nowMs = clockMs)
+        open()
+        meals.hold = CompletableDeferred()
+        val worked = begin { workOut("m1", FakeMeals.WORDS) }
+        tap("Meal")
+        stand()
+        rule.onNode(hasText("Started", substring = true) and hasClickAction()).performClick()
+        tap("Dinner")
+        tap("Snack")
+        rule.runOnIdle { meals.hold!!.complete(Unit) }
+        rule.waitForIdle()
+        assertTrue(worked.isCompleted)
+        tap("Eaten now")
+        rule.onNodeWithContentDescription("1 o'clock").performClick()
+        tap("OK")
+        rule.onNodeWithText("Snack").assertExists()
+    }
+
     /** Typed on the watch as on the phone: they are his diary's already, once. */
     @Test
     fun aSavedMealsCarbsTypedOnTheWatchAreTheMeals() {
@@ -664,6 +721,22 @@ class SpokenMealTest {
     }
 
     @Test
+    fun aSaveThatFailsWhileMealIsOpenOnAPastDayLeavesThatDaysMealOpen() {
+        open()
+        claude.mealtime = Mealtime.BloodSugar
+        speak("toast")
+        meals.failure = MealFailure.TooSlow
+        assertEquals(SpokenMeals.Save.Not(MealFailure.TooSlow), save())
+        rule.onNode(hasContentDescription("Food") and isSelectable()).performClick()
+        rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width * 0.2f, height / 2f), Offset(width * 0.9f, height / 2f), 200) }
+        tap("Meal")
+        meals.failure = MealFailure.NoLows
+        assertEquals(SpokenMeals.Save.Not(MealFailure.NoLows), save())
+        rule.waitForIdle()
+        assertTrue(has("For yesterday"))
+    }
+
+    @Test
     fun withBothWaitingOneChangedOnThePhoneIsNotSaved() {
         open()
         later(12, 0)
@@ -787,6 +860,28 @@ class SpokenMealTest {
         open()
         val yesterday = today.minusDays(1)
         onFood("m1", { meals.days[yesterday] = bowl(); rule.onNodeWithTag(DAY_BODY).performTouchInput { swipe(Offset(width * 0.2f, height / 2f), Offset(width * 0.9f, height / 2f), 200) }; stand() }) { tap("Delete") }
+        tap("Meal")
+        assertTrue(has("carbs not used"))
+    }
+
+    /** He deletes a wrong one and saves the meal anew, with the time he ate, which is before the deletion. */
+    @Test
+    fun aMealSavedAnewAfterADeletionIsOfferedWhateverTimeHeAte() {
+        at(13, 24)
+        now.state = now.state.copy(nowMs = clockMs)
+        open()
+        onFood("m1") { tap("Delete") }
+        clockMs += 60_000
+        rule.runOnUiThread(link::refresh)
+        speak(id = "m2")
+        tap("Meal")
+        stand()
+        rule.onNode(hasText("Started", substring = true) and hasClickAction()).performClick()
+        tap("Eaten now")
+        rule.onNodeWithContentDescription("12 o'clock").performClick()
+        tap("OK")
+        tap("Save")
+        tap("Done")
         tap("Meal")
         assertTrue(has("carbs not used"))
     }

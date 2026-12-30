@@ -73,6 +73,9 @@ class FoodPictureTests {
         food("fd26-calendar") { rule.onNodeWithText(DayText.date(now.today)).performClick() }
     }
     @Test fun fd6() = food("fd6-meal") { meal() }
+    /** Meal on an earlier day, as docs/design/meal.md draws it (#443). */
+    @Test fun mq5() = food("mq5-past-day") { yesterday(FakeFood.PAST); meal() }
+    @Test fun mq6() = food("mq6-past-meal") { yesterday(FakeFood.PAST); meal(); rule.mainClock.advanceTimeBy(600); rule.onNode(hasText("Turkey Sandwich") and hasClickAction()).performClick() }
     @Test fun mealOver() = food("meal-over", FakeFood.OVER) { meal() }
 
     @Test fun fd4() = food("fd4-food") { open("Lunch"); tap("Apple") }

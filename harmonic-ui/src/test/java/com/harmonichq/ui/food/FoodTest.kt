@@ -135,13 +135,13 @@ class FoodTest {
 
     /** What an earlier day leads with, whether over the goal, over the burn, with no burn or with nothing in it. */
     @Test
-    fun anEarlierDayLeadsWithItsDeficitAndHasNoMealButton() {
+    fun anEarlierDayLeadsWithItsDeficitAndHasMeal() {
         meals.days[today.minusDays(1)] = FakeFood.PAST
         open()
         rule.onAllNodesWithText("Meal").onLast().assertExists()
         yesterday()
         shows(DayText.date(today.minusDays(1)), "1,016", "calorie deficit")
-        rule.onNodeWithText("Meal").assertDoesNotExist()
+        rule.onAllNodesWithText("Meal").onLast().assertExists()
         card("calorie deficit").performClick()
         shows("1,834 eaten", "2,280 goal", "2,850 burned")
         fun now(food: DayFood) = rule.runOnIdle { meals.days[today.minusDays(1)] = food; meals.written++ }
