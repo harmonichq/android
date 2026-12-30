@@ -216,8 +216,8 @@ class SparkyFitnessLinkTest {
         val at = Instant.parse("2026-03-15T02:30:00Z")
         runBlocking {
             link.ate("p1", at.toEpochMilli(), Had.grams(15))
-            repeat(2) { watch(link).logged(LoggedCarbs("w1", at.epochSecond, 11), candy.id, 12) }
-            watch(link).logged(LoggedCarbs("w2", at.epochSecond, 8), "one he removed", 2)
+            repeat(2) { watch(link).logged(LoggedCarbs("w1", at.epochSecond, 11), candy.id, 12, inDiary = false) }
+            watch(link).logged(LoggedCarbs("w2", at.epochSecond, 8), "one he removed", 2, inDiary = false)
         }
         assertEquals(Diary.Waiting(3, MealFailure.Failed), link.waiting)
         // Renamed and corrected since: what waits keeps the name and carbs it was logged with, and the watch has the new ones.
@@ -233,8 +233,22 @@ class SparkyFitnessLinkTest {
         val harmonic = mutableListOf<Int>()
         val renamed = watch(again).candies.single()
         SuggestionsOnWatch(ApplicationProvider.getApplicationContext(), again) { harmonic += it.grams }
-            .let { on -> runBlocking { on.logged(LoggedCarbs("w3", at.epochSecond, renamed.thousandths * 12 / 1000), renamed.id, 12) } }
+            .let { on -> runBlocking { on.logged(LoggedCarbs("w3", at.epochSecond, renamed.thousandths * 12 / 1000), renamed.id, 12, inDiary = false) } }
         assertEquals(6 to ("Skittles minis" to 6.0), harmonic.single() to entries.values.last().let { it.getString("food_name") to carbsOf(it) })
+    }
+
+    /** Its carbs are in the diary as the meal that was saved (#430). */
+    @Test
+    fun aSpokenMealLoggedOnTheWatchHasOneCarbEntryAndNoDiaryEntryBesideTheMeal() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 201
+        val harmonic = mutableListOf<Int>()
+        val on = SuggestionsOnWatch(ApplicationProvider.getApplicationContext(), link) { harmonic += it.grams }
+        runBlocking { on.logged(LoggedCarbs("w1", Instant.parse("2026-03-15T02:30:00Z").epochSecond, 62), null, null, inDiary = true) }
+        assertEquals(listOf(62), harmonic)
+        assertEquals(Diary.Waiting(0), link.waiting)
+        assertTrue(entries.isEmpty())
     }
 
     @Test

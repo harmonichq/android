@@ -27,7 +27,11 @@ import com.harmonichq.android.TandemSourceAccountLink
 import com.harmonichq.ui.pump.Pairing
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.CartridgeFilledHistoryLog
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.app.ActivityCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GoogleApiAvailability
 import com.google.common.base.Strings
@@ -106,6 +110,7 @@ import com.jwoglom.pumpx2.pump.messages.response.currentStatus.TimeSinceResetRes
 import com.jwoglom.pumpx2.pump.messages.response.historyLog.BolusDeliveryHistoryLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -193,6 +198,29 @@ class MainActivity : ComponentActivity() {
         checkPlayServicesAndInitialize()
 
         startCommServiceWithPreconditions()
+        // Harmonic (#430): each time it is on screen, and once SparkyFitness is set up. The other prompts take it off the screen, so this one is after them.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val meals = com.harmonichq.android.SparkyFitnessLink.of(this@MainActivity)
+                snapshotFlow { meals.account is com.harmonichq.ui.meals.MealAccount.Connected }.collect { if (it) listenForWatch() }
+            }
+        }
+    }
+
+    private var microphoneRequestInFlight = false
+    private val requestMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        microphoneRequestInFlight = false
+        com.harmonichq.android.MicrophonePrompt.wasShown(this)
+    }
+
+    /** Harmonic (#430): with the microphone allowed, what he says into the watch can be read with the screens closed. Else Android's prompt, once, after the others. */
+    private fun listenForWatch() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) return com.harmonichq.android.ListeningService.start(this)
+        val others = btPermissionsRequestInFlight || notificationPermissionRequestInFlight || !hasCommServicePermissions() || shouldAskForNotifications()
+        if (others || microphoneRequestInFlight || com.harmonichq.android.MicrophonePrompt.shown(this)) return
+        microphoneRequestInFlight = true
+        requestMicrophone.launch(Manifest.permission.RECORD_AUDIO)
     }
 
     private val writeCharacteristicFailedCallback: (String) -> Unit = { uuid ->
@@ -270,7 +298,7 @@ class MainActivity : ComponentActivity() {
      * Harmonic (#309): Android's own prompt, once, after the Bluetooth ones. ControlX2's setup screens asked
      * for it, and they are gone. Kept in a file of its own that a new phone does not get, so it asks there.
      */
-    private val askedForNotifications by lazy { getSharedPreferences("harmonic-asked", MODE_PRIVATE) }
+    private val askedForNotifications by lazy { getSharedPreferences(com.harmonichq.android.MicrophonePrompt.FILE, MODE_PRIVATE) }
 
     private fun shouldAskForNotifications() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&

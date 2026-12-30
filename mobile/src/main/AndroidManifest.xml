@@ -16,6 +16,9 @@
         android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" android:minSdkVersion="34" />
+    <!-- Harmonic (#430): to read what he says into the watch. The phone's own microphone is never opened. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" android:minSdkVersion="34" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -32,6 +35,10 @@
         <package android:name="com.eveningoutpost.dexdrip" />
         <!-- The Dexcom G7 app, for Pair sensor's "Stop the Dexcom app" step. -->
         <package android:name="com.dexcom.g7" />
+        <!-- Android's speech recognizers (#430). -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
     </queries>
 
     <application
@@ -89,6 +96,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice">
         </service>
+
+        <!-- Harmonic (#430): lets it read what he says into the watch with the screens closed. Apart from the pump's service, which it must never stop. -->
+        <service
+            android:name="com.harmonichq.android.ListeningService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- Harmonic (#53): a suggested bolus's Deliver and Dismiss, from its notification. -->
         <receiver

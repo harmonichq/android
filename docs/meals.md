@@ -1,4 +1,4 @@
-# Meals and candy in SparkyFitness (#410, #416, #419, #427, #434)
+# Meals and candy in SparkyFitness (#410, #416, #419, #427, #430, #434)
 
 Meal, on Home and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, a share of a recipe of his, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md), [ADR 419](adr/adr-419-meal.md) and [ADR 434](adr/adr-434-one-row-a-food.md).
 
@@ -82,6 +82,18 @@ Food, and the line at the top of Meal, show one day of his diary. The screens ar
 - The figures are kept in memory only. Disconnecting forgets them.
 
 It is read from the source at v1.14.1 and tested against a fake server. **It was not tried on the real server.**
+
+## Spoken into the watch (#430)
+
+He says what he is about to eat into the watch, and Meal works it out as a sentence he typed. The screens are in [design/watch-meal.md](design/watch-meal.md), and the decisions in [ADR 430](adr/adr-430-spoken-meal.md).
+
+1. **The sound** comes in pieces while he talks (`sound`, Ogg Opus, 16 kHz, one channel). `WatchSound` in `harmonic-watch` decodes each as it comes. It is held in memory only: no file has it, no log says what was in it, and it is let go once it is read, when he drops it or starts another, or when its end has not come after two and a half minutes. With a piece missing nothing was heard.
+2. **Who reads it:** a speech recognizer on the phone, handed the recording in place of the microphone (`AndroidRecognizer`). The one that works on the phone itself is first. If that gives nothing, Android's default one reads it again from the beginning, and that one may send the sound to its maker. Words from one that did not read the whole recording do not count. Harmonic never opens the phone's microphone.
+3. **The meal** is worked out as after Add (`SpokenMeals`), in a meal of its own. It stands in Meal as Not finished, in place of any there. The foods go to the watch in Meal's order with Meal's line under each. Claude and SparkyFitness get his words as if he had typed them, and never the sound.
+4. **Bolus or Log carbs on the watch** saves it first, if its foods, name and mealtime are still as they were sent. A try again asks SparkyFitness first whether it has it. A meal he has open on the phone becomes Not finished. The mealtime is the one his words named, or else the clock's when it was worked out.
+5. **Its carbs are used once.** Deliver and Log carbs on the watch, and Deliver, Log and Try again on the phone, take them from the same place. Whoever is second gets nothing: the watch says so, and the phone's panel closes. A bolus not sent or carbs not logged gives them back. Logged on the watch, they are one entry in the carb log. The diary has them as the meal.
+
+**What it needs:** Android 13, SparkyFitness set up, the microphone allowed, and Harmonic opened once since it last started. Android's prompt for the microphone comes once, when Harmonic is opened with SparkyFitness set up, and once more after he tapped the watch's microphone while the phone's was off (`askMic`). `ListeningService` then keeps the leave to listen while the screens are closed, under the pump service's notification. If Android refuses it, only this stops working.
 
 ## Candy and what he logs (#427)
 

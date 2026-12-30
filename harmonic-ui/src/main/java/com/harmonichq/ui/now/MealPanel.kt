@@ -131,7 +131,7 @@ internal val MealEntry.title: String? get() = if (isSaved) "Saved" else when (va
 }
 
 /** Its name, or the words that wait for one, to stand alone. */
-private val MealEntry.Row.title get() = name.replaceFirstChar(Char::uppercase)
+internal val MealEntry.Row.title get() = name.replaceFirstChar(Char::uppercase)
 
 /** The meal and the lists reach up to the screen's title; the others are as tall as what they ask. */
 internal val MealEntry.isTall get() = !isSaved && (stage == MealEntry.Stage.Table || stage == MealEntry.Stage.Cooked)
@@ -491,13 +491,12 @@ private fun Modifier.fadesDown(more: () -> Boolean) = graphicsLayer(compositingS
 @Composable
 private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
     val food = row.food
-    val amount = if (row.parts.size > 1) "${row.parts.size} ingredients" else food?.portion.orEmpty()
     Row(Modifier.fillMaxWidth().clickable(enabled = fixable, onClickLabel = "Change", role = Role.Button, onClick = onFix).heightIn(min = 61.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 12.dp)) {
             Text(row.title, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (food != null) Text(buildAnnotatedString {
-                append(listOfNotNull(amount.ifBlank { null }, row.source(food)?.takeIf { !food.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase))
-                if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(if (amount.isBlank()) "Unsure" else ", unsure") }
+                append(row.under.removeSuffix(row.unsureWord))
+                if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(row.unsureWord) }
             }, style = Small)
             else if (row.waiting) Text(LOOKING_UP, style = Small)
             else Text(if (row.estimable) "Not found. Tap to fix" else row.failure?.words.orEmpty(), style = Small.copy(color = HarmonicColors.Amber))
@@ -509,6 +508,15 @@ private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
     }
     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
 }
+
+/** The line under its name, here and on the watch (#430): its amount and where its figures are from, or why it has none. */
+internal val MealEntry.Row.under: String get() = food?.let { f ->
+    listOfNotNull(amount.ifBlank { null }, source(f)?.takeIf { !f.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase) + unsureWord
+} ?: failure?.words.orEmpty()
+
+private val MealEntry.Row.amount get() = if (parts.size > 1) "${parts.size} ingredients" else food?.portion.orEmpty()
+
+private val MealEntry.Row.unsureWord get() = if (food?.unsure != true) "" else if (amount.isBlank()) "Unsure" else ", unsure"
 
 /** Where the figures of [food] are from, after its amount. */
 private fun MealEntry.Row.source(food: Ingredient) = when (from) {

@@ -58,6 +58,9 @@ data class PastBolus(val time: Long, val milliunits: Long)
  * What Harmonic suggests (#316) is [advice]'s: the state shows it, and `deliver`, `logNeeded` and
  * `dismiss` act on it only while it stands. A watch app that predates it ignores those fields, and a
  * phone that predates it sends no `features`, so the watch does not ask.
+ *
+ * A meal he speaks into the watch (#430) comes as `sound`, which [sound] turns into words and [meals] into a meal. The watch has it saved
+ * before a `bolus` or `carbs` names it, and that is acted on only if the meal's carbs can still be taken. A phone that cannot do it sends no `speak`.
  */
 class WatchLink(
     private val send: (Map<String, Any>) -> Unit,
@@ -68,6 +71,8 @@ class WatchLink(
     private val preBoluses: PreBoluses? = null,
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val advice: WatchAdvice? = null,
+    private val meals: WatchMeals? = null,
+    private val sound: WatchSound? = null,
 ) {
     /** One message from the watch. A malformed one, or one of a `v` or `type` this phone does not know, is ignored. */
     suspend fun handle(message: Any?) {
@@ -85,26 +90,9 @@ class WatchLink(
                 if (posts != null) opened() else sendState()
             }
             "quote" -> quote(id, sentAt, int(m["carbs"]) ?: return, m["kind"] == PRE_BOLUS)
-            "bolus" -> {
-                val units = int(m["units"]) ?: return
-                val carbs = int(m["carbs"]) ?: return
-                when (m["kind"]) {
-                    PRE_BOLUS -> preBoluses?.sending(id, PreBoluses.Sending.Start(units, int(m["target"]) ?: return, int(m["belowTarget"]) ?: return))
-                    FINISH -> preBoluses?.sending(id, PreBoluses.Sending.Finish(units, m["preBolusId"] as? String ?: return, carbs, int(m["preBolus"]) ?: return))
-                }
-                val kind = when (m["kind"]) {
-                    PRE_BOLUS -> WatchBolusKind.PRE_BOLUS
-                    FINISH -> WatchBolusKind.FINISH
-                    else -> WatchBolusKind.BOLUS
-                }
-                // None after a restart, or for a bolus of other carbs than were last asked about, or sent before they were.
-                val from = quoted?.takeIf { it.kind == kind && it.quote.carbs == carbs && it.askedAt <= sentAt }
-                val finishes = (m["preBolusId"] as? String)?.takeIf { kind == WatchBolusKind.FINISH }
-                fun outdated() = finishes != null && outdated(finishes, from)
-                act(id, Outcome.NOT_SENT, answers = id, gone = { it.outcome == Outcome.NOT_SENT && outdated() }) { r ->
-                    val again = r.answered(id) != null
-                    r.bolus(id, sentAt, units, carbs, stands = { !outdated() }).also { if (!again && from != null) advice?.sent(from.sentAs(units, it)) }
-                }
+            "bolus" -> when (val meal = m["meal"] as? String) {
+                null -> bolus(m, id, sentAt)
+                else -> delivering.withLock { using(meal, id, Outcome.NOT_SENT) { bolus(m, id, sentAt) } }
             }
             "endPreBolus" -> {
                 preBoluses?.end(m["preBolusId"] as? String ?: return)
@@ -124,7 +112,16 @@ class WatchLink(
             }
             "carbs" -> {
                 val grams = int(m["grams"]) ?: return
-                logging.withLock { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, m["candy"] as? String, int(m["count"])) } }
+                val meal = m["meal"] as? String
+                logging.withLock {
+                    when (meal) {
+                        null -> act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, m["candy"] as? String, int(m["count"])) }
+                        // The answer to the first was lost: Try again is a new request.
+                        logged -> answer(Answer(id, Outcome.LOGGED))
+                        else -> using(meal, id, Outcome.NOT_LOGGED) { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, inDiary = true) } }
+                            ?.let { if (it.outcome == Outcome.LOGGED) logged = meal }
+                    }
+                }
             }
             "deliver" -> {
                 val suggestion = m["suggestionId"] as? String ?: return
@@ -143,6 +140,86 @@ class WatchLink(
                 sendState()
             }
             "posted" -> advice?.posted(m["run"] as? String ?: return)
+            in SOUND -> spoken(m, m["meal"] as? String ?: return)
+            "askMic" -> meals?.askForMicrophone()
+            "mealSave" -> {
+                val meal = m["meal"] as? String ?: return
+                if (meals == null || clockMs() / 1000 - sentAt > SAVE_LATE_AFTER_S) return
+                // It comes before every tap. For a meal the watch logged, Log carbs is then told so again.
+                val saved = if (logging.withLock { meal == logged }) WatchSaved(WatchSaved.Outcome.SAVED) else meals.save(meal)
+                Timber.i("WatchLink: $id ${saved.outcome.wire}")
+                send(linkedMapOf<String, Any>("v" to VERSION, "type" to "mealSaved", "id" to id, "meal" to meal, "outcome" to saved.outcome.wire).apply { saved.why?.let { put("why", it) } })
+            }
+        }
+    }
+
+    /** What was last sent of the meal he spoke last: both go again when the watch says again that he is done. */
+    private class Spoken(val meal: String) {
+        @Volatile var sent = emptyList<Map<String, Any>>()
+    }
+    @Volatile private var spoken: Spoken? = null
+    /** The meal whose carbs the watch logged last. */
+    private var logged: String? = null
+
+    /** A piece of what he says as the meal [id], its end, or that he dropped it. */
+    private suspend fun spoken(m: Map<*, *>, id: String) {
+        if (meals == null || sound == null) return
+        when (m["type"]) {
+            "sound" -> sound.piece(id, int(m["n"]) ?: return, (m["sound"] as? List<*> ?: return).map { (it as? Number)?.toByte() ?: return }.toByteArray())
+            "soundDrop" -> sound.drop(id)
+            "soundEnd" -> {
+                spoken?.takeIf { it.meal == id }?.let { return it.sent.forEach(send) }
+                val said = Spoken(id).also { spoken = it }
+                fun answer(type: String, vararg fields: Pair<String, Any>) = (linkedMapOf<String, Any>("v" to VERSION, "type" to type, "meal" to id) + fields).let { said.sent += it; send(it) }
+                val words = sound.end(id, int(m["pieces"]) ?: return)
+                answer("words", "words" to words)
+                if (words.isEmpty()) return
+                val meal = meals.workOut(id, words)
+                val foods = meal.foods.map { f ->
+                    linkedMapOf<String, Any>("name" to f.name, "under" to f.under).apply {
+                        if (f.unsure) put("unsure", true)
+                        f.carbs?.let { put("carbs", it) }
+                    }
+                }
+                answer("meal", *listOfNotNull("foods" to foods, "leftOut" to meal.leftOut, meal.total?.let { "total" to it }).toTypedArray())
+            }
+        }
+    }
+
+    /**
+     * [request] uses the carbs of [meal], a saved one: it runs only if they can be taken, and they are given back when it ends in [refusal]. Otherwise it
+     * answers [refusal] with `gone`. A request [id] that was answered is answered the same again, and takes nothing.
+     */
+    private suspend fun using(meal: String, id: String, refusal: Outcome, request: suspend () -> Answer?): Answer? {
+        if (requests()?.answered(id) != null) return request()
+        if (id in refused || meals?.take(meal) != true) {
+            refused[id] = true
+            answer(Answer(id, refusal), gone = true)
+            return null
+        }
+        return request().also { if (it == null || it.outcome == refusal) meals.giveBack(meal) }
+    }
+
+    /** A bolus from the watch's panel, a pre-bolus or a Finish; null for a malformed one. */
+    private suspend fun bolus(m: Map<*, *>, id: String, sentAt: Long): Answer? {
+        val units = int(m["units"]) ?: return null
+        val carbs = int(m["carbs"]) ?: return null
+        when (m["kind"]) {
+            PRE_BOLUS -> preBoluses?.sending(id, PreBoluses.Sending.Start(units, int(m["target"]) ?: return null, int(m["belowTarget"]) ?: return null))
+            FINISH -> preBoluses?.sending(id, PreBoluses.Sending.Finish(units, m["preBolusId"] as? String ?: return null, carbs, int(m["preBolus"]) ?: return null))
+        }
+        val kind = when (m["kind"]) {
+            PRE_BOLUS -> WatchBolusKind.PRE_BOLUS
+            FINISH -> WatchBolusKind.FINISH
+            else -> WatchBolusKind.BOLUS
+        }
+        // None after a restart, or for a bolus of other carbs than were last asked about, or sent before they were.
+        val from = quoted?.takeIf { it.kind == kind && it.quote.carbs == carbs && it.askedAt <= sentAt }
+        val finishes = (m["preBolusId"] as? String)?.takeIf { kind == WatchBolusKind.FINISH }
+        fun outdated() = finishes != null && outdated(finishes, from)
+        return act(id, Outcome.NOT_SENT, answers = id, gone = { it.outcome == Outcome.NOT_SENT && outdated() }) { r ->
+            val again = r.answered(id) != null
+            r.bolus(id, sentAt, units, carbs, stands = { !outdated() }).also { if (!again && from != null) advice?.sent(from.sentAs(units, it)) }
         }
     }
 
@@ -186,9 +263,9 @@ class WatchLink(
     }
 
     /** Carbs logged once, then handed on for the carb log. */
-    private suspend fun logCarbs(requests: BolusRequests, id: String, sentAt: Long, grams: Int, candy: String? = null, count: Int? = null): Answer {
+    private suspend fun logCarbs(requests: BolusRequests, id: String, sentAt: Long, grams: Int, candy: String? = null, count: Int? = null, inDiary: Boolean = false): Answer {
         requests.answered(id)?.let { return it }
-        return requests.logCarbs(id, sentAt, grams).also { if (it.outcome == Outcome.LOGGED) advice?.logged(LoggedCarbs(id, sentAt, grams), candy, count) }
+        return requests.logCarbs(id, sentAt, grams).also { if (it.outcome == Outcome.LOGGED) advice?.logged(LoggedCarbs(id, sentAt, grams), candy, count, inDiary) }
     }
 
     /** True while a Harmonic bolus is in progress, so the state is worth sending often. */
@@ -223,7 +300,7 @@ class WatchLink(
     }
 
     private fun known(): List<Any?> = listOf(pump.connected, pump.onBoardMilliunits, pump.lastBolus, requests()?.current(), preBoluses?.waiting()) +
-        listOf(asked(), advice?.forecast, advice?.carbsOnBoard)
+        listOf(asked(), advice?.forecast, advice?.carbsOnBoard, meals?.speak)
     @Volatile private var sentKnown: List<Any?>? = null
 
     /**
@@ -276,6 +353,7 @@ class WatchLink(
         preBoluses?.waiting()?.let { p ->
             state["preBolus"] = linkedMapOf<String, Any>("id" to p.id, "sentAt" to (p.sentMs / 1000).toInt(), "units" to p.hundredths)
         }
+        meals?.speak?.let { state["speak"] = it.wire }
         if (advice != null) {
             state["features"] = FEATURES
             open?.let { state["open"] = it }
@@ -360,11 +438,12 @@ class WatchLink(
     }
 
     /** Runs one request through the bolus layer, [cannot] when its log cannot be read, answers it, [gone] or not, then sends the state. */
-    private suspend fun act(id: String, cannot: Outcome, answers: String? = null, gone: (Answer) -> Boolean = { false }, request: suspend (BolusRequests) -> Answer) {
+    private suspend fun act(id: String, cannot: Outcome, answers: String? = null, gone: (Answer) -> Boolean = { false }, request: suspend (BolusRequests) -> Answer): Answer {
         val requests = requests()
         val answer = requests?.let { request(it) } ?: Answer(id, cannot)
         answers?.let { preBoluses?.answered(it, answer) }
         answer(answer.copy(id = id), gone = gone(answer))
+        return answer
     }
 
     /** Sends [answer], [gone] when what it was about no longer stands, then the state. */
@@ -407,6 +486,10 @@ class WatchLink(
         const val APP_ID = "0e4c31d8-1388-4543-941f-87c46f1ca7c0"
         /** The watch's activity data field's id, in `field/manifest.xml` in harmonichq/garmin. It reads the same state. */
         const val FIELD_APP_ID = "3f38b6e1-0874-40e0-8c6f-10d774f515a0"
+        /** The messages of a recording, which are taken in the order they came. */
+        internal val SOUND = setOf("sound", "soundEnd", "soundDrop")
+        /** As the bolus layer has it for a bolus. */
+        private const val SAVE_LATE_AFTER_S = 60
         const val DAY_MS = 24 * 60 * 60_000L
         /** A reading counts as no reading after 30 minutes (system spec, rule 7). */
         const val NO_READING_AFTER_MS = 30 * 60_000L

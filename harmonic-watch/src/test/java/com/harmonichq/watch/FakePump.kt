@@ -59,6 +59,8 @@ class FakePump : PumpLink, WatchPump {
     var holdCancelReply = false
     @Volatile private var heldReply: Message? = null
     val cancelReplyHeld get() = heldReply != null
+    /** False: it takes a bolus and its answer is lost. */
+    var answersBolus = true
     private var nextBolusId = 200
 
     /** Runs as the phone asks what bolus is running, before the answer. */
@@ -87,7 +89,7 @@ class FakePump : PumpLink, WatchPump {
             is InitiateBolusRequest -> {
                 boluses += message
                 running = Bolus(message.bolusID, message.totalVolume, 0)
-                InitiateBolusResponse(0, message.bolusID, 0)
+                InitiateBolusResponse(0, message.bolusID, 0).takeIf { answersBolus }
             }
             is CancelBolusRequest -> {
                 val r = running

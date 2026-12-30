@@ -62,10 +62,11 @@ internal class SuggestionsOnWatch(private val app: Context, private val meals: S
         }.onFailure { Timber.e(it, "Harmonic: the watch's bolus was not recorded") }
     }
 
-    /** As the phone's Log carbs: they go in the carb log and his food diary, and answer a Carbs needed that is up. A candy he has removed since goes there as its grams. */
-    override suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?) {
+    /** As the phone's Log carbs: they go in the carb log and his food diary, and answer a Carbs needed that is up. A candy he has removed since goes there as its grams, and a saved meal is there already. */
+    override suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?, inDiary: Boolean) {
         HarmonicSuggestions.carbsAnswered(app, Instant.ofEpochSecond(carbs.time), carbs.grams, stored = false)
         carbLog(carbs)
+        if (inDiary) return
         val had = meals.candies.find { it.id == candy }?.let { c -> count?.let { Had(c, it.toDouble()) } }
         meals.ate(carbs.id, carbs.time * 1000, had ?: Had.grams(carbs.grams))
     }
