@@ -35,7 +35,7 @@ data class SettingsStatus(
  * amber refusal, and opens [onDexcomShare]. Watch's row, shown when [SettingsStatus.watch]
  * is not null, opens [onWatch];
  * Tandem Source's, shown when [tandemSource] is not null, opens the Tandem Source page; SparkyFitness', shown when
- * [sparkyFitness] is not null, opens its page (#410); Claude's, shown when [claude] is not null, opens its own (#419); Suggestions',
+ * [sparkyFitness] is not null, opens its page (#410); Candy's, shown when [candy] is not null, reads the default and opens his candies (#427); Claude's, shown when [claude] is not null, opens its own (#419); Suggestions',
  * shown when [suggestions] is not null, reads which are on and opens its page; under it,
  * Pre-bolus target, shown when [preBolusTarget] is not null, is typed on its row ([PreBolusTargetRow]).
  */
@@ -50,6 +50,8 @@ fun SettingsPage(
     onTandemSource: () -> Unit = {},
     sparkyFitness: ServiceState? = null,
     onSparkyFitness: () -> Unit = {},
+    candy: ServiceState? = null,
+    onCandy: () -> Unit = {},
     claude: ServiceState? = null,
     onClaude: () -> Unit = {},
     suggestions: SuggestionSettings? = null,
@@ -66,6 +68,7 @@ fun SettingsPage(
                 status.watch?.let { Triple("Watch", it, onWatch) },
                 tandemSource?.let { Triple("Tandem Source", it, onTandemSource) },
                 sparkyFitness?.let { Triple("SparkyFitness", it, onSparkyFitness) },
+                candy?.let { Triple("Candy", it, onCandy) },
                 claude?.let { Triple("Claude", it, onClaude) },
                 suggestions?.let { Triple("Suggestions", ServiceState.Working(it.words), onSuggestions) },
             )

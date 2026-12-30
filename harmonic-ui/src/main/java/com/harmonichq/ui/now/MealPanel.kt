@@ -99,12 +99,17 @@ private const val MEAL = "Meal"
 /** The line under Carbs that opens Meal; none until SparkyFitness is set up. */
 @Composable
 internal fun MealLine(panels: NowPanels) {
-    if (!panels.meal.offered) return
+    if (panels.meal.offered) PanelLine(MEAL, panels::openMeal)
+}
+
+/** A line of a panel that opens another. */
+@Composable
+internal fun PanelLine(words: String, onClick: () -> Unit) {
     Row(
-        Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp).clickable(role = Role.Button, onClick = panels::openMeal),
+        Modifier.padding(top = 4.dp).fillMaxWidth().height(48.dp).clickable(role = Role.Button, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(MEAL, style = HarmonicType.Body, modifier = Modifier.weight(1f))
+        Text(words, style = HarmonicType.Body, modifier = Modifier.weight(1f))
         Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(20.dp))
     }
 }
@@ -147,11 +152,11 @@ internal fun RowScope.MealHeading(panels: NowPanels) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.fillMaxHeight().clickable(enabled = !stands, onClickLabel = "Change", role = Role.DropdownList) { open = true }, verticalAlignment = Alignment.CenterVertically) {
-            Text(entry.mealtime.name, style = HarmonicType.Secondary)
+            Text(entry.mealtime.words, style = HarmonicType.Secondary)
             if (!stands) Icon(HarmonicIcons.Down, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.padding(start = 4.dp).size(16.dp))
         }
         DropdownMenu(open && !stands, onDismissRequest = { open = false }, containerColor = HarmonicColors.Rail) {
-            Mealtime.entries.forEach { DropdownMenuItem({ Text(it.name, style = HarmonicType.Body) }, onClick = { entry.pick(it); open = false }) }
+            Mealtime.entries.forEach { DropdownMenuItem({ Text(it.words, style = HarmonicType.Body) }, onClick = { entry.pick(it); open = false }) }
         }
     }
 }
@@ -222,13 +227,13 @@ private fun ColumnScope.Opening(panels: NowPanels, kind: ButtonKind, settled: Se
                 Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(16.dp))
             }
         }
-        part("${entry.mealtime.name} again", entry.again)
+        part(if (entry.mealtime == Mealtime.BloodSugar) "Had before" else "${entry.mealtime.words} again", entry.again)
     }
 }
 
 /** What stands over a part of the lists, and over what a panel asks. */
 @Composable
-private fun Heading(text: String) = Text(text, style = Under.copy(fontWeight = FontWeight.Medium), modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
+internal fun Heading(text: String) = Text(text, style = Under.copy(fontWeight = FontWeight.Medium), modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
 
 /** The box he types in. Out of it, it says what it is for and has the scanner; in it, it is larger, with Enter numbers and Add. */
 @Composable
@@ -413,7 +418,7 @@ private fun Choices(modifier: Modifier, choices: @Composable () -> Unit) = Layou
 }
 
 @Composable
-private fun Choice(text: String, on: Boolean, kind: ButtonKind, modifier: Modifier) {
+internal fun Choice(text: String, on: Boolean, kind: ButtonKind, modifier: Modifier) {
     val shape = RoundedCornerShape(14.dp)
     Box(Modifier.height(48.dp).clip(shape).background(if (on) kind.container else HarmonicColors.Rail).then(modifier).fillMaxHeight(), contentAlignment = Alignment.Center) {
         Text(text, style = HarmonicType.Button.copy(fontSize = 16.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = if (on) kind.content else HarmonicColors.Ink), maxLines = 1, softWrap = false)
@@ -445,7 +450,7 @@ private fun Other(typed: String, onType: (String) -> Unit, read: String?, kind: 
 
 /** Something he can add, or a meal he can go back to: its name, and what to know it by. No carbs: he picks by what it is. */
 @Composable
-private fun OfferedRow(name: String, under: String, onClear: (() -> Unit)? = null, onTap: () -> Unit) {
+internal fun OfferedRow(name: String, under: String, onClear: (() -> Unit)? = null, onTap: () -> Unit) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTap).heightIn(min = 61.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
             Text(name, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -543,7 +548,7 @@ private fun Saved(panels: NowPanels, saved: MealEntry.Saved, kind: ButtonKind, s
     val offers = entry.offers(saved)
     val mayUse = offers || entry.mayOffer(saved)
     Column(settled.watches) {
-        Text("${saved.meal.name} · ${saved.mealtime.name}", style = Under)
+        Text("${saved.meal.name} · ${saved.mealtime.words}", style = Under)
         if (mayUse) Row(Modifier.padding(top = 14.dp)) {
             Text("${saved.grams}", style = Large, modifier = Modifier.alignByBaseline())
             Text("g carbs", style = HarmonicType.Body, modifier = Modifier.padding(start = 6.dp).alignByBaseline())
@@ -697,7 +702,7 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
 
 /** The food's name, on a line like the figures' but with room for words. */
 @Composable
-private fun NameRow(name: String, onName: (String) -> Unit, accent: Color, modifier: Modifier) {
+internal fun NameRow(name: String, onName: (String) -> Unit, accent: Color, modifier: Modifier) {
     var focused by remember { mutableStateOf(false) }
     Row(Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Name", style = HarmonicType.Body, modifier = Modifier.weight(1f))
@@ -709,7 +714,7 @@ private fun NameRow(name: String, onName: (String) -> Unit, accent: Color, modif
 
 /** Why there is nothing, and Try again. */
 @Composable
-private fun Failed(words: String, onAgain: () -> Unit) {
+internal fun Failed(words: String, onAgain: () -> Unit) {
     Row(Modifier.padding(top = 4.dp).fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(words, style = Warning, modifier = Modifier.weight(1f))
         Box(Modifier.height(48.dp).clickable(role = Role.Button, onClick = onAgain).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {

@@ -1,6 +1,11 @@
 package com.harmonichq.android
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.core.app.ApplicationProvider
+import com.harmonichq.bolus.LoggedCarbs
+import com.harmonichq.meals.Candy
+import com.harmonichq.meals.Diary
+import com.harmonichq.meals.Had
 import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
@@ -10,6 +15,7 @@ import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.ui.meals.MealAccount
+import com.harmonichq.watch.WatchCandy
 import fi.iki.elonen.NanoHTTPD
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +44,9 @@ class SparkyFitnessLinkTest {
     @get:Rule
     val dir = TemporaryFolder()
 
+    @get:Rule
+    val files = TemporaryFolder()
+
     private val sealing = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
     private val login by lazy { SparkyFitnessLogin(dir.root) { sealing } }
     private var status = 400
@@ -45,6 +54,8 @@ class SparkyFitnessLinkTest {
     private val keys = mutableListOf<String?>()
     private var body = ""
     private var path = ""
+    /** What the diary keeps, by the ids it was sent, with [status] 201. */
+    private val entries = mutableMapOf<String, JSONObject>()
 
     private val server = object : NanoHTTPD("127.0.0.1", 0) {
         override fun serve(session: IHTTPSession): Response {
@@ -52,6 +63,15 @@ class SparkyFitnessLinkTest {
             session.parseBody(files)
             body = files["postData"].orEmpty()
             path = session.uri
+            if (status == 201) JSONObject(body.ifEmpty { "{}" }).let { sent ->
+                val said = when (path) {
+                    "/api/meal-types" -> """[{"id":"m9","name":"Blood sugar"}]"""
+                    "/api/foods" -> """{"id":"f1","default_variant":{"id":"v1"}}"""
+                    "/api/food-entries" -> "{}".also { entries[sent.getString("client_id")] = sent }
+                    else -> null
+                }
+                if (said != null) return newFixedLengthResponse(said)
+            }
             keys += session.headers["x-api-key"]
             val code = object : Response.IStatus { override fun getDescription() = "$status made-up"; override fun getRequestStatus() = status }
             return newFixedLengthResponse(code, "application/json", answer)
@@ -61,7 +81,7 @@ class SparkyFitnessLinkTest {
     @Before fun start() = server.start()
     @After fun stop() = server.stop()
 
-    private fun link() = SparkyFitnessLink(login, { SparkyFitness("http://127.0.0.1:${server.listeningPort}", it.key) }, CoroutineScope(Dispatchers.Unconfined), { it() }, { ZoneId.of("America/Phoenix") })
+    private fun link() = SparkyFitnessLink(login, { SparkyFitness("http://127.0.0.1:${server.listeningPort}", it.key) }, CoroutineScope(Dispatchers.Unconfined), { it() }, files.root, { ZoneId.of("America/Phoenix") })
 
     @Test
     fun anAddressAndKeyTheServerTakesAreKept() {
@@ -148,5 +168,57 @@ class SparkyFitnessLinkTest {
         answer = "{}"
         runBlocking { link.save(Meal("Oats", listOf(Ingredient("Oats", "1 bowl", 40.0, Macros(150, 27, 5, 3)))), Instant.parse("2026-03-15T02:30:00Z").toEpochMilli(), Mealtime.Snack) }
         assertEquals("2026-03-14 19:30:00 snacks", JSONObject(body).run { "${getString("entry_date")} ${getString("entry_time")} ${getString("meal_type")}" })
+    }
+
+    private val carbsOf = { entry: JSONObject -> entry.getDouble("carbs") * entry.getDouble("quantity") / entry.getDouble("serving_size") }
+    private val watch = { link: SparkyFitnessLink -> SuggestionsOnWatch(ApplicationProvider.getApplicationContext(), link) {} }
+
+    @Test
+    fun whatHeLogsIsInHisDiaryOnceTheServerIsBackThoughTheAppStartsAgain() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        val candy = Candy("Skittles", 0.9, 3.75)
+        link.keep(candy)
+        status = 502
+        val at = Instant.parse("2026-03-15T02:30:00Z")
+        runBlocking {
+            link.ate("p1", at.toEpochMilli(), Had.grams(15))
+            repeat(2) { watch(link).logged(LoggedCarbs("w1", at.epochSecond, 11), candy.id, 12) }
+            watch(link).logged(LoggedCarbs("w2", at.epochSecond, 8), "one he removed", 2)
+        }
+        assertEquals(Diary.Waiting(3, MealFailure.CantReach), link.waiting)
+        // Renamed and corrected since: what waits keeps the name and carbs it was logged with, and the watch has the new ones.
+        link.keep(candy.copy(name = "Skittles minis", carbs = 0.5))
+        assertEquals(listOf(WatchCandy(candy.id, "Skittles minis", 500)), watch(link).candies)
+
+        status = 201
+        val again = link()
+        assertEquals(Diary.Waiting(0), again.waiting)
+        assertEquals(listOf("Carbs" to 15.0, "Skittles" to 10.8, "Carbs" to 8.0), entries.values.map { it.getString("food_name") to Math.round(carbsOf(it) * 10) / 10.0 })
+        assertEquals(setOf("2026-03-14 19:30:00 m9"), entries.values.map { "${it.getString("entry_date")} ${it.getString("entry_time")} ${it.getString("meal_type_id")}" }.toSet())
+        assertEquals("Skittles minis", again.candies.single().name)
+    }
+
+    @Test
+    fun withNoCategoryForLowsWhatHeLoggedWaitsAndThePageCanSaySo() {
+        val link = link()
+        link.connect("food.example.invalid", "made-up-key")
+        status = 200
+        answer = """[{"id":"m1","name":"lunch"}]"""
+        runBlocking { link.ate("p1", 0, Had.grams(15)) }
+        link.lookForLows()
+        assertEquals(false to Diary.Waiting(1, MealFailure.NoLows), link.hasLows to link.waiting)
+        status = 201
+        link.lookForLows()
+        assertEquals(true to Diary.Waiting(0), link.hasLows to link.waiting)
+    }
+
+    @Test
+    fun withoutSparkyFitnessThereAreNoCandiesAndNothingWaits() {
+        val link = link()
+        link.keep(Candy("Skittles", 0.9, 3.75))
+        runBlocking { link.ate("p1", 0, Had.grams(15)) }
+        assertEquals(emptyList<Candy>() to 0, link.candies to link.waiting.count)
+        assertTrue(watch(link).candies.isEmpty())
     }
 }

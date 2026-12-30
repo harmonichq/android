@@ -1,5 +1,6 @@
 package com.harmonichq.ui.now
 
+import com.harmonichq.meals.Had
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.CurrentBolus
@@ -35,8 +36,8 @@ interface NowLink : BolusQuotes {
     suspend fun check(bolusId: String): Answer
     suspend fun cancel(bolusId: String): Answer
 
-    /** Logs carbs eaten now. A Carbs needed that is up is answered by them: it goes until a reading asks for none, or he takes them out or lowers them on Day. */
-    suspend fun logCarbs(grams: Int): Answer
+    /** Logs carbs eaten now. A Carbs needed that is up is answered by them: it goes until a reading asks for none, or he takes them out or lowers them on Day. [had] is what his food diary gets for them (#427): null when it has them already. */
+    suspend fun logCarbs(grams: Int, had: Had? = Had.grams(grams)): Answer
 
     /**
      * Whether a bolus or carbs were recorded since [sinceMs], one given on the pump itself included, but no automatic bolus (#419). Null when that is
@@ -96,7 +97,7 @@ interface NowLink : BolusQuotes {
         override suspend fun bolus(hundredths: Int, carbs: Int, compared: Compared) = error("no pump")
         override suspend fun check(bolusId: String) = error("no pump")
         override suspend fun cancel(bolusId: String) = error("no pump")
-        override suspend fun logCarbs(grams: Int) = error("no pump")
+        override suspend fun logCarbs(grams: Int, had: Had?) = error("no pump")
         override suspend fun recordedSince(sinceMs: Long): Boolean? = null
         override suspend fun askHarmonic(carbs: Int, target: Int, finishing: PreBolus?) = HarmonicAnswer("none", error = "No pump")
         override suspend fun deliver(suggestion: Suggestion, alsoDismissed: Boolean): Answer? = null

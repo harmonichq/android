@@ -1,4 +1,4 @@
-# Meals from SparkyFitness (#410, #416, #419)
+# Meals and candy in SparkyFitness (#410, #416, #419, #427)
 
 Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, a share of a recipe of his, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
 
@@ -53,12 +53,38 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 - When a day's names cannot be read, the days after it are not asked for. The meals read by then are offered, with why the others are not.
 - An API key may make 100 calls a minute, SparkyFitness's own limit.
 - Carbs are total carbs: fiber is not taken off.
-- The mealtime is his pick, else the one his words named to Claude, else the phone's clock's: 4 to 11 breakfast, 11 to 16 lunch, 16 to 22 dinner, else snack.
+- The mealtime is his pick, else the one his words named to Claude, else Blood sugar when Meal was opened from Log carbs (#427), else the phone's clock's: 4 to 11 breakfast, 11 to 16 lunch, 16 to 22 dinner, else snack.
 - An answer with a figure missing is no estimate. Nothing is taken as 0 g.
 
 Read from SparkyFitness's source at v1.14.1. On 2026-12-29, with Connor's go-ahead, these calls were made once on the real server with a made-up meal: the key check, one estimate (7 s), one save, and the look before a second save, which found the first. That save had no description, and each of its foods was new, in grams and per 100 g.
 
 **Not tried on the real server**, only read from the source and tested against a fake one: the call for his recipes, and a save of a share of one; the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
+
+## Candy and what he logs (#427)
+
+Log carbs counts candy, and everything logged there, on Carbs needed or on the watch is also written to his food diary, under his own meal category for lows. The screens are in [design/candy.md](design/candy.md), and the decisions in [ADR 427](adr/adr-427-candy.md).
+
+- **Harmonic comes first.** The carbs go in the carb log. Then the entry goes on a waiting list, a file on the phone, and Log is answered. SparkyFitness is never waited for.
+- **The waiting list** (`Diary`) is tried at once, at each later log, when the app starts, when the SparkyFitness page is opened, and by itself after 1 minute, 2, 4 and so on, up to an hour apart. An entry leaves it only when SparkyFitness says it has it. One that fails holds back no other. Nothing goes on it while SparkyFitness is not set up.
+- **An entry is written once.** SparkyFitness takes an id with an entry and gives back the first one when it comes again. The id is made from the log's own.
+- **The category** is his first whose name contains "blood sugar", in any case. With none, entries wait and the page says Not found.
+- **The amount** in Harmonic is the count times the carbs of one, to the nearest whole gram. The diary gets the count and the candy's own figures, so 12 at 0.9 g are 11 g in Harmonic and 10.8 g there.
+- **Plain grams** are a food named Carbs, 100 g with 100 g of carbs and 400 calories, made there the first time.
+- **A candy** (`Candies`, a file on the phone) is one of his foods there or a new one, made the first time it is logged. Changing its name or figures changes the entries from then on and never the food. If the food is gone, it is made again.
+- **A saved meal's carbs** add no entry: the meal is there already. Once he empties the box and types another number, that one is his own and is written.
+- **Changing or removing** carbs in Harmonic does not change the diary.
+
+If the app is killed between the carb log and the waiting list, the carbs are in Harmonic and the entry is not in SparkyFitness.
+
+| Call | For |
+| --- | --- |
+| `GET /api/meal-types` | his categories, before each entry and when the page opens |
+| `POST /api/foods` with a `client_id` | a food he does not have there: a new candy, or Carbs |
+| `POST /api/food-entries` with a `client_id` | the entry: food, amount, category, time, and the candy's own name and figures |
+
+None costs anything. They are read from the source at v1.14.1 and tested against a fake server. **None was tried on the real server.**
+
+The watch gets the candies in its `state` message as `candies`, each an id, a name and the thousandths of a gram of carbs in one. Its `carbs` message may carry `candy` and `count` beside `grams`. The grams are what Harmonic logs. A candy the phone no longer has is written as Carbs.
 
 ## Recipes (#419)
 

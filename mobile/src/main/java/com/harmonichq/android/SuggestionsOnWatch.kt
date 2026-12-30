@@ -4,10 +4,12 @@ import android.content.Context
 import com.harmonichq.bolus.Answer
 import com.harmonichq.bolus.LoggedCarbs
 import com.harmonichq.data.SuggestionRecord
+import com.harmonichq.meals.Had
 import com.harmonichq.ui.now.Suggestion
 import com.harmonichq.watch.WatchAdvice
 import com.harmonichq.watch.WatchBolus
 import com.harmonichq.watch.WatchBolusKind
+import com.harmonichq.watch.WatchCandy
 import com.harmonichq.watch.WatchCarbsNeeded
 import com.harmonichq.watch.WatchCarbsOnBoard
 import com.harmonichq.watch.WatchForecast
@@ -16,8 +18,8 @@ import timber.log.Timber
 import java.time.Instant
 import kotlin.math.roundToInt
 
-/** [HarmonicSuggestions] as the watch link shows it and asks it to act (#316). [carbLog] takes what is logged on the watch. */
-internal class SuggestionsOnWatch(private val app: Context, private val carbLog: (LoggedCarbs) -> Unit) : WatchAdvice {
+/** [HarmonicSuggestions] as the watch link shows it and asks it to act (#316). [carbLog] takes what is logged on the watch, and [meals] has his candies and his food diary (#427). */
+internal class SuggestionsOnWatch(private val app: Context, private val meals: SparkyFitnessLink = SparkyFitnessLink.of(app), private val carbLog: (LoggedCarbs) -> Unit) : WatchAdvice {
     override val forecast get() = HarmonicSuggestions.forecastNow(app)?.let { f ->
         val lowest = f.lowest ?: return@let null
         val line = f.line?.map { it.roundToInt() } ?: return@let null
@@ -34,6 +36,8 @@ internal class SuggestionsOnWatch(private val app: Context, private val carbLog:
     override val carbsNeeded get() = HarmonicSuggestions.carbsNow()?.let { (live, reading) ->
         WatchCarbsNeeded(live.id, live.runId, live.grams, live.needed.lowInMinutes, live.needed.lowest.roundToInt(), reading.toEpochMilli())
     }
+
+    override val candies get() = meals.candies.map { WatchCandy(it.id, it.name, it.thousandths) }
 
     override fun look() {
         HarmonicSuggestions.standing(app)
@@ -58,10 +62,12 @@ internal class SuggestionsOnWatch(private val app: Context, private val carbLog:
         }.onFailure { Timber.e(it, "Harmonic: the watch's bolus was not recorded") }
     }
 
-    /** As the phone's Log carbs: they go in the carb log, and answer a Carbs needed that is up. */
-    override suspend fun logged(carbs: LoggedCarbs) {
+    /** As the phone's Log carbs: they go in the carb log and his food diary, and answer a Carbs needed that is up. A candy he has removed since goes there as its grams. */
+    override suspend fun logged(carbs: LoggedCarbs, candy: String?, count: Int?) {
         HarmonicSuggestions.carbsAnswered(app, Instant.ofEpochSecond(carbs.time), carbs.grams, stored = false)
         carbLog(carbs)
+        val had = meals.candies.find { it.id == candy }?.let { c -> count?.let { Had(c, it.toDouble()) } }
+        meals.ate(carbs.id, carbs.time * 1000, had ?: Had.grams(carbs.grams))
     }
 
     override fun posts(on: Boolean) = HarmonicSuggestions.watchPosts(app, on)

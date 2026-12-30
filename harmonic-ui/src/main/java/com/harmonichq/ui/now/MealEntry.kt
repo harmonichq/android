@@ -264,8 +264,11 @@ internal class MealEntry(
         if (attempt == null && stage == Stage.Name) draft.called = name.also { stage = Stage.Table }
     }
 
-    /** The meal of the day it is saved as: his pick, else what his words named, else the clock's. */
-    val mealtime: Mealtime get() = attempt?.mealtime ?: draft.picked ?: rows.lastOrNull { it.mealtime != null }?.mealtime ?: Mealtime.at(local(nowMs()).toLocalTime())
+    /** Meal was opened from Log carbs, which is for lows (#427). */
+    private var forLow by mutableStateOf(false)
+
+    /** The meal of the day it is saved as: his pick, else what his words named, else Blood sugar from Log carbs, else the clock's. */
+    val mealtime: Mealtime get() = attempt?.mealtime ?: draft.picked ?: rows.lastOrNull { it.mealtime != null }?.mealtime ?: if (forLow) Mealtime.BloodSugar else Mealtime.at(local(nowMs()).toLocalTime())
 
     fun pick(mealtime: Mealtime) {
         if (attempt == null) draft.picked = mealtime
@@ -321,19 +324,19 @@ internal class MealEntry(
 
     /**
      * What he may have again as his [mealtime], from what the diary has as that and nothing else: all he had then yesterday, unless some of it is missing,
-     * then what he has most often of the last [LATELY] times, then last.
+     * then what he has most often of the last [LATELY] times, then last. For lows he had one thing or another, so there is no "all he had" of a day.
      */
     val again: List<Offered.Eaten> by derivedStateOf {
         val today = local(openedMs).toLocalDate()
-        val those = past.filter { it.type == mealtime.type }
+        val those = past.filter { mealtime.has(it.type) }
         // One that is saved is on the page already, where a tap does not save it again.
         val kept = waiting.map { key(it.meal) }
-        val yesterday = those.filter { it.day == today.minusDays(1) }.takeIf { m -> m.none { it.partly } && m.singleOrNull()?.let { key(it.meal) in kept } != true }.orEmpty()
+        val yesterday = if (mealtime == Mealtime.BloodSugar) emptyList() else those.filter { it.day == today.minusDays(1) }.takeIf { m -> m.none { it.partly } && m.singleOrNull()?.let { key(it.meal) in kept } != true }.orEmpty()
         val here = kept + listOfNotNull(yesterday.singleOrNull()).map { key(it.meal) }
         val lately = those.map { it.day }.distinct().take(LATELY)
         val often = those.filter { key(it.meal) !in here }.groupBy { key(it.meal) }.values
             .map { same -> same.first() to same.map { it.day }.distinct().count { it in lately } }.sortedByDescending { it.second }
-            .map { (last, times) -> Offered.Eaten(last.meal.name, if (times > 1) "$times of your last ${lately.size} ${several(mealtime.name.lowercase())}" else last.at(today), listOf(last.meal to last.from(today))) }
+            .map { (last, times) -> Offered.Eaten(last.meal.name, if (times > 1) "$times of your last ${lately.size}" + (if (mealtime == Mealtime.BloodSugar) "" else " ${several(mealtime.name.lowercase())}") else if (mealtime == Mealtime.BloodSugar) day(last.day, today).replaceFirstChar(Char::uppercase) else last.at(today), listOf(last.meal to last.from(today))) }
         (listOfNotNull(yesterday.takeIf { it.isNotEmpty() }?.let { whole(it, today) }) + often).take(AGAIN)
     }
 
@@ -383,7 +386,8 @@ internal class MealEntry(
     }
 
     /** Meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
-    fun open(carbs: String) {
+    fun open(carbs: String, forLow: Boolean = false) {
+        this.forLow = forLow
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
         if (left?.let { nowMs() - it.startedMs >= KEPT_MS } == true) startOver()
         if (saved != null) said = true
@@ -949,7 +953,7 @@ internal class MealEntry(
         }
 
         /** The mealtime it was, such as "lunch". */
-        private val PastMeal.word get() = Mealtime.entries.find { it.type == type }?.name?.lowercase() ?: type
+        private val PastMeal.word get() = Mealtime.entries.find { it.has(type) }?.words?.lowercase() ?: type
         private fun PastMeal.from(today: LocalDate) = From.Eaten(day(day, today))
         /** "Lunch yesterday", "Dinner Monday" or "Breakfast Mar 3". */
         private fun PastMeal.at(today: LocalDate) = "$word ${day(day, today)}".trim().replaceFirstChar(Char::uppercase)

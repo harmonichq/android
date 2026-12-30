@@ -1,5 +1,5 @@
 # Candy (#427) — design lock
-Status: locked 2026-12-29 by Connor: "Locked". Not built
+Status: locked 2026-12-29 by Connor: "Locked". The phone is built. The watch is its own pull request
 Embodiment: shipped (revise). It amends [now.md](now.md) and [meal.md](meal.md) on Log carbs, and the watch's `watch-app-one-screen.md` on its Log carbs
 Stack: Jetpack Compose on the phone, Monkey C on the watch, each with the app's own components. Frames: 360 x 780 dp and 454 px round, dark, normal text size
 Pictures: `mockups/now/cd*.png` (phone) and `cw*.png` (watch), drawn by `mockups/candy.py`, which also writes `build/candy-page.html` to tap through. Every food and figure is made up
@@ -66,3 +66,4 @@ Skittles and so on (his names), carbs each, Grams, Find a food, Blood sugar, Had
 - 2026-12-29 (#427) Not taken from the reviews. "pieces" after the number: it does not fit beside a long name, and the button says the grams. The diary's carbs rounded to whole grams: Connor asked for the food's own figures. The watch's list drawn so that four rows show: it is the watch's own list, which he scrolls. (design)
 - 2026-12-29 (#427) Connor, shown the pages to tap through, the reviews' scores, what they changed and the rounding: "Locked".
 - 2026-12-29 (#427) Connor, after locking it: "There's no way to edit a candy once it exists, the name". A candy's page now has its name, carbs and calories to type over, with Save, and the name can be changed on Add candy too. The rest of the page stands as locked. (design)
+- 2026-12-29 (#427) Built on the phone. Pictures: `CandyPictureTests` in `harmonic-ui/src/test/snapshots/roborazzi`, each with the name of its drawing. Find a food lists only foods whose carbs are listed, and Candy in Settings has no value while there is none. (design)

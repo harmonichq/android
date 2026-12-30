@@ -67,7 +67,7 @@ object WatchSimulator {
         val carbs = { it: LoggedCarbs -> Timber.tag(SimulatedPump.TAG).i("carb log: ${it.grams} g"); Unit }
         val watch = ConnectIqWatch(
             SdkGarminConnect(app, toSimulator = true), { requests }, quotes, glucose, pump, HarmonicPreBolus.of(app),
-            advice = SuggestionsOnWatch(app, carbs),
+            advice = SuggestionsOnWatch(app, carbLog = carbs),
         )
         watch.start()
         running = Running(pump, glucose, advice, watch, scope)

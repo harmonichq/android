@@ -1,5 +1,8 @@
 package com.harmonichq.ui.now
 
+import com.harmonichq.meals.Had
+import com.harmonichq.meals.Found
+import com.harmonichq.meals.Candy
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -42,14 +45,16 @@ internal sealed interface Step {
     /** Bolus, third step: the recap, the dose, and Deliver. */
     data object Recap : Step
     data object Log : Step
+    /** Find a food, from Log carbs (#427). */
+    data object Find : Step
     /** Meal, from Now, Bolus' first step or Log carbs (#419): [NowPanels.meal] has what it shows. */
     data object Meal : Step
     /** Everything asked of him and under way, in full (#245). */
     data object Queue : Step
     /** A request is with the pump. [amount] is "6.70 U" or "20 g". */
     data class Working(val wait: Wait, val amount: String) : Step
-    /** What came of it. [hundredths] and [carbs] are the bolus asked for, [amount] as in [Working]. */
-    data class Answered(val answer: Answer, val amount: String, val hundredths: Int, val carbs: Int) : Step
+    /** What came of it. [hundredths] and [carbs] are the bolus asked for, [amount] as in [Working]. [had] is the candy he logged, such as "12 Skittles". */
+    data class Answered(val answer: Answer, val amount: String, val hundredths: Int, val carbs: Int, val had: String? = null) : Step
 }
 
 /**
@@ -72,7 +77,7 @@ internal class NowPanels(
     private val link: NowLink,
     private val pump: PumpLink,
     val rounds: List<RoundOnNow>,
-    private val meals: MealLink,
+    val meals: MealLink,
     private val claude: ClaudeLink,
     private val scope: CoroutineScope,
 ) {
@@ -142,7 +147,18 @@ internal class NowPanels(
     /** X on the pre-bolus left this bar: "Pre-bolus ended", with Undo. */
     var ended by mutableStateOf<PreBolus?>(null)
         private set
+    /** The number in Log carbs: how many of what is [counted], or grams. */
     var grams by mutableStateOf("")
+    /** What Log carbs counts (#427): a candy of his, or the food he [found]; null for plain grams. */
+    var counted by mutableStateOf<Candy?>(null)
+        private set
+    /** The food he looked up for this entry. */
+    var found by mutableStateOf<Candy?>(null)
+        private set
+    /** What he types on Find a food. */
+    var finding by mutableStateOf("")
+    /** The grams came from meals SparkyFitness has. */
+    private var inDiary = false
 
     /** Meal (#419). */
     val meal = MealEntry(meals, claude, scope, { link.state.zone }, { link.state.nowMs }, { pump.status.connected }, link::recordedSince)
@@ -317,14 +333,46 @@ internal class NowPanels(
         startLog(filled)
     }
 
+    /** With an amount in it already it is on grams, so that they are never read as a count of candy. */
     private fun startLog(filled: String) {
+        found = null
+        count(if (filled.isEmpty()) meals.candies.firstOrNull() else null)
         grams = filled
         show(Step.Log)
     }
 
-    /** Carbs in the panel Meal was opened from; empty on Now. */
+    /** Log carbs counts [candy], or grams for null. Another than before clears the number, which counted something else. */
+    fun count(candy: Candy?) {
+        if (candy != counted) grams = ""
+        counted = candy
+        inDiary = false
+    }
+
+    /** He types the number. With none left, the next is not the meals' own. */
+    fun typeGrams(text: String) {
+        grams = text
+        if (text.isEmpty()) inDiary = false
+    }
+
+    fun openFind() {
+        if (step !== Step.Log) return
+        finding = ""
+        show(Step.Find)
+    }
+
+    /** [food] is counted by its servings, for this entry. */
+    fun count(food: Found) {
+        if (step !== Step.Find) return
+        found = food.candy(food.name, 1.0, food.carbs ?: return).also(::count)
+        show(Step.Log)
+    }
+
+    /** What Log logs now: his candy and how many, or his grams; null while that comes to nothing, or to more than Log carbs takes. */
+    val had: Had? get() = (counted?.let { c -> grams.toDoubleOrNull()?.let { Had(c, it) } } ?: grams.takeIf { counted == null }?.toIntOrNull()?.let(Had::grams))?.takeIf { it.grams in 1..MealEntry.MAX_GRAMS }
+
+    /** Carbs in the panel Meal was opened from; empty on Now, and while Log carbs counts candy. */
     val mealCarbs get() = when (mealFrom) {
-        Step.Log -> grams
+        Step.Log -> if (counted == null) grams else ""
         Step.Enter -> carbs
         else -> ""
     }
@@ -342,7 +390,7 @@ internal class NowPanels(
         // A second tap, or one while the panel slides away.
         if (step !== Step.Enter && step !== Step.Log) return
         mealFrom = step
-        meal.open(mealCarbs)
+        meal.open(mealCarbs, forLow = mealIsLogged)
         show(Step.Meal)
     }
 
@@ -358,7 +406,7 @@ internal class NowPanels(
 
     /** Bolus or Log carbs on a saved meal, from Now: that panel opens with its carbs in. */
     fun openWithMeal(log: Boolean) = meal.use("", here = { step === Step.Meal && (log || model.deliverable) }) { total ->
-        if (log) startLog("$total") else { startBolus(); carbs = "$total" }
+        if (log) { startLog("$total"); inDiary = true } else { startBolus(); carbs = "$total" }
     }
 
     /** Done on a saved meal. */
@@ -369,7 +417,7 @@ internal class NowPanels(
     }
 
     private fun fillFromMeal(total: Int) {
-        if (mealIsLogged) grams = "$total" else carbs = "$total"
+        if (mealIsLogged) { count(null); grams = "$total"; inDiary = true } else carbs = "$total"
         leaveMeal()
     }
 
@@ -458,10 +506,11 @@ internal class NowPanels(
         }
     }
 
-    /** Back: from the recap to the compare step, from the compare step to the first; from Meal to the panel it came from. */
+    /** Back: from the recap to the compare step, from the compare step to the first; from Meal to the panel it came from; from Find a food to Log carbs. */
     fun back() = when (step) {
         Step.Recap -> compare()
         Step.Meal -> meal.back(here = { step === Step.Meal }, leave = ::leaveMeal)
+        Step.Find -> show(Step.Log)
         else -> show(Step.Enter)
     }
 
@@ -528,9 +577,10 @@ internal class NowPanels(
     }
 
     fun log() {
-        val g = grams.toIntOrNull() ?: return
-        if (g <= 0) return
-        run(Wait.Logging, "$g g", 0, g, endingOffers(Outcome.NOT_LOGGED) { link.logCarbs(g) })
+        val had = had ?: return
+        val g = had.grams
+        val diary = had.takeIf { !inDiary }
+        run(Wait.Logging, "$g g", 0, g, had.words, endingOffers(Outcome.NOT_LOGGED) { link.logCarbs(g, diary) })
     }
 
     /** Check again, from Now or a result: asks the pump about [bolus]; it never sends one. */
@@ -572,7 +622,7 @@ internal class NowPanels(
         suggested = null
         resend = { send(hundredths, carbs, request) }
         if (!model.deliverable) return close()
-        run(Wait.Sending, units(hundredths), hundredths, carbs, endingOffers(Outcome.NOT_SENT) { request().also { bolusId = it.id } })
+        run(Wait.Sending, units(hundredths), hundredths, carbs, request = endingOffers(Outcome.NOT_SENT) { request().also { bolusId = it.id } })
     }
 
     /** [request], a bolus or carbs. From now on no saved meal's carbs are offered, unless it ends in [nothing], when it is known that none were recorded. */
@@ -581,12 +631,12 @@ internal class NowPanels(
         return { request().also { if (it.outcome == nothing) meal.release(held) } }
     }
 
-    private fun run(wait: Wait, amount: String, hundredths: Int, carbs: Int, request: suspend () -> Answer) {
+    private fun run(wait: Wait, amount: String, hundredths: Int, carbs: Int, had: String? = null, request: suspend () -> Answer) {
         val working = Step.Working(wait, amount)
         show(working)
         scope.launch {
             val answer = request()
-            if (step === working) show(Step.Answered(answer, amount, hundredths, carbs))
+            if (step === working) show(Step.Answered(answer, amount, hundredths, carbs, had))
         }
     }
 

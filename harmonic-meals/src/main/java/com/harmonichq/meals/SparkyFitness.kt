@@ -76,8 +76,65 @@ class SparkyFitness(private val address: String, private val key: String, privat
     }
 
     /** His foods with all of [words] in their name, each as one serving of it. SparkyFitness sends as many as he has set there. */
-    fun foods(words: String): List<Meal> = parsed {
-        call("GET", "/api/foods?broadMatch=true&name=${URLEncoder.encode(words.trim(), "UTF-8")}", null, timeoutMs).asJsonObject.getAsJsonArray("searchResults").mapNotNull { food(it.asJsonObject) }
+    fun foods(words: String): List<Meal> = parsed { searched(words).mapNotNull(::food) }
+
+    /** His foods with all of [words] in their name, those with a figure missing too. */
+    fun search(words: String): List<Found> = parsed { searched(words).mapNotNull(::found) }
+
+    private fun searched(words: String) =
+        call("GET", "/api/foods?broadMatch=true&name=${URLEncoder.encode(words.trim(), "UTF-8")}", null, timeoutMs).asJsonObject.getAsJsonArray("searchResults").map { it.asJsonObject }
+
+    /** The meal category he keeps for lows, its id and its name, or null when he has none. */
+    fun lows(): Pair<String, String>? = parsed {
+        call("GET", "/api/meal-types", null, timeoutMs).asJsonArray.map { it.asJsonObject }.firstOrNull { Mealtime.BloodSugar.has(it.text("name").orEmpty()) }?.let { it.text("id")!! to it.text("name")!! }
+    }
+
+    /**
+     * Keeps [eaten] in the diary under [lows], with his own name and figures for it. Sent again it is the same entry, since SparkyFitness
+     * takes an id here, and so is a food it has to make first.
+     */
+    fun add(eaten: Eaten) {
+        val lows = (lows() ?: throw MealException(MealFailure.NoLows)).first
+        val candy = eaten.had.candy
+        try {
+            add(eaten, lows, candy.known ?: make(candy))
+        } catch (e: Gone) {
+            add(eaten, lows, make(candy))
+        }
+    }
+
+    private fun add(eaten: Eaten, lows: String, food: KnownFood) {
+        val candy = eaten.had.candy
+        val body = figures(candy).apply {
+            addProperty("client_id", eaten.clientId)
+            addProperty("food_id", food.foodId)
+            addProperty("variant_id", food.variantId)
+            addProperty("food_name", kept(candy.name))
+            addProperty("quantity", eaten.had.count * candy.size / candy.pieces)
+            addProperty("unit", candy.unit)
+            addProperty("meal_type_id", lows)
+            addProperty("entry_date", DateTimeFormatter.ISO_LOCAL_DATE.format(eaten.at))
+            addProperty("entry_time", CLOCK.format(eaten.at))
+        }
+        parsed { call("POST", "/api/food-entries", body, timeoutMs).asJsonObject }
+    }
+
+    /** The food [candy] is, made there the first time it is asked for. */
+    private fun make(candy: Candy): KnownFood {
+        val body = figures(candy).apply {
+            addProperty("client_id", candy.id)
+            addProperty("name", kept(candy.name))
+            addProperty("protein", candy.protein * candy.pieces)
+            addProperty("fat", candy.fat * candy.pieces)
+        }
+        return parsed { call("POST", "/api/foods", body, timeoutMs).asJsonObject.let { KnownFood(it.text("id")!!, it.child("default_variant")!!.text("id")!!) } }
+    }
+
+    private fun figures(candy: Candy) = JsonObject().apply {
+        addProperty("serving_size", candy.size)
+        addProperty("serving_unit", candy.unit)
+        addProperty("calories", candy.calories * candy.pieces)
+        addProperty("carbs", candy.carbs * candy.pieces)
     }
 
     /** His own recipes. Of one that cannot be worked out whole there is only the name. */
@@ -100,11 +157,13 @@ class SparkyFitness(private val address: String, private val key: String, privat
      */
     fun add(meal: Meal, at: LocalDateTime, mealtime: Mealtime) {
         val time = at.truncatedTo(ChronoUnit.SECONDS)
+        val lows = if (mealtime == Mealtime.BloodSugar) lows() ?: throw MealException(MealFailure.NoLows) else null
         val body = JsonObject().apply {
             addProperty("mode", "grouped")
             addProperty("entry_date", DateTimeFormatter.ISO_LOCAL_DATE.format(time))
             addProperty("entry_time", CLOCK.format(time))
-            addProperty("meal_type", mealtime.type)
+            addProperty("meal_type", lows?.second ?: mealtime.type)
+            lows?.let { (id) -> addProperty("meal_type_id", id) }
             addProperty("name", kept(meal.name))
             if (meal.words.isNotEmpty()) addProperty("description", meal.words.take(MAX_DESCRIPTION))
             add("items", JsonArray().apply { meal.ingredients.forEach { add(item(if (it.known?.earlier == true && !unchanged(it)) it.copy(known = null) else it)) } })
@@ -148,7 +207,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             null -> when (status) {
                 401 -> MealFailure.KeyRefused
                 403 -> if (said?.text("error")?.contains("read-only") == true) MealFailure.ReadOnlyKey else MealFailure.KeyRefused
-                404 -> if (said?.text("error")?.endsWith("not found.") == true) return Gone() else MealFailure.CantReach
+                404 -> if (said?.text("error")?.contains("not found") == true) return Gone() else MealFailure.CantReach
                 // Something in front of the server, a sign-in page or a proxy with nothing behind it.
                 in 300..399, 502, 503 -> MealFailure.CantReach
                 504 -> MealFailure.TooSlow
@@ -205,6 +264,14 @@ class SparkyFitness(private val address: String, private val key: String, privat
         val serving = food.child("default_variant")!!
         val name = food.text("name")!!
         Meal(name, listOf(serving.portion(name, serving.servingSize(), serving.text("serving_unit")!!, known(food.text("id"), serving.text("id")))))
+    }.getOrNull()
+
+    private fun found(food: JsonObject): Found? = runCatching {
+        val serving = food.child("default_variant")!!
+        Found(
+            food.text("name")!!, serving.servingSize(), serving.text("serving_unit")!!, serving.amount("carbs"), serving.amount("calories"),
+            serving.amount("protein") ?: 0.0, serving.amount("fat") ?: 0.0, known(food.text("id"), serving.text("id"))!!,
+        )
     }.getOrNull()
 
     /**

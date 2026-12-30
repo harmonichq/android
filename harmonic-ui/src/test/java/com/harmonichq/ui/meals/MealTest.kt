@@ -198,7 +198,7 @@ class MealTest {
         assertTrue(has("240 g, as yesterday") && has("2 large, estimated"))
         assertTrue("nothing before he approves", meals.saved.isEmpty())
         rule.onNodeWithText("Lunch").assertDoesNotExist()
-        rule.onNode(hasText(clock().name) and hasClickAction()).performClick()
+        rule.onNode(hasText(if (panel == "Log carbs") Mealtime.BloodSugar.words else clock().name) and hasClickAction()).performClick()
         tap("Lunch")
         tap("Save, use 24 g")
         assertEquals("24", carbs())
@@ -239,7 +239,7 @@ class MealTest {
         tap("Save, use 62 g")
         assertEquals("62", carbs())
         assertTrue(now.sent.isEmpty())
-        tap("Log")
+        tap("Log 62 g")
         assertEquals(1, now.sent.count { it.startsWith("log 62 ") })
     }
 
@@ -2158,7 +2158,7 @@ class MealTest {
     /** Saved in SparkyFitness, with Done alone, and back to the panel it came from. */
     private fun seen() {
         rule.waitForIdle()
-        assertTrue(shows("Saved") && has(" · " + clock().name) && !has("Save, ") && !shows("Next"))
+        assertTrue(shows("Saved") && (has(" · " + clock().name) || has(" · Blood sugar")) && !has("Save, ") && !shows("Next"))
         rule.onNodeWithContentDescription("Back").assertDoesNotExist()
         tap("Done")
         assertTrue("another can be started", !shows("Saved"))
@@ -2346,7 +2346,7 @@ class MealTest {
         tap("Log carbs")
         assertEquals("13", carbs())
         assertTrue(shows("Milk Coffee"))
-        tap("Log")
+        tap("Log 13 g")
         assertTrue(now.sent.single().startsWith("log 13 "))
         close()
         assertTrue(!listed() && !listed("Bolus"))
@@ -2388,7 +2388,7 @@ class MealTest {
             tap("Meal")
             pick("Saved 8:10")
             tap("Use 13 g")
-            tap("Log")
+            tap("Log 13 g")
             close()
             assertEquals("$outcome", outcome == Outcome.NOT_LOGGED, listed())
             if (outcome != Outcome.NOT_LOGGED) again()
@@ -2421,7 +2421,7 @@ class MealTest {
         rule.mainClock.advanceTimeBy(600)
         tapAtOnce("Meal")
         rule.mainClock.advanceTimeBy(600)
-        assertTrue(shows("Lunch again") || shows("Breakfast again"))
+        assertTrue(shows("Had before") || shows(BOX))
         assertTrue(!has(unused))
     }
 

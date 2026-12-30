@@ -3,7 +3,11 @@ package com.harmonichq.ui.meals
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.harmonichq.meals.Candy
+import com.harmonichq.meals.Diary
+import com.harmonichq.meals.Found
 import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.KnownFood
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
@@ -56,6 +60,21 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
 
     override fun connect(address: String, key: String) {
         connects += address to key
+    }
+
+    override var candies by mutableStateOf<List<Candy>>(emptyList())
+    override var waiting by mutableStateOf(Diary.Waiting(0))
+    override var hasLows by mutableStateOf<Boolean?>(true)
+    /** His foods as a search on Find a food and Add candy finds them. */
+    var found = emptyList<Found>()
+    override fun lookForLows() = Unit
+    override fun keep(candy: Candy) { candies = if (candies.any { it.id == candy.id }) candies.map { if (it.id == candy.id) candy else it } else candies + candy }
+    override fun remove(candy: Candy) { candies = candies - candy }
+    override fun makeDefault(candy: Candy) { candies = listOf(candy) + (candies - candy) }
+    override suspend fun search(words: String): List<Found> {
+        searched += words
+        failure?.let { throw MealException(it) }
+        return found
     }
 
     override fun disconnect() {
@@ -111,6 +130,11 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     }
 
     companion object {
+        val SKITTLES = Candy("Skittles", 0.9, 3.75, id = "sk")
+        val CANDIES = listOf(SKITTLES, Candy("Starburst", 4.0, 20.0, id = "st"), Candy("Glucose tablets", 4.0, 15.0, id = "gl"))
+        private fun found(name: String, size: Double, unit: String, carbs: Double?, calories: Double?) = Found(name, size, unit, carbs, calories, 0.0, 0.0, KnownFood("f $name", "v"))
+        val BANANAS = listOf(found("Banana", 1.0, "medium", 27.0, 105.0), found("Banana bread", 1.0, "slice", 33.0, 196.0), found("Banana chips", 30.0, "g", 17.0, 156.0), found("Banana leaf", 1.0, "leaf", null, null))
+        val SOUR = listOf(found("Sour Patch Kids", 30.0, "g", 24.0, 100.0), found("Sour Patch Watermelon", 7.0, "pieces", 25.0, 110.0), found("Sour Patch Mini", 30.0, "g", null, null))
         val FEAST = Meal("Party Platter", listOf(food("Party platter", "1 platter", 6400, 1010, 180, 190)))
         const val WORDS = "cup of rice, a grilled chicken thigh with teriyaki, some broccoli"
         private fun food(name: String, portion: String, calories: Int, carbs: Int, protein: Int, fat: Int, unsure: Boolean = false) = Ingredient(name, portion, 100.0, Macros(calories, carbs, protein, fat), unsure)

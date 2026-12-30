@@ -1,5 +1,7 @@
 package com.harmonichq.android
 
+import com.harmonichq.meals.Candy
+import com.harmonichq.meals.Had
 import android.database.sqlite.SQLiteDatabase
 import androidx.lifecycle.MutableLiveData
 import androidx.test.core.app.ApplicationProvider
@@ -96,6 +98,7 @@ class ControlX2NowTest {
     private val history = MutableLiveData<List<HistoryLogItem>>()
     private var requests: BolusRequests? = null
     private val carbLog = mutableListOf<Pair<Long, Int>>()
+    private val ate = mutableListOf<Pair<Long, Had>>()
     private var carbLogFails = false
     private var logHold: CompletableDeferred<Unit>? = null
 
@@ -122,7 +125,8 @@ class ControlX2NowTest {
             carbLog = { timeMs, grams -> logHold?.await(); if (carbLogFails) error("the store cannot be written") else carbLog += timeMs to grams },
             harmonic = { grams, target, preBolus -> askedGrams += grams; askedTargets += target; askedPreBolus += preBolus; harmonic() }, standing = { standingAsked++; standing }, keep = { if (keepFails) error("the record cannot be written") else kept += it },
             roundRuns = { roundRuns }, carbsLeft = { carbsLeft }, insulinLeft = { insulinLeft }, pumpClock = { pumpClock ?: PumpClock.unmeasured(ZoneId.systemDefault()) },
-            pump = ControlX2Now.Asked({ connected }, { pumpAsked++; pumpAnswers() }, { newest }, { running }))
+            pump = ControlX2Now.Asked({ connected }, { pumpAsked++; pumpAnswers() }, { newest }, { running }),
+            ate = { _, atMs, had -> ate += atMs to had })
     }
 
     /** Harmonic's answer, made up: 45 g at 10 g to the unit and a correction of 1.00 U, from 212 going down to 168, with 1.12 U acting, 0.72 U of it over what 4 g on board need. */
@@ -301,6 +305,15 @@ class ControlX2NowTest {
         carbLogFails = true
         assertEquals(Outcome.NOT_LOGGED, now.logCarbs(15).outcome)
         assertEquals(listOf(clockMs to 20), carbLog)
+        assertEquals("only what was logged is for the food diary", listOf(clockMs to Had.grams(20)), ate)
+    }
+
+    @Test
+    fun whatHisDiaryHasAlreadyIsNotSentThere() = runBlocking {
+        val had = Had(Candy("Skittles", 0.9, 3.75), 12.0)
+        assertEquals(Outcome.LOGGED, now.logCarbs(had.grams, had).outcome)
+        assertEquals(Outcome.LOGGED, now.logCarbs(45, null).outcome)
+        assertEquals(listOf(11, 45) to listOf(had), carbLog.map { it.second } to ate.map { it.second })
     }
 
     @Test

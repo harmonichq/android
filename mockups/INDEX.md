@@ -14,4 +14,4 @@
 - missed-basal · locked 2026-12-26, built · #378 · docs/design/missed-basal.md · mockups/now/tu1-missed-basal.png
 - describe-meal · shipped, locked 2026-12-29, replaced by meal · #410 · docs/design/describe-meal.md · mockups/now/ml1-directions.png (A), ml2-flow-*.png, ml3-*.png, ml4-settings.png
 - meal · shipped, locked 2026-12-29 · #419 · docs/design/meal.md · mockups/now/mw1-directions.png to mw13-carbs-in.png; second design locked, built: mp1-open.png to mp21-frombolus.png, mp4-again.png; earlier rounds: ms1-open.png to ms8-hard.png, then mn1-write.png, mn2-more.png
-- candy · locked 2026-12-29, not built · #427 · docs/design/candy.md · mockups/now/cd1-log.png to cd17-changed.png (phone), cw1-pad.png to cw6-logged.png (watch)
+- candy · locked 2026-12-29, phone built · #427 · docs/design/candy.md · mockups/now/cd1-log.png to cd17-changed.png (phone), cw1-pad.png to cw6-logged.png (watch)
