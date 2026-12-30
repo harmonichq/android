@@ -62,7 +62,7 @@ class SpokenMealTest {
     private val pump = FakePump(connected())
     private val meals = FakeMeals()
     private val claude = FakeClaude()
-    /** The time it is. With the screens closed Now's stands still, until it is told to look. */
+    /** The time it is. With the screens closed Home's stands still, until it is told to look. */
     private var clockMs = now.state.nowMs
     private val link = object : NowLink by now {
         override fun refresh() { now.state = now.state.copy(nowMs = clockMs) }

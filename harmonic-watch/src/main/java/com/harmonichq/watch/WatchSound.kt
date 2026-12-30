@@ -22,7 +22,7 @@ interface Recognizer {
 
 /**
  * What he says into the watch (#430), from its pieces to the words. The watch sends the pieces while he talks, and they are read as they come. One recording
- * at a time, in memory alone: it is let go once it is read or dropped, or when another begins.
+ * at a time, in memory alone: it is let go once it is read or dropped, when another begins, or when its end does not come.
  *
  * The [recognizers] are asked in their order, each from the beginning. Words from one that did not read the whole recording do not count: Android's may have
  * listened to the phone's own microphone instead.
