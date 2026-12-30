@@ -146,6 +146,7 @@ class SpokenMealTest {
         assertFalse("another number is his own", ask { typed(15) })
         assertTrue(ask { typed(62) })
         assertFalse("once", ask { typed(62) })
+        assertFalse("nor by the meal itself", take())
     }
 
     @Test
@@ -547,6 +548,117 @@ class SpokenMealTest {
         assertTrue(shows("Toast"))
         tap("Clear")
         assertTrue(shows("A cookie"))
+    }
+
+    /** The spoken "toast", opened on the phone with a tap on Not finished. */
+    private fun openToast() {
+        speak("toast")
+        tap("Meal")
+        resume()
+    }
+
+    @Test
+    fun whatHeTypesOnceASpokenMealIsEmptiedIsATypedOne() {
+        open()
+        later(12, 0)
+        openToast()
+        tap("Toast")
+        tap("Remove")
+        add("a cookie")
+        close()
+        later(12, 10)
+        speak("soup", "m2")
+        tap("Meal")
+        assertTrue(shows("Soup"))
+        tap("Clear")
+        assertTrue(shows("A cookie"))
+    }
+
+    @Test
+    fun whatHeTypesOnceASpokenSentenceIsRemovedLeavesTheNextSpokenMealWaiting() {
+        open()
+        later(12, 0)
+        openToast()
+        tap("Edit")
+        rule.onNodeWithContentDescription(BOX).performTextReplacement("")
+        tap("Remove")
+        later(12, 10)
+        speak("soup", "m2")
+        later(12, 20)
+        add("a cookie")
+        close()
+        tap("Meal")
+        assertTrue(shows("A cookie"))
+        tap("Clear")
+        assertTrue(shows("Soup"))
+    }
+
+    @Test
+    fun hisNextSentenceTakesThePlaceOfTheLastAlsoWithTheClockSetBack() {
+        open()
+        later(12, 10)
+        speak("toast")
+        later(12, 0)
+        speak("soup", "m2")
+        tap("Meal")
+        assertTrue(shows("Soup"))
+        assertEquals(SpokenMeals.Save.Changed, save())
+        assertEquals(SpokenMeals.Save.Saved, save("m2"))
+    }
+
+    @Test
+    fun aSpokenMealThatFailedToSaveOnThePhoneWaitsBesideTheTypedOne() {
+        open()
+        later(12, 0)
+        leaveCookie()
+        later(12, 10)
+        openToast()
+        meals.failure = MealFailure.TooSlow
+        tap("Save")
+        meals.failure = null
+        stand()
+        rule.onNodeWithContentDescription("Back").performClick()
+        close()
+        tap("Meal")
+        assertTrue(shows("Toast"))
+        tap("Clear")
+        assertTrue(shows("A cookie"))
+    }
+
+    @Test
+    fun aSaveWithNoCategoryForLowsLeavesTheSpokenMealOpenWhenItWas() {
+        open()
+        later(12, 0)
+        leaveCookie()
+        later(12, 10)
+        claude.mealtime = Mealtime.BloodSugar
+        openToast()
+        meals.failure = MealFailure.NoLows
+        assertEquals(SpokenMeals.Save.Not(MealFailure.NoLows), save())
+        rule.waitForIdle()
+        assertTrue(shows("Toast") && !shows("A cookie"))
+        close()
+        tap("Meal")
+        assertTrue(shows("Toast"))
+        tap("Clear")
+        assertTrue(shows("A cookie"))
+    }
+
+    @Test
+    fun aTryAgainWithNoCategoryForLowsBringsBackTheMealHeHadOpen() {
+        open()
+        later(12, 0)
+        tap("Meal")
+        add("a cookie")
+        later(12, 10)
+        claude.mealtime = Mealtime.BloodSugar
+        speak("toast")
+        meals.failure = MealFailure.TooSlow
+        assertEquals(SpokenMeals.Save.Not(MealFailure.TooSlow), save())
+        meals.failure = MealFailure.NoLows
+        assertEquals(SpokenMeals.Save.Not(MealFailure.NoLows), save())
+        rule.waitForIdle()
+        assertTrue(shows("A cookie") && !shows("Toast"))
     }
 
     @Test
