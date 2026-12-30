@@ -452,7 +452,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
         private const val MAX_NAME = 200
 
         /** [name] as it is saved, and looked for again: a cut can leave a space at its end, which a server may drop. */
-        private fun kept(name: String) = name.take(MAX_NAME).trim()
+        fun kept(name: String) = name.take(MAX_NAME).trim()
 
         /** The longest unit that stands beside its number in the row's panel. */
         private const val MAX_COUNTED = 16

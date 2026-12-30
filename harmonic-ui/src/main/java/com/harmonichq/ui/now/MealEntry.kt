@@ -545,8 +545,20 @@ internal class MealEntry(
 
     /** The pump did not get the bolus, or the carbs were not logged: [held] can be offered again. */
     fun release(held: List<Saved>) {
-        unused = held + unused
+        unused = held.filter(::unchanged) + unused
     }
+
+    /** When the carbs of a meal by this name on this day were last changed on Food. */
+    private val changed = mutableMapOf<Pair<String, LocalDate>, Long>()
+
+    /** He changes the carbs of the saved meal [name] of [day] on Food, or deletes it (#443): those it was approved with are not offered any more. */
+    fun changes(name: String, day: LocalDate) {
+        changed[name.trim() to day] = nowMs()
+        unused = unused.filter(::unchanged)
+        free = free.filter(::unchanged)
+    }
+
+    private fun unchanged(meal: Saved) = changed[SparkyFitness.kept(meal.meal.name) to local(meal.at).toLocalDate()].let { it == null || it < meal.at }
 
     /** He is back at the meal he left. */
     fun resume() {
@@ -1020,7 +1032,7 @@ internal class MealEntry(
     }
 
     /** SparkyFitness has [a], whose carbs he has not used yet. */
-    private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at).also { unused = unused + it }
+    private fun landed(a: Attempt) = Saved(a.meal, a.mealtime, a.at).also { if (unchanged(it)) unused = unused + it }
 
     /** SparkyFitness has [a]: once it is known whether its carbs can still be used, [use] gets it if they can, or it is on show. Saving stands until then. */
     private fun say(a: Attempt, here: () -> Boolean, use: ((Saved) -> Unit)? = null) {

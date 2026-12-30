@@ -19,9 +19,12 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.roundToInt
 
-/** The food or saved meal he opened on Food, and its correcting, moving and deleting in SparkyFitness (#431). The carbs in Harmonic never change with it. */
+/**
+ * The food or saved meal he opened on Food, and its correcting, moving and deleting in SparkyFitness (#431). The carbs in Harmonic never change with it.
+ * [carbs] is told, before SparkyFitness is, which saved meal of a day will have others: Meal may still offer the old ones.
+ */
 @Stable
-internal class FoodChange(private val link: MealLink, private val scope: CoroutineScope, private val days: FoodDays) {
+internal class FoodChange(private val link: MealLink, private val scope: CoroutineScope, private val days: FoodDays, private val carbs: (String, LocalDate) -> Unit) {
     var opened by mutableStateOf<Opened?>(null)
         private set
     private val underWay = mutableListOf<Opened>()
@@ -46,6 +49,7 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
         change(o, "Saving") {
             if (correction.changed) {
                 correction.sent = true
+                if (food.figures.carbs != correction.food.figures.carbs) carbs(o.row.name, o.day)
                 link.correct(food)
             }
             if (!o.part) o.mealtime?.let { move(o, it) }
@@ -64,6 +68,7 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
     }
 
     fun delete(o: Opened) = change(o, "Deleting") {
+        carbs(o.row.name, o.day)
         val part = o.correction?.food?.takeIf { o.row.saved }
         if (part != null) link.delete(part, o.row) else link.delete(o.row)
     }

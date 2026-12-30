@@ -17,6 +17,7 @@ A saved meal whose carbs he has not used is first in Meal's list, as "Saved, car
 - He has not tapped Deliver or Log since, for any bolus, a suggested one included. The offer ends at the tap. It comes back only when the answer is that nothing was sent or logged.
 - It is known that no bolus and no carbs were recorded since. An automatic bolus does not count. One given on the pump itself does.
 - The pump is connected.
+- Its carbs were not changed on Food, nor any of it deleted there, tried or done (#443). The meal is found by its name and day. The watch cannot take them either.
 
 `NowLink.recordedSince` is that third line, and is asked again each time the carbs are about to be shown or used, with the one exception below. It sends the pump two reads, its history status and its current bolus, and waits up to 3 seconds. It says no only when the pump answered, the phone has every pump record from before the save up to the newest one, no bolus or request is running, and the carb log could be read. A record up to a minute from before the save counts as since, because the two clocks are not read closer than that. Anything else is not known, and then Meal shows Done alone and he types the carbs.
 
@@ -85,7 +86,7 @@ Food, and the line at the top of Meal, show one day of his diary. The screens ar
 - A day is read when Food is opened, when the app comes back to it, when another day is chosen, and after a meal is saved, a candy written or a food changed. Meal reads today each time it opens. There is no timer.
 - The figures are kept in memory only. Disconnecting forgets them.
 
-**Changing it.** A tap on a food or a saved meal opens it. What he changes there is changed in SparkyFitness only, never the carbs in Harmonic.
+**Changing it.** A tap on a food or a saved meal opens it. What he changes there is changed in SparkyFitness only, never the carbs in Harmonic. If Meal still offers that meal's carbs, a change to them ends the offer.
 
 - **Correcting** sends the amount with the entry's own name, brand, serving and figures for a serving. With the amount alone SparkyFitness would take what the food has now. A figure he typed is sent as the figure for a serving that makes the entry come to it. Nutrients the app does not show become the food's present ones.
 - **Moving** keeps the day and every figure. The mealtime is his first category with its name. A food inside a saved meal cannot be moved by itself.
