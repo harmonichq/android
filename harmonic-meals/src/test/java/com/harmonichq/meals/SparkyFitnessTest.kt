@@ -319,7 +319,7 @@ class SparkyFitnessTest {
                 call.startsWith("PUT /api/food-entries/") -> entries[id]?.let { entry ->
                     if (sent().keySet() == setOf("entry_time")) return entry.add("entry_time", sent()["entry_time"]).let { 200 to "$entry" }
                     // The food as it is now, renamed and with other figures, and over it what is sent.
-                    val food = JsonParser.parseString("""{"food_name":"Renamed","brand_name":"New","serving_size":7,"serving_unit":"spoon","calories":999,"protein":99,"carbs":99,"fat":99}""").asJsonObject
+                    val food = JsonParser.parseString("""{"food_name":"Renamed","brand_name":"New","serving_size":7,"serving_unit":"spoon","calories":999,"protein":99,"carbs":99,"fat":99,"dietary_fiber":99}""").asJsonObject
                     (food.entrySet() + sent().entrySet()).forEach { (name, value) -> entry.add(name, value) }
                     200 to "$entry"
                 } ?: NOT_FOUND
@@ -356,7 +356,7 @@ class SparkyFitnessTest {
     private val lunch get() = FakeDiary(
         logged("e3", "Bread", "lunch", """"calories":110,"protein":4,"carbs":21,"fat":1""", quantity = 2.0, unit = "slice", meal = "m1"),
         logged("e5", "Turkey", "lunch", """"calories":118,"protein":24,"carbs":2,"fat":1""", meal = "m1"),
-        logged("e4", "Apple", "lunch", """"calories":95.5,"protein":0,"carbs":25,"fat":0,"brand_name":"Orchard"""", unit = "medium"),
+        logged("e4", "Apple", "lunch", """"calories":95.5,"protein":0,"carbs":25,"fat":0,"dietary_fiber":4.4,"brand_name":"Orchard"""", unit = "medium"),
         logged("e1", "Oats", "lunch", """"calories":380,"protein":13,"carbs":60,"fat":7""", quantity = 50.0, size = "null", unit = "g"),
     )
 
@@ -365,7 +365,7 @@ class SparkyFitnessTest {
         sparky().correct(diary.lunch().first { it.id == "e4" }.foods.single().copy(quantity = 2.0))
         assertEquals(listOf("PUT /api/food-entries/e4"), diary.calls)
         val now = diary.lunch().first { it.id == "e4" }.foods.single()
-        assertEquals(DiaryFood("e4", "Apple", 2.0, "medium", Figures(95.5, 0.0, 25.0, 0.0), brand = "Orchard"), now.copy(again = null))
+        assertEquals(DiaryFood("e4", "Apple", 2.0, "medium", Figures(95.5, 0.0, 25.0, 0.0), brand = "Orchard", fiberEach = 4.4), now.copy(again = null))
         assertEquals(191.0, now.figures.calories!!, 0.0)
     }
 

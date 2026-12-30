@@ -126,6 +126,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             addProperty("protein", food.each.protein)
             addProperty("carbs", food.each.carbs)
             addProperty("fat", food.each.fat)
+            food.fiberEach?.let { addProperty("dietary_fiber", it) }
         }
         parsed { call("PUT", "/api/food-entries/${food.id}", body, timeoutMs).asJsonObject }
     }
