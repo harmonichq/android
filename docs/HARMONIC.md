@@ -57,6 +57,8 @@ The engine keeps one Snooze and one Done for a whole setting. So it is told of a
 
 Nothing of the app's goes to a cloud backup. A new phone set up from the old one gets the history, the marks that say how far it was read, the bolus request log, the records of suggestions, of the decision at each reading, pre-boluses, Control-IQ's changes and tuning rounds, a round of any kind that is running, and the settings; the sign-ins, the phone's glucose readings, the forecast record, the time of the pump's last answer about Control-IQ and the logs stay behind. So a new file or preferences file goes to a new phone unless `data_extraction_rules.xml` names it. Name it there when it is a log or a record no screen reads, a sign-in, or a mark about something that stays. The decisions (`harmonic-decisions/`) are the one exception: no screen reads them, but they go, because they cannot be made again and #375 and #311 need them ([ADR 386](adr/adr-386-decision-record.md)). See [`adr-187`](adr/adr-187-backup.md).
 
+Backup, in Settings, is his own (#452): once a day, and when he asks, a copy of the history and settings goes to a folder he chose, in Google Drive or anywhere Android's folder picker reaches. It holds what goes to a new phone, less the pump's pairing and passwords, and is not encrypted. Restoring one saves the phone's own data to the folder first, then replaces it as the app restarts. No bolus is suggested until the pump has been asked for the newer records. See [ADR 452](adr/adr-452-drive-backup.md) and [the page](design/backup.md).
+
 ## ADR 45 — ControlX2 is a framework the app imports
 
 Decided 2026-12-17. Connor: "Shouldn't we just treat it like a framework that we're importing?"

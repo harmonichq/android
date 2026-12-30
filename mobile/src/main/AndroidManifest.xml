@@ -42,6 +42,7 @@
     </queries>
 
     <application
+        android:name="com.harmonichq.android.HarmonicApplication"
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
@@ -102,6 +103,12 @@
             android:name="com.harmonichq.android.ListeningService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+
+        <!-- Harmonic (#452): the day's backup. -->
+        <service
+            android:name="com.harmonichq.android.BackupJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Harmonic (#53): a suggested bolus's Deliver and Dismiss, from its notification. -->
         <receiver

@@ -93,19 +93,19 @@ internal fun Gear(onSettings: () -> Unit) {
     }
 }
 
-/** The top bar of a page opened from a tab, such as Settings: Back, then its title, with [UpdatingMark] at its end while [updating]. A long title stays on [oneLine], smaller where it has to be. */
+/** The top bar of a page opened from a tab, such as Settings: Back, then its title (alone where there is no way back), with [UpdatingMark] at its end while [updating]. A long title stays on [oneLine], smaller where it has to be. */
 @Composable
-fun BackTopBar(title: String, onBack: () -> Unit, updating: Boolean = false, detail: String? = null, oneLine: Boolean = false) {
+fun BackTopBar(title: String, onBack: (() -> Unit)?, updating: Boolean = false, detail: String? = null, oneLine: Boolean = false) {
     Row(
         Modifier
             .fillMaxWidth()
             .statusBarsPadding()
             .height(56.dp)
-            .padding(start = 4.dp, end = if (oneLine) 20.dp else 0.dp),
+            .padding(start = if (onBack != null) 4.dp else 20.dp, end = if (oneLine) 20.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+        if (onBack != null) IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
             Icon(HarmonicIcons.Back, contentDescription = "Back", tint = HarmonicColors.Ink)
         }
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

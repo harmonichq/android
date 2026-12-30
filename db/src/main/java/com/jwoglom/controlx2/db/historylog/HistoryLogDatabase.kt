@@ -9,8 +9,10 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.jwoglom.controlx2.db.util.Converters
 
+/** Harmonic (#452): a backup of a later one is not restored. */
+const val HistoryLogVersion = 5
 
-@Database(entities = [HistoryLogItem::class], version = 5, exportSchema = false)
+@Database(entities = [HistoryLogItem::class], version = HistoryLogVersion, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class HistoryLogDatabase : RoomDatabase() {
     abstract fun historyLogDao(): HistoryLogDao

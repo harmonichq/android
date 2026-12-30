@@ -86,6 +86,9 @@ This document summarizes the structure, design, and common workflows inside the 
 - A history file that cannot be opened never reaches a reader: `HistoryFile` (`com.harmonichq.history`, in `db`) sets a damaged one aside or keeps history in memory for the run. See `docs/adr/adr-179-history-file.md`.
 - `db/util/Converters` handle `LocalDateTime` ↔ epoch conversions.
 
+### Backups
+- `HarmonicBackup` (`com.harmonichq.android`, #452) copies the history and settings once a day to a folder he chose, usually in Google Drive, and puts a copy back. `Backup` makes and restores one, `BackupFolder` is the folder. What a copy holds is what `data_extraction_rules.xml` lets go to a new phone, so a new file is in it unless named there. `HarmonicApplication` finishes a restore before anything opens a file: never open one of the app's files earlier than that. A stored file that changes so that an earlier app cannot read it needs a higher `Backup.FORMAT`. See `docs/adr/adr-452-drive-backup.md`.
+
 ### UI
 - ControlX2's Compose screens (FirstLaunch, PumpSetup, AppSetup, Landing and its sections, the bolus and temp-rate sheets) and its launcher shortcuts were removed. Harmonic's screens live in `harmonic-ui`; do not add screens under `com.jwoglom.controlx2`.
 

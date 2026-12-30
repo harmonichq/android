@@ -59,6 +59,7 @@ fun HarmonicCard(modifier: Modifier = Modifier, content: @Composable ColumnScope
  * [spokenName], when set, is what a screen reader says in place of the name, and the row is read
  * as one stop, whether or not it is tappable ("Sensor connection, 18 min ago").
  * [under] stands under the name, in [underColor].
+ * [deed] is what a tap does, in Primary at the end in place of a value and a chevron (Restore); grey while the row cannot be tapped.
  */
 @Composable
 fun CardRow(
@@ -72,6 +73,7 @@ fun CardRow(
     spokenName: String? = null,
     under: String? = null,
     underColor: Color = HarmonicColors.Meta,
+    deed: String? = null,
 ) {
     val tap = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     val nameStyle = if (act) {
@@ -88,7 +90,8 @@ fun CardRow(
         under?.let { { Text(it, style = HarmonicType.Secondary.copy(fontSize = 14.sp, color = underColor)) } },
     ) {
         if (!act && value != null) Text(value, style = HarmonicType.Secondary.copy(color = valueColor))
-        if (!act && onClick != null) {
+        if (deed != null) Text(deed, style = HarmonicType.Secondary.copy(color = if (onClick != null) HarmonicColors.Primary else HarmonicColors.Meta, fontWeight = FontWeight.SemiBold))
+        else if (!act && onClick != null) {
             if (value != null) Spacer(Modifier.size(8.dp))
             Icon(HarmonicIcons.Next, contentDescription = null, tint = HarmonicColors.Meta, modifier = Modifier.size(18.dp))
         }

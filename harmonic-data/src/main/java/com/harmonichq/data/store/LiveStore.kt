@@ -66,7 +66,7 @@ internal object LiveStore {
         for (kept in listOf(".derived.sqlite", ".kept.sqlite")) for (end in listOf("", "-wal", "-shm")) File(store.path + kept + end).delete()
     }
 
-    private fun isAndroids(context: Context) = HarmonicData.prefs(context).getBoolean(ANDROIDS, false)
+    fun isAndroids(context: Context) = HarmonicData.prefs(context).getBoolean(ANDROIDS, false)
 
     /** [file], open to read through Android's SQLite. A file that is not there is an error, and a damaged one stays where it is: by default Android deletes it. */
     fun onAndroid(file: File): OpenStore {

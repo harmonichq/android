@@ -7,6 +7,7 @@ import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import com.harmonichq.glucose.Glucose
 import com.harmonichq.data.store.LiveStore
+import com.harmonichq.data.store.StoreFile
 import com.harmonichq.data.store.StoreWriter
 import com.harmonichq.history.HistoryFile
 import com.jwoglom.controlx2.db.historylog.HistoryLogItem
@@ -46,6 +47,12 @@ object HarmonicData {
     /** The engine's store: Harmonic's `harmonic.sqlite`, in the app's private files. */
     fun storeFile(context: Context): File =
         File(context.applicationContext.filesDir, "harmonic/harmonic.sqlite").also { it.parentFile?.mkdirs() }
+
+    /** The version of the store's tables, SQLite's `user_version`. A backup of a later one is not restored (#452). */
+    const val STORE_VERSION = StoreFile.VERSION
+
+    /** Whether a backup may read the store with Android's SQLite (#452): there is none yet, or Python has handed it over. Once true it stays so. */
+    fun storeCanBeCopied(context: Context) = !storeFile(context).exists() || LiveStore.isAndroids(context)
 
     /**
      * The pump's time zone, the engine's `TIMEZONE_NAME`: every stored time is a wall-clock

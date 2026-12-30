@@ -34,7 +34,7 @@ data class SettingsStatus(
 /**
  * Settings, opened from the gear over any tab. Devices, in a card of its own, with what it needs of him in amber or
  * nothing ([devices]), opens [onDevices]. Dexcom Share, Watch and Tandem Source with their state,
- * amber when one stops; Glossary; Send a problem report. Dexcom Share's row, shown when
+ * amber when one stops; Backup; Glossary; Send a problem report. Dexcom Share's row, shown when
  * [dexcomShare] is not null, reads Share's newest reading's age, "None yet" or "Not signed in", or an
  * amber refusal, and opens [onDexcomShare]. Watch's row, shown when [SettingsStatus.watch]
  * is not null, opens [onWatch];
@@ -42,6 +42,7 @@ data class SettingsStatus(
  * [sparkyFitness] is not null, opens its page (#410); Candy's, shown when [candy] is not null, reads the default and opens his candies (#427); Claude's, shown when [claude] is not null, opens its own (#419); Suggestions',
  * shown when [suggestions] is not null, reads which are on and opens its page; under it,
  * Pre-bolus target, shown when [preBolusTarget] is not null, is typed on its row ([PreBolusTargetRow]).
+ * Backup's row, shown when [backup] is not null, reads the last backup and opens its page (#452).
  */
 @Composable
 fun SettingsPage(
@@ -63,6 +64,8 @@ fun SettingsPage(
     suggestions: SuggestionSettings? = null,
     onSuggestions: () -> Unit = {},
     preBolusTarget: PreBolusTargetLink? = null,
+    backup: ServiceState? = null,
+    onBackup: () -> Unit = {},
     onGlossary: () -> Unit,
     onProblemReport: () -> Unit,
 ) {
@@ -86,7 +89,8 @@ fun SettingsPage(
                 }
             }
             HarmonicCard {
-                CardRow("Glossary", onClick = onGlossary)
+                if (backup != null) Service("Backup", backup, onBackup, divider = false)
+                CardRow("Glossary", onClick = onGlossary, divider = backup != null)
                 CardRow("Send a problem report", onClick = onProblemReport, divider = true)
             }
         }

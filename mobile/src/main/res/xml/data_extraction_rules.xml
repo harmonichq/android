@@ -39,6 +39,9 @@
         <!-- That this phone was asked about notifications. A new phone has its own answer to give. -->
         <exclude domain="sharedpref" path="harmonic-asked.xml"/>
         <exclude domain="sharedpref" path="harmonic-asked.xml.bak"/>
+        <!-- Where his backups go and what this phone made there (#452). A new phone has no access to the folder. -->
+        <exclude domain="sharedpref" path="harmonic-backup.xml"/>
+        <exclude domain="sharedpref" path="harmonic-backup.xml.bak"/>
         <!-- The record of the pump's forecasts, which no screen reads. Those of suggestions and pre-boluses go: Day reads them. -->
         <exclude domain="file" path="harmonic-forecast/"/>
         <!-- When the pump last answered about Control-IQ, in part by the time since this phone started, which means nothing on another. The changes and gaps go. -->

@@ -41,29 +41,31 @@ import com.harmonichq.ui.theme.HarmonicType
 /**
  * A page's content while its first answers are worked out: the ring and "Processing data", the
  * same on every page, with no sentence under them. [above] is what the page draws over it under
- * the title bar, such as Overview's window switch, so the ring sits at the same height on every page.
+ * the title bar, such as Overview's window switch, so the ring sits at the same height on every page. [words] are Backup's, "Restoring".
  */
 @Composable
-fun Working(modifier: Modifier = Modifier, above: Dp = 0.dp) {
+fun Working(modifier: Modifier = Modifier, above: Dp = 0.dp, words: String = PROCESSING) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column {
-            WorkingMark()
+            WorkingMark(words = words)
             // The block sits a little above the middle, as drawn.
             Spacer(Modifier.height(80.dp + above))
         }
     }
 }
 
+private const val PROCESSING = "Processing data"
+
 /** The ring over "Processing data", alone: in the place of one chart still being worked out. */
 @Composable
-fun WorkingMark(modifier: Modifier = Modifier) {
+fun WorkingMark(modifier: Modifier = Modifier, words: String = PROCESSING) {
     Column(
         modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Ring(32.dp, ringWidth = 3.33.dp)
-        Text("Processing data", style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold))
+        Text(words, style = HarmonicType.Body.copy(fontWeight = FontWeight.SemiBold))
     }
 }
 
