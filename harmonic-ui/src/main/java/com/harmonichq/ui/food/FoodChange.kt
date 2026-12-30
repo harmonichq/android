@@ -76,23 +76,23 @@ internal class FoodChange(private val link: MealLink, private val scope: Corouti
             try {
                 val foods = o.corrected
                 if (foods.isNotEmpty()) {
-                    o.correction?.sent = true
-                    if (!o.part) o.shareSent = true
+                    o.correction?.run { sent = true } ?: run { o.shareSent = true }
                     if (o.row.saved && o.carbs != o.row.figures.carbs) carbs(o.row.name, o.day)
                     foods.forEach { link.correct(it) }
                 }
-                if (!o.part && o.moves) {
+                if (o.moves) {
                     o.moveSent = true
                     if (o.row.saved && o.to != null) carbs(o.row.name, o.day)
                     link.move(o.row, o.meal, o.day, o.mealtime, o.to ?: o.day)
                 }
-                o.time?.takeIf { !o.part }?.let {
+                o.time?.let {
                     o.timeSent = true
                     link.time(o.row, it)
                 }
                 old[o.row.id] = days[o.day].food
                 if (opened === o) opened = null
             } catch (e: MealException) {
+                old[o.row.id] = days[o.day].food
                 o.failed = e.failure
                 o.tried = true
                 // Some of it may have been done.
@@ -182,8 +182,8 @@ internal class Opened(val day: LocalDate, val meal: DiaryMeal, val row: DiaryRow
     val part get() = row.saved && correction != null
     val moves get() = mealtime != null || to != null
     private val shared get() = share != 1.0 || shareSent
-    /** Another share is picked: the foods stand at that, and none opens by itself. */
-    val opens get() = !shared
+    /** None of its foods opens while something of the meal itself is picked: saving the food would leave that out. */
+    val opens get() = !differs
     /** The saved meal's foods at his [share] of them. */
     val foods get() = share.let { by -> if (by == null || by == 1.0) row.foods else row.foods.map { it.copy(quantity = it.quantity * by) } }
     /** The foods whose amount or figures go to SparkyFitness. */
@@ -194,7 +194,7 @@ internal class Opened(val day: LocalDate, val meal: DiaryMeal, val row: DiaryRow
     /** What it comes to as it stands on screen: the saved meal, also while one food of it is corrected. */
     val carbs get() = Figures.sum((correction?.let { c -> row.foods.map { if (it.id == c.food.id) c.corrected ?: it else it } } ?: foods).map { it.figures }).carbs
     /** Something differs, though what he types may be no amount yet. */
-    val differs get() = correction?.changed ?: shared || !part && (moves || time != null)
+    val differs get() = (correction?.changed ?: shared) || moves || time != null
     val saves get() = differs && if (correction != null) correction?.run { corrected != null || !changed } == true else share != null
 
     fun pick(mealtime: Mealtime) = change { this.mealtime = mealtime.takeIf { moveSent || !it.has(meal.type) } }

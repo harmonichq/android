@@ -146,6 +146,20 @@ class EngineDayTest {
         assertFalse(day.updating)
     }
 
+    /** Food asks what he has logged, with the day held from before he did and Day not open. */
+    @Test fun anotherTabGetsTheDayAsItIsNow() = runBlocking {
+        val engine = Fake()
+        val day = day(engine)
+        HarmonicData.onScreen(true)
+        HarmonicData.open(Tab.Food)
+        HarmonicData.wrote()
+        engine.read.clear()
+        assertEquals(engine.logged, day.current(latest)!!.carbEntries)
+        assertEquals(listOf("2024-06-30"), engine.read)
+        engine.unreadable = latest
+        assertEquals(null, day.current(latest))
+    }
+
     @Test fun theDaysEitherSideOfTheOpenOneAreReadyBeforeASwipe() {
         val engine = Fake()
         HarmonicData.onScreen(true)

@@ -76,8 +76,8 @@ internal fun BoxScope.FoodPanelHost(panels: NowPanels, now: NowLink, days: DayLi
     change.opened?.let { shown = it }
     val o = shown
     var picking by remember(o) { mutableStateOf<Picking?>(null) }
-    // What Harmonic has for the meal may not have been read yet.
-    LaunchedEffect(change.opened) { change.opened?.let { days.open(it.day) } }
+    var harmonic by remember(o) { mutableStateOf<DayAnswer?>(null) }
+    LaunchedEffect(change.opened) { change.opened?.let { harmonic = days.current(it.day) } }
     HarmonicPanel(
         visible = change.opened != null,
         title = o?.run { correction?.food?.name },
@@ -87,7 +87,7 @@ internal fun BoxScope.FoodPanelHost(panels: NowPanels, now: NowLink, days: DayLi
             Text(o.row.name, style = HarmonicType.PanelTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 10.dp))
             Text("${whole(Figures.sum(o.foods.map { it.figures }).calories)} calories", style = HarmonicType.Secondary)
         }) else null,
-    ) { if (o != null) key(o) { Opened(o, change, panels.meal.mealtimes, now.today, o.stillHas(days.state.days[o.day])) { picking = it } } }
+    ) { if (o != null) key(o) { Opened(o, change, panels.meal.mealtimes, now.today, o.stillHas(harmonic)) { picking = it } } }
     if (o == null || change.opened !== o) return
     DayPicker(picking == Picking.Day, o.to ?: o.day, now.today, days, everyDay = true, onClose = { picking = null }) { o.pick(it) }
     if (picking == Picking.Time) TimeDialog(

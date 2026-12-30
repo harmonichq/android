@@ -14,7 +14,7 @@ internal object FakeFood {
     fun food(name: String, amount: String, calories: Int?, protein: Int?, carbs: Int?, fat: Int?) =
         DiaryFood(name, name, amount.substringBefore(' ').toDouble(), amount.substringAfter(' ', ""), Figures(calories?.toDouble(), protein?.toDouble(), carbs?.toDouble(), fat?.toDouble()), amount.substringBefore(' ').toDouble())
     fun one(name: String, amount: String, calories: Int?, protein: Int?, carbs: Int?, fat: Int?) = DiaryRow(name, name, listOf(food(name, amount, calories, protein, carbs, fat)), saved = false)
-    fun meal(name: String, vararg rows: DiaryRow) = DiaryMeal(name, rows.toList())
+    fun meal(name: String, vararg rows: DiaryRow) = DiaryMeal(name.lowercase(), rows.toList())
     val sandwich = DiaryRow(
         "m1", "Turkey sandwich",
         listOf(food("Sourdough bread", "2 slices", 218, 8, 42, 2), food("Turkey breast", "4 oz", 118, 24, 2, 1), food("Cheddar", "1 oz", 115, 7, 1, 9), food("Mayonnaise", "12 g", 82, 0, 0, 9)), saved = true, LocalTime.of(12, 10, 33),

@@ -29,6 +29,8 @@ class FakeDay(state: DayState) : DayLink {
         opened += date
     }
 
+    override suspend fun current(date: LocalDate) = state.days[date]
+
     override fun month(month: YearMonth) {
         months += month
     }

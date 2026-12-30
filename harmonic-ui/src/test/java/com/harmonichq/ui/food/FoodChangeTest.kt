@@ -217,20 +217,21 @@ class FoodChangeTest {
         assertEquals(listOf<Any>("delete Cheddar of m1"), meals.changes)
     }
 
-    /** A move of the whole meal that failed is not sent with one food of it. */
+    /** Saving one food would leave out what he picked for the meal. */
     @Test
-    fun aFoodsSaveMovesNoMeal() {
+    fun aFoodOfASavedMealDoesNotOpenWhileSomethingOfTheMealIsPicked() {
         lunch()
         tap("Turkey sandwich")
-        meals.refused += MealFailure.CantReach
         pick("Dinner")
-        tap("Save")
+        rule.onNode(hasText("Cheddar") and hasClickAction()).assertIsNotEnabled()
+        row("Meal", "Dinner").performClick()
+        rule.onAllNodesWithText("Lunch").onLast().performClick()
+        stand()
+        share("1/2")
+        rule.onNode(hasText("Cheddar") and hasClickAction()).assertIsNotEnabled()
+        share("All", from = "1/2")
         tap("Cheddar")
-        save.assertIsNotEnabled()
-        type("Amount", "2")
-        tap("Save")
-        assertEquals(2, meals.changes.size)
-        assertEquals("Cheddar", (meals.changes.last() as DiaryFood).name)
+        rule.onNodeWithContentDescription("Back").assertExists()
     }
 
     /** SparkyFitness may have taken it, so the meal on screen could be wrong: Back goes to the day, read again. */
@@ -338,7 +339,6 @@ class FoodChangeTest {
         tap("Save")
         assertEquals(7, meals.changes.size)
         assertEquals(emptyList<String>(), now.sent)
-        assertEquals(DayState(now.today), day.state)
     }
 
     @Test
@@ -514,9 +514,16 @@ class FoodChangeTest {
     @Test
     fun harmonicsOwnCarbsShowWhileTheyDifferAndOnlyForTheOneEntryThatIsTheMeals() {
         lunch()
-        tap("Turkey sandwich")
-        share("1/2")
-        fun says(it: Boolean) { rule.waitForIdle(); rule.onNodeWithText("Harmonic still has 45 g").run { if (it) assertExists() else assertDoesNotExist() } }
+        val line = rule.onNodeWithText("Harmonic still has 45 g")
+        fun says(it: Boolean) {
+            tap("Turkey sandwich")
+            line.assertDoesNotExist()
+            share("1/2")
+            if (it) line.assertExists() else line.assertDoesNotExist()
+            share("All", from = "1/2")
+            line.assertDoesNotExist()
+            tap("Done")
+        }
         says(false)
         harmonicHas(bolus = listOf(5L to 45.0, 40L to 20.0)); says(true)
         harmonicHas(logged = listOf(100L to 45.0)); says(true)
@@ -524,9 +531,5 @@ class FoodChangeTest {
         harmonicHas(bolus = listOf(121L to 45.0)); says(false)
         harmonicHas(bolus = listOf(-1L to 45.0)); says(false)
         harmonicHas(bolus = listOf(5L to 46.0)); says(false)
-        harmonicHas(bolus = listOf(5L to 45.0)); says(true)
-        share("All", from = "1/2")
-        says(false)
-        assertEquals(now.today, day.opened.last())
     }
 }
