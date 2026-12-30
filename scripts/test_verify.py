@@ -141,15 +141,14 @@ if os.environ.get("BLOCK") == step:
     def actions(self):
         return self.log.read_text() if self.log.exists() else ""
 
-    def test_targeted_only_unlocks_reviewed_small_change(self):
-        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "small")
+    def test_targeted_only_unlocks_the_reviewed_change(self):
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head)
         self.command("targeted", ":mobile:testDebugUnitTest", "--tests", "ExampleTest")
-        self.refused("Run the full suite on the reviewed commit.", "merge", "42", self.head, "risky")
         self.env["PR_HEAD"] = "0" * 40
-        self.refused("Expected the reviewed head of an open PR to main.", "merge", "42", self.head, "small")
+        self.refused("Expected the reviewed head of an open PR to main.", "merge", "42", self.head)
         self.assertNotIn("merge ", self.actions())
         self.env["PR_HEAD"] = self.head
-        self.command("merge", "42", self.head, "small")
+        self.command("merge", "42", self.head)
         self.assertIn("--match-head-commit " + self.head, self.actions())
         self.assertIn("--tests ExampleTest", self.actions())
 
@@ -160,15 +159,15 @@ if os.environ.get("BLOCK") == step:
         self.assertNotIn("dummy", result)
         self.assertIn("-DRELEASE_STORE_PASSWORD=dummy", self.actions())
         del self.env["GITHUB_ACTIONS"]
-        self.refused("Run the full suite on the reviewed commit.", "merge", "42", self.head, "risky")
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head)
 
     def test_partial_runs_never_count_as_full(self):
         self.refused("Expected a Markdown-only change.", "targeted", "--docs")
         self.command("targeted", ":mobile:testDebugUnitTest")
         self.refused("Provide explicit module test or picture tasks.", "targeted", ":mobile:assembleRelease")
-        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "small")
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head)
         self.refused("Unexpected arguments.", "full", "-x", "testDebugUnitTest")
-        self.refused("Run the full suite on the reviewed commit.", "merge", "42", self.head, "risky")
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head)
         self.assertNotIn("merge ", self.actions())
 
     def test_no_tests_and_mid_run_edit_cannot_certify_a_commit(self):
@@ -178,14 +177,14 @@ if os.environ.get("BLOCK") == step:
         self.env["CHANGE"] = "1"
         self.refused("Commit or remove changes first.", "targeted", ":mobile:testDebugUnitTest")
         self.git("restore", "mobile/code")
-        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "small")
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head)
         self.assertNotIn("merge ", self.actions())
 
     def test_failed_full_run_blocks_previous_targeted_result(self):
         self.command("targeted", ":mobile:testDebugUnitTest")
         self.env["FAIL"] = "1"
         self.refused("Checks failed", "full")
-        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "small")
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head)
         self.assertNotIn("merge ", self.actions())
 
     def test_docs_only_diff(self):
@@ -194,22 +193,22 @@ if os.environ.get("BLOCK") == step:
         self.git("commit", "--amend", "--no-edit")
         self.env["PR_HEAD"] = self.git("rev-parse", "HEAD")
         self.command("targeted", "--docs")
-        self.command("merge", "42", self.env["PR_HEAD"], "small")
+        self.command("merge", "42", self.env["PR_HEAD"])
         self.assertNotIn("gradle ", self.actions())
 
     def test_failed_rerun_revokes_full_pass(self):
         self.command("full")
-        self.command("merge", "42", self.head, "risky")
+        self.command("merge", "42", self.head)
         self.env["FAIL"] = "1"
         self.refused("Checks failed", "full")
-        self.refused("Run the full suite on the reviewed commit.", "merge", "42", self.head, "risky")
+        self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head)
         self.assertEqual(self.actions().count("pr merge "), 1)
 
     def test_local_inputs_and_dirty_tree(self):
         self.command("full")
         change = self.repo / "mobile/code"
         change.write_text("changed")
-        self.refused("Commit or remove changes first.", "merge", "42", self.head, "risky")
+        self.refused("Commit or remove changes first.", "merge", "42", self.head)
         self.git("restore", "mobile/code")
         for path in [self.repo / "local.properties", self.repo / "harmonic-g7/g7-keys.txt",
                      self.home / ".gradle/gradle.properties"]:
@@ -217,7 +216,7 @@ if os.environ.get("BLOCK") == step:
                 path.parent.mkdir(exist_ok=True)
                 previous = path.read_bytes() if path.exists() else None
                 path.write_text("fixture=private")
-                self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head, "risky")
+                self.refused("Run matching checks on the reviewed commit.", "merge", "42", self.head)
                 if previous is None:
                     path.unlink()
                 else:
