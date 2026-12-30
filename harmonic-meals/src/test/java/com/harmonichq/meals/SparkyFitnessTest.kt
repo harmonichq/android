@@ -373,6 +373,10 @@ class SparkyFitnessTest {
     @Test fun `a recipe with an amount in another unit is not offered`() =
         notOffered(recipe("Bad", listOf(soup[0], soup[1].replace(""""unit":"g","serving_size"""", """"unit":"cup","serving_size""""))))
 
+    @Test fun `a recipe with an amount in no unit is not offered`() {
+        for (none in listOf("", """"unit":null,""", """"unit":" ",""")) notOffered(recipe("Bad", listOf(soup[0], soup[1].replace(""""unit":"g",""", none))))
+    }
+
     @Test fun `a recipe that makes 0 servings is not offered`() = notOffered(recipe("Bad", soup, servings = "0"))
 
     @Test fun `a recipe that does not say how many servings it makes is not offered`() = notOffered(recipe("Bad", soup, servings = "null"))
@@ -420,7 +424,6 @@ class SparkyFitnessTest {
 
     @Test fun `a product is counted as its label does, or by the serving`() {
         val bread = Product("Sourdough bread", 2.0, "slices", 2.0, listOf(220.0, 42.0, 8.0, 2.0))
-        assertEquals("a serving of 2 slices", bread.food, bread.of(2.0))
         assertEquals("1 slice" to 21, bread.of(1.0)!!.let { it.portion to it.macros.carbs })
         assertEquals("1 1/2 slices", bread.of(1.5)!!.portion)
         val bar = Product("Oat bar", 1.0, "bar", 1.0, listOf(190.0, 29.0, 3.0, 7.0), weighs = Measure(40.0, "g"))
@@ -434,6 +437,9 @@ class SparkyFitnessTest {
     }
 
     // Barcodes
+
+    /** What he has when he says he has one serving, by the label's count or by servings. */
+    private fun Product.aServing() = of(if (counts == unit) serving!! else 1.0)
 
     /** SparkyFitness's answer to a barcode: the food as it maps it, and the product as Open Food Facts has it. */
     private fun scanned(source: String, variant: String, raw: String = "null", id: String = ""): Product {
@@ -452,16 +458,16 @@ class SparkyFitnessTest {
         val bar = scanned("openfoodfacts", mapped(29.0), raw("""$listed,"carbohydrates_100g":72.5"""))
         assertEquals("GET /api/foods/barcode/012345678905" to KEY, asked.single().first to asked.single().second)
         assertNull(bar.lacks)
-        assertEquals(Triple("Oat Crunch Bar", "40 g", Macros(190, 29, 3, 7)), bar.food!!.let { Triple(it.name, it.portion, it.macros) })
-        assertNull("no food of his", bar.food!!.known)
+        assertEquals(Triple("Oat Crunch Bar", "1 serving, 40 g", Macros(190, 29, 3, 7)), bar.aServing()!!.let { Triple(it.name, it.portion, it.macros) })
+        assertNull("no food of his", bar.aServing()!!.known)
         // What SparkyFitness has as 0 may be unknown, and is not kept as 0.
-        assertEquals(mapOf("sodium" to 95.0), bar.food!!.others)
+        assertEquals(mapOf("sodium" to 95.0), bar.aServing()!!.others)
     }
 
     @Test fun `a product with no carbohydrate figure is not listed, never 0`() {
         for (nutriments in listOf(listed, """$listed,"carbohydrates_100g":null""", """$listed,"carbohydrates_100g":""""", """$listed,"carbohydrates_unit":"g"""")) {
             val bar = scanned("openfoodfacts", mapped(0.0), raw(nutriments))
-            assertEquals(nutriments, MealFailure.NoCarbs to null, bar.lacks to bar.food)
+            assertEquals(nutriments, MealFailure.NoCarbs to null, bar.lacks to bar.aServing())
             assertEquals(listOf(190.0, null, 3.0, 7.0), bar.figures)
         }
         // Nothing to tell a 0 by.
@@ -471,41 +477,41 @@ class SparkyFitnessTest {
     @Test fun `a figure for a serving of no known size is not listed`() {
         for (serving in listOf("null", "0", """"""""))
             assertEquals(serving, MealFailure.NoCarbs, scanned("openfoodfacts", mapped(0.0, size = 100.0), raw("""$listed,"carbohydrates_serving":29""", serving)).lacks)
-        assertEquals(29, scanned("openfoodfacts", mapped(29.0), raw("""$listed,"carbohydrates_serving":29""")).food!!.macros.carbs)
+        assertEquals(29, scanned("openfoodfacts", mapped(29.0), raw("""$listed,"carbohydrates_serving":29""")).aServing()!!.macros.carbs)
     }
 
     @Test fun `a product that lists 0 g has 0 g`() {
-        for (zero in listOf("0", """"0"""")) assertEquals(0, scanned("openfoodfacts", mapped(0.0), raw("""$listed,"carbohydrates_100g":$zero""")).food!!.macros.carbs)
+        for (zero in listOf("0", """"0"""")) assertEquals(0, scanned("openfoodfacts", mapped(0.0), raw("""$listed,"carbohydrates_100g":$zero""")).aServing()!!.macros.carbs)
     }
 
     @Test fun `another figure not listed is no figure either`() {
         val bar = scanned("openfoodfacts", mapped(29.0), raw(""""energy_100g":1987,"carbohydrates_100g":72.5,"fat_100g":17.5"""))
-        assertEquals(MealFailure.Failed to null, bar.lacks to bar.food)
+        assertEquals(MealFailure.Failed to null, bar.lacks to bar.aServing())
         assertEquals("kJ will do for calories", listOf(190.0, 29.0, null, 7.0), bar.figures)
     }
 
     @Test fun `carbs of 0 from another outside source are not listed`() {
         for (source in listOf("usda", "fatsecret", "yazio", "another")) {
             assertEquals(source, MealFailure.NoCarbs, scanned(source, mapped(0.0)).lacks)
-            assertEquals(source, 29, scanned(source, mapped(29.0)).food!!.macros.carbs)
+            assertEquals(source, 29, scanned(source, mapped(29.0)).aServing()!!.macros.carbs)
         }
     }
 
     @Test fun `a product with no serving size has no amount, and its figures are for 100 g`() {
         val bar = scanned("openfoodfacts", mapped(72.5, size = 100.0), raw("""$listed,"carbohydrates_100g":72.5""", "null"))
-        assertEquals(MealFailure.NoAmount to null, bar.lacks to bar.food)
+        assertEquals(MealFailure.NoAmount to null, bar.lacks to bar.aServing())
         assertEquals(Triple(null, 100.0, "g"), Triple(bar.serving, bar.per, bar.unit))
     }
 
     @Test fun `with figures answered for 100 g the serving's are worked out`() {
-        val bar = scanned("openfoodfacts", mapped(72.5, size = 100.0), raw("""$listed,"carbohydrates_100g":72.5""")).food!!
-        assertEquals("40 g" to 29, bar.portion to bar.macros.carbs)
+        val bar = scanned("openfoodfacts", mapped(72.5, size = 100.0), raw("""$listed,"carbohydrates_100g":72.5""")).aServing()!!
+        assertEquals("1 serving, 40 g" to 29, bar.portion to bar.macros.carbs)
     }
 
     @Test fun `a serving the label also counts is that many, and its weight`() {
         fun counted(size: Double, unit: String, metric: Double = 40.0, carbs: Double = 29.0, source: String = "openfoodfacts") = """{"source":"$source","food":{"name":"Oat Crunch Bar",
             "default_variant":${mapped(carbs, metric)},"variants":[${mapped(carbs, metric)},${mapped(29.0)},${mapped(29.0, size, unit)}]},"barcode_raw":${raw("""$listed,"carbohydrates_100g":72.5""")}}"""
-        fun product(answered: String): Ingredient { answer = { 200 to answered }; return sparky().product("012345678905").food!! }
+        fun product(answered: String): Ingredient { answer = { 200 to answered }; return sparky().product("012345678905").aServing()!! }
 
         val bar = product(counted(1.0, "bar"))
         assertEquals(listOf("1 bar, 40 g", 1.0, "bar", Macros(190, 29, 3, 7)), listOf(bar.portion, bar.amount, bar.unit, bar.macros))
@@ -513,13 +519,18 @@ class SparkyFitnessTest {
         assertEquals("the weight stands when he corrects a figure", "2 bar, 80 g", bar.with(Macros(190, 30, 3, 7)).scaled(2.0).portion)
         assertEquals("2 cookies, 40 g" to 29, product(counted(2.0, "cookies")).let { it.portion to it.macros.carbs })
         assertEquals("answered for 100 g", "2 cookies, 40 g" to 29, product(counted(2.0, "cookies", 100.0, 72.5)).let { it.portion to it.macros.carbs })
-        assertEquals("a unit too long to stand beside its number", "40 g", product(counted(1.0, "individually wrapped bar")).portion)
-        assertEquals("another source's servings may be of other sizes", "40 g", product(counted(1.0, "bar", source = "fatsecret")).portion)
+        assertEquals("a unit too long to stand beside its number", "1 serving, 40 g", product(counted(1.0, "individually wrapped bar")).portion)
+        assertEquals("another source's servings may be of other sizes", "1 serving, 40 g", product(counted(1.0, "bar", source = "fatsecret")).portion)
 
         sparky().add(Meal("Bar", listOf(bar)), LocalDateTime.of(2026, 1, 5, 8, 0), Mealtime.Breakfast)
         val item = sent().getAsJsonArray("items")[0].asJsonObject
         val food = item.getAsJsonObject("food")
         assertEquals(listOf("1.0", "bar", "1.0", "bar", "29.0"), listOf(item["quantity"], item["unit"], food["serving_size"], food["serving_unit"], food["carbs"]).map { it.asString })
+    }
+
+    @Test fun `a blank unit is none`() {
+        for (blank in listOf("", " ")) for (source in listOf("local", "usda"))
+            assertEquals("$source '$blank'", "g" to "serving", scanned(source, mapped(29.0, unit = blank)).let { it.unit to it.counts })
     }
 
     @Test fun `figures for 100 g or ml are never taken for another unit`() {
@@ -539,15 +550,15 @@ class SparkyFitnessTest {
     @Test fun `carbs of 0 in a saved food that came from a product database are not listed`() {
         fun saved(fields: String, carbs: Double) = scanned("local", mapped(carbs), id = """"id":"f1",$fields""")
         val provider = """"is_custom":false,"provider_type":"openfoodfacts","provider_external_id":"012345678905","""
-        assertEquals(MealFailure.NoCarbs to null, saved(provider, 0.0).let { it.lacks to it.food })
-        assertEquals(29, saved(provider, 29.0).food!!.macros.carbs)
-        assertEquals("his own food's 0 is his", 0, saved(""""is_custom":true,"provider_type":null,""", 0.0).food!!.macros.carbs)
+        assertEquals(MealFailure.NoCarbs to null, saved(provider, 0.0).let { it.lacks to it.aServing() })
+        assertEquals(29, saved(provider, 29.0).aServing()!!.macros.carbs)
+        assertEquals("his own food's 0 is his", 0, saved(""""is_custom":true,"provider_type":null,""", 0.0).aServing()!!.macros.carbs)
         // One that says neither, or both, may still hold a database's 0.
         for (unclear in listOf("", """"is_custom":true,"provider_type":"openfoodfacts",""")) assertEquals(unclear, MealFailure.NoCarbs, saved(unclear, 0.0).lacks)
     }
 
     @Test fun `a saved food found by its barcode keeps its ids, and is taken as it is`() {
-        val his = scanned("local", """{"id":"v1","serving_size":1,"serving_unit":"bar","calories":0,"carbs":0,"protein":0,"fat":0}""", id = """"id":"f1","is_custom":true,""").food!!
+        val his = scanned("local", """{"id":"v1","serving_size":1,"serving_unit":"bar","calories":0,"carbs":0,"protein":0,"fat":0}""", id = """"id":"f1","is_custom":true,""").aServing()!!
         assertEquals(KnownFood("f1", "v1", earlier = true), his.known)
         assertEquals("1 bar" to Macros.ZERO, his.portion to his.macros)
         assertEquals("a blank is no 0 there either", MealFailure.NoCarbs, scanned("local", mapped(29.0).replace("29.0", "null"), id = """"id":"f1",""").lacks)

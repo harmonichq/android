@@ -192,10 +192,10 @@ class SparkyFitness(private val address: String, private val key: String, privat
         entry.portion(entry.text("food_name")!!, entry.number("quantity"), unit, known(entry.text("food_id"), entry.text("variant_id")))
     }.getOrNull()
 
-    /** A recipe with all of its foods, or null when one of them has a figure missing or an amount in another unit, or is a recipe itself. */
+    /** A recipe with all of its foods, or null when one of them has a figure missing or an amount in another unit or in none, or is a recipe itself. */
     private fun recipe(recipe: JsonObject): Recipe? = runCatching {
         val foods = recipe.getAsJsonArray("foods").map { it.asJsonObject }
-        require(foods.isNotEmpty() && foods.all { it.get("child_meal_id")?.isJsonNull != false })
+        require(foods.isNotEmpty() && foods.all { it.get("child_meal_id")?.isJsonNull != false && !it.text("unit").isNullOrBlank() })
         Recipe(recipe.text("name")!!, foods.map { eaten(it)!! }, recipe.number("total_servings").also { require(it > 0) }, Instant.parse(recipe.text("created_at")!!))
     }.getOrNull()
 
@@ -227,7 +227,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             variant.amount("protein").takeIf { !off || listed("proteins") },
             variant.amount("fat").takeIf { !off || listed("fat") },
         )
-        val unit = variant.text("serving_unit") ?: Ingredient.GRAMS
+        val unit = variant.text("serving_unit")?.ifBlank { null } ?: Ingredient.GRAMS
         // Open Food Facts keeps figures by the 100 g or ml, whatever unit SparkyFitness reads in the serving's words.
         val metric = if (!off) unit else if (unit.lowercase() in LIQUID) "ml" else Ingredient.GRAMS
         val per = size ?: 100.0

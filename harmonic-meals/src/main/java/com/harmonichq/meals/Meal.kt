@@ -118,16 +118,13 @@ data class Product(
     fun worded(some: Ingredient) =
         if (measured) some else some.copy(portion = counted(some.amount, unit) + some.weighs?.let { ", " + Ingredient.portion(it.amount, it.unit) }.orEmpty())
 
-    /** What keeps it from being a [food], the carbs first. */
+    /** What keeps it from having figures by a count, the carbs first. */
     val lacks: MealFailure? get() = when {
         figures[1] == null -> MealFailure.NoCarbs
         null in figures -> MealFailure.Failed
         serving == null -> MealFailure.NoAmount
         else -> null
     }
-
-    /** One serving, or null while something [lacks]. */
-    val food: Ingredient? get() = if (lacks == null) basis.scaled(serving!!) else null
 
     /**
      * What another amount is worked out from. It has 0 for a figure that is not listed, so it is for no one to see or save
