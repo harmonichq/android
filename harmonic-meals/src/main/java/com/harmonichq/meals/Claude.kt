@@ -22,11 +22,13 @@ sealed interface Said {
         override val words: String, val meals: List<PastMeal>, val otherAmount: Boolean, val much: Much? = null,
         val leftOut: Set<FoodOf> = emptySet(), val swaps: List<Swap> = emptyList(),
     ) : Said {
+        /** How much of any food he has is not known, a new one too: "half of it, with beans for the rice" does not say whether the beans are half. */
+        val unsaid get() = otherAmount || much != null && swaps.isNotEmpty()
+
         /** Every food they had then and what he has of it now, left out and swapped ones too: null while that is not known. */
         val foods: List<Pair<FoodOf, Ingredient?>> get() {
             val then = meals.flatMap(::foodsOf)
-            // "Half of it, with beans for the rice" does not say whether the beans are half too.
-            val now = if (otherAmount || much != null && swaps.isNotEmpty()) null else then.map { it.food }.let { if (much == null) it else much.of(it) }
+            val now = if (unsaid) null else then.map { it.food }.let { if (much == null) it else much.of(it) }
             return then.mapIndexed { i, food -> food to now?.get(i) }
         }
     }

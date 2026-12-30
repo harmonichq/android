@@ -48,9 +48,11 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -803,7 +805,7 @@ class MealTest {
         field("Amount").performTextReplacement("50")
         assertEquals(listOf("195", "21", "13", "7"), listOf("Calories", "Carbs", "Protein", "Fat").map(::typedIn))
         tap("Done")
-        assertTrue(shows("50 g, as yesterday"))
+        assertTrue(shows("50 g, 1/2 of yesterday’s"))
         tap("Save, use 21 g")
         assertEquals(50.0, meals.saved.single().first.ingredients.single().amount, 0.0)
         assertTrue("nothing was estimated", meals.asked.isEmpty())
@@ -1182,9 +1184,150 @@ class MealTest {
     fun aShareOfAPastMealIsOfEachOfItsFoods() {
         val meals = kitchen { it.said("half of yesterday's lunch, no tomatoes", Much("half", Counts.Share), out = listOf("Cherry tomatoes")) }
         add("half of yesterday's lunch, no tomatoes")
-        assertTrue(shows("Left out: cherry\u00a0tomatoes") && shows("75 g, as yesterday"))
+        assertTrue(shows("Left out: cherry\u00a0tomatoes") && shows("75 g, 1/2 of yesterday’s"))
         // 13 g, 11.5 g and 1 g, each rounded for itself.
         assertEquals(listOf(13, 12, 1), approved(meals, 26).ingredients.map { it.macros.carbs })
+    }
+
+    @Test
+    fun anotherAmountOfAPastMealSaysHowMuchOfItThatIs() {
+        val meals = FakeMeals().apply { past = FakeMeals.eaten(today) }
+        claude = FakeClaude()
+        meal(meals)
+        val sandwich = meals.past[3]
+        val friday = today.minusDays(3).dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
+        val long = DateTimeFormatter.ofPattern("MMM d", Locale.US).format(today.minusDays(9))
+        for ((past, much, says) in listOf(
+            Triple(sandwich, Much("2/3", Counts.Share), "66.67 g, 2/3 of $friday’s"), Triple(meals.past[5], Much("1/4", Counts.Share), "25 g, 1/4 of $long’s"), Triple(sandwich, Much("37%", Counts.Share), "37 g, 37% of $friday’s"),
+            Triple(sandwich, Much("150 g", Counts.Measure), "150 g, 1 1/2 times $friday’s"), Triple(sandwich, Much("100%", Counts.Share), "100 g, as $friday"), Triple(sandwich, Much("0.2 g", Counts.Measure), "0.2 g, under 1% of $friday’s"),
+            Triple(sandwich.copy(day = today), Much("half", Counts.Share), "50 g, 1/2 of today’s"),
+        )) {
+            claude!!.parts = { listOf(past.said(much.words, much)) }
+            add(much.words)
+            assertTrue(says, shows(says))
+            tap("Edit")
+        }
+    }
+
+    @Test
+    fun aSwapInAShareOfAPastMealHasNoAmountEither() {
+        val meals = FakeMeals().apply { past = FakeMeals.lunches(today); recipes = FakeMeals.cooked(today, now.state.zone); estimates["quinoa"] = QUINOA; estimates["two eggs"] = FakeMeals.EGGS }
+        claude = FakeClaude().apply { parts = { listOf(it.first().said("half of yesterday's lunch, no sweet potatoes, turkey or tomatoes, quinoa for the rice", Much("half", Counts.Share), out = listOf("Sweet potatoes", "Turkey breast"), swaps = mapOf("Brown rice" to Said.Food("quinoa"))), Said.Food("two eggs")) } }
+        meal(meals)
+        add("half of yesterday's lunch, no sweet potatoes, turkey or tomatoes, quinoa for the rice and two eggs")
+        assertEquals("the eggs are an estimate of their own", setOf("quinoa", "two eggs"), meals.asked.toSet())
+        assertTrue(shows("Quinoa") && shows("No amount") && shows("2 large, estimated"))
+        dark("Save")
+        pick("Quinoa")
+        assertTrue(shows("185 g, estimated"))
+        assertEquals(List(5) { "" }, listOf("Amount", "Calories", "Carbs", "Protein", "Fat").map(::typedIn))
+        field("Amount").performTextReplacement("74")
+        assertEquals("16", typedIn("Carbs"))
+        tap("Done")
+        assertTrue(shows("74 g, estimated"))
+        dark("Save")
+        pick("Cherry tomatoes")
+        field("Amount").performTextReplacement("50")
+        tap("Done")
+        // Quinoa 16 g, tomatoes 2 g and eggs 2 g.
+        approved(meals, 20)
+    }
+
+    @Test
+    fun aSwapOfAnyKindInAChangedPastMealHasNoAmount() {
+        val meals = kitchen { Said.Food("") }
+        meals.meal = QUINOA
+        for (new in listOf(
+            Said.Cooked("1/4 of the lentil soup", meals.dish("Lentil soup"), false, Much("1/4", Counts.Share)),
+            Said.Eaten("the eggs I had for lunch", listOf(meals.past[5]), false),
+            Said.NotFound("my beet salad"),
+        )) for (changed in listOf<(PastMeal, Map<String, Said>) -> Said>({ it, swaps -> it.said("half of yesterday's lunch, ${new.words} for the rice", Much("half", Counts.Share), swaps = swaps) }, { it, swaps -> it.said("a bit less of yesterday's lunch, ${new.words} for the rice", otherAmount = true, swaps = swaps) })) {
+            claude!!.parts = { listOf(changed(it.first(), mapOf("Brown rice" to new))) }
+            add(changed(meals.past.first(), emptyMap()).words)
+            if (new is Said.NotFound) {
+                // Estimated because he asks for it, it is still in an amount he has not said.
+                pick("My beet salad")
+                tap("Estimate")
+            }
+            assertTrue("$new", !has("g, estimated") && !has("cooked") && !has("as "))
+            assertEquals("$new", 4, rule.onAllNodesWithText("No amount", substring = true).fetchSemanticsNodes().size)
+            dark("Save")
+            tap("Edit")
+        }
+    }
+
+    @Test
+    fun anEstimateThatFailedStillHasNoAmountOnceItComes() {
+        val meals = kitchen { it.said("half of yesterday's lunch, quinoa for the rice", Much("half", Counts.Share), swaps = mapOf("Brown rice" to Said.Food("quinoa"))) }
+        meals.meal = Meal("Quinoa", QUINOA.ingredients + Ingredient("Salt", "a pinch", 0.0, Macros(0, 3, 0, 0)))
+        meals.failure = MealFailure.CantReach
+        add("half of yesterday's lunch, quinoa for the rice")
+        meals.failure = null
+        pick("Can't reach SparkyFitness")
+        tap("Try again")
+        assertTrue(shows("Quinoa") && shows("Salt") && !has("estimated"))
+        // It came with no amount that another could be worked out from.
+        pick("Salt")
+        assertTrue(!has("estimated"))
+        field("Amount").performTextReplacement("10")
+        assertEquals("", typedIn("Carbs"))
+        dark("Done")
+    }
+
+    /** The number that Claude was sent for the food [name] of the last meal in his diary, and for that meal. */
+    private fun JSONObject.last() = getJSONArray("mealtimes").getJSONObject(0).getJSONArray("meals").getJSONObject(0)
+    private fun JSONObject.food(name: String) = last().getJSONArray("foods").let { foods -> (0 until foods.length()).map(foods::getJSONObject) }.single { it.getString("name") == name }.getInt("number")
+
+    @Test
+    fun hisSentenceGoesFromClaudesAnswerToCarbs() {
+        val meals = FakeMeals().apply { past = FakeMeals.lunches(today); recipes = FakeMeals.cooked(today, now.state.zone); estimates["grilled zucchini 150g"] = FakeMeals.ZUCCHINI }
+        claude = FakeClaude().apply {
+            answers = { sent ->
+                """{"mealtime":null,"parts":[{"words":"$SWAP","kind":"past_meal","numbers":[1],"amount":null,"other_amount":false,"left_out":[${sent.food("Cherry tomatoes")}],
+                "swaps":[{"food":${sent.food("Sweet potatoes")},"words":"grilled zucchini 150g","kind":"food","numbers":[],"amount":null,"other_amount":false}]}]}"""
+            }
+        }
+        meal(meals)
+        add(SWAP)
+        assertEquals(listOf("grilled zucchini 150g"), meals.asked)
+        assertTrue(shows("Left out: sweet\u00a0potatoes, cherry\u00a0tomatoes"))
+        // Rice 23 g, turkey 2 g and zucchini 5 g.
+        assertEquals(listOf("Grilled zucchini", "Brown rice", "Turkey breast"), approved(meals, 30).ingredients.map { it.name })
+    }
+
+    @Test
+    fun halfOfYesterdaysHelpingIsNoneOfTheRecipe() {
+        val typed = "half of yesterday's sweet potatoes"
+        val meals = FakeMeals().apply { recipes = FakeMeals.cooked(today, now.state.zone) }
+        // He had 26 g of the 104 g he made.
+        meals.past = listOf(PastMeal("h", Meal("Roasted sweet potatoes", listOf(meals.dish("Roasted sweet potatoes").of(0.25)!!)), today.minusDays(1), "dinner"))
+        claude = FakeClaude().apply {
+            answers = { sent ->
+                assertEquals("it is sent the recipe too", "Roasted sweet potatoes", sent.getJSONArray("recipes").getJSONObject(0).getString("name"))
+                """{"mealtime":null,"parts":[{"words":"$typed","kind":"past_meal","numbers":[${sent.last().getInt("number")}],"amount":{"words":"half","counts":"share"},"other_amount":false,"left_out":[],"swaps":[]}]}"""
+            }
+        }
+        meal(meals)
+        add(typed)
+        assertTrue(shows("1/8 of the recipe, 1/2 of yesterday’s"))
+        approved(meals, 13)
+    }
+
+    @Test
+    fun aShareOfAMealOfWhichNoFoodIsLeftIsNotFound() {
+        val typed = "half of yesterday's pasta, but rice instead"
+        val meals = FakeMeals().apply { past = listOf(PastMeal("p", Meal("Pasta", listOf(Ingredient("Pasta", "200 g", 200.0, Macros(300, 60, 10, 2)))), today.minusDays(1), "dinner")) }
+        claude = FakeClaude().apply {
+            answers = { sent ->
+                """{"mealtime":null,"parts":[{"words":"$typed","kind":"past_meal","numbers":[1],"amount":{"words":"half","counts":"share"},"other_amount":false,"left_out":[],
+                "swaps":[{"food":${sent.food("Pasta")},"words":"rice","kind":"food","numbers":[],"amount":null,"other_amount":false}]}]}"""
+            }
+        }
+        meal(meals)
+        add(typed)
+        assertTrue(shows("Half of yesterday's pasta, but rice instead") && shows("Not found. Tap to fix"))
+        dark("Save")
+        assertTrue("the rice is not estimated without his half", meals.asked.isEmpty())
     }
 
     @Test
@@ -1224,18 +1367,18 @@ class MealTest {
     @Test
     fun theRecipeAndAHelpingOfItAreToldApart() {
         val meals = kitchen { Said.Food("") }
-        meals.past = listOf(PastMeal("h", Meal("Roasted sweet potatoes", listOf(meals.dish("Roasted sweet potatoes").of(0.5)!!)), today.minusDays(1), "dinner")) + meals.past
+        meals.past = listOf(PastMeal("h", Meal("Roasted sweet potatoes", listOf(meals.dish("Roasted sweet potatoes").of(0.25)!!)), today.minusDays(1), "dinner")) + meals.past
         reopen()
         claude!!.parts = { listOf(Said.Cooked("1/4 of the roasted sweet potatoes", meals.dish("Roasted sweet potatoes"), false, Much("1/4", Counts.Share))) }
         add("1/4 of the roasted sweet potatoes")
         // A quarter of the 104 g he made.
         assertTrue(shows("1/4 of the recipe, cooked yesterday") && shows("Save, use 26 g"))
         assertEquals("Claude has both to pick from", listOf("Roasted sweet potatoes", "Roasted sweet potatoes"), listOf(claude!!.given.first().meal.name, claude!!.givenRecipes.whole.first().name))
-        claude!!.parts = { listOf(it.first().said("a quarter of yesterday's sweet potatoes", Much("a quarter", Counts.Share))) }
+        claude!!.parts = { listOf(it.first().said("half of yesterday's sweet potatoes", Much("half", Counts.Share))) }
         tap("Edit")
-        add("a quarter of yesterday's sweet potatoes")
-        // A quarter of the 52 g he had.
-        assertTrue(shows("1/8 of the recipe, as yesterday") && shows("Save, use 13 g"))
+        add("half of yesterday's sweet potatoes")
+        // Half of the 26 g he had.
+        assertTrue(shows("1/8 of the recipe, 1/2 of yesterday’s") && shows("Save, use 13 g"))
     }
 
     @Test
@@ -2892,6 +3035,7 @@ class MealTest {
         const val BOX = "Type what you’re eating"
         const val MORE = "Type anything else"
         const val SAME_AND_EGGS = "same as lunch yesterday and two eggs"
+        val QUINOA = Meal("Quinoa", listOf(Ingredient("Quinoa", "1 cup", 185.0, Macros(222, 39, 8, 4))))
         const val SWAP = "Same lunch as yesterday, no tomatoes. Swap sweet potatoes for grilled zucchini 150g"
     }
 }

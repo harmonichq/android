@@ -92,6 +92,7 @@ import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicIcons
 import com.harmonichq.ui.theme.HarmonicType
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 private const val MEAL = "Meal"
 
@@ -469,7 +470,7 @@ private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
         Column(Modifier.weight(1f).padding(top = 8.dp, bottom = 8.dp, end = 12.dp)) {
             Text(row.title, style = HarmonicType.Body.copy(lineHeight = 22.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (food != null) Text(buildAnnotatedString {
-                append(listOfNotNull(food.portion.ifBlank { null }, row.from?.words?.takeIf { !food.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase))
+                append(listOfNotNull(food.portion.ifBlank { null }, row.source(food)?.takeIf { !food.unsure }).joinToString(", ").replaceFirstChar(Char::uppercase))
                 if (food.unsure) withStyle(SpanStyle(HarmonicColors.Amber, fontWeight = FontWeight.Medium)) { append(if (food.portion.isBlank()) "Unsure" else ", unsure") }
             }, style = Small)
             else if (row.waiting) Text(row.work, style = Small)
@@ -483,13 +484,24 @@ private fun FoodRow(row: MealEntry.Row, fixable: Boolean, onFix: () -> Unit) {
     HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
 }
 
-/** Where a food's figures are from, after its amount. */
-private val MealEntry.From.words get() = when (this) {
+/** Where the figures of [food] are from, after its amount. */
+private fun MealEntry.Row.source(food: Ingredient) = when (from) {
+    null -> null
     MealEntry.From.Estimated -> "estimated"
     MealEntry.From.Scanned -> "scanned"
     MealEntry.From.SavedFood -> "saved food"
-    is MealEntry.From.Eaten -> if (day == "today") "as earlier today" else "as $day"
-    is MealEntry.From.Cooked -> "cooked $day"
+    is MealEntry.From.Eaten -> {
+        // Of what he had then.
+        val by = food.amount / (then ?: food.amount)
+        val part = fraction(by)
+        when {
+            part == "1" -> if (from.day == "today") "as earlier today" else "as ${from.day}"
+            '.' in part || part == "0" -> (100 * by).roundToInt().let { if (it < 1) "under 1%" else "$it%" } + " of ${from.day}’s"
+            by > 1 -> "$part times ${from.day}’s"
+            else -> "$part of ${from.day}’s"
+        }
+    }
+    is MealEntry.From.Cooked -> "cooked ${from.day}"
 }
 
 /** Save, with what it puts in Carbs, as Carbs stands now; dark while a row has no figures. */
@@ -596,12 +608,12 @@ private fun ColumnScope.RowPanel(entry: MealEntry, row: MealEntry.Row?, title: S
     val unlisted = product?.figures?.map { it == null } ?: List(MACROS.size) { false }
     val called = if (row?.unnamed == true) "" else title
     val food = given ?: product?.run { basis.scaled(serving ?: per) } ?: Ingredient(called, "", 0.0, Macros.ZERO)
-    // Of a past meal in another amount: how much it was then, for him to go by.
-    if (product != null && row.from is MealEntry.From.Eaten) Text("${food.portion}, ${row.from.words}", style = Under)
+    // How much it was in the past meal, or was estimated for, for him to go by.
+    if (product != null && null !in product.figures && (row.from is MealEntry.From.Eaten || row.from == MealEntry.From.Estimated)) Text("${food.portion}, ${row.source(food)}", style = Under)
     if (given != null) {
         // Amount says it when it is one.
         val portion = food.portion.takeIf { it.isNotBlank() && it != Ingredient.portion(food.amount, food.unit, food.weighs) }
-        val from = listOfNotNull(portion, row.from?.words).joinToString(", ").ifEmpty { null }?.replaceFirstChar(Char::uppercase)
+        val from = listOfNotNull(portion, row?.source(food)).joinToString(", ").ifEmpty { null }?.replaceFirstChar(Char::uppercase)
         Text(listOfNotNull(from, if (food.amount > 0) "The amount changes the rest" else null).joinToString("") { "$it. " }.trim(), style = Under)
     }
     var name by remember { mutableStateOf(called) }
