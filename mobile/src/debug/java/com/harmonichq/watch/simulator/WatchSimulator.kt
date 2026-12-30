@@ -76,13 +76,14 @@ object WatchSimulator {
         HarmonicSuggestions.start(app)
         val carbs = { it: LoggedCarbs -> Timber.tag(SimulatedPump.TAG).i("carb log: ${it.grams} g"); Unit }
         val meals = MadeUpMeals(app)
+        val power = app.getSystemService(PowerManager::class.java)
         val recognizers = { AndroidRecognizer.all(app) }
         val watch = ConnectIqWatch(
             SdkGarminConnect(app, toSimulator = true), { requests }, quotes, glucose, pump, HarmonicPreBolus.of(app),
-            advice = SuggestionsOnWatch(app, carbLog = carbs), meals = meals.onWatch, recognizers = recognizers,
+            advice = SuggestionsOnWatch(app, carbLog = carbs), meals = meals.onWatch, power = power, recognizers = recognizers,
         )
         watch.start()
-        val logged = WatchLink({ if (it["type"] != "state") Timber.tag(SimulatedPump.TAG).i("answer: $it") }, { requests }, quotes, glucose, pump, meals = meals.onWatch, sound = WatchSound(scope, recognizers))
+        val logged = WatchLink({ if (it["type"] != "state") Timber.tag(SimulatedPump.TAG).i("answer: $it") }, { requests }, quotes, glucose, pump, meals = meals.onWatch, sound = WatchSound(scope, power, recognizers))
         running = Running(pump, glucose, advice, watch, logged, meals.onWatch, scope)
         Timber.tag(SimulatedPump.TAG).i("started: tethered Connect IQ on port 7381, simulated pump, made-up readings")
     }

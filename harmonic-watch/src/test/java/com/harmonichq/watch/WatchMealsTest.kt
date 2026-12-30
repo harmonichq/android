@@ -5,9 +5,13 @@ import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.Quote
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
+import android.app.Application
+import android.os.PowerManager
+import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,6 +19,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -22,6 +27,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.shadows.ShadowSystemClock
 
 /** A meal spoken into the watch (#430): its sound, its words and its carbs, over a fake pump. The recordings are made up, and the test decoder gives back what it is given. */
 @RunWith(RobolectricTestRunner::class)
@@ -39,13 +46,17 @@ class WatchMealsTest {
     private val advice = FakeAdvice { requests }
     private val meals = FakeWatchMeals()
     private var recognizers = listOf<Recognizer>(FakeRecognizer("rice and beans"))
+    private val power = ApplicationProvider.getApplicationContext<Application>().getSystemService(PowerManager::class.java)
+    /** Whether the phone was kept awake as each answer to what he said went out. */
+    private val awake = mutableListOf<Boolean>()
+    private fun awake() = ShadowPowerManager.getLatestWakeLock()?.isHeld == true
     private lateinit var requests: BolusRequests
     private lateinit var link: WatchLink
 
     @Before fun setUp() {
         requests = BolusRequests.open(tmp.newFolder(), pump)
         pump.phone = requests
-        link = WatchLink({ sent += it }, { requests }, quotes, feed, pump, advice = advice, meals = meals, sound = WatchSound(CoroutineScope(Dispatchers.Default)) { recognizers })
+        link = WatchLink({ sent += it; if (it["type"] in listOf("words", "meal")) awake += awake() }, { requests }, quotes, feed, pump, advice = advice, meals = meals, sound = WatchSound(CoroutineScope(Dispatchers.Default), power) { recognizers })
     }
 
     private fun message(type: String, id: String, vararg fields: Pair<String, Any>, sentAt: Long = System.currentTimeMillis() / 1000) =
@@ -128,6 +139,44 @@ class WatchMealsTest {
         three().forEachIndexed { n, bytes -> piece(n, bytes, "m2") }
         end(3, "m2")
         assertEquals("", last("words")["words"])
+    }
+
+    @Test fun `the phone is kept awake from the first piece until the meal is sent`() {
+        assertFalse(awake())
+        three().forEachIndexed { n, bytes -> piece(n, bytes); assertTrue(awake()) }
+        meals.working = { assertTrue("while it is worked out", awake()) }
+        end(3)
+        assertEquals("words, then meal", listOf(true, true), awake)
+        assertFalse(awake())
+    }
+
+    @Test fun `it may sleep again once a recording is dropped, or nothing was heard in it`() {
+        piece(0, three()[0])
+        assertTrue(awake())
+        handle("soundDrop", "x1", "meal" to "m1")
+        assertFalse(awake())
+        recognizers = listOf(FakeRecognizer(null))
+        three().forEachIndexed { n, bytes -> piece(n, bytes, "m2") }
+        end(3, "m2")
+        assertFalse(awake())
+        // The last pieces are missing.
+        piece(0, three()[0], "m3")
+        end(3, "m3")
+        assertFalse(awake())
+    }
+
+    @Test fun `it may sleep again when the meal cannot be worked out`() {
+        meals.working = { error("made up") }
+        assertThrows(IllegalStateException::class.java) { spoken() }
+        assertFalse(awake())
+    }
+
+    @Test fun `it may sleep after four minutes, whatever becomes of the meal`() {
+        piece(0, three()[0])
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(239))
+        assertTrue(awake())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        assertFalse(awake())
     }
 
     @Test fun `a recording he dropped gives nothing`() {
@@ -321,9 +370,12 @@ internal class FakeWatchMeals : WatchMeals {
     var askedForMicrophone = 0
     override fun askForMicrophone() { askedForMicrophone++ }
     var meal = WatchMealsTest.MEAL
+    /** Runs while a meal is worked out. */
+    var working: suspend () -> Unit = {}
     val worked = mutableListOf<Pair<String, String>>()
     override suspend fun workOut(meal: String, words: String): WatchMeal {
         worked += meal to words
+        working()
         return this.meal
     }
     var saves = WatchSaved(WatchSaved.Outcome.SAVED)

@@ -1,6 +1,7 @@
 package com.harmonichq.watch
 
 import android.content.Context
+import android.os.PowerManager
 import com.harmonichq.clock.PumpClock
 import com.harmonichq.android.HarmonicPreBolus
 import com.harmonichq.android.ListeningService
@@ -56,7 +57,7 @@ object HarmonicWatch {
         pump.clock = { HarmonicData.pumpClock(app) }
         pump.sendPumpCommands = pumpCommands(app)
         val quotes = quotes ?: ControlX2Quotes(pump.ds, pump.sendPumpCommands, { HarmonicBolus.requests(app)?.lastBolus() }).also { quotes = it }
-        watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app) { carbLog(app).copy() }, meals = MealsOnWatch(app), recognizers = { AndroidRecognizer.all(app) })
+        watch = ConnectIqWatch(SdkGarminConnect(app), { HarmonicBolus.requests(app) }, quotes, Glucose.feed(app), pump, HarmonicPreBolus.of(app), advice = SuggestionsOnWatch(app) { carbLog(app).copy() }, meals = MealsOnWatch(app), power = app.getSystemService(PowerManager::class.java), recognizers = { AndroidRecognizer.all(app) })
             .also { it.start() }
         carbLog(app).copy()
     } catch (e: Exception) {

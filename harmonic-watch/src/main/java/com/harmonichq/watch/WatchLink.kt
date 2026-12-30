@@ -175,17 +175,18 @@ class WatchLink(
                 spoken?.takeIf { it.meal == id }?.let { return it.sent.forEach(send) }
                 val said = Spoken(id).also { spoken = it }
                 fun answer(type: String, vararg fields: Pair<String, Any>) = (linkedMapOf<String, Any>("v" to VERSION, "type" to type, "meal" to id) + fields).let { said.sent += it; send(it) }
-                val words = sound.end(id, int(m["pieces"]) ?: return)
-                answer("words", "words" to words)
-                if (words.isEmpty()) return
-                val meal = meals.workOut(id, words)
-                val foods = meal.foods.map { f ->
-                    linkedMapOf<String, Any>("name" to f.name, "under" to f.under).apply {
-                        if (f.unsure) put("unsure", true)
-                        f.carbs?.let { put("carbs", it) }
+                sound.end(id, int(m["pieces"]) ?: return) { words ->
+                    answer("words", "words" to words)
+                    if (words.isEmpty()) return@end
+                    val meal = meals.workOut(id, words)
+                    val foods = meal.foods.map { f ->
+                        linkedMapOf<String, Any>("name" to f.name, "under" to f.under).apply {
+                            if (f.unsure) put("unsure", true)
+                            f.carbs?.let { put("carbs", it) }
+                        }
                     }
+                    answer("meal", *listOfNotNull("foods" to foods, "leftOut" to meal.leftOut, meal.total?.let { "total" to it }).toTypedArray())
                 }
-                answer("meal", *listOfNotNull("foods" to foods, "leftOut" to meal.leftOut, meal.total?.let { "total" to it }).toTypedArray())
             }
         }
     }
