@@ -13,9 +13,11 @@ import com.harmonichq.meals.Measure
 import com.harmonichq.meals.Past
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
+import com.harmonichq.meals.Recipe
 import kotlinx.coroutines.CompletableDeferred
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 
 /** A made-up SparkyFitness server. */
 class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")) : MealLink {
@@ -36,9 +38,12 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     var past = emptyList<PastMeal>()
     var foods = emptyList<Meal>()
     var pastFailure: MealFailure? = null
+    /** His recipes. */
+    var recipes = emptyList<Recipe>()
+    var recipesFailure: MealFailure? = null
     val searched = mutableListOf<String>()
     /** The products by their barcodes, and those it was asked for. */
-    val products = mutableMapOf(BAR_CODE to BAR, BITES_CODE to BITES, OATS_CODE to OATS)
+    val products = mutableMapOf(BAR_CODE to BAR, BITES_CODE to BITES, OATS_CODE to OATS, BREAD_CODE to BREAD)
     val lookedUp = mutableListOf<String>()
     var failure: MealFailure? = null
     /** Holds each answer until it is completed. */
@@ -71,6 +76,12 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         val found = foods
         holdLists?.await()
         return found
+    }
+
+    override suspend fun recipes(): List<Recipe> {
+        holdLists?.await()
+        recipesFailure?.let { throw MealException(it) }
+        return recipes
     }
 
     override suspend fun product(digits: String): Product {
@@ -133,6 +144,40 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         /** One with no carbs listed, and one with no serving size, whose figures are for 100 g. */
         val BITES = Product("Granola bites", 30.0, "g", 30.0, listOf(140.0, null, 3.0, 6.0))
         val OATS = Product("Rolled oats", 100.0, "g", null, listOf(380.0, 60.0, 13.0, 7.0))
+        const val BREAD_CODE = "0099999999990"
+        /** Its label counts slices, two to a serving. */
+        val BREAD = Product("Sourdough bread", 2.0, "slices", 2.0, listOf(220.0, 42.0, 8.0, 2.0))
+
+        /** His recipes, the last entered [days] ago each: the whole of the first has 104 g of carbs, a serving of the third 28 g. */
+        fun cooked(today: LocalDate, zone: ZoneId) = listOf(
+            recipe("Roasted sweet potatoes", 1.0, today.minusDays(1), zone, "Sweet potatoes" to Macros(448, 104, 8, 2), "Olive oil" to Macros(120, 0, 0, 14)),
+            recipe("Potato soup", 1.0, today.minusDays(3), zone, "Potatoes" to Macros(1088, 200, 30, 20), "Cream" to Macros(400, 16, 10, 36)),
+            recipe("Lentil soup", 6.0, today.minusDays(3), zone, "Lentils" to Macros(1140, 168, 72, 18)),
+            recipe("Banana muffins", 12.0, today.minusDays(4), zone, "Muffin batter" to Macros(2400, 360, 48, 84)),
+            recipe("Chili", 1.0, today.minusDays(5), zone, "Beans and beef" to Macros(1800, 160, 120, 70)),
+            recipe("Granola", 10.0, today.minusDays(6), zone, "Oats and nuts" to Macros(2500, 300, 60, 120)),
+            recipe("Pasta sauce", 1.0, today.minusDays(6), zone, "Tomatoes" to Macros(400, 60, 12, 14)),
+            recipe("Apple pie", 8.0, today.minusDays(8), zone, "Apples and crust" to Macros(2800, 400, 24, 120)),
+        ).mapIndexed { i, r -> r.copy(entered = r.entered.minusSeconds(60L * i)) }
+        private fun recipe(name: String, servings: Double, day: LocalDate, zone: ZoneId, vararg foods: Pair<String, Macros>) =
+            Recipe(name, foods.map { (food, figures) -> Ingredient(food, "500 g", 500.0, figures) }, servings, day.atTime(18, 0).atZone(zone).toInstant())
+
+        /** Ten lunches, the last eaten first, as docs/design/meal.md draws them. */
+        fun lunches(today: LocalDate): List<PastMeal> {
+            val sandwich = Meal("Turkey sandwich", listOf(cup("Sourdough bread", 2.0, "slices", 220, 42, 8, 2), cup("Turkey breast", 4.0, "oz", 118, 2, 24, 1)))
+            val chicken = Meal("Chicken rice bowl", BOWL.ingredients)
+            val burger = Meal("Burger and fries", listOf(food("Cheeseburger", "1 burger", 540, 40, 28, 29), food("Fries", "1/2 order", 180, 24, 2, 8)), words = "burger, half the sweet potato fries")
+            return listOf(LUNCH, sandwich, chicken, burger, chicken, EGGS, chicken, BANANA, chicken, OAT_MILK).mapIndexed { i, it -> PastMeal("l$i", it, today.minusDays(i + 1L), "lunch", LocalTime.of(12, 30)) }
+        }
+        private fun cup(name: String, amount: Double, unit: String, calories: Int, carbs: Int, protein: Int, fat: Int) = Ingredient(name, Ingredient.portion(amount, unit), amount, Macros(calories, carbs, protein, fat), unit = unit)
+        val LUNCH = Meal("Turkey, rice, sweet potatoes, tomatoes", listOf(
+            cup("Sweet potatoes", 150.0, "g", 135, 26, 3, 0), cup("Brown rice", 0.5, "cup", 109, 23, 2, 1), cup("Turkey breast", 4.0, "oz", 118, 2, 24, 1), cup("Cherry tomatoes", 50.0, "g", 9, 2, 0, 0),
+        ))
+        val ZUCCHINI = Meal("Grilled zucchini", listOf(food("Grilled zucchini", "150 g", 32, 5, 2, 1)))
+        val TACOS = Meal("Taco night", listOf(
+            food("Beef tacos", "2 tacos", 380, 30, 20, 20), food("Black beans", "1/2 cup", 114, 20, 8, 0), food("Mexican rice", "1/2 cup", 130, 24, 3, 3), food("Tortilla chips", "1 oz", 140, 19, 2, 7),
+            food("Guacamole", "2 tbsp", 45, 2, 1, 4), food("Salsa", "2 tbsp", 10, 2, 0, 0), food("Beer", "12 oz", 153, 13, 2, 0),
+        ))
         val COOKIE = Meal("Chocolate Chip Cookie", listOf(food("Chocolate chip cookie", "1 large", 220, 28, 2, 11)))
     }
 }

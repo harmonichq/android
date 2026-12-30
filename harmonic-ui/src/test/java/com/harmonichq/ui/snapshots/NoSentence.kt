@@ -25,14 +25,14 @@ private val Compared = RoborazziOptions(compareOptions = RoborazziOptions.Compar
 /**
  * Pictures the screen at [path], once it is checked for sentences: no microcopy, the title, the
  * fields and the buttons say what a screen does (docs/design/harmonic-app.md). Only the
- * glossary's definitions are sentences by design ([definitions]). With [screen], every window is
+ * glossary's definitions are sentences by design ([definitions]), and the [asked] ones a locked page has. With [screen], every window is
  * checked and the whole screen pictured, for a dialog over a page.
  */
 @OptIn(ExperimentalRoborazziApi::class)
-internal fun ComposeTestRule.picture(path: String, definitions: Boolean = false, screen: Boolean = false) {
+internal fun ComposeTestRule.picture(path: String, definitions: Boolean = false, screen: Boolean = false, asked: Regex? = null) {
     if (!definitions) {
         val roots = if (screen) onAllNodes(isRoot(), useUnmergedTree = true).fetchSemanticsNodes() else listOf(onRoot(useUnmergedTree = true).fetchSemanticsNode())
-        val sentences = roots.flatMap { it.texts() }.filter { SentenceEnd.containsMatchIn(it) }
+        val sentences = roots.flatMap { it.texts() }.filter { SentenceEnd.containsMatchIn(it) && asked?.matches(it) != true }
         assertTrue("no microcopy, but $path shows: $sentences", sentences.isEmpty())
     }
     if (screen) captureScreenRoboImage(path, Compared) else onRoot().captureRoboImage(filePath = path, roborazziOptions = Compared)

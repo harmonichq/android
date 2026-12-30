@@ -1,17 +1,17 @@
 # Meals from SparkyFitness (#410, #416, #419)
 
-Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
+Meal, on Now and in Bolus and Log carbs, is where he puts together what he is about to eat. Each food is a row: something he has eaten before, tapped or found by Claude in his words, a share of a recipe of his, words his own SparkyFitness server estimates, a product by its barcode, or figures he enters himself. He approves the whole, and it is saved there once. The screens are in [design/meal.md](design/meal.md), and the decisions in [ADR 410](adr/adr-410-describe-meal.md) and [ADR 419](adr/adr-419-meal.md).
 
 ## The order
 
-1. He adds rows, from `estimate`, `past`, `foods`, `product`, `Claude.sort` or his own figures. Nothing is kept in SparkyFitness, and no carbs go anywhere. While a row has no figures the meal cannot be saved.
+1. He adds rows, from `estimate`, `past`, `foods`, `recipes`, `product`, `Claude.sort` or his own figures. Nothing is kept in SparkyFitness, and no carbs go anywhere. While a row has no figures the meal cannot be saved.
 2. He approves the figures. `add` saves all rows as one meal in his diary, at the mealtime he sees.
 3. Once SparkyFitness says it is saved, the carbs are in Carbs, or from Now he says what they are for: Bolus, Log carbs or Done. If it is not saved, they are not, and he types them himself.
 4. Next and Deliver, or Log, are the panels' own steps, as before. `MealEntry` has no way to the pump.
 
 ## When a saved meal's carbs are offered (#419)
 
-A saved meal whose carbs he has not used is first in Meal's list. It is offered only while all of these hold:
+A saved meal whose carbs he has not used is first in Meal's list, as "Saved, carbs not used". It is offered only while all of these hold:
 
 - He saved it less than 2 hours ago. If the phone's clock has been set back to before the save, it is not offered.
 - He has not tapped Deliver or Log since, for any bolus, a suggested one included. The offer ends at the tap. It comes back only when the answer is that nothing was sent or logged.
@@ -22,7 +22,7 @@ A saved meal whose carbs he has not used is first in Meal's list. It is offered 
 
 From Bolus or Log carbs, the first save puts the carbs in Carbs at once, without asking, if SparkyFitness answers within a minute. After a later answer, or a Try again, the same conditions hold: he may have dosed on the pump in between. If they do not hold, Meal shows Done alone.
 
-A meal he left before Save opens again for 2 hours from its first food. All of this is in memory only, so it is gone when the app is killed.
+A meal he left before Save stands first in Meal's list as Not finished for 2 hours from its first food. A tap opens it again. Clear, or anything he adds from the opening page, ends it. All of this is in memory only, so it is gone when the app is killed.
 
 ## The calls
 
@@ -33,6 +33,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `POST /api/foods/estimate-food-photo` with `{"description": ""}` | Connect: whether the key is taken, and is not read-only. An empty description is refused before any model runs. | nothing |
 | the same with his words | the estimate | one call of the model he set up |
 | `GET /api/food-entries/range/{from}/{to}` | what he ate in the last 30 days, with each entry's own figures | nothing |
+| `GET /api/meals?filter=mine` | his own recipes with their foods, all in one call, each time Meal opens, beside the diary: either can fail without the other | nothing |
 | `GET /api/foods?broadMatch=true&name=` | his foods with the words he types, 0.4 s after he stops | nothing |
 | `GET /api/foods/food-variants/{id}` | before a food from the diary or a search is saved: whether it still has the figures he approved | nothing |
 | `GET /api/foods/barcode/{digits}` | the product with a barcode, from the foods saved there (his own and his family's), the barcode provider he set there, or Open Food Facts. At most 60 a minute, SparkyFitness's own limit | nothing |
@@ -42,10 +43,11 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 - Figures are whole numbers, as he sees them, and the meal's is their sum. What is saved is what he approved.
 - An ingredient the server chose from his own foods by the same name, kept in grams, uses that food's figures and is saved as that food. Any other is saved as a new food, per 100 g or, in another unit, per amount eaten.
 - Every description he typed is saved with the meal, within 1000 characters, as its description (SparkyFitness puts long ones in its notes). The words that found a past meal are not, nor those for one that was not found, nor those Claude gave no answer for and he filled in himself: tomorrow "same as lunch yesterday" would find this meal by them. Those the past meal was saved with are. So the same words find it again, whatever the model named it.
-- The list has the last 30 days, with one line for the same meal: the same name and the same figures. First is what he ate most often within 2 hours of the present time of day, also across midnight, then the last eaten. A meal the diary has no time for counts only as last eaten.
+- Meal opens with at most three past meals, all logged under the mealtime at its top. Yesterday's is first and is all he had then; it is not there when some of it cannot be offered. The rest are what he had on most of the last 10 days with something under that mealtime, then the last eaten.
+- Matches, while he types, has all of the last 30 days, with one line for the same meal: the same name and the same figures. First is what he ate most often within 2 hours of the present time of day, also across midnight, then the last eaten. A meal the diary has no time for counts only as last eaten.
 - The same words, added again before the meal is saved, bring back the answer already paid for. Claude's is used again only on the same day and while his diary is the same.
 - A meal has 25 foods at most, SparkyFitness's own limit.
-- A past meal is found by its name, its ingredients, those words, or when he ate it ("lunch yesterday"). Every word he types must start one of them. This is not a reading of the sentence: "same as lunch yesterday" finds nothing in the list. Add gives it to Claude, below.
+- A past meal is found by its name, its ingredients, those words, or when he ate it ("lunch yesterday"). Every word he types must start one of them. This is not a reading of the sentence: "same as lunch yesterday" finds nothing in Matches. Add gives it to Claude, below.
 - SparkyFitness logs a food with the figures it has now. When a food from the diary has changed or is gone, the figures he approved are saved as a new food.
 - A past entry with a figure missing is not offered. Nor is one whose amount is in another unit than its serving, such as 2 cups by a serving of 100 g, which SparkyFitness can keep: its source has no way to compare them, and the figures would be wrong.
 - When a day's names cannot be read, the days after it are not asked for. The meals read by then are offered, with why the others are not.
@@ -56,7 +58,20 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 
 Read from SparkyFitness's source at v1.14.1. On 2026-12-29, with Connor's go-ahead, these calls were made once on the real server with a made-up meal: the key check, one estimate (7 s), one save, and the look before a second save, which found the first. That save had no description, and each of its foods was new, in grams and per 100 g.
 
-**Not tried on the real server**, only read from the source and tested against a fake one: the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
+**Not tried on the real server**, only read from the source and tested against a fake one: the call for his recipes, and a save of a share of one; the barcode call; a food matched from his own; the three calls for past meals and foods (#416); and what #416 adds to a save, which are the description, a food the diary already has, and a new food in another unit than grams with a serving other than 100. The save refuses a field it does not know. Its schema at v1.14.1 (`foodPhotoLogRequestSchema`) has `description`, up to 1000 characters, and takes any serving above 0 in any unit.
+
+## Recipes (#419)
+
+He makes his recipes in SparkyFitness. Meal reads them and takes a share of one.
+
+- **The whole** is the sum of the recipe's foods, each worked out from its own figures and amount, and is not rounded. **A share** is that times the share, rounded once, at the end. So 1/8 of 99.6 g of carbs is 12 g.
+- **A recipe that was not split** makes 1 serving, the whole batch, so Meal asks how much of the whole recipe. One that makes more asks how many servings. More than there is of it cannot be added.
+- **Not offered:** a recipe with no foods, with a food whose figure is missing or whose amount is in no unit or another than its serving's, with another recipe in it, or with a number of servings that is not above 0. A share would be of the wrong whole.
+- **It is saved** as one new food under the recipe's name, with the figures he approved and the unit "recipe" or "serving", never g: 0.125 recipe. It reads back from the diary as "1/8 of the recipe".
+- **Cooked this week** goes by the day he entered the recipe, since SparkyFitness has no day it was cooked. A recipe made again keeps its first day, and he then finds it by typing its name.
+- A nutrient beyond the four, such as fiber, goes with the share only when every food of the recipe lists it.
+
+A scanned product goes the same way: How much asks for a count of what its label counts, or else for servings, and works the figures out from the product's own. Other takes a fraction, a mixed number or a decimal. Anything else is no amount.
 
 ## Barcodes (#419)
 
@@ -70,7 +85,7 @@ SparkyFitness answers 0 for a figure it does not have, so its answer is not take
 - **From any other outside source,** carbs of 0 count as not listed. A food that truly has none, such as water, then needs his 0. Those sources' other figures are not checked.
 - **From the foods saved in SparkyFitness,** his own and those his family shares with him, the figures are as saved. Carbs of 0 count only in a food made by hand: one that came from a product database, or was imported from one, may hold the 0 of a figure that was never listed.
 - **A figure that is not listed** leaves the row with no figures: "No carbs listed", or for another figure "SparkyFitness couldn't do it". Its panel has the others in and that one empty.
-- **The amount** is the product's serving, in g or ml. When Open Food Facts also counts it, the row says both, "1 bar, 40 g", and the panel's Amount is in bars. It is saved as 1 bar. A unit of more than 16 letters is left out, and the amount is then in g or ml. One that states none says "No amount": its figures are for 100 g or ml, and are worked out from the amount he gives. A figure he types before the amount is for that amount. It goes with a later one: one typed over the first, or given after he has left the field. Keys he rubs out before that only correct the first.
+- **The amount** is the product's serving, in g or ml. When Open Food Facts also counts it, Meal asks how many bars, and the row says both, "1 bar, 40 g". It is saved as 1 bar. With a count that covers several, such as 2 slices, it asks for slices, and 2 slices are one serving. With none it asks how many servings, and says how many g or ml one is. Once he has said, a tap on the row opens the food's panel, with its amount and four figures to correct. Another amount there takes the figures along, those he corrected too. A unit of more than 16 letters is left out, and the amount is then in g or ml. One that states none says "No amount": its figures are for 100 g or ml, and are worked out from the amount he gives. A figure he types before the amount is for that amount. It goes with a later one: one typed over the first, or given after he has left the field. Keys he rubs out before that only correct the first.
 - **A very small serving is less exact.** SparkyFitness rounds carbs, protein and fat to 0.1 g a serving, so a figure for many small servings can be off by a gram or so.
 - **UK and EU products have their fiber added to the carbs** by SparkyFitness, since labels there leave it out. So the carbs can be over the label's.
 
@@ -90,14 +105,14 @@ With a Claude API key in Settings, Add sends his words to Claude first (`Claude.
 
 - **A past meal** becomes rows with the diary's own figures. "Lunch yesterday" is all he had at that mealtime, also when he logged it food by food. "The soup from Monday" is that alone.
 - **A past meal in another amount** ("half of yesterday's lunch") becomes rows that say No amount. Each panel shows how much it was then. Its figures are worked out from the amount he gives.
-- **A past meal that is not there** is a row that says Not found. It is never estimated. So is a whole mealtime when something he had then is not offered, since a figure or a name of it is missing: the rest would look like all of it.
+- **A past meal that is not there** is a row that says Not found. It is estimated only when he taps Estimate on it, which sends those words to SparkyFitness. So is a whole mealtime when something he had then is not offered, since a figure or a name of it is missing: the rest would look like all of it.
 - **Other food** goes to SparkyFitness, in one estimate.
 - **Words that name no food,** such as "dinner today was", are left out.
 - **The mealtime of today**, when his words name it, is used unless he has picked one.
 
 With no key, all words go to SparkyFitness, as before.
 
-**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. An added barcode or a tap in the list sends nothing.
+**What Anthropic gets,** once for each Add: his words, the day and time, and for each meal of the last 30 days its name, foods, amounts, the words he used, day, time and mealtime, and whether something he had at that mealtime is missing. It gets no carbs or other figure, no id, address or key of SparkyFitness's, and nothing about glucose or insulin. Amounts are sent as the app words them. One counted in servings or as a share of a recipe is in fractions, "1/2 serving" where it used to be "0.5 serving", so that is what Claude reads for such a diary entry. An added barcode or a tap in the list sends nothing. His recipes are not sent.
 
 **What the app checks.** The parts of the answer have to be separate stretches of his words, in his order. Between them only punctuation, "+" and joining words such as "and" may be left over, and no past meal may be in two of them. A past meal has to have numbers that were sent, or it is Not found. Any other fault is a failed answer, as is one that stopped early or was refused. A failed answer is a row that says "Can't reach Claude" or "Claude refused the key", with Try again. Nothing is asked twice unless he taps, and his words are not estimated instead. When the diary cannot be read, Claude is not asked and the row says why.
 

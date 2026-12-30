@@ -5,6 +5,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -12,6 +13,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.harmonichq.meals.Ingredient
+import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
 import com.harmonichq.meals.Mealtime
@@ -50,12 +53,60 @@ class MealPictureTests {
     private val scanner = FakeScanner()
     private var claude: FakeClaude? = null
 
+    // As the page draws them, from Now at 12:24: each has the name of its drawing in mockups/now.
+    @Test fun mp1() = page("mp1-open") {}
+    @Test fun mp2() = page("mp2-type") { type(PLUS) }
+    @Test fun mp3() = page("mp3-result") { add(PLUS) }
+    @Test fun mp4() = page("mp4-share") { tap("Roasted sweet potatoes"); tap("1/4") }
+    @Test fun mp4Again() = page("mp4-again") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add"); pick("1/4 of the recipe") }
+    @Test fun shared() = page("shared") { tap("Roasted sweet potatoes"); tap("1/4"); tap("Add") }
+    @Test fun mp5() = page("mp5-scan") {
+        scan(Scan.Code(FakeMeals.BREAD_CODE)); tap("2"); tap("Add")
+        claude!!.parts = { listOf(Said.Food("12g mayo, 4oz turkey breast, 1oz cheddar")) }
+        add("12g mayo, 4oz turkey breast, 1oz cheddar")
+    }
+    @Test fun mp6() = page("mp6-find") { type("sweet") }
+    @Test fun mp7() = page("mp7-notfound") { notFound() }
+    @Test fun mp8() = page("mp8-fix") { notFound(); pick("Not found") }
+    @Test fun mp9() = page("mp9-waiting") { meals.hold = CompletableDeferred(); add(PLUS) }
+    @Test fun mp10() = page("mp10-food") { add(PLUS); pick("Brown rice") }
+    @Test fun mp11() = page("mp11-name") { add(PLUS); pick(", grilled zucchini") }
+    @Test fun mp12() = page("mp12-servings") { tap("5 more"); tap("Lentil soup"); tap("1") }
+    @Test fun mp13() = page("mp13-long") { claude!!.parts = { listOf(Said.Food("")) }; meals.meal = FakeMeals.TACOS; add("Tacos, beans, rice, chips and guac, and a beer") }
+    @Test fun mp14() = page("mp14-saved") { add(PLUS); tap("Save") }
+    @Test fun mp15() = page("mp15-unfinished") { add(PLUS); close(); tap("Meal") }
+    @Test fun mp16() = page("mp16-unused") { add(PLUS); tap("Save"); tap("Done"); tap("Meal") }
+    @Test fun mp17() = page("mp17-cooked") { tap("5 more") }
+    @Test fun mp18() = page("mp18-more") { add(PLUS); tap(MORE) }
+    @Test fun mp19() = page("mp19-scanned") { scan(Scan.Code(FakeMeals.BREAD_CODE)) }
+    @Test fun mp20() = page("mp20-other") { tap("Roasted sweet potatoes"); tap("Other"); rule.onNodeWithContentDescription("Other").performTextInput("1/6") }
+    @Test fun mp21() = page("mp21-frombolus", "Bolus") { add(PLUS) }
+    @Test fun sentences() = page("sentences") { add(PLUS); claude!!.parts = { listOf(Said.Food("")) }; meals.meal = FakeMeals.COOKIE; add("a cookie") }
+
+    private fun page(name: String, panel: String? = null, steps: () -> Unit) = picture(name, panel) {
+        val today = Instant.ofEpochMilli(now.state.nowMs).atZone(now.state.zone).toLocalDate()
+        meals.past = FakeMeals.lunches(today)
+        meals.recipes = FakeMeals.cooked(today, now.state.zone)
+        meals.estimates["150g grilled zucchini"] = FakeMeals.ZUCCHINI
+        meals.meal = Meal("Sandwich", listOf(food("Turkey breast", "4 oz", 118, 2, 24, 1), food("Cheddar", "1 oz", 115, 1, 7, 9), food("Mayonnaise", "12 g", 82, 0, 0, 9)))
+        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first()), otherAmount = false), Said.Food("150g grilled zucchini")) }
+        tap("Meal")
+        steps()
+    }
+
+    private fun food(name: String, portion: String, calories: Int, carbs: Int, protein: Int, fat: Int) = Ingredient(name, portion, 100.0, Macros(calories, carbs, protein, fat))
+
+    private fun notFound() {
+        claude!!.parts = { past -> listOf(Said.Eaten("same lunch as yesterday", listOf(past.first()), otherAmount = false), Said.NotFound("banana bread from Sunday")) }
+        add("Same lunch as yesterday, plus a slice of the banana bread from Sunday")
+    }
+
+    // The states it does not draw.
     @Test fun open() = picture("open") { meal() }
     @Test fun empty() = picture("empty") { tap("Meal") }
     @Test fun unread() = picture("unread") { meals.pastFailure = MealFailure.CantReach; tap("Meal") }
     @Test fun latte() = picture("latte", "Log carbs") { addLatte() }
-    @Test fun more() = picture("more") { addLatte(); tapBox() }
-    @Test fun both() = picture("both") { addLatte(); tapBox(); pick("Oatmeal with Banana") }
+    @Test fun both() = picture("both") { addLatte(); had("Oatmeal with Banana") }
     @Test fun type() = picture("type") { tap("Meal"); type("two scrambled eggs and a banana") }
     @Test fun ice() = picture("ice") { meal(); type("mil") }
     @Test fun estimating() = picture("wait") { tap("Meal"); meals.hold = CompletableDeferred(); add("two scrambled eggs and a banana") }
@@ -70,14 +121,14 @@ class MealPictureTests {
         scan(Scan.Code(FakeMeals.BAR_CODE))
     }
     @Test fun lookingUp() = picture("lookingUp") { addLatte(); meals.hold = CompletableDeferred(); scan(Scan.Code(FakeMeals.BAR_CODE)) }
-    @Test fun mixed() = picture("mixed") { addEggs(); scan(Scan.Code(FakeMeals.BAR_CODE)) }
-    @Test fun row() = picture("row") { addEggs(); scan(Scan.Code(FakeMeals.BAR_CODE)); pick("Oat crunch bar") }
+    @Test fun mixed() = picture("mixed") { addEggs(); scan(Scan.Code(FakeMeals.BAR_CODE)); tap("1"); tap("Add") }
+    @Test fun row() = picture("row") { addEggs(); scan(Scan.Code(FakeMeals.BAR_CODE)); tap("1"); tap("Add"); pick("Oat crunch bar") }
     @Test fun label() = picture("label") { tap("Meal"); scan(Scan.Code(FakeMeals.BITES_CODE)); pick("Granola bites") }
     @Test fun noAmount() = picture("noAmount") { tap("Meal"); scan(Scan.Code(FakeMeals.OATS_CODE)); pick("Rolled oats") }
     @Test fun notfound() = picture("notfound") { tap("Meal"); scan(Scan.Code(FakeMeals.NOBODYS_CODE)); pick("Barcode ") }
     @Test fun fix() = picture("fix") { addLatte(); pick("Whole milk"); rule.mainClock.advanceTimeBy(600); field("Amount").performTextReplacement("120") }
-    @Test fun own() = picture("own") { tap("Meal"); type("Protein shake"); tap("Enter figures") }
-    @Test fun pie() = picture("pie") { addLatte(); noAnswer(); pick("a slice of my mom's pie") }
+    @Test fun own() = picture("own") { tap("Meal"); type("Protein shake"); tap("Enter numbers") }
+    @Test fun pie() = picture("pie") { addLatte(); noAnswer(); pick("slice of my mom's pie") }
     @Test fun trouble() = picture("trouble") {
         tap("Meal")
         meals.meal = FakeMeals.EGGS
@@ -103,7 +154,7 @@ class MealPictureTests {
     @Test fun savedlatte() = picture("savedlatte", null) { addLatte(); tap("Save") }
     @Test fun savedchecking() = picture("savedchecking", null) { addLatte(); tap("Save"); now.recordedHold = CompletableDeferred(); tap("Bolus") }
     @Test fun savednobolus() = picture("savednobolus", null) { addLatte(); tap("Save"); now.state = now.state.copy(bolusAllowed = false) }
-    @Test fun saveduse() = picture("saveduse", "Log carbs") { putAway(); pick("Saved, carbs not used") }
+    @Test fun saveduse() = picture("saveduse", "Log carbs") { putAway(); pick("Saved ") }
     @Test fun bolusfulllatte() = picture("bolusfulllatte", null) { addLatte(); tap("Save"); tap("Bolus") }
     @Test fun logfulllatte() = picture("logfulllatte", null) { addLatte(); tap("Save"); tap("Log carbs") }
     @Test fun waiting() = picture("waiting", null) { addLatte(); tap("Save"); tap("Done"); tap("Meal") }
@@ -142,12 +193,6 @@ class MealPictureTests {
     }
 
     private fun field(name: String) = rule.onNode(hasSetTextAction() and hasText(name))
-    private fun tapBox() {
-        box().performClick()
-        rule.waitForIdle()
-    }
-
-    private fun box() = rule.onNodeWithContentDescription("Add food")
 
     /** Meal, with what he has eaten before. */
     private fun meal() {
@@ -166,11 +211,18 @@ class MealPictureTests {
 
     private fun addLatte() {
         meal()
-        pick("Milk Coffee")
+        had("Milk Coffee")
     }
 
+    private fun had(name: String) {
+        type(name)
+        pick(name)
+    }
+
+    /** In the box, which the meal has only once he asks for it. */
     private fun type(words: String) {
-        box().performTextInput(words)
+        if (rule.onAllNodesWithContentDescription(BOX).fetchSemanticsNodes().isEmpty()) tap(MORE)
+        rule.onNodeWithContentDescription(BOX).performTextInput(words)
         rule.mainClock.advanceTimeBy(600)
     }
 
@@ -193,7 +245,7 @@ class MealPictureTests {
     private fun threeFoods() {
         addEggs()
         type("Protein shake")
-        tap("Enter figures")
+        tap("Enter numbers")
         listOf("Calories" to 160, "Carbs" to 9, "Protein" to 30, "Fat" to 2).forEach { (f, n) -> field(f).performTextReplacement("$n") }
         tap("Done")
     }
@@ -217,10 +269,11 @@ class MealPictureTests {
 
     private val now = FakeNow(inRange().copy(readings = day(212))).apply { recorded = { false } }
 
-    /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude. */
+    /** Over Bolus or Log carbs, at the afternoon every other picture has; from Now, with no [panel], at 8:10, or at 18:10 with Claude; one the page draws at 12:24. */
     private fun picture(name: String, panel: String? = "Bolus", steps: () -> Unit) {
-        claude = FakeClaude().takeIf { name in WITH_CLAUDE }
-        if (panel == null) now.state = now.state.let { s -> (s.nowMs - (if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
+        val drawn = name.startsWith("mp") || name in setOf("shared", "sentences")
+        claude = FakeClaude().takeIf { name in WITH_CLAUDE || drawn }
+        if (panel == null || drawn) now.state = now.state.let { s -> (s.nowMs - (if (drawn) at(12, 24) else if (claude == null) at(8, 10) else at(18, 10))).let { back -> s.copy(nowMs = s.nowMs - back, readings = s.readings.map { it.copy(timeMs = it.timeMs - back) }, boluses = emptyList(), basal = s.basal.map { it.copy(timeMs = it.timeMs - back) }) } }
         rule.setContent { HarmonicApp(pump = FakePump(connected(onBoard = 0.8)), now = now, meals = meals, scanner = scanner, claude = claude) }
         if (panel != null) tap(panel)
         // An answer still to come leaves its ring turning, which never settles.
@@ -262,10 +315,15 @@ class MealPictureTests {
     private fun shot(name: String) {
         val path = "src/test/snapshots/roborazzi/MealPictureTests/$name.png"
         File(path).parentFile?.mkdirs()
-        rule.picture(path)
+        rule.picture(path, asked = ASKED)
     }
 
     private companion object {
+        const val BOX = "Type what you’re eating"
+        const val MORE = "Type anything else"
+        const val PLUS = "Same lunch as yesterday, plus 150g grilled zucchini"
+        /** What docs/design/meal.md has Meal ask and say in a sentence. */
+        val ASKED = Regex("How much of the whole recipe\\?|How many [a-z ]+\\?|Not found\\. Tap to fix|Not found in your meals or recipes\\. Fill in the numbers, or have it estimated\\.|([^.]+\\. )?The amount changes the rest\\.")
         const val SAME = "dinner today was the same as lunch yesterday"
         val WITH_CLAUDE = setOf("same", "looking", "sameadded", "noclaude", "claudepanel", "half", "halfRows", "pastNotFound")
     }
