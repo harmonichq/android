@@ -1,5 +1,6 @@
 package com.harmonichq.watch
 
+import android.os.PowerManager
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.PreBoluses
@@ -57,12 +58,13 @@ class ConnectIqWatch(
     private val clockMs: () -> Long = System::currentTimeMillis,
     advice: WatchAdvice? = null,
     meals: WatchMeals? = null,
+    power: PowerManager? = null,
     recognizers: () -> List<Recognizer> = { emptyList() },
 ) {
     private val scope = CoroutineScope(
         context + SupervisorJob() + CoroutineExceptionHandler { _, e -> Timber.e(e, "ConnectIqWatch: failed") },
     )
-    private val link = WatchLink(::send, requests, quotes, glucose, pump, preBoluses, clockMs, advice, meals, WatchSound(scope, recognizers))
+    private val link = WatchLink(::send, requests, quotes, glucose, pump, preBoluses, clockMs, advice, meals, WatchSound(scope, power, recognizers))
     /** The pieces of a recording are taken in the order they came. */
     @OptIn(ExperimentalCoroutinesApi::class) private val inOrder = context.limitedParallelism(1)
 

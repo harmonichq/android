@@ -40,7 +40,7 @@ Harmonic's debug build can talk to the Garmin watch app running in Connect IQ's 
     adb -s emulator-5620 shell input keyevent KEYCODE_SLEEP
     ```
 
-    The words and the meal are the log's `answer:` lines, under `WatchSimulator`. Never use or commit a recording of a person.
+    The log's `answer:` lines, under `WatchSimulator`, say what came and how much of it. Add `--ez says true`, and they have the words and the foods too. Never use or commit a recording of a person.
 
   Nothing on the screen reaches Bluetooth, a pump, Dexcom or Tandem.
 - Garmin's SDK runs in its tethered mode (`SdkGarminConnect(context, toSimulator = true)`). Harmonic listens on port 7381; `adb -s <emulator> forward tcp:7381 tcp:7381` joins it to the simulator.

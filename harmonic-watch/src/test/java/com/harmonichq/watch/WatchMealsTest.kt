@@ -5,16 +5,24 @@ import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.Quote
 import com.harmonichq.glucose.GlucoseFeed
 import com.harmonichq.glucose.GlucoseReading
+import android.app.Application
+import android.os.PowerManager
+import androidx.test.core.app.ApplicationProvider
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.Duration
+import kotlin.concurrent.thread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -22,6 +30,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowPowerManager
+import org.robolectric.shadows.ShadowSystemClock
 
 /** A meal spoken into the watch (#430): its sound, its words and its carbs, over a fake pump. The recordings are made up, and the test decoder gives back what it is given. */
 @RunWith(RobolectricTestRunner::class)
@@ -39,14 +49,23 @@ class WatchMealsTest {
     private val advice = FakeAdvice { requests }
     private val meals = FakeWatchMeals()
     private var recognizers = listOf<Recognizer>(FakeRecognizer("rice and beans"))
+    private val power = ApplicationProvider.getApplicationContext<Application>().getSystemService(PowerManager::class.java)
+    /** Whether the phone was kept awake as each answer to what he said went out. */
+    private val awake = mutableListOf<Boolean>()
+    private fun awake() = ShadowPowerManager.getLatestWakeLock()?.isHeld == true
     private lateinit var requests: BolusRequests
     private lateinit var link: WatchLink
+    /** Messages of this type cannot be sent. */
+    private var unsent: String? = null
 
     @Before fun setUp() {
         requests = BolusRequests.open(tmp.newFolder(), pump)
         pump.phone = requests
-        link = WatchLink({ sent += it }, { requests }, quotes, feed, pump, advice = advice, meals = meals, sound = WatchSound(CoroutineScope(Dispatchers.Default)) { recognizers })
+        link = link()
     }
+
+    /** The link as the pump service makes it each time it starts. */
+    private fun link() = WatchLink({ if (it["type"] == unsent) error("made up"); sent += it; if (it["type"] in listOf("words", "meal")) awake += awake() }, { requests }, quotes, feed, pump, advice = advice, meals = meals, sound = WatchSound(CoroutineScope(Dispatchers.Default), power) { recognizers })
 
     private fun message(type: String, id: String, vararg fields: Pair<String, Any>, sentAt: Long = System.currentTimeMillis() / 1000) =
         hashMapOf<Any, Any>("v" to 2, "type" to type, "id" to id, "sentAt" to sentAt.toInt()).apply { putAll(fields) }
@@ -128,6 +147,103 @@ class WatchMealsTest {
         three().forEachIndexed { n, bytes -> piece(n, bytes, "m2") }
         end(3, "m2")
         assertEquals("", last("words")["words"])
+    }
+
+    @Test fun `the sound is let go once the words are there, before the meal is worked out`() {
+        lateinit var kept: Sound.Reading
+        val first = object : Recognizer {
+            override suspend fun words(sound: Sound.Reading): String? { kept = sound; return null }
+        }
+        recognizers = listOf(first, FakeRecognizer("rice and beans"))
+        var left = -1
+        meals.working = { left = kept.next().size }
+        spoken()
+        assertEquals("rice and beans", last("words")["words"])
+        assertEquals(0, left)
+    }
+
+    @Test fun `the phone is kept awake from the first piece until the meal is sent`() {
+        assertFalse(awake())
+        three().forEachIndexed { n, bytes -> piece(n, bytes); assertTrue(awake()) }
+        meals.working = { assertTrue("while it is worked out", awake()) }
+        end(3)
+        assertEquals("words, then meal", listOf(true, true), awake)
+        assertFalse(awake())
+    }
+
+    @Test fun `it may sleep again once a recording is dropped, or nothing was heard in it`() {
+        piece(0, three()[0])
+        assertTrue(awake())
+        handle("soundDrop", "x1", "meal" to "m1")
+        assertFalse(awake())
+        recognizers = listOf(FakeRecognizer(null))
+        three().forEachIndexed { n, bytes -> piece(n, bytes, "m2") }
+        end(3, "m2")
+        assertFalse(awake())
+        // The last pieces are missing.
+        piece(0, three()[0], "m3")
+        end(3, "m3")
+        assertFalse(awake())
+    }
+
+    /** It never answers. */
+    private class StuckRecognizer : Recognizer {
+        @Volatile var asked = false
+        @Volatile var ended = false
+        override suspend fun words(sound: Sound.Reading): String? {
+            asked = true
+            try { awaitCancellation() } finally { ended = true }
+        }
+    }
+
+    /** m1 is spoken to its end, and still being read by the one returned. */
+    private fun stillRead() = StuckRecognizer().also { stuck ->
+        recognizers = listOf(stuck)
+        three().forEachIndexed { n, bytes -> piece(n, bytes) }
+        reading = thread { failed = runCatching { end(3) }.exceptionOrNull() }
+        until { stuck.asked && reading.state in listOf(Thread.State.WAITING, Thread.State.TIMED_WAITING) }
+    }
+    private lateinit var reading: Thread
+    private var failed: Throwable? = null
+    private fun until(done: () -> Boolean) {
+        val end = System.nanoTime() + 10_000_000_000
+        while (!done()) { assertTrue(System.nanoTime() < end); Thread.sleep(5) }
+    }
+
+    @Test fun `another recording ends one that is still being read`() {
+        val stuck = stillRead()
+        recognizers = listOf(FakeRecognizer("toast"))
+        three().forEachIndexed { n, bytes -> piece(n, bytes, "m2") }
+        until { stuck.ended && !reading.isAlive }
+        assertNull(failed)
+        end(3, "m2")
+        assertEquals(listOf("words", "meal"), types())
+        assertEquals("toast" to "m2", last("words").run { get("words") to get("meal") })
+        assertFalse(awake())
+    }
+
+    @Test fun `a recording he drops while it is being read is let go`() {
+        val stuck = stillRead()
+        assertTrue(awake())
+        handle("soundDrop", "x1", "meal" to "m1")
+        until { stuck.ended && !reading.isAlive }
+        assertNull(failed)
+        assertTrue(types().isEmpty())
+        assertFalse(awake())
+    }
+
+    @Test fun `it may sleep again when the meal cannot be worked out`() {
+        meals.working = { error("made up") }
+        assertThrows(IllegalStateException::class.java) { spoken() }
+        assertFalse(awake())
+    }
+
+    @Test fun `it may sleep after four minutes, whatever becomes of the meal`() {
+        piece(0, three()[0])
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(239))
+        assertTrue(awake())
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(2))
+        assertFalse(awake())
     }
 
     @Test fun `a recording he dropped gives nothing`() {
@@ -269,6 +385,28 @@ class WatchMealsTest {
         assertEquals("the same request again", 68, meals.typable)
     }
 
+    @Test fun `a meal it logged is logged still after the pump service started again`() {
+        meals.unused = true
+        carbs()
+        link = link()
+        meals.saves = WatchSaved(WatchSaved.Outcome.CHANGED)
+        save()
+        assertEquals("saved", last("mealSaved")["outcome"])
+        carbs("c2")
+        assertEquals(result("c2", "logged"), last("result"))
+        assertEquals(1, advice.logged.size)
+    }
+
+    @Test fun `a meal it logged is logged also when the watch could not be told`() {
+        meals.unused = true
+        unsent = "result"
+        assertThrows(IllegalStateException::class.java) { carbs() }
+        unsent = null
+        carbs("c2")
+        assertEquals(result("c2", "logged"), last("result"))
+        assertEquals(1, advice.logged.size)
+    }
+
     @Test fun `carbs that were used already are not logged`() {
         carbs()
         assertEquals(result("c1", "notLogged", "gone" to true), last("result"))
@@ -317,13 +455,17 @@ private class FakeRecognizer(private val words: String?, private val reads: Int 
 
 /** Meals as the phone would have them: any words are [meal], and its carbs can be taken while they are [unused]. */
 internal class FakeWatchMeals : WatchMeals {
+    override var logged: String? = null
     override var speak: WatchSpeak? = WatchSpeak.OPEN
     var askedForMicrophone = 0
     override fun askForMicrophone() { askedForMicrophone++ }
     var meal = WatchMealsTest.MEAL
+    /** Runs while a meal is worked out. */
+    var working: suspend () -> Unit = {}
     val worked = mutableListOf<Pair<String, String>>()
     override suspend fun workOut(meal: String, words: String): WatchMeal {
         worked += meal to words
+        working()
         return this.meal
     }
     var saves = WatchSaved(WatchSaved.Outcome.SAVED)

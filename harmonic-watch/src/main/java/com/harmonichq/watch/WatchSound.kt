@@ -1,5 +1,6 @@
 package com.harmonichq.watch
 
+import android.os.PowerManager
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -7,7 +8,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -27,7 +30,7 @@ interface Recognizer {
  * The [recognizers] are asked in their order, each from the beginning. Words from one that did not read the whole recording do not count: Android's may have
  * listened to the phone's own microphone instead.
  */
-class WatchSound(private val scope: CoroutineScope, private val recognizers: () -> List<Recognizer>) {
+class WatchSound(private val scope: CoroutineScope, private val power: PowerManager? = null, private val recognizers: () -> List<Recognizer>) {
     private class Recording(val meal: String) {
         val sound = Sound()
         val opus = OpusStream(sound)
@@ -35,13 +38,18 @@ class WatchSound(private val scope: CoroutineScope, private val recognizers: () 
         /** A piece is missing, or could not be decoded: it gives no words. */
         var broken = false
         var words: Deferred<String?>? = null
+        /** He is done, and it is being read, or its meal worked out with the [sound] gone. */
+        var ended = false
         /** Lets it go when its end does not come. */
         var kept: Job? = null
+        /** The phone would sleep between the pieces, and while it is read. */
+        var awake: PowerManager.WakeLock? = null
 
         fun drop() {
             kept?.cancel()
             words?.cancel()
             opus.close()
+            awake?.release()
         }
     }
 
@@ -55,7 +63,10 @@ class WatchSound(private val scope: CoroutineScope, private val recognizers: () 
         if (n > r.pieces) r.broken = true
         r.pieces++
         r.decode { add(ogg) }
-        if (r.words == null && !r.broken) r.words = scope.async { read(r.sound) }
+        if (r.words == null && !r.broken) {
+            r.awake = power?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "harmonic:meal")?.apply { setReferenceCounted(false); acquire(AWAKE_MS) }
+            r.words = scope.async { read(r.sound) }
+        }
     }
 
     private fun begin(meal: String): Recording {
@@ -63,19 +74,30 @@ class WatchSound(private val scope: CoroutineScope, private val recognizers: () 
         val r = Recording(meal)
         now = r
         // Its end may never come, when the watch is out of reach, or the link may stop before it.
-        r.kept = scope.launch(start = CoroutineStart.UNDISPATCHED) { try { delay(LONGEST_MS) } finally { letGo(r) } }
+        r.kept = scope.launch(start = CoroutineStart.UNDISPATCHED) { try { delay(LONGEST_MS) } finally { if (!r.ended) letGo(r) } }
         return r
     }
 
-    /** He is done, after so many [pieces]: the words, empty when none were heard. */
-    suspend fun end(meal: String, pieces: Int): String {
-        val r = synchronized(this) { now?.takeIf { it.meal == meal }?.also { now = null } } ?: return ""
-        r.kept?.cancel()
-        if (r.pieces != pieces) r.broken = true
-        r.decode { end() }
-        r.sound.end()
-        if (r.broken) r.drop()
-        return if (r.broken) "" else r.words?.await().orEmpty()
+    /** He is done, after so many [pieces]: [then] gets the words, empty when none were heard. The phone is kept awake until it is through. */
+    suspend fun end(meal: String, pieces: Int, then: suspend (String) -> Unit) {
+        val r = synchronized(this) { now?.takeIf { it.meal == meal && !it.ended }?.also { it.ended = true } } ?: return then("")
+        try {
+            r.kept?.cancel()
+            if (r.pieces != pieces) r.broken = true
+            r.decode { end() }
+            r.sound.end()
+            val words = if (r.broken) "" else try {
+                r.words?.await().orEmpty()
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                // He dropped it, or speaks another.
+                return
+            }
+            r.sound.forget()
+            then(words)
+        } finally {
+            letGo(r)
+        }
     }
 
     @Synchronized
@@ -123,14 +145,17 @@ class WatchSound(private val scope: CoroutineScope, private val recognizers: () 
         /** He talks for a minute at most, and the watch waits a minute and a half for the words. */
         const val LONGEST_MS = 150_000L
         const val NEXT_MS = 500L
+        /** A recording at its longest, and a minute and a half to work the meal out. */
+        const val AWAKE_MS = LONGEST_MS + 90_000
     }
 }
 
 /** 16 kHz mono 16-bit sound that may still be arriving. */
 class Sound {
-    private val all = object : ByteArrayOutputStream() {
+    private class Bytes : ByteArrayOutputStream() {
         fun piece(from: Int, to: Int): ByteArray = buf.copyOfRange(from, to)
     }
+    private var all = Bytes()
     /** How many bytes there are, and whether that is all. */
     private val state = MutableStateFlow(0 to false)
     val length get() = state.value.first
@@ -145,6 +170,13 @@ class Sound {
     @Synchronized
     fun end() {
         state.value = all.size() to true
+    }
+
+    /** It was read: nothing of it is kept. */
+    @Synchronized
+    fun forget() {
+        all = Bytes()
+        end()
     }
 
     @Synchronized

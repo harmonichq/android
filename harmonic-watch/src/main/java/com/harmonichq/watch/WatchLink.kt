@@ -121,9 +121,11 @@ class WatchLink(
                     when (meal) {
                         null -> act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, candy, int(m["count"])) { candy == null && meals?.typed(grams) == true } }
                         // The answer to the first was lost: Try again is a new request.
-                        logged -> answer(Answer(id, Outcome.LOGGED))
-                        else -> using(meal, id, Outcome.NOT_LOGGED) { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams) { true } } }
-                            ?.let { if (it.outcome == Outcome.LOGGED) logged = meal }
+                        meals?.logged -> answer(Answer(id, Outcome.LOGGED))
+                        else -> using(meal, id, Outcome.NOT_LOGGED) {
+                            // Marked before the answer goes out, which may fail.
+                            act(id, Outcome.NOT_LOGGED) { r -> logCarbs(r, id, sentAt, grams) { true }.also { if (it.outcome == Outcome.LOGGED) meals?.logged = meal } }
+                        }
                     }
                 }
             }
@@ -150,7 +152,7 @@ class WatchLink(
                 val meal = m["meal"] as? String ?: return
                 if (meals == null || clockMs() / 1000 - sentAt > SAVE_LATE_AFTER_S) return
                 // It comes before every tap. For a meal the watch logged, Log carbs is then told so again.
-                val saved = if (logging.withLock { meal == logged }) WatchSaved(WatchSaved.Outcome.SAVED) else meals.save(meal)
+                val saved = if (logging.withLock { meal == meals.logged }) WatchSaved(WatchSaved.Outcome.SAVED) else meals.save(meal)
                 Timber.i("WatchLink: $id ${saved.outcome.wire}")
                 send(linkedMapOf<String, Any>("v" to VERSION, "type" to "mealSaved", "id" to id, "meal" to meal, "outcome" to saved.outcome.wire).apply { saved.why?.let { put("why", it) } })
             }
@@ -162,8 +164,6 @@ class WatchLink(
         @Volatile var sent = emptyList<Map<String, Any>>()
     }
     @Volatile private var spoken: Spoken? = null
-    /** The meal whose carbs the watch logged last. */
-    private var logged: String? = null
 
     /** A piece of what he says as the meal [id], its end, or that he dropped it. */
     private suspend fun spoken(m: Map<*, *>, id: String) {
@@ -175,17 +175,18 @@ class WatchLink(
                 spoken?.takeIf { it.meal == id }?.let { return it.sent.forEach(send) }
                 val said = Spoken(id).also { spoken = it }
                 fun answer(type: String, vararg fields: Pair<String, Any>) = (linkedMapOf<String, Any>("v" to VERSION, "type" to type, "meal" to id) + fields).let { said.sent += it; send(it) }
-                val words = sound.end(id, int(m["pieces"]) ?: return)
-                answer("words", "words" to words)
-                if (words.isEmpty()) return
-                val meal = meals.workOut(id, words)
-                val foods = meal.foods.map { f ->
-                    linkedMapOf<String, Any>("name" to f.name, "under" to f.under).apply {
-                        if (f.unsure) put("unsure", true)
-                        f.carbs?.let { put("carbs", it) }
+                sound.end(id, int(m["pieces"]) ?: return) { words ->
+                    answer("words", "words" to words)
+                    if (words.isEmpty()) return@end
+                    val meal = meals.workOut(id, words)
+                    val foods = meal.foods.map { f ->
+                        linkedMapOf<String, Any>("name" to f.name, "under" to f.under).apply {
+                            if (f.unsure) put("unsure", true)
+                            f.carbs?.let { put("carbs", it) }
+                        }
                     }
+                    answer("meal", *listOfNotNull("foods" to foods, "leftOut" to meal.leftOut, meal.total?.let { "total" to it }).toTypedArray())
                 }
-                answer("meal", *listOfNotNull("foods" to foods, "leftOut" to meal.leftOut, meal.total?.let { "total" to it }).toTypedArray())
             }
         }
     }

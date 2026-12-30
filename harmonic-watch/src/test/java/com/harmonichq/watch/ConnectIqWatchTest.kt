@@ -1,5 +1,8 @@
 package com.harmonichq.watch
 
+import android.app.Application
+import android.os.PowerManager
+import androidx.test.core.app.ApplicationProvider
 import com.harmonichq.bolus.BolusQuotes
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.Quote
@@ -8,6 +11,7 @@ import com.harmonichq.glucose.GlucoseReading
 import com.harmonichq.glucose.Trend
 import com.jwoglom.pumpx2.pump.messages.response.currentStatus.CurrentBolusStatusResponse
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -15,6 +19,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,6 +28,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowPowerManager
 import timber.log.Timber
 
 /** The watch link's running: what it survives, and how it finds Garmin Connect again. */
@@ -102,11 +108,18 @@ class ConnectIqWatchTest {
 
     private val advice = FakeAdvice { error("no bolus here") }
 
+    private val meals = FakeWatchMeals()
+    private val recognizer = object : Recognizer {
+        override suspend fun words(sound: Sound.Reading): String { while (sound.next().isNotEmpty()) Unit; return "rice" }
+    }
+    private val power = ApplicationProvider.getApplicationContext<Application>().getSystemService(PowerManager::class.java)
+    private fun awake() = ShadowPowerManager.getLatestWakeLock()?.isHeld == true
+
     private fun TestScope.watch(): ConnectIqWatch {
         val requests = BolusRequests.open(tmp.newFolder(), pump)
         pump.phone = requests
         val startMs = System.currentTimeMillis()
-        return ConnectIqWatch(garmin, { requests }, quotes, feed, pump, context = StandardTestDispatcher(testScheduler), clockMs = { startMs + testScheduler.currentTime }, advice = advice, meals = FakeWatchMeals())
+        return ConnectIqWatch(garmin, { requests }, quotes, feed, pump, context = StandardTestDispatcher(testScheduler), clockMs = { startMs + testScheduler.currentTime }, advice = advice, meals = meals, power = power, recognizers = { listOf(recognizer) })
     }
 
     private fun request(type: String, id: String, vararg fields: Pair<String, Any>) =
@@ -130,6 +143,7 @@ class ConnectIqWatchTest {
         garmin.heard(listOf(request("sound", "s0", "meal" to "m1", "n" to 0, "sound" to WatchMealsTest.OGG.toList())))
         runCurrent()
         assertEquals(1, OpenDecoders.count)
+        assertTrue(awake())
     }
 
     @Test @Config(shadows = [OpenDecoders::class]) fun `a recording that never ends is let go`() = runTest {
@@ -137,13 +151,28 @@ class ConnectIqWatchTest {
             speaks()
             advanceTimeBy(150_001)
             assertEquals(0, OpenDecoders.count)
+            assertFalse(awake())
         }
+    }
+
+    @Test @Config(shadows = [OpenDecoders::class]) fun `the phone may sleep when the link stops while a meal is worked out`() = runTest {
+        var working = false
+        meals.working = { working = true; awaitCancellation() }
+        running {
+            speaks()
+            garmin.heard(listOf(request("soundEnd", "e0", "meal" to "m1", "pieces" to 1)))
+            runCurrent()
+            assertTrue(working && awake())
+        }
+        runCurrent()
+        assertFalse(awake())
     }
 
     @Test @Config(shadows = [OpenDecoders::class]) fun `a recording is let go when the link stops`() = runTest {
         running { speaks() }
         runCurrent()
         assertEquals(0, OpenDecoders.count)
+        assertFalse(awake())
     }
 
     @Test fun `a message that fails leaves the link answering the next one`() = runTest {

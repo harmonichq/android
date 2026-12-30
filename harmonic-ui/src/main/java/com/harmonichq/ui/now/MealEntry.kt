@@ -137,8 +137,9 @@ internal class MealEntry(
      * The save of [meal] as his [mealtime], eaten at [at], approved with [carbs] in Carbs. Its figures stay as they were, and it stays at hand until
      * SparkyFitness has said whether it has it. Once it has [failed] nobody knows.
      * [left] is one from before the panel was opened, whose carbs may be dosed by now, or from before he changed Carbs: it is only seen through.
+     * [his] is the meal he had open when the watch saved this one.
      */
-    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val carbs: String, val failed: MealFailure? = null, val left: Boolean = false)
+    data class Attempt(val meal: Meal, val mealtime: Mealtime, val at: Long, val carbs: String, val failed: MealFailure? = null, val left: Boolean = false, val his: Draft? = null)
 
     /** A meal SparkyFitness has, which he approved at [at], on [day] of his diary. */
     class Saved(val meal: Meal, val mealtime: Mealtime, val at: Long, val day: LocalDate) {
@@ -168,7 +169,7 @@ internal class MealEntry(
     }
 
     /** A meal at hand, until it is saved: its [rows], the name he [called] it and the mealtime he [picked]. An answer still to come is for the one that asked. */
-    class Draft {
+    class Draft(val spoken: Boolean = false) {
         var rows by mutableStateOf<List<Row>>(emptyList())
         var called by mutableStateOf("")
         var picked by mutableStateOf<Mealtime?>(null)
@@ -215,8 +216,13 @@ internal class MealEntry(
     private var aside = ""
     private var draft by mutableStateOf(Draft())
     val rows get() = draft.rows
-    /** The meal he left before Save. It waits while he looks for another, and is gone once he adds anything to one. */
-    private var left by mutableStateOf<Draft?>(null)
+    /**
+     * The meals he left before Save: at most one typed, and one [Draft.spoken] into the watch (#430). A typed one waits while he looks for another, and is
+     * gone once he adds anything to another typed one. A spoken one is gone once he speaks another.
+     */
+    private var waits by mutableStateOf<List<Draft>>(emptyList())
+    /** The one of them that Meal shows: the one he started last. */
+    private val left get() = waits.filter { it.rows.isNotEmpty() }.maxByOrNull { it.startedMs }
     var attempt by mutableStateOf<Attempt?>(null)
         private set
     var asking by mutableStateOf<Asking?>(null)
@@ -329,7 +335,7 @@ internal class MealEntry(
     fun saves(carbs: String) = attempt?.left == true || total(carbs) != null && rows.size <= SparkyFitness.MAX_FOODS
 
     /** The meal he left before Save: its name, and when he started it. */
-    val unfinished: Pair<String, Long>? get() = left?.takeIf { it.rows.isNotEmpty() }?.let { d -> (d.name ?: d.rows.first().name) to d.startedMs }
+    val unfinished: Pair<String, Long>? get() = left?.let { d -> (d.name ?: d.rows.first().name) to d.startedMs }
 
     val listed get() = draft.listed
 
@@ -426,13 +432,35 @@ internal class MealEntry(
         attempt = attempt?.copy(left = true)
         meals++
         if (attempt != null) return
-        if (rows.isEmpty()) draft.picked = null else setAside()
+        if (rows.isNotEmpty()) return setAside()
+        emptied()
+        draft.picked = null
     }
 
     /** He left the meal at hand: it waits, and he may start another. */
     private fun setAside() {
-        left = draft
+        wait(draft)
         draft = Draft()
+    }
+
+    /** [mine] waits, in place of one of its kind, unless he started that one later: he spoke again while this one was open. */
+    private fun wait(mine: Draft) {
+        val other = waits.find { it.spoken == mine.spoken }
+        if (other != null && other.startedMs > mine.startedMs) return forget(mine)
+        other?.let(::forget)
+        waits = waits + mine
+    }
+
+    /** With no food left in the meal at hand, what he adds next is typed, also when he spoke the last of it. */
+    private fun emptied() {
+        if (rows.isNotEmpty()) return
+        if (draft.spoken) draft = Draft() else draft.called = ""
+    }
+
+    /** An answer still to come has no row to go to, nothing more is asked for it, and the watch sees by this that it is gone. */
+    private fun forget(mine: Draft) {
+        mine.rows = emptyList()
+        waits = waits - mine
     }
 
     /** Meal is opened with [carbs] in Carbs. Others than he approved the meal with are his own, and stand. */
@@ -441,7 +469,7 @@ internal class MealEntry(
         noLows = false
         link.lookForLows()
         attempt = attempt?.let { if (it.carbs == carbs) it else it.copy(left = true) }
-        if (left?.let { nowMs() - it.startedMs >= KEPT_MS } == true) startOver()
+        waits.filter { nowMs() - it.startedMs >= KEPT_MS }.forEach(::forget)
         if (saved != null) said = true
         openedMs = nowMs()
         check()
@@ -550,7 +578,7 @@ internal class MealEntry(
 
     /** [hold], for a Deliver or Log of the carbs of the saved meals [using]. Null when they were used already: the watch and the phone both can. */
     fun take(using: List<Saved>): List<Saved>? {
-        if (!unused.containsAll(using)) return null
+        if (!unused.containsAll(using) || !unspent.containsAll(using)) return null
         spend(using)
         return hold()
     }
@@ -585,15 +613,13 @@ internal class MealEntry(
     /** He is back at the meal he left. */
     fun resume() {
         draft = left ?: return
-        left = null
+        waits = waits - draft
         leaveBox()
     }
 
     /** Clear, on the meal he left. */
     fun startOver() {
-        // An answer still to come has no row to go to, and nothing more is asked for it.
-        left?.rows = emptyList()
-        left = null
+        left?.let(::forget)
     }
 
     /** Forgets the meal at hand; the one [used] stays. */
@@ -696,22 +722,23 @@ internal class MealEntry(
     /** Remove, in the box he emptied: all that [sentence] gave is gone. */
     private fun remove(sentence: Sentence) {
         draft.rows = rows.filter { it.sentence != sentence }
-        if (rows.isEmpty()) draft.called = ""
+        emptied()
         leaveBox()
     }
 
     private fun sentence(text: String) = Row(++lastId, text, sentence = Sentence(lastId, text)).asking(claude.account is ClaudeAccount.Connected)
 
-    /** [add] for words he spoke into the watch (#430), in a meal of their own, which waits as the one he left in place of any there. */
+    /** [add] for words he spoke into the watch (#430), in a meal of their own, which waits as one he left. */
     fun speak(words: String): Draft {
         link.lookForLows()
         read()
-        startOver()
         val row = sentence(words.trim().take(SparkyFitness.MAX_DESCRIPTION))
-        return Draft().also {
+        return Draft(spoken = true).also {
             it.startedMs = nowMs()
             it.rows = listOf(row)
-            left = it
+            // Whatever the clock says, he spoke this one last.
+            waits.find(Draft::spoken)?.let(::forget)
+            waits = waits + it
             ask(it, row)
         }
     }
@@ -719,9 +746,10 @@ internal class MealEntry(
     /** [spoken] is worked out: the mealtime his words named, or the clock's, stays its own from now on. */
     fun settleMealtime(spoken: Draft): Mealtime = mealtimeOf(spoken, forLow = false).also { spoken.picked = it }
 
-    /** [more] are in the meal: at its end, or in place of all that the sentence he is [editing] gave. The meal he left before is gone. */
+    /** [more] are in the meal: at its end, or in place of all that the sentence he is [editing] gave. A typed meal ends the one he left before. */
     private fun put(more: List<Row>) {
-        startOver()
+        emptied()
+        if (!draft.spoken) waits.find { !it.spoken }?.let(::forget)
         if (rows.isEmpty()) draft.startedMs = nowMs()
         val old = editing
         draft.rows = if (old == null) rows + more else rows.takeWhile { it.sentence != old } + more + rows.dropWhile { it.sentence != old }.filter { it.sentence != old }
@@ -944,7 +972,7 @@ internal class MealEntry(
         }
         if (id == null || id != shown) return
         change(id) { null }
-        if (rows.isEmpty()) draft.called = ""
+        emptied()
     }
 
     /**
@@ -1008,19 +1036,23 @@ internal class MealEntry(
         if (savedAs(spoken) != null) return SpokenMeals.Save.Saved
         val before = attempt
         val mine = spoken.draft
+        val his = before?.his ?: draft
         if (before == null) {
             if (spoken.meal == null || mine.meal != spoken.meal || mine.picked != spoken.mealtime) return SpokenMeals.Save.Changed
             atHand(mine)
         }
-        begin(before?.copy(failed = null) ?: Attempt(spoken.meal!!, spoken.mealtime, nowMs(), carbs = ""))
+        begin(before?.copy(failed = null) ?: Attempt(spoken.meal!!, spoken.mealtime, nowMs(), carbs = "", his = his))
         val asked = SystemClock.elapsedRealtime()
         val a = sent(before)
         if (a == null) {
             attempt?.failed?.let { return SpokenMeals.Save.Not(it) }
             noLows = false
-            val his = left ?: Draft()
-            left = mine
-            draft = his
+            if (his !== mine) {
+                waits = waits - his
+                wait(mine)
+                draft = his
+                emptied()
+            }
             leaveBox()
             return SpokenMeals.Save.Not(MealFailure.NoLows)
         }
@@ -1036,7 +1068,8 @@ internal class MealEntry(
 
     /** [mine] is the meal at hand, and the one that was waits. */
     private fun atHand(mine: Draft) {
-        if (rows.isEmpty()) { if (left === mine) left = null } else if (draft !== mine) left = draft
+        waits = waits - mine
+        if (rows.isNotEmpty() && draft !== mine) wait(draft)
         draft = mine
         meals++
         stage = Stage.Table

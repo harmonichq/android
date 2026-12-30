@@ -1,3 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The Connect IQ SDK's own manifest declares the Garmin Connect package query. -->
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- To keep the phone awake while it reads what he said into the watch (#430). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+</manifest>
