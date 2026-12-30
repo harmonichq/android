@@ -128,7 +128,7 @@ class SpokenMealTest {
     @Test
     fun aSentenceGivesTheWatchTheSameFoodsAsTypedIntoMeal() {
         meals.estimates["a cookie"] = COOKIE
-        claude.parts = { given -> listOf(given.first { it.type == "lunch" }.butBroccoli(), Said.Food("a cookie")) }
+        claude.parts = { given -> listOf(given.first { it.type == "lunch" }.butBroccoli(), Said.Food("a cookie", "cookie")) }
         open()
         val meal = speak(sentence)
         assertEquals(listOf("White rice, cooked", "Grilled chicken thigh", "Teriyaki sauce", "Cookie"), meal.foods.map { it.name })
@@ -145,6 +145,58 @@ class SpokenMealTest {
         for (name in meal.foods.map { it.name } + "74") assertTrue(name, shows(name))
         assertTrue(has("steamed\u00a0broccoli"))
         for (under in meal.foods.map { it.under }) assertTrue(under, has(under))
+    }
+
+    @Test
+    fun eachNewFoodIsOneFoodAsOnMealOnceBothEstimatesAreIn() {
+        val words = twoNewFoods()
+        open()
+        meals.holds["a cookie"] = CompletableDeferred()
+        val worked = begin { workOut("m1", words) }
+        assertFalse("the cookie is still to come", worked.isCompleted)
+        rule.runOnIdle { meals.holds.getValue("a cookie").complete(Unit) }
+        rule.waitForIdle()
+        val meal = worked.getCompleted()
+        assertEquals(listOf("Rice bowl" to 62, "Cookie" to 20), meal.foods.map { it.name to it.carbs })
+        assertEquals(listOf("4 ingredients, unsure", "1 large, estimated"), meal.foods.map { it.under })
+        assertEquals(82, meal.total)
+        assertEquals(SpokenMeals.Save.Saved, save())
+        tap("Meal")
+        typed(words, meal)
+        assertTrue(shows("82"))
+        tap("Save")
+        assertEquals("the same is saved", meals.saved[0].first, meals.saved[1].first)
+        assertEquals(listOf("Rice bowl", "Cookie"), meals.saved[0].first.ingredients.map { it.name })
+    }
+
+    @Test
+    fun aNewFoodWhoseEstimateFailsHasNoFiguresAsOnMeal() {
+        val words = twoNewFoods()
+        meals.failures["a cookie"] = MealFailure.TooSlow
+        open()
+        val meal = speak(words)
+        assertEquals(listOf("Cookie" to null, "Rice bowl" to 62), meal.foods.map { it.name to it.carbs })
+        assertEquals(listOf(MealFailure.TooSlow.words, "4 ingredients, unsure"), meal.foods.map { it.under })
+        assertNull(meal.total)
+        assertEquals(SpokenMeals.Save.Changed, save())
+        tap("Meal")
+        tap("Clear")
+        typed(words, meal)
+        assertTrue(shows("Cookie needs carbs"))
+        assertTrue(meals.saved.isEmpty())
+    }
+
+    /** Words for a rice bowl of four ingredients and a cookie, each estimated by itself. */
+    private fun twoNewFoods(): String {
+        meals.estimates["a cookie"] = COOKIE
+        claude.parts = { listOf(Said.Food("a rice bowl", "rice bowl"), Said.Food("a cookie", "cookie")) }
+        return "a rice bowl and a cookie"
+    }
+
+    /** [words] typed into Meal show what the watch has of [meal]. */
+    private fun typed(words: String, meal: SpokenMeals.Worked) {
+        add(words)
+        for (food in meal.foods) assertTrue(food.name, shows(food.name) && has(food.under))
     }
 
     @Test
@@ -193,7 +245,7 @@ class SpokenMealTest {
         assertEquals(SpokenMeals.Save.Saved, save())
         assertEquals(SpokenMeals.Save.Saved, save())
         assertEquals(1, meals.saved.size)
-        assertEquals(FakeMeals.BOWL.ingredients to FakeMeals.WORDS, meals.saved.single().first.run { ingredients to words })
+        assertEquals(listOf(FakeMeals.BOWL.asOne(FakeMeals.WORDS)) to FakeMeals.WORDS, meals.saved.single().first.run { ingredients to words })
         assertTrue("nothing went to the pump", now.sent.isEmpty())
     }
 
@@ -267,8 +319,10 @@ class SpokenMealTest {
         speak()
         tap("Meal")
         resume()
+        tap(BOWL)
         tap("Steamed broccoli")
         tap("Remove")
+        tap("Done")
         assertEquals(SpokenMeals.Save.Changed, save())
         assertTrue(meals.saved.isEmpty() && shows("Save"))
     }
@@ -316,7 +370,7 @@ class SpokenMealTest {
         tap("Meal")
         assertTrue(shows("Not finished"))
         resume()
-        assertTrue(shows("Cookie") && meals.saved.size == 1)
+        assertTrue(shows("A cookie") && meals.saved.size == 1)
     }
 
     @Test
@@ -342,7 +396,7 @@ class SpokenMealTest {
         assertEquals(1, meals.saved.size)
         meals.failure = null
         assertEquals(SpokenMeals.Save.Saved, save())
-        assertEquals(listOf("Cookie", "White rice, cooked"), meals.saved.map { it.first.ingredients.first().name })
+        assertEquals(listOf("A cookie", BOWL), meals.saved.map { it.first.ingredients.first().name })
     }
 
     @Test
@@ -359,7 +413,7 @@ class SpokenMealTest {
         assertEquals(SpokenMeals.Save.Saved, save())
         assertTrue(shows("Not finished"))
         resume()
-        assertTrue(shows("Cookie"))
+        assertTrue(shows("A cookie"))
     }
 
     @Test
@@ -473,6 +527,8 @@ class SpokenMealTest {
 
     private companion object {
         const val BOX = "Type what you’re eating"
+        /** The one food that [FakeMeals.WORDS] are. */
+        val BOWL = FakeMeals.WORDS.replaceFirstChar(Char::uppercase)
         val COOKIE = Meal("Cookie", listOf(Ingredient("Cookie", "1 large", 1.0, Macros(200, 20, 2, 10))))
     }
 }

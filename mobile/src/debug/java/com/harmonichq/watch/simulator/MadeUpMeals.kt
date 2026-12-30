@@ -40,7 +40,7 @@ class MadeUpMeals(app: Context) {
     private val server = object : MealLink by MealLink.None {
         override val account = MealAccount.Connected("made-up.invalid")
         private val saved = mutableListOf<Pair<Meal, Long>>()
-        override suspend fun estimate(words: String) = Meal(words, words.split(" and ").map { Ingredient(it.trim(), "1 serving", 1.0, Macros(100, 20, 2, 1)) })
+        override suspend fun estimate(words: String) = Meal(words, listOf(Ingredient(words, "1 serving", 1.0, Macros(100, 20, 2, 1))))
         override suspend fun past(nowMs: Long, kept: List<PastMeal>) = Past(emptyList())
         override suspend fun recipes() = Recipes()
         override suspend fun saved(meal: Meal, atMs: Long) = meal to atMs in saved
@@ -51,7 +51,7 @@ class MadeUpMeals(app: Context) {
     }
     private val claude = object : ClaudeLink by ClaudeLink.None {
         override val account = ClaudeAccount.Connected
-        override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, nowMs: Long) = Sorted(listOf(Said.Food(words)), null)
+        override suspend fun sort(words: String, meals: List<PastMeal>, recipes: Recipes, nowMs: Long) = Sorted(words.split(" and ").map { Said.Food(it.trim()) }, null)
     }
     private val now = object : NowLink by NowLink.None {
         override var state by mutableStateOf(at())
