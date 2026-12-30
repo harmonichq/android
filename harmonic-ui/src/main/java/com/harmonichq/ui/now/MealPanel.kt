@@ -316,9 +316,9 @@ private fun ColumnScope.Table(panels: NowPanels, kind: ButtonKind, settled: Sett
     LazyColumn(Modifier.weight(1f).fadesDown { list.canScrollForward }, list) {
         val sentences = entry.sentences
         items(sentences, key = { "sentence ${it.id}" }) { said ->
-            Row(Modifier.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("“${said.text}”", style = Under.copy(lineHeight = 19.sp), maxLines = if (sentences.size == 1) 3 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-                if (!stands) Box(Modifier.height(48.dp).clickable(role = Role.Button) { if (settled()) entry.edit(said) }.padding(start = 12.dp), contentAlignment = Alignment.Center) {
+            Row(Modifier.heightIn(min = 48.dp)) {
+                Text("“${said.text}”", style = Under.copy(lineHeight = 19.sp), maxLines = if (sentences.size == 1) 3 else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).alignByBaseline().padding(vertical = 12.dp))
+                if (!stands) Box(Modifier.alignByBaseline().height(48.dp).clickable(role = Role.Button) { if (settled()) entry.edit(said) }.padding(start = 12.dp), contentAlignment = Alignment.Center) {
                     Text("Edit", style = Under.copy(color = HarmonicColors.Ink, fontWeight = FontWeight.Medium))
                 }
             }

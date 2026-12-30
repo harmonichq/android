@@ -1206,6 +1206,19 @@ class MealTest {
         assertTrue(shows("Some of my beet salad") && shows("Not found. Tap to fix"))
         dark("Save")
         assertTrue(meals.asked.isEmpty())
+        // Nor are its words the name of a food, also after an estimate he asked for that did not come.
+        meals.failure = MealFailure.CantReach
+        pick("Not found")
+        tap("Estimate")
+        assertEquals(listOf("some of my beet salad"), meals.asked)
+        pick("Some of my beet salad")
+        listOf("Calories", "Carbs", "Protein", "Fat").forEach { field(it).performTextReplacement("5") }
+        dark("Done")
+        rule.onNodeWithContentDescription("Name").performTextReplacement("Beet salad")
+        tap("Done")
+        meals.failure = null
+        // Sweet potatoes 26 g, his 5 g, turkey 2 g and tomatoes 2 g.
+        assertEquals("", approved(meals, 35).words)
     }
 
     @Test
