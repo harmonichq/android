@@ -525,7 +525,7 @@ internal fun UndoBar(model: NowModel, panels: NowPanels) {
 
 /** [words] and Undo, for [NowPanels.UNDO_FOR_MS] from when the bar for [what] is first drawn. */
 @Composable
-private fun UndoBar(words: String, what: Any, onUndo: (() -> Unit)?, onOver: () -> Unit) {
+internal fun UndoBar(words: String, what: Any, onUndo: (() -> Unit)?, onOver: () -> Unit) {
     LaunchedEffect(what) {
         delay(NowPanels.UNDO_FOR_MS)
         onOver()
@@ -538,7 +538,7 @@ private fun UndoBar(words: String, what: Any, onUndo: (() -> Unit)?, onOver: () 
             .padding(start = 16.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(words, style = HarmonicType.Body.copy(fontSize = 15.sp), modifier = Modifier.weight(1f))
+        Text(words, style = HarmonicType.Body.copy(fontSize = 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (onUndo != null) {
             TextButton(onClick = onUndo, modifier = Modifier.height(48.dp)) {
                 Text("Undo", style = HarmonicType.Body.copy(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = HarmonicColors.Primary))

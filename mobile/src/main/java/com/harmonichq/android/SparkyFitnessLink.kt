@@ -10,6 +10,7 @@ import com.harmonichq.meals.Candies
 import com.harmonichq.meals.Candy
 import com.harmonichq.meals.Diary
 import com.harmonichq.meals.DiaryFood
+import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Eaten
 import com.harmonichq.meals.Had
@@ -34,6 +35,7 @@ import timber.log.Timber
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.LocalDateTime
 import java.time.ZoneId
 import javax.crypto.SecretKey
@@ -155,7 +157,9 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun correct(food: DiaryFood) = writing { it.correct(food) }
 
-    override suspend fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) = writing { it.move(row, day, mealtime) }
+    override suspend fun move(row: DiaryRow, meal: DiaryMeal, day: LocalDate, mealtime: Mealtime?, to: LocalDate) = writing { it.move(row, meal, day, mealtime, to) }
+
+    override suspend fun time(row: DiaryRow, time: LocalTime) = writing { it.time(row, time) }
 
     override suspend fun delete(row: DiaryRow) = writing { it.delete(row) }
 

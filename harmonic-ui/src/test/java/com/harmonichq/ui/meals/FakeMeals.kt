@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.harmonichq.meals.Candy
 import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.Diary
+import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.DiaryFood
 import com.harmonichq.meals.Found
@@ -104,7 +105,10 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
     val refused = mutableListOf<MealFailure?>()
     var holdChange: CompletableDeferred<Unit>? = null
     override suspend fun correct(food: DiaryFood) = change(food)
-    override suspend fun move(row: DiaryRow, day: LocalDate, mealtime: Mealtime) = change(Triple(row, day, mealtime))
+    /** [row] of [day] to [mealtime], null for its own, on the day [to]. */
+    data class Move(val row: DiaryRow, val day: LocalDate, val mealtime: Mealtime?, val to: LocalDate = day)
+    override suspend fun move(row: DiaryRow, meal: DiaryMeal, day: LocalDate, mealtime: Mealtime?, to: LocalDate) = change(Move(row, day, mealtime, to))
+    override suspend fun time(row: DiaryRow, time: LocalTime) = change("${row.id} at $time")
     override suspend fun delete(row: DiaryRow) = change("delete ${row.id}")
     override suspend fun delete(food: DiaryFood, of: DiaryRow) = change("delete ${food.id} of ${of.id}")
     private suspend fun change(what: Any) {

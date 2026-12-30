@@ -1,5 +1,7 @@
 package com.harmonichq.meals
 
+import java.time.LocalTime
+
 /** Figures of a food as eaten, or of several together. One that SparkyFitness does not have is null, never 0. */
 data class Figures(val calories: Double?, val protein: Double?, val carbs: Double?, val fat: Double?) {
     operator fun times(by: Double) = Figures(calories?.times(by), protein?.times(by), carbs?.times(by), fat?.times(by))
@@ -34,8 +36,8 @@ data class DiaryFood(
     private val serving get() = size?.takeIf { it > 0 } ?: 100.0
 }
 
-/** A row of a meal, by its [id] in his diary: a food, or a meal he [saved], whose [foods] stand together under its [name]. */
-data class DiaryRow(val id: String, val name: String, val foods: List<DiaryFood>, val saved: Boolean) {
+/** A row of a meal, by its [id] in his diary: a food, or a meal he [saved], whose [foods] stand together under its [name]. The diary may have no [time] for it. */
+data class DiaryRow(val id: String, val name: String, val foods: List<DiaryFood>, val saved: Boolean, val time: LocalTime? = null) {
     val figures get() = Figures.sum(foods.map { it.figures })
 }
 

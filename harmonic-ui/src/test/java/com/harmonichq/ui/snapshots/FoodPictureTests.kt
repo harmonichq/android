@@ -2,27 +2,29 @@ package com.harmonichq.ui.snapshots
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.harmonichq.meals.Burn
 import com.harmonichq.meals.DayFood
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.ui.day.Bolus
 import com.harmonichq.ui.day.DAY_BODY
 import com.harmonichq.ui.day.DayText
 import com.harmonichq.ui.day.FakeDay
 import com.harmonichq.ui.day.dayState
+import com.harmonichq.ui.day.sunday
 import com.harmonichq.ui.food.FakeFood
 import com.harmonichq.ui.food.today
 import com.harmonichq.ui.meals.FakeMeals
@@ -31,12 +33,12 @@ import com.harmonichq.ui.now.connected
 import com.harmonichq.ui.now.inRange
 import com.harmonichq.ui.pump.FakePump
 import com.harmonichq.ui.shell.HarmonicApp
-import java.io.File
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 /** Food (#431) as docs/design/food.md draws it: each has the name of its drawing in mockups/now. Every food and figure is made up. */
 @RunWith(AndroidJUnit4::class)
@@ -48,6 +50,7 @@ class FoodPictureTests {
 
     private val now = FakeNow(inRange())
     private val meals = FakeMeals()
+    private val day = FakeDay(dayState())
 
     @Test fun fd10() = food("fd10-today")
     @Test fun fd22() = food("fd22-rings") { card() }
@@ -71,6 +74,19 @@ class FoodPictureTests {
 
     @Test fun fd4() = food("fd4-food") { open("Lunch"); tap("Apple") }
     @Test fun fd5() = food("fd5-group") { open("Lunch"); tap("Turkey sandwich") }
+    @Test fun fd24() = food("fd24-half") {
+        // The sandwich's carbs, as he dosed for them.
+        day.state = day.state.copy(days = mapOf(now.today to sunday(logged = false).run { copy(date = now.today, timeline = timeline.copy(boluses = listOf(Bolus(now.today.atTime(12, 14), 4.5, 45.0, null, false)))) }))
+        open("Lunch"); tap("Turkey sandwich")
+        rule.onNode(hasText("Amount") and hasText("All") and hasClickAction()).performClick()
+        rule.onNodeWithText("1/2").performClick()
+    }
+    @Test fun otherShare() = food("other-share") {
+        open("Lunch"); tap("Turkey sandwich")
+        rule.onNode(hasText("Amount") and hasText("All") and hasClickAction()).performClick()
+        rule.onNodeWithText("Other").performClick()
+    }
+    @Test fun fd25() = food("fd25-undo") { open("Lunch"); tap("Apple"); tap("Delete") }
     @Test fun fd12() = food("fd12-part") { open("Lunch"); tap("Turkey sandwich"); tap("Sourdough bread") }
     @Test fun notSaved() = food("not-saved") {
         open("Lunch"); tap("Apple")
@@ -94,7 +110,7 @@ class FoodPictureTests {
 
     private fun food(name: String, today: DayFood? = FakeFood.TODAY, steps: () -> Unit = {}) {
         if (today != null) meals.days[now.today] = today
-        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals, day = FakeDay(dayState())) }
+        rule.setContent { HarmonicApp(pump = FakePump(connected()), now = now, meals = meals, day = day) }
         rule.onNode(hasContentDescription("Food") and isSelectable()).performClick()
         steps()
         rule.waitForIdle()

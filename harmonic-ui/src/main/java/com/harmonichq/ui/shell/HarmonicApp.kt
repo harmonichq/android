@@ -478,7 +478,7 @@ fun HarmonicApp(
                 }
             }
             CompositionLocalProvider(LocalBarcodeScanner provides scanner) { NowPanelHost(panels, now, onForecast = { navController.navigate(FORECAST) }) }
-            FoodPanelHost(panels)
+            FoodPanelHost(panels, now, day)
             // A test started from Tuning goes back there once its report is answered.
             val onStarted = {
                 startedInTuning = tab == Tab.Insights

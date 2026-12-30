@@ -17,7 +17,7 @@ A saved meal whose carbs he has not used is first in Meal's list, as "Saved, car
 - He has not tapped Deliver or Log since, for any bolus, a suggested one included. The offer ends at the tap. It comes back only when the answer is that nothing was sent or logged.
 - It is known that no bolus and no carbs were recorded since. An automatic bolus does not count. One given on the pump itself does.
 - The pump is connected.
-- Its carbs were not changed on Food, nor any of it deleted there, tried or done (#443). The meal is found by its name and day. The watch cannot take them either.
+- Its carbs were not changed on Food, nor any of it deleted there or put on another day, tried or done (#443). Undo on a delete does not bring the offer back. The meal is found by its name and day. The watch cannot take them either.
 
 `NowLink.recordedSince` is that third line, and is asked again each time the carbs are about to be shown or used, with the one exception below. It sends the pump two reads, its history status and its current bolus, and waits up to 3 seconds. It says no only when the pump answered, the phone has every pump record from before the save up to the newest one, no bolus or request is running, and the carb log could be read. A record up to a minute from before the save counts as since, because the two clocks are not read closer than that. Anything else is not known, and then Meal shows Done alone and he types the carbs. When he types exactly the carbs of a meal saved in the last 2 hours in Log carbs, on the phone or the watch, they are logged and add no entry to his diary, which has the meal (#443). That holds once for each meal, and not after a bolus or a log of those carbs, nor after he changed them on Food or deleted the meal there. What Carbs needed asks for is new food and has its entry.
 
@@ -40,7 +40,8 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `GET /api/foods/barcode/{digits}` | the product with a barcode, from the foods saved there (his own and his family's), the barcode provider he set there, or Open Food Facts. At most 60 a minute, SparkyFitness's own limit | nothing |
 | `GET /api/daily-summary?date=` | a day's food for Food and for what Meal says is left (#431), below | nothing |
 | `PUT /api/food-entries/{id}` | corrects a food in the diary (#431), below | nothing |
-| `GET /api/meal-types`, then `POST /api/food-entries/move` | puts a food or a saved meal under another mealtime | nothing |
+| `GET /api/meal-types`, then `POST /api/food-entries/move` | puts a food or a saved meal under another mealtime or on another day | nothing |
+| `PUT /api/food-entries/{id}`, `PUT /api/food-entry-meals/{id}`, with `entry_time` alone | gives a food or a saved meal another time of day | nothing |
 | `DELETE /api/food-entries/{id}`, `DELETE /api/food-entry-meals/{id}` | deletes a food, or a saved meal with its foods | nothing |
 | `GET /api/food-entry-meals/{id}` | after a food of a saved meal is deleted: whether the meal has any left | nothing |
 | `POST /api/food-entry-meals/from-photo-estimate` | saves the meal and its foods, all or none | nothing |
@@ -89,8 +90,10 @@ Food, and the line at the top of Meal, show one day of his diary. The screens ar
 **Changing it.** A tap on a food or a saved meal opens it. What he changes there is changed in SparkyFitness only, never the carbs in Harmonic. If Meal still offers that meal's carbs, a change to them ends the offer.
 
 - **Correcting** sends the amount with the entry's own name, brand, serving and figures for a serving. With the amount alone SparkyFitness would take what the food has now. A figure he typed is sent as the figure for a serving that makes the entry come to it. Nutrients the app does not show become the food's present ones.
-- **Moving** keeps the day and every figure. The mealtime is his first category with its name. A food inside a saved meal cannot be moved by itself.
-- **Deleting** the last food of a saved meal deletes the meal, which SparkyFitness would keep empty. The app asks what is left in the meal first, so a food added to it since is not lost. An entry that is already gone counts as deleted.
+- **Moving** puts it under another mealtime, on another day, or both in one call, and keeps every figure. The mealtime is his first category with its name. A food inside a saved meal cannot be moved by itself.
+- **Another time** of a saved meal is the meal's own. Its foods keep theirs in SparkyFitness, because foods sent with it would be made again.
+- **A share of a saved meal** corrects each of its foods to that share of the amount it had when he opened it. Sent again after a failure it is the same, not a share of a share.
+- **Deleting** the last food of a saved meal deletes the meal, which SparkyFitness would keep empty. The app asks what is left in the meal first, so a food added to it since is not lost. An entry that is already gone counts as deleted. SparkyFitness is asked 10 seconds after the tap, once Undo is over. A second delete sends the first at once.
 - **When a change fails** it may have been made all the same, so Save sends all of it again. The end is the same.
 
 It is read from the source at v1.14.1 and tested against a fake server. **None of it was tried on the real server.**
