@@ -85,10 +85,18 @@ class SpokenMeals internal constructor(private val link: NowLink, private val en
         s.used = emptyList()
     }
 
-    /** Whether [grams], which he typed on the watch and which were sent or logged, are a saved meal's, by hand as on the phone. Once for each meal. */
-    fun typed(grams: Int): Boolean {
+    /** What [take] was for was sent in a [bolus] or logged, by the request [request], which had [grams]. */
+    fun fed(id: String, request: String, bolus: Boolean, grams: Int) {
         link.refresh()
-        entry.spend(listOf(entry.typed(grams) ?: return false))
+        entry.fed(spoken[id]?.used.orEmpty(), bolus, request, grams)
+    }
+
+    /** Whether [grams], which he typed on the watch and which were sent in a [bolus] or logged by the request [request], are a saved meal's, by hand as on the phone. Once for each meal. */
+    fun typed(grams: Int, request: String, bolus: Boolean): Boolean {
+        link.refresh()
+        val meal = listOf(entry.typed(grams) ?: return false)
+        entry.spend(meal)
+        entry.fed(meal, bolus, request, grams, typed = true)
         return true
     }
 

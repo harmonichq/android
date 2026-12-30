@@ -93,9 +93,9 @@ class WatchLink(
             "bolus" -> when (val meal = m["meal"] as? String) {
                 null -> {
                     val again = requests()?.answered(id) != null
-                    bolus(m, id, sentAt)?.let { if (!again && it.outcome != Outcome.NOT_SENT) meals?.typed(int(m["carbs"])!!) }
+                    bolus(m, id, sentAt)?.let { if (!again && it.outcome != Outcome.NOT_SENT) meals?.typed(int(m["carbs"])!!, id, bolus = true) }
                 }
-                else -> delivering.withLock { using(meal, id, Outcome.NOT_SENT) { bolus(m, id, sentAt) } }
+                else -> delivering.withLock { using(meal, id, Outcome.NOT_SENT, int(m["carbs"]) ?: 0) { bolus(m, id, sentAt) } }
             }
             "endPreBolus" -> {
                 preBoluses?.end(m["preBolusId"] as? String ?: return)
@@ -119,10 +119,10 @@ class WatchLink(
                 val candy = m["candy"] as? String
                 logging.withLock {
                     when (meal) {
-                        null -> act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, candy, int(m["count"])) { candy == null && meals?.typed(grams) == true } }
+                        null -> act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, candy, int(m["count"])) { candy == null && meals?.typed(grams, id, bolus = false) == true } }
                         // The answer to the first was lost: Try again is a new request.
                         meals?.logged -> answer(Answer(id, Outcome.LOGGED))
-                        else -> using(meal, id, Outcome.NOT_LOGGED) {
+                        else -> using(meal, id, Outcome.NOT_LOGGED, grams) {
                             // Marked before the answer goes out, which may fail.
                             act(id, Outcome.NOT_LOGGED) { r -> logCarbs(r, id, sentAt, grams) { true }.also { if (it.outcome == Outcome.LOGGED) meals?.logged = meal } }
                         }
@@ -192,17 +192,17 @@ class WatchLink(
     }
 
     /**
-     * [request] uses the carbs of [meal], a saved one: it runs only if they can be taken, and they are given back when it ends in [refusal]. Otherwise it
+     * [request], which has [grams], uses the carbs of [meal], a saved one: it runs only if they can be taken, and they are given back when it ends in [refusal]. Otherwise it
      * answers [refusal] with `gone`. A request [id] that was answered is answered the same again, and takes nothing.
      */
-    private suspend fun using(meal: String, id: String, refusal: Outcome, request: suspend () -> Answer?): Answer? {
+    private suspend fun using(meal: String, id: String, refusal: Outcome, grams: Int, request: suspend () -> Answer?): Answer? {
         if (requests()?.answered(id) != null) return request()
         if (id in refused || meals?.take(meal) != true) {
             refused[id] = true
             answer(Answer(id, refusal), gone = true)
             return null
         }
-        return request().also { if (it == null || it.outcome == refusal) meals.giveBack(meal) }
+        return request().also { if (it == null || it.outcome == refusal) meals.giveBack(meal) else meals.fed(meal, id, bolus = refusal == Outcome.NOT_SENT, grams) }
     }
 
     /** A bolus from the watch's panel, a pre-bolus or a Finish; null for a malformed one. */

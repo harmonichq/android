@@ -17,6 +17,7 @@ import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.Measure
 import com.harmonichq.meals.Past
@@ -24,6 +25,7 @@ import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Product
 import com.harmonichq.meals.Recipe
 import com.harmonichq.meals.Recipes
+import com.harmonichq.meals.SparkyFitness
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -170,12 +172,23 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         return products[digits] ?: throw MealException(MealFailure.NotFound)
     }
 
-    override suspend fun saved(meal: Meal, atMs: Long): Boolean {
+    /** SparkyFitness lists a day's meals without their ids. */
+    var noIds = false
+
+    override suspend fun saved(meal: Meal, atMs: Long): SparkyFitness.Kept? {
         answer()
-        return meal to atMs in diary
+        return id(meal, atMs)?.let { SparkyFitness.Kept(it.takeIf { !noIds }) }
     }
 
-    override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) {
+    /** The first meal it has is "d1". */
+    private fun id(meal: Meal, atMs: Long) = diary.indexOf(meal to atMs).takeIf { it >= 0 }?.let { "d${it + 1}" }
+
+    /** What the phone keeps of his meals. */
+    val lines = mutableListOf<MealLine>()
+    override fun record(line: MealLine) { lines += line }
+    inline fun <reified T : MealLine> lines() = lines.filterIsInstance<T>()
+
+    override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String? {
         saved += meal to atMs
         mealtimes += mealtime
         if (keepsAnyway) diary += meal to atMs
@@ -183,6 +196,7 @@ class FakeMeals(account: MealAccount = MealAccount.Connected("food.example.com")
         answer()
         if (!keepsAnyway) diary += meal to atMs
         written++
+        return id(meal, atMs)
     }
 
     private suspend fun answer() {

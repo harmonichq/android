@@ -17,6 +17,8 @@ import com.harmonichq.meals.Had
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealException
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.MealLine
+import com.harmonichq.meals.MealRecord
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.SparkyFitness
@@ -72,7 +74,7 @@ class SparkyFitnessLogin internal constructor(dir: File, key: () -> SecretKey) {
 /**
  * SparkyFitness for Harmonic's screens (#410), one per process ([of]). An address and key are tried before they are kept.
  * It estimates and saves meals, keeps his candies and writes what he logs to his diary (#427), and reads a day of the diary and changes
- * what is in it (#431). It knows neither the pump nor a dose. Every call runs on [io]. His candies and what waits for the diary are files in [dir].
+ * what is in it (#431). It knows neither the pump nor a dose. Every call runs on [io]. His candies, what waits for the diary and the record of his meals ([MealRecord]) are files in [dir].
  */
 class SparkyFitnessLink internal constructor(
     private val login: SparkyFitnessLogin,
@@ -90,6 +92,7 @@ class SparkyFitnessLink internal constructor(
 
     private val list = Candies(File(dir, "candies.json"))
     private val diary = Diary(File(dir, "diary.json")) { login.read()?.let(server) }
+    private val record = MealRecord(File(dir, RECORD))
     private var kept by mutableStateOf<List<Candy>>(emptyList())
     override val candies get() = if (account is MealAccount.Connected) kept else emptyList()
     override var waiting by mutableStateOf(Diary.Waiting(0))
@@ -165,15 +168,18 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun delete(food: DiaryFood, of: DiaryRow) = writing { it.delete(food, of) }
 
-    private suspend fun writing(ask: (SparkyFitness) -> Unit) = try {
-        asking(ask)
-        main { written++ }
+    private suspend fun <T> writing(ask: (SparkyFitness) -> T): T = try {
+        asking(ask).also { main { written++ } }
     } catch (e: MealException) {
         if (e.failure == MealFailure.NoLows) main { hasLows = false }
         throw e
     }
 
-    override suspend fun saved(meal: Meal, atMs: Long): Boolean = asking { it.has(meal, eaten(atMs)) }.also { if (it) main { written++ } }
+    override suspend fun saved(meal: Meal, atMs: Long) = asking { it.find(meal, eaten(atMs)) }.also { if (it != null) main { written++ } }
+
+    override fun record(line: MealLine) {
+        io.launch { runCatching { record.add(line) }.onFailure { Timber.e(it, "Harmonic: a line about a meal was not kept") } }
+    }
 
     override suspend fun day(day: LocalDate) = asking { it.day(day) }
 
@@ -225,6 +231,7 @@ class SparkyFitnessLink internal constructor(
     }
 
     companion object {
+        internal const val RECORD = "harmonic-meals/runs.jsonl"
         private const val FIRST_WAIT_MS = 60_000L
         private const val LONGEST_WAIT_MS = 3_600_000L
 

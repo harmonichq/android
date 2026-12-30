@@ -119,6 +119,31 @@ He says what he is about to eat into the watch, and Meal works it out as a sente
 
 **When the microphone is taken back** while the pump service runs, Android ends the app. Seen on an emulator (Android 17, no pump paired) with the screen off: Android started the pump service again by itself after one second, and it was in the foreground within two. `ListeningService` stays down, and `speak` says `mic`. An "Only this time" leave did not run out in five minutes with the screen off, nor when the app was crashed and the pump service started again: Android counts a foreground service as use.
 
+## The record of each meal (#453)
+
+The phone keeps what a later model would need and nothing else has: which bolus or carb entry a meal fed, where each figure came from, which earlier meal it repeats, and when he ate. Nothing reads it yet. The decisions are in [ADR 453](adr/adr-453-meal-record.md).
+
+It is `files/harmonic-meals/runs.jsonl`, one JSON line for each event (`MealRecord`). It moves to a new phone with the app's other files. Every line has its `kind`, the `meal` (Harmonic's own id, made at the first Save) and `t`, when it was.
+
+| `kind` | When | What else it has |
+| --- | --- | --- |
+| `approved` | he taps Save, or Bolus or Log carbs on the watch | `ate`, `name`, `mealtime` and `foods` |
+| `inDiary` | SparkyFitness has it, at once or after Try again | `diary`, its id there, if SparkyFitness gave one |
+| `fed` | a bolus or a log with its carbs, unless it is known that nothing was sent or logged | `to` (`bolus` or `carbs`), `request`, `entry`, `carbs`, `sent` and `typed` |
+
+- **A food** has its name, amount, unit and figures, and `from`: `estimate`, `barcode`, `saved food`, `past meal`, `recipe`, or `own` once he gave the figures himself. `barcode`, `recipe` (its name) and `pastMeal` (that meal's id in his diary) stay when he changes a figure. An estimate of several ingredients has them in `parts`. `estimate` is what the model said, and is there only when the figures are others now.
+- **From a meal to its insulin:** `request` is the id in the log of requests (`harmonic-bolus/requests.log`), which has the pump's own bolus id. Carbs logged on the phone have `entry`, their row in `carb_entries`. Those logged on the watch have their `request` in the log of requests.
+- **`carbs` and `sent`:** the meal's own carbs, and all the carbs of the bolus or the log. They differ when two meals went together, or when he typed another number over the meal's.
+- **`typed`** is true when Carbs never held the meal's and he typed exactly its grams.
+
+A meal has no `fed` line in these cases:
+
+- He changed its carbs to 0, or logged candy in their place.
+- He typed another number on the watch. Its message then names no meal.
+- He dosed on the pump itself.
+
+A line is also lost when the app is killed at that moment or the phone is full. A Save refused because he has no category for lows leaves an `approved` line with nothing after it, and his next Save is a new meal. When a save fails, he doses with Use, goes Back and saves anew, the record has two meals with nothing that joins them. What he corrects later on Food is only in SparkyFitness.
+
 ## Candy and what he logs (#427)
 
 Log carbs counts candy, and everything logged there, on Carbs needed or on the watch is also written to his food diary, under his own meal category for lows. The screens are in [design/candy.md](design/candy.md), and the decisions in [ADR 427](adr/adr-427-candy.md).

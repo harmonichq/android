@@ -103,7 +103,7 @@ class ControlX2Now(
     private val requests: () -> BolusRequests? = { HarmonicBolus.requests(context) },
     private val clockMs: () -> Long = System::currentTimeMillis,
     private val preBoluses: PreBoluses = HarmonicPreBolus.make(context, clockMs),
-    private val carbLog: suspend (timeMs: Long, grams: Int) -> Unit = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
+    private val carbLog: suspend (timeMs: Long, grams: Int) -> Long = { timeMs, grams -> HarmonicData.logCarbs(context, timeMs, grams.toDouble()) },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val harmonic: suspend (grams: Int, target: Int, preBolus: String?) -> Comparison = { grams, target, preBolus -> HarmonicSuggestions.compare(context, grams, target, preBolus) },
     private val standing: () -> Standing = { HarmonicSuggestions.standing(context) },
@@ -259,7 +259,7 @@ class ControlX2Now(
         val id = UUID.randomUUID().toString()
         if (grams <= 0) return@underWay Answer(id, Outcome.NOT_LOGGED)
         val at = clockMs()
-        try {
+        val entry = try {
             carbLog(at, grams)
         } catch (e: Exception) {
             Timber.e(e, "Harmonic: the carbs were not logged")
@@ -268,7 +268,7 @@ class ControlX2Now(
         HarmonicSuggestions.carbsAnswered(context, Instant.ofEpochMilli(at), grams, stored = true)
         if (had != null) ate(id, at, had)
         refresh()
-        Answer(id, Outcome.LOGGED)
+        Answer(id, Outcome.LOGGED, entry = entry)
     }
 
     /** His requests for a bolus or carbs from the tap until they are answered: what they record may be nowhere yet. */

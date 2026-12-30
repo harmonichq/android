@@ -34,6 +34,7 @@ import com.harmonichq.meals.Ingredient
 import com.harmonichq.meals.Macros
 import com.harmonichq.meals.Meal
 import com.harmonichq.meals.MealFailure
+import com.harmonichq.meals.MealLine
 import com.harmonichq.meals.Mealtime
 import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Said
@@ -139,6 +140,27 @@ class SpokenMealTest {
     private val sentence = "same as lunch yesterday without the broccoli, and a cookie"
     private fun PastMeal.butBroccoli() = Said.Eaten("same as lunch yesterday", listOf(this), leftOut = setOf(FoodOf(this, 3)))
 
+    /** What the phone keeps of it (#453). */
+    @Test
+    fun theRecordHasTheMealItRepeatsAndWhereItsCarbsWent() {
+        at(13, 24)
+        meals.estimates["a cookie"] = COOKIE
+        claude.parts = { given -> listOf(given.first { it.type == "lunch" }.butBroccoli(), Said.Food("a cookie", "cookie")) }
+        open()
+        speak(sentence)
+        assertTrue("nothing before he approves", meals.lines.isEmpty())
+        save()
+        val approved = meals.lines<MealLine.Approved>().single()
+        assertEquals(clockMs to "lunch", approved.ate to approved.mealtime)
+        assertEquals(List(3) { "past meal" to "p2" } + ("estimate" to null), approved.foods.map { it.from to it.pastMeal })
+        assertEquals("d1", meals.lines<MealLine.InDiary>().single().diary)
+        take()
+        ask { giveBack("m1") }
+        take()
+        ask { fed("m1", "w2", true, 74) }
+        assertEquals(MealLine.Fed(approved.meal, clockMs, "bolus", "w2", null, 74, 74, typed = false), meals.lines<MealLine.Fed>().single())
+    }
+
     /** The watch would use its carbs as those of now. */
     @Test
     fun aMealGivenAnotherTimeOnThePhoneIsAnotherForTheWatch() {
@@ -202,9 +224,10 @@ class SpokenMealTest {
         open()
         speak()
         save()
-        assertFalse("another number is his own", ask { typed(15) })
-        assertTrue(ask { typed(62) })
-        assertFalse("once", ask { typed(62) })
+        assertFalse("another number is his own", ask { typed(15, "c1", false) })
+        assertTrue(ask { typed(62, "c2", false) })
+        assertFalse("once", ask { typed(62, "c3", false) })
+        assertEquals(listOf("c2" to true), meals.lines<MealLine.Fed>().map { it.request to it.typed })
         assertFalse("nor by the meal itself", take())
     }
 
@@ -857,7 +880,7 @@ class SpokenMealTest {
             assertFalse("$n", has("carbs not used"))
             close()
             assertFalse("$n on the watch", take("m$n"))
-            assertFalse("$n typed", ask { typed(62) })
+            assertFalse("$n typed", ask { typed(62, "b1", bolus = true) })
         }
     }
 

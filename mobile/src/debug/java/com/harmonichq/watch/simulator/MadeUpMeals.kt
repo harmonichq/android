@@ -17,6 +17,7 @@ import com.harmonichq.meals.PastMeal
 import com.harmonichq.meals.Recipes
 import com.harmonichq.meals.Said
 import com.harmonichq.meals.Sorted
+import com.harmonichq.meals.SparkyFitness
 import com.harmonichq.ui.meals.ClaudeAccount
 import com.harmonichq.ui.meals.ClaudeLink
 import com.harmonichq.ui.meals.MealAccount
@@ -43,10 +44,11 @@ class MadeUpMeals(app: Context) {
         override suspend fun estimate(words: String) = Meal(words, listOf(Ingredient(words, "1 serving", 1.0, Macros(100, 20, 2, 1))))
         override suspend fun past(nowMs: Long, kept: List<PastMeal>) = Past(emptyList())
         override suspend fun recipes() = Recipes()
-        override suspend fun saved(meal: Meal, atMs: Long) = meal to atMs in saved
-        override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime) {
+        override suspend fun saved(meal: Meal, atMs: Long) = SparkyFitness.Kept("made-up").takeIf { meal to atMs in saved }
+        override suspend fun save(meal: Meal, atMs: Long, mealtime: Mealtime): String {
             saved += meal to atMs
             Timber.tag(SimulatedPump.TAG).i("meal saved: ${meal.ingredients.size} foods, ${meal.total.carbs} g, ${mealtime.words}")
+            return "made-up"
         }
     }
     private val claude = object : ClaudeLink by ClaudeLink.None {
