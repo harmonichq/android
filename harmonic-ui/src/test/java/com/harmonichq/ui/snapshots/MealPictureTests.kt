@@ -192,6 +192,8 @@ class MealPictureTests {
     @Test fun many() = picture("many") { tap("Meal"); addEach("dinner", *FakeMeals.DINNER.ingredients.toTypedArray()) }
     @Test fun saving() = picture("saving") { addLatte(); meals.hold = CompletableDeferred(); tap("Save, use 13 g") }
     @Test fun unsaved() = picture("unsaved") { addLatte(); meals.failure = MealFailure.CantReach; tap("Save, use 13 g") }
+    @Test fun unsavednow() = picture("unsavednow", null) { addLatte(); meals.failure = MealFailure.CantReach; tap("Save") }
+    @Test fun unsavedused() = picture("unsavedused") { addLatte(); meals.failure = MealFailure.CantReach; tap("Save, use 13 g"); tap("Use 13 g") }
     // From Now, at 8:10, over the reading that stands in every picture here.
     @Test fun saved() = picture("saved", null) { threeFoods(); tap("Save") }
     @Test fun savedlatte() = picture("savedlatte", null) { addLatte(); tap("Save") }

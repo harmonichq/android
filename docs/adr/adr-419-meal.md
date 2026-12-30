@@ -9,7 +9,7 @@ Describe meal took one description or one past meal at a time. What Connor eats 
 ## Decision
 
 1. **A meal is a list of rows, and each row's source is its own affair.** An estimate, a past meal, a saved food and his own figures all become the same row: a food with four figures, or the reason it has none. What is saved, added up and approved does not depend on where a row came from. A new source adds rows and changes nothing else.
-2. **One save for all rows.** The meal is one entry in his diary, and it is there before its carbs go anywhere. SparkyFitness keeps all of its foods or none.
+2. **One save for all rows.** The meal is one entry in his diary, and it is there before its carbs go anywhere, unless that save fails (20). SparkyFitness keeps all of its foods or none.
 3. **A row with no figures blocks the save.** Its carbs are unknown, not 0 g, and a total without it would be a wrong dose. He fills it in, tries again or removes it.
 4. **An answer belongs to the row that asked.** Rows are estimated side by side while he goes on adding. An answer whose row or meal is gone is dropped.
 5. **A saved meal's carbs are offered only while it is known that they were not used.** Known means that the pump, its history on the phone, the bolus layer and the carb log were all read and none has a bolus or carbs since the save. Yes, and not known, both show Saved with Done alone. A meal he left, one he changed Carbs after, and one found in the diary when he goes back go by the same rule: nothing is put in Carbs without another tap.
@@ -35,6 +35,11 @@ Describe meal took one description or one past meal at a time. What Connor eats 
 17. **What cannot be worked out says No amount.** That is a matter of arithmetic only, such as a weight of a recipe that nobody weighed. A new food swapped into a share of a past meal is in the amount Claude gives for it, and the share is of the foods he kept.
 18. **His recipes go to Claude by name, day, servings and foods, without figures,** as his meals do in 9. One the app cannot add up goes by its name alone, so that words that point at it are Not found and not estimated.
 19. **A food that is dropped is named.** A past meal with one food fewer looks like the meal, so the page says what was left out.
+20. **When the save fails, the meal's carbs can be used all the same** (#443, 2026-12-30). Asked whether they may, Connor: "443 yes". This changes 2 here and point 2 of ADR 410, where he had to type them.
+    - It takes a tap of its own, beside Try again, and goes by 5: only while it is known that nothing was recorded since he approved the meal, or since the time he gave.
+    - The page says the meal is not saved, and the panel the carbs go to says it is not in his diary.
+    - The meal stays, to be saved with Try again. Its carbs are one thing before and after that save, so they are used once. If he goes back to change the meal while they are in Carbs, or after a bolus or carbs since, it is saved without offering any.
+    - The watch still needs the save. Nothing saves the meal by itself later.
 
 ## Consequences
 

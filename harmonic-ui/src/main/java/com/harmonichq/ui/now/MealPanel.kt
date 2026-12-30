@@ -201,7 +201,7 @@ internal fun ColumnScope.MealPanel(panels: NowPanels) {
     val kind = if (panels.mealIsLogged) ButtonKind.Meal else ButtonKind.Primary
     // Each stage has its button where the one before had its own, so a tap meant for that one does nothing here.
     // So has each row of the lists: they move when more are found, or when a line says why they were not.
-    val settled = settled(listOf(entry.stage, entry.adding, if (entry.stage is MealEntry.Stage.Parts) entry.rows.map { it.id } else entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), panels.left == null))
+    val settled = settled(listOf(entry.stage, entry.adding, if (entry.stage is MealEntry.Stage.Parts) entry.rows.map { it.id } else entry.rows, entry.attempt, entry.asking, entry.unfinished, entry.waiting, entry.cooked, entry.again, entry.matches, entry.pastFailure, entry.recipesFailure, entry.scannerNotReady, entry.saved, entry.saved?.let(entry::offers), entry.unsaved?.let(entry::offers), panels.left == null))
     entry.saved?.takeIf { entry.isSaved }?.let { return Saved(panels, it, kind, settled) }
     Column(settled.watches.weight(1f, fill = entry.isTall)) {
         if (entry.stage == MealEntry.Stage.Table) {
@@ -606,14 +606,25 @@ private fun Save(panels: NowPanels, kind: ButtonKind, settled: Settled) {
             HarmonicButton(
                 when {
                     failed != null -> "Try again"
-                    grams == null || panels.mealIsOnNow || entry.day != null -> "Save"
+                    grams == null || panels.mealIsOnNow || entry.day != null || entry.spent -> "Save"
                     else -> "Save, ${entry.using(grams, carbs).lowercase()}"
                 },
                 onClick = { if (settled()) panels.approveMeal() }, kind = kind, enabled = entry.saves(carbs), modifier = button,
             )
+            entry.unsaved?.let { meal ->
+                val offers = entry.offers(meal)
+                if (panels.mealIsOnNow) Row(button, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HarmonicButton("Bolus", onClick = { if (settled()) panels.openWithMeal(log = false) }, kind = ButtonKind.Secondary, icon = HarmonicIcons.Drop, enabled = offers && panels.model.deliverable, modifier = Modifier.weight(1f))
+                    LogCarbs(panels, offers, settled, Modifier.weight(1f))
+                } else HarmonicButton(entry.using(meal.grams, carbs), onClick = { if (settled()) panels.useMeal() }, kind = ButtonKind.Secondary, enabled = offers && entry.total(meal, carbs) != null, modifier = button)
+            }
         }
     }
 }
+
+@Composable
+private fun LogCarbs(panels: NowPanels, offers: Boolean, settled: Settled, modifier: Modifier) =
+    HarmonicButton("Log carbs", onClick = { if (settled()) panels.openWithMeal(log = true) }, kind = ButtonKind.Secondary, icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, enabled = offers, modifier = modifier)
 
 /** What a button that puts [grams] in Carbs says, as Carbs stands now: on top of other meals', or in place of a number he typed. */
 private fun MealEntry.using(grams: Int, carbs: String): String {
@@ -639,7 +650,7 @@ private fun Saved(panels: NowPanels, saved: MealEntry.Saved, kind: ButtonKind, s
         else if (panels.mealIsOnNow) {
             HarmonicButton("Bolus", onClick = { if (settled()) panels.openWithMeal(log = false) }, icon = HarmonicIcons.Drop, enabled = offers && panels.model.deliverable, modifier = first)
             Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                HarmonicButton("Log carbs", onClick = { if (settled()) panels.openWithMeal(log = true) }, kind = ButtonKind.Secondary, icon = HarmonicIcons.Carbs, iconTint = HarmonicColors.Meal, enabled = offers, modifier = Modifier.weight(1f))
+                LogCarbs(panels, offers, settled, Modifier.weight(1f))
                 done(Modifier.weight(1f), ButtonKind.Secondary)
             }
         } else {
