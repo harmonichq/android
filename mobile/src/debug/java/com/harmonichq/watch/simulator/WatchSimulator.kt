@@ -1,15 +1,20 @@
 package com.harmonichq.watch.simulator
 
 import android.content.Context
+import android.os.PowerManager
 import com.harmonichq.android.HarmonicPreBolus
 import com.harmonichq.android.HarmonicSuggestions
 import com.harmonichq.android.SuggestionsOnWatch
 import com.harmonichq.bolus.BolusRequests
 import com.harmonichq.bolus.ControlX2Quotes
 import com.harmonichq.bolus.LoggedCarbs
+import com.harmonichq.watch.AndroidRecognizer
 import com.harmonichq.watch.ConnectIqWatch
 import com.harmonichq.watch.HarmonicWatch
 import com.harmonichq.watch.SdkGarminConnect
+import com.harmonichq.watch.WatchLink
+import com.harmonichq.watch.WatchMeals
+import com.harmonichq.watch.WatchSound
 import com.jwoglom.controlx2.DataStore
 import com.jwoglom.controlx2.Prefs
 import com.jwoglom.pumpx2.pump.messages.Message
@@ -19,13 +24,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.io.File
 
 /**
  * Debug builds only. Harmonic's watch link, as the app runs it, joined to the
  * Connect IQ simulator on this computer instead of a watch, with a
- * [SimulatedPump], [MadeUpGlucose] and [MadeUpAdvice] in place of the pump, Dexcom and the forecast. The
+ * [SimulatedPump], [MadeUpGlucose], [MadeUpAdvice] and [MadeUpMeals] in place of the pump, Dexcom, the forecast, and SparkyFitness and Claude. The
  * watch's messages go through the same [ConnectIqWatch], bolus layer and
  * calculator as in the app. Garmin's SDK runs in its tethered mode: the app
  * listens on port 7381, and `adb forward tcp:7381 tcp:7381` joins it to the
@@ -39,6 +46,9 @@ object WatchSimulator {
         val glucose: MadeUpGlucose,
         val advice: MadeUpAdvice,
         val watch: ConnectIqWatch,
+        /** The same link with its answers in the log, for [speak]. */
+        val logged: WatchLink,
+        val meals: WatchMeals,
         val scope: CoroutineScope,
     )
 
@@ -65,12 +75,15 @@ object WatchSimulator {
         HarmonicSuggestions.settings(app).run { turnBoluses(true); turnCarbs(true) }
         HarmonicSuggestions.start(app)
         val carbs = { it: LoggedCarbs -> Timber.tag(SimulatedPump.TAG).i("carb log: ${it.grams} g"); Unit }
+        val meals = MadeUpMeals(app)
+        val recognizers = { AndroidRecognizer.all(app) }
         val watch = ConnectIqWatch(
             SdkGarminConnect(app, toSimulator = true), { requests }, quotes, glucose, pump, HarmonicPreBolus.of(app),
-            advice = SuggestionsOnWatch(app, carbLog = carbs),
+            advice = SuggestionsOnWatch(app, carbLog = carbs), meals = meals.onWatch, recognizers = recognizers,
         )
         watch.start()
-        running = Running(pump, glucose, advice, watch, scope)
+        val logged = WatchLink({ if (it["type"] != "state") Timber.tag(SimulatedPump.TAG).i("answer: $it") }, { requests }, quotes, glucose, pump, meals = meals.onWatch, sound = WatchSound(scope, recognizers))
+        running = Running(pump, glucose, advice, watch, logged, meals.onWatch, scope)
         Timber.tag(SimulatedPump.TAG).i("started: tethered Connect IQ on port 7381, simulated pump, made-up readings")
     }
 
@@ -81,6 +94,16 @@ object WatchSimulator {
         grams?.let { advice.grams = it }
         quiet?.let { advice.quiet = it }
         glucose.now()
+    }
+
+    /** [recording], made-up speech, is spoken into the watch in [afterS] seconds, when the screen can be off. What comes of it is in the log. */
+    fun speak(context: Context, recording: File, afterS: Int) = running?.run {
+        val power = context.getSystemService(PowerManager::class.java)
+        scope.launch {
+            delay(afterS * 1000L)
+            Timber.tag(SimulatedPump.TAG).i("speaking: speak ${meals.speak}, screen on ${power.isInteractive}")
+            MadeUpMeals.speak(logged, recording)
+        }
     }
 
     fun stop() {

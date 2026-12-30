@@ -10,7 +10,7 @@ Harmonic's debug build can talk to the Garmin watch app running in Connect IQ's 
   adb -s emulator-5620 shell am start -n com.harmonichq.android/com.harmonichq.watch.simulator.WatchSimulatorActivity
   ```
 
-- The screen runs Harmonic's own watch link, bolus layer and ControlX2's calculator, with three stand-ins:
+- The screen runs Harmonic's own watch link, bolus layer and ControlX2's calculator, with these stand-ins:
   - **Simulated pump** (`SimulatedPump`). It answers the PumpX2 messages those ask for, 300 ms later, and delivers a bolus at 0.05 U a second, so there is time to cancel one. Its bolus settings are made up: 1 U per 10 g, target 110 mg/dL, 1 U per 40 mg/dL.
   - **Made-up readings** (`MadeUpGlucose`). One reading every 5 minutes, on a slow wave between about 80 and 200 mg/dL.
 
@@ -26,6 +26,21 @@ Harmonic's debug build can talk to the Garmin watch app running in Connect IQ's 
     - `--ez quiet true` mutes a suggested bolus, as Mute in Settings does, whatever the time. `--ez quiet false` ends it.
 
      Pre-boluses are the app's own too.
+
+  - **Made-up SparkyFitness and Claude** (`MadeUpMeals`, #430), for a meal spoken into the watch. Each food named, between "and"s, has 20 g. The meal is worked out and saved by the app's own Meal, and read by Android's own speech recognizer, which needs the microphone allowed.
+
+    The screen can speak a made-up recording in the watch's place, in the watch's pieces and at its pace. Open Harmonic once, which makes the app's folder on the shared storage, and with it the pump service that would run on a phone. Then allow the microphone, put the recording in that folder, and turn the screen off in the seconds before it starts:
+
+    ```bash
+    say -o build/made-up.aiff "two eggs and a slice of toast"
+    ffmpeg -i build/made-up.aiff -ac 1 -ar 16000 -c:a libopus -b:a 16k build/made-up.ogg
+    adb -s emulator-5620 shell pm grant com.harmonichq.android android.permission.RECORD_AUDIO
+    adb -s emulator-5620 push build/made-up.ogg /sdcard/Android/data/com.harmonichq.android/files/
+    adb -s emulator-5620 shell am start -n com.harmonichq.android/com.harmonichq.watch.simulator.WatchSimulatorActivity --es recording made-up.ogg --ei after 20
+    adb -s emulator-5620 shell input keyevent KEYCODE_SLEEP
+    ```
+
+    The words and the meal are the log's `answer:` lines, under `WatchSimulator`. Never use or commit a recording of a person.
 
   Nothing on the screen reaches Bluetooth, a pump, Dexcom or Tandem.
 - Garmin's SDK runs in its tethered mode (`SdkGarminConnect(context, toSimulator = true)`). Harmonic listens on port 7381; `adb -s <emulator> forward tcp:7381 tcp:7381` joins it to the simulator.
