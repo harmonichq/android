@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -82,10 +83,15 @@ class SpokenOverTheLinkTest {
         override suspend fun words(sound: Sound.Reading): String { while (sound.next().isNotEmpty()) Unit; return "toast and soup" }
     }
     private val spoken by lazy { SpokenMeals.of(NowLink.None, com.harmonichq.ui.pump.PumpLink.None, server, claude) }
-    private val link by lazy {
+    private lateinit var link: WatchLink
+
+    /** As the pump service makes it each time it starts. */
+    private fun link(): WatchLink {
         requests = BolusRequests.open(files.root, object : PumpLink by pump { override val connected get() = this@SpokenOverTheLinkTest.connected })
-        WatchLink({ if (it["type"] != "state") sent += it }, { requests }, quotes, feed, pump, meals = MealsOnWatch(app, server) { spoken }, sound = WatchSound(scope) { listOf(hears) })
+        return WatchLink({ if (it["type"] != "state") sent += it }, { requests }, quotes, feed, pump, meals = MealsOnWatch(app, server) { spoken }, sound = WatchSound(scope) { listOf(hears) })
     }
+
+    @Before fun setUp() { link = link() }
 
     @After fun tearDown() {
         scope.cancel()
@@ -143,6 +149,16 @@ class SpokenOverTheLinkTest {
         assertEquals("notSent" to true, bolus("b1"))
         assertEquals("told again", "logged" to null, carbs("c2"))
         assertEquals("saved", save("v2"))
+        assertEquals(1, requests.loggedCarbs().size)
+    }
+
+    @Test fun `carbs it logged are logged still once the pump service started again`() {
+        speak()
+        save()
+        assertEquals("logged" to null, carbs("c1"))
+        link = link()
+        assertEquals("saved", save("v2"))
+        assertEquals("logged" to null, carbs("c2"))
         assertEquals(1, requests.loggedCarbs().size)
     }
 

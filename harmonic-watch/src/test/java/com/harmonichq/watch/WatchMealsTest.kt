@@ -55,6 +55,8 @@ class WatchMealsTest {
     private fun awake() = ShadowPowerManager.getLatestWakeLock()?.isHeld == true
     private lateinit var requests: BolusRequests
     private lateinit var link: WatchLink
+    /** Messages of this type cannot be sent. */
+    private var unsent: String? = null
 
     @Before fun setUp() {
         requests = BolusRequests.open(tmp.newFolder(), pump)
@@ -63,7 +65,7 @@ class WatchMealsTest {
     }
 
     /** The link as the pump service makes it each time it starts. */
-    private fun link() = WatchLink({ sent += it; if (it["type"] in listOf("words", "meal")) awake += awake() }, { requests }, quotes, feed, pump, advice = advice, meals = meals, sound = WatchSound(CoroutineScope(Dispatchers.Default), power) { recognizers })
+    private fun link() = WatchLink({ if (it["type"] == unsent) error("made up"); sent += it; if (it["type"] in listOf("words", "meal")) awake += awake() }, { requests }, quotes, feed, pump, advice = advice, meals = meals, sound = WatchSound(CoroutineScope(Dispatchers.Default), power) { recognizers })
 
     private fun message(type: String, id: String, vararg fields: Pair<String, Any>, sentAt: Long = System.currentTimeMillis() / 1000) =
         hashMapOf<Any, Any>("v" to 2, "type" to type, "id" to id, "sentAt" to sentAt.toInt()).apply { putAll(fields) }
@@ -145,6 +147,19 @@ class WatchMealsTest {
         three().forEachIndexed { n, bytes -> piece(n, bytes, "m2") }
         end(3, "m2")
         assertEquals("", last("words")["words"])
+    }
+
+    @Test fun `the sound is let go once the words are there, before the meal is worked out`() {
+        lateinit var kept: Sound.Reading
+        val first = object : Recognizer {
+            override suspend fun words(sound: Sound.Reading): String? { kept = sound; return null }
+        }
+        recognizers = listOf(first, FakeRecognizer("rice and beans"))
+        var left = -1
+        meals.working = { left = kept.next().size }
+        spoken()
+        assertEquals("rice and beans", last("words")["words"])
+        assertEquals(0, left)
     }
 
     @Test fun `the phone is kept awake from the first piece until the meal is sent`() {
@@ -377,6 +392,16 @@ class WatchMealsTest {
         meals.saves = WatchSaved(WatchSaved.Outcome.CHANGED)
         save()
         assertEquals("saved", last("mealSaved")["outcome"])
+        carbs("c2")
+        assertEquals(result("c2", "logged"), last("result"))
+        assertEquals(1, advice.logged.size)
+    }
+
+    @Test fun `a meal it logged is logged also when the watch could not be told`() {
+        meals.unused = true
+        unsent = "result"
+        assertThrows(IllegalStateException::class.java) { carbs() }
+        unsent = null
         carbs("c2")
         assertEquals(result("c2", "logged"), last("result"))
         assertEquals(1, advice.logged.size)

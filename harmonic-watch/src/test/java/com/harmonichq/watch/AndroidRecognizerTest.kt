@@ -50,6 +50,12 @@ class AndroidRecognizerTest {
         }
     }
 
+    /** The app runs for so long. */
+    private fun runs(ms: Long) = repeat((ms / 5).toInt()) {
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(5)
+    }
+
     private fun listens(): Deferred<String?> {
         ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
         val recognizer = AndroidRecognizer.all(ApplicationProvider.getApplicationContext<Application>()).first()
@@ -98,19 +104,22 @@ class AndroidRecognizerTest {
         assertNull(fails("rice", SpeechRecognizer.ERROR_SERVER_DISCONNECTED))
     }
 
-    @Test fun `one that takes none of it is given up after five seconds, and one that began is not`() {
+    @Test fun `one that takes none of it is given up after ten seconds, and one that took it is not`() {
         val none = listens()
-        Thread.sleep(200)
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
+        runs(200)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(8))
+        runs(1_500)
+        assertFalse("it may be slow to start", none.isCompleted)
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(3))
         until("it was given up") { none.isCompleted }
         assertNull(none.getCompleted())
         ShadowSpeechRecognizer.reset()
         reading = sound.Reading()
         val began = listens()
         @Suppress("DEPRECATION") val pipe = FileInputStream(asked.lastRecognizerIntent.getParcelableExtra<ParcelFileDescriptor>(RecognizerIntent.EXTRA_AUDIO_SOURCE)!!.fileDescriptor)
-        until("it began") { pipe.read(ByteArray(3200)); reading.read > 0 }
-        ShadowSystemClock.advanceBy(Duration.ofSeconds(6))
-        Thread.sleep(1500)
+        until("it took it") { pipe.read(ByteArray(3200)); reading.whole }
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(11))
+        runs(1_500)
         assertFalse(began.isCompleted)
         began.cancel()
     }

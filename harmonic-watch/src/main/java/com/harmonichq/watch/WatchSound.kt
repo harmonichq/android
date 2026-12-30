@@ -38,7 +38,7 @@ class WatchSound(private val scope: CoroutineScope, private val power: PowerMana
         /** A piece is missing, or could not be decoded: it gives no words. */
         var broken = false
         var words: Deferred<String?>? = null
-        /** He is done, and it is being read or its meal worked out. */
+        /** He is done, and it is being read, or its meal worked out with the [sound] gone. */
         var ended = false
         /** Lets it go when its end does not come. */
         var kept: Job? = null
@@ -93,6 +93,7 @@ class WatchSound(private val scope: CoroutineScope, private val power: PowerMana
                 // He dropped it, or speaks another.
                 return
             }
+            r.sound.forget()
             then(words)
         } finally {
             letGo(r)
@@ -151,9 +152,10 @@ class WatchSound(private val scope: CoroutineScope, private val power: PowerMana
 
 /** 16 kHz mono 16-bit sound that may still be arriving. */
 class Sound {
-    private val all = object : ByteArrayOutputStream() {
+    private class Bytes : ByteArrayOutputStream() {
         fun piece(from: Int, to: Int): ByteArray = buf.copyOfRange(from, to)
     }
+    private var all = Bytes()
     /** How many bytes there are, and whether that is all. */
     private val state = MutableStateFlow(0 to false)
     val length get() = state.value.first
@@ -168,6 +170,13 @@ class Sound {
     @Synchronized
     fun end() {
         state.value = all.size() to true
+    }
+
+    /** It was read: nothing of it is kept. */
+    @Synchronized
+    fun forget() {
+        all = Bytes()
+        end()
     }
 
     @Synchronized

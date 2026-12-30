@@ -122,8 +122,10 @@ class WatchLink(
                         null -> act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams, candy, int(m["count"])) { candy == null && meals?.typed(grams) == true } }
                         // The answer to the first was lost: Try again is a new request.
                         meals?.logged -> answer(Answer(id, Outcome.LOGGED))
-                        else -> using(meal, id, Outcome.NOT_LOGGED) { act(id, Outcome.NOT_LOGGED) { logCarbs(it, id, sentAt, grams) { true } } }
-                            ?.let { if (it.outcome == Outcome.LOGGED) meals?.logged = meal }
+                        else -> using(meal, id, Outcome.NOT_LOGGED) {
+                            // Marked before the answer goes out, which may fail.
+                            act(id, Outcome.NOT_LOGGED) { r -> logCarbs(r, id, sentAt, grams) { true }.also { if (it.outcome == Outcome.LOGGED) meals?.logged = meal } }
+                        }
                     }
                 }
             }

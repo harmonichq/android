@@ -122,7 +122,8 @@ class AndroidRecognizer private constructor(private val make: () -> SpeechRecogn
         .putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
 
     companion object {
-        private const val FIRST_MS = 5_000L
+        /** The next recognizer then still has the time to read a minute's recording before the watch, which waits 90 seconds after Done, gives up. */
+        private const val FIRST_MS = 10_000L
         private const val SILENT_MS = 40_000L
 
         /** Those on this phone: the one that works on the phone itself, then Android's default, which may send the sound to its maker. */
