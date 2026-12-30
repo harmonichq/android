@@ -39,6 +39,7 @@ All go to the address in Settings, over https only, with the key in the `X-API-K
 | `GET /api/foods/food-variants/{id}` | before a food from the diary or a search is saved: whether it still has the figures he approved | nothing |
 | `GET /api/foods/barcode/{digits}` | the product with a barcode, from the foods saved there (his own and his family's), the barcode provider he set there, or Open Food Facts. At most 60 a minute, SparkyFitness's own limit | nothing |
 | `GET /api/daily-summary?date=` | a day's food for Food and for what Meal says is left (#431), below | nothing |
+| `GET /api/daily-summary/range?startDate=&endDate=` | the calories of up to 366 days, for the dots of Food's calendar (#443), below | nothing |
 | `PUT /api/food-entries/{id}` | corrects a food in the diary (#431), below | nothing |
 | `GET /api/meal-types`, then `POST /api/food-entries/move` | puts a food or a saved meal under another mealtime or on another day | nothing |
 | `PUT /api/food-entries/{id}`, `PUT /api/food-entry-meals/{id}`, with `entry_time` alone | gives a food or a saved meal another time of day | nothing |
@@ -84,16 +85,18 @@ Food, and the line at the top of Meal, show one day of his diary. The screens ar
 
 - The grams on the dials and the meals are the foods' own sum. A figure a food lacks is a dash and adds nothing.
 - A bar splits calories by 4 a gram of protein and carbs and 9 of fat.
-- A day is read when Food is opened, when the app comes back to it, when another day is chosen, and after a meal is saved, a candy written or a food changed. Meal reads today each time it opens. There is no timer.
+- A day is read when Food is opened, when the app comes back to it, when another day is chosen, and after a meal is saved, a candy written or a food changed. Meal reads today each time it opens. There is no timer. The day before the one on screen is read after it, for a swipe, unless it is held already.
+- The calendar's dots come from one call for each year that comes into view, each time the calendar opens. It gives the same figures for each day, without its meals. A day has a dot when `eaten` is over 0.
 - The figures are kept in memory only. Disconnecting forgets them.
 
 **Changing it.** A tap on a food or a saved meal opens it. What he changes there is changed in SparkyFitness only, never the carbs in Harmonic. If Meal still offers that meal's carbs, a change to them ends the offer.
 
-- **Correcting** sends the amount with the entry's own name, brand, serving and figures for a serving. With the amount alone SparkyFitness would take what the food has now. A figure he typed is sent as the figure for a serving that makes the entry come to it. Nutrients the app does not show become the food's present ones.
+- **Correcting** sends the amount with the entry's own name, brand, serving and figures for a serving, fiber among them. With the amount alone SparkyFitness would take what the food has now. A figure he typed is sent as the figure for a serving that makes the entry come to it. Nutrients the app does not show become the food's present ones.
 - **Moving** puts it under another mealtime, on another day, or both in one call, and keeps every figure. The mealtime is his first category with its name. A food inside a saved meal cannot be moved by itself.
 - **Another time** of a saved meal is the meal's own. Its foods keep theirs in SparkyFitness, because foods sent with it would be made again.
 - **A share of a saved meal** corrects each of its foods to that share of the amount it had when he opened it. Sent again after a failure it is the same, not a share of a share.
 - **Deleting** the last food of a saved meal deletes the meal, which SparkyFitness would keep empty. The app asks what is left in the meal first, so a food added to it since is not lost. An entry that is already gone counts as deleted. SparkyFitness is asked 10 seconds after the tap, once Undo is over. A second delete sends the first at once.
+- **Eat again** changes nothing in SparkyFitness. It puts the foods of a saved meal in Meal's rows, as a tap on a past meal in Meal's list does, and Meal saves them as a new meal.
 - **When a change fails** it may have been made all the same, so Save sends all of it again. The end is the same. SparkyFitness moves an entry only from the day it is on, so before a move to a third day the failed one goes again.
 
 It is read from the source at v1.14.1 and tested against a fake server. **None of it was tried on the real server.**

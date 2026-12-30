@@ -68,7 +68,10 @@ class FoodPictureTests {
     @Test fun fd9() = food("fd9-empty", FakeFood.EMPTY)
     @Test fun fd14() = food("fd14-old") { rule.runOnIdle { meals.days.clear(); meals.written++ } }
     @Test fun fd15() = food("fd15-none", null)
-    @Test fun dates() = food("dates") { rule.onNodeWithText(DayText.date(now.today)).performClick() }
+    @Test fun fd26() {
+        for (i in 1L..40L) if (i !in setOf(8L, 21L)) meals.days[now.today.minusDays(i)] = if (i in setOf(3L, 10L, 26L)) FakeFood.OVER.copy(burn = Burn(1900, -113)) else FakeFood.PAST
+        food("fd26-calendar") { rule.onNodeWithText(DayText.date(now.today)).performClick() }
+    }
     @Test fun fd6() = food("fd6-meal") { meal() }
     @Test fun mealOver() = food("meal-over", FakeFood.OVER) { meal() }
 

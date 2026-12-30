@@ -944,6 +944,47 @@ class SpokenMealTest {
         assertEquals("62", carbs())
     }
 
+    /** Eat again on Food ends neither the meal he typed nor the one he spoke, also when he adds to it and leaves it: then only the typed one makes way. */
+    @Test
+    fun eatAgainLeavesTheTypedAndTheSpokenMealThatWait() {
+        meals.days[today] = FakeFood.TODAY
+        open()
+        rule.onNode(hasContentDescription("Food") and isSelectable()).performClick()
+        rule.onNode(hasContentDescription("Lunch", substring = true) and hasClickAction()).performClick()
+        fun waiting(vararg names: String) {
+            tap("Meal")
+            for (name in names) {
+                stand()
+                assertTrue(name, shows("Not finished") && shows(name))
+                tap("Clear")
+            }
+            stand()
+            assertFalse(shows("Not finished"))
+            close()
+        }
+        fun both() {
+            tap("Meal")
+            add("toast")
+            close()
+            at(14, 40)
+            now.refresh()
+            speak(id = "m${++said}")
+            tap("Turkey sandwich")
+            tap("Eat again")
+            stand()
+            assertTrue(shows("Cheddar"))
+        }
+        both()
+        close()
+        waiting(BOWL, "Toast")
+        both()
+        add("a cookie")
+        close()
+        assertEquals(SpokenMeals.Save.Saved, save("m$said"))
+        waiting("Turkey sandwich")
+    }
+    private var said = 0
+
     @Test
     fun withNoMealtimeInHisWordsItIsTheClocksAndStaysThat() {
         at(10, 50)

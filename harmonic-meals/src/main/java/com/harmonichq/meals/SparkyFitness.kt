@@ -93,16 +93,22 @@ class SparkyFitness(private val address: String, private val key: String, privat
                 else DiaryRow(id, foods.first().text("food_name").orEmpty(), foods.map(::diaryFood), saved = false, foods.first().time())
             })
         }
-        DayFood(
-            balance.calories("eaten"), balance.calories("remaining"), balance.child("maintenance")?.let { Burn(it.calories("calories"), it.calories("remaining")) },
-            Figures(null, goals.amount("protein"), goals.amount("carbs"), goals.amount("fat")), meals.sortedBy { it.lows },
-        )
+        balance.day(Figures(null, goals.amount("protein"), goals.amount("carbs"), goals.amount("fat")), meals.sortedBy { it.lows })
     }
+
+    /** The calories of each day [from] to [to], at most [MAX_DAYS], in one call (#443): without its meals and its goals in grams, which that answer does not have. */
+    fun days(from: LocalDate, to: LocalDate): Map<LocalDate, DayFood> = parsed {
+        call("GET", "/api/daily-summary/range?startDate=$from&endDate=$to", null, timeoutMs).asJsonObject.getAsJsonArray("days").map { it.asJsonObject }
+            .associate { LocalDate.parse(it.text("date")!!) to it.day(Figures(null, null, null, null), emptyList()) }
+    }
+
+    private fun JsonObject.day(goals: Figures, meals: List<DiaryMeal>) =
+        DayFood(calories("eaten"), calories("remaining"), child("maintenance")?.let { Burn(it.calories("calories"), it.calories("remaining")) }, goals, meals)
 
     private fun diaryFood(entry: JsonObject) = DiaryFood(
         entry.text("id")!!, entry.text("food_name").orEmpty(), entry.number("quantity"), entry.text("unit").orEmpty(),
         Figures(entry.amount("calories"), entry.amount("protein"), entry.amount("carbs"), entry.amount("fat")),
-        entry.amount("serving_size"), entry.text("serving_unit"), entry.text("brand_name"),
+        entry.amount("serving_size"), entry.text("serving_unit"), entry.text("brand_name"), entry.amount("dietary_fiber"), eaten(entry),
     )
 
     /**
@@ -120,6 +126,7 @@ class SparkyFitness(private val address: String, private val key: String, privat
             addProperty("protein", food.each.protein)
             addProperty("carbs", food.each.carbs)
             addProperty("fat", food.each.fat)
+            food.fiberEach?.let { addProperty("dietary_fiber", it) }
         }
         parsed { call("PUT", "/api/food-entries/${food.id}", body, timeoutMs).asJsonObject }
     }
@@ -471,6 +478,9 @@ class SparkyFitness(private val address: String, private val key: String, privat
     companion object {
         /** SparkyFitness's longest description, and its longest name of a food or meal. */
         const val MAX_DESCRIPTION = 1000
+
+        /** The most days SparkyFitness gives the calories of in one call. */
+        const val MAX_DAYS = 366
 
         /** The most foods SparkyFitness takes in one meal. */
         const val MAX_FOODS = 25

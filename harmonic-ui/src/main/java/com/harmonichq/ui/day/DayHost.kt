@@ -24,12 +24,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -60,8 +63,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -71,13 +75,13 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.harmonichq.ui.components.noAutofill
 import com.harmonichq.ui.components.ButtonKind
 import com.harmonichq.ui.components.ConfirmDialog
 import com.harmonichq.ui.components.Failed
 import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicPanel
 import com.harmonichq.ui.components.NOT_SAVED
+import com.harmonichq.ui.components.noAutofill
 import com.harmonichq.ui.now.AMOUNT
 import com.harmonichq.ui.now.AmountField
 import com.harmonichq.ui.now.banded
@@ -85,12 +89,12 @@ import com.harmonichq.ui.now.smooth
 import com.harmonichq.ui.theme.HarmonicColors
 import com.harmonichq.ui.theme.HarmonicType
 import com.harmonichq.ui.theme.Inter
-import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.launch
 
 /**
  * Day's date picker, its Lows and Rises panel and the panel for logged carbs. Put it last in the [Box]
@@ -177,19 +181,22 @@ private const val CELL = 48
 private const val LINE = 76
 /** A week's row: its dates and line, with room for the picked day's highlight 4 dp above and below. */
 private const val WEEK = 4 + 20 + LINE + 4
-/** The weeks of a picker of every day: ten years. */
+/** The same of [DotPicker], and how many of its rows are in view. */
+private const val DOTS = 48
+private const val DOT_ROWS = 6
+/** The weeks of a picker of every day: ten years, asked for a year at a time. */
 private const val EVERY = 520
+private const val YEAR = 52
 
 /**
  * The weeks (`mockups/now/d7-views.png`, A): Monday to Sunday, the newest week at the bottom and
  * older ones above, one glucose line running on from day to day, dates the only numbers. A tap
- * on a day with readings opens it, or with [everyDay] on any up to [today], [link]'s or not; the dim screen behind, Back or the title closes it.
+ * on a day with readings opens it; the dim screen behind, Back or the title closes it.
  */
 @Composable
-internal fun BoxScope.DayPicker(open: Boolean, shown: LocalDate?, today: LocalDate, link: DayLink, everyDay: Boolean = false, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
-    BackHandler(enabled = open, onBack = onClose)
+internal fun BoxScope.DayPicker(open: Boolean, shown: LocalDate?, today: LocalDate, link: DayLink, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
     LaunchedEffect(open) {
-        if (!open || everyDay) return@LaunchedEffect
+        if (!open) return@LaunchedEffect
         val to = YearMonth.from(today)
         var m = YearMonth.from(shown ?: today)
         while (m <= to) {
@@ -197,52 +204,80 @@ internal fun BoxScope.DayPicker(open: Boolean, shown: LocalDate?, today: LocalDa
             m = m.plusMonths(1)
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.statusBarsPadding().height(56.dp))
-        Box(Modifier.weight(1f).fillMaxWidth()) { Dropped(open, shown, today, link, everyDay, onClose, onPick) }
-    }
+    Dropped(open, onClose) { Weeks(link.state, shown, today, onMonth = link::month, onPick = { onPick(it); onClose() }) }
 }
 
-@Composable
-private fun Dropped(open: Boolean, shown: LocalDate?, today: LocalDate, link: DayLink, everyDay: Boolean, onClose: () -> Unit, onPick: (LocalDate) -> Unit) {
-    AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(HarmonicColors.Scrim)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
-        )
-    }
-    AnimatedVisibility(open, enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) {
-        Weeks(link.state, shown, today, everyDay, onMonth = link::month, onPick = { onPick(it); onClose() })
-    }
-}
+/** A day's dot in [DotPicker], and what a screen reader [says] for it. */
+internal class DayDot(val says: String, val color: Color)
 
+/**
+ * Every day of ten years up to [today] (`mockups/now/fd26-calendar.png`), in the weeks of [DayPicker], each with its [dot]. Any opens with a tap, with or
+ * without one. [onDays] is asked for the days from one to another as they come into view, a year of them at a time and once each time it opens.
+ */
 @Composable
-private fun Weeks(state: DayState, shown: LocalDate?, today: LocalDate, everyDay: Boolean, onMonth: (YearMonth) -> Unit, onPick: (LocalDate) -> Unit) {
-    val served = remember(state.navigator) { state.navigator.values.flatMap { it.days }.associateBy { it.iso } }
-    val weeks = remember(served, today) {
-        generateSequence(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))) { it.minusWeeks(1) }
-            .run { if (everyDay) take(EVERY) else takeWhile { monday -> (0L..6L).all { monday.plusDays(it).let { d -> d > today || d in served } } } }
-            .toList()
-    }
-    val list = rememberLazyListState(remember { weeks.indexOfFirst { shown != null && !shown.isBefore(it) && shown.isBefore(it.plusWeeks(1)) }.coerceAtLeast(0) })
-    // Near the oldest week, read the month before it.
+internal fun BoxScope.DotPicker(
+    open: Boolean, shown: LocalDate, today: LocalDate, dot: (LocalDate) -> DayDot?, onDays: (LocalDate, LocalDate) -> Unit, onClose: () -> Unit, onPick: (LocalDate) -> Unit,
+) = Dropped(open, onClose) {
+    val weeks = remember(today) { newestFirst(today).take(EVERY).toList() }
+    val list = weeksAt(weeks, shown)
     val oldest by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
     val newest by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull()?.index } }
-    val asked = remember { mutableSetOf<YearMonth>() }
-    if (everyDay) LaunchedEffect(oldest, newest) {
-        // The weeks are there without their readings, whose months are read as they come into view, once each time it opens.
-        val from = YearMonth.from(weeks[oldest ?: return@LaunchedEffect])
-        val to = YearMonth.from(minOf(today, weeks[newest ?: return@LaunchedEffect].plusDays(6)))
-        generateSequence(from) { it.plusMonths(1) }.takeWhile { it <= to }.filter { (state.first == null || it >= state.first) && asked.add(it) }.forEach(onMonth)
-    } else LaunchedEffect(oldest, weeks.size) {
+    val asked = remember { mutableSetOf<Int>() }
+    LaunchedEffect(oldest, newest) {
+        for (year in (newest ?: return@LaunchedEffect) / YEAR..(oldest ?: return@LaunchedEffect) / YEAR) if (asked.add(year))
+            onDays(weeks[minOf((year + 1) * YEAR, EVERY) - 1], minOf(today, weeks[year * YEAR].plusDays(6)))
+    }
+    WeekList(weeks, list, DOT_ROWS, DOTS) { monday ->
+        Week(monday, shown, DOTS, opens = { it <= today }, onPick = { onPick(it); onClose() }, dot)
+    }
+}
+
+@Composable
+private fun BoxScope.Dropped(open: Boolean, onClose: () -> Unit, weeks: @Composable () -> Unit) {
+    BackHandler(enabled = open, onBack = onClose)
+    Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 56.dp)) {
+        AnimatedVisibility(open, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(HarmonicColors.Scrim)
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose),
+            )
+        }
+        AnimatedVisibility(open, enter = expandVertically(expandFrom = Alignment.Top), exit = shrinkVertically(shrinkTowards = Alignment.Top)) { weeks() }
+    }
+}
+
+/** The Mondays from the week of [today] back. */
+private fun newestFirst(today: LocalDate) = generateSequence(today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))) { it.minusWeeks(1) }
+
+/** Opens on the week of [shown]. */
+@Composable
+private fun weeksAt(weeks: List<LocalDate>, shown: LocalDate?) =
+    rememberLazyListState(remember { weeks.indexOfFirst { shown != null && !shown.isBefore(it) && shown.isBefore(it.plusWeeks(1)) }.coerceAtLeast(0) })
+
+@Composable
+private fun Weeks(state: DayState, shown: LocalDate?, today: LocalDate, onMonth: (YearMonth) -> Unit, onPick: (LocalDate) -> Unit) {
+    val served = remember(state.navigator) { state.navigator.values.flatMap { it.days }.associateBy { it.iso } }
+    val weeks = remember(served, today) {
+        newestFirst(today).takeWhile { monday -> (0L..6L).all { monday.plusDays(it).let { d -> d > today || d in served } } }.toList()
+    }
+    val list = weeksAt(weeks, shown)
+    // Near the oldest week, read the month before it.
+    val oldest by remember { derivedStateOf { list.layoutInfo.visibleItemsInfo.lastOrNull()?.index } }
+    LaunchedEffect(oldest, weeks.size) {
         val at = oldest ?: return@LaunchedEffect
         if (at >= weeks.size - 2) {
             val before = YearMonth.from((weeks.lastOrNull() ?: today).minusDays(1))
             if (state.first == null || before >= state.first) onMonth(before)
         }
     }
+    WeekList(weeks, list, 4, WEEK) { monday -> GlucoseWeek(monday, served, shown, state.targetRange, onPick) }
+}
+
+/** [weeks] under the names of the days, [rows] of them in view, each a [row] of [height]. */
+@Composable
+private fun WeekList(weeks: List<LocalDate>, list: LazyListState, rows: Int, height: Int, row: @Composable (LocalDate) -> Unit) {
     val shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
     Column(
         Modifier
@@ -259,46 +294,52 @@ private fun Weeks(state: DayState, shown: LocalDate?, today: LocalDate, everyDay
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(HarmonicColors.Rule))
         LazyColumn(
-            Modifier.padding(top = 6.dp).height((4 * WEEK + 3 * 8 + 4).dp),
+            Modifier.padding(top = 6.dp).height((rows * height + (rows - 1) * 8 + 4).dp),
             state = list,
             reverseLayout = true,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(weeks, key = { it.toString() }) { monday -> Week(monday, served, today, shown, everyDay, state.targetRange, onPick) }
+            items(weeks, key = { it.toString() }) { monday -> row(monday) }
+        }
+    }
+}
+
+/** The dates of a week over [height], the picked day's marked, each day with its [dot]. */
+@Composable
+private fun Week(monday: LocalDate, shown: LocalDate?, height: Int, opens: (LocalDate) -> Boolean, onPick: (LocalDate) -> Unit, dot: (LocalDate) -> DayDot? = { null }) = Row {
+    for (d in (0L..6L).map { monday.plusDays(it) }) {
+        val on = d == shown
+        val mark = dot(d)
+        Column(
+            Modifier
+                .width(CELL.dp)
+                .height(height.dp)
+                .background(if (on) DayColors.Picked else Color.Transparent, RoundedCornerShape(12.dp))
+                .then(if (opens(d)) Modifier.clickable(role = Role.Button, onClickLabel = "Open") { onPick(d) } else Modifier)
+                .semantics { contentDescription = DayText.date(d); selected = on; if (mark != null) stateDescription = mark.says },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                DayText.pickerDate(d),
+                style = HarmonicType.Body.copy(
+                    fontSize = 13.sp,
+                    color = if (on) HarmonicColors.Ink else HarmonicColors.Meta,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(20.dp).wrapContentHeight(Alignment.CenterVertically),
+            )
+            if (mark != null) Box(Modifier.padding(top = 5.dp).size(6.dp).background(mark.color, CircleShape))
         }
     }
 }
 
 @Composable
-private fun Week(monday: LocalDate, served: Map<LocalDate, NavigatorDay>, today: LocalDate, shown: LocalDate?, everyDay: Boolean, range: TargetRange, onPick: (LocalDate) -> Unit) {
+private fun GlucoseWeek(monday: LocalDate, served: Map<LocalDate, NavigatorDay>, shown: LocalDate?, range: TargetRange, onPick: (LocalDate) -> Unit) {
     val days = (0L..6L).map { monday.plusDays(it) }
     Box {
-        Row {
-            for (d in days) {
-                val on = d == shown
-                val open = d <= today && (everyDay || served[d]?.hasData == true)
-                Box(
-                    Modifier
-                        .width(CELL.dp)
-                        .height(WEEK.dp)
-                        .background(if (on) DayColors.Picked else Color.Transparent, RoundedCornerShape(12.dp))
-                        .then(if (open) Modifier.clickable(role = Role.Button, onClickLabel = "Open") { onPick(d) } else Modifier)
-                        .semantics { contentDescription = DayText.date(d); selected = on },
-                ) {
-                    Text(
-                        DayText.pickerDate(d),
-                        style = HarmonicType.Body.copy(
-                            fontSize = 13.sp,
-                            color = if (on) HarmonicColors.Ink else HarmonicColors.Meta,
-                            fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                        ),
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp).height(20.dp).wrapContentHeight(Alignment.CenterVertically),
-                    )
-                }
-            }
-        }
+        Week(monday, shown, WEEK, opens = { served[it]?.hasData == true }, onPick)
         Canvas(Modifier.padding(top = 24.dp).width((7 * CELL).dp).height(LINE.dp)) {
             val h = size.height
             fun y(g: Double) = (2 * density + (290 - g.coerceIn(45.0, 290.0)) / 245 * (h - 4 * density)).toFloat()

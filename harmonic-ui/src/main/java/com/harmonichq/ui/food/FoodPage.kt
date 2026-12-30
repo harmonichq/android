@@ -25,6 +25,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.harmonichq.meals.DayFood
+import com.harmonichq.meals.DiaryFood
 import com.harmonichq.meals.DiaryMeal
 import com.harmonichq.meals.DiaryRow
 import com.harmonichq.meals.Figures
@@ -74,10 +76,10 @@ import com.harmonichq.ui.components.HarmonicButton
 import com.harmonichq.ui.components.HarmonicCard
 import com.harmonichq.ui.components.Working
 import com.harmonichq.ui.day.DateBar
-import com.harmonichq.ui.day.DayLink
-import com.harmonichq.ui.day.DayPicker
+import com.harmonichq.ui.day.DayDot
 import com.harmonichq.ui.day.DaySwipe
 import com.harmonichq.ui.day.DayText
+import com.harmonichq.ui.day.DotPicker
 import com.harmonichq.ui.meals.MealLink
 import com.harmonichq.ui.now.KeepNowCurrent
 import com.harmonichq.ui.now.NowLink
@@ -105,6 +107,12 @@ class FoodScreen {
         picked = day.takeIf { it < today }
         open = null
     }
+
+    /** His tap on Food's tab, from another or on it: a day he opened before is not what he comes for. */
+    internal fun toToday() {
+        if (picked != null) open = null
+        picked = null
+    }
 }
 
 /** The day it is by Now's clock. */
@@ -124,6 +132,9 @@ internal fun FoodPage(screen: FoodScreen, now: NowLink, meals: MealLink, connect
         if (connected) panels.food.read(day)
         onStopOrDispose {}
     }
+    // The usual swipe is to the day before.
+    val there = panels.food[day].food
+    LaunchedEffect(day, there) { if (there != null) panels.food.ready(day.minusDays(1)) }
     Column(Modifier.fillMaxSize()) {
         DateBar(day, open = screen.picking, onDate = { screen.picking = !screen.picking }, onSettings = onSettings)
         if (connected) DaySwipe(day.minusDays(1), day.plusDays(1).takeIf { it <= today }, onStep = { screen.show(it, today) }, modifier = Modifier.weight(1f)) { side, modifier ->
@@ -136,10 +147,18 @@ internal fun FoodPage(screen: FoodScreen, now: NowLink, meals: MealLink, connect
 
 /** Food's date picker. Put it last in the [Box] that fills the screen, so it covers the tab bar. */
 @Composable
-internal fun BoxScope.FoodPicker(screen: FoodScreen, now: NowLink, days: DayLink) {
+internal fun BoxScope.FoodPicker(screen: FoodScreen, now: NowLink, food: FoodDays) {
     val today by remember(now) { derivedStateOf { now.today } }
-    DayPicker(screen.picking, screen.shown(today), today, days, everyDay = true, onClose = { screen.picking = false }) { screen.show(it, today) }
+    FoodCalendar(screen.picking, screen.shown(today), today, food, onClose = { screen.picking = false }) { screen.show(it, today) }
 }
+
+/** Every day up to [today], with a dot where he logged something, in amber when Food has that day's figure in amber. */
+@Composable
+internal fun BoxScope.FoodCalendar(open: Boolean, shown: LocalDate, today: LocalDate, food: FoodDays, onClose: () -> Unit, onPick: (LocalDate) -> Unit) =
+    DotPicker(
+        open, shown, today, dot = { day -> food.logged(day)?.lead(past = day < today)?.over?.let { over -> if (over) DayDot("Over", HarmonicColors.Amber) else DayDot("Food logged", HarmonicColors.Meta) } },
+        onDays = food::readCalendar, onClose, onPick,
+    )
 
 @Composable
 private fun FoodBody(read: FoodDays.Day, day: LocalDate, today: LocalDate, panels: NowPanels, open: String?, onOpen: (String?) -> Unit, modifier: Modifier) {
@@ -357,8 +376,9 @@ private fun ColumnScope.Eaten(meal: DiaryMeal, rows: List<DiaryRow>, opens: (Dia
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Row {
-                Text(meal.name, style = Name, modifier = Modifier.weight(1f))
-                Text(whole(figures.calories), style = Name)
+                Text(meal.name, style = Name, modifier = Modifier.weight(1f).alignByBaseline())
+                Text(whole(figures.calories), style = Name, modifier = Modifier.alignByBaseline())
+                Text(" cal", style = Small, modifier = Modifier.alignByBaseline())
             }
             if (!meal.lows) Canvas(Modifier.padding(top = 7.dp).fillMaxWidth().height(8.dp)) { parts(figures.parts(), size.width, size.height / 2) }
         }
@@ -371,10 +391,13 @@ private fun ColumnScope.Eaten(meal: DiaryMeal, rows: List<DiaryRow>, opens: (Dia
     Column(Modifier.padding(start = 32.dp, end = 44.dp, bottom = 6.dp)) {
         rows.forEachIndexed { i, row ->
             if (i > 0) HorizontalDivider(thickness = 1.dp, color = HarmonicColors.Rule)
-            FoodRow(row.name, if (row.saved) row.foods.joinToString { it.name } else row.foods.single().amount, row.figures, enabled = opens(row)) { onFood(row) }
+            FoodRow(row.name, if (row.saved) row.foods.joinToString { it.name } else row.foods.single().had, row.figures, enabled = opens(row)) { onFood(row) }
         }
     }
 }
+
+/** How much he had of it, and its carbs where the entry says. */
+internal val DiaryFood.had get() = figures.carbs?.let { "$amount · ${whole(it)} g carbs" } ?: amount
 
 /** A food with how much he had of it, or a meal he saved with its foods. A tap opens it. */
 @Composable

@@ -177,6 +177,8 @@ class SparkyFitnessLink internal constructor(
 
     override suspend fun day(day: LocalDate) = asking { it.day(day) }
 
+    override suspend fun days(from: LocalDate, to: LocalDate) = asking { it.days(from, to) }
+
     override suspend fun search(words: String) = asking { it.search(words) }
 
     override fun keep(candy: Candy) = change { list.keep(candy) }

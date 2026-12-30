@@ -17,13 +17,17 @@ data class Figures(val calories: Double?, val protein: Double?, val carbs: Doubl
 
 /**
  * A food in his diary, by its [id] there: [quantity] [unit] of it. The diary has its figures for a serving, [each], whose [size] is null or 0 where
- * SparkyFitness counts it as 100. [name], [brand] and [each] are the entry's own, whatever the food there has become since.
+ * SparkyFitness counts it as 100. [name], [brand] and [each] are the entry's own, whatever the food there has become since. [again] is what he ate as Meal
+ * takes it (#443), null with a figure missing or an amount that cannot be worked out. [fiberEach] is grams of fiber in a serving, null when the entry does not say.
  */
 data class DiaryFood(
     val id: String, val name: String, val quantity: Double, val unit: String, val each: Figures, val size: Double? = 1.0, val servingUnit: String? = unit, val brand: String? = null,
+    val fiberEach: Double? = null, val again: Ingredient? = null,
 ) {
     /** Its figures for what he ate. */
     val figures get() = each * (quantity / serving)
+    /** Grams of it in what he ate; null when the entry does not say. */
+    val fiber get() = fiberEach?.times(quantity / serving)
 
     /** How much he ate, as he reads it: "1 cup". */
     val amount get() = Ingredient.portion(quantity, unit).trim()

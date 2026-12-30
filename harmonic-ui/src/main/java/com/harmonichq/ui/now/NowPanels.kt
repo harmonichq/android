@@ -6,6 +6,7 @@ import com.harmonichq.ui.food.FoodDays
 import com.harmonichq.meals.Had
 import com.harmonichq.meals.Found
 import com.harmonichq.meals.Candy
+import com.harmonichq.meals.Meal
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,6 +23,7 @@ import com.harmonichq.ui.meals.ClaudeLink
 import com.harmonichq.ui.meals.MealLink
 import com.harmonichq.ui.pump.PumpLink
 import com.harmonichq.ui.tuning.RoundOnNow
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -391,6 +393,16 @@ internal class NowPanels(
         meal.open("")
         food.read(link.today)
         show(Step.Meal)
+    }
+
+    /** Meal on Food, with [again] that he had on [day] as its rows (#443). */
+    fun eatAgain(again: Meal, day: LocalDate) {
+        if (step != null) return
+        foodChange.close()
+        openMealOnNow()
+        // One whose save he did not wait for would stand in its place; it stays under "Saved, carbs not used".
+        meal.seen()
+        meal.addAgain(again, day)
     }
 
     fun openMeal() {
